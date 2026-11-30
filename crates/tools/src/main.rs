@@ -4,7 +4,7 @@
 //!              [--only-dev | --only-holdout] [--only <id>] [--workers <n>]
 //!   eval-report <root> <out.html> [--history <dir>] [--price <label>=<hit>,<miss>,<out>]... <summary.json>...
 //!              Runs side by side, cost, the trend over earlier reports and every case, as a page to print.
-//!   fetch voice | search | pdfium [platform] | llama [platform] | glyphs
+//!   fetch voice | search | llama [platform] | glyphs
 //!   models list [--json]        Every model and voice file with its key on models.alcyo.app; see mirror.rs.
 //!   pack-glyphs <assets/hanzi> <glyphs.pack> [--only-from <file>...]   Only the characters those files use.
 //!   download-model <id> <dir>

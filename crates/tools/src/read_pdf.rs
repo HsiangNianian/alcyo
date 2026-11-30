@@ -1,4 +1,4 @@
-//! How a PDF reads, page by page, to inspect on a real file: `read-pdf <pdfium-dir> <file.pdf> <out.json>`.
+//! How a PDF reads, page by page, to inspect on a real file: `read-pdf <file.pdf> <out.json>`.
 
 use anyhow::{Context, Result};
 use alcyo_import::paper::{analyze_page, PaperState};
@@ -7,11 +7,10 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 
 pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
-    let usage = "usage: read-pdf <pdfium-dir> <file.pdf> <out.json>";
-    let library = PathBuf::from(args.next().context(usage)?);
+    let usage = "usage: read-pdf <file.pdf> <out.json>";
     let file = PathBuf::from(args.next().context(usage)?);
     let out = PathBuf::from(args.next().context(usage)?);
-    let pages = read_text(&std::fs::read(&file)?, &library)?;
+    let pages = read_text(&std::fs::read(&file)?)?;
     let mut state = PaperState::default();
     let rows: Vec<Value> = pages
         .iter()

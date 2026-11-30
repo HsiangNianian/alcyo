@@ -5,13 +5,17 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+alcyo-board.workspace = true
+alcyo-fonts.workspace = true
 alcyo-models.workspace = true
 anyhow.workspace = true
-alcyo-board.workspace = true
 fancy-regex = "0.14"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
-pdfium-render = { version = "0.8", default-features = false, features = ["pdfium_latest", "thread_safe"] }
 regex = "1"
 serde.workspace = true
 serde_json.workspace = true
 ureq = "2"
+zpdf = { version = "0.23.0", default-features = false, features = ["cpu-render"] }
+
+[dev-dependencies]
+zpdf-writer = "0.23.0"

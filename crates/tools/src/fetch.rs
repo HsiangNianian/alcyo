@@ -2,7 +2,6 @@
 //!   fetch voice                 the speech models, into resources/voice (see crates/models/src/voice/catalogue.rs)
 //!   fetch voice-bundled         only those every package carries (the voice detector); the rest are voice packs
 //!   fetch search                the meeting search model, into resources/search
-//!   fetch pdfium [platform]     a pinned PDFium build, into target/pdfium
 //!   fetch llama [platform]      llama.cpp's prebuilt llama-server, trimmed, into resources/llama
 //!   fetch glyphs                stroke data for Chinese and Japanese characters, into assets/hanzi
 //! Each is skipped when what is there already matches.
@@ -23,10 +22,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         Some("voice") => voice(voice_files::files()),
         Some("voice-bundled") => voice(voice_files::bundled()),
         Some("search") => search(),
-        Some("pdfium") => pdfium(platform.as_deref()),
         Some("llama") => llama(platform.as_deref()),
         Some("glyphs") => glyphs(),
-        _ => bail!("usage: fetch voice | voice-bundled | search | pdfium [platform] | llama [platform] | glyphs"),
+        _ => bail!("usage: fetch voice | voice-bundled | search | llama [platform] | glyphs"),
     }
 }
 
@@ -168,42 +166,6 @@ fn search() -> Result<()> {
         }
     })?;
     ensure!(good(&dest, &model.sha256), "{} does not match its checksum", dest.display());
-    Ok(())
-}
-
-const PDFIUM_BUILD: &str = "chromium/8138";
-
-fn pdfium(platform: Option<&str>) -> Result<()> {
-    let platform = platform.map_or_else(|| host("mac", "win"), |p| Ok(p.to_string()))?;
-    let sha256 = match platform.as_str() {
-        "linux-x64" => "d6b1e28950a0392590d79bbdbb7eb19686872b688f8a36f170acb19e41473113",
-        "linux-arm64" => "c70b1ce4d13257f741af19e0aeee575890875995eb81370a65be942e601a1862",
-        "mac-arm64" => "21a1567b397b571f4f77f21ca91eac7b892774219c3c715a5127a20950ccb18b",
-        "mac-x64" => "72662ac8eff7bf5381ef82ceebd0a0ad5bddb051b303981115114e6972fd201c",
-        "win-x64" => "8d48973e3eb472dda0f5f2435e595ac043f9f2219dd71883392f549445afa8a5",
-        other => bail!("no PDFium build for {other}"),
-    };
-    let out = root().join("target/pdfium");
-    let marker = out.join(".version");
-    let wanted = format!("{PDFIUM_BUILD} {platform}");
-    if fs::read_to_string(&marker).is_ok_and(|v| v.trim() == wanted) {
-        return Ok(());
-    }
-    let url = format!("https://github.com/bblanchon/pdfium-binaries/releases/download/{}/pdfium-{platform}.tgz", PDFIUM_BUILD.replace('/', "%2F"));
-    let archive = cached(&url, &format!("pdfium-{}-{platform}.tgz", PDFIUM_BUILD.replace('/', "-")), sha256)?;
-    let work = cache()?.join(format!("pdfium-{platform}"));
-    unpack(&archive, &work)?;
-    let _ = fs::remove_dir_all(&out);
-    fs::create_dir_all(&out)?;
-    let library = match &platform[..3] {
-        "mac" => "lib/libpdfium.dylib",
-        "win" => "bin/pdfium.dll",
-        _ => "lib/libpdfium.so",
-    };
-    fs::copy(work.join(library), out.join(Path::new(library).file_name().context("library name")?))?;
-    fs::copy(work.join("LICENSE"), out.join("LICENSE"))?;
-    fs::write(marker, wanted)?;
-    fs::remove_dir_all(work)?;
     Ok(())
 }
 
