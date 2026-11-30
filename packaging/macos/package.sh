@@ -16,7 +16,7 @@ setup_signing
 rm -rf "$notary_list" target/package/notarized
 
 cargo build --release -p alcyo-tools
-for what in glyphs "llama" voice-bundled search pdfium; do
+for what in glyphs "llama" voice-bundled search; do
   target/release/alcyo-tools fetch $what
 done
 cargo build --release -p alcyo-ui
@@ -33,7 +33,7 @@ out="target/package/$name"
 rm -rf "$out"
 app="$out/Alcyo.app/Contents"
 lib="$app/Resources/alcyo"
-mkdir -p "$app/MacOS" "$lib/pdfium" "$lib/licenses"
+mkdir -p "$app/MacOS" "$lib/licenses"
 
 install -m755 target/release/alcyo "$app/MacOS/alcyo"
 strip "$app/MacOS/alcyo"
@@ -44,13 +44,11 @@ cp packaging/icons/icon.icns "$app/Resources/icon.icns"
 cp "$glyphs" "$lib/glyphs.pack"
 cp -R resources/llama "$lib/llama"
 rm -f "$lib/llama/.version"
-cp target/pdfium/libpdfium.dylib "$lib/pdfium/"
 copy_voice "$lib/voice"
 copy_search "$lib/search"
 cp LICENSE assets/licenses/* crates/fonts/files/OFL-*.txt assets/hanzi/ARPHICPL.TXT "$lib/licenses/"
 # The fonts built into the program (crates/fonts) go with their licenses.
 for f in OFL-DMSans.txt OFL-JetBrainsMono.txt OFL-NotoSansCJK.txt; do test -f "$lib/licenses/$f" || { echo "missing font license $f" >&2; exit 1; }; done
-cp target/pdfium/LICENSE "$lib/licenses/pdfium-LICENSE"
 
 sign_app "$out/Alcyo.app"
 

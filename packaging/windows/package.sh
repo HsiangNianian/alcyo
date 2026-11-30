@@ -10,7 +10,7 @@ cd "$root"
 . packaging/models.sh
 
 cargo build --release -p alcyo-tools
-for what in glyphs "llama windows-x64" voice-bundled search "pdfium win-x64"; do
+for what in glyphs "llama windows-x64" voice-bundled search; do
   target/release/alcyo-tools.exe fetch $what
 done
 cargo build --release -p alcyo-ui
@@ -24,7 +24,7 @@ name="alcyo-$version-x86_64-windows"
 out="target/package/$name"
 rm -rf "$out"
 lib="$out/lib/alcyo"
-mkdir -p "$out/bin" "$lib/pdfium" "$out/licenses"
+mkdir -p "$out/bin" "$lib" "$out/licenses"
 
 cp target/release/alcyo.exe "$out/bin/"
 # Any library a dependency's build left beside the program, such as the speech runtime.
@@ -35,14 +35,12 @@ done
 cp "$glyphs" "$lib/glyphs.pack"
 cp -r resources/llama "$lib/llama"
 rm -f "$lib/llama/.version"
-cp target/pdfium/pdfium.dll "$lib/pdfium/"
 copy_voice "$lib/voice"
 copy_search "$lib/search"
 
 cp LICENSE assets/licenses/* crates/fonts/files/OFL-*.txt assets/hanzi/ARPHICPL.TXT "$out/licenses/"
 # The fonts built into the program (crates/fonts) go with their licenses.
 for f in OFL-DMSans.txt OFL-JetBrainsMono.txt OFL-NotoSansCJK.txt; do test -f "$out/licenses/$f" || { echo "missing font license $f" >&2; exit 1; }; done
-cp target/pdfium/LICENSE "$out/licenses/pdfium-LICENSE"
 printf '%s\n' "$version" > "$out/VERSION"
 
 "$out/bin/alcyo.exe" --self-check

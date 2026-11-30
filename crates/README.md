@@ -56,7 +56,6 @@ cargo run --release -p alcyo-ui -- --self-check         # what was found, and wh
 cargo run --release -p alcyo-tools -- check <root> --all-demos --tidy
 cargo run --release -p alcyo-tools -- export <root> meeting.json out.md out.png out.svg out.pdf
 cargo run --release -p alcyo-tools -- agent-eval <root> out.json --deepseek --set dev --workers 6 --rules-only
-cargo run -p alcyo-tools -- fetch pdfium   # the PDF library, into target/pdfium
 cargo test -p alcyo-board -p alcyo-agent -p alcyo-meetings -p alcyo-models -p alcyo-export -p alcyo-import
 ```
 
