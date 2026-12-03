@@ -3000,7 +3000,11 @@ mod tests {
         let error = provider.chat_reply(&[json!({ "role": "user", "content": "整理白板" })], 64).unwrap_err();
         assert!(format!("{error:#}").contains(ABANDONED), "{error:#}");
         assert!(started.elapsed() < Duration::from_secs(3));
-        std::thread::sleep(Duration::from_millis(200));
+        // The server only finds the connection gone when a write fails, which on a busy runner takes a while.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !closed.load(Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
         assert!(closed.load(Ordering::SeqCst));
         drop(_abandon);
         assert!(abandoning().is_none(), "the guard puts the thread back as it was");
@@ -3008,13 +3012,26 @@ mod tests {
 
     #[test]
     fn a_streamed_local_reply_has_the_shape_of_one_in_one_piece() {
-        use std::io::{Read, Write};
+        use std::io::{BufRead, BufReader, Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let mut request = [0_u8; 65536];
-            let _ = stream.read(&mut request);
+            // The whole request, headers and body, as one read can leave part of it unread, and closing on unread
+            // data resets the connection before the reply is read.
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = n.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut request = vec![0_u8; length];
+            let _ = reader.read_exact(&mut request);
             let chunks = [
                 r#"{"choices":[{"delta":{"reasoning_content":"想"},"finish_reason":null}]}"#,
                 r#"{"choices":[{"delta":{"content":"T 发布\n"},"finish_reason":null}]}"#,
