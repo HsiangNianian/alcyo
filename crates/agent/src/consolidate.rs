@@ -1057,11 +1057,32 @@ fn digits(run: &str) -> String {
     if trimmed.is_empty() { "0".into() } else { trimmed.into() }
 }
 
-/// Every number a text holds, in digits ("12.50" as 12 and 50) or in English words ("twelve fifty" as 12 and 50,
-/// "twenty-five" as 25 as well as 20 and 5).
+/// Every number a text holds, in digits ("12.50" as 12 and 50), in English words ("twelve fifty" as 12 and 50,
+/// "twenty-five" as 25 as well as 20 and 5) or in Chinese ones ("三百二十" as 320, and each of 3, 100, 2 and 10).
 fn numbers_in(text: &str, found: &mut HashSet<String>) {
     for run in text.split(|c: char| !c.is_ascii_digit()).filter(|run| !run.is_empty()) {
         found.insert(digits(run));
+    }
+    const HAN: [(char, u64); 15] = [('零', 0), ('〇', 0), ('一', 1), ('二', 2), ('两', 2), ('三', 3), ('四', 4), ('五', 5), ('六', 6),
+        ('七', 7), ('八', 8), ('九', 9), ('十', 10), ('百', 100), ('千', 1000)];
+    let han = |c: char| HAN.iter().find(|(h, _)| *h == c).map(|(_, n)| *n).or((c == '万').then_some(10_000));
+    for run in text.split(|c: char| han(c).is_none()).filter(|run| !run.is_empty()) {
+        // 三百二十: a digit waits for the place after it; 万 multiplies all before it.
+        let (mut total, mut section, mut digit) = (0u64, 0u64, None::<u64>);
+        for n in run.chars().filter_map(han) {
+            found.insert(n.to_string());
+            match n {
+                10_000 => (total, section, digit) = ((total + section + digit.take().unwrap_or(0)).max(1) * 10_000, 0, None),
+                10 | 100 | 1000 => section += digit.take().unwrap_or(1) * n,
+                _ => {
+                    if let Some(d) = digit.replace(n) {
+                        // Digits read one by one, as 二零二六: the number written out.
+                        digit = Some(d * 10 + n);
+                    }
+                }
+            }
+        }
+        found.insert((total + section + digit.unwrap_or(0)).to_string());
     }
     const UNITS: [&str; 20] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
         "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
@@ -2208,8 +2229,8 @@ mod tests {
         // that point goes with its branch. Spoken numbers and figures from the board hold.
         assert_eq!(labels, ["Budget", "Production cost 12.50 EUR per unit", "Sales target 3.5 million", "Selling price 30 euro"]);
         let mut known = HashSet::new();
-        numbers_in("twenty-five, a hundred and ten, 12.5", &mut known);
-        assert!(["25", "110", "12", "5"].iter().all(|n| known.contains(*n)), "{known:?}");
+        numbers_in("twenty-five, a hundred and ten, 12.5, 三百二十个，两万", &mut known);
+        assert!(["25", "110", "12", "5", "320", "20000"].iter().all(|n| known.contains(*n)), "{known:?}");
         assert!(numbers_hold("12.50 and 25", &known) && !numbers_hold("12.75", &known));
     }
 
