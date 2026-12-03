@@ -1260,6 +1260,45 @@ status ::= "建议：" | "备选：" | "异议：" | "倾向：" | "事实：" |
 label ::= [^ \r\n] [^\r\n]{0,159}
 "#;
 
+/// The longest line any other local outline may write: a point with its marks, who raised it and a verbatim quote.
+const BOARD_LABEL: usize = 240;
+/// The most lines under one point, in any other local outline.
+const BOARD_DETAILS: usize = 8;
+/// The fewest topics, and points under one topic, any other local outline may write, however small the board.
+const BOARD_LEAST: usize = 16;
+
+/// The form of every other local outline: the same T, L, K and Q lines every style's instructions ask for, but no
+/// status required in front of a point, up to eight lines under it, and caps taken from the board, so a long
+/// General or Assignment board is never cut short: twice its topics, and twice the most points under one of them,
+/// never fewer than [`BOARD_LEAST`]. Without it a small model, given the board in its own notation (`n42 [话题] …`),
+/// can write that notation back, and an outline with no topic is thrown away (#387).
+fn board_grammar(graph: &Graph) -> String {
+    let topic_of = |node: &Node| {
+        let mut at = node.parent.as_deref();
+        for _ in 0..graph.nodes.len() {
+            let parent = graph.nodes.iter().find(|n| Some(n.id.as_str()) == at)?;
+            if parent.kind == Kind::Topic {
+                return Some(parent.id.as_str());
+            }
+            at = parent.parent.as_deref();
+        }
+        None
+    };
+    let topics: Vec<&str> = graph.nodes.iter().filter(|n| n.kind == Kind::Topic).map(|n| n.id.as_str()).collect();
+    let most_points = topics.iter().map(|topic| graph.nodes.iter().filter(|n| n.kind != Kind::Topic && topic_of(n) == Some(*topic)).count()).max().unwrap_or(0);
+    let topics = (topics.len() * 2).max(BOARD_LEAST);
+    let points = (most_points * 2).max(BOARD_LEAST);
+    format!(
+        r#"
+root ::= topic ("\n" "\n"? topic){{0,{more_topics}}} "\n"?
+topic ::= "T " label ("\n  " ("L " | "Q ") label ("\n    " ("K " | "L " | "Q ") label){{0,{BOARD_DETAILS}}}){{0,{points}}}
+label ::= [^ \r\n] [^\r\n]{{0,{rest}}}
+"#,
+        more_topics = topics - 1,
+        rest = BOARD_LABEL - 1,
+    )
+}
+
 /// The room kept for a local rewrite's answer when the discussion is shortened to fit. Each line of the outline can
 /// carry an owner, a deadline, a speaker and a verbatim quote, about 64 tokens, and the rewrite may add lines from
 /// the discussion: never less than 1024, and the old 2048 for a board of 28 nodes or more. An outline cut off for
@@ -1272,8 +1311,10 @@ fn answer_room(graph: &Graph) -> u64 {
 /// shortened, earliest lines first, until the board, the instructions and the room to answer all fit. It
 /// thinks first when `think`, and if its thinking runs out of room or comes to nothing, it is asked again
 /// without, as it is when thinking fails or runs past its time. A request the server still turns away for its
-/// length is tried once more with half the discussion.
-fn ask_local(provider: &Provider, graph: &Graph, history: &[Utterance], english: bool, instructions: &str, think: bool, constrain: bool) -> Result<Value> {
+/// length is tried once more with half the discussion. An answer written without thinking is held to `grammar`;
+/// whether the reply was is returned beside it.
+#[allow(clippy::too_many_arguments)]
+fn ask_local(provider: &Provider, graph: &Graph, history: &[Utterance], english: bool, instructions: &str, think: bool, constrain: bool, grammar: &str) -> Result<(Value, bool)> {
     let mut heard = &history[history.len().saturating_sub(HISTORY_LINES)..];
     let message_for = |heard: &[Utterance]| {
         let mut asked = messages(graph, heard, english, instructions);
@@ -1308,26 +1349,51 @@ fn ask_local(provider: &Provider, graph: &Graph, history: &[Utterance], english:
         }
     }
     let ask = |heard: &[Utterance], think: bool| {
-        let grammar = (constrain && !think).then_some(OUTLINE_GRAMMAR);
+        // A grammar cannot be held to while the model thinks, so only an answer written straight away is.
+        let grammar = (!think).then_some(grammar);
         provider.chat_reply_thinking(&message_for(heard), room as u32, "high", think, grammar)
     };
+    let mut thought = think;
     let mut reply = match ask(heard, think) {
         Ok(reply) => reply,
         Err(e) if heard.len() > LOCAL_FEWEST_LINES && format!("{e:#}").contains("context") => {
             heard = &heard[heard.len() / 2..];
+            thought = false;
             ask(heard, false)?
         }
         // Thinking ran out of time, or failed some other way: once more, without it.
-        Err(_) if think => ask(heard, false)?,
+        Err(_) if think => {
+            thought = false;
+            ask(heard, false)?
+        }
         Err(e) => return Err(e),
     };
-    if think && cut_off(&reply) {
+    if thought && cut_off(&reply) {
+        thought = false;
         reply = ask(heard, false)?;
     }
     if cut_off(&reply) {
         bail!("the outline was cut off, so the board is left as it was");
     }
-    Ok(reply)
+    Ok((reply, !thought))
+}
+
+/// Whether a reply's outline names a topic, without which [`rebuild`] turns it away.
+fn has_topic(reply: &Value) -> bool {
+    crate::message(reply).is_ok_and(|text| parse(crate::strip_thinking(text)).iter().any(|line| line.kind == Kind::Topic))
+}
+
+/// A local reply, asked once more if it has no topic: a small model given the board in its own notation can write
+/// that back (`n42 [话题] Product design | n98 …`), or begin with a bare topic name, and an outline without a topic
+/// is thrown away (7 of 275 Qwen3-4B rewrites in 22 AMI meetings, #387). The second time it is asked without
+/// thinking, so under the grammar. A reply already written under it is not asked again: at temperature 0 it would
+/// only come back the same. `ask` takes whether to think, and gives the reply with whether the grammar held it.
+fn with_a_topic(mut ask: impl FnMut(bool) -> Result<(Value, bool)>, think: bool) -> Result<Value> {
+    let (reply, constrained) = ask(think)?;
+    if constrained || has_topic(&reply) {
+        return Ok(reply);
+    }
+    Ok(ask(false)?.0)
 }
 
 /// What a consolidation came to: the board rewritten, and what the model thought.
@@ -1372,7 +1438,10 @@ pub fn consolidate(provider: &Provider, graph: &Graph, history: &[Utterance], en
     let rewrite = |compact| {
         let reply = if local {
             let prompt = if compact { LOCAL_OUTLINE[usize::from(english)] } else { &instructions };
-            ask_local(provider, graph, history, english, prompt, effort != "none", compact)?
+            // Every style asks for the same T, L, K and Q lines; the compact outline also puts a status in front
+            // of every point and keeps to a smaller board.
+            let grammar = if compact { OUTLINE_GRAMMAR.to_string() } else { board_grammar(graph) };
+            with_a_topic(|think| ask_local(provider, graph, history, english, prompt, think, compact, &grammar), effort != "none")?
         } else {
             ask_remote(provider, &messages(graph, history, english, &instructions), effort)?
         };
@@ -1940,7 +2009,9 @@ mod tests {
     #[test]
     fn the_compact_outline_grammar_bounds_every_repetition() {
         // An unbounded repetition lets a model at temperature 0 loop until it runs out of room.
-        for line in OUTLINE_GRAMMAR.lines() {
+        let mut board = Graph::default();
+        board.apply(&parse_ops("T 「议题」\nL n1 「一」"));
+        for line in OUTLINE_GRAMMAR.lines().chain(board_grammar(&board).lines()) {
             let rule = line.split_once("::=").map_or("", |(_, rule)| rule);
             let outside_classes = rule.split('[').map(|part| part.split_once(']').map_or(part, |(_, rest)| rest)).collect::<String>();
             let outside_quotes: String = outside_classes.split('"').step_by(2).collect();
@@ -1961,5 +2032,74 @@ mod tests {
         assert_eq!(answer_room(&big), 2048, "the old room for a board this size");
         let mid: Graph = { let mut g = Graph::default(); g.apply(&parse_ops("T 「议题」")); for i in 0..16 { g.apply(&parse_ops(&format!("L n1 「第{i}点」"))); } g };
         assert!(answer_room(&mid) >= 17 * 64, "about 64 tokens a line");
+    }
+    /// The board of ES2004d as a small model echoed it back: its own notation, one line, no outline.
+    fn product_board() -> Graph {
+        let mut board = Graph::default();
+        board.apply(&parse_ops("T 「Product design」\nL n1 「Plastic body」\nK n2 「Cheaper」\nT 「Budget」\nL n4 「Twelve fifty a unit」"));
+        board.nodes[1].marks = vec!["圈出".into()];
+        board
+    }
+
+    #[test]
+    fn a_reply_that_echoes_the_board_has_no_topic_and_leaves_the_board_as_it_was() {
+        let board = product_board();
+        let described = board.describe();
+        assert!(described.contains("[话题] Product design"), "{described}");
+        let echoed = described.lines().collect::<Vec<_>>().join(" | ");
+        for reply in [described.as_str(), echoed.as_str(), "Product design\n  L Plastic body\n  L Cheaper"] {
+            let lines = parse(reply);
+            assert!(!lines.iter().any(|line| line.kind == Kind::Topic), "{reply}: {lines:?}");
+            assert!(rebuild(&board, &lines).unwrap_err().to_string().contains("no topic"), "{reply}");
+            assert!(!has_topic(&json!({ "choices": [{ "message": { "content": reply } }] })), "{reply}");
+        }
+    }
+
+    #[test]
+    fn a_local_reply_with_no_topic_is_asked_again_under_the_grammar() {
+        let reply = |text: &str| json!({ "choices": [{ "message": { "content": text } }] });
+        let echoed = product_board().describe().lines().collect::<Vec<_>>().join(" | ");
+        let outline = "T Product design\n  L Plastic body [圈出]\n    K Cheaper\nT Budget\n  L Twelve fifty a unit";
+        // Thought first, unconstrained, and echoed the board: asked once more without thinking, so under the grammar.
+        let mut asked = vec![];
+        let got = with_a_topic(|think| {
+            asked.push(think);
+            Ok(if think { (reply(&echoed), false) } else { (reply(outline), true) })
+        }, true).unwrap();
+        assert_eq!(asked, [true, false]);
+        let board = rebuild(&product_board(), &parse(crate::message(&got).unwrap())).unwrap();
+        assert_eq!(board.nodes.iter().filter(|n| n.kind == Kind::Topic).count(), 2);
+        // An outline with a topic is not asked again.
+        let mut asked = 0;
+        with_a_topic(|_| { asked += 1; Ok((reply(outline), false)) }, true).unwrap();
+        assert_eq!(asked, 1);
+        // Nor is a reply already under the grammar: at temperature 0 it would come back the same, and is turned away.
+        let mut asked = 0;
+        let got = with_a_topic(|_| { asked += 1; Ok((reply("T [星标]"), true)) }, false).unwrap();
+        assert_eq!(asked, 1);
+        assert!(rebuild(&product_board(), &parse(crate::message(&got).unwrap())).is_err());
+        // Asked again and still no topic: given up, so the board is left as it was.
+        let got = with_a_topic(|_| Ok((reply(&echoed), false)), true).unwrap();
+        assert!(rebuild(&product_board(), &parse(crate::message(&got).unwrap())).is_err());
+    }
+
+    #[test]
+    fn the_board_grammar_does_not_cut_a_long_board_short() {
+        let mut board = Graph::default();
+        for t in 0..20 {
+            board.apply(&parse_ops(&format!("T 「议题{t}」")));
+            let topic = board.nodes.last().unwrap().id.clone();
+            for p in 0..15 {
+                board.apply(&parse_ops(&format!("L {topic} 「第{t}题第{p}点」")));
+            }
+        }
+        let grammar = board_grammar(&board);
+        assert!(grammar.contains("topic){0,39}"), "twice the topics: {grammar}");
+        assert!(grammar.contains("){0,30}\n"), "twice the most points under one: {grammar}");
+        assert!(grammar.contains("[^\\r\\n]{0,239}"), "{grammar}");
+        // No status is required: an Assignment outline writes plain points.
+        assert!(!grammar.contains("status"), "{grammar}");
+        let small = board_grammar(&product_board());
+        assert!(small.contains("topic){0,15}") && small.contains("){0,16}\n"), "{small}");
     }
 }
