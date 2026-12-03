@@ -35,6 +35,9 @@ const ASSIGNMENT: [&str; 2] = [include_str!("../skills/board-consolidate/assignm
 const GENERAL: [&str; 2] = [include_str!("../skills/board-consolidate/general.zh.md"), include_str!("../skills/board-consolidate/general.en.md")];
 const CLASSIFY: [&str; 2] = [include_str!("../skills/board-consolidate/classify.zh.md"), include_str!("../skills/board-consolidate/classify.en.md")];
 const LOCAL_OUTLINE: [&str; 2] = [include_str!("../skills/board-consolidate/local.zh.md"), include_str!("../skills/board-consolidate/local.en.md")];
+/// What every local rewrite is held to, after its own instructions: a small model left to tidy freely writes
+/// conclusions of its own, with the wrong number, owner or reason attached (#387).
+const LOCAL_FAITHFUL: [&str; 2] = [include_str!("../skills/board-consolidate/faithful.zh.md"), include_str!("../skills/board-consolidate/faithful.en.md")];
 const LOCAL_CHECKS: [&str; 2] = [
     "\n一项待办写成同一条 L，包含动作、负责人、有效期限、数量及范围。后面如果改期，更新原条目。用整段转写核对 Q，答复可能在别的议题。把明确答复（含明确否定）合并到原来的 L，没有对应 L 才新建一条。删除已回答的 Q 及其补充；只把仍没确定的部分写成 Q。还未批准或达到门槛才考虑，保留原 Q 并在 K 写条件与审批状态。明确取消的事项在原议题保留为 L [划掉]。新增 [星标]、[划掉] 或改写的待确认 Q，结尾加〔证实决定、取消或明确待确认的连续原话〕。",
     "\nKeep each action, owner, effective deadline, quantity and scope in the same L. Apply later changes to the original item. Check each Q against the whole transcript, even across topics. Fold a confirmed answer, including a clear no, into the matching L, or write one L if there is none. Omit the answered Q and its notes. Keep only the part that is still open as a Q. Keep a pending approval as Q; give its condition and status as K. Keep a cancelled item under its topic as L [划掉]. End newly starred or struck items and rephrased pending questions with 〔the verbatim words supporting the decision, cancellation or follow-up〕.",
@@ -116,12 +119,61 @@ impl Default for Line {
 
 /// Whether the board is an outline to consolidate: it has a topic, holds no imported page, and is mostly
 /// points rather than a flow chart. A stray flow node, as a link drawn to a new name makes one, does not stop
-/// it; a flow node the outline leaves out is kept as it was.
+/// it; a flow node the outline leaves out is kept as it was. Nor does a formula, which is set aside and put back
+/// ([`set_aside`]): one "11 ÷ 4 = 2.75" used to stop every rewrite for the rest of the meeting (#387).
 pub fn applies_to(graph: &Graph) -> bool {
-    let flow = graph.nodes.iter().filter(|n| n.kind == Kind::Node).count();
-    graph.nodes.iter().any(|n| n.kind == Kind::Topic)
-        && graph.nodes.iter().all(|n| matches!(n.kind, Kind::Topic | Kind::Item | Kind::Note | Kind::Question | Kind::Node))
-        && flow * 5 <= graph.nodes.len().max(5)
+    let outline: Vec<&Node> = graph.nodes.iter().filter(|n| !set_aside(n.kind)).collect();
+    let flow = outline.iter().filter(|n| n.kind == Kind::Node).count();
+    outline.iter().any(|n| n.kind == Kind::Topic)
+        && outline.iter().all(|n| !matches!(n.kind, Kind::Region | Kind::Clip))
+        && flow * 5 <= outline.len().max(5)
+}
+
+/// What a rewrite leaves to one side and puts back as it was: a node no outline line can write, such as a formula.
+/// An imported page's blocks and clips are not among them: a board holding a page is not consolidated at all.
+fn set_aside(kind: Kind) -> bool {
+    !matches!(kind, Kind::Topic | Kind::Item | Kind::Note | Kind::Question | Kind::Node | Kind::Region | Kind::Clip)
+}
+
+/// The board as the rewrite sees it: without what is [`set_aside`], and with anything hung under one of those
+/// hung under the next node up instead.
+fn outline_view(graph: &Graph) -> Graph {
+    let mut view = graph.clone();
+    let aside: HashSet<String> = graph.nodes.iter().filter(|n| set_aside(n.kind)).map(|n| n.id.clone()).collect();
+    if aside.is_empty() {
+        return view;
+    }
+    view.nodes.retain(|n| !aside.contains(&n.id));
+    for node in &mut view.nodes {
+        let mut parent = node.parent.clone();
+        for _ in 0..graph.nodes.len() {
+            let Some(id) = parent.as_ref().filter(|id| aside.contains(*id)) else { break };
+            parent = graph.nodes.iter().find(|n| &n.id == id).and_then(|n| n.parent.clone());
+        }
+        node.parent = parent;
+    }
+    view.edges.retain(|e| !aside.contains(&e.from) && !aside.contains(&e.to));
+    view
+}
+
+/// The rewritten board with what was [`set_aside`] put back unchanged: under the node it hung from if that is still
+/// on the board, else under the nearest one above it that is, as its topic; with no such node it stands alone.
+fn put_back(old: &Graph, mut board: Graph) -> Graph {
+    for node in old.nodes.iter().filter(|n| set_aside(n.kind)) {
+        let mut kept = node.clone();
+        let mut at = node.parent.clone();
+        for _ in 0..old.nodes.len() {
+            let Some(id) = at.as_ref().filter(|id| !board.nodes.iter().any(|n| &n.id == *id)) else { break };
+            at = old.nodes.iter().find(|n| &n.id == id).and_then(|n| n.parent.clone());
+        }
+        kept.parent = at.filter(|id| board.nodes.iter().any(|n| &n.id == id));
+        board.nodes.push(kept);
+    }
+    let on_board = |id: &str| board.nodes.iter().any(|n| n.id == id);
+    let aside = |id: &str| old.nodes.iter().any(|n| n.id == id && set_aside(n.kind));
+    let links: Vec<_> = old.edges.iter().filter(|e| (aside(&e.from) || aside(&e.to)) && on_board(&e.from) && on_board(&e.to)).cloned().collect();
+    board.edges.extend(links);
+    board
 }
 
 /// The outline the model wrote, line by line. A line it could not read is left out.
@@ -968,6 +1020,192 @@ fn keep_changed_items(old: &Graph, clauses: &[String], known_items: &[String], l
     }
 }
 
+/// The words a text is compared by: each run of Latin letters or digits as one, each CJK character as one, and the
+/// commonest small English words left out.
+fn tokens(text: &str) -> HashSet<String> {
+    const SMALL: [&str; 14] = ["the", "a", "an", "of", "to", "and", "for", "in", "on", "at", "is", "be", "with", "by"];
+    let mut found = HashSet::new();
+    let mut word = String::new();
+    for c in text.chars().flat_map(char::to_lowercase).chain([' ']) {
+        let cjk = c as u32 >= 0x2E80 && c.is_alphanumeric();
+        if c.is_alphanumeric() && !cjk {
+            word.push(c);
+            continue;
+        }
+        if !word.is_empty() && !SMALL.contains(&word.as_str()) {
+            found.insert(std::mem::take(&mut word));
+        }
+        word.clear();
+        if cjk {
+            found.insert(c.to_string());
+        }
+    }
+    found
+}
+
+/// How much of `text`'s words are in `other`, from 0 to 1.
+fn share_in(text: &HashSet<String>, other: &HashSet<String>) -> f64 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    text.intersection(other).count() as f64 / text.len() as f64
+}
+
+/// A run of digits as it is compared: without leading zeros.
+fn digits(run: &str) -> String {
+    let trimmed = run.trim_start_matches('0');
+    if trimmed.is_empty() { "0".into() } else { trimmed.into() }
+}
+
+/// Every number a text holds, in digits ("12.50" as 12 and 50) or in English words ("twelve fifty" as 12 and 50,
+/// "twenty-five" as 25 as well as 20 and 5).
+fn numbers_in(text: &str, found: &mut HashSet<String>) {
+    for run in text.split(|c: char| !c.is_ascii_digit()).filter(|run| !run.is_empty()) {
+        found.insert(digits(run));
+    }
+    const UNITS: [&str; 20] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+        "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+    const TENS: [&str; 8] = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+    // The number being read, and whether a unit or a ten may still add to it ("twenty five", "a hundred and ten").
+    let (mut value, mut unit_next, mut ten_next): (Option<u64>, bool, bool) = (None, false, false);
+    for word in text.split(|c: char| !c.is_ascii_alphabetic()).filter(|w| !w.is_empty()).map(str::to_ascii_lowercase).chain([String::new()]) {
+        let unit = UNITS.iter().position(|u| *u == word).map(|n| n as u64);
+        let ten = TENS.iter().position(|t| *t == word).map(|n| n as u64 * 10 + 20);
+        let scale = match word.as_str() { "hundred" => Some(100), "thousand" => Some(1000), "million" => Some(1_000_000), _ => None };
+        if word == "and" && value.is_some() {
+            continue;
+        }
+        if let Some(n) = unit.or(ten) {
+            found.insert(n.to_string());
+        }
+        let continues = (unit.is_some() && unit_next) || (ten.is_some() && ten_next) || scale.is_some();
+        if !continues {
+            if let Some(v) = value.take() {
+                found.insert(v.to_string());
+            }
+        }
+        match (unit, ten, scale) {
+            (Some(n), _, _) => (value, unit_next, ten_next) = (Some(value.unwrap_or(0) + n), false, false),
+            (_, Some(n), _) => (value, unit_next, ten_next) = (Some(value.unwrap_or(0) + n), true, false),
+            (_, _, Some(n)) => (value, unit_next, ten_next) = (Some(value.unwrap_or(1) * n), true, true),
+            _ => {}
+        }
+    }
+}
+
+/// Whether every number in `label` was written on the board or said: "12.25" needs both 12 and 25. A run of
+/// digits after a point may gain or lose a last zero, as "12.5" is the "12.50" said.
+fn numbers_hold(label: &str, known: &HashSet<String>) -> bool {
+    label.split(|c: char| !c.is_ascii_digit()).filter(|run| !run.is_empty()).all(|run| {
+        let run = digits(run);
+        known.contains(&run) || known.contains(&format!("{run}0")) || run.strip_suffix('0').is_some_and(|less| known.contains(less))
+    })
+}
+
+/// Currencies, each by the ways it is written.
+const CURRENCIES: [&[&str]; 4] = [
+    &["$", "dollar", "dollars", "usd"],
+    &["€", "euro", "euros", "eur"],
+    &["£", "pound", "pounds", "gbp", "quid"],
+    &["¥", "元", "yuan", "rmb", "人民币", "yen", "円", "jpy", "cny"],
+];
+
+/// The currencies a text names.
+fn currencies(text: &str) -> Vec<usize> {
+    let words = tokens(text);
+    let lower = text.to_lowercase();
+    (0..CURRENCIES.len()).filter(|&at| CURRENCIES[at].iter().any(|name| if name.is_ascii() && name.chars().all(|c| c.is_ascii_alphabetic()) { words.contains(*name) } else { lower.contains(name) })).collect()
+}
+
+/// A last check on a local rewrite against what the board and the discussion hold, apart from the model: a 4B
+/// model tidying a board writes figures of its own ("$12.25/unit" for 12.50 EUR) and loses decisions.
+/// - A line with a number or a currency that is neither on the board (`whole`, formulas too) nor in what was heard
+///   goes back to the words of the board's node most like it, or, with none like it, goes with its branch.
+/// - A decision or action on the board (a point starred, or with the status Decided or Action) that no line keeps,
+///   by its words or most of them, is put back under its topic.
+fn keep_to_the_record(whole: &Graph, old: &Graph, heard: &[Utterance], lines: &mut Vec<Line>) {
+    let mut known = HashSet::new();
+    let mut said = String::new();
+    for node in &whole.nodes {
+        for label in std::iter::once(&node.label).chain(&node.aliases) {
+            numbers_in(label, &mut known);
+            said.push_str(label);
+            said.push('\n');
+        }
+    }
+    for utterance in &heard[heard.len().saturating_sub(HISTORY_LINES)..] {
+        numbers_in(&utterance.text, &mut known);
+        said.push_str(&utterance.text);
+        said.push('\n');
+    }
+    let known_currencies = currencies(&said);
+    let holds = |label: &str| numbers_hold(label, &known) && currencies(label).iter().all(|c| known_currencies.contains(c));
+    let mut taken: HashSet<String> = lines.iter().map(|line| key(&line.label)).collect();
+    let mut dropped: Option<usize> = None;
+    let mut at = 0;
+    while at < lines.len() {
+        let line = &lines[at];
+        if dropped.is_some_and(|depth| line.kind != Kind::Topic && line.depth > depth) {
+            lines.remove(at);
+            continue;
+        }
+        dropped = None;
+        if holds(&line.label) {
+            at += 1;
+            continue;
+        }
+        let words_of_line = tokens(&line.label);
+        let closest = old.nodes.iter()
+            .filter(|node| !taken.contains(&key(&node.label)))
+            .map(|node| (share_in(&words_of_line, &tokens(words(node))), node))
+            .filter(|(share, _)| *share >= 0.5)
+            .max_by(|a, b| a.0.total_cmp(&b.0));
+        match closest {
+            Some((_, node)) => {
+                taken.insert(key(&node.label));
+                lines[at].label = words(node).to_owned();
+                at += 1;
+            }
+            // A topic stays: losing one would take every point under it along.
+            None if line.kind == Kind::Topic => at += 1,
+            None => {
+                dropped = Some(line.depth);
+                lines.remove(at);
+            }
+        }
+    }
+
+    let decided = |node: &Node| {
+        node.marks.iter().any(|mark| mark == "星标")
+            || status_of_node(node).is_some_and(|status| matches!(status, "结论" | "待办" | "Decided" | "Decision" | "Action"))
+    };
+    for node in old.nodes.iter().filter(|n| matches!(n.kind, Kind::Item | Kind::Note) && decided(n)) {
+        let names: Vec<String> = std::iter::once(&node.label).chain(&node.aliases).map(|label| key(label)).collect();
+        let own = tokens(words(node));
+        if lines.iter().any(|line| line.kind != Kind::Topic && (names.contains(&key(&line.label)) || share_in(&own, &tokens(&line.label)) >= 0.5)) {
+            continue;
+        }
+        // Its topic on the board, found again in the outline by its words; else the last topic written.
+        let mut topic = None;
+        let mut up = node.parent.as_deref();
+        for _ in 0..old.nodes.len() {
+            let Some(parent) = up.and_then(|id| old.nodes.iter().find(|n| n.id == id)) else { break };
+            if parent.kind == Kind::Topic {
+                topic = Some(key(&parent.label));
+                break;
+            }
+            up = parent.parent.as_deref();
+        }
+        let section = topic.and_then(|topic| lines.iter().position(|line| line.kind == Kind::Topic && key(&line.label) == topic))
+            .or_else(|| lines.iter().rposition(|line| line.kind == Kind::Topic));
+        let Some(section) = section else { continue };
+        let end = lines.iter().enumerate().skip(section + 1).find(|(_, line)| line.kind == Kind::Topic).map_or(lines.len(), |(i, _)| i);
+        let status = status_of_node(node).and_then(|status| alcyo_board::graph::STATUSES.into_iter().find(|known| *known == status));
+        let by = node.extra.get("by").and_then(Value::as_str).map(str::to_owned);
+        lines.insert(end, Line { depth: 1, kind: Kind::Item, label: words(node).to_owned(), status, marks: node.marks.clone(), by, ..Line::default() });
+    }
+}
+
 /// The board the outline describes, keeping each node that was on the board before under its id, with who
 /// raised it, its ink and what else it carried. A topic is always at the top; a line deeper than the one
 /// before it goes under that one.
@@ -1414,12 +1652,19 @@ pub struct Consolidated {
 /// one to consolidate. `system` replaces the instructions, and the question, to try other wording without
 /// building again.
 pub fn consolidate(provider: &Provider, graph: &Graph, history: &[Utterance], english: bool, system: Option<&str>, effort: &str, when: When) -> Result<Option<Consolidated>> {
+    if !applies_to(graph) {
+        return Ok(None);
+    }
+    // Formulas and the like are kept out of the rewrite and put back after it.
+    let whole = graph;
+    let view = outline_view(graph);
+    let graph = &view;
     let wanted = match when {
         When::Piled => needed(graph),
         When::Final => needed(graph) || (history.len() >= FINAL_LINES && graph.nodes.len() >= FINAL_LEAST),
         When::Asked => true,
     };
-    if !applies_to(graph) || !wanted {
+    if !wanted {
         return Ok(None);
     }
     let _purpose = alcyo_diag::Purpose::set("consolidate");
@@ -1432,12 +1677,14 @@ pub fn consolidate(provider: &Provider, graph: &Graph, history: &[Utterance], en
         let mut instructions = style.unwrap_or(Style::General).system(english);
         if verify {
             instructions.push_str(LOCAL_CHECKS[usize::from(english)]);
+            instructions.push_str(LOCAL_FAITHFUL[usize::from(english)]);
         }
         instructions
     }, str::to_string);
     let rewrite = |compact| {
         let reply = if local {
-            let prompt = if compact { LOCAL_OUTLINE[usize::from(english)] } else { &instructions };
+            let compact_prompt = format!("{}{}", LOCAL_OUTLINE[usize::from(english)], LOCAL_FAITHFUL[usize::from(english)]);
+            let prompt = if compact { &compact_prompt } else { &instructions };
             // Every style asks for the same T, L, K and Q lines; the compact outline also puts a status in front
             // of every point and keeps to a smaller board.
             let grammar = if compact { OUTLINE_GRAMMAR.to_string() } else { board_grammar(graph) };
@@ -1459,6 +1706,7 @@ pub fn consolidate(provider: &Provider, graph: &Graph, history: &[Utterance], en
                     keep_spoken_positions(graph, history, &mut lines);
                 }
             }
+            keep_to_the_record(whole, graph, history, &mut lines);
         }
         let rebuilt = rebuild(graph, &lines).map_err(|e| {
             let head: String = outline.lines().take(6).collect::<Vec<_>>().join(" | ");
@@ -1474,7 +1722,7 @@ pub fn consolidate(provider: &Provider, graph: &Graph, history: &[Utterance], en
         result => result?,
     };
     Ok(Some(Consolidated {
-        graph: rebuilt,
+        graph: put_back(whole, rebuilt),
         outline,
         thinking: crate::reasoning(&reply).unwrap_or_default().to_string(),
         ms: started.elapsed().as_millis(),
@@ -1919,6 +2167,77 @@ mod tests {
         small.apply(&parse_ops("T 议题\nL 议题 一"));
         assert!(consolidate(&provider, &small, &heard, false, None, "high", When::Final).unwrap().is_none(), "too small to organise");
         assert!(consolidate(&provider, &tidy, &heard[..5], false, None, "high", When::Final).unwrap().is_none(), "a short exchange is left as drawn");
+    }
+
+    #[test]
+    fn a_board_with_a_formula_is_still_consolidated_and_keeps_the_formula() {
+        // ES2004d: one formula switched every rewrite off for the rest of the meeting, 52 nodes back up to 267.
+        let mut old = Graph::default();
+        old.apply(&parse_ops("T 「Budget」\nL n1 「Four remotes per pack」\nF n2 「11 ÷ 4 = 2.75」\nL n1 「Cost is too high」\nL n1 「Cost really is too high」"));
+        let formula = old.nodes.iter().find(|n| n.kind == Kind::Formula).unwrap().clone();
+        assert_eq!(formula.parent.as_deref(), Some("n2"));
+        assert!(applies_to(&old));
+        let view = outline_view(&old);
+        assert!(view.nodes.iter().all(|n| n.kind != Kind::Formula));
+        assert!(applies_to(&view));
+
+        // The point it hung from is still there: it stays under it, as it was.
+        let kept = put_back(&old, rebuild(&view, &parse("T Budget\n  L Four remotes per pack\n  L Cost is too high")).unwrap());
+        let back = kept.nodes.iter().find(|n| n.id == formula.id).unwrap();
+        assert_eq!((back.kind, back.label.as_str(), back.parent.as_deref()), (Kind::Formula, "11 ÷ 4 = 2.75", Some("n2")));
+        assert_eq!(kept.nodes.iter().filter(|n| n.kind == Kind::Formula).count(), 1);
+        // The point was rewritten into another: the formula goes under its topic.
+        let merged = put_back(&old, rebuild(&view, &parse("T Budget\n  L Packs of four; cost is too high")).unwrap());
+        let back = merged.nodes.iter().find(|n| n.id == formula.id).unwrap();
+        assert_eq!(back.parent.as_deref(), Some("n1"));
+
+        // A page still stops it: that board is being read, not tidied.
+        old.nodes.push(Node::new(NodeData { id: "p1".into(), label: "page".into(), aliases: vec![], kind: Kind::Region, parent: None, group: None, marks: vec![], icon: None, ink: "ink".into(), extra: Map::new() }));
+        assert!(!applies_to(&old));
+    }
+
+    #[test]
+    fn a_number_nobody_said_goes_back_to_the_board() {
+        let mut old = Graph::default();
+        old.apply(&parse_ops("T 「Budget」\nL n1 「Production cost 12.50 EUR per unit」\nL n1 「Selling price 30 euro」"));
+        let heard = [Utterance { speaker: Some("A".into()), text: "We have twelve fifty per unit, and three point five million in sales.".into(), pointing: vec![] }];
+        let mut lines = parse("T Budget\n  L Production cost 12.25 EUR per unit\n  L Budget feasible at $12.50/unit; requires feasibility study\n    K Study by Friday\n  L Sales target 3.5 million\n  L Selling price 30 euro");
+        keep_to_the_record(&old, &old, &heard, &mut lines);
+        let labels: Vec<&str> = lines.iter().map(|l| l.label.as_str()).collect();
+        // 12.25 was never said: the board's own words come back. A dollar nobody named has no node like it, so
+        // that point goes with its branch. Spoken numbers and figures from the board hold.
+        assert_eq!(labels, ["Budget", "Production cost 12.50 EUR per unit", "Sales target 3.5 million", "Selling price 30 euro"]);
+        let mut known = HashSet::new();
+        numbers_in("twenty-five, a hundred and ten, 12.5", &mut known);
+        assert!(["25", "110", "12", "5"].iter().all(|n| known.contains(*n)), "{known:?}");
+        assert!(numbers_hold("12.50 and 25", &known) && !numbers_hold("12.75", &known));
+    }
+
+    #[test]
+    fn a_decision_on_the_board_survives_a_rewrite_that_lost_it() {
+        let mut old = Graph::default();
+        old.apply(&parse_ops("T 「Design」\nL n1 「Decided: kinetic battery」\nL n1 「Rubber case」\nM n3 星标\nL n1 「Ask the marketing team」\nT 「Costs」"));
+        old.nodes.iter_mut().find(|n| n.label.contains("kinetic")).unwrap().extra.insert("by".into(), json!("C"));
+        let mut lines = parse("T Design\n  L Ask the marketing team\nT Costs\n  L Option: Solar cells");
+        keep_to_the_record(&old, &old, &[], &mut lines);
+        let written: Vec<(String, Option<&str>)> = lines.iter().map(|l| (shown(l), l.by.as_deref())).collect();
+        let expected: Vec<(String, Option<&str>)> = vec![("Design".into(), None), ("Ask the marketing team".into(), None), ("Decided: kinetic battery".into(), Some("C")), ("Rubber case".into(), None)];
+        assert_eq!(written[..4], expected[..]);
+        assert_eq!(lines[3].marks, ["星标"]);
+        // A decision the rewrite kept in other words is not written twice.
+        let mut lines = parse("T Design\n  L Decided: the kinetic battery [星标]\n  L A rubber case [星标]");
+        keep_to_the_record(&old, &old, &[], &mut lines);
+        assert_eq!(lines.len(), 3);
+    }
+
+    #[test]
+    fn every_local_rewrite_is_told_to_keep_to_what_was_said() {
+        for english in [false, true] {
+            let rules = LOCAL_FAITHFUL[usize::from(english)];
+            assert!(rules.lines().count() <= 7, "short, for a 4B model");
+        }
+        assert!(LOCAL_FAITHFUL[1].contains("Copy numbers, currencies, units, names and owners exactly"));
+        assert!(LOCAL_FAITHFUL[1].contains("Never add a reason, benefit, trade-off, conclusion"));
     }
 
     #[test]

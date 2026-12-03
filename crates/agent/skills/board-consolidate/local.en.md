@@ -3,7 +3,7 @@ Turn the discussion into a board people can scan. Drop filler, restatements and 
 Output one node per line, indented two spaces per level:
 T Agenda topic
   L One proposal, decision or action
-    K An optional reason or detail
+    K A reason or detail someone said
   Q A pending issue
 
 - Use the concrete agenda topics as T, with their wording from the meeting. Skip the overall meeting title. Put the independent items at the same level, even if the options share a channel or strategy. Use at most one K per item, combining related specifics in it.
