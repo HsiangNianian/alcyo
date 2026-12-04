@@ -620,35 +620,81 @@ fn id_outline(graph: &Graph) -> String {
     lines.join("\n")
 }
 
+/// The most a repetition in a grammar may expand to in llama.cpp, in rules (llama-grammar.cpp,
+/// `MAX_REPETITION_THRESHOLD`): `X{m,n}` costs the rules `X` made, times `n` (or `m`, or 1 for `*`), and a grammar
+/// at or over it is refused, "failed to parse grammar" (b9870 refuses at 2000, the app's alcyo-b11954-3 over it).
+/// Every repetition below is of one named rule, so it costs only its count.
+const GRAMMAR_REPEATS: usize = 2000;
+
+/// `rule` repeated up to `most` times, or any number of times where `most` is past what llama.cpp takes: then the
+/// room to answer bounds it.
+fn up_to(rule: &str, most: usize) -> String {
+    if most < GRAMMAR_REPEATS { format!("{rule}{{0,{most}}}") } else { format!("{rule}*") }
+}
+
+/// The ids as one GBNF expression, a tree of their characters rather than a flat list (`"n" ("1" ("2" | "3")? |
+/// "2")`), so the model choosing an id keeps a few grammar stacks alive rather than one per id.
+fn id_tree(ids: &[&str]) -> String {
+    let mut firsts: Vec<char> = vec![];
+    for c in ids.iter().filter_map(|id| id.chars().next()) {
+        if !firsts.contains(&c) {
+            firsts.push(c);
+        }
+    }
+    let literal = |c: char| match c {
+        '"' => "\"\\\"\"".to_string(),
+        '\\' => "\"\\\\\"".to_string(),
+        c => format!("\"{c}\""),
+    };
+    firsts
+        .into_iter()
+        .map(|c| {
+            let rests: Vec<&str> = ids.iter().filter_map(|id| id.strip_prefix(c)).collect();
+            let ends = rests.contains(&"");
+            let longer: Vec<&str> = rests.into_iter().filter(|rest| !rest.is_empty()).collect();
+            if longer.is_empty() {
+                literal(c)
+            } else {
+                format!("{} ({}){}", literal(c), id_tree(&longer), if ends { "?" } else { "" })
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
 /// The form of a local rewrite: every line names a note on the board by its id, a topic line only a topic or a new
 /// heading of at most six words in quotes, with notes merged into it and a status from [`SETTINGS`] after it. Every
-/// repetition is bounded, by the board: a model that falls into repeating itself stops at a board's worth of lines
-/// rather than at the end of its room.
+/// repetition is of a named rule and bounded by the board, so a model that falls into repeating itself stops at a
+/// board's worth of lines rather than at the end of its room, and llama.cpp takes it ([`GRAMMAR_REPEATS`]).
 fn id_grammar(graph: &Graph) -> String {
-    let quoted = |id: &str| format!("\"{}\"", id.replace('\\', "\\\\").replace('"', "\\\""));
-    let topics: Vec<String> = graph.nodes.iter().filter(|n| n.kind == Kind::Topic).map(|n| quoted(&n.id)).collect();
-    let ids: Vec<String> = graph.nodes.iter().map(|n| quoted(&n.id)).collect();
+    let topics: Vec<&str> = graph.nodes.iter().filter(|n| n.kind == Kind::Topic).map(|n| n.id.as_str()).collect();
+    let ids: Vec<&str> = graph.nodes.iter().map(|n| n.id.as_str()).collect();
     let most_details = graph.nodes.iter().map(|n| graph.nodes.iter().filter(|m| m.parent.as_deref() == Some(n.id.as_str())).count()).max().unwrap_or(0);
-    let heading = if topics.is_empty() { "title".to_string() } else { "(topicid | title)".to_string() };
+    let heading = if topics.is_empty() { "title" } else { "(topicid | title)" };
     let settings = SETTINGS.iter().map(|(word, _)| format!("\"{word}\"")).collect::<Vec<_>>().join(" | ");
     let mut grammar = format!(
         r#"
-root ::= topic ("\n" "\n"? topic){{0,{more_topics}}} "\n"?
-topic ::= "T " {heading} ("\n  " ("L " | "Q ") note ("\n    " ("K " | "L " | "Q ") note){{0,{details}}}){{0,{points}}}
-note ::= id (" +" id){{0,{MERGED}}} (" " setting)?
+root ::= topic {more_topics} "\n"?
+next-topic ::= "\n" "\n"? topic
+topic ::= "T " {heading} {points}
+point ::= "\n  " ("L " | "Q ") note {details}
+detail ::= "\n    " ("K " | "L " | "Q ") note
+note ::= id {merges} (" " setting)?
+merge ::= " +" id
 setting ::= {settings}
 title ::= "\"" word (" " word){{0,{more_words}}} "\""
 word ::= [^ "\r\n]{{1,{HEADING_WORD}}}
 id ::= {ids}
 "#,
-        more_topics = (topics.len() * 2).max(LEAST_TOPICS) - 1,
-        details = most_details.max(LEAST_DETAILS),
-        points = graph.nodes.len(),
+        more_topics = up_to("next-topic", (topics.len() * 2).max(LEAST_TOPICS) - 1),
+        points = up_to("point", graph.nodes.len()),
+        details = up_to("detail", most_details.max(LEAST_DETAILS)),
+        merges = up_to("merge", MERGED),
         more_words = HEADING_WORDS - 1,
-        ids = ids.join(" | "),
+        ids = id_tree(&ids),
     );
     if !topics.is_empty() {
-        grammar.push_str(&format!("topicid ::= {}\n", topics.join(" | ")));
+        grammar.push_str(&format!("topicid ::= {}\n", id_tree(&topics)));
     }
     grammar
 }
@@ -1468,19 +1514,282 @@ mod tests {
         assert_eq!(new.nodes.iter().find(|n| n.kind == Kind::Formula).unwrap().parent.as_deref(), Some("n2"));
     }
 
+    /// The strings an [`id_tree`] expression admits: literals, groups, `|` and `?`, which is all it writes.
+    fn admitted(expr: &str) -> Vec<String> {
+        fn alt(s: &[char], at: &mut usize) -> Vec<String> {
+            let mut all = seq(s, at);
+            while *at < s.len() && s[*at] == '|' {
+                *at += 1;
+                all.extend(seq(s, at));
+            }
+            all
+        }
+        fn seq(s: &[char], at: &mut usize) -> Vec<String> {
+            let mut so_far = vec![String::new()];
+            loop {
+                while *at < s.len() && s[*at] == ' ' {
+                    *at += 1;
+                }
+                if *at >= s.len() || matches!(s[*at], '|' | ')') {
+                    return so_far;
+                }
+                let mut next = if s[*at] == '"' {
+                    *at += 1;
+                    let mut lit = String::new();
+                    while s[*at] != '"' {
+                        if s[*at] == '\\' {
+                            *at += 1;
+                        }
+                        lit.push(s[*at]);
+                        *at += 1;
+                    }
+                    *at += 1;
+                    vec![lit]
+                } else {
+                    assert_eq!(s[*at], '(');
+                    *at += 1;
+                    let inner = alt(s, at);
+                    assert_eq!(s[*at], ')');
+                    *at += 1;
+                    inner
+                };
+                if *at < s.len() && s[*at] == '?' {
+                    *at += 1;
+                    next.push(String::new());
+                }
+                so_far = so_far.iter().flat_map(|a| next.iter().map(move |b| format!("{a}{b}"))).collect();
+            }
+        }
+        let chars: Vec<char> = expr.chars().collect();
+        let mut at = 0;
+        let mut all = alt(&chars, &mut at);
+        assert_eq!(at, chars.len(), "{expr}");
+        all.sort();
+        all
+    }
+
+    /// llama.cpp's check on a grammar's repetitions, as llama-grammar.cpp does it while parsing (parse_sequence and
+    /// handle_repetitions, b9870, the stricter of it and the app's alcyo-b11954-3): `X{m,n}` costs the symbols `X`
+    /// made (1 for a literal, class or rule name; for a group, every symbol named or generated inside it, itself
+    /// included), times `n`, else `m`, else 1, and is refused at 2000; a count over 2000 is refused outright. The
+    /// largest cost, or why it would be refused.
+    fn llama_repetition_cost(grammar: &str) -> Result<u64, String> {
+        struct Parser<'a> {
+            s: &'a [u8],
+            at: usize,
+            names: HashSet<String>,
+            symbols: u64,
+            worst: u64,
+        }
+        impl Parser<'_> {
+            fn peek(&self) -> u8 {
+                self.s.get(self.at).copied().unwrap_or(0)
+            }
+            fn space(&mut self, nested: bool) {
+                loop {
+                    match self.peek() {
+                        b' ' | b'\t' => self.at += 1,
+                        b'\r' | b'\n' if nested => self.at += 1,
+                        b'#' => while !matches!(self.peek(), b'\n' | 0) { self.at += 1 },
+                        _ => return,
+                    }
+                }
+            }
+            fn name(&mut self) -> String {
+                let start = self.at;
+                while self.peek().is_ascii_alphanumeric() || matches!(self.peek(), b'-' | b'_') {
+                    self.at += 1;
+                }
+                String::from_utf8_lossy(&self.s[start..self.at]).into_owned()
+            }
+            fn symbol(&mut self, name: String) {
+                if self.names.insert(name) {
+                    self.symbols += 1;
+                }
+            }
+            fn number(&mut self) -> Option<u64> {
+                let start = self.at;
+                while self.peek().is_ascii_digit() {
+                    self.at += 1;
+                }
+                std::str::from_utf8(&self.s[start..self.at]).ok()?.parse().ok()
+            }
+            fn alternates(&mut self, nested: bool) -> Result<(), String> {
+                self.sequence(nested)?;
+                while self.peek() == b'|' {
+                    self.at += 1;
+                    self.space(true);
+                    self.sequence(nested)?;
+                }
+                Ok(())
+            }
+            fn repeat(&mut self, made: &mut u64, min: u64, max: Option<u64>) -> Result<(), String> {
+                if min > 2000 || max.is_some_and(|max| max > 2000) {
+                    return Err(format!("{min}..{max:?} repetitions"));
+                }
+                let times = match max {
+                    Some(max) if max > 0 => max,
+                    _ if min > 0 => min,
+                    _ => 1,
+                };
+                let cost = *made * times;
+                self.worst = self.worst.max(cost);
+                if cost >= 2000 {
+                    return Err(format!("a repetition costing {made} x {times} rules"));
+                }
+                self.symbols += max.map_or(1, |max| max - min);
+                *made = cost;
+                Ok(())
+            }
+            fn sequence(&mut self, nested: bool) -> Result<(), String> {
+                let mut made = 1;
+                loop {
+                    match self.peek() {
+                        quote @ (b'"' | b'[') => {
+                            let end = if quote == b'"' { b'"' } else { b']' };
+                            self.at += 1;
+                            while self.peek() != end {
+                                if self.peek() == 0 {
+                                    return Err("unterminated".into());
+                                }
+                                if self.peek() == b'\\' {
+                                    self.at += 1;
+                                }
+                                self.at += 1;
+                            }
+                            self.at += 1;
+                            made = 1;
+                        }
+                        b'(' => {
+                            self.at += 1;
+                            self.space(true);
+                            let before = self.symbols;
+                            self.symbols += 1;
+                            self.alternates(true)?;
+                            if self.peek() != b')' {
+                                return Err(format!("expecting ')' at {}", self.at));
+                            }
+                            self.at += 1;
+                            made = (self.symbols - before).max(1);
+                        }
+                        b'*' => { self.at += 1; self.repeat(&mut made, 0, None)?; }
+                        b'+' => { self.at += 1; self.repeat(&mut made, 1, None)?; }
+                        b'?' => { self.at += 1; self.repeat(&mut made, 0, Some(1))?; }
+                        b'{' => {
+                            self.at += 1;
+                            let min = self.number().unwrap_or(0);
+                            let max = if self.peek() == b',' {
+                                self.at += 1;
+                                self.number()
+                            } else {
+                                Some(min)
+                            };
+                            if self.peek() != b'}' {
+                                return Err(format!("expecting '}}' at {}", self.at));
+                            }
+                            self.at += 1;
+                            self.repeat(&mut made, min, max)?;
+                        }
+                        c if c.is_ascii_alphanumeric() || c == b'-' || c == b'_' => {
+                            let name = self.name();
+                            self.symbol(name);
+                            made = 1;
+                        }
+                        _ => return Ok(()),
+                    }
+                    self.space(nested);
+                }
+            }
+        }
+        let mut p = Parser { s: grammar.as_bytes(), at: 0, names: HashSet::new(), symbols: 0, worst: 0 };
+        loop {
+            p.space(true);
+            if p.peek() == 0 {
+                return Ok(p.worst);
+            }
+            let name = p.name();
+            if name.is_empty() {
+                return Err(format!("expecting a rule name at {}", p.at));
+            }
+            p.symbol(name);
+            p.space(false);
+            if !p.s[p.at..].starts_with(b"::=") {
+                return Err(format!("expecting ::= at {}", p.at));
+            }
+            p.at += 3;
+            p.space(true);
+            p.alternates(false)?;
+            if !matches!(p.peek(), b'\n' | b'\r' | 0) {
+                return Err(format!("expecting the end of a rule at {}", p.at));
+            }
+        }
+    }
+
+    /// A board as a long meeting draws it: `topics` topics sharing `nodes` nodes, a few of them notes under a point.
+    fn big_board(topics: usize, nodes: usize) -> Graph {
+        let mut board = Graph::default();
+        let mut topic_ids = vec![];
+        for t in 0..topics {
+            board.apply(&parse_ops(&format!("T 「Topic {t}」")));
+            topic_ids.push(board.nodes.last().unwrap().id.clone());
+        }
+        let mut last_point = None;
+        for i in 0..nodes - topics {
+            match (&last_point, i % 5 == 4) {
+                (Some(point), true) => board.apply(&parse_ops(&format!("K {point} 「Detail {i}」"))),
+                _ => {
+                    board.apply(&parse_ops(&format!("L {} 「Point {i}」", topic_ids[i % topics])));
+                    last_point = Some(board.nodes.last().unwrap().id.clone());
+                }
+            };
+        }
+        assert_eq!(board.nodes.len(), nodes);
+        board
+    }
+
+    #[test]
+    fn llama_cpp_takes_the_grammar_of_a_long_meetings_board() {
+        // The grammar #400 first wrote, a repetition of a group inside a repetition: llama.cpp b9870 refused it for
+        // 259 of 262 rewrites ("number of rules that are going to be repeated multiplied by the new repetition
+        // exceeds sane defaults"). The check here says the same of it.
+        let nested = r#"
+root ::= topic ("\n" "\n"? topic){0,15} "\n"?
+topic ::= "T " (topicid | title) ("\n  " ("L " | "Q ") note ("\n    " ("K " | "L " | "Q ") note){0,8}){0,154}
+note ::= id (" +" id){0,4} (" " setting)?
+"#;
+        assert!(llama_repetition_cost(nested).is_err());
+        for (topics, nodes) in [(2, 9), (12, 154), (30, 300), (60, 1200)] {
+            let board = big_board(topics, nodes);
+            let grammar = id_grammar(&board);
+            let cost = llama_repetition_cost(&grammar).unwrap_or_else(|e| panic!("{topics} topics, {nodes} nodes: {e}\n{grammar}"));
+            assert!(cost < GRAMMAR_REPEATS as u64, "{cost}");
+            assert_eq!(admitted(grammar.lines().find_map(|l| l.strip_prefix("id ::= ")).unwrap()).len(), nodes);
+        }
+        // Past what llama.cpp counts, the room to answer bounds it instead.
+        let board = big_board(10, 2100);
+        let grammar = id_grammar(&board);
+        assert!(grammar.contains("point*"), "{}", grammar.lines().take(5).collect::<Vec<_>>().join("\n"));
+        assert!(llama_repetition_cost(&grammar).is_ok());
+    }
+
     #[test]
     fn the_grammar_admits_only_ids_on_the_board() {
         let board = prices_board();
         let grammar = id_grammar(&board);
         let rule = |name: &str| grammar.lines().find_map(|line| line.strip_prefix(&format!("{name} ::= "))).unwrap_or_else(|| panic!("no {name}: {grammar}")).to_string();
-        let alternatives = |rule: String| rule.split(" | ").map(|id| id.trim_matches('"').to_string()).collect::<Vec<_>>();
-        assert_eq!(alternatives(rule("id")), board.nodes.iter().map(|n| n.id.clone()).collect::<Vec<_>>());
-        assert_eq!(alternatives(rule("topicid")), ["n1", "n7"]);
-        assert_eq!(alternatives(rule("setting")), ["decided", "action", "open"]);
+        let mut ids: Vec<String> = board.nodes.iter().map(|n| n.id.clone()).collect();
+        ids.sort();
+        assert_eq!(admitted(&rule("id")), ids);
+        assert_eq!(admitted(&rule("topicid")), ["n1", "n7"]);
+        assert_eq!(admitted(&rule("setting")), ["action", "decided", "open"]);
+        // A tree, not a list: one id a prefix of another, and an id with a quote in it.
+        assert_eq!(id_tree(&["n1", "n12", "n13", "n2"]), r#""n" ("1" ("2" | "3")? | "2")"#);
+        assert_eq!(admitted(&id_tree(&["n1", "n12", "n13", "n2", "a\"b"])), ["a\"b", "n1", "n12", "n13", "n2"]);
         // The only words it lets the model write are a heading's: six words at most, in quotes.
         assert_eq!(rule("title"), r#""\"" word (" " word){0,5} "\"""#);
-        assert!(rule("topic").starts_with("\"T \" (topicid | title)"), "{grammar}");
-        assert!(rule("note").starts_with("id (\" +\" id){0,4}"), "{grammar}");
+        assert_eq!(rule("topic"), format!("\"T \" (topicid | title) point{{0,{}}}", board.nodes.len()), "every note may stand under one topic");
+        assert_eq!(rule("note"), "id merge{0,4} (\" \" setting)?");
+        assert_eq!(rule("root"), "topic next-topic{0,15} \"\\n\"?", "every topic may be written twice over");
         // An unbounded repetition lets a model at temperature 0 loop until it runs out of room.
         for line in grammar.lines() {
             let rule = line.split_once("::=").map_or("", |(_, rule)| rule);
@@ -1488,9 +1797,6 @@ mod tests {
             let outside_quotes: String = outside_classes.split("\\\"").collect::<String>().split('"').step_by(2).collect();
             assert!(!outside_quotes.contains(['*', '+']), "unbounded in: {line}");
         }
-        // Every note may stand under one topic, and every topic be written twice over.
-        assert!(rule("topic").ends_with(&format!("{{0,{}}}", board.nodes.len())), "{grammar}");
-        assert!(rule("root").contains("topic){0,15}"), "{grammar}");
     }
 
     #[test]
@@ -1583,7 +1889,7 @@ mod tests {
         let (provider, asked) = local_server(reply);
         let done = consolidate(&provider, &board, &heard, true, None, "none", When::Final).unwrap().expect("rewritten");
         let rewrite = asked.lock().unwrap().iter().find(|body| body.get("grammar").is_some()).cloned().expect("asked under a grammar");
-        assert!(rewrite["grammar"].as_str().unwrap().contains(r#"id ::= "n1" | "n2""#));
+        assert!(rewrite["grammar"].as_str().unwrap().contains(r#"id ::= "n" ("1" | "2" |"#), "{}", rewrite["grammar"]);
         let shown = rewrite["messages"][1]["content"].as_str().unwrap();
         assert!(shown.contains("T n1 Costs\n  L n2 Remote costs 4 euro @C"), "{shown}");
         assert!(rewrite["messages"][0]["content"].as_str().unwrap().contains("arranging sticky notes"));
