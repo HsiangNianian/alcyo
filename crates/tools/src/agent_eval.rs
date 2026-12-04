@@ -38,7 +38,7 @@ use alcyo_agent::{propose, Guidance, Provider, CONTEXT_LINES};
 use alcyo_board::board_layout::StableLayout;
 use alcyo_board::check::check_and_repair;
 use alcyo_board::glyphs::Glyphs;
-use alcyo_board::graph::{board_is_english, parse_ops, Graph, Utterance};
+use alcyo_board::graph::{board_is_english, parse_ops, shown_label, Graph, Kind, Utterance};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::fmt::Write as _;
@@ -382,6 +382,34 @@ fn rewrite_scored(case: &Case, options: &Options, graph: &mut Graph, history: &[
     }
 }
 
+/// The board as an outline of its labels (`  L Decided: Rubber case [星标]`), as proxy.py reads a rewrite's: a local
+/// model's own outline names notes by id only.
+fn labelled(graph: &Graph) -> String {
+    fn walk(graph: &Graph, id: Option<&str>, depth: usize, lines: &mut Vec<String>) {
+        for node in graph.nodes.iter().filter(|n| n.parent.as_deref() == id) {
+            let tag = match node.kind {
+                Kind::Topic => "T",
+                Kind::Note => "K",
+                Kind::Question => "Q",
+                _ => "L",
+            };
+            let marks: String = node.marks.iter().map(|m| format!(" [{m}]")).collect();
+            // An action shows no status on the board; the outline names it, as a rewrite's would.
+            let label = match alcyo_board::graph::status_of_node(node) {
+                Some(status @ ("Action" | "待办")) if !node.label.starts_with(status) => format!("{status}{}{}", if status.is_ascii() { ": " } else { "：" }, node.label),
+                _ => shown_label(node).into_owned(),
+            };
+            lines.push(format!("{}{tag} {}{marks}", "  ".repeat(depth), label.replace('\n', " ")));
+            if depth < 16 {
+                walk(graph, Some(&node.id), depth + 1, lines);
+            }
+        }
+    }
+    let mut lines = vec![];
+    walk(graph, None, 0, &mut lines);
+    lines.join("\n")
+}
+
 /// Rewrite the board as the app does every few lines, logging the outline and what the model thought.
 fn consolidate_case(options: &Options, graph: &mut Graph, history: &[Utterance], turns_log: &mut Vec<Value>, log: &mut String, errors: &mut usize, when: When) {
     let english = history.split_last().is_some_and(|(last, before)| board_is_english(before, last));
@@ -389,7 +417,7 @@ fn consolidate_case(options: &Options, graph: &mut Graph, history: &[Utterance],
     match alcyo_agent::consolidate::consolidate(provider, graph, history, english, options.consolidate_prompt.as_deref(), &options.consolidate_effort, when) {
         Ok(Some(done)) => {
             let _ = writeln!(log, "= consolidated as {} ({} ms)\n{}", done.style.map_or("given instructions", alcyo_agent::consolidate::Style::name), done.ms, done.outline.trim());
-            turns_log.push(json!({ "consolidate": true, "outline": done.outline, "thinking": done.thinking, "ms": done.ms, "tokens_in": done.tokens_in, "tokens_out": done.tokens_out, "reasoning_tokens": done.reasoning_tokens, "style": done.style.map(alcyo_agent::consolidate::Style::name) }));
+            turns_log.push(json!({ "consolidate": true, "outline": done.outline, "arranged": labelled(&done.graph), "thinking": done.thinking, "ms": done.ms, "tokens_in": done.tokens_in, "tokens_out": done.tokens_out, "reasoning_tokens": done.reasoning_tokens, "style": done.style.map(alcyo_agent::consolidate::Style::name) }));
             *graph = done.graph;
         }
         Ok(None) => {}

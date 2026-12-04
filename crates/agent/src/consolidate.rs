@@ -760,8 +760,8 @@ pub fn parse_picks(text: &str, graph: &Graph) -> Vec<Pick> {
 /// The board a local rewrite arranged: every note it kept is the node it was, under its id, with its words, who
 /// raised it, its marks and its ink, word for word; only where it stands, its kind and its status change. A note
 /// merged into another leaves its words as an alias of that one, and its marks, speaker and decision where that one
-/// has none. A new heading is the only new node. A decision or action the rewrite left out, and did not merge into
-/// another, goes back under the nearest node above it that is still on the board.
+/// has none. A new heading is the only new node. A note the rewrite left out, and did not merge into another, stays
+/// where it was: a local rewrite moves, merges and marks notes, and never drops one.
 pub fn arrange(old: &Graph, picks: &[Pick], english: bool) -> Result<Graph> {
     if !picks.iter().any(|p| p.kind == Kind::Topic) {
         bail!("the outline has no topic");
@@ -849,40 +849,57 @@ pub fn arrange(old: &Graph, picks: &[Pick], english: bool) -> Result<Graph> {
         graph.nodes.push(Node::new(data));
     }
 
-    // What the meeting settled stays on the board.
-    let back: Vec<&Node> = old.nodes.iter().filter(|n| !used.contains(&n.id) && !matches!(n.kind, Kind::Topic | Kind::Node) && decided(n)).collect();
-    let returning: HashSet<String> = back.iter().map(|n| n.id.clone()).collect();
-    let last_topic = graph.nodes.iter().rev().find(|n| n.kind == Kind::Topic).map(|n| n.id.clone());
-    for node in back {
+    // A note left out stays: a small model writing out a long board stops early, or starts the board over and comes
+    // back to ids it already wrote, and either way it never meant to drop what it did not reach (#400: 31 of 595
+    // Qwen3-4B rewrites thrown away as "too few to trust" or cut off, each one a loop). It keeps its place among the
+    // notes beside it, under the nearest note above it still on the board, or the one that was merged into it.
+    let follow = |id: &str| into.iter().find(|(from, _)| from == id).map_or_else(|| id.to_string(), |(_, to)| to.clone());
+    let depth = |node: &Node| {
+        let (mut depth, mut at) = (0, node.parent.clone());
+        while let Some(id) = at.filter(|_| depth < old.nodes.len()) {
+            depth += 1;
+            at = find(&id).and_then(|n| n.parent.clone());
+        }
+        depth
+    };
+    // Shallowest first, so a note's branch is back before it.
+    let mut left: Vec<&Node> = old.nodes.iter().filter(|n| !used.contains(&n.id)).collect();
+    left.sort_by_key(|n| depth(n));
+    for node in left {
         let mut at = node.parent.clone();
         for _ in 0..old.nodes.len() {
             let Some(id) = at.as_deref() else { break };
-            if used.contains(id) || returning.contains(id) {
+            let id = follow(id);
+            if used.contains(&id) {
+                at = Some(id);
                 break;
             }
-            at = find(id).and_then(|n| n.parent.clone());
+            at = find(&id).and_then(|n| n.parent.clone());
         }
         let mut kept = node.clone();
-        kept.parent = at.filter(|id| used.contains(id) || returning.contains(id)).or_else(|| last_topic.clone());
-        kept.group = None;
-        graph.nodes.push(kept);
-    }
-    used.extend(returning);
-
-    // A flow chart's nodes the rewrite left out stay as they were, linked to each other.
-    let is_flow = |id: &str| find(id).is_some_and(|n| n.kind == Kind::Node);
-    for node in &old.nodes {
-        let in_flow = old.edges.iter().any(|e| (e.from == node.id && is_flow(&e.to)) || (e.to == node.id && is_flow(&e.from)));
-        if node.kind == Kind::Node && !used.contains(&node.id) && in_flow {
-            let mut kept = node.clone();
-            kept.parent = kept.parent.clone().filter(|p| used.contains(p));
-            used.insert(kept.id.clone());
-            graph.nodes.push(kept);
+        kept.parent = at.filter(|id| used.contains(id));
+        if node.parent.is_some() && kept.parent.is_none() && node.kind != Kind::Node {
+            // Its whole branch was merged away or moved: it stands as a topic of its own rather than float loose.
+            kept.kind = Kind::Topic;
         }
+        if kept.parent != node.parent {
+            kept.group = None;
+        }
+        // After the last note before it on the old board that stands beside it now; else before its first new neighbour,
+        // else just after its parent.
+        let earlier = old.nodes.iter().position(|n| n.id == node.id).unwrap_or(0);
+        let before = old.nodes[..earlier].iter().rev().find_map(|n| graph.nodes.iter().position(|m| m.id == n.id && m.parent == kept.parent));
+        let at = before
+            .map(|i| i + 1)
+            .or_else(|| graph.nodes.iter().position(|m| m.parent == kept.parent))
+            .or_else(|| kept.parent.as_ref().and_then(|p| graph.nodes.iter().position(|m| &m.id == p)).map(|i| i + 1))
+            .unwrap_or(graph.nodes.len());
+        used.insert(kept.id.clone());
+        graph.nodes.insert(at, kept);
     }
 
     // Links follow a note merged away to the note it was merged into.
-    let follow = |id: &String| into.iter().find(|(from, _)| from == id).map_or_else(|| id.clone(), |(_, to)| to.clone());
+    let follow = |id: &String| follow(id);
     let mut edges = old.edges.clone();
     edges.clear();
     for edge in &old.edges {
@@ -911,47 +928,120 @@ fn arrange_instructions(style: Style, english: bool) -> String {
     format!("{}{own}", ARRANGE[usize::from(english)])
 }
 
-/// The room kept for a local rewrite's answer when the discussion is shortened to fit: a tag, an id and a status are
-/// under ten tokens a line, a heading about ten more. An outline cut off for room is thrown away, so too little room
-/// costs a whole rewrite.
+/// The most tokens a line of an arrangement takes: an indent, a tag, an id and a status come to about seven in
+/// Qwen3's tokenizer, which writes each digit on its own (6.6 a line over 595 rewrites of v5b, #400).
+const LINE_TOKENS: u64 = 9;
+/// The most tokens a new heading takes, quotes and six words.
+const HEADING_TOKENS: u64 = 16;
+/// The room a local model thinks in before it answers.
+const THINKING_ROOM: u64 = 2048;
+
+/// The room for a local rewrite's answer: a line for every note on the board, and headings. It always fits a whole
+/// board, and little more: a small model that starts the board over when it is done (4 of 11 v5b boards replayed,
+/// #400) stops soon after, and what it wrote before that is kept ([`whole_lines`]).
 fn answer_room(graph: &Graph) -> u64 {
-    (128 + graph.nodes.len() as u64 * 12).clamp(512, 2048)
+    64 + graph.nodes.len() as u64 * LINE_TOKENS + LEAST_TOPICS as u64 * HEADING_TOKENS
 }
 
-/// A local model, within its context window, which is far smaller than a service's: the discussion is
-/// shortened, earliest lines first, until the board, the instructions and the room to answer all fit. It
-/// thinks first when `think`, and if its thinking runs out of room or comes to nothing, it is asked again
-/// without, as it is when thinking fails or runs past its time. A request the server still turns away for its
-/// length is tried once more with half the discussion. An answer written without thinking is held to `grammar`;
-/// whether the reply was is returned beside it.
-fn ask_local(provider: &Provider, graph: &Graph, history: &[Utterance], english: bool, instructions: &str, think: bool, grammar: &str) -> Result<(Value, bool)> {
-    let board = id_outline(graph);
+/// How much of the discussion goes to a local model with `board`, earliest lines dropped first, so the board, the
+/// instructions and `room` fit its context window, and how much room that leaves. `None` when even the fewest lines
+/// leave too little: the board is arranged in parts ([`in_parts`]). All of it when the server cannot say: a refusal
+/// for length shortens it then ([`ask_local`]).
+fn heard_that_fits<'a>(provider: &Provider, board: &str, history: &'a [Utterance], english: bool, instructions: &str, room: u64) -> Option<(&'a [Utterance], Option<u64>)> {
     let mut heard = &history[history.len().saturating_sub(HISTORY_LINES)..];
-    let message_for = |heard: &[Utterance]| asking(&board, heard, english, instructions);
-    let mut room = LOCAL_ROOM;
-    let reserve = if think { 2048 } else { answer_room(graph) };
     loop {
-        let asked = message_for(heard);
-        match provider.room_for(&asked) {
-            Some((window, used)) => {
-                let free = window.saturating_sub(used + 64);
-                if free >= reserve || heard.len() <= LOCAL_FEWEST_LINES {
-                    if free < reserve / 2 {
-                        bail!("the board and the discussion do not fit the local model's context ({used} of {window} tokens), so the board is left as it was");
-                    }
-                    room = room.min(free);
-                    break;
-                }
-                let drop = (heard.len() / 4).max(1).min(heard.len() - LOCAL_FEWEST_LINES);
-                heard = &heard[drop..];
-            }
-            // The server would not say: try as it is, and let a refusal shorten it below.
-            None => break,
+        let Some((window, used)) = provider.room_for(&asking(board, heard, english, instructions)) else { return Some((heard, None)) };
+        let free = window.saturating_sub(used + 64);
+        if free >= room {
+            return Some((heard, Some(free)));
         }
+        if heard.len() <= LOCAL_FEWEST_LINES {
+            return None;
+        }
+        let drop = (heard.len() / 4).max(1).min(heard.len() - LOCAL_FEWEST_LINES);
+        heard = &heard[drop..];
     }
+}
+
+/// The board in two, between its topics, each half with about as many notes. `None` for a board of one topic.
+fn halves(graph: &Graph) -> Option<(Graph, Graph)> {
+    let on_board = |id: &str| graph.nodes.iter().any(|n| n.id == id);
+    let root_of = |node: &NodeData| {
+        let mut at = node.id.clone();
+        for _ in 0..graph.nodes.len() {
+            match graph.nodes.iter().find(|n| n.id == at).and_then(|n| n.parent.clone()).filter(|p| on_board(p)) {
+                Some(parent) => at = parent,
+                None => break,
+            }
+        }
+        at
+    };
+    let roots: Vec<String> = graph.nodes.iter().filter(|n| !n.parent.as_deref().is_some_and(on_board)).map(|n| n.id.clone()).collect();
+    if roots.len() < 2 {
+        return None;
+    }
+    let under: Vec<(String, String)> = graph.nodes.iter().map(|n| (n.id.clone(), root_of(n))).collect();
+    let mut first: HashSet<&str> = HashSet::new();
+    let mut count = 0;
+    for root in &roots[..roots.len() - 1] {
+        if !first.is_empty() && count * 2 >= graph.nodes.len() {
+            break;
+        }
+        first.insert(root);
+        count += under.iter().filter(|(_, r)| r == root).count();
+    }
+    let part = |in_first: bool| {
+        let mut part = graph.clone();
+        let kept: HashSet<&str> = under.iter().filter(|(_, root)| first.contains(root.as_str()) == in_first).map(|(id, _)| id.as_str()).collect();
+        part.nodes.retain(|n| kept.contains(n.id.as_str()));
+        part.edges.retain(|e| kept.contains(e.from.as_str()) && kept.contains(e.to.as_str()));
+        part
+    };
+    Some((part(true), part(false)))
+}
+
+/// The parts of the board a local model arranges one at a time, each with the discussion that fits beside it: the
+/// whole board when it fits its context window with room to answer, else its halves, topic by topic. A single topic
+/// too big for the window is left as it is.
+fn in_parts<'a>(provider: &Provider, graph: &Graph, history: &'a [Utterance], english: bool, instructions: &str, think: bool) -> Vec<(Graph, &'a [Utterance], Option<u64>)> {
+    let room = answer_room(graph) + if think { THINKING_ROOM } else { 0 };
+    if let Some((heard, free)) = heard_that_fits(provider, &id_outline(graph), history, english, instructions, room) {
+        return vec![(graph.clone(), heard, free)];
+    }
+    let Some((first, second)) = halves(graph) else { return vec![] };
+    let mut parts = in_parts(provider, &first, history, english, instructions, think);
+    parts.extend(in_parts(provider, &second, history, english, instructions, think));
+    parts
+}
+
+/// A reply cut off for room, down to its last whole line: an arrangement is read line by line, and a note it did not
+/// reach stays where it was, so the lines written are as good as a whole outline. A last line cut in two could name
+/// another note (`n1` of `n12`), so it goes.
+fn whole_lines(reply: &mut Value) {
+    if reply["choices"][0]["finish_reason"].as_str() != Some("length") {
+        return;
+    }
+    if let Some(text) = reply["choices"][0]["message"]["content"].as_str() {
+        let whole = text.rfind('\n').map_or("", |end| &text[..end]).to_string();
+        reply["choices"][0]["message"]["content"] = json!(whole);
+        reply["choices"][0]["finish_reason"] = json!("stop");
+    }
+}
+
+/// A local model, within its context window, which is far smaller than a service's, given the discussion that fits
+/// ([`in_parts`]). It thinks first when `think`, in what room the window leaves (`free`), and if its thinking runs
+/// out of room or comes to nothing, it is asked again without, as it is when thinking fails or runs past its time.
+/// A request the server still turns away for its length is tried once more with half the discussion. An answer
+/// written without thinking is held to `grammar`, in [`answer_room`], and kept to its whole lines if cut off; whether
+/// the reply was held to the grammar is returned beside it.
+fn ask_local(provider: &Provider, graph: &Graph, heard: &[Utterance], free: Option<u64>, english: bool, instructions: &str, think: bool, grammar: &str) -> Result<(Value, bool)> {
+    let board = id_outline(graph);
+    let mut heard = heard;
+    let message_for = |heard: &[Utterance]| asking(&board, heard, english, instructions);
     let ask = |heard: &[Utterance], think: bool| {
         // A grammar cannot be held to while the model thinks, so only an answer written straight away is.
         let grammar = (!think).then_some(grammar);
+        let room = if think { free.unwrap_or(LOCAL_ROOM).min(LOCAL_ROOM) } else { answer_room(graph) };
         provider.chat_reply_thinking(&message_for(heard), room as u32, "high", think, grammar)
     };
     let mut thought = think;
@@ -972,6 +1062,9 @@ fn ask_local(provider: &Provider, graph: &Graph, history: &[Utterance], english:
     if thought && cut_off(&reply) {
         thought = false;
         reply = ask(heard, false)?;
+    }
+    if !thought {
+        whole_lines(&mut reply);
     }
     if cut_off(&reply) {
         bail!("the outline was cut off, so the board is left as it was");
@@ -1041,18 +1134,42 @@ pub fn consolidate(provider: &Provider, graph: &Graph, history: &[Utterance], en
         },
         str::to_string,
     );
-    let (reply, outline, rebuilt) = if local {
-        let grammar = id_grammar(graph);
-        let has_topic = |text: &str| parse_picks(text, graph).iter().any(|pick| pick.kind == Kind::Topic);
-        let reply = with_a_topic(|think| ask_local(provider, graph, history, english, &instructions, think, &grammar), effort != "none", has_topic)?;
-        let outline = crate::strip_thinking(crate::message(&reply)?).to_string();
-        let rebuilt = arrange(graph, &parse_picks(&outline, graph), english);
-        (reply, outline, rebuilt)
+    // What each reply came to: thinking, and tokens in, out and spent thinking.
+    let mut spent = (String::new(), 0, 0, 0);
+    let mut count = |reply: &Value| {
+        if let Some(thinking) = crate::reasoning(reply).filter(|t| !t.is_empty()) {
+            spent.0.push_str(thinking);
+        }
+        spent.1 += reply["usage"]["prompt_tokens"].as_u64().unwrap_or(0);
+        spent.2 += reply["usage"]["completion_tokens"].as_u64().unwrap_or(0);
+        spent.3 += reply["usage"]["completion_tokens_details"]["reasoning_tokens"].as_u64().unwrap_or(0);
+    };
+    let (outline, rebuilt) = if local {
+        let think = effort != "none";
+        let parts = in_parts(provider, graph, history, english, &instructions, think);
+        if parts.is_empty() {
+            bail!("even one topic of the board does not fit the local model's context, so the board is left as it was");
+        }
+        let mut picks = vec![];
+        let mut outlines = vec![];
+        for (part, heard, free) in &parts {
+            let grammar = id_grammar(part);
+            let has_topic = |text: &str| parse_picks(text, part).iter().any(|pick| pick.kind == Kind::Topic);
+            let reply = with_a_topic(|think| ask_local(provider, part, heard, *free, english, &instructions, think, &grammar), think, has_topic)?;
+            count(&reply);
+            let outline = crate::strip_thinking(crate::message(&reply)?).to_string();
+            picks.extend(parse_picks(&outline, part));
+            outlines.push(outline);
+        }
+        let outline = outlines.join("\n\n");
+        let rebuilt = arrange(graph, &picks, english);
+        (outline, rebuilt)
     } else {
         let reply = ask_remote(provider, &messages(graph, history, english, &instructions), effort)?;
+        count(&reply);
         let outline = crate::strip_thinking(crate::message(&reply)?).to_string();
         let rebuilt = rebuild(graph, &parse(&outline));
-        (reply, outline, rebuilt)
+        (outline, rebuilt)
     };
     let rebuilt = rebuilt.map_err(|e| {
         let head: String = outline.lines().take(6).collect::<Vec<_>>().join(" | ");
@@ -1061,14 +1178,15 @@ pub fn consolidate(provider: &Provider, graph: &Graph, history: &[Utterance], en
     if !kept_enough(graph, &rebuilt) {
         bail!("the outline kept {} of the board's {} nodes, too few to trust, so the board is left as it was", rebuilt.nodes.len(), graph.nodes.len());
     }
+    let (thinking, tokens_in, tokens_out, reasoning_tokens) = spent;
     Ok(Some(Consolidated {
         graph: put_back(whole, rebuilt),
         outline,
-        thinking: crate::reasoning(&reply).unwrap_or_default().to_string(),
+        thinking,
         ms: started.elapsed().as_millis(),
-        tokens_in: reply["usage"]["prompt_tokens"].as_u64().unwrap_or(0),
-        tokens_out: reply["usage"]["completion_tokens"].as_u64().unwrap_or(0),
-        reasoning_tokens: reply["usage"]["completion_tokens_details"]["reasoning_tokens"].as_u64().unwrap_or(0),
+        tokens_in,
+        tokens_out,
+        reasoning_tokens,
         style,
     }))
 }
@@ -1420,7 +1538,7 @@ mod tests {
         let shown = id_outline(&old);
         assert!(shown.starts_with("T n1 Costs\n  L n2 Remote costs 4 euro @C\n"), "{shown}");
         assert!(shown.contains("  L n4 Volume on top [圈出]\n") && shown.contains("    K n9 Feels soft"), "{shown}");
-        // Regrouped under a new heading, a remark dropped, a duplicate merged, a detail moved and a decision set.
+        // Regrouped under a new heading, a remark left out, a duplicate merged, a detail moved and a decision set.
         let reply = "T \"Remote and station\"\n  L n2 +n6 decided\n  L n3\nT n1\n  L n4\n    K n9\nT n7\n  L n8";
         let new = arrange(&old, &parse_picks(reply, &old), true).unwrap();
         let before: HashSet<&str> = old.nodes.iter().map(|n| n.label.as_str()).collect();
@@ -1430,13 +1548,13 @@ mod tests {
             assert_eq!((&was.label, &was.ink, &was.marks, was.extra.get("by")), (&node.label, &node.ink, &node.marks, node.extra.get("by")));
         }
         let labels: Vec<&str> = new.nodes.iter().map(|n| n.label.as_str()).collect();
-        assert_eq!(labels, ["Remote and station", "Remote costs 4 euro", "Home station 20 cents", "Costs", "Volume on top", "Feels soft", "Design", "Rubber case"]);
+        assert_eq!(labels, ["Remote and station", "Remote costs 4 euro", "Home station 20 cents", "Costs", "Volume on top", "Um, right", "Feels soft", "Design", "Rubber case"]);
         let heading = &new.nodes[0];
         assert_eq!((heading.kind, heading.id.as_str()), (Kind::Topic, format!("n{}", old.next_node).as_str()));
         assert_eq!(new.nodes[1].parent.as_deref(), Some(heading.id.as_str()));
         assert_eq!(shown_label(&new.nodes[1]), "Decided: Remote costs 4 euro");
-        assert_eq!((new.nodes[5].kind, new.nodes[5].parent.as_deref()), (Kind::Note, Some("n4")), "the detail moved under another point");
-        assert!(!labels.contains(&"Um, right"), "left out, so dropped");
+        assert_eq!((new.nodes[6].kind, new.nodes[6].parent.as_deref()), (Kind::Note, Some("n4")), "the detail moved under another point");
+        assert_eq!(new.nodes[5].parent.as_deref(), Some("n1"), "left out, so it stays where it was, after the note it followed");
         // A heading that is an old topic's title is that topic.
         let new = arrange(&old, &parse_picks("T \"Costs\"\n  L n2", &old), true).unwrap();
         assert_eq!(new.nodes[0].id, "n1");
@@ -1474,20 +1592,22 @@ mod tests {
     }
 
     #[test]
-    fn a_decision_is_not_dropped_unless_merged() {
+    fn a_note_left_out_stays_and_a_decision_goes_only_when_merged() {
         let mut old = Graph::default();
         old.apply(&parse_ops("T 「Design」\nL n1 「Kinetic battery」\nL n1 「Rubber case」\nK n3 「Agreed by all」\nL n1 「Ask marketing」\nT 「Costs」\nL n6 「Twelve fifty a unit」"));
         let set = |old: &mut Graph, label: &str, f: &dyn Fn(&mut NodeData)| f(old.nodes.iter_mut().find(|n| n.label == label).unwrap());
         set(&mut old, "Kinetic battery", &|n| { n.extra.insert("status".into(), json!("Decided")); n.extra.insert("by".into(), json!("C")); });
         set(&mut old, "Agreed by all", &|n| n.marks = vec!["星标".into()]);
         set(&mut old, "Twelve fifty a unit", &|n| { n.extra.insert("status".into(), json!("Action")); });
-        // The rewrite left out the decision, the starred detail of a point it dropped, and the action.
+        // The rewrite left out the decision, a point with its starred detail, and the action.
         let new = arrange(&old, &parse_picks("T n1\n  L n5\nT n6", &old), true).unwrap();
         let find = |label: &str| new.nodes.iter().find(|n| n.label == label).unwrap_or_else(|| panic!("{label} was dropped"));
         assert_eq!((find("Kinetic battery").parent.as_deref(), shown_label(find("Kinetic battery")).as_ref()), (Some("n1"), "Decided: Kinetic battery"));
-        assert_eq!(find("Agreed by all").parent.as_deref(), Some("n1"), "under the nearest node still on the board");
+        assert_eq!(find("Agreed by all").parent.as_deref(), Some("n3"), "under its own point, which stayed too");
         assert_eq!(find("Twelve fifty a unit").parent.as_deref(), Some("n6"));
-        assert!(!new.nodes.iter().any(|n| n.label == "Rubber case"), "an undecided point may go");
+        let order: Vec<&str> = new.nodes.iter().map(|n| n.label.as_str()).collect();
+        assert_eq!(order, ["Design", "Kinetic battery", "Rubber case", "Agreed by all", "Ask marketing", "Costs", "Twelve fifty a unit"], "each in its old place");
+        assert_eq!(new.nodes.len(), old.nodes.len(), "an undecided point stays too");
         // Merged into a duplicate, it may go: its status comes along.
         let new = arrange(&old, &parse_picks("T n1\n  L n3 +n2\n  L n5\nT n6\n  L n7", &old), true).unwrap();
         assert!(!new.nodes.iter().any(|n| n.label == "Kinetic battery"));
@@ -1509,7 +1629,9 @@ mod tests {
         assert!(!id_outline(&view).contains("2.75"), "the model never sees it");
         let new = put_back(&old, arrange(&view, &parse_picks("T n1\n  L n4 +n5", &view), true).unwrap());
         let formula = new.nodes.iter().find(|n| n.kind == Kind::Formula).unwrap();
-        assert_eq!((formula.label.as_str(), formula.parent.as_deref()), ("11 ÷ 4 = 2.75", Some("n1")), "its point was dropped: under its topic");
+        assert_eq!((formula.label.as_str(), formula.parent.as_deref()), ("11 ÷ 4 = 2.75", Some("n2")), "its point was left out, so it stayed, and the formula with it");
+        let new = put_back(&old, arrange(&view, &parse_picks("T n1\n  L n4 +n2", &view), true).unwrap());
+        assert_eq!(new.nodes.iter().find(|n| n.kind == Kind::Formula).unwrap().parent.as_deref(), Some("n1"), "its point was merged away: under its topic");
         let new = put_back(&old, arrange(&view, &parse_picks("T n1\n  L n2\n  L n4", &view), true).unwrap());
         assert_eq!(new.nodes.iter().find(|n| n.kind == Kind::Formula).unwrap().parent.as_deref(), Some("n2"));
     }
@@ -1806,9 +1928,9 @@ note ::= id (" +" id){0,4} (" " setting)?
         let reply = "T n1\n  L n3 +n5 decided\n  L n2\n  Q n6\nT \"后续安排\"\n  L n7 action";
         let new = arrange(&old, &parse_picks(reply, &old), false).unwrap();
         let shown: Vec<String> = new.nodes.iter().map(|n| shown_label(n).into_owned()).collect();
-        assert_eq!(shown, ["新办公室", "结论：园区，租金低一半", "市中心，离客户近", "园区有没有班车", "后续安排", "小陈去问班车"]);
-        assert_eq!(status_of_node(&new.nodes[5]), Some("待办"));
-        assert_eq!(new.nodes[3].kind, Kind::Question);
+        assert_eq!(shown, ["新办公室", "结论：园区，租金低一半", "嗯，对", "市中心，离客户近", "园区有没有班车", "后续安排", "小陈去问班车"], "left out, it follows what it followed");
+        assert_eq!(status_of_node(&new.nodes[6]), Some("待办"));
+        assert_eq!(new.nodes[4].kind, Kind::Question);
         let before: HashSet<&str> = old.nodes.iter().map(|n| n.label.as_str()).collect();
         assert!(new.nodes.iter().filter(|n| n.kind != Kind::Topic).all(|n| before.contains(n.label.as_str())));
         // A Chinese heading is one word, of at most twenty characters under the grammar.
@@ -1830,28 +1952,80 @@ note ::= id (" +" id){0,4} (" " setting)?
     }
 
     #[test]
-    fn a_local_rewrite_needs_little_room_for_ids() {
-        let mut small = Graph::default();
-        small.apply(&parse_ops("T 「议题」\nL n1 「一」"));
-        assert_eq!(answer_room(&small), 512);
+    fn a_local_rewrite_has_room_for_every_note_and_little_more() {
         let mut big = Graph::default();
         big.apply(&parse_ops("T 「议题」"));
-        for i in 0..200 {
+        for i in 0..220 {
             big.apply(&parse_ops(&format!("L n1 「第{i}点」")));
         }
-        assert_eq!(answer_room(&big), 2048);
-        let mut mid = Graph::default();
-        mid.apply(&parse_ops("T 「议题」"));
-        for i in 0..60 {
-            mid.apply(&parse_ops(&format!("L n1 「第{i}点」")));
+        // ES2004c's last v5b rewrite: 1338 tokens for 207 lines; TS3004c's 1461 for 221.
+        assert!(answer_room(&big) >= 1461 + LEAST_TOPICS as u64 * HEADING_TOKENS, "{}", answer_room(&big));
+        assert!(answer_room(&big) < 1461 * 2, "a model that starts over stops within the board once more");
+        let mut small = Graph::default();
+        small.apply(&parse_ops("T 「议题」\nL n1 「一」"));
+        assert!(answer_room(&small) < 512);
+    }
+
+    #[test]
+    fn a_reply_cut_off_keeps_its_whole_lines() {
+        let mut reply = json!({ "choices": [{ "message": { "content": "T n1\n  L n2\n  L n1" }, "finish_reason": "length" }] });
+        whole_lines(&mut reply);
+        assert_eq!(crate::message(&reply).unwrap(), "T n1\n  L n2", "n1 may be n12 cut short");
+        assert!(!cut_off(&reply));
+        let mut reply = json!({ "choices": [{ "message": { "content": "T n1\n  L n2\n" }, "finish_reason": "stop" }] });
+        whole_lines(&mut reply);
+        assert_eq!(crate::message(&reply).unwrap(), "T n1\n  L n2\n", "a whole reply is left alone");
+        let mut reply = json!({ "choices": [{ "message": { "content": "T n1" }, "finish_reason": "length" }] });
+        whole_lines(&mut reply);
+        assert!(cut_off(&reply), "nothing whole: cut off");
+    }
+
+    #[test]
+    fn a_model_that_starts_the_board_over_loses_nothing() {
+        // As Qwen3-4B wrote IS1009a and ES2011c in v5b: the board, then its last topics again and again, until its
+        // room ran out or the grammar's count of topics did, and the rewrite was thrown away.
+        let old = big_board(4, 40);
+        let first: Vec<String> = id_outline(&old).lines().take(12).map(|l| format!("{}{}", " ".repeat(l.len() - l.trim_start().len()), l.split_whitespace().take(2).collect::<Vec<_>>().join(" "))).collect();
+        let again = first[..6].join("\n");
+        let reply = format!("{}\n\n{again}\n\n{again}\n\n{again}", first.join("\n"));
+        let new = arrange(&old, &parse_picks(&reply, &old), true).unwrap();
+        assert_eq!(new.nodes.len(), old.nodes.len());
+        assert!(kept_enough(&old, &new));
+        let ids = |g: &Graph| {
+            let mut ids = g.nodes.iter().map(|n| (n.id.clone(), n.parent.clone(), format!("{:?}", n.kind), n.label.clone())).collect::<Vec<_>>();
+            ids.sort();
+            ids
+        };
+        assert_eq!(ids(&new), ids(&old), "what it wrote was the board as it was, so the board is as it was");
+        assert_eq!(id_outline(&new), id_outline(&old), "in the same order");
+    }
+
+    #[test]
+    fn a_board_splits_between_its_topics() {
+        let board = big_board(5, 60);
+        let (first, second) = halves(&board).unwrap();
+        assert_eq!(first.nodes.len() + second.nodes.len(), 60);
+        assert!(first.nodes.len().abs_diff(second.nodes.len()) <= 12, "{} and {}", first.nodes.len(), second.nodes.len());
+        let topics = |g: &Graph| g.nodes.iter().filter(|n| n.kind == Kind::Topic).count();
+        assert_eq!(topics(&first) + topics(&second), 5);
+        for part in [&first, &second] {
+            assert!(part.nodes.iter().all(|n| n.parent.as_deref().is_none_or(|p| part.nodes.iter().any(|m| m.id == p))), "a topic goes whole");
         }
-        assert!(answer_room(&mid) >= 61 * 12, "about twelve tokens a line");
+        let mut one = Graph::default();
+        one.apply(&parse_ops("T 「Only」\nL n1 「a」\nL n1 「b」"));
+        assert!(halves(&one).is_none());
     }
 
     /// A local server answering every request with `content`, keeping what it was asked.
     fn local_server(content: &str) -> (Provider, std::sync::Arc<std::sync::Mutex<Vec<Value>>>) {
+        local_server_with(None, content, "stop")
+    }
+
+    /// A local server answering every chat request with `content`, ended for `finish`, keeping what it was asked. With
+    /// a `window`, it says how big its context is, and counts a token for every four bytes of a prompt.
+    fn local_server_with(window: Option<u64>, content: &str, finish: &str) -> (Provider, std::sync::Arc<std::sync::Mutex<Vec<Value>>>) {
         use std::io::{BufRead, BufReader, Read, Write};
-        let body = json!({ "choices": [{ "message": { "content": content }, "finish_reason": "stop" }] }).to_string();
+        let chat = json!({ "choices": [{ "message": { "content": content }, "finish_reason": finish }] }).to_string();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let asked = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
@@ -1860,10 +2034,14 @@ note ::= id (" +" id){0,4} (" " setting)?
             for stream in listener.incoming().flatten() {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut length = 0;
+                let mut first = String::new();
                 loop {
                     let mut line = String::new();
                     if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
                         break;
+                    }
+                    if first.is_empty() {
+                        first = line.clone();
                     }
                     if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
                         length = n.trim().parse().unwrap_or(0);
@@ -1871,14 +2049,61 @@ note ::= id (" +" id){0,4} (" " setting)?
                 }
                 let mut request = vec![0_u8; length];
                 let _ = reader.read_exact(&mut request);
-                if let Ok(request) = serde_json::from_slice::<Value>(&request) {
-                    keep.lock().unwrap().push(request);
-                }
+                let request = serde_json::from_slice::<Value>(&request).unwrap_or(Value::Null);
+                let path = first.split_whitespace().nth(1).unwrap_or_default().to_string();
+                let body = match (window, path.as_str()) {
+                    (Some(window), "/props") => json!({ "default_generation_settings": { "n_ctx": window } }).to_string(),
+                    (Some(_), "/apply-template") => json!({ "prompt": request["messages"].to_string() }).to_string(),
+                    (Some(_), "/tokenize") => json!({ "tokens": vec![0; request["content"].as_str().unwrap_or_default().len() / 4] }).to_string(),
+                    _ => {
+                        keep.lock().unwrap().push(request);
+                        chat.clone()
+                    }
+                };
                 let mut stream = stream;
                 let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             }
         });
         (Provider::Local { base }, asked)
+    }
+
+    fn heard(lines: usize) -> Vec<Utterance> {
+        (0..lines).map(|i| Utterance { speaker: Some("A".into()), text: format!("line {i}, about the remote and its price"), pointing: vec![] }).collect()
+    }
+
+    #[test]
+    fn a_board_too_big_for_the_window_is_arranged_topic_by_topic() {
+        let board = big_board(6, 120);
+        // Room for half the board, its answer and a few lines, not for all of it.
+        let whole = asking(&id_outline(&board), &heard(LOCAL_FEWEST_LINES), true, &arrange_instructions(Style::General, true)).iter().map(|m| m.to_string().len() as u64 / 4).sum::<u64>();
+        let window = whole + answer_room(&board) / 2 + 200;
+        let (provider, asked) = local_server_with(Some(window), "T n1\n  L n7", "stop");
+        let done = consolidate(&provider, &board, &heard(40), true, Some(&arrange_instructions(Style::General, true)), "none", When::Asked).unwrap().expect("arranged");
+        let grammars: Vec<String> = asked.lock().unwrap().iter().filter_map(|b| b["grammar"].as_str().map(str::to_string)).collect();
+        assert!(grammars.len() >= 2, "asked in parts: {}", grammars.len());
+        for (grammar, body) in grammars.iter().zip(asked.lock().unwrap().iter().filter(|b| b.get("grammar").is_some())) {
+            let ids = admitted(grammar.lines().find_map(|l| l.strip_prefix("id ::= ")).unwrap());
+            assert!(ids.len() < board.nodes.len(), "only a part's ids");
+            let shown = body["messages"][1]["content"].as_str().unwrap();
+            assert!(ids.iter().all(|id| shown.contains(&format!(" {id} "))), "each part shows the notes it may name");
+        }
+        assert_eq!(done.graph.nodes.len(), board.nodes.len(), "whatever a part left out stays");
+        // Not even one topic fits: the board is left as it was, and said so.
+        let (provider, _) = local_server_with(Some(400), "T n1", "stop");
+        let err = consolidate(&provider, &board, &heard(40), true, Some("x"), "none", When::Asked).err().expect("too big");
+        assert!(format!("{err:#}").contains("does not fit"), "{err:#}");
+    }
+
+    #[test]
+    fn a_local_reply_cut_off_is_used_to_its_last_whole_line() {
+        let board = prices_board();
+        let (provider, asked) = local_server_with(None, "T n7\n  L n8\nT n1\n  L n2 +n6 decided\n  L n2\nT n1\n  L n", "length");
+        let done = consolidate(&provider, &board, &heard(FINAL_LINES), true, None, "none", When::Final).unwrap().expect("arranged");
+        let rewrite = asked.lock().unwrap().iter().find(|b| b.get("grammar").is_some()).cloned().unwrap();
+        assert_eq!(rewrite["max_tokens"].as_u64(), Some(answer_room(&board)));
+        assert_eq!(done.graph.nodes.len(), board.nodes.len() - 1, "one merged; the rest kept");
+        assert_eq!(shown_label(done.graph.nodes.iter().find(|n| n.id == "n2").unwrap()), "Decided: Remote costs 4 euro");
+        assert_eq!(done.graph.nodes[0].id, "n7", "moved first, as it was written");
     }
 
     #[test]
@@ -1895,7 +2120,7 @@ note ::= id (" +" id){0,4} (" " setting)?
         assert!(rewrite["messages"][0]["content"].as_str().unwrap().contains("arranging sticky notes"));
         let before: HashSet<&str> = board.nodes.iter().map(|n| n.label.as_str()).collect();
         let points: Vec<&str> = done.graph.nodes.iter().filter(|n| n.kind != Kind::Topic).map(|n| n.label.as_str()).collect();
-        assert_eq!(points, ["Remote costs 4 euro", "Home station 20 cents", "Rubber case", "Feels soft"]);
+        assert_eq!(points, ["Volume on top", "Um, right", "Remote costs 4 euro", "Home station 20 cents", "Rubber case", "Feels soft"], "left out with their topic, first as it was");
         assert!(points.iter().all(|label| before.contains(label)));
 
         // A service writes the board in its own words, as before.
