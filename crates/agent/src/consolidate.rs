@@ -539,20 +539,6 @@ const LOCAL_ROOM: u64 = 8192;
 /// The discussion is never shortened below this many lines: with less the rewrite would only guess.
 const LOCAL_FEWEST_LINES: usize = 8;
 
-/// What a local rewrite may set a note's status to. It is one of a fixed set of words, so it is never words of the
-/// model's own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Setting {
-    /// The room settled it: the status Decided, or 结论.
-    Decided,
-    /// Someone will do it: the status Action, or 待办.
-    Action,
-    /// Still undecided: a question. A decision already on the board is never turned back into one.
-    Open,
-}
-
-const SETTINGS: [(&str, Setting); 3] = [("decided", Setting::Decided), ("action", Setting::Action), ("open", Setting::Open)];
-
 /// The most notes one line of an arrangement merges into the note it keeps.
 const MERGED: usize = 4;
 /// A new heading's length: words, and characters in a word (a Chinese heading is one word).
@@ -573,7 +559,6 @@ pub struct Pick {
     pub title: Option<String>,
     /// Notes saying the same as this one, dropped for it.
     pub merged: Vec<String>,
-    pub setting: Option<Setting>,
 }
 
 /// Whether a node is something the meeting settled, which a rewrite never drops unless merged into a duplicate: a
@@ -663,7 +648,9 @@ fn id_tree(ids: &[&str]) -> String {
 }
 
 /// The form of a local rewrite: every line names a note on the board by its id, a topic line only a topic or a new
-/// heading of at most six words in quotes, with notes merged into it and a status from [`SETTINGS`] after it. Every
+/// heading of at most six words in quotes, with notes merged into it. No status: Qwen3-4B marked as decided what
+/// nobody decided ("Which one was mine?", "etcetera"), 13 of 147 matching a decision or action of the AMI gold in
+/// v5b, and in a loop whole topics at once (#400); what a line-by-line turn drew stays as it was. Every
 /// repetition is of a named rule and bounded by the board, so a model that falls into repeating itself stops at a
 /// board's worth of lines rather than at the end of its room, and llama.cpp takes it ([`GRAMMAR_REPEATS`]).
 fn id_grammar(graph: &Graph) -> String {
@@ -671,7 +658,6 @@ fn id_grammar(graph: &Graph) -> String {
     let ids: Vec<&str> = graph.nodes.iter().map(|n| n.id.as_str()).collect();
     let most_details = graph.nodes.iter().map(|n| graph.nodes.iter().filter(|m| m.parent.as_deref() == Some(n.id.as_str())).count()).max().unwrap_or(0);
     let heading = if topics.is_empty() { "title" } else { "(topicid | title)" };
-    let settings = SETTINGS.iter().map(|(word, _)| format!("\"{word}\"")).collect::<Vec<_>>().join(" | ");
     let mut grammar = format!(
         r#"
 root ::= topic {more_topics} "\n"?
@@ -679,9 +665,8 @@ next-topic ::= "\n" "\n"? topic
 topic ::= "T " {heading} {points}
 point ::= "\n  " ("L " | "Q ") note {details}
 detail ::= "\n    " ("K " | "L " | "Q ") note
-note ::= id {merges} (" " setting)?
+note ::= id {merges}
 merge ::= " +" id
-setting ::= {settings}
 title ::= "\"" word (" " word){{0,{more_words}}} "\""
 word ::= [^ "\r\n]{{1,{HEADING_WORD}}}
 id ::= {ids}
@@ -723,7 +708,7 @@ pub fn parse_picks(text: &str, graph: &Graph) -> Vec<Pick> {
                 let title: Vec<&str> = title.split_whitespace().take(HEADING_WORDS).collect();
                 let title: String = title.join(" ").chars().take(HEADING_WORDS * HEADING_WORD).collect();
                 if !title.is_empty() {
-                    picks.push(Pick { depth: 0, kind, id: None, title: Some(title), merged: vec![], setting: None });
+                    picks.push(Pick { depth: 0, kind, id: None, title: Some(title), merged: vec![] });
                 }
                 continue;
             }
@@ -734,7 +719,6 @@ pub fn parse_picks(text: &str, graph: &Graph) -> Vec<Pick> {
             continue;
         }
         let mut merged = vec![];
-        let mut setting = None;
         let mut in_form = true;
         for word in words {
             if let Some(other) = word.strip_prefix('+') {
@@ -742,27 +726,25 @@ pub fn parse_picks(text: &str, graph: &Graph) -> Vec<Pick> {
                 if let Some(other) = known(other).filter(|other| other.id != node.id && !merged.contains(&other.id)) {
                     merged.push(other.id.clone());
                 }
-            } else if let Some((_, found)) = SETTINGS.iter().find(|(name, _)| *name == word) {
-                setting = Some(*found);
-            } else {
+            } else if !matches!(word, "decided" | "action" | "open") {
+                // A status, as an older prompt asked for, is not read; other words are not the form.
                 in_form = false;
             }
         }
         if !in_form {
             merged.clear();
-            setting = None;
         }
-        picks.push(Pick { depth: indent / 2, kind, id: Some(node.id.clone()), title: None, merged, setting });
+        picks.push(Pick { depth: indent / 2, kind, id: Some(node.id.clone()), title: None, merged });
     }
     picks
 }
 
 /// The board a local rewrite arranged: every note it kept is the node it was, under its id, with its words, who
-/// raised it, its marks and its ink, word for word; only where it stands, its kind and its status change. A note
+/// raised it, its marks and its ink, word for word; only where it stands and its kind change. A note
 /// merged into another leaves its words as an alias of that one, and its marks, speaker and decision where that one
 /// has none. A new heading is the only new node. A note the rewrite left out, and did not merge into another, stays
 /// where it was: a local rewrite moves, merges and marks notes, and never drops one.
-pub fn arrange(old: &Graph, picks: &[Pick], english: bool) -> Result<Graph> {
+pub fn arrange(old: &Graph, picks: &[Pick]) -> Result<Graph> {
     if !picks.iter().any(|p| p.kind == Kind::Topic) {
         bail!("the outline has no topic");
     }
@@ -816,24 +798,9 @@ pub fn arrange(old: &Graph, picks: &[Pick], english: bool) -> Result<Graph> {
                     used.insert(other.id.clone());
                     into.push((other.id.clone(), node.id.clone()));
                 }
-                if data.kind != Kind::Topic {
-                    let settled = decided(&data);
-                    match pick.setting {
-                        Some(Setting::Decided) => set_status(&mut data.extra, Some(if english { "Decided" } else { "结论" })),
-                        Some(Setting::Action) => set_status(&mut data.extra, Some(if english { "Action" } else { "待办" })),
-                        Some(Setting::Open) if !settled => {
-                            set_status(&mut data.extra, None);
-                            data.kind = Kind::Question;
-                        }
-                        _ => {}
-                    }
-                    if matches!(pick.setting, Some(Setting::Decided | Setting::Action)) && data.kind == Kind::Question {
-                        data.kind = Kind::Item;
-                    }
-                    // A decision is not turned back into a question by the line it is written on.
-                    if settled && data.kind == Kind::Question && node.kind != Kind::Question {
-                        data.kind = node.kind;
-                    }
+                // A decision is not turned back into a question by the line it is written on.
+                if decided(&data) && data.kind == Kind::Question && node.kind != Kind::Question {
+                    data.kind = node.kind;
                 }
                 data
             }
@@ -918,10 +885,10 @@ pub fn arrange(old: &Graph, picks: &[Pick], english: bool) -> Result<Graph> {
 /// The instructions for a local rewrite: arrange the notes, with a line on how this kind of meeting is grouped.
 fn arrange_instructions(style: Style, english: bool) -> String {
     let own = match (style, english) {
-        (Style::Discussion, true) => "\nThis part argues and decides: put each topic's options together, and mark a note decided only where the room agreed on it.",
-        (Style::Discussion, false) => "\n这段会在讨论、做决定：把一个议题的各个方案放在一起；只有大家认可了的才标 decided。",
-        (Style::Assignment, true) => "\nThis part divides work: group the tasks by person or by step, and mark a task with an owner action.",
-        (Style::Assignment, false) => "\n这段会在分工：按人或按步骤分组，有负责人的任务标 action。",
+        (Style::Discussion, true) => "\nThis part argues and decides: put each topic's options together.",
+        (Style::Discussion, false) => "\n这段会在讨论、做决定：把一个议题的各个方案放在一起。",
+        (Style::Assignment, true) => "\nThis part divides work: group the tasks by person or by step.",
+        (Style::Assignment, false) => "\n这段会在分工：按人或按步骤分组。",
         (Style::General, true) => "\nKeep the board's own grouping where it makes sense.",
         (Style::General, false) => "\n白板上已有的分组合理的就保留。",
     };
@@ -1162,7 +1129,7 @@ pub fn consolidate(provider: &Provider, graph: &Graph, history: &[Utterance], en
             outlines.push(outline);
         }
         let outline = outlines.join("\n\n");
-        let rebuilt = arrange(graph, &picks, english);
+        let rebuilt = arrange(graph, &picks);
         (outline, rebuilt)
     } else {
         let reply = ask_remote(provider, &messages(graph, history, english, &instructions), effort)?;
@@ -1479,7 +1446,7 @@ mod tests {
         let echoed = described.lines().collect::<Vec<_>>().join(" | ");
         for reply in [described.as_str(), echoed.as_str(), "Product design\n  L n2\n  L n3"] {
             assert!(!picks_have_a_topic(&board)(reply), "{reply}");
-            assert!(arrange(&board, &parse_picks(reply, &board), true).unwrap_err().to_string().contains("no topic"), "{reply}");
+            assert!(arrange(&board, &parse_picks(reply, &board)).unwrap_err().to_string().contains("no topic"), "{reply}");
         }
     }
 
@@ -1496,7 +1463,7 @@ mod tests {
             Ok(if think { (reply(&echoed), false) } else { (reply(outline), true) })
         }, true, picks_have_a_topic(&board)).unwrap();
         assert_eq!(asked, [true, false]);
-        let arranged = arrange(&board, &parse_picks(crate::message(&got).unwrap(), &board), true).unwrap();
+        let arranged = arrange(&board, &parse_picks(crate::message(&got).unwrap(), &board)).unwrap();
         assert_eq!(arranged.nodes.iter().filter(|n| n.kind == Kind::Topic).count(), 2);
         // An outline with a topic is not asked again.
         let mut asked = 0;
@@ -1508,7 +1475,7 @@ mod tests {
         assert_eq!(asked, 1);
         // Asked again and still no topic: given up, so the board is left as it was.
         let got = with_a_topic(|_| Ok((reply(&echoed), false)), true, picks_have_a_topic(&board)).unwrap();
-        assert!(arrange(&board, &parse_picks(crate::message(&got).unwrap(), &board), true).is_err());
+        assert!(arrange(&board, &parse_picks(crate::message(&got).unwrap(), &board)).is_err());
     }
 
     /// A board as a remote-control meeting drew it, where a model retyping it gave the speaker's remote's price to
@@ -1540,7 +1507,7 @@ mod tests {
         assert!(shown.contains("  L n4 Volume on top [圈出]\n") && shown.contains("    K n9 Feels soft"), "{shown}");
         // Regrouped under a new heading, a remark left out, a duplicate merged, a detail moved and a decision set.
         let reply = "T \"Remote and station\"\n  L n2 +n6 decided\n  L n3\nT n1\n  L n4\n    K n9\nT n7\n  L n8";
-        let new = arrange(&old, &parse_picks(reply, &old), true).unwrap();
+        let new = arrange(&old, &parse_picks(reply, &old)).unwrap();
         let before: HashSet<&str> = old.nodes.iter().map(|n| n.label.as_str()).collect();
         for node in new.nodes.iter().filter(|n| n.kind != Kind::Topic) {
             assert!(before.contains(node.label.as_str()), "{} is not on the old board", node.label);
@@ -1552,11 +1519,11 @@ mod tests {
         let heading = &new.nodes[0];
         assert_eq!((heading.kind, heading.id.as_str()), (Kind::Topic, format!("n{}", old.next_node).as_str()));
         assert_eq!(new.nodes[1].parent.as_deref(), Some(heading.id.as_str()));
-        assert_eq!(shown_label(&new.nodes[1]), "Decided: Remote costs 4 euro");
+        assert_eq!(shown_label(&new.nodes[1]), "Remote costs 4 euro", "a status after an id is not read: a local rewrite sets none");
         assert_eq!((new.nodes[6].kind, new.nodes[6].parent.as_deref()), (Kind::Note, Some("n4")), "the detail moved under another point");
         assert_eq!(new.nodes[5].parent.as_deref(), Some("n1"), "left out, so it stays where it was, after the note it followed");
         // A heading that is an old topic's title is that topic.
-        let new = arrange(&old, &parse_picks("T \"Costs\"\n  L n2", &old), true).unwrap();
+        let new = arrange(&old, &parse_picks("T \"Costs\"\n  L n2", &old)).unwrap();
         assert_eq!(new.nodes[0].id, "n1");
     }
 
@@ -1564,14 +1531,14 @@ mod tests {
     fn an_id_not_on_the_board_is_left_out() {
         let old = prices_board();
         let picks = parse_picks("T n2\nT n99\nT n1\n  L n99\n  L n4 +n77 decided\n  L n3 Home station 4 euro decided\n  X n5\n  L n4", &old);
-        // A point is no topic; n99 and n77 are on no board; words after an id are not read, nor the status beside them.
-        assert_eq!(picks.iter().map(|p| (p.kind, p.id.as_deref(), p.merged.len(), p.setting)).collect::<Vec<_>>(), [
-            (Kind::Topic, Some("n1"), 0, None),
-            (Kind::Item, Some("n4"), 0, Some(Setting::Decided)),
-            (Kind::Item, Some("n3"), 0, None),
-            (Kind::Item, Some("n4"), 0, None),
+        // A point is no topic; n99 and n77 are on no board; words after an id are not read.
+        assert_eq!(picks.iter().map(|p| (p.kind, p.id.as_deref(), p.merged.len())).collect::<Vec<_>>(), [
+            (Kind::Topic, Some("n1"), 0),
+            (Kind::Item, Some("n4"), 0),
+            (Kind::Item, Some("n3"), 0),
+            (Kind::Item, Some("n4"), 0),
         ]);
-        let new = arrange(&old, &picks, true).unwrap();
+        let new = arrange(&old, &picks).unwrap();
         assert_eq!(new.nodes.iter().filter(|n| n.id == "n4").count(), 1, "an id used twice is kept once");
         assert_eq!(new.nodes.iter().find(|n| n.id == "n3").unwrap().label, "Home station 20 cents");
     }
@@ -1582,7 +1549,7 @@ mod tests {
         old.nodes[5].marks = vec!["星标".into()];
         old.nodes[5].extra.insert("by".into(), json!("D"));
         old.apply(&parse_ops("E n6 n3"));
-        let new = arrange(&old, &parse_picks("T n1\n  L n2 +n6\n  L n3", &old), true).unwrap();
+        let new = arrange(&old, &parse_picks("T n1\n  L n2 +n6\n  L n3", &old)).unwrap();
         let kept = new.nodes.iter().find(|n| n.id == "n2").unwrap();
         assert_eq!(kept.label, "Remote costs 4 euro");
         assert!(!new.nodes.iter().any(|n| n.label == "The remote is four euros"), "one label");
@@ -1600,7 +1567,7 @@ mod tests {
         set(&mut old, "Agreed by all", &|n| n.marks = vec!["星标".into()]);
         set(&mut old, "Twelve fifty a unit", &|n| { n.extra.insert("status".into(), json!("Action")); });
         // The rewrite left out the decision, a point with its starred detail, and the action.
-        let new = arrange(&old, &parse_picks("T n1\n  L n5\nT n6", &old), true).unwrap();
+        let new = arrange(&old, &parse_picks("T n1\n  L n5\nT n6", &old)).unwrap();
         let find = |label: &str| new.nodes.iter().find(|n| n.label == label).unwrap_or_else(|| panic!("{label} was dropped"));
         assert_eq!((find("Kinetic battery").parent.as_deref(), shown_label(find("Kinetic battery")).as_ref()), (Some("n1"), "Decided: Kinetic battery"));
         assert_eq!(find("Agreed by all").parent.as_deref(), Some("n3"), "under its own point, which stayed too");
@@ -1609,15 +1576,15 @@ mod tests {
         assert_eq!(order, ["Design", "Kinetic battery", "Rubber case", "Agreed by all", "Ask marketing", "Costs", "Twelve fifty a unit"], "each in its old place");
         assert_eq!(new.nodes.len(), old.nodes.len(), "an undecided point stays too");
         // Merged into a duplicate, it may go: its status comes along.
-        let new = arrange(&old, &parse_picks("T n1\n  L n3 +n2\n  L n5\nT n6\n  L n7", &old), true).unwrap();
+        let new = arrange(&old, &parse_picks("T n1\n  L n3 +n2\n  L n5\nT n6\n  L n7", &old)).unwrap();
         assert!(!new.nodes.iter().any(|n| n.label == "Kinetic battery"));
         assert_eq!(shown_label(new.nodes.iter().find(|n| n.id == "n3").unwrap()), "Decided: Rubber case");
         // Nor is a decision made a question again.
-        let new = arrange(&old, &parse_picks("T n1\n  L n2 open\n  Q n4\nT n6\n  L n7", &old), true).unwrap();
+        let new = arrange(&old, &parse_picks("T n1\n  L n2 open\n  Q n4\nT n6\n  L n7", &old)).unwrap();
         let battery = new.nodes.iter().find(|n| n.id == "n2").unwrap();
         assert_eq!((battery.kind, status_of_node(battery)), (Kind::Item, Some("Decided")));
         assert_eq!(new.nodes.iter().find(|n| n.id == "n4").unwrap().kind, Kind::Note, "a starred note stays a note");
-        let new = arrange(&old, &parse_picks("T n1\n  L n5 open\nT n6\n  L n7", &old), true).unwrap();
+        let new = arrange(&old, &parse_picks("T n1\n  Q n5\nT n6\n  L n7", &old)).unwrap();
         assert_eq!(new.nodes.iter().find(|n| n.id == "n5").unwrap().kind, Kind::Question, "an undecided one may be");
     }
 
@@ -1627,12 +1594,12 @@ mod tests {
         old.apply(&parse_ops("T 「Budget」\nL n1 「Four remotes per pack」\nF n2 「11 ÷ 4 = 2.75」\nL n1 「Cost is too high」\nL n1 「Cost really is too high」"));
         let view = outline_view(&old);
         assert!(!id_outline(&view).contains("2.75"), "the model never sees it");
-        let new = put_back(&old, arrange(&view, &parse_picks("T n1\n  L n4 +n5", &view), true).unwrap());
+        let new = put_back(&old, arrange(&view, &parse_picks("T n1\n  L n4 +n5", &view)).unwrap());
         let formula = new.nodes.iter().find(|n| n.kind == Kind::Formula).unwrap();
         assert_eq!((formula.label.as_str(), formula.parent.as_deref()), ("11 ÷ 4 = 2.75", Some("n2")), "its point was left out, so it stayed, and the formula with it");
-        let new = put_back(&old, arrange(&view, &parse_picks("T n1\n  L n4 +n2", &view), true).unwrap());
+        let new = put_back(&old, arrange(&view, &parse_picks("T n1\n  L n4 +n2", &view)).unwrap());
         assert_eq!(new.nodes.iter().find(|n| n.kind == Kind::Formula).unwrap().parent.as_deref(), Some("n1"), "its point was merged away: under its topic");
-        let new = put_back(&old, arrange(&view, &parse_picks("T n1\n  L n2\n  L n4", &view), true).unwrap());
+        let new = put_back(&old, arrange(&view, &parse_picks("T n1\n  L n2\n  L n4", &view)).unwrap());
         assert_eq!(new.nodes.iter().find(|n| n.kind == Kind::Formula).unwrap().parent.as_deref(), Some("n2"));
     }
 
@@ -1877,7 +1844,7 @@ mod tests {
         let nested = r#"
 root ::= topic ("\n" "\n"? topic){0,15} "\n"?
 topic ::= "T " (topicid | title) ("\n  " ("L " | "Q ") note ("\n    " ("K " | "L " | "Q ") note){0,8}){0,154}
-note ::= id (" +" id){0,4} (" " setting)?
+note ::= id (" +" id){0,4}
 "#;
         assert!(llama_repetition_cost(nested).is_err());
         for (topics, nodes) in [(2, 9), (12, 154), (30, 300), (60, 1200)] {
@@ -1903,14 +1870,14 @@ note ::= id (" +" id){0,4} (" " setting)?
         ids.sort();
         assert_eq!(admitted(&rule("id")), ids);
         assert_eq!(admitted(&rule("topicid")), ["n1", "n7"]);
-        assert_eq!(admitted(&rule("setting")), ["action", "decided", "open"]);
+        assert!(!grammar.contains("decided"), "no status: a local rewrite never sets one");
         // A tree, not a list: one id a prefix of another, and an id with a quote in it.
         assert_eq!(id_tree(&["n1", "n12", "n13", "n2"]), r#""n" ("1" ("2" | "3")? | "2")"#);
         assert_eq!(admitted(&id_tree(&["n1", "n12", "n13", "n2", "a\"b"])), ["a\"b", "n1", "n12", "n13", "n2"]);
         // The only words it lets the model write are a heading's: six words at most, in quotes.
         assert_eq!(rule("title"), r#""\"" word (" " word){0,5} "\"""#);
         assert_eq!(rule("topic"), format!("\"T \" (topicid | title) point{{0,{}}}", board.nodes.len()), "every note may stand under one topic");
-        assert_eq!(rule("note"), "id merge{0,4} (\" \" setting)?");
+        assert_eq!(rule("note"), "id merge{0,4}");
         assert_eq!(rule("root"), "topic next-topic{0,15} \"\\n\"?", "every topic may be written twice over");
         // An unbounded repetition lets a model at temperature 0 loop until it runs out of room.
         for line in grammar.lines() {
@@ -1926,10 +1893,10 @@ note ::= id (" +" id){0,4} (" " setting)?
         let mut old = Graph::default();
         old.apply(&parse_ops("T 「新办公室」\nL n1 「市中心，离客户近」\nL n1 「园区，租金低一半」\nL n1 「嗯，对」\nL n1 「园区租金便宜一半」\nQ n1 「园区有没有班车」\nL n1 「小陈去问班车」"));
         let reply = "T n1\n  L n3 +n5 decided\n  L n2\n  Q n6\nT \"后续安排\"\n  L n7 action";
-        let new = arrange(&old, &parse_picks(reply, &old), false).unwrap();
+        let new = arrange(&old, &parse_picks(reply, &old)).unwrap();
         let shown: Vec<String> = new.nodes.iter().map(|n| shown_label(n).into_owned()).collect();
-        assert_eq!(shown, ["新办公室", "结论：园区，租金低一半", "嗯，对", "市中心，离客户近", "园区有没有班车", "后续安排", "小陈去问班车"], "left out, it follows what it followed");
-        assert_eq!(status_of_node(&new.nodes[6]), Some("待办"));
+        assert_eq!(shown, ["新办公室", "园区，租金低一半", "嗯，对", "市中心，离客户近", "园区有没有班车", "后续安排", "小陈去问班车"], "left out, it follows what it followed");
+        assert!(new.nodes.iter().all(|n| status_of_node(n).is_none()), "no status from a local rewrite");
         assert_eq!(new.nodes[4].kind, Kind::Question);
         let before: HashSet<&str> = old.nodes.iter().map(|n| n.label.as_str()).collect();
         assert!(new.nodes.iter().filter(|n| n.kind != Kind::Topic).all(|n| before.contains(n.label.as_str())));
@@ -1944,7 +1911,8 @@ note ::= id (" +" id){0,4} (" " setting)?
             for style in [Style::Discussion, Style::Assignment, Style::General] {
                 let prompt = arrange_instructions(style, english);
                 assert!(prompt.lines().count() <= 16, "short, for a 4B model");
-                assert!(prompt.contains("+n9") && prompt.contains("decided") && prompt.contains("T n1"));
+                assert!(prompt.contains("+n9") && prompt.contains("T n1"));
+                assert!(!prompt.contains("decided") && !prompt.contains(" action") && !prompt.contains("标 "), "no status to set: {prompt}");
             }
         }
         assert!(ARRANGE[1].contains("arranging sticky notes") && ARRANGE[1].contains("never rewrite a note"));
@@ -1988,7 +1956,7 @@ note ::= id (" +" id){0,4} (" " setting)?
         let first: Vec<String> = id_outline(&old).lines().take(12).map(|l| format!("{}{}", " ".repeat(l.len() - l.trim_start().len()), l.split_whitespace().take(2).collect::<Vec<_>>().join(" "))).collect();
         let again = first[..6].join("\n");
         let reply = format!("{}\n\n{again}\n\n{again}\n\n{again}", first.join("\n"));
-        let new = arrange(&old, &parse_picks(&reply, &old), true).unwrap();
+        let new = arrange(&old, &parse_picks(&reply, &old)).unwrap();
         assert_eq!(new.nodes.len(), old.nodes.len());
         assert!(kept_enough(&old, &new));
         let ids = |g: &Graph| {
@@ -2102,7 +2070,7 @@ note ::= id (" +" id){0,4} (" " setting)?
         let rewrite = asked.lock().unwrap().iter().find(|b| b.get("grammar").is_some()).cloned().unwrap();
         assert_eq!(rewrite["max_tokens"].as_u64(), Some(answer_room(&board)));
         assert_eq!(done.graph.nodes.len(), board.nodes.len() - 1, "one merged; the rest kept");
-        assert_eq!(shown_label(done.graph.nodes.iter().find(|n| n.id == "n2").unwrap()), "Decided: Remote costs 4 euro");
+        assert_eq!(shown_label(done.graph.nodes.iter().find(|n| n.id == "n2").unwrap()), "Remote costs 4 euro");
         assert_eq!(done.graph.nodes[0].id, "n7", "moved first, as it was written");
     }
 

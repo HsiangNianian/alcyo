@@ -7,6 +7,5 @@ T "Sales channels"     a new topic heading, at most 6 words, in the meeting's la
     K n3               a detail under the point above
   Q n4                 a question still open
   L n5 +n9 +n11        n9 and n11 say the same as n5: keep n5, drop the others
-  L n6 decided         the room agreed on n6; also: action (someone will do it), open (still undecided)
 - A note you leave out stays where it is. Merge only notes that say the same thing.
 - Use each id once. Write only these lines.
