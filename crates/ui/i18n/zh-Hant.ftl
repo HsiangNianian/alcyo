@@ -728,3 +728,12 @@ ipad-float-on-leave-hint = 收音時，板會留在其他 app 上方的小視窗
 ipad-float-slide-over = 也可以用滑動切換（Slide Over）：把 Alcyo 從 Dock 拖到別的 app 上。
 ipad-float-paused = 已暫停
 ipad-float-failed = 懸浮視窗打不開：{ $error }
+
+# The iPad's own sound, from iPadOS 27.
+ipad-needs-ipados-27 = 需要 iPadOS 27 或更新版本。
+ipad-device-sound-note = 在 iPad 上收裝置聲音時，iPadOS 會請你選擇分享整個螢幕，並一直顯示紅色的錄影標記。Alcyo 只用聲音，不保存畫面。
+ipad-device-sound-needs-27 = 錄製 iPad 內的聲音需要 iPadOS 27 或更新版本，請到「設定 › 一般 › 軟體更新」更新系統。
+ipad-sound-intro = 下一步 iPadOS 會問要分享什麼。選「整個螢幕」，Alcyo 才能聽到會議 app 的聲音。
+ipad-sound-intro-continue = 繼續
+ipad-device-silent = 還沒有從 iPad 收到任何聲音。如果會議裡的人正在說話，可能是會議 app 不讓錄它的聲音：請用揚聲器外放，改用麥克風收音。
+ipad-device-stopped = iPad 停止分享聲音了，現在只用麥克風收音。

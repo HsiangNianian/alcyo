@@ -818,3 +818,12 @@ ipad-float-on-leave-hint = Durante l’ascolto, la lavagna resta in una piccola 
 ipad-float-slide-over = Oppure usa Slide Over: trascina Alcyo dal Dock su un’altra app.
 ipad-float-paused = In pausa
 ipad-float-failed = Impossibile aprire la lavagna fluttuante: { $error }
+
+# The iPad's own sound, from iPadOS 27.
+ipad-needs-ipados-27 = Richiede iPadOS 27 o successivo.
+ipad-device-sound-note = Su iPad, ascoltare il suono del dispositivo chiede di condividere lo schermo, e iPadOS mostra sempre il segno rosso di registrazione. Alcyo usa solo il suono e non conserva immagini.
+ipad-device-sound-needs-27 = Registrare il suono dell’iPad stesso richiede iPadOS 27 o successivo. Aggiorna in Impostazioni › Generali › Aggiornamento software.
+ipad-sound-intro = Poi iPadOS chiede cosa condividere. Scegli Intero schermo perché Alcyo senta l’app della riunione.
+ipad-sound-intro-continue = Continua
+ipad-device-silent = Dall’iPad non è ancora arrivato alcun suono. Se le voci della riunione sono in riproduzione, l’app della riunione potrebbe impedirne la registrazione: riproducile dall’altoparlante e ascolta col microfono.
+ipad-device-stopped = L’iPad ha smesso di condividere il suono, quindi ora ascolta solo il microfono.

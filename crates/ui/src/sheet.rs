@@ -1221,6 +1221,26 @@ impl Workbench {
             choice("ipad-speech-apple", t("ipad-apple-speech"), t("ipad-apple-speech-hint"), system, apple).when(apple, |d| d.on_click(cx.listener(|this, _, _, cx| this.choose_speech(true, None, cx)))).into_any_element(),
             choice("ipad-speech-models", t("ipad-alcyo-speech"), t("ipad-alcyo-speech-hint"), !system, true).on_click(cx.listener(|this, _, _, cx| this.choose_speech(false, None, cx))).into_any_element(),
         ]);
+        // Where the sound comes from (round D1): the iPad's own sound shown before iPadOS 27 too, greyed, saying why.
+        let listen = Listen::from_setting(&self.form.saved.listen);
+        let sources = group(
+            Listen::available()
+                .iter()
+                .map(|&choice_of| {
+                    let usable = choice_of.usable();
+                    let id = match choice_of {
+                        Listen::Microphone => "ipad-listen-microphone",
+                        Listen::Computer => "ipad-listen-device",
+                        Listen::Both => "ipad-listen-both",
+                    };
+                    let hint = if usable { listen_hint(choice_of) } else { t("ipad-needs-ipados-27") };
+                    choice(id, listen_name(choice_of), hint, listen == choice_of, usable)
+                        .when(usable, |d| d.on_click(cx.listener(move |this, _, _, cx| this.choose_listening(move |s| s.listen = choice_of.setting().into(), cx))))
+                        .into_any_element()
+                })
+                .collect(),
+        );
+        let sources_note = if alcyo_audio::device_sound() { t("ipad-device-sound-note") } else { t("ipad-device-sound-needs-27") };
         let language = self.form.saved.speech_language.clone();
         let languages = speech_languages(system);
         let shown = languages.iter().find(|(code, _)| *code == language).map_or_else(|| language.clone(), |(_, said)| said.clone());
@@ -1289,6 +1309,8 @@ impl Workbench {
         let mut out = vec![div().flex().flex_col().gap(px(8.)).child(label(t("ipad-recognize-with"), None)).child(recognizers).into_any_element()];
         out.extend(packs);
         out.extend([
+            div().flex().flex_col().gap(px(8.)).child(label(t("sound-from"), None)).child(sources).into_any_element(),
+            div().mt(px(-8.)).px(px(4.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).child(sources_note).into_any_element(),
             devices.into_any_element(),
             div().mt(px(-8.)).px(px(4.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).child(t("ipad-speech-note")).into_any_element(),
             keep.into_any_element(),

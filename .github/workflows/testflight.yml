@@ -29,21 +29,25 @@ on:
 
 jobs:
   ipados:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
-      - name: Use the newest Xcode
+      # The iOS 27 SDK, for the iPad's own sound (ScreenCaptureKit), comes with Xcode 27, which GitHub has on its
+      # own image (the xcode-27 label), not on macos-26. The app still runs from iPadOS 17 (min_os in package.sh).
+      - name: Use Xcode 27
         run: |
-          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          ls -d /Applications/Xcode*.app
+          xcode=$(ls -d /Applications/Xcode_27.*.app /Applications/Xcode_27.app 2>/dev/null | sort -V | tail -1)
           [ -z "$xcode" ] || sudo xcode-select -s "$xcode"
+          xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ios
+          key: ios-xcode27
       - name: Cache voice models
         uses: actions/cache@v4
         with:

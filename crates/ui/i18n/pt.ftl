@@ -817,3 +817,12 @@ ipad-float-on-leave-hint = Enquanto ouve, o quadro fica numa janela pequena sobr
 ipad-float-slide-over = Ou use o Slide Over: arraste o Alcyo do Dock para cima de outro app.
 ipad-float-paused = Pausado
 ipad-float-failed = Não foi possível abrir o quadro flutuante: { $error }
+
+# The iPad's own sound, from iPadOS 27.
+ipad-needs-ipados-27 = Requer iPadOS 27 ou posterior.
+ipad-device-sound-note = No iPad, ouvir o som do dispositivo pede para compartilhar a tela, e o iPadOS mostra a marca vermelha de gravação o tempo todo. O Alcyo usa só o som e não guarda imagem.
+ipad-device-sound-needs-27 = Gravar o som do próprio iPad requer iPadOS 27 ou posterior. Atualize em Ajustes › Geral › Atualização de Software.
+ipad-sound-intro = Em seguida, o iPadOS pergunta o que compartilhar. Escolha Tela Inteira para o Alcyo ouvir o app de reunião.
+ipad-sound-intro-continue = Continuar
+ipad-device-silent = Ainda não chegou som do iPad. Se as vozes da reunião estão tocando, o app de reunião pode estar impedindo a gravação: toque-as no alto-falante e ouça pelo microfone.
+ipad-device-stopped = O iPad parou de compartilhar o som, então agora só o microfone está ouvindo.

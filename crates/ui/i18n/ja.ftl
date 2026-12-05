@@ -724,3 +724,12 @@ ipad-float-on-leave-hint = 聞き取り中は、ボードがほかのアプリ�
 ipad-float-slide-over = または Slide Over：Dock から Alcyo をほかのアプリの上にドラッグします。
 ipad-float-paused = 一時停止中
 ipad-float-failed = フローティングボードを開けませんでした：{ $error }
+
+# The iPad's own sound, from iPadOS 27.
+ipad-needs-ipados-27 = iPadOS 27 以降が必要です。
+ipad-device-sound-note = iPad で本体の音を聞くには、画面の共有を求められ、その間ずっと赤い収録マークが表示されます。Alcyo が使うのは音だけで、画面は保存しません。
+ipad-device-sound-needs-27 = iPad 本体の音を収録するには iPadOS 27 以降が必要です。「設定 › 一般 › ソフトウェア・アップデート」でアップデートしてください。
+ipad-sound-intro = 次に iPadOS が共有する内容を尋ねます。Alcyo が会議アプリの音を聞けるよう「画面全体」を選んでください。
+ipad-sound-intro-continue = 続ける
+ipad-device-silent = iPad からまだ音が届いていません。会議の声が流れているなら、会議アプリが録音を止めているのかもしれません。スピーカーで再生し、マイクで聞き取ってください。
+ipad-device-stopped = iPad が音の共有を止めたため、いまはマイクだけで聞き取っています。

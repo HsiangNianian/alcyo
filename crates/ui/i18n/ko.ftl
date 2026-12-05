@@ -724,3 +724,12 @@ ipad-float-on-leave-hint = 듣는 동안 보드가 다른 앱 위의 작은 창�
 ipad-float-slide-over = 또는 Slide Over: Dock에서 Alcyo를 다른 앱 위로 끌어다 놓으세요.
 ipad-float-paused = 일시 정지됨
 ipad-float-failed = 떠 있는 보드를 열 수 없습니다: { $error }
+
+# The iPad's own sound, from iPadOS 27.
+ipad-needs-ipados-27 = iPadOS 27 이상이 필요합니다.
+ipad-device-sound-note = iPad에서 기기 소리를 들으려면 화면 공유를 요청하며, 그동안 빨간 녹화 표시가 계속 보입니다. Alcyo는 소리만 쓰고 화면은 저장하지 않습니다.
+ipad-device-sound-needs-27 = iPad 자체 소리를 녹음하려면 iPadOS 27 이상이 필요합니다. 설정 › 일반 › 소프트웨어 업데이트에서 업데이트하세요.
+ipad-sound-intro = 다음으로 iPadOS가 무엇을 공유할지 묻습니다. Alcyo가 회의 앱 소리를 들을 수 있도록 '전체 화면'을 고르세요.
+ipad-sound-intro-continue = 계속
+ipad-device-silent = 아직 iPad에서 소리가 들어오지 않았습니다. 회의 음성이 재생 중이라면 회의 앱이 녹음을 막고 있을 수 있습니다. 스피커로 재생하고 마이크로 들으세요.
+ipad-device-stopped = iPad가 소리 공유를 멈춰서 지금은 마이크로만 듣고 있습니다.

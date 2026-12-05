@@ -2,7 +2,8 @@
 //! meeting), or both at once, mixed into one stream of 16 kHz mono.
 //!
 //! The computer's sound is a PulseAudio or PipeWire output's monitor on Linux, a WASAPI loopback on
-//! Windows, and on a Mac (14.6 and later) a CoreAudio tap: in each case cpal opens it as an input.
+//! Windows, and on a Mac (14.6 and later) a CoreAudio tap: in each case cpal opens it as an input. An iPad
+//! hears what it plays from iPadOS 27, through ScreenCaptureKit (sck.rs), and before that not at all.
 
 use crate::SAMPLE_RATE;
 use anyhow::{anyhow, Context, Result};
@@ -31,26 +32,26 @@ pub enum Listen {
 }
 
 impl Listen {
-    /// What this device can listen to. An iPad has no way to hear what it plays, only its microphone.
+    /// What this device can be set to listen to. An iPad shows all three, its own sound only usable from iPadOS 27
+    /// ([`Listen::usable`]).
     pub fn available() -> &'static [Listen] {
-        if cfg!(target_os = "ios") {
-            &[Self::Microphone]
-        } else {
-            &[Self::Microphone, Self::Computer, Self::Both]
-        }
+        &[Self::Microphone, Self::Computer, Self::Both]
+    }
+
+    /// Whether this device can listen this way now: a computer always; an iPad to what it plays only from iPadOS 27.
+    pub fn usable(self) -> bool {
+        self == Self::Microphone || device_sound()
     }
 
     /// From a saved setting: "microphone", "computer" or "both"; anything else, or a source this device
     /// cannot hear, is the microphone.
     pub fn from_setting(setting: &str) -> Self {
-        if cfg!(target_os = "ios") {
-            return Self::Microphone;
-        }
-        match setting {
+        let listen = match setting {
             "computer" => Self::Computer,
             "both" => Self::Both,
             _ => Self::Microphone,
-        }
+        };
+        if listen.usable() { listen } else { Self::Microphone }
     }
 
     pub fn setting(self) -> &'static str {
@@ -70,6 +71,15 @@ impl Listen {
     }
 }
 
+/// Whether this device can hear the sound it plays: a computer can; an iPad from iPadOS 27, through
+/// ScreenCaptureKit.
+pub fn device_sound() -> bool {
+    #[cfg(target_os = "ios")]
+    return crate::sck::available();
+    #[cfg(not(target_os = "ios"))]
+    true
+}
+
 /// What to listen to, and through which devices: each by its id, or None for the system's default.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sources {
@@ -87,6 +97,11 @@ pub enum Warning {
     ComputerGone,
     /// The computer's sound could not be heard, so only the microphone is.
     ComputerFailed(String),
+    /// Nothing has come from the iPad's own sound since it started: a meeting app may keep its voices from being
+    /// recorded.
+    DeviceSilent,
+    /// The iPad stopped sharing its sound (its red mark in the status bar was tapped), so the microphone goes on alone.
+    DeviceStopped,
 }
 
 /// A microphone, or a sound output whose sound can be heard.
@@ -254,6 +269,7 @@ fn computer(host: &cpal::Host, chosen: Option<&str>) -> Result<(cpal::Device, bo
 }
 
 #[cfg(not(target_os = "linux"))]
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 fn computer(host: &cpal::Host, chosen: Option<&str>) -> Result<(cpal::Device, bool)> {
     let picked = chosen.and_then(|want| host.output_devices().ok()?.find(|d| id(d).as_deref() == Some(want)));
     let fell_back = chosen.is_some() && picked.is_none();
@@ -352,8 +368,11 @@ fn needs_reopening(kind: cpal::ErrorKind) -> bool {
 /// before giving up, half a second apart.
 const REOPEN_TRIES: u32 = 6;
 
-/// Open what `sources` asks for, sending what is heard to `samples`; a stream that breaks sets `broken`.
-fn open_sources(host: &cpal::Host, samples: &Sender<Vec<f32>>, sources: &Sources, broken: &Arc<AtomicBool>, warn: &impl Fn(Warning)) -> Result<Vec<cpal::Stream>> {
+/// Open what `sources` asks for, sending what is heard to `samples`; a stream that breaks sets `broken`. With both,
+/// the computer's sound is `held` for the microphone to mix in. The iPad's own sound is not a stream of these: it
+/// is heard apart (sck.rs, from [`capture`]), into `held` or straight to `samples`, as a route change that opens these
+/// again must not ask the person what to share again.
+fn open_sources(host: &cpal::Host, samples: &Sender<Vec<f32>>, sources: &Sources, held: &Arc<Mutex<VecDeque<f32>>>, broken: &Arc<AtomicBool>, warn: &impl Fn(Warning)) -> Result<Vec<cpal::Stream>> {
     let tx = samples.clone();
     let mut streams = vec![];
     match sources.listen {
@@ -364,6 +383,9 @@ fn open_sources(host: &cpal::Host, samples: &Sender<Vec<f32>>, sources: &Sources
             }
             streams.push(open(&device, false, broken, move |piece| drop(tx.send(piece)))?);
         }
+        #[cfg(target_os = "ios")]
+        Listen::Computer => {}
+        #[cfg(not(target_os = "ios"))]
         Listen::Computer => {
             let (device, fell_back) = computer(host, sources.computer.as_deref())?;
             if fell_back {
@@ -374,20 +396,23 @@ fn open_sources(host: &cpal::Host, samples: &Sender<Vec<f32>>, sources: &Sources
         Listen::Both => {
             // The microphone keeps time: each of its pieces takes with it what the computer played meanwhile.
             // The computer is silent between sounds on some systems, and the room never is.
-            let held = Arc::new(Mutex::new(VecDeque::<f32>::with_capacity(MAX_LAG)));
-            let opened = computer(host, sources.computer.as_deref()).and_then(|(device, fell_back)| {
-                let held = held.clone();
-                let stream = open(&device, true, broken, move |piece| hold(&mut held.lock().unwrap_or_else(|e| e.into_inner()), piece))?;
-                Ok((stream, fell_back))
-            });
-            match opened {
-                Ok((stream, fell_back)) => {
-                    if fell_back {
-                        warn(Warning::ComputerGone);
+            let held = held.clone();
+            #[cfg(not(target_os = "ios"))]
+            {
+                let opened = computer(host, sources.computer.as_deref()).and_then(|(device, fell_back)| {
+                    let held = held.clone();
+                    let stream = open(&device, true, broken, move |piece| hold(&mut held.lock().unwrap_or_else(|e| e.into_inner()), piece))?;
+                    Ok((stream, fell_back))
+                });
+                match opened {
+                    Ok((stream, fell_back)) => {
+                        if fell_back {
+                            warn(Warning::ComputerGone);
+                        }
+                        streams.push(stream);
                     }
-                    streams.push(stream);
+                    Err(e) => warn(Warning::ComputerFailed(format!("{e:#}"))),
                 }
-                Err(e) => warn(Warning::ComputerFailed(format!("{e:#}"))),
             }
             let (device, fell_back) = microphone(host, sources.microphone.as_deref())?;
             if fell_back {
@@ -408,11 +433,11 @@ const REOPEN_GAP: Duration = Duration::from_secs(1);
 
 /// Open the streams, trying again on the iPad: the microphone a moment ago held by listening that was paused, or by
 /// a call just over, can take a moment to be given back.
-fn open_retrying(host: &cpal::Host, samples: &Sender<Vec<f32>>, sources: &Sources, broken: &Arc<AtomicBool>, warn: &impl Fn(Warning), stop: &AtomicBool) -> Result<Vec<cpal::Stream>> {
+fn open_retrying(host: &cpal::Host, samples: &Sender<Vec<f32>>, sources: &Sources, held: &Arc<Mutex<VecDeque<f32>>>, broken: &Arc<AtomicBool>, warn: &impl Fn(Warning), stop: &AtomicBool) -> Result<Vec<cpal::Stream>> {
     let tries = if cfg!(target_os = "ios") { REOPEN_TRIES } else { 1 };
     let mut tried = 0;
     loop {
-        match open_sources(host, samples, sources, broken, warn) {
+        match open_sources(host, samples, sources, held, broken, warn) {
             Ok(streams) => return Ok(streams),
             Err(e) if tried + 1 >= tries || stop.load(Ordering::Relaxed) => return Err(e),
             Err(e) => {
@@ -427,14 +452,60 @@ fn open_retrying(host: &cpal::Host, samples: &Sender<Vec<f32>>, sources: &Source
 /// Live capture, mono at 16 kHz, until `stop` is set. A chosen device that is gone is replaced by the
 /// default, and `warn` hears about it; so does the computer's sound failing while the microphone goes on.
 /// On the iPad a stream whose route changed under it is opened again, into the same stream of samples, so the
-/// meeting goes on as if nothing happened.
+/// meeting goes on as if nothing happened. The iPad's own sound is asked for once, at the start: when it cannot be
+/// had, or the person stops sharing it, the microphone listens in its place.
 pub fn capture(stop: &AtomicBool, samples: &Sender<Vec<f32>>, sources: &Sources, warn: impl Fn(Warning)) -> Result<()> {
     let host = host();
     let broken = Arc::new(AtomicBool::new(false));
-    let mut streams = open_retrying(&host, samples, sources, &broken, &warn, stop)?;
+    let held = Arc::new(Mutex::new(VecDeque::<f32>::with_capacity(MAX_LAG)));
+    #[allow(unused_mut)]
+    let mut sources = sources.clone();
+    #[cfg(target_os = "ios")]
+    let hush = Arc::new(Mutex::new(crate::device_sound::Hush::new(std::time::Instant::now())));
+    #[cfg(target_os = "ios")]
+    let mut device = None;
+    #[cfg(target_os = "ios")]
+    if sources.listen.computer() {
+        record_session()?;
+        let (to, into, heard, alone) = (samples.clone(), held.clone(), hush.clone(), sources.listen == Listen::Computer);
+        match crate::sck::start(stop, move |piece| {
+            heard.lock().unwrap_or_else(|e| e.into_inner()).hear(&piece);
+            if alone {
+                let _ = to.send(piece);
+            } else {
+                hold(&mut into.lock().unwrap_or_else(|e| e.into_inner()), piece);
+            }
+        }) {
+            Ok(capture) => device = Some(capture),
+            // Cancelled in the picker, or refused: the microphone listens alone, and the person is told.
+            Err(e) => {
+                warn(Warning::ComputerFailed(format!("{e:#}")));
+                sources.listen = Listen::Microphone;
+            }
+        }
+    }
+    let mut streams = open_retrying(&host, samples, &sources, &held, &broken, &warn, stop)?;
     let mut opened = std::time::Instant::now();
     while !stop.load(Ordering::Relaxed) {
         thread::sleep(Duration::from_millis(50));
+        #[cfg(target_os = "ios")]
+        if let Some(shared) = &device {
+            if hush.lock().unwrap_or_else(|e| e.into_inner()).tell(std::time::Instant::now()) {
+                warn(Warning::DeviceSilent);
+            }
+            if shared.stopped() {
+                device = None;
+                warn(Warning::DeviceStopped);
+                // With both, the microphone goes on as it is; alone, it takes the iPad's sound's place.
+                let alone = sources.listen == Listen::Computer;
+                sources.listen = Listen::Microphone;
+                if alone {
+                    drop(std::mem::take(&mut streams));
+                    streams = open_retrying(&host, samples, &sources, &held, &broken, &warn, stop)?;
+                    opened = std::time::Instant::now();
+                }
+            }
+        }
         // A break is left set until it is acted on, so one reported just after opening is not lost.
         if !cfg!(target_os = "ios") || !broken.load(Ordering::Relaxed) || opened.elapsed() < REOPEN_GAP {
             continue;
@@ -443,9 +514,11 @@ pub fn capture(stop: &AtomicBool, samples: &Sender<Vec<f32>>, sources: &Sources,
         // The old streams go first: the iPad has one microphone, and one session.
         drop(std::mem::take(&mut streams));
         alcyo_diag::event("audio.reopen", serde_json::json!({}));
-        streams = open_retrying(&host, samples, sources, &broken, &warn, stop).context("listening again after the sound's route changed")?;
+        streams = open_retrying(&host, samples, &sources, &held, &broken, &warn, stop).context("listening again after the sound's route changed")?;
         opened = std::time::Instant::now();
     }
+    #[cfg(target_os = "ios")]
+    drop(device);
     drop(streams);
     Ok(())
 }
@@ -457,8 +530,12 @@ mod tests {
     #[test]
     fn the_setting_names_where_to_listen() {
         for listen in [Listen::Microphone, Listen::Computer, Listen::Both] {
-            assert_eq!(Listen::from_setting(listen.setting()), listen);
+            // A computer hears all three; an iPad before iPadOS 27 only the microphone.
+            let expected = if listen.usable() { listen } else { Listen::Microphone };
+            assert_eq!(Listen::from_setting(listen.setting()), expected);
         }
+        assert!(Listen::Microphone.usable());
+        assert_eq!(Listen::available().len(), 3, "the iPad shows all three, its own sound greyed until iPadOS 27");
         assert_eq!(Listen::from_setting(""), Listen::Microphone);
         assert!(Listen::Both.microphone() && Listen::Both.computer());
         assert!(!Listen::Computer.microphone() && !Listen::Microphone.computer());

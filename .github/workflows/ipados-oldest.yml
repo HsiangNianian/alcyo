@@ -10,6 +10,9 @@ on:
 
 jobs:
   launch:
+    # Stays on macos-26 and Xcode 26 while the app is built with Xcode 27 elsewhere: Xcode 27 can't download an
+    # iOS 17 simulator ("iOS 17.4 is not available for download"). The app links nothing iPadOS 17 lacks with either
+    # SDK (ScreenCaptureKit is opened at run time), so this still shows that it starts on iPadOS 17.
     runs-on: macos-26
     timeout-minutes: 120
     steps:

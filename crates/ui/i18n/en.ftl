@@ -1625,3 +1625,12 @@ ipad-float-on-leave-hint = While listening, the board stays in a small window ov
 ipad-float-slide-over = Or use Slide Over: drag Alcyo from the Dock onto another app.
 ipad-float-paused = Paused
 ipad-float-failed = The floating board couldn't open: { $error }
+
+# The iPad's own sound, from iPadOS 27.
+ipad-needs-ipados-27 = Needs iPadOS 27 or later.
+ipad-device-sound-note = On iPad, hearing the device's sound asks you to share the screen, and iPadOS shows the red recording mark the whole time. Alcyo uses only the sound and keeps no picture.
+ipad-device-sound-needs-27 = Recording the iPad's own sound needs iPadOS 27 or later. Update in Settings › General › Software Update.
+ipad-sound-intro = Next, iPadOS asks what to share. Choose Entire Screen so Alcyo can hear the meeting app.
+ipad-sound-intro-continue = Continue
+ipad-device-silent = No sound has come from the iPad yet. If the meeting's voices are playing, the meeting app may be keeping them from being recorded: play them through the speaker and listen with the microphone instead.
+ipad-device-stopped = The iPad stopped sharing its sound, so only the microphone is listening now.

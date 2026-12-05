@@ -174,6 +174,10 @@ pub(super) struct Chrome {
     looked: Instant,
     /// When a meeting with something in it was last put on screen, for a stray press on Start listening.
     pub(super) shown_at: Option<Instant>,
+    /// Before the system asks what to share, for the iPad's own sound: the card saying so is up, and it was
+    /// read once already this run.
+    pub(super) sound_intro: bool,
+    sound_intro_read: bool,
 }
 
 impl Chrome {
@@ -202,6 +206,8 @@ impl Chrome {
             primed: false,
             looked: Instant::now(),
             shown_at: None,
+            sound_intro: false,
+            sound_intro_read: false,
         }
     }
 
@@ -1281,6 +1287,8 @@ impl Workbench {
             .when_some(import_pill, |d, pill| d.child(div().absolute().top(px(f.top() + 10.0 + (CARD_H - 38.0) / 2.0)).left(px(left_room)).right(px(right_room)).flex().justify_center().child(pill)))
             .when_some(import_notice, |d, notice| d.child(div().absolute().top(px(f.top() + 10.0 + CARD_H + 16.0)).left(px(left_room)).right(px(right_room)).flex().justify_center().child(notice)))
             .when_some(dock, |d, dock| d.child(dock))
+            // Before the system's picker for the iPad's own sound: what to choose in it, just over the dock.
+            .when_some(self.ipad_sound_intro_card(f.dock_bottom() + DOCK_H + 14.0, (left_room, right_room), cx), |d, card| d.child(card))
             // After an edit of the transcript redrew the board: what changed, with Undo, just over the dock (#362).
             .when_some((!page_open).then(|| self.ipad_edit_toast(f.dock_bottom() + DOCK_H + 14.0, (left_room, right_room), cx)).flatten(), |d, toast| d.child(toast))
             .when_some(status, |d, status| d.child(fade("ipad-fade-status", status)))
@@ -1854,6 +1862,76 @@ impl Workbench {
             })
     }
 
+    /// Listening to the iPad's own sound begins with the system asking what to share: the first time this run, a
+    /// card says first what to choose there, and listening starts from its Continue.
+    fn ipad_sound_intro_first(&mut self) -> bool {
+        let wanted = cfg!(target_os = "ios") && !self.pipeline.listening() && self.sources().listen.computer() && !self.ipad.sound_intro_read;
+        self.ipad.sound_intro = wanted;
+        wanted
+    }
+
+    fn ipad_sound_intro_card(&self, bottom: f32, (left, right): (f32, f32), cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.ipad.sound_intro {
+            return None;
+        }
+        let p = pal();
+        let button = |id: &'static str, text: &'static str, main: bool| {
+            div()
+                .id(id)
+                .h(px(36.))
+                .px(px(16.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .font_weight(FontWeight::SEMIBOLD)
+                .map(|d| if main { d.bg(rgb(p.text)).text_color(rgb(p.paper)) } else { d.bg(soft(1.)).text_color(rgb(p.text)) })
+                .child(text)
+        };
+        Some(
+            div()
+                .absolute()
+                .left(px(left))
+                .right(px(right))
+                .bottom(px(bottom))
+                .flex()
+                .justify_center()
+                .child(
+                    glass(div(), true)
+                        .id("ipad-sound-intro")
+                        .occlude()
+                        .max_w(px(420.))
+                        .p(px(14.))
+                        .rounded(px(18.))
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.))
+                        .text_size(px(14.))
+                        .line_height(gpui_kit::relative(1.45))
+                        .child(t("ipad-sound-intro"))
+                        .child(
+                            div()
+                                .flex()
+                                .justify_end()
+                                .gap(px(8.))
+                                .child(button("ipad-sound-intro-cancel", t("cancel"), false).on_click(cx.listener(|this, _, _, cx| {
+                                    this.ipad.sound_intro = false;
+                                    cx.notify();
+                                })))
+                                .child(button("ipad-sound-intro-go", t("ipad-sound-intro-continue"), true).on_click(cx.listener(|this, _, _, cx| {
+                                    this.ipad.sound_intro = false;
+                                    this.ipad.sound_intro_read = true;
+                                    if !this.pipeline.listening() {
+                                        this.toggle_mic();
+                                    }
+                                    cx.notify();
+                                }))),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// The listening capsule: red with its level and how long it has listened, or ink asking to start. Its
     /// words rise into place as it changes; below 700 pt it keeps only the meter and the time.
     fn ipad_capsule(&self, big: bool, label: bool, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1910,6 +1988,10 @@ impl Workbench {
             .child(arrive(gpui_kit::ElementId::Name(format!("ipad-listen-face-{listening}").into()), face, 0., 8., 0.))
             .on_click(cx.listener(|this, _, _, cx| {
                 if !listen_press_counts(this.pipeline.listening(), this.ipad.shown_at.map(|at| at.elapsed())) {
+                    return;
+                }
+                if this.ipad_sound_intro_first() {
+                    cx.notify();
                     return;
                 }
                 this.toggle_mic();

@@ -83,9 +83,12 @@
 	     there for it: the local model stops (crates/agent, pause_local) and nothing is drawn until the app is back, but the
 	     floating board's frames, drawn on the CPU for the system's Picture in Picture window (crates/ui/src/ipad_float.rs),
 	     which needs this mode too. -->
+	<!-- screen-capture: the iPad's own sound, from iPadOS 27 (crates/audio/src/sck.rs), goes on in the background
+	     too, as Apple's ScreenCaptureKit sample declares it. Earlier iPadOS has no such mode and passes it by. -->
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>screen-capture</string>
 	</array>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
