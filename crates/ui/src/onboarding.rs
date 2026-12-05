@@ -528,7 +528,7 @@ impl Workbench {
             .border_color(rgb(p.line))
             .font_family(theme::MONO)
             .text_size(px(13.5))
-            .child(div().flex_1().min_w_0().child(Input::new(&key).appearance(false)))
+            .child(div().flex_1().min_w_0().child(crate::scribble::field(&key, Input::new(&key).appearance(false))))
             .child(
                 div()
                     .id("ob-paste")

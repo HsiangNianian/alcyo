@@ -1689,9 +1689,9 @@ impl Workbench {
         let title: AnyElement = if let Some(name) = page_name {
             div().pl_1().text_title().font_weight(FontWeight::SEMIBOLD).child(name).into_any_element()
         } else if self.editing_title {
-            div().w(px(240.)).child(Input::new(&self.title_input).appearance(false)).into_any_element()
+            div().w(px(240.)).child(crate::scribble::field(&self.title_input, Input::new(&self.title_input).appearance(false))).into_any_element()
         } else {
-            div()
+            let label = div()
                 .id("ipad-meeting-title")
                 .flex()
                 .items_center()
@@ -1720,8 +1720,16 @@ impl Workbench {
                             }),
                         }),
                 )
-                .child(div().ml(px(6.)).text_color(rgb(pal().faint)).child(icon("ipad/chevron-down").size(px(14.))))
-                .into_any_element()
+                .child(div().ml(px(6.)).text_color(rgb(pal().faint)).child(icon("ipad/chevron-down").size(px(14.))));
+            // Written on with the Pencil, the name opens as a tap opens it and takes what is written.
+            if editable {
+                let this = cx.entity().downgrade();
+                crate::scribble::label(&self.title_input, label, move |window, cx| {
+                    let _ = this.update(cx, |this, cx| this.edit_title(window, cx));
+                })
+            } else {
+                label.into_any_element()
+            }
         };
         glass(div(), false)
             .occlude()

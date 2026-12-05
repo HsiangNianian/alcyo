@@ -177,6 +177,19 @@ pub fn touch_is_pencil() -> bool {
     }
 }
 
+/// Whether the Pencil may write into text fields now (scribble.rs): on the iPad, Scribble is on in Settings ›
+/// Apple Pencil and UIKit expects handwriting rather than the keyboard. Never elsewhere.
+pub fn scribble_expected() -> bool {
+    #[cfg(target_os = "ios")]
+    {
+        objc2::MainThreadMarker::new().is_some_and(objc2_ui_kit::UIScribbleInteraction::isPencilInputExpected)
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        false
+    }
+}
+
 /// A second screen the room watches: on the iPad, a display on a cable or AirPlay.
 #[derive(Clone, Debug, PartialEq)]
 #[allow(dead_code)]

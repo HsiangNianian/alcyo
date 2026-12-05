@@ -989,7 +989,7 @@ impl Workbench {
             cx,
         ));
         // The field's own inset taken back, so its text lines up with the values above and below it.
-        let field = |input: &Entity<InputState>| div().flex_1().min_w_0().ml(px(-10.)).font_family(theme::MONO).text_size(px(13.5)).text_color(rgb(p.muted)).child(Input::new(input).appearance(false));
+        let field = |input: &Entity<InputState>| div().flex_1().min_w_0().ml(px(-10.)).font_family(theme::MONO).text_size(px(13.5)).text_color(rgb(p.muted)).child(crate::scribble::field(input, Input::new(input).appearance(false)));
         let key_empty = self.form.key.read(cx).value().is_empty();
         let hint = self.form.saved.key_hint().map(|hint| hint.replace('…', "••••••••••••••••"));
         let kept = if alcyo_agent::settings::Settings::secrets_in_file() { t("ipad-key-file") } else { t("ipad-keychain") };
@@ -1010,7 +1010,7 @@ impl Workbench {
                             this.form.key.update(cx, |s, cx| s.focus(window, cx));
                             cx.notify();
                         }))),
-                        None => d.child(Input::new(&self.form.key).appearance(false)),
+                        None => d.child(crate::scribble::field(&self.form.key, Input::new(&self.form.key).appearance(false))),
                     }),
             )
             .when(self.form.saved.key_hint().is_some(), |d| d.child(div().flex_none().flex().items_center().gap(px(4.)).font_family(theme::MONO).text_size(px(11.)).text_color(rgb(p.faint)).child(icon("ipad/lock").size(px(12.))).child(kept)))
@@ -1498,13 +1498,13 @@ impl Workbench {
         }
         if as_text {
             out.push(
-                group(vec![div().h(px(280.)).p(px(12.)).text_size(px(14.)).child(Textarea::new(&self.form.glossary)).into_any_element()]).into_any_element(),
+                group(vec![div().h(px(280.)).p(px(12.)).text_size(px(14.)).child(crate::scribble::area(&self.form.glossary, Textarea::new(&self.form.glossary))).into_any_element()]).into_any_element(),
             );
             out.push(div().mt(px(-8.)).px(px(4.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.faint)).child(t("one-name-a-line-ways")).into_any_element());
             return out;
         }
         // Adding, or changing the name tapped below.
-        let field = |input: &Entity<InputState>| div().flex_1().min_w_0().ml(px(-10.)).text_size(px(15.)).child(Input::new(input).appearance(false));
+        let field = |input: &Entity<InputState>| div().flex_1().min_w_0().ml(px(-10.)).text_size(px(15.)).child(crate::scribble::field(input, Input::new(input).appearance(false)));
         let submit = pill_button("ipad-glossary-submit", if editing.is_some() { t("save") } else { t("add") }, true, editing.is_none().then_some("plus"))
             .on_click(cx.listener(|this, _, window, cx| this.submit_glossary_term(window, cx)));
         let actions = row()
@@ -1722,7 +1722,7 @@ impl Workbench {
         }
         term_rows.push(
             row()
-                .child(div().flex_1().min_w_0().child(Input::new(&self.scenes.name)))
+                .child(div().flex_1().min_w_0().child(crate::scribble::field(&self.scenes.name, Input::new(&self.scenes.name))))
                 .child(pill_button("ipad-scene-add", t("scene-add-term"), true, Some("plus")).on_click(cx.listener(move |this, _, window, cx| this.add_scene_term(scene, window, cx))))
                 .into_any_element(),
         );

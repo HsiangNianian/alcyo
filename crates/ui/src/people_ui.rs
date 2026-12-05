@@ -3044,7 +3044,7 @@ pub(super) fn sub2(person: &Person) -> String {
 pub(super) fn field_input(state: &Entity<InputState>, size: f32) -> gpui_kit::Div {
     use gpui_kit::component::Sizable as _;
     // The field keeps 8 px of its own on each side; the text lines up with what is above it.
-    div().ml(px(-8.)).mr(px(-8.)).child(Input::new(state).appearance(false).with_size(gpui_kit::component::Size::Size(px(size / 0.875))))
+    div().ml(px(-8.)).mr(px(-8.)).child(crate::scribble::field(state, Input::new(state).appearance(false).with_size(gpui_kit::component::Size::Size(px(size / 0.875)))))
 }
 
 /// A field as `field_input` draws one, with its placeholder in the faint colour while it is empty.

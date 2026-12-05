@@ -822,8 +822,8 @@ impl Workbench {
                     .border_t_1()
                     .border_color(rgb(p.line))
                     .bg(rgb(p.paper))
-                    .child(div().w(px(170.)).flex_none().child(Input::new(&self.scenes.name).small()))
-                    .child(div().flex_1().min_w_0().child(Input::new(&self.scenes.heard).small()))
+                    .child(div().w(px(170.)).flex_none().child(crate::scribble::field(&self.scenes.name, Input::new(&self.scenes.name).small())))
+                    .child(div().flex_1().min_w_0().child(crate::scribble::field(&self.scenes.heard, Input::new(&self.scenes.heard).small())))
                     .child(Quiet::new("scene-term-add").solid().icon("plus", 11.).label(t("add")).on_click(cx.listener(move |this, _, window, cx| this.add_scene_term(scene, window, cx))))
                     .into_any_element(),
             );

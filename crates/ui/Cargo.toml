@@ -61,3 +61,8 @@ gpui_ios = { package = "gpui-pre-ios", version = "=0.3.11" }
 # Asking for the microphone on the first run, and keeping the screen on while listening.
 objc2 = "0.6"
 block2 = "0.6"
+# Scribble, handwriting with the Pencil in our text fields (src/scribble.rs): the same UIKit bindings gpui-pre-ios uses.
+objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-core-foundation", "UIIndirectScribbleInteraction", "UIInteraction", "UIResponder", "UIScribbleInteraction", "UITextInput", "UITextInputTraits", "UIView"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSObject", "NSValue"] }
+objc2-core-foundation = "0.3.2"
+raw-window-handle = "0.6"

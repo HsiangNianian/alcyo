@@ -1243,7 +1243,7 @@ impl Workbench {
                     let slider = self.pop_slider(id, v as f32 / 255.0, track_w, move |b, window| window.paint_quad(gpui_kit::fill(b, gpui_kit::linear_gradient(90., gpui_kit::linear_color_stop(rgb(lo), 0.), gpui_kit::linear_color_stop(rgb(hi), 1.)))), set, cx);
                     rows = rows.child(div().flex().items_center().gap(px(8.)).child(div().w(px(10.)).text_size(px(12.)).text_color(rgb(pal().muted)).child(label)).child(slider).child(div().w(px(36.)).text_right().font_family(theme::MONO).text_size(px(12.)).child(v.to_string())));
                 }
-                rows = rows.child(div().flex().items_center().gap(px(8.)).child(div().text_size(px(12.)).text_color(rgb(pal().muted)).child("Hex")).child(div().w(px(110.)).h(px(32.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(soft(1.2)).font_family(theme::MONO).text_size(px(13.)).child(Input::new(&hex).appearance(false))));
+                rows = rows.child(div().flex().items_center().gap(px(8.)).child(div().text_size(px(12.)).text_color(rgb(pal().muted)).child("Hex")).child(div().w(px(110.)).h(px(32.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(soft(1.2)).font_family(theme::MONO).text_size(px(13.)).child(crate::scribble::field(&hex, Input::new(&hex).appearance(false)))));
                 body = body.child(rows);
                 h += 14.0 + 3.0 * 28.0 + 3.0 * 8.0 + 32.0;
             }

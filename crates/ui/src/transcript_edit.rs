@@ -649,7 +649,7 @@ impl Workbench {
                 .border_2()
                 .border_color(alpha(p.accent, 0.7))
                 .text_size(px(15.))
-                .child(Input::new(field).appearance(false))
+                .child(crate::scribble::field(field, Input::new(field).appearance(false)))
                 .into_any_element(),
         )
     }
@@ -869,7 +869,7 @@ impl Workbench {
                         .child(div().min_w(px(70.)).flex().justify_end().child(div().id("merge-go").text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(p.accent)).cursor_pointer().child(t("lines-merge")).on_click(cx.listener(|this, _, _, cx| this.confirm_merge(cx))))),
                 )
                 .child(section(t("merge-line").into()))
-                .child(group().px(px(14.)).py(px(10.)).child(Input::new(field).appearance(false)))
+                .child(group().px(px(14.)).py(px(10.)).child(crate::scribble::field(field, Input::new(field).appearance(false))))
                 .child(section(String::new()))
                 .child(group().h(px(46.)).px(px(14.)).flex().items_center().justify_between().child(div().text_size(px(15.)).child(t("merge-said-by"))).child(self.ipad_menu("merge-speaker-menu", pull, rows, false, cx)))
                 .child(section(t("merge-joins").into()))

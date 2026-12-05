@@ -408,7 +408,7 @@ impl Workbench {
                     .pb(px(16.))
                     .child(div().text_center().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(title))
                     .child(div().text_center().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(p.muted)).child(message))
-                    .when(field, |d| d.child(div().mt(px(6.)).w_full().h(px(34.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().child(Input::new(&self.speaker_name).appearance(false))))),
+                    .when(field, |d| d.child(div().mt(px(6.)).w_full().h(px(34.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().child(crate::scribble::field(&self.speaker_name, Input::new(&self.speaker_name).appearance(false)))))),
             )
             .child(
                 div()

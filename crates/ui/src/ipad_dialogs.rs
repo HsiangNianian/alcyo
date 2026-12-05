@@ -449,7 +449,7 @@ impl Workbench {
                     .child(hint(preview.ready.clone()))
                     .children(preview.details.iter().map(|d| div().text_size(px(13.)).text_color(rgb(p.warning)).child(d.clone())))
                     .when(preview.pages.len() > 1, |d| {
-                        d.child(hint(t("pages-to-import").to_string())).child(div().h(px(44.)).flex().items_center().px(px(14.)).rounded(px(14.)).bg(well()).child(div().flex_1().min_w_0().child(Input::new(&self.import_pages).appearance(false))))
+                        d.child(hint(t("pages-to-import").to_string())).child(div().h(px(44.)).flex().items_center().px(px(14.)).rounded(px(14.)).bg(well()).child(div().flex_1().min_w_0().child(crate::scribble::field(&self.import_pages, Input::new(&self.import_pages).appearance(false)))))
                     })
                     .child(buttons(actions))
             }
@@ -486,7 +486,7 @@ impl Workbench {
                         .flex()
                         .items_center()
                         .gap(px(10.))
-                        .child(div().flex_1().min_w_0().h(px(44.)).flex().items_center().px(px(14.)).rounded(px(14.)).bg(well()).child(div().flex_1().min_w_0().child(Input::new(&self.arxiv_input).appearance(false))))
+                        .child(div().flex_1().min_w_0().h(px(44.)).flex().items_center().px(px(14.)).rounded(px(14.)).bg(well()).child(div().flex_1().min_w_0().child(crate::scribble::field(&self.arxiv_input, Input::new(&self.arxiv_input).appearance(false)))))
                         .child(pill("import-arxiv", t("download-and-read"), Look::Plain, Some("ipad/download")).on_click(cx.listener(|this, _, window, cx| this.import_arxiv(window, cx)))),
                 ),
         }

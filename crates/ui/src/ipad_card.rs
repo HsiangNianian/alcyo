@@ -308,7 +308,7 @@ impl Workbench {
             .pr(px(6.))
             .rounded(px(14.))
             .bg(alpha(0x76_76_80, 0.1))
-            .child(div().flex_1().min_w_0().child(Input::new(&self.input).appearance(false)))
+            .child(div().flex_1().min_w_0().child(crate::scribble::field(&self.input, Input::new(&self.input).appearance(false))))
             .when_some(chip, |d, chip| d.child(chip))
     }
 

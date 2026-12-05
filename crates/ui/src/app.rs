@@ -3017,7 +3017,7 @@ impl Workbench {
                     .gap_2()
                     .px_4()
                     .py_3()
-                    .child(div().h(px(220.)).border_1().border_color(line).rounded(px(6.)).bg(rgb(pal().paper)).p_2().text_ui().child(Textarea::new(&self.form.glossary)))
+                    .child(div().h(px(220.)).border_1().border_color(line).rounded(px(6.)).bg(rgb(pal().paper)).p_2().text_ui().child(crate::scribble::area(&self.form.glossary, Textarea::new(&self.form.glossary))))
                     .child(div().text_small().text_color(rgb(pal().muted)).child(t("one-name-a-line-ways")))
                     .into_any_element(),
             );
@@ -3059,8 +3059,8 @@ impl Workbench {
                 .px_4()
                 .py_3()
                 .bg(rgb(pal().paper))
-                .child(div().w(px(180.)).flex_none().child(Input::new(&self.form.glossary_name).small()))
-                .child(div().flex_1().min_w_0().child(Input::new(&self.form.glossary_heard).small()))
+                .child(div().w(px(180.)).flex_none().child(crate::scribble::field(&self.form.glossary_name, Input::new(&self.form.glossary_name).small())))
+                .child(div().flex_1().min_w_0().child(crate::scribble::field(&self.form.glossary_heard, Input::new(&self.form.glossary_heard).small())))
                 .child(
                     Quiet::new("glossary-submit")
                         .solid()
@@ -6966,7 +6966,7 @@ impl Workbench {
                     .gap(px(10.))
                     .pt(px(6.))
                     .child(div().px(px(4.)).text_size(px(13.)).text_color(rgb(pal().muted)).child(t("new-name")))
-                    .child(div().h(px(44.)).flex().items_center().px(px(14.)).rounded(px(14.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().child(Input::new(&self.speaker_name).appearance(false))))
+                    .child(div().h(px(44.)).flex().items_center().px(px(14.)).rounded(px(14.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().child(crate::scribble::field(&self.speaker_name, Input::new(&self.speaker_name).appearance(false)))))
                     .child(div().px(px(4.)).text_size(px(12.5)).text_color(rgb(pal().muted)).child(affects))
                     .when_some(notice, |d, text| d.child(div().px(px(4.)).text_size(px(12.5)).text_color(rgb(if merging { pal().warning } else { pal().muted })).child(text)))
                     .child(
@@ -6981,7 +6981,7 @@ impl Workbench {
                 .flex_col()
                 .gap_2()
                 .child(div().text_small().text_color(rgb(pal().muted)).child(t("new-name")))
-                .child(Input::new(&self.speaker_name))
+                .child(crate::scribble::field(&self.speaker_name, Input::new(&self.speaker_name)))
                 .child(div().text_small().text_color(rgb(pal().muted)).child(affects))
                 .when_some(notice, |d, text| d.child(div().text_small().text_color(rgb(if merging { pal().warning } else { pal().muted })).child(text)))
                 .child(
@@ -7727,7 +7727,7 @@ impl Workbench {
                 .child(div().text_small().text_color(rgb(pal().muted)).child(preview.ready.clone()))
                 .children(preview.details.iter().map(|d| div().text_small().text_color(rgb(pal().warning)).child(d.clone())))
                 .when(preview.pages.len() > 1, |d| {
-                    d.child(div().mt_1().text_small().text_color(rgb(pal().muted)).child(t("pages-to-import"))).child(Input::new(&self.import_pages).small())
+                    d.child(div().mt_1().text_small().text_color(rgb(pal().muted)).child(t("pages-to-import"))).child(crate::scribble::field(&self.import_pages, Input::new(&self.import_pages).small()))
                 })
                 .child(button("import-new", t("new-meeting")).on_click(cx.listener(|this, _, window, cx| this.place_import(true, window, cx))))
                 .when(can_add_here, |d| d.child(button("import-here", t("add-to-this-meeting")).on_click(cx.listener(|this, _, window, cx| this.place_import(false, window, cx)))))
@@ -7759,7 +7759,7 @@ impl Workbench {
                     div()
                         .flex()
                         .gap_2()
-                        .child(div().flex_1().child(Input::new(&self.arxiv_input).small()))
+                        .child(div().flex_1().child(crate::scribble::field(&self.arxiv_input, Input::new(&self.arxiv_input).small())))
                         .child(button("import-arxiv", t("download-and-read")).on_click(cx.listener(|this, _, window, cx| this.import_arxiv(window, cx)))),
                 ),
         }
@@ -8149,7 +8149,7 @@ impl Workbench {
                         .when_some(destination.clone().filter(|_| editable), |d, text| d.child(div().max_w(px(260.)).text_small().text_center().text_color(rgb(pal().faint)).child(text))),
                 )
             })
-            .when(editing, |d| d.child(div().flex_1().min_h(px(320.)).border_1().border_color(rgb(pal().line)).p_2().when(ipad, |d| d.rounded(px(14.)).p_3()).text_ui().child(Textarea::new(&self.summary.editor))))
+            .when(editing, |d| d.child(div().flex_1().min_h(px(320.)).border_1().border_color(rgb(pal().line)).p_2().when(ipad, |d| d.rounded(px(14.)).p_3()).text_ui().child(crate::scribble::area(&self.summary.editor, Textarea::new(&self.summary.editor)))))
             .children(reading)
             .when_some(proposed, |d, proposed| {
                 d.child(
@@ -8479,6 +8479,8 @@ impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.pump_imports(window, cx);
         self.sync_people_fields(window, cx);
+        // Pencil handwriting in the text fields, on the iPad.
+        crate::scribble::install(window, cx);
         let main = self.render_main(window, cx);
         // People and imports lay their dialogs, sheets and toasts over everything (round 8).
         let mut over = self.people_overlays(cx);
@@ -8719,6 +8721,11 @@ impl Workbench {
                                     b.fling = None;
                                     // Only a drag that starts on the board itself, not on what floats over it.
                                     if !(bounds.contains(&e.start_position) && hitbox.is_hovered_at(e.start_position, window)) {
+                                        return;
+                                    }
+                                    // The Pencil starting on a text field, or just by it, writes there with Scribble,
+                                    // which takes the touch: nothing is drawn on the board for it.
+                                    if crate::platform::touch_is_pencil() && crate::scribble::claims(e.start_position, window) {
                                         return;
                                     }
                                     // A finger pans unless fingers may mark; the Pencil draws the tool in hand, and
@@ -9147,7 +9154,7 @@ impl Workbench {
                     .shadow(theme::shadow(theme::Lift::Float))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .when(editing && !crate::platform::ipad_layout(), |d| d.child(div().w(px(TOOLBAR_W_EDITING - 16.0)).child(Input::new(&self.label_input).small())))
+                    .when(editing && !crate::platform::ipad_layout(), |d| d.child(div().w(px(TOOLBAR_W_EDITING - 16.0)).child(crate::scribble::field(&self.label_input, Input::new(&self.label_input).small()))))
                     // On the iPad the words being written are a card of their own, as the circle's card is: a roomy
                     // field and a check that puts them on the board, as the keyboard's return does.
                     .when(editing && crate::platform::ipad_layout(), |d| {
@@ -9159,7 +9166,7 @@ impl Workbench {
                             .border_color(rgb(pal().line))
                             .bg(rgb(pal().surface))
                             .shadow(theme::shadow(theme::Lift::Sheet))
-                            .child(div().w(px(TOOLBAR_W_EDITING - 40.0)).text_size(px(16.)).child(Input::new(&self.label_input).appearance(false)))
+                            .child(div().w(px(TOOLBAR_W_EDITING - 40.0)).text_size(px(16.)).child(crate::scribble::field(&self.label_input, Input::new(&self.label_input).appearance(false))))
                             .child(
                                 div()
                                     .id("ipad-label-done")
@@ -9347,7 +9354,7 @@ impl Workbench {
                 if let Some(page) = page_open {
                     d.child(div().text_title().font_weight(gpui_kit::FontWeight::MEDIUM).child(page))
                 } else if self.editing_title {
-                    d.child(div().w(px(280.)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(Input::new(&self.title_input).small()))
+                    d.child(div().w(px(280.)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(crate::scribble::field(&self.title_input, Input::new(&self.title_input).small())))
                 } else {
                     d.child(
                         div()
@@ -10051,7 +10058,7 @@ impl Workbench {
             .min_h_0()
             .flex()
             .flex_col()
-            .when(self.store.is_some(), |d| d.child(div().pb_2().child(Input::new(&self.library_query).prefix(icon("search").size(px(14.)).text_color(rgb(pal().faint))).cleanable(true))))
+            .when(self.store.is_some(), |d| d.child(div().pb_2().child(crate::scribble::field(&self.library_query, Input::new(&self.library_query).prefix(icon("search").size(px(14.)).text_color(rgb(pal().faint))).cleanable(true)))))
             .when_some(building, |d, ((done, total), held)| {
                 let text = if held {
                     t("the-search-index-waits-while")
@@ -10387,7 +10394,7 @@ impl Workbench {
                         heading.into_iter().chain(std::iter::once(row.into_any_element())).collect::<Vec<_>>()
                     })),
             );
-        let field = |label: &'static str, input: &Entity<InputState>| div().flex().flex_col().gap_1().child(div().text_small().text_color(rgb(pal().muted)).child(label)).child(Input::new(input));
+        let field = |label: &'static str, input: &Entity<InputState>| div().flex().flex_col().gap_1().child(div().text_small().text_color(rgb(pal().muted)).child(label)).child(crate::scribble::field(input, Input::new(input)));
         let local_only = self.live.local_only();
         let current_model = alcyo_models::current(&self.models);
         let recommended = alcyo_models::recommended();
@@ -10813,9 +10820,9 @@ impl Workbench {
                                 .gap_1()
                                 .px_4()
                                 .pb_4()
-                                .child(Input::new(&self.form.proxy_url))
+                                .child(crate::scribble::field(&self.form.proxy_url, Input::new(&self.form.proxy_url)))
                                 .child(div().text_small().text_color(rgb(pal().muted)).child(t("http-host-port-or-socks5")))
-                                .child(div().flex().gap_2().pt_1().child(div().flex_1().child(Input::new(&self.form.proxy_user))).child(div().flex_1().child(Input::new(&self.form.proxy_password).mask_toggle())))
+                                .child(div().flex().gap_2().pt_1().child(div().flex_1().child(crate::scribble::field(&self.form.proxy_user, Input::new(&self.form.proxy_user)))).child(div().flex_1().child(crate::scribble::field(&self.form.proxy_password, Input::new(&self.form.proxy_password).mask_toggle()))))
                                 .child(div().text_small().text_color(rgb(pal().muted)).child(t("only-if-the-proxy-asks")))
                                 .when_some(self.form.proxy_note.clone(), |d, note| d.child(div().text_small().text_color(rgb(pal().danger)).child(note))),
                         )
@@ -11802,7 +11809,7 @@ impl Workbench {
                                 )
                             })
                             // Enter is shown as the key it is, beside the hint, rather than spelled out in it.
-                            .child(Input::new(&self.input).suffix(div().flex().items_center().h(px(18.)).px(px(5.)).border_1().border_color(rgb(pal().line)).rounded(px(2.)).font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child("Enter"))),
+                            .child(crate::scribble::field(&self.input, Input::new(&self.input).suffix(div().flex().items_center().h(px(18.)).px(px(5.)).border_1().border_color(rgb(pal().line)).rounded(px(2.)).font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child("Enter")))),
                     )
                 })
             })

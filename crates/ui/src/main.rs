@@ -24,6 +24,7 @@ pub(crate) mod import_audio;
 mod motion;
 mod pipeline;
 mod platform;
+mod scribble;
 mod quiet;
 mod raster;
 mod resources;
