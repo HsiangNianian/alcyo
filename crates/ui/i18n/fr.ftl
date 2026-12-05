@@ -809,3 +809,23 @@ away-heard-local =
 paused-another-app-took-the-mic = En pause : une autre app utilise le micro
 paused-the-mic-was-turned-off = En pause : le micro a été coupé
 resume-listening = Reprendre
+
+# Permission to listen (permission_ui.rs)
+perm-mic-title = L'accès au micro est désactivé
+perm-speech-title = La reconnaissance vocale est désactivée
+perm-computer-title = L'enregistrement du son de l'ordinateur est désactivé
+perm-mic-body = Alcyo a besoin du micro pour écouter la réunion. L'accès au micro est désactivé pour Alcyo.
+perm-speech-body = Alcyo est réglé pour écouter avec la reconnaissance vocale d'Apple, et la reconnaissance vocale est désactivée pour Alcyo.
+perm-computer-body = Alcyo doit enregistrer le son de l'ordinateur pour entendre l'autre côté d'une réunion en ligne, et c'est désactivé pour Alcyo.
+perm-hint-ipad-mic = Ouvrez Réglages et activez Micro. L'écoute commencera à votre retour.
+perm-hint-ipad-speech = Ouvrez Réglages et activez Reconnaissance vocale. L'écoute commencera à votre retour.
+perm-hint-mac-mic = Ouvrez Réglages Système › Confidentialité et sécurité › Micro et activez Alcyo. L'écoute commencera à votre retour.
+perm-hint-mac-speech = Ouvrez Réglages Système › Confidentialité et sécurité › Reconnaissance vocale et activez Alcyo. L'écoute commencera à votre retour.
+perm-hint-mac-computer = Ouvrez Réglages Système › Confidentialité et sécurité › Enregistrement de l'écran et de l'audio du système et activez Alcyo.
+perm-hint-windows-mic = Ouvrez Paramètres › Confidentialité et sécurité › Microphone, puis activez l'accès au microphone et « Autoriser les applications de bureau à accéder à votre microphone ». L'écoute commencera à votre retour.
+perm-hint-linux-mic = Alcyo n'a pas pu ouvrir le micro. Vérifiez qu'un micro est branché et, si Alcyo tourne en Flatpak ou en Snap, qu'il a le droit d'utiliser le micro.
+perm-hint-settings = Activez-le dans les réglages, puis relancez l'écoute.
+perm-mac-relaunch = S'il est déjà activé, quittez puis rouvrez Alcyo.
+perm-open-settings = Ouvrir Réglages
+perm-open-system-settings = Ouvrir Réglages Système
+perm-no-microphone = Aucun micro trouvé. Branchez-en un ou choisissez-en un autre dans les réglages.

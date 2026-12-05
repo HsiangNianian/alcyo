@@ -809,3 +809,23 @@ away-heard-local =
 paused-another-app-took-the-mic = En pausa: otra app tomó el micrófono
 paused-the-mic-was-turned-off = En pausa: el micrófono se apagó
 resume-listening = Reanudar
+
+# Permission to listen (permission_ui.rs)
+perm-mic-title = El acceso al micrófono está desactivado
+perm-speech-title = El reconocimiento de voz está desactivado
+perm-computer-title = La grabación del sonido del ordenador está desactivada
+perm-mic-body = Alcyo necesita el micrófono para escuchar la reunión. El acceso al micrófono está desactivado para Alcyo.
+perm-speech-body = Alcyo está configurado para escuchar con el reconocimiento de voz de Apple, y el reconocimiento de voz está desactivado para Alcyo.
+perm-computer-body = Alcyo necesita grabar el sonido del ordenador para oír al otro lado de una reunión en línea, y eso está desactivado para Alcyo.
+perm-hint-ipad-mic = Abre Ajustes y activa Micrófono. La escucha empezará cuando vuelvas.
+perm-hint-ipad-speech = Abre Ajustes y activa Reconocimiento de voz. La escucha empezará cuando vuelvas.
+perm-hint-mac-mic = Abre Ajustes del Sistema › Privacidad y seguridad › Micrófono y activa Alcyo. La escucha empezará cuando vuelvas.
+perm-hint-mac-speech = Abre Ajustes del Sistema › Privacidad y seguridad › Reconocimiento de voz y activa Alcyo. La escucha empezará cuando vuelvas.
+perm-hint-mac-computer = Abre Ajustes del Sistema › Privacidad y seguridad › Grabación de pantalla y audio del sistema y activa Alcyo.
+perm-hint-windows-mic = Abre Configuración › Privacidad y seguridad › Micrófono y activa el acceso al micrófono y «Permitir que las aplicaciones de escritorio accedan al micrófono». La escucha empezará cuando vuelvas.
+perm-hint-linux-mic = Alcyo no pudo abrir el micrófono. Comprueba que hay uno conectado y, si Alcyo se ejecuta como Flatpak o Snap, que tiene permiso para usar el micrófono.
+perm-hint-settings = Actívalo en Ajustes y vuelve a empezar a escuchar.
+perm-mac-relaunch = Si ya está activado, cierra Alcyo y vuelve a abrirlo.
+perm-open-settings = Abrir Ajustes
+perm-open-system-settings = Abrir Ajustes del Sistema
+perm-no-microphone = No se encontró ningún micrófono. Conecta uno o elige otro en Ajustes.

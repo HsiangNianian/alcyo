@@ -808,3 +808,23 @@ away-heard-local =
 paused-another-app-took-the-mic = Pausado: outro app está usando o microfone
 paused-the-mic-was-turned-off = Pausado: o microfone foi desligado
 resume-listening = Retomar
+
+# Permission to listen (permission_ui.rs)
+perm-mic-title = O acesso ao microfone está desativado
+perm-speech-title = O reconhecimento de fala está desativado
+perm-computer-title = A gravação do som do computador está desativada
+perm-mic-body = O Alcyo precisa do microfone para ouvir a reunião. O acesso ao microfone está desativado para o Alcyo.
+perm-speech-body = O Alcyo está configurado para ouvir com o reconhecimento de fala da Apple, e o reconhecimento de fala está desativado para o Alcyo.
+perm-computer-body = O Alcyo precisa gravar o som do computador para ouvir o outro lado de uma reunião online, e isso está desativado para o Alcyo.
+perm-hint-ipad-mic = Abra Ajustes e ative Microfone. A escuta começa quando você voltar.
+perm-hint-ipad-speech = Abra Ajustes e ative Reconhecimento de Fala. A escuta começa quando você voltar.
+perm-hint-mac-mic = Abra Ajustes do Sistema › Privacidade e Segurança › Microfone e ative o Alcyo. A escuta começa quando você voltar.
+perm-hint-mac-speech = Abra Ajustes do Sistema › Privacidade e Segurança › Reconhecimento de Fala e ative o Alcyo. A escuta começa quando você voltar.
+perm-hint-mac-computer = Abra Ajustes do Sistema › Privacidade e Segurança › Gravação de Tela e Áudio do Sistema e ative o Alcyo.
+perm-hint-windows-mic = Abra Configurações › Privacidade e segurança › Microfone e ative o acesso ao microfone e “Permitir que aplicativos da área de trabalho acessem o microfone”. A escuta começa quando você voltar.
+perm-hint-linux-mic = O Alcyo não conseguiu abrir o microfone. Verifique se há um conectado e, se o Alcyo roda como Flatpak ou Snap, se ele tem permissão para usar o microfone.
+perm-hint-settings = Ative nos Ajustes e comece a ouvir de novo.
+perm-mac-relaunch = Se já estiver ativado, encerre e abra o Alcyo de novo.
+perm-open-settings = Abrir Ajustes
+perm-open-system-settings = Abrir Ajustes do Sistema
+perm-no-microphone = Nenhum microfone encontrado. Conecte um ou escolha outro nos Ajustes.

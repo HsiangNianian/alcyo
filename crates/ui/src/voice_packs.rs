@@ -469,7 +469,7 @@ fn tick_box(on: bool, dim: bool) -> gpui_kit::Div {
 
 impl Workbench {
     /// The recognizers loaded again, to hear with what is here now.
-    fn packs_reload_ear(&mut self) {
+    pub(super) fn packs_reload_ear(&mut self) {
         let saved = &self.form.saved;
         self.pipeline.set_speech(Speech { helper: self.speech_helper.clone(), system: saved.system_speech, language: saved.speech_language.clone() });
         self.hearing = None;

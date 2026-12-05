@@ -22,20 +22,24 @@ cpal = { version = "0.18", features = ["pulseaudio"] }
 # Keeping the system from sleeping while listening (awake.rs): logind's inhibitor lock, or the desktop portal's.
 zbus = "5"
 
-# Keeping App Nap and idle sleep away while listening (awake.rs).
+# Keeping App Nap and idle sleep away while listening (awake.rs); reading and asking for the microphone's and speech
+# recognition's permission each time listening starts (permission.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString"] }
 
-# Keeping EcoQoS and idle sleep away while listening (awake.rs).
+# Keeping EcoQoS and idle sleep away while listening (awake.rs); the microphone's privacy switches, read from the
+# registry (permission.rs).
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Power"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_Power", "Win32_System_Registry"] }
 
 # The iPad's audio session, which has to be set to record before the microphone gives anything.
 [target.'cfg(target_os = "ios")'.dependencies]
 libc = "0.2"
 objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVAudioSession", "AVAudioSessionTypes"] }
-# Hearing when a call or Siri takes the microphone, and when it is given back (listen.rs, watch_session).
+# Hearing when a call or Siri takes the microphone, and when it is given back (listen.rs, watch_session); asking for
+# permission (permission.rs).
 objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSDictionary", "NSNotification", "NSOperation", "NSString", "NSValue"] }
