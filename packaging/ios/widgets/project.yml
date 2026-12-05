@@ -1,0 +1,66 @@
+# The widget extension, as an XcodeGen spec (build.sh makes the Xcode project of it and builds it with xcodebuild):
+# Xcode's build system does what a widget extension needs and nothing else here does, extracting the App Intents
+# metadata above all. Signing is package.sh's, as for the app.
+#
+# Two targets:
+# - AlcyoWidgets, the extension: the Live Activity and the Control Center control (Widgets/), with the attributes
+#   and intents it shares with the app (crates/ui/apple/listening.swift).
+# - AlcyoIntentsHost, an app nobody installs, of module AlcyoLive: the same Swift the Rust program links
+#   (crates/ui/build.rs), built so Xcode writes the app's Metadata.appintents, which package.sh copies into Alcyo.app.
+name: AlcyoWidgets
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "2"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+    # Given by build.sh: the app's.
+    MARKETING_VERSION: "0.0.0"
+    CURRENT_PROJECT_VERSION: "0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+targets:
+  AlcyoWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: ../../../crates/ui/apple/listening.swift
+        group: Shared
+    settings:
+      base:
+        PRODUCT_NAME: AlcyoWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: app.alcyo.board.widgets
+        INFOPLIST_FILE: Widgets-Info.plist
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        SKIP_INSTALL: "YES"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+      - sdk: ActivityKit.framework
+      - sdk: AppIntents.framework
+  AlcyoIntentsHost:
+    type: application
+    platform: iOS
+    sources:
+      - path: Host
+      - path: ../../../crates/ui/apple/listening.swift
+        group: Shared
+      - path: ../../../crates/ui/apple/live_activity.swift
+        group: Shared
+    settings:
+      base:
+        PRODUCT_NAME: AlcyoIntentsHost
+        PRODUCT_MODULE_NAME: AlcyoLive
+        PRODUCT_BUNDLE_IDENTIFIER: app.alcyo.board
+        GENERATE_INFOPLIST_FILE: "YES"
+        INFOPLIST_KEY_NSSupportsLiveActivities: "YES"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ALCYO_APP"
+    dependencies:
+      - target: AlcyoWidgets

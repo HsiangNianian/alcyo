@@ -254,6 +254,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ios
+      # The widget extension and the app's App Intents metadata first, as they take a minute where the rest takes many.
+      - name: Build the widget extension
+        run: sh packaging/ios/widgets/build.sh 0.0.0 0
       - run: sh scripts/ios-check.sh
         env:
           # Every crate of the app.
@@ -275,13 +278,24 @@ jobs:
         with:
           path: resources/search
           key: search-${{ hashFiles('crates/models/src/lib.rs') }}
-      # The whole app, signed when the certificate is there, but never sent to TestFlight from here.
+      # The whole app, signed when the certificate is there, but never sent to TestFlight from here: App Store
+      # Connect only checks that it would take it (VALIDATE).
       - name: Build the iPad app
         run: sh packaging/ios/package.sh
         env:
+          VALIDATE: 1
           IOS_CERT_P12: ${{ secrets.IOS_CERT_P12 }}
           IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
           IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
+          IOS_WIDGET_PROFILE: ${{ secrets.IOS_WIDGET_PROFILE }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+      # The bundle's layout, the extension in step with the app, and both signatures with their entitlements.
+      - name: Check the app, its widget extension and their signatures
+        run: sh packaging/ios/check-bundle.sh target/package/*-ipados.ipa
+        env:
+          SIGNED: ${{ secrets.IOS_CERT_P12 != '' && secrets.IOS_PROFILE != '' && '1' || '0' }}
 
   windows:
     name: windows package

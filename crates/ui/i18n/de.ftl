@@ -812,3 +812,15 @@ away-heard-local =
 paused-another-app-took-the-mic = Pausiert: Eine andere App verwendet das Mikrofon
 paused-the-mic-was-turned-off = Pausiert: Das Mikrofon wurde ausgeschaltet
 resume-listening = Fortsetzen
+
+# The iPad's Live Activity and Control Center control (packaging/ios/widgets): plain text, no variables.
+widget-listening = Hört zu
+widget-paused = Pausiert
+widget-pause = Pausieren
+widget-resume = Fortsetzen
+widget-stop = Zuhören beenden
+widget-stopped = Hört nicht zu
+widget-start = Zuhören starten
+widget-untitled = Besprechung
+widget-control-name = Mit Alcyo zuhören
+widget-control-about = Das Zuhören in der Besprechung starten oder beenden.

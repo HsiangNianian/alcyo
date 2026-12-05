@@ -3,10 +3,15 @@
 # meeting search model. The speech models are voice packs the app downloads, Apple's recognizer listening meanwhile
 # (see packaging/models.sh).
 #
-# With an Apple Distribution certificate (IOS_CERT_P12, base64, and IOS_CERT_PASSWORD) and an App Store
-# provisioning profile for app.alcyo.board (IOS_PROFILE, base64), it is signed for the App Store, and with
-# UPLOAD=1 and the App Store Connect API key (APPLE_API_KEY_P8, base64, APPLE_API_KEY_ID,
-# APPLE_API_ISSUER_ID) sent to TestFlight. Without them it is only built, which shows that it does.
+# With an Apple Distribution certificate (IOS_CERT_P12, base64, and IOS_CERT_PASSWORD) and App Store provisioning
+# profiles for app.alcyo.board (IOS_PROFILE, base64) and its widget extension, app.alcyo.board.widgets
+# (IOS_WIDGET_PROFILE), it is signed for the App Store, and with UPLOAD=1 and the App Store Connect API key
+# (APPLE_API_KEY_P8, base64, APPLE_API_KEY_ID, APPLE_API_ISSUER_ID) sent to TestFlight; with VALIDATE=1 and the key,
+# App Store Connect only checks it would take it. Without them it is only built, which shows that it does.
+#
+# The widget extension, Alcyo.app/PlugIns/AlcyoWidgets.appex, holds the Live Activity the Lock Screen shows while
+# listening and the Control Center control; Xcode builds it (packaging/ios/widgets), with the app's App Intents
+# metadata, which is copied in beside the program. Both are in the App Group group.app.alcyo.board.
 #
 # A local board model runs inside the app, as iOS lets an app start no other program: llama.cpp's server is linked
 # into the program (crates/llama), Metal shaders and all, so nothing for it is copied here. It wants more memory than
@@ -32,6 +37,8 @@ cargo build --release --target $target -p alcyo-ui
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
 # Each upload needs a build number of its own, rising whatever sent it: the time, in UTC.
 build=${BUILD_NUMBER:-$(date -u +%Y%m%d.%H%M)}
+# The widget extension and the app's App Intents metadata, at the app's version and build.
+sh packaging/ios/widgets/build.sh "$version" "$build"
 name="alcyo-$version-ipados"
 out="target/package/$name"
 app="$out/Payload/Alcyo.app"
@@ -41,6 +48,11 @@ mkdir -p "$app/Frameworks" "$app/assets/licenses"
 install -m755 "target/$target/release/alcyo" "$app/alcyo"
 strip -x "$app/alcyo" 2>/dev/null || true
 sed -e "s/@VERSION@/$version/g" -e "s/@BUILD@/$build/g" -e "s/@MIN_OS@/$min_os/g" packaging/ios/Info.plist.in > "$app/Info.plist"
+# The extension, and the metadata by which the system finds the intents of its buttons in the program.
+appex="$app/PlugIns/AlcyoWidgets.appex"
+mkdir -p "$app/PlugIns"
+cp -R target/widgets/AlcyoWidgets.appex "$app/PlugIns/"
+cp -R target/widgets/Metadata.appintents "$app/"
 
 # sherpa-onnx comes as a framework, which the program loads from Frameworks.
 framework=$(find target -path "*SherpaOnnxC.xcframework/ios-arm64/SherpaOnnxC.framework" -type d | head -1)
@@ -113,7 +125,7 @@ cp target/pdfium-ios/LICENSE "$lib/licenses/pdfium-LICENSE"
 # Only the program and the frameworks are code. codesign takes any other file marked executable, or
 # carrying extended attributes, for code it must sign, and refuses the app.
 xattr -cr "$app"
-find "$app" -type f ! -path "$app/alcyo" ! -path "$app/Frameworks/*" -exec chmod 644 {} +
+find "$app" -type f ! -path "$app/alcyo" ! -path "$app/Frameworks/*" ! -path "$appex/AlcyoWidgets" -exec chmod 644 {} +
 find "$app" -type d -exec chmod 755 {} +
 ls -l "$app" | head -20
 
@@ -134,22 +146,38 @@ if [ -n "${IOS_CERT_P12:-}" ] && [ -n "${IOS_PROFILE:-}" ]; then
   identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Apple Distribution|iPhone Distribution/ { print $2; exit }')
   [ -n "$identity" ] || { echo "the certificate holds no Apple Distribution identity" >&2; exit 1; }
 
+  [ -n "${IOS_WIDGET_PROFILE:-}" ] || { echo "IOS_WIDGET_PROFILE, the App Store profile for app.alcyo.board.widgets, is not set: the widget extension cannot be signed" >&2; exit 1; }
   printf '%s' "$IOS_PROFILE" | base64 --decode > "$app/embedded.mobileprovision"
-  security cms -D -i "$app/embedded.mobileprovision" > "$work/profile.plist"
-  /usr/libexec/PlistBuddy -x -c 'Print :Entitlements' "$work/profile.plist" > "$work/granted.plist"
-  # Signed with what the app uses, not all the profile grants: the App ID may carry more (Background GPU Access,
+  printf '%s' "$IOS_WIDGET_PROFILE" | base64 --decode > "$appex/embedded.mobileprovision"
+  # Signed with what each uses, not all its profile grants: the App ID may carry more (Background GPU Access,
   # Background Inference), which the app does not use, as its model stops in the background (crates/agent).
-  python3 -I - "$work/granted.plist" "$work/entitlements.plist" <<'PY'
+  # The App Group is where the app tells the Control Center control whether it is listening.
+  entitlements() {
+    security cms -D -i "$1" > "$work/profile.plist"
+    /usr/libexec/PlistBuddy -x -c 'Print :Entitlements' "$work/profile.plist" > "$work/granted.plist"
+    echo "$2: profile $(/usr/libexec/PlistBuddy -c 'Print :Name' "$work/profile.plist")"
+    python3 -I - "$work/granted.plist" "$3" "$2" <<'PY'
 import plistlib, sys
-used = ["application-identifier", "com.apple.developer.team-identifier", "keychain-access-groups", "get-task-allow",
-        "beta-reports-active", "com.apple.developer.kernel.increased-memory-limit"]
+used = {
+    "app": ["application-identifier", "com.apple.developer.team-identifier", "keychain-access-groups", "get-task-allow",
+            "beta-reports-active", "com.apple.developer.kernel.increased-memory-limit",
+            "com.apple.security.application-groups"],
+    "extension": ["application-identifier", "com.apple.developer.team-identifier", "get-task-allow",
+                  "beta-reports-active", "com.apple.security.application-groups"],
+}[sys.argv[3]]
 with open(sys.argv[1], "rb") as f:
     granted = plistlib.load(f)
 for key in sorted(k for k in granted if k not in used):
-    print(f"granted but not used: {key}")
+    print(f"{sys.argv[3]}: granted but not used: {key}")
+if "group.app.alcyo.board" not in granted.get("com.apple.security.application-groups", []):
+    print(f"::warning::the {sys.argv[3]}'s profile does not grant the App Group group.app.alcyo.board: the Control Center "
+          "control will not know whether Alcyo is listening. Add the group to the App ID and make the profile again.")
 with open(sys.argv[2], "wb") as f:
     plistlib.dump({k: granted[k] for k in used if k in granted}, f)
 PY
+  }
+  entitlements "$appex/embedded.mobileprovision" extension "$work/extension-entitlements.plist"
+  entitlements "$app/embedded.mobileprovision" app "$work/entitlements.plist"
   # Granted once Increased Memory Limit is turned on for app.alcyo.board in the Apple Developer portal and the profile
   # made again; without it the app is still signed, and the local model has iPadOS's default limit.
   if [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.kernel.increased-memory-limit' "$work/entitlements.plist" 2>/dev/null)" = true ]; then
@@ -157,7 +185,9 @@ PY
   else
     echo "::warning::the profile does not grant com.apple.developer.kernel.increased-memory-limit: turn on Increased Memory Limit for app.alcyo.board in the Apple Developer portal and make the profile again"
   fi
-  echo "signing with $(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Distribution/ { print $2; exit }'), profile $(/usr/libexec/PlistBuddy -c 'Print :Name' "$work/profile.plist")"
+  echo "signing with $(security find-identity -v -p codesigning "$keychain" | awk -F'"' '/Distribution/ { print $2; exit }')"
+  # Inside out: the extension and the frameworks, then the app that holds them.
+  codesign --force --sign "$identity" --timestamp=none --entitlements "$work/extension-entitlements.plist" "$appex"
   codesign --force --sign "$identity" --timestamp=none "$app/Frameworks/SherpaOnnxC.framework"
   codesign --force --sign "$identity" --timestamp=none "$app/Frameworks/pdfium.framework"
   if ! codesign --force --sign "$identity" --timestamp=none --entitlements "$work/entitlements.plist" --verbose=4 "$app"; then
@@ -177,6 +207,18 @@ fi
 (cd "$out" && zip -qry "../$name.ipa" Payload)
 rm -rf "$out"
 ls -lh "target/package/$name.ipa"
+# What is in it, and how it is signed, before anything is sent.
+SIGNED=$signed sh packaging/ios/check-bundle.sh "target/package/$name.ipa"
+
+if [ "$signed" = 1 ] && [ "${VALIDATE:-0}" = 1 ] && [ -n "${APPLE_API_KEY_P8:-}" ]; then
+  keys=$(mktemp -d)
+  mkdir -p "$keys/private_keys"
+  printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$keys/private_keys/AuthKey_$APPLE_API_KEY_ID.p8"
+  (cd "$keys" && xcrun altool --validate-app --type ios --file "$root/target/package/$name.ipa" \
+    --apiKey "$APPLE_API_KEY_ID" --apiIssuer "$APPLE_API_ISSUER_ID") || { rm -rf "$keys"; exit 1; }
+  rm -rf "$keys"
+  echo "App Store Connect would take $name.ipa"
+fi
 
 if [ "$signed" = 1 ] && [ "${UPLOAD:-0}" = 1 ]; then
   keys=$(mktemp -d)

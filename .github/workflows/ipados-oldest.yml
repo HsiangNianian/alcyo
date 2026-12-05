@@ -44,7 +44,8 @@ jobs:
           cargo build --release --target aarch64-apple-ios-sim -p alcyo-ui
           mkdir -p sim && cd sim && unzip -q ../target/package/*-ipados.ipa && cd ..
           app=sim/Payload/Alcyo.app
-          rm -rf "$app/Frameworks"/* "$app/_CodeSignature" "$app/embedded.mobileprovision"
+          # The widget extension is built for devices only; the simulator would refuse the app with it.
+          rm -rf "$app/Frameworks"/* "$app/_CodeSignature" "$app/embedded.mobileprovision" "$app/PlugIns"
           install -m755 target/aarch64-apple-ios-sim/release/alcyo "$app/alcyo"
           cp -R "$(find target -path '*SherpaOnnxC.xcframework/ios-arm64*simulator/SherpaOnnxC.framework' -type d | head -1)" "$app/Frameworks/"
           install_name_tool -add_rpath @executable_path/Frameworks "$app/alcyo" 2>/dev/null || true

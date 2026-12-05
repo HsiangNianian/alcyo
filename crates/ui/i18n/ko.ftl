@@ -715,3 +715,15 @@ away-heard-local = { $n }줄을 들었습니다. 보드를 따라잡는 중입�
 paused-another-app-took-the-mic = 일시 중지됨: 다른 앱이 마이크를 사용 중입니다
 paused-the-mic-was-turned-off = 일시 중지됨: 마이크가 꺼졌습니다
 resume-listening = 다시 듣기
+
+# The iPad's Live Activity and Control Center control (packaging/ios/widgets): plain text, no variables.
+widget-listening = 듣는 중
+widget-paused = 일시정지됨
+widget-pause = 일시정지
+widget-resume = 계속
+widget-stop = 듣기 중지
+widget-stopped = 듣고 있지 않음
+widget-start = 듣기 시작
+widget-untitled = 회의
+widget-control-name = Alcyo로 듣기
+widget-control-about = 회의 듣기를 시작하거나 중지합니다.

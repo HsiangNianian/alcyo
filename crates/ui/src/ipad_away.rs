@@ -71,8 +71,13 @@ impl Workbench {
         self.act_on_interruption(todo);
     }
 
-    /// Resume was pressed.
-    fn resume_pressed(&mut self) {
+    /// Whether the system paused listening in the meeting on screen (the Live Activity shows it paused).
+    pub(super) fn paused_by_system(&self) -> bool {
+        self.away.interruption.paused_by_app(self.live.id()).is_some()
+    }
+
+    /// Resume was pressed, here or on the Lock Screen.
+    pub(super) fn resume_pressed(&mut self) {
         let meeting = self.live.id().to_string();
         let todo = self.away.interruption.resume(&meeting);
         self.act_on_interruption(todo);
@@ -115,7 +120,12 @@ impl Workbench {
                 alcyo_diag::event("listen.resumed", serde_json::json!({ "hidden": self.away.hidden }));
                 let keep = self.keep_for_listening();
                 self.pipeline.resume_mic(self.sources(), keep);
-                self.listening_since = Some(Instant::now());
+                // Paused from the Lock Screen before the system's pause, it stays paused, the clock still.
+                if self.paused {
+                    self.paused_since = Some(Instant::now());
+                } else {
+                    self.listening_since = Some(Instant::now());
+                }
             }
         }
     }

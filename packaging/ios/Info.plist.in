@@ -85,6 +85,10 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<!-- While it listens, a Live Activity on the Lock Screen and in Notification Center says so, with Pause / Resume
+	     and Stop; the widget extension in PlugIns draws it (packaging/ios/widgets, crates/ui/src/live_activity.rs). -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>

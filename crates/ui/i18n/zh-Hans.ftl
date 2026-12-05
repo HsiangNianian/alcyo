@@ -1429,3 +1429,15 @@ away-heard-local = 记下了 { $n } 句话。板正在补画，本地模型在�
 paused-another-app-took-the-mic = 另一个 App 占用了麦克风，已暂停
 paused-the-mic-was-turned-off = 麦克风被关闭，已暂停
 resume-listening = 继续
+
+# The iPad's Live Activity and Control Center control (packaging/ios/widgets): plain text, no variables.
+widget-listening = 正在收音
+widget-paused = 已暂停
+widget-pause = 暂停
+widget-resume = 继续
+widget-stop = 停止收音
+widget-stopped = 没在收音
+widget-start = 开始收音
+widget-untitled = 会议
+widget-control-name = 用 Alcyo 收音
+widget-control-about = 开始或停止收听会议。

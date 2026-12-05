@@ -241,23 +241,19 @@ fn key_of(display: &Rc<dyn gpui_kit::PlatformDisplay>) -> String {
 impl Workbench {
     /// Listening, or paused to go on.
     pub(super) fn record(&self) -> Record {
-        Record::of(self.pipeline.listening(), self.paused)
+        // Paused on the iPad, the microphone is still open (Workbench::set_listening_paused).
+        Record::of(self.pipeline.listening() && !self.paused, self.paused)
     }
 
     /// Stop hearing for now, keeping the meeting's time where it is; `resume_listening` goes on.
     pub(super) fn pause_listening(&mut self, cx: &mut Context<Self>) {
-        if self.pipeline.listening() {
-            self.toggle_mic();
-            self.paused = true;
-            cx.notify();
-        }
+        self.set_listening_paused(true);
+        cx.notify();
     }
 
     pub(super) fn resume_listening(&mut self, cx: &mut Context<Self>) {
-        if self.paused && !self.pipeline.listening() && self.editable() {
-            self.toggle_mic();
-            cx.notify();
-        }
+        self.set_listening_paused(false);
+        cx.notify();
     }
 
     pub(super) fn toggle_pause(&mut self, cx: &mut Context<Self>) {

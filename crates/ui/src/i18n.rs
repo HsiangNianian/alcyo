@@ -372,6 +372,37 @@ mod tests {
         assert!(missing.is_empty(), "not in en.ftl: {missing:?}");
     }
 
+    /// The widget extension cannot read these files: packaging/ios/widgets/strings.py makes its strings tables of
+    /// the `widget-` messages when the app is built. Each must be one plain line, and every one its Swift names
+    /// must be there.
+    #[test]
+    fn the_widget_extension_s_messages_are_plain_and_there() {
+        let english = messages(SOURCES[ENGLISH]);
+        for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
+            for line in source.lines().filter(|l| l.starts_with("widget-")) {
+                let (id, text) = line.split_once(" = ").unwrap_or_else(|| panic!("{code}: {line}: not `id = text`"));
+                assert!(!text.trim().is_empty() && !text.contains('{'), "{code}: {id}: the widget's strings take no variables or blocks");
+            }
+        }
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+        let mut named = 0;
+        for dir in ["crates/ui/apple", "packaging/ios/widgets/Widgets"] {
+            for entry in std::fs::read_dir(format!("{root}/{dir}")).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().is_none_or(|e| e != "swift") {
+                    continue;
+                }
+                let source = std::fs::read_to_string(&path).unwrap();
+                for (at, _) in source.match_indices("\"widget-") {
+                    let id: String = source[at + 1..].chars().take_while(|c| *c != '"').collect();
+                    assert!(english.contains_key(&id), "{}: {id} is not in en.ftl", path.display());
+                    named += 1;
+                }
+            }
+        }
+        assert!(named > 0, "the Swift names no widget- messages: has it moved?");
+    }
+
     #[test]
     fn every_message_formats_in_every_language() {
         let english = messages(SOURCES[ENGLISH]);

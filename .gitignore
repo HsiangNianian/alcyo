@@ -19,3 +19,6 @@ target/
 eval/search/.models/
 # Python caches from running the scripts.
 __pycache__/
+
+# Made from packaging/ios/widgets/project.yml by its build.sh.
+packaging/ios/widgets/AlcyoWidgets.xcodeproj/

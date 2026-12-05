@@ -20,6 +20,7 @@ mod storage;
 mod ground;
 mod i18n;
 mod incoming;
+mod live_activity;
 pub(crate) mod import_audio;
 mod motion;
 mod pipeline;
