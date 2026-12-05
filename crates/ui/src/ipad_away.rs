@@ -2,7 +2,8 @@
 //! started in front as always). The transcript goes on; a remote model goes on drawing; the local model waits
 //! (`Session::pause_local`) and draws the lines that queued once the app is back. Nothing is drawn on screen
 //! meanwhile: gpui-pre-ios pauses its display link in the background, and frames come only from it, so Metal is not
-//! touched (iPadOS ends an app that uses the graphics there).
+//! touched (iPadOS ends an app that uses the graphics there). The floating board (ipad_float.rs) is the exception:
+//! its frames are drawn on the CPU and handed to the system's Picture in Picture window.
 //!
 //! On return the window says what happened, quietly: how long it kept listening and how many lines it heard. A call
 //! or Siri taking the microphone pauses listening instead (alcyo_audio::background), said with a Resume button, and

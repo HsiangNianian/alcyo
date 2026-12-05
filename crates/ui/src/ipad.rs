@@ -1845,6 +1845,8 @@ impl Workbench {
             )
             .child(round_button("ipad-share", "live", self.panel == Panel::Share || self.sharing.is_some()).on_click(cx.listener(|this, _, _, cx| this.toggle_panel(Panel::Share, cx))))
             .child(round_button("ipad-present", "airplay", false).on_click(cx.listener(|this, _, window, cx| this.enter_presenter(window, cx))))
+            // The board over other apps, in the system's floating window.
+            .when(cfg!(target_os = "ios"), |d| d.child(round_button("ipad-float", "pip", self.floating()).on_click(cx.listener(|this, _, _, cx| this.float_pressed(cx)))))
             .child(round_button("ipad-export", "export", matches!(self.panel, Panel::Export | Panel::Diagnostics)).on_click(cx.listener(|this, _, _, cx| this.toggle_panel(Panel::Export, cx))))
             .when(matches!(f.mode, Mode::Wide | Mode::Upright), |d| {
                 d.child(rule().mx(px(4.)))
@@ -2038,6 +2040,9 @@ impl Workbench {
         rows.push(super::ipad_dialogs::MenuRow::new(t("tidy-the-layout"), |w, _, cx| w.tidy(cx)).glyph("ipad/tidy"));
         rows.push(super::ipad_dialogs::MenuRow::new(t("export"), |w, _, cx| w.toggle_panel(Panel::Export, cx)).glyph("ipad/export").apart());
         rows.push(super::ipad_dialogs::MenuRow::new(t("share"), |w, _, cx| w.toggle_panel(Panel::Share, cx)).glyph("ipad/live"));
+        if cfg!(target_os = "ios") {
+            rows.push(super::ipad_dialogs::MenuRow::new(t("ipad-float"), |w, _, cx| w.float_pressed(cx)).glyph("ipad/pip"));
+        }
         rows.push(super::ipad_dialogs::MenuRow::new(t("diag-export-menu"), |w, _, cx| w.toggle_panel(Panel::Diagnostics, cx)).glyph("ipad/info").apart());
         let more = self.ipad_menu("ipad-more", round_button("ipad-more", "more", false), rows, false, cx);
         glass(div(), false)

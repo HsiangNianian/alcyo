@@ -307,8 +307,9 @@ const PICTOGRAMS: [(&str, &str); 49] = [
 ];
 
 /// The iPad's line icons, drawn for touch at 22 pt (crates/ui/src/ipad.rs), under `icons/ipad/`.
-const IPAD_ICONS: [(&str, &str); 26] = [
+const IPAD_ICONS: [(&str, &str); 27] = [
     ("icons/ipad/copy.svg", include_str!("../icons/ipad/copy.svg")),
+    ("icons/ipad/pip.svg", include_str!("../icons/ipad/pip.svg")),
     ("icons/ipad/airplay.svg", include_str!("../icons/ipad/airplay.svg")),
     ("icons/ipad/cc.svg", include_str!("../icons/ipad/cc.svg")),
     ("icons/ipad/chevron-down.svg", include_str!("../icons/ipad/chevron-down.svg")),

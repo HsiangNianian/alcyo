@@ -2,6 +2,7 @@
 //! meeting while a file is written cannot change it.
 
 pub mod animate;
+pub mod float;
 #[cfg(target_vendor = "apple")]
 mod apple;
 pub mod ink;

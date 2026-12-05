@@ -715,3 +715,12 @@ away-heard-local = { $n } 行を聞き取りました。ボードは追いつき
 paused-another-app-took-the-mic = 一時停止：別のアプリがマイクを使用しています
 paused-the-mic-was-turned-off = 一時停止：マイクがオフになりました
 resume-listening = 再開
+
+# The iPad's floating board (Picture in Picture).
+ipad-float = フロート
+ipad-float-board = フローティングボード
+ipad-float-on-leave = Alcyo を離れたらボードをフロート表示
+ipad-float-on-leave-hint = 聞き取り中は、ボードがほかのアプリの上の小さなウインドウに残ります。
+ipad-float-slide-over = または Slide Over：Dock から Alcyo をほかのアプリの上にドラッグします。
+ipad-float-paused = 一時停止中
+ipad-float-failed = フローティングボードを開けませんでした：{ $error }

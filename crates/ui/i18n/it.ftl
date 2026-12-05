@@ -809,3 +809,12 @@ away-heard-local =
 paused-another-app-took-the-mic = In pausa: un’altra app sta usando il microfono
 paused-the-mic-was-turned-off = In pausa: il microfono è stato disattivato
 resume-listening = Riprendi
+
+# The iPad's floating board (Picture in Picture).
+ipad-float = Fluttua
+ipad-float-board = Lavagna fluttuante
+ipad-float-on-leave = Fai fluttuare la lavagna quando esci da Alcyo
+ipad-float-on-leave-hint = Durante l’ascolto, la lavagna resta in una piccola finestra sopra le altre app.
+ipad-float-slide-over = Oppure usa Slide Over: trascina Alcyo dal Dock su un’altra app.
+ipad-float-paused = In pausa
+ipad-float-failed = Impossibile aprire la lavagna fluttuante: { $error }

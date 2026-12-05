@@ -80,7 +80,9 @@
 	</dict>
 	<!-- Listening started in the app goes on when another app is in front or the screen locks, as a voice
 	     recorder's does (crates/audio/src/listen.rs). It cannot start in the background, and nothing else runs
-	     there for it: the local model stops (crates/agent, pause_local) and nothing is drawn until the app is back. -->
+	     there for it: the local model stops (crates/agent, pause_local) and nothing is drawn until the app is back, but the
+	     floating board's frames, drawn on the CPU for the system's Picture in Picture window (crates/ui/src/ipad_float.rs),
+	     which needs this mode too. -->
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

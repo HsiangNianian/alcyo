@@ -1429,3 +1429,12 @@ away-heard-local = 记下了 { $n } 句话。板正在补画，本地模型在�
 paused-another-app-took-the-mic = 另一个 App 占用了麦克风，已暂停
 paused-the-mic-was-turned-off = 麦克风被关闭，已暂停
 resume-listening = 继续
+
+# The iPad's floating board (Picture in Picture).
+ipad-float = 悬浮
+ipad-float-board = 悬浮窗
+ipad-float-on-leave = 离开 Alcyo 时悬浮显示板
+ipad-float-on-leave-hint = 收音时，板会留在其他 app 上方的小窗里。
+ipad-float-slide-over = 也可以用侧拉（Slide Over）：把 Alcyo 从程序坞拖到别的 app 上。
+ipad-float-paused = 已暂停
+ipad-float-failed = 悬浮窗打不开：{ $error }

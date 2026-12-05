@@ -1383,6 +1383,20 @@ impl Workbench {
         vec![
             look_group.into_any_element(),
             listening.into_any_element(),
+            // The floating board: whether leaving the app while listening floats it, and Slide Over, which keeps the
+            // whole app in sight over another, as the other way.
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(label(t("ipad-float-board"), None))
+                .child(group(vec![setting("ipad-float-on-leave", t("ipad-float-on-leave"), t("ipad-float-on-leave-hint"), saved.float_on_leave, |this, cx| {
+                    this.form.saved.float_on_leave = !this.form.saved.float_on_leave;
+                    saving(this, cx);
+                }, cx)
+                .into_any_element()]))
+                .child(div().px(px(4.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(pal().faint)).child(t("ipad-float-slide-over")))
+                .into_any_element(),
             div().flex().flex_col().gap(px(8.)).child(label(t("ipad-pencil-touch"), None)).child(pencil).into_any_element(),
             // Search: by meaning, with its model running inside the app, or by the words themselves when it is off or
             // cannot run; the line under it says which, and why.

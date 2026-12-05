@@ -140,7 +140,7 @@ pub fn computer_sounds() -> Vec<Input> {
 /// another app plays during a replay. The mode stays the default, not voice chat, whose echo cancelling would change
 /// what the recognizer hears. A call's ring does not interrupt it (answering one does, see [`watch_session`]).
 #[cfg(target_os = "ios")]
-pub(crate) fn record_session() -> Result<()> {
+pub fn record_session() -> Result<()> {
     use objc2::runtime::NSObjectProtocol;
     use objc2_avf_audio::{AVAudioSession, AVAudioSessionCategoryOptions, AVAudioSessionCategoryPlayAndRecord};
     // SAFETY: the shared session is a process-wide singleton, and these are its documented setters.

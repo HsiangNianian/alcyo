@@ -79,6 +79,8 @@ mod ipad_pen;
 // The transcript panel and the map on the iPad (round 9b, M-A): where they go, and what each screen keeps.
 #[path = "ipad_panels.rs"]
 mod ipad_panels;
+#[path = "ipad_float.rs"]
+mod ipad_float;
 // The Speakers tab on the iPad: one list, a menu on each row.
 #[path = "ipad_speakers.rs"]
 mod ipad_speakers;
@@ -2210,6 +2212,8 @@ struct Workbench {
     /// Nothing can draw yet, so opening the app leads to choosing a model.
     needs_model: bool,
     notice: Option<String>,
+    /// The iPad's floating board (Picture in Picture).
+    ipad_float: ipad_float::Float,
     /// Something to know that went as it should, said over the board like a notice but not as an error.
     info: Option<String>,
     /// What the board model is doing, said in the title bar while it matters.
@@ -3127,6 +3131,10 @@ impl Workbench {
         // On the iPad, an external display coming or going, looked for about once a second.
         if cfg!(target_os = "ios") && !self.away.hidden && self.ipad_second_passed() {
             self.watch_room_display(cx);
+        }
+        // On the iPad, the floating board: what its buttons asked for, and its next frame.
+        if cfg!(target_os = "ios") {
+            self.float_tick(&mut changed, cx);
         }
         // On the iPad, the bars step back a while after the last touch.
         changed |= crate::platform::ipad_layout() && self.form.saved.fade_tools && self.ipad.fade_changed(self.pipeline.listening());
@@ -12634,6 +12642,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     data: update_data,
                     needs_model: false,
                     notice: None,
+                    ipad_float: ipad_float::Float::default(),
                     info: None,
                     status: ModelStatus::Starting,
                     heard: None,
