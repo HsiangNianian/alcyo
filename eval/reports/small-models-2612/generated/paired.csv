@@ -1,4 +1,16 @@
 id,label,set,measure,diff,lo,hi,meetings
+qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,ami-reference,recall,-0.1125,-0.2258,-0.0119,12
+qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,ami-reference,glance,-0.0125,-0.0897,0.0581,12
+qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,ami-reference,unsup,-0.003,-0.0126,0.0069,12
+qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,ami-reference,stray,0.0,0.0,0.0,12
+qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,ami-heard-sdm,recall,0.05,-0.058,0.1538,12
+qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,ami-heard-sdm,glance,0.05,-0.0375,0.1294,12
+qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,ami-heard-sdm,unsup,-0.0041,-0.02,0.0127,12
+qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,ami-heard-sdm,stray,-0.0006,-0.0017,0.0,12
+qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,alimeeting-heard,unsup,-0.0891,-0.1171,-0.0822,2
+qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,alimeeting-heard,stray,0.0,0.0,0.0,2
+qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,aishell4-heard,unsup,-0.0985,-0.0985,-0.0957,2
+qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,aishell4-heard,stray,0.0,0.0,0.0,2
 qwen3.5-4b,Qwen3.5-4B,ami-reference,recall,-0.0125,-0.0933,0.0617,12
 qwen3.5-4b,Qwen3.5-4B,ami-reference,glance,0.1,0.025,0.1791,12
 qwen3.5-4b,Qwen3.5-4B,ami-reference,unsup,-0.0054,-0.0141,0.0025,12
