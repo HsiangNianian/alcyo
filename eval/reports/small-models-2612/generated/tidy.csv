@@ -1,0 +1,5 @@
+id,label,set,meetings,nodes_before,nodes_rule,nodes_after,words_before,words_after,failed,applied,tidy_s_p50,merged,empty_topics,unsup_before,unsup_after,stray_before,stray_after,recall_before,recall_after,glance_before,glance_after
+qwen3-4b-2507,Qwen3-4B-Instruct-2507,ami-reference,12,201,198,199,1205,1193,0,11,38.101,34,10,0.0203,0.0206,0.0,0.0,0.425,0.425,0.2125,0.2625
+qwen3-4b-2507,Qwen3-4B-Instruct-2507,ami-heard-sdm,12,202,199,199,1242,1218,0,12,32.51,36,4,0.0454,0.0458,0.001,0.001,0.3875,0.3875,0.2375,0.25
+qwen3-4b-2507,Qwen3-4B-Instruct-2507,alimeeting-heard,2,297,296,296,2926,2912,0,2,33.316,3,0,0.3148,0.3155,0.0,0.0,nan,nan,nan,nan
+qwen3-4b-2507,Qwen3-4B-Instruct-2507,aishell4-heard,2,233,230,230,2338,2319,0,0,nan,1,2,0.2426,0.2408,0.0,0.0,nan,nan,nan,nan

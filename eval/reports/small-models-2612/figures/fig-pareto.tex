@@ -10,5 +10,5 @@
 \node[font=\scriptsize, color=warn, anchor=south east, rotate=90] at (axis cs:1, \pgfkeysvalueof{/pgfplots/ymin}) {\tr{real time}{实时}};
 \end{axis}
 \end{tikzpicture}
-\caption{\tr{Quality against speed on the AMI manual transcripts. Right of the dashed line the model needs more time than the speech lasts. Bars: 95\% bootstrap intervals over meetings. Circle: the shipped model; squares: thinking off; triangles: thinking on.}{AMI 人工转写上的质量与速度。虚线右侧表示模型所需时间超过语音时长。误差线：对会议的 95\% bootstrap 区间。圆：发布模型；方块：思考关；三角：思考开。}}
+\caption{\tr{Quality against speed on the AMI manual transcripts. Right of the dashed line the model needs more time than the speech lasts. Bars: 95\% bootstrap intervals over meetings. Thinking-off settings on the 12 test meetings; circle: the shipped model. Thinking-on settings ran two meetings and are compared in Section~\ref{sec:res-think}.}{AMI 人工转写上的质量与速度。虚线右侧表示模型所需时间超过语音时长。误差线：对会议的 95\% bootstrap 区间。只含关闭思考的设置（12 场测试会议）；圆为发布模型。开启思考的设置只跑了两场，比较见第~\ref{sec:res-think}~节。}}
 \label{fig:pareto}

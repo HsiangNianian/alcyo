@@ -46,6 +46,11 @@ PILOT = [("pilot-qwen3-4b-2507", "Qwen3-4B-Instruct-2507 (pilot)", "Qwen3", "Qwe
          ("pilot-qwen3.5-4b-think", "Qwen3.5-4B (pilot)", "Qwen3.5", "Qwen3.5-4B-Q4_K_M.gguf", "on", 4.2, "pilot")]
 
 
+THINK_PAIRS = (("qwen3.5-4b", "qwen3.5-4b-think"), ("qwen3.5-2b", "qwen3.5-2b-think"), ("gemma-4-e2b", "gemma-4-e2b-think"),
+               ("qwen3-vl-4b-instruct", "qwen3-vl-4b-thinking"), ("qwen3-vl-2b-instruct", "qwen3-vl-2b-thinking"),
+               ("qwen3-4b-2507", "qwen3-4b-thinking-2507"))
+
+
 def sha(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -108,8 +113,9 @@ def main() -> None:
         if old.name != "boards.tex":
             old.unlink()
     subprocess.run([sys.executable, "-I", str(BENCH / "smallbench.py"), str(runs), str(gen)], check=True)
-    head = {r["id"]: r for r in rows(gen / "headline.csv")}
-    done = [s for s in SETTINGS if (runs / s[0] / "run.log").exists() and "done" in (runs / s[0] / "run.log").read_text()]
+    done = [s for s in SETTINGS if (runs / s[0] / "run.log").exists() and f"done {s[0]} both" in (runs / s[0] / "run.log").read_text()]
+    # Only finished settings go into the papers; the one running is left out until it is done.
+    head = {r["id"]: r for r in rows(gen / "headline.csv") if r["id"] in {s[0] for s in done}}
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     if len(done) < len(SETTINGS):
         write("status", f"\\def\\statusline{{Status: {len(done)} of {len(SETTINGS)} configurations done ({now})}}\n",
@@ -162,8 +168,12 @@ def figures(gen: Path, head: dict, m: dict):
             w.writerow(["idx", "short", "cls"] + cols)
             for i, r in enumerate(out):
                 w.writerow([i, r[0], r[1]] + [("nan" if v is None else round(v, 4)) for v in r[2:]])
+    # Quality plots compare like with like: only thinking-off settings, which all ran the same 12 AMI test meetings
+    # (thinking-on settings ran two; they are in the thinking figure and table).
     def pareto(sid):
         h = head[sid]
+        if h["think"] == "on":
+            return None
         y, lo, hi, x = (fnum(h.get(k)) for k in ("ami_reference_recall", "ami_reference_recall_lo", "ami_reference_recall_hi", "ami_reference_rtf"))
         if y is None or x is None:
             return None
@@ -171,6 +181,8 @@ def figures(gen: Path, head: dict, m: dict):
     dump("fig-pareto", ["rtf", "recall", "elo", "ehi"], pareto)
     def size(sid):
         h = head[sid]
+        if h["think"] == "on":
+            return None
         y = fnum(h.get("ami_reference_recall"))
         return None if y is None else (SHORT.get(sid, sid), cls(sid), fnum(h["file_gb"]), y * 100, fnum(h.get("vram_mib")))
     dump("fig-size", ["gb", "recall", "vram"], size)
@@ -179,19 +191,23 @@ def figures(gen: Path, head: dict, m: dict):
         return (SHORT.get(sid, sid), cls(sid), fnum(h.get("vram_mib")), fnum(h.get("perf_gen_tps")), fnum(h.get("perf_prompt_tps")),
                 fnum(h.get("ami_reference_lag_p50")), fnum(h.get("ami_reference_lag_p90")), fnum(h.get("perf_thought_tokens_mean")))
     dump("fig-perf", ["vram", "gen_tps", "prompt_tps", "lag50", "lag90", "thought"], perf)
-    # Thinking pairs: the same weights with thinking off and on.
-    pairs = [(a, b) for a, b in (("qwen3.5-4b", "qwen3.5-4b-think"), ("qwen3.5-2b", "qwen3.5-2b-think"), ("gemma-4-e2b", "gemma-4-e2b-think"),
-                                 ("qwen3-vl-4b-instruct", "qwen3-vl-4b-thinking"), ("qwen3-vl-2b-instruct", "qwen3-vl-2b-thinking"),
-                                 ("qwen3-4b-2507", "qwen3-4b-thinking-2507")) if a in head and b in head]
+    # Thinking pairs: the same weights with thinking off and on, on the AMI ref meetings both ran (the thinking-on
+    # settings ran on two), so the bars compare like with like.
+    allj = json.loads((gen / "all.json").read_text()) if (gen / "all.json").exists() else {}
+    pairs = [(a, b) for a, b in THINK_PAIRS if "ami-reference" in allj.get(a, {}).get("sets", {}) and "ami-reference" in allj.get(b, {}).get("sets", {})]
     if pairs:
         with (gen / "fig-think.csv").open("w", newline="") as f:
             w = csv.writer(f)
-            w.writerow(["idx", "short", "recall_off", "recall_on", "unsup_off", "unsup_on", "lag90_off", "lag90_on", "req_off", "req_on"])
+            w.writerow(["idx", "short", "recall_off", "recall_on", "unsup_off", "unsup_on", "lag90_off", "lag90_on", "req_off", "req_on", "meetings"])
             for i, (a, b) in enumerate(pairs):
-                g = lambda sid, k, sc=1: (lambda v: "nan" if v is None else round(v * sc, 4))(fnum(head[sid].get(k)))
-                w.writerow([i, SHORT[a].replace("-I", "").replace("-2507", ""), g(a, "ami_reference_recall", 100), g(b, "ami_reference_recall", 100),
-                            g(a, "ami_reference_unsup", 100), g(b, "ami_reference_unsup", 100), g(a, "ami_reference_lag_p90"), g(b, "ami_reference_lag_p90"),
-                            g(a, "perf_req_ms_p50", 0.001), g(b, "perf_req_ms_p50", 0.001)])
+                pa, pb = allj[a]["sets"]["ami-reference"], allj[b]["sets"]["ami-reference"]
+                common = sorted(set(pa) & set(pb))
+                rate = lambda per, n, d: 100 * sum(per[k][n] for k in common) / max(1, sum(per[k][d] for k in common))
+                lag = lambda per: statistics.median([per[k]["lag_p90_s"] for k in common if per[k].get("lag_p90_s") is not None] or [float("nan")])
+                sec = lambda per: sum(per[k]["model_s"] for k in common) / max(1, sum(per[k]["requests"] for k in common))
+                w.writerow([i, SHORT[a].replace("-I", "").replace("-2507", ""), round(rate(pa, "recall_hits", "gold_items"), 2), round(rate(pb, "recall_hits", "gold_items"), 2),
+                            round(rate(pa, "unsupported", "support_counted"), 2), round(rate(pb, "unsupported", "support_counted"), 2),
+                            round(lag(pa), 2), round(lag(pb), 2), round(sec(pa), 3), round(sec(pb), 3), len(common)])
     tidy = rows(gen / "tidy.csv")
     if tidy:
         with (gen / "fig-tidy.csv").open("w", newline="") as f:
@@ -222,11 +238,6 @@ def figures(gen: Path, head: dict, m: dict):
 # ---------------------------------------------------------------------------------------------------------------
 # Results text and tables, in both languages, from the CSV files and all.json. Numbers only; the reading of them
 # (discussion, abstract, conclusion) is written by hand in text/.
-
-THINK_PAIRS = (("qwen3.5-4b", "qwen3.5-4b-think"), ("qwen3.5-2b", "qwen3.5-2b-think"), ("gemma-4-e2b", "gemma-4-e2b-think"),
-               ("qwen3-vl-4b-instruct", "qwen3-vl-4b-thinking"), ("qwen3-vl-2b-instruct", "qwen3-vl-2b-thinking"),
-               ("qwen3-4b-2507", "qwen3-4b-thinking-2507"))
-
 
 def smallbench():
     import importlib.util
@@ -363,50 +374,50 @@ def results(gen: Path, head: dict, m: dict) -> None:
                "关 / 开 & $n$ & $\\Delta$召回 & $\\Delta$无据 & 延迟 p90 (s) & 耗时") if tbody else "")
     # ---- Tidy table and performance table (appendix)
     td = rows(gen / "tidy.csv")
-    def tdrow(i):
+    SETNAME = {"ami-reference": "AMI ref", "ami-heard-sdm": "AMI SDM", "alimeeting-heard": "AliMeeting", "aishell4-heard": "AISHELL-4"}
+    def tdrows(i):
         out = []
         for s_ in ("ami-reference", "ami-heard-sdm", "alimeeting-heard", "aishell4-heard"):
             t = next((x for x in td if x["id"] == i and x["set"] == s_), None)
             if not t:
-                out += [r"\na"] * 3
                 continue
-            out.append(f"{fnum(t['nodes_before']):.0f}$\\to${fnum(t['nodes_rule']):.0f}$\\to${fnum(t['nodes_after']):.0f}")
-            if s_.startswith("ami"):
-                out.append(f"{pct(t.get('recall_before'))}$\\to${pct(t.get('recall_after'))}")
-            else:
-                out.append(f"{pct(t.get('stray_before'))}$\\to${pct(t.get('stray_after'))}")
-            out.append(f"{pct(t.get('unsup_before'))}$\\to${pct(t.get('unsup_after'))}; {t['failed']}/{t['meetings']}")
-        return f"{head[i]['label']} & {'on' if head[i]['think'] == 'on' else 'off'} & " + " & ".join(out) + r" \\"
-    tdbody = "\n".join(tdrow(i) for i in off_sorted + on_sorted if any(x["id"] == i for x in td))
+            q = "recall" if s_.startswith("ami") else "stray"
+            ts = fnum(t.get("tidy_s_p50"))
+            out.append(" & ".join([head[i]["label"] if not out else "", ("on" if head[i]["think"] == "on" else "off") if not out else "", SETNAME[s_],
+                                   f"{fnum(t['nodes_before']):.0f}$\\to${fnum(t['nodes_rule']):.0f}$\\to${fnum(t['nodes_after']):.0f}",
+                                   f"{pct(t.get(q + '_before'))}$\\to${pct(t.get(q + '_after'))}" + ("" if q == "recall" else r"$^\dagger$"),
+                                   f"{pct(t.get('unsup_before'))}$\\to${pct(t.get('unsup_after'))}",
+                                   f"{t['applied']}/{t['meetings']}", f"{t['failed']}", r"\na" if ts is None else f"{ts:.0f}"]) + r" \\")
+        return out
+    tdbody = "\n".join("\n".join(tdrows(i)) for i in off_sorted + on_sorted if any(x["id"] == i for x in td))
     def tdtab(cap, hdr):
-        return ("\\begin{table*}[h]\\centering\\scriptsize\\setlength{\\tabcolsep}{2.5pt}\\caption{" + cap + "}\\label{tab:tidy}\n"
-                "\\begin{tabular}{@{}lc" + "lll" * 4 + "@{}}\\toprule\n" + hdr + "\\\\\\midrule\n" + tdbody + "\n\\bottomrule\\end{tabular}\\end{table*}\n")
-    sethdr = "& & \\multicolumn{3}{c}{AMI ref} & \\multicolumn{3}{c}{AMI SDM} & \\multicolumn{3}{c}{AliMeeting} & \\multicolumn{3}{c}{AISHELL-4}\\\\"
-    tdtables = tdtab("Tidy on each finished board: nodes (median) before $\\to$ rule pass $\\to$ local arrangement; recall (AMI) or stray language (Chinese) "
-                     "and unsupported, \\% before $\\to$ after; failed Tidy runs / meetings.",
-                     sethdr + "\n Model & Think & " + " & ".join(["Nodes", "Recall", "Unsup.; fail"] * 2 + ["Nodes", "Stray", "Unsup.; fail"] * 2)) if tdbody else ""
-    tdtables_zh = tdtab("对每块完成的白板做 Tidy：节点数（中位数）整理前 $\\to$ 规则整理 $\\to$ 本地排列；召回（AMI）或串语（中文）与无据，整理前 $\\to$ 后的百分比；Tidy 失败次数 / 会议数。",
-                        sethdr + "\n 模型 & 思考 & " + " & ".join(["节点", "召回", "无据；失败"] * 2 + ["节点", "串语", "无据；失败"] * 2)) if tdbody else ""
+        return ("\\begin{table*}[h]\\centering\\scriptsize\\setlength{\\tabcolsep}{4pt}\\caption{" + cap + "}\\label{tab:tidy}\n"
+                "\\begin{tabular}{@{}lclllllrr@{}}\\toprule\n" + hdr + "\\\\\\midrule\n" + tdbody + "\n\\bottomrule\\end{tabular}\\end{table*}\n")
+    tdtables = tdtab("Tidy on each finished board: nodes (median over meetings) before $\\to$ rule pass $\\to$ local arrangement; recall, or $^\\dagger$stray language on the Chinese sets, "
+                     "and the unsupported share, \\% before $\\to$ after; meetings where the model's arrangement applied; failed Tidy runs (the rule pass's board is kept); median seconds of the arrangement.",
+                     "Model & Think & Set & Nodes & Recall / stray & Unsup. & Applied & Failed & s") if tdbody else ""
+    tdtables_zh = tdtab("对每块完成的白板做 Tidy：节点数（各会议中位数）整理前 $\\to$ 规则整理 $\\to$ 本地排列；召回（中文集为 $^\\dagger$串语）与无据比例，整理前 $\\to$ 后的百分比；模型排列生效的会议数；Tidy 失败次数（保留规则整理的白板）；排列耗时中位数（秒）。",
+                        "模型 & 思考 & 数据集 & 节点 & 召回 / 串语 & 无据 & 生效 & 失败 & 秒") if tdbody else ""
     pf = {r["id"]: r for r in rows(gen / "perf.csv")}
     def pfrow(i):
         r, h = pf.get(i, {}), head[i]
         g = lambda k, d=0, sc=1: r"\na" if fnum(r.get(k)) is None else f"{fnum(r.get(k)) * sc:.{d}f}"
         lag = lambda k: r"\na" if fnum(h.get(k)) is None else f"{fnum(h.get(k)):.1f}"
-        return " & ".join([h["label"], "on" if h["think"] == "on" else "off", f"{fnum(h['file_gb']):.2f}", g("vram_mib", 2, 1 / 1024), g("load_s", 1),
+        return " & ".join([h["label"], "on" if h["think"] == "on" else "off", g("vram_mib", 2, 1 / 1024), g("load_s", 1),
                            g("prompt_tps"), g("gen_tps"), g("req_ms_p50", 2, 1e-3), g("req_ms_p90", 2, 1e-3), g("gen_tokens_mean", 0), g("thought_tokens_mean", 0),
-                           g("thought_ms_mean", 2, 1e-3), lag("ami_reference_lag_p50"), lag("ami_reference_lag_p90"),
+                           lag("ami_reference_lag_p50"), lag("ami_reference_lag_p90"),
                            r"\na" if fnum(h.get("ami_reference_rtf")) is None else f"{fnum(h['ami_reference_rtf']):.2f}"]) + r" \\"
     pfbody = "\n".join(pfrow(i) for i in off_sorted + on_sorted)
     def pftab(cap, hdr):
         return ("\\begin{table*}[h]\\centering\\scriptsize\\setlength{\\tabcolsep}{3pt}\\caption{" + cap + "}\\label{tab:perf}\n"
-                "\\begin{tabular}{@{}lcrrrrrrrrrrrrr@{}}\\toprule\n" + hdr + "\\\\\\midrule\n" + pfbody + "\n\\bottomrule\\end{tabular}\\end{table*}\n")
-    pftables = pftab("Speed and memory on the RTX 3060 Laptop (6\\,GB), llama.cpp's own timings over every board request: file size, peak VRAM of the server process, load time, "
-                     "prompt and generation tokens/s, request time p50/p90, reply and thought tokens per request, thought time per request, lag behind speech p50/p90 on AMI ref "
+                "\\begin{tabular}{@{}lcrrrrrrrrrrr@{}}\\toprule\n" + hdr + "\\\\\\midrule\n" + pfbody + "\n\\bottomrule\\end{tabular}\\end{table*}\n")
+    pftables = pftab("Speed and memory on the RTX 3060 Laptop (6\\,GB), llama.cpp's own timings over every board request: peak VRAM of the server process, load time, "
+                     "prompt and generation tokens/s, request time p50/p90, reply and thought tokens per request, lag behind speech p50/p90 on AMI ref "
                      "(median over meetings), and model time per second of meeting (AMI ref).",
-                     "Model & Think & GB & VRAM & Load s & Prompt t/s & Gen t/s & Req p50 s & p90 s & Tok/req & Thought tok & Thought s & Lag p50 & Lag p90 & Time/s") if pfbody else ""
-    pftables_zh = pftab("RTX 3060 Laptop（6\\,GB）上的速度与内存，取 llama.cpp 对每个白板请求的计时：文件大小、服务进程显存峰值、加载时间、提示与生成 token/s、"
-                        "请求耗时 p50/p90、每请求回复与思考 token、每请求思考耗时、AMI ref 上落后语音的 p50/p90（各会议中位数），以及每秒会议所需模型时间（AMI ref）。",
-                        "模型 & 思考 & GB & 显存 & 加载 s & 提示 t/s & 生成 t/s & 请求 p50 s & p90 s & 每请求 tok & 思考 tok & 思考 s & 延迟 p50 & 延迟 p90 & 时间/秒") if pfbody else ""
+                     "Model & Think & VRAM GB & Load s & Prompt t/s & Gen t/s & Req p50 s & p90 s & Tok/req & Thought & Lag p50 & p90 & Time/s") if pfbody else ""
+    pftables_zh = pftab("RTX 3060 Laptop（6\\,GB）上的速度与内存，取 llama.cpp 对每个白板请求的计时：服务进程显存峰值、加载时间、提示与生成 token/s、"
+                        "请求耗时 p50/p90、每请求回复与思考 token、AMI ref 上落后语音的 p50/p90（各会议中位数），以及每秒会议所需模型时间（AMI ref）。",
+                        "模型 & 思考 & 显存 GB & 加载 s & 提示 t/s & 生成 t/s & 请求 p50 s & p90 s & 每请求 tok & 思考 tok & 延迟 p50 & p90 & 时间/秒") if pfbody else ""
     write("fulltables", (ptables + pftables + tdtables) or r"\pending", (ptables_zh + pftables_zh + tdtables_zh) or r"\pending")
     # ---- result paragraphs: the numbers, stated plainly
     S = "qwen3-4b-2507"
@@ -437,6 +448,96 @@ def results(gen: Path, head: dict, m: dict) -> None:
                + (f"明显更低的是 {names(worse)}；" if worse else "没有明显更低的；")
                + (f"其余（{names(same)}）的差异区间包含 0。" if same else "没有差异区间包含 0 的。"))
     write("res-ami", en + "\n", zh + "\n")
+    L = lambda i: head[i]["label"]
+    # Pareto: thinking-off settings that no other is both faster than and better than (AMI ref recall, model time).
+    pts = {i: (fnum(head[i].get("ami_reference_rtf")), fnum(head[i].get("ami_reference_recall"))) for i in off}
+    pts = {i: v for i, v in pts.items() if None not in v}
+    front = [i for i, (x, y) in pts.items() if not any((x2 <= x and y2 >= y) and (x2, y2) != (x, y) for j, (x2, y2) in pts.items() if j != i)]
+    front.sort(key=lambda i: pts[i][0])
+    slow = [i for i, (x, y) in pts.items() if x > 1]
+    if pts:
+        en = (f"Fig.~\\ref{{fig:pareto}} sets recall against model time per second of meeting. "
+              f"Model time ranges from {min(v[0] for v in pts.values()):.2f} to {max(v[0] for v in pts.values()):.2f} seconds per second of speech. "
+              f"No other thinking-off setting is both faster and higher in recall than {', '.join(L(i) for i in front)}. "
+              + (f"{', '.join(L(i) for i in slow)} need{'s' if len(slow) == 1 else ''} more model time than the meeting lasts, so on this GPU they fall further behind as the meeting goes on. " if slow else "Every thinking-off setting needs less model time than the meeting lasts. ")
+              + "Fig.~\\ref{fig:size} sets recall against file size.")
+        zh = (f"图~\\ref{{fig:pareto}} 给出召回与每秒会议所需模型时间的关系。模型时间在每秒语音 {min(v[0] for v in pts.values()):.2f} 到 {max(v[0] for v in pts.values()):.2f} 秒之间。"
+              f"没有其他关闭思考的设置能在速度与召回上同时胜过 {'、'.join(L(i) for i in front)}。"
+              + (f"{'、'.join(L(i) for i in slow)} 所需模型时间超过会议本身，因此在这块 GPU 上会越落越远。" if slow else "所有关闭思考的设置所需模型时间都少于会议时长。")
+              + "图~\\ref{fig:size} 给出召回与文件大小的关系。")
+        write("res-pareto", en + "\n", zh + "\n")
+    # Thinking.
+    if think_rows:
+        ratios = [t[8] / max(t[7], 1e-9) for t in think_rows]
+        lags = [(t[5], t[6]) for t in think_rows]
+        dr = [t[3][0] * 100 for t in think_rows if t[3][0] is not None]
+        sig_r = [t for t in think_rows if t[3][1] is not None and (t[3][1] > 0 or t[3][2] < 0)]
+        en = (f"With thinking on, a meeting took {min(ratios):.1f} to {max(ratios):.1f} times the model time of the same weights with thinking off "
+              f"(Table~\\ref{{tab:think}}), and the p90 lag behind speech went from {min(a for a, _ in lags):.1f}--{max(a for a, _ in lags):.1f}\\,s to {min(b for _, b in lags):.1f}--{max(b for _, b in lags):.1f}\\,s. "
+              f"Recall changed by {min(dr):+.1f} to {max(dr):+.1f} points on the two meetings; "
+              + (f"for {', '.join(L(t[1]) for t in sig_r)} the paired interval excludes zero, but with two meetings that interval is little more than the spread of two numbers." if sig_r else "no paired interval excludes zero, and with two meetings none could be narrow.")
+              )
+        zh = (f"开启思考后，一场会议所需模型时间是同一权重关闭思考时的 {min(ratios):.1f} 到 {max(ratios):.1f} 倍（表~\\ref{{tab:think}}），"
+              f"落后语音的 p90 从 {min(a for a, _ in lags):.1f}--{max(a for a, _ in lags):.1f}\\,s 变为 {min(b for _, b in lags):.1f}--{max(b for _, b in lags):.1f}\\,s。"
+              f"两场会议上召回变化 {min(dr):+.1f} 到 {max(dr):+.1f} 个百分点；"
+              + (f"{'、'.join(L(t[1]) for t in sig_r)} 的配对区间不含 0，但只有两场会议，这个区间不过是两个数的范围。" if sig_r else "没有配对区间排除 0；只有两场会议，区间也不可能窄。"))
+        write("res-think", en + "\n", zh + "\n")
+    # Chinese meetings.
+    zrows = []
+    for i in off:
+        ss = sets(i)
+        zh_sets = [ss[k] for k in ("alimeeting-heard", "aishell4-heard") if k in ss]
+        if zh_sets:
+            zrows.append((i, pooled(zh_sets, "unsupported", "support_counted"), pooled(zh_sets, "stray", "nodes"),
+                          statistics.median([r["nodes"] for per in zh_sets for r in per.values()]),
+                          sum(r["errors"] for per in zh_sets for r in per.values())))
+    if zrows:
+        us = sorted(zrows, key=lambda r: r[1] if r[1] is not None else 9)
+        stray_bad = [r for r in zrows if (r[2] or 0) > 0.02]
+        en = (f"On the four Chinese meetings, heard by Alcyo, the share of lexically unsupported points ranges from {pct(us[0][1])}\\% ({L(us[0][0])}) to {pct(us[-1][1])}\\% ({L(us[-1][0])}); "
+              f"the shipped model is at {pct(next((r[1] for r in zrows if r[0] == S), None))}\\%. "
+              + (f"More than 2\\% of nodes are in the wrong language (a Latin word the meeting never had) for {', '.join(L(r[0]) for r in stray_bad)}. " if stray_bad else "No setting writes more than 2\\% of nodes in the wrong language. ")
+              + f"Median board size is {min(r[3] for r in zrows):.0f} to {max(r[3] for r in zrows):.0f} nodes. Per-set values are in Appendix~\\ref{{app:tables}}.")
+        zh = (f"在 Alcyo 识别的四场中文会议上，词面无据要点的比例从 {pct(us[0][1])}\\%（{L(us[0][0])}）到 {pct(us[-1][1])}\\%（{L(us[-1][0])}）；"
+              f"发布模型为 {pct(next((r[1] for r in zrows if r[0] == S), None))}\\%。"
+              + (f"{'、'.join(L(r[0]) for r in stray_bad)} 有超过 2\\% 的节点语言不对（会上没有出现过的拉丁字母单词）。" if stray_bad else "没有设置有超过 2\\% 的节点语言不对。")
+              + f"白板大小的中位数为 {min(r[3] for r in zrows):.0f} 到 {max(r[3] for r in zrows):.0f} 个节点。分集数值见附录~\\ref{{app:tables}}。")
+        write("res-zh", en + "\n", zh + "\n")
+    # Tidy.
+    if td:
+        amit = [t for t in td if t["set"] == "ami-reference" and t["id"] in head and head[t["id"]]["think"] == "off"]
+        fails_t = sum(int(t["failed"]) for t in td)
+        runs_t = sum(int(t["meetings"]) for t in td)
+        if amit:
+            shrink = [1 - fnum(t["nodes_after"]) / max(1, fnum(t["nodes_before"])) for t in amit]
+            drec = [(fnum(t.get("recall_after")) or 0) - (fnum(t.get("recall_before")) or 0) for t in amit]
+            dun = [(fnum(t.get("unsup_after")) or 0) - (fnum(t.get("unsup_before")) or 0) for t in amit]
+            en = (f"Tidy (rule pass, then the local arrangement by the same model) ran on every finished board: {runs_t} runs, {fails_t} of them failed and kept the rule pass's board (Table~\\ref{{tab:tidy}}). "
+                  f"On AMI ref it changed the median board size by {-max(shrink) * 100:+.0f}\\% to {-min(shrink) * 100:+.0f}\\%, recall by {min(drec) * 100:+.1f} to {max(drec) * 100:+.1f} points and the unsupported share by {min(dun) * 100:+.1f} to {max(dun) * 100:+.1f} points across settings.")
+            zh = (f"Tidy（规则整理，再由同一模型做本地排列）在每块完成的白板上都运行了：共 {runs_t} 次，其中 {fails_t} 次失败并保留规则整理的结果（表~\\ref{{tab:tidy}}）。"
+                  f"在 AMI ref 上，各设置的白板节点数中位数变化 {-max(shrink) * 100:+.0f}\\% 到 {-min(shrink) * 100:+.0f}\\%，召回变化 {min(drec) * 100:+.1f} 到 {max(drec) * 100:+.1f} 个百分点，无据比例变化 {min(dun) * 100:+.1f} 到 {max(dun) * 100:+.1f} 个百分点。")
+            write("res-tidy", en + "\n", zh + "\n")
+    # Reliability.
+    rel = [(i, fails(i), reqs(i)) for i in ids if reqs(i)]
+    if rel:
+        bad = [r for r in rel if r[1] / max(1, r[2]) > 0.01]
+        tot_f, tot_r = sum(r[1] for r in rel), sum(r[2] for r in rel)
+        en = (f"Over {tot_r:,} board requests, {tot_f} failed after the agent's retries or were cut off at \\texttt{{max\\_tokens}}. "
+              + (f"More than 1\\% of requests failed for {', '.join(f'{L(i)} ({f}/{n})' for i, f, n in bad)}." if bad else "No setting failed on more than 1\\% of its requests.")
+              + " A failed request leaves the board as it was; the lines are not drawn.").replace(",", ",", 1)
+        zh = (f"在 {tot_r:,} 个白板请求中，有 {tot_f} 个在智能体重试后仍失败或因 \\texttt{{max\\_tokens}} 被截断。"
+              + (f"失败超过 1\\% 的设置：{'、'.join(f'{L(i)}（{f}/{n}）' for i, f, n in bad)}。" if bad else "没有设置的失败超过其请求的 1\\%。")
+              + "失败的请求不改变白板，那几句话不会被画上。")
+        write("res-rel", en.replace(f"{tot_r:,}", f"{tot_r:,}".replace(",", "\\,")) + "\n", zh.replace(f"{tot_r:,}", f"{tot_r:,}".replace(",", "\\,")) + "\n")
+    # Speed and memory.
+    pfr = [(i, fnum(pf.get(i, {}).get("vram_mib")), fnum(pf.get(i, {}).get("gen_tps")), fnum(head[i]["file_gb"])) for i in ids]
+    pfr = [r for r in pfr if r[1] is not None and r[2] is not None]
+    if pfr:
+        en = (f"On the RTX 3060 Laptop every setting fit in its 6\\,GB: the server's peak was {min(r[1] for r in pfr) / 1024:.2f} to {max(r[1] for r in pfr) / 1024:.2f}\\,GB "
+              f"(Table~\\ref{{tab:perf}}), and generation ran at {min(r[2] for r in pfr):.0f} to {max(r[2] for r in pfr):.0f} tokens/s.")
+        zh = (f"在 RTX 3060 Laptop 上所有设置都放得进 6\\,GB：服务进程显存峰值为 {min(r[1] for r in pfr) / 1024:.2f} 到 {max(r[1] for r in pfr) / 1024:.2f}\\,GB（表~\\ref{{tab:perf}}），"
+              f"生成速度为每秒 {min(r[2] for r in pfr):.0f} 到 {max(r[2] for r in pfr):.0f} 个 token。")
+        write("res-perf", en + "\n", zh + "\n")
 
 
 if __name__ == "__main__":

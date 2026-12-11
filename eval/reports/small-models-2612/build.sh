@@ -42,19 +42,19 @@ apx() { sed -n 's/.*newlabel{app:provenance}{{[^}]*}{\([0-9]*\)}.*/\1/p' "build/
 pg() { pdfinfo "build/$1.pdf" | awk '/^Pages/{print $2}'; }
 if [ "$(apx main-en)" != "$(apx main-zh)" ] || [ "$(pg main-en)" != "$(pg main-zh)" ]; then
   rm -f build/zhpad.tex
-  zhb() { latexmk -xelatex -interaction=nonstopmode -halt-on-error -outdir=build main-zh.tex > build/main-zh.latexmk.log 2>&1; }
+  zhb() { latexmk -g -xelatex -interaction=nonstopmode -halt-on-error -outdir=build main-zh.tex > build/main-zh.latexmk.log 2>&1; }
   for ls in 1.1 1.15 1.05 1.2 1.0; do
-    echo "\\def\\zhspread{$ls}" > build/zhspread.tex
+    printf '\\def\\zhspread{%s}\n' "$ls" > build/zhspread.tex
     zhb || continue
     echo "zh leading $ls: appendix p.$(apx main-zh) (en $(apx main-en)), pages $(pg main-zh) (en $(pg main-en))"
     [ "$(apx main-en)" = "$(apx main-zh)" ] && [ "$(pg main-en)" = "$(pg main-zh)" ] && break
   done
   if [ "$(apx main-en)" != "$(apx main-zh)" ]; then
     # Chinese is shorter even at the widest leading: leading 1.1 and empty pages before the appendix.
-    echo "\\def\\zhspread{1.1}" > build/zhspread.tex; rm -f build/zhpad.tex; zhb
+    printf '\\def\\zhspread{1.1}\n' > build/zhspread.tex; rm -f build/zhpad.tex; zhb
     n=$(( $(apx main-en) - $(apx main-zh) ))
     if [ "$n" -gt 0 ]; then
-      : > build/zhpad.tex; i=0; while [ $i -lt $n ]; do echo '\\null\\thispagestyle{empty}\\clearpage' >> build/zhpad.tex; i=$((i+1)); done
+      : > build/zhpad.tex; i=0; while [ $i -lt $n ]; do printf '%s\n' '\null\thispagestyle{empty}\clearpage' >> build/zhpad.tex; i=$((i+1)); done
       zhb; echo "zh: $n empty page(s) before the appendix; appendix p.$(apx main-zh) (en $(apx main-en)), pages $(pg main-zh) (en $(pg main-en))"
     fi
   fi

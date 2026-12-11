@@ -1,0 +1,13 @@
+row,short,cls,meeting,recall
+0,Qwen3-4B-2507,shipped,ES2004a,0.0
+0,Qwen3-4B-2507,shipped,ES2004b,0.0
+0,Qwen3-4B-2507,shipped,ES2004c,0.0
+0,Qwen3-4B-2507,shipped,ES2004d,0.0
+0,Qwen3-4B-2507,shipped,IS1009a,57.14
+0,Qwen3-4B-2507,shipped,IS1009b,50.0
+0,Qwen3-4B-2507,shipped,IS1009c,28.57
+0,Qwen3-4B-2507,shipped,IS1009d,44.44
+0,Qwen3-4B-2507,shipped,TS3003a,71.43
+0,Qwen3-4B-2507,shipped,TS3003b,53.85
+0,Qwen3-4B-2507,shipped,TS3003c,100.0
+0,Qwen3-4B-2507,shipped,TS3003d,11.11

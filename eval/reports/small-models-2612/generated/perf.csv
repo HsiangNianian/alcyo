@@ -1,4 +1,5 @@
 id,label,think,file_gb,vram_mib,load_s,requests,failed_http,cut_off,prompt_tps,gen_tps,req_ms_p50,req_ms_p90,req_ms_mean,thought_tokens_mean,thought_tokens_p50,thought_ms_mean,gen_tokens_mean,tidy_requests,tidy_failed_http
-qwen3-4b-2507,Qwen3-4B-Instruct-2507,off,2.4973,nan,nan,0,0,0,nan,nan,nan,nan,nan,0,0,0,nan,0,0
+qwen3-4b-2507,Qwen3-4B-Instruct-2507,off,2.4973,3464,2.289,8521,0,1,1227.7636,40.5495,705,2263,1015.3985,0,0,0.0,26.0237,213,0
+qwen3.5-4b,Qwen3.5-4B,off,2.7409,3064,3.9598,893,0,0,1024.9128,43.7246,693,1154,745.1848,0,0,0.0,8.9597,0,0
 pilot-qwen3-4b-2507,Qwen3-4B-Instruct-2507 (pilot),off,2.4973,3464,2.2914,473,0,0,1452.4046,55.4203,759,1702,927.1268,0,0,0.0,25.1332,47,0
-pilot-qwen3.5-4b-think,Qwen3.5-4B (pilot),on,2.7409,3130,1.8898,254,0,2,960.217,34.3545,5340,29999,9718.7559,301.0866,170,8763.0989,314.1339,3,0
+pilot-qwen3.5-4b-think,Qwen3.5-4B (pilot),on,2.7409,3130,1.8898,477,0,12,1082.9511,35.6588,8606,32292,15241.4822,489.6247,273,13732.2712,513.7296,8,0

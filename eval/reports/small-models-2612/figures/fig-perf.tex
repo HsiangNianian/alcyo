@@ -1,7 +1,7 @@
 \input{figures/style}
 \pgfplotstableread[col sep=comma]{generated/fig-perf.csv}\perftable
 \begin{tikzpicture}
-\begin{axis}[alcyo, height=0.8\columnwidth, xbar, bar width=4pt, y dir=reverse, ytick=data, yticklabels from table={\perftable}{short}, xmin=0, xmax=6144,
+\begin{axis}[alcyo, width=0.72\columnwidth, height=0.8\columnwidth, xbar, bar width=4pt, y dir=reverse, ytick=data, yticklabels from table={\perftable}{short}, xmin=0, xmax=6144,
   xlabel={\tr{Peak GPU memory of llama-server (MiB; the GPU has 6\,144)}{llama-server 显存峰值（MiB；显卡共 6\,144）}}, enlarge y limits=0.06, grid=none, xmajorgrids]
 \addplot[fill=shipped!70, draw=none] table[y=idx, x=vram] {\perftable};
 \end{axis}

@@ -1,7 +1,7 @@
 \input{figures/style}
 \pgfplotstableread[col sep=comma]{generated/fig-tidy.csv}\tidytable
 \begin{tikzpicture}
-\begin{axis}[alcyo, height=0.8\columnwidth, y dir=reverse, ytick=data, yticklabels from table={\tidytable}{short}, xmin=0,
+\begin{axis}[alcyo, width=0.72\columnwidth, height=0.8\columnwidth, y dir=reverse, ytick=data, yticklabels from table={\tidytable}{short}, xmin=0,
   xlabel={\tr{Board nodes, median over AMI ref meetings}{白板节点数（AMI ref 各会议中位数）}}, enlarge y limits=0.06, grid=none, xmajorgrids, legend pos=south east]
 \addplot[only marks, mark=o, muted, mark size=2pt] table[y=idx, x=before] {\tidytable};
 \addplot[only marks, mark=*, shipped, mark size=1.8pt] table[y=idx, x=after] {\tidytable};

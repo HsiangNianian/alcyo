@@ -16,9 +16,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-# Each board is printed at one scale per meeting: the meeting's widest board (any setting, before or after Tidy)
-# takes half the landscape text width (IEEEtran A4: 236 mm), so handwriting is the same size on all its pages.
+# Every board is printed at one scale: TILE_PX pixels of board take half the landscape text width (IEEEtran A4:
+# 236 mm), so handwriting is the same size on every page (capitals about 1.4 mm).
 HALF_MM = 115
+TILE_PX = 1760
 # A slice is as tall as fits under the page's heading (landscape text height 181 mm, less the headings).
 SLICE_MM = 158
 # What each meeting is, for its heading.
@@ -32,6 +33,21 @@ SETS = ["ami-reference", "ami-heard-sdm", "alimeeting-heard", "aishell4-heard"]
 
 def run(*cmd):
     subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
+
+
+def cuts(png: Path, w: int) -> list[tuple[int, int]]:
+    """Vertical strips at most TILE_PX wide, each cut where the board is emptiest (between topic columns)."""
+    ink = subprocess.run(["magick", str(png), "-colorspace", "gray", "-negate", "-scale", f"{w}x1!", "-depth", "8", "gray:-"],
+                         check=True, capture_output=True).stdout
+    out, x0 = [], 0
+    while w - x0 > TILE_PX:
+        lo, hi = x0 + TILE_PX * 3 // 5, x0 + TILE_PX
+        # the middle of the widest empty gutter: ink summed over 40 px around x, the least wins, then the rightmost
+        x1 = min(range(lo, hi), key=lambda x: (sum(ink[max(0, x - 20):x + 20]), -x))
+        out.append((x0, x1 - x0))
+        x0 = x1
+    out.append((x0, w - x0))
+    return out
 
 
 def size(png: Path) -> tuple[int, int]:
@@ -71,24 +87,24 @@ def main() -> None:
             for side in ("before", "after"):
                 run("rsvg-convert", "-f", "png", "-o", str(t / f"{side}.png"), str(t / f"{side}.svg"))
             pages[m].append((st, tidy, t))
-    # One scale per meeting: the widest board of that meeting (any setting, before or after) fills half the page.
-    scale = {}
+    # One scale for every board: TILE_PX pixels fill half the landscape page. A board wider than that is cut into
+    # vertical strips of TILE_PX (the renderer lays topics out in columns), each strip into slices of the page's height,
+    # and read strip by strip, top to bottom.
+    scale = {m: HALF_MM / TILE_PX for m in meetings}
     for m in meetings:
-        widest = max([size(t / f"{side}.png")[0] for _, _, t in pages[m] for side in ("before", "after")] or [1])
-        scale[m] = HALF_MM / widest
         for i, (st, tidy, t) in enumerate(pages[m]):
             slice_px = int(SLICE_MM / scale[m])
             slices = {}
             for side in ("before", "after"):
                 png = t / f"{side}.png"
                 w, h = size(png)
-                n = max(1, -(-h // slice_px))
                 names = []
-                for k in range(n):
-                    name = f"{m}--{st['id']}--{side}-{k + 1}.png"
-                    run("magick", str(png), "-crop", f"{w}x{slice_px}+0+{k * slice_px}", "+repage", "-background", "#fbfbf9",
-                        "-flatten", "-colors", "16", "-strip", f"PNG8:{img / name}")
-                    names.append((name, w, min(slice_px, h - k * slice_px)))
+                for x0, tw in cuts(png, w):
+                    for y0 in range(0, h, slice_px):
+                        name = f"{m}--{st['id']}--{side}-{len(names) + 1}.png"
+                        run("magick", str(png), "-crop", f"{tw}x{slice_px}+{x0}+{y0}", "+repage", "-background", "#fbfbf9",
+                            "-flatten", "-colors", "16", "-strip", f"PNG8:{img / name}")
+                        names.append((name, tw, min(slice_px, h - y0)))
                 slices[side] = names
             pages[m][i] = (st, tidy, slices)
             print(m, st["id"], {k: len(v) for k, v in slices.items()}, file=sys.stderr)

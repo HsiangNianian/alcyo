@@ -1,12 +1,19 @@
 \input{figures/style}
 \pgfplotstableread[col sep=comma]{generated/fig-think.csv}\thinktable
 \begin{tikzpicture}
-\begin{axis}[alcyo, height=0.66\columnwidth, xbar=0pt, bar width=5pt, y dir=reverse, ytick=data, yticklabels from table={\thinktable}{short},
-  xlabel={\tr{Lexical recall, AMI ref (\%)}{词面召回，AMI ref（\%）}}, enlarge y limits=0.15, xmin=0, legend pos=south east, grid=none, xmajorgrids]
+\begin{axis}[alcyo, name=rec, width=0.56\columnwidth, height=0.62\columnwidth, xbar=0pt, bar width=4pt, y dir=reverse, ytick=data,
+  yticklabels from table={\thinktable}{short}, xlabel={\tr{Recall, AMI ref (\%)}{召回，AMI ref（\%）}}, enlarge y limits=0.12, xmin=0,
+  grid=none, xmajorgrids, legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, font=\scriptsize, draw=none}]
 \addplot[fill=nothink, draw=none] table[y=idx, x=recall_off] {\thinktable};
 \addplot[fill=think, draw=none] table[y=idx, x=recall_on] {\thinktable};
 \legend{\tr{thinking off}{思考关}, \tr{thinking on}{思考开}}
 \end{axis}
+\begin{axis}[alcyo, at={(rec.south east)}, anchor=south west, xshift=4pt, width=0.42\columnwidth, height=0.62\columnwidth, xbar=0pt, bar width=4pt,
+  y dir=reverse, ytick=data, yticklabels={}, xmode=log, log basis x=10, xlabel={\tr{Seconds per request}{每请求秒数}}, enlarge y limits=0.12,
+  grid=none, xmajorgrids]
+\addplot[fill=nothink, draw=none] table[y=idx, x=req_off] {\thinktable};
+\addplot[fill=think, draw=none] table[y=idx, x=req_on] {\thinktable};
+\end{axis}
 \end{tikzpicture}
-\caption{\tr{The same weights with thinking off and on (or a model's Instruct and Thinking releases).}{同一权重思考关与开（或同一模型的 Instruct 与 Thinking 版本）。}}
+\caption{\tr{The same weights with thinking off and on (or one model's Instruct and Thinking releases), on the AMI ref meetings both ran (two): recall (left) and model time per request (right, log scale).}{同一权重思考关与开（或同一模型的 Instruct 与 Thinking 两版），只取两者都运行过的 AMI ref 会议（两场）：召回（左）与每请求模型耗时（右，对数轴）。}}
 \label{fig:think}
