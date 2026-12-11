@@ -5,7 +5,9 @@
 
 \newcommand\txt[1]{\input{text/#1.\lang}}
 \newcommand\gen[1]{\IfFileExists{generated/#1.\lang.tex}{\input{generated/#1.\lang}}{\pending}}
-\newcommand\fig[1]{\IfFileExists{generated/#1.csv}{\input{figures/#1}}{\fbox{\parbox{0.9\columnwidth}{\centering\pending\\[2pt]\footnotesize\detokenize{#1}}}}}
+% A figure once its data exist; until then one line in the text, and no float.
+\newcommand\figc[1]{\IfFileExists{generated/#1.csv}{\begin{figure}[t]\centering\input{figures/#1}\end{figure}}{\par\noindent{\footnotesize\pending\ \tr{figure}{图}: \texttt{#1}}\par}}
+\newcommand\figw[1]{\IfFileExists{generated/#1.csv}{\begin{figure*}[t]\centering\input{figures/#1}\end{figure*}}{\par\noindent{\footnotesize\pending\ \tr{figure}{图}: \texttt{#1}}\par}}
 \IfFileExists{generated/numbers.tex}{\input{generated/numbers}}{}
 \IfFileExists{generated/status.\lang.tex}{\input{generated/status.\lang}}{\providecommand\statusline{}}
 

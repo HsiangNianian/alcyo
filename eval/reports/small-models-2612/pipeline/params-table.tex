@@ -1,12 +1,13 @@
 % Parameters of the pipeline in Fig.~\ref{fig:pipeline}, checked against origin/main 1df0017 (sources: pipeline/FACTS.md).
-% Needs booktabs and \tr{English}{中文}.
-\begin{table*}[!t]
+% Two single-column floats (speech side, board side), so neither can exceed a column. Needs booktabs, tabularx and \tr{English}{中文}.
+\begin{table}[!t]
 \centering
-\caption{\tr{Pipeline parameters}{流程参数}}
+\caption{\tr{Pipeline parameters: speech side}{流程参数：语音部分}}
 \label{tab:params}
-\footnotesize
-\setlength{\tabcolsep}{3.5pt}
-\begin{tabular}[t]{@{}llr@{}}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabularx}{\columnwidth}{@{}l>{\raggedright\arraybackslash}Xr@{}}
 \toprule
 \tr{Stage}{阶段} & \tr{Parameter}{参数} & \tr{Value}{取值} \\
 \midrule
@@ -32,8 +33,16 @@
  & \tr{Enrolment: read; least; quietest}{登记：朗读；至少；最低音量} & 15\,s; 12\,s; ${-}42$\,dBFS \\
 \tr{Live captions}{实时字幕} & \tr{Re-read step (en, ja)}{复读步长（英、日）} & ${\ge}\frac13$\,s, ${+}25\%$ \\
 \bottomrule
-\end{tabular}\hfill
-\begin{tabular}[t]{@{}llr@{}}
+\end{tabularx}
+\end{table}
+\begin{table}[!t]
+\centering
+\caption{\tr{Pipeline parameters: board side}{流程参数：白板部分}}
+\label{tab:params-board}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabularx}{\columnwidth}{@{}l>{\raggedright\arraybackslash}Xr@{}}
 \toprule
 \tr{Stage}{阶段} & \tr{Parameter}{参数} & \tr{Value}{取值} \\
 \midrule
@@ -58,5 +67,5 @@
 \tr{Tidy}{整理} & \tr{Same point at likeness (rule)}{同一要点相似度（规则）} & ${\ge}0.9$ \\
  & \tr{Remote rewrite: every; when a topic has}{远程改写：间隔；主题下要点} & 8 \tr{lines}{句}; ${>}7$ \\
 \bottomrule
-\end{tabular}
-\end{table*}
+\end{tabularx}
+\end{table}

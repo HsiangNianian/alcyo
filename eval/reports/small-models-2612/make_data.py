@@ -117,7 +117,7 @@ def main() -> None:
     for s in m["settings"]:
         if s["note"] == "pilot":
             continue
-        lines.append(f"{s['label']} & {s['think']} & {s['params_b']} & \\texttt{{{s['repo'].replace('_', chr(92) + '_')}}} & \\texttt{{{s['revision'][:10]}}} & \\texttt{{{s['sha256'][:16]}}} & {s['file_bytes'] / 1e9:.2f} \\\\")
+        lines.append(f"{s['label']} & {s['think']} & {s['params_b']} & \\texttt{{{s['repo'].replace('_', chr(92) + '_')}}} & \\texttt{{{s['revision'][:10]}}} & \\texttt{{{s['sha256'][:16]}}} & {(f"{s['file_bytes'] / 1e9:.2f}" if s['file_bytes'] else chr(92) + 'na')} \\\\")
     body = "\n".join(lines)
     tab = lambda cap, hdr: (f"\\begin{{table}}[h]\\centering\\footnotesize\\caption{{{cap}}}\\label{{tab:models}}\n\\begin{{tabular}}{{lcrlllr}}\\toprule\n{hdr}\\\\\\midrule\n{body}\n\\bottomrule\\end{{tabular}}\\end{{table}}\n")
     write("provenance",
