@@ -102,6 +102,26 @@ fn system(agent: &str, platform: &str, touch_points: i32) -> System {
     }
 }
 
+/// The app's screens in the opening are laid out at their device's size in points (`data-w` wide) and scaled
+/// to their frame, again whenever the window changes size; one the page hides keeps its last scale.
+fn screens() {
+    let fits = qa(".fit[data-w]");
+    if fits.is_empty() {
+        return;
+    }
+    let fit = move || {
+        for f in &fits {
+            let w: f64 = f.get_attribute("data-w").and_then(|w| w.parse().ok()).unwrap_or(0.0);
+            let k = f64::from(f.client_width()) / w;
+            if k.is_finite() && k > 0.0 {
+                util::set_style(f, "--k", &format!("{k:.5}"));
+            }
+        }
+    };
+    fit();
+    util::on_passive(&util::win(), "resize", move |_| fit());
+}
+
 /// The downloads put the visitor's system first, marked, with the dark button; the first-start bar names its
 /// package's size. On an iPad, the iPad's line comes first instead. Without scripts the cards keep their order.
 fn downloads() {
@@ -134,6 +154,7 @@ pub fn start() {
     downloads();
     reveals();
     pictures();
+    screens();
     // The word fields wait for their words, which load once the page has painted.
     if let Some(c) = doc().get_element_by_id("field") {
         let url = c.get_attribute("data-glyphs").unwrap_or_default();
