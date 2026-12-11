@@ -68,7 +68,8 @@ def main() -> None:
     tmp = Path(tmpdir.name)
     for old in img.glob("*.png"):
         old.unlink()
-    for st in [x for x in manifest["settings"] if x.get("note") != "pilot"]:
+    finished = lambda sid: (runs / sid / "run.log").exists() and f"done {sid} both" in (runs / sid / "run.log").read_text()
+    for st in [x for x in manifest["settings"] if x.get("note") != "pilot" and finished(x["id"])]:
         folder = runs / st["id"]
         for m in meetings:
             tidy = None

@@ -1,0 +1,13 @@
+id,label,set,measure,diff,lo,hi,meetings
+qwen3.5-4b,Qwen3.5-4B,ami-reference,recall,-0.0125,-0.0933,0.0617,12
+qwen3.5-4b,Qwen3.5-4B,ami-reference,glance,0.1,0.025,0.1791,12
+qwen3.5-4b,Qwen3.5-4B,ami-reference,unsup,-0.0054,-0.0141,0.0025,12
+qwen3.5-4b,Qwen3.5-4B,ami-reference,stray,0.0,0.0,0.0,12
+qwen3.5-4b,Qwen3.5-4B,ami-heard-sdm,recall,0.0,-0.0789,0.0649,12
+qwen3.5-4b,Qwen3.5-4B,ami-heard-sdm,glance,0.0625,-0.0156,0.1519,12
+qwen3.5-4b,Qwen3.5-4B,ami-heard-sdm,unsup,-0.0146,-0.0256,-0.0041,12
+qwen3.5-4b,Qwen3.5-4B,ami-heard-sdm,stray,-0.001,-0.0024,0.0,12
+qwen3.5-4b,Qwen3.5-4B,alimeeting-heard,unsup,-0.1155,-0.1523,-0.1127,2
+qwen3.5-4b,Qwen3.5-4B,alimeeting-heard,stray,0.0,0.0,0.0,2
+qwen3.5-4b,Qwen3.5-4B,aishell4-heard,unsup,-0.1221,-0.1287,-0.1127,2
+qwen3.5-4b,Qwen3.5-4B,aishell4-heard,stray,0.0,0.0,0.0,2

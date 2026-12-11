@@ -1,7 +1,13 @@
+\begin{table*}[h]\centering\scriptsize\setlength{\tabcolsep}{4pt}\caption{各设置减去发布模型（百分点），只在两者都运行过的会议上配对 bootstrap（95\%）。粗体：区间不含 0。召回越高越好；无据越低越好。}\label{tab:paired}
+\begin{tabular}{@{}lcrrrrrr@{}}\toprule
+模型 & 思考 & 召回 ref & 无据 ref & 召回 SDM & 无据 SDM & 无据 AliMeeting & 无据 AISHELL-4\\\midrule
+Qwen3.5-4B & off & {-1.2}\,\ci{-9.3}{+6.2} & {-0.5}\,\ci{-1.4}{+0.2} & {+0.0}\,\ci{-7.9}{+6.5} & \textbf{-1.5}\,\ci{-2.6}{-0.4} & \textbf{-11.6}\,\ci{-15.2}{-11.3} & \textbf{-12.2}\,\ci{-12.9}{-11.3} \\
+\bottomrule\end{tabular}\end{table*}
 \begin{table*}[h]\centering\scriptsize\setlength{\tabcolsep}{3pt}\caption{RTX 3060 Laptop（6\,GB）上的速度与内存，取 llama.cpp 对每个白板请求的计时：服务进程显存峰值、加载时间、提示与生成 token/s、请求耗时 p50/p90、每请求回复与思考 token、AMI ref 上落后语音的 p50/p90（各会议中位数），以及每秒会议所需模型时间（AMI ref）。}\label{tab:perf}
 \begin{tabular}{@{}lcrrrrrrrrrrr@{}}\toprule
 模型 & 思考 & 显存 GB & 加载 s & 提示 t/s & 生成 t/s & 请求 p50 s & p90 s & 每请求 tok & 思考 tok & 延迟 p50 & p90 & 时间/秒\\\midrule
 Qwen3-4B-Instruct-2507 & off & 3.38 & 2.3 & 1228 & 41 & 0.70 & 2.26 & 26 & 0 & 1.3 & 8.5 & 0.16 \\
+Qwen3.5-4B & off & 2.99 & 4.0 & 1113 & 48 & 0.70 & 1.24 & 9 & 0 & 1.1 & 6.6 & 0.12 \\
 \bottomrule\end{tabular}\end{table*}
 \begin{table*}[h]\centering\scriptsize\setlength{\tabcolsep}{4pt}\caption{对每块完成的白板做 Tidy：节点数（各会议中位数）整理前 $\to$ 规则整理 $\to$ 本地排列；召回（中文集为 $^\dagger$串语）与无据比例，整理前 $\to$ 后的百分比；模型排列生效的会议数；Tidy 失败次数（保留规则整理的白板）；排列耗时中位数（秒）。}\label{tab:tidy}
 \begin{tabular}{@{}lclllllrr@{}}\toprule
@@ -10,4 +16,8 @@ Qwen3-4B-Instruct-2507 & off & AMI ref & 201$\to$198$\to$199 & 42.5$\to$42.5 & 2
  &  & AMI SDM & 202$\to$199$\to$199 & 38.8$\to$38.8 & 4.5$\to$4.6 & 12/12 & 0 & 33 \\
  &  & AliMeeting & 297$\to$296$\to$296 & 0.0$\to$0.0$^\dagger$ & 31.5$\to$31.6 & 2/2 & 0 & 33 \\
  &  & AISHELL-4 & 233$\to$230$\to$230 & 0.0$\to$0.0$^\dagger$ & 24.3$\to$24.1 & 0/2 & 0 & \na \\
+Qwen3.5-4B & off & AMI ref & 156$\to$154$\to$153 & 41.2$\to$41.2 & 1.5$\to$1.4 & 11/12 & 0 & 10 \\
+ &  & AMI SDM & 129$\to$129$\to$125 & 38.8$\to$38.8 & 3.1$\to$3.1 & 12/12 & 0 & 11 \\
+ &  & AliMeeting & 190$\to$190$\to$131 & 0.0$\to$0.0$^\dagger$ & 19.9$\to$18.4 & 2/2 & 0 & 20 \\
+ &  & AISHELL-4 & 230$\to$230$\to$230 & 0.0$\to$0.0$^\dagger$ & 12.0$\to$12.1 & 1/2 & 0 & 11 \\
 \bottomrule\end{tabular}\end{table*}

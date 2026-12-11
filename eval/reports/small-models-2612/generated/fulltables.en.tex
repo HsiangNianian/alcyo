@@ -1,7 +1,13 @@
+\begin{table*}[h]\centering\scriptsize\setlength{\tabcolsep}{4pt}\caption{Each setting minus the shipped model, in percentage points, over the meetings both ran (paired bootstrap, 95\%). Bold: the interval excludes zero. Recall: higher is better; unsupported: lower is better.}\label{tab:paired}
+\begin{tabular}{@{}lcrrrrrr@{}}\toprule
+Model & Think & Recall ref & Unsup. ref & Recall SDM & Unsup. SDM & Unsup. AliMeeting & Unsup. AISHELL-4\\\midrule
+Qwen3.5-4B & off & {-1.2}\,\ci{-9.3}{+6.2} & {-0.5}\,\ci{-1.4}{+0.2} & {+0.0}\,\ci{-7.9}{+6.5} & \textbf{-1.5}\,\ci{-2.6}{-0.4} & \textbf{-11.6}\,\ci{-15.2}{-11.3} & \textbf{-12.2}\,\ci{-12.9}{-11.3} \\
+\bottomrule\end{tabular}\end{table*}
 \begin{table*}[h]\centering\scriptsize\setlength{\tabcolsep}{3pt}\caption{Speed and memory on the RTX 3060 Laptop (6\,GB), llama.cpp's own timings over every board request: peak VRAM of the server process, load time, prompt and generation tokens/s, request time p50/p90, reply and thought tokens per request, lag behind speech p50/p90 on AMI ref (median over meetings), and model time per second of meeting (AMI ref).}\label{tab:perf}
 \begin{tabular}{@{}lcrrrrrrrrrrr@{}}\toprule
 Model & Think & VRAM GB & Load s & Prompt t/s & Gen t/s & Req p50 s & p90 s & Tok/req & Thought & Lag p50 & p90 & Time/s\\\midrule
 Qwen3-4B-Instruct-2507 & off & 3.38 & 2.3 & 1228 & 41 & 0.70 & 2.26 & 26 & 0 & 1.3 & 8.5 & 0.16 \\
+Qwen3.5-4B & off & 2.99 & 4.0 & 1113 & 48 & 0.70 & 1.24 & 9 & 0 & 1.1 & 6.6 & 0.12 \\
 \bottomrule\end{tabular}\end{table*}
 \begin{table*}[h]\centering\scriptsize\setlength{\tabcolsep}{4pt}\caption{Tidy on each finished board: nodes (median over meetings) before $\to$ rule pass $\to$ local arrangement; recall, or $^\dagger$stray language on the Chinese sets, and the unsupported share, \% before $\to$ after; meetings where the model's arrangement applied; failed Tidy runs (the rule pass's board is kept); median seconds of the arrangement.}\label{tab:tidy}
 \begin{tabular}{@{}lclllllrr@{}}\toprule
@@ -10,4 +16,8 @@ Qwen3-4B-Instruct-2507 & off & AMI ref & 201$\to$198$\to$199 & 42.5$\to$42.5 & 2
  &  & AMI SDM & 202$\to$199$\to$199 & 38.8$\to$38.8 & 4.5$\to$4.6 & 12/12 & 0 & 33 \\
  &  & AliMeeting & 297$\to$296$\to$296 & 0.0$\to$0.0$^\dagger$ & 31.5$\to$31.6 & 2/2 & 0 & 33 \\
  &  & AISHELL-4 & 233$\to$230$\to$230 & 0.0$\to$0.0$^\dagger$ & 24.3$\to$24.1 & 0/2 & 0 & \na \\
+Qwen3.5-4B & off & AMI ref & 156$\to$154$\to$153 & 41.2$\to$41.2 & 1.5$\to$1.4 & 11/12 & 0 & 10 \\
+ &  & AMI SDM & 129$\to$129$\to$125 & 38.8$\to$38.8 & 3.1$\to$3.1 & 12/12 & 0 & 11 \\
+ &  & AliMeeting & 190$\to$190$\to$131 & 0.0$\to$0.0$^\dagger$ & 19.9$\to$18.4 & 2/2 & 0 & 20 \\
+ &  & AISHELL-4 & 230$\to$230$\to$230 & 0.0$\to$0.0$^\dagger$ & 12.0$\to$12.1 & 1/2 & 0 & 11 \\
 \bottomrule\end{tabular}\end{table*}
