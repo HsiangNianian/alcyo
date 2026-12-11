@@ -356,20 +356,25 @@ def results(gen: Path, head: dict, m: dict) -> None:
             du = sb.paired(pb, pa_c, "unsupported", "support_counted")
             lag = lambda per: statistics.median([per[k].get("lag_p90_s") for k in common if per[k].get("lag_p90_s") is not None] or [float("nan")])
             ms = lambda per: sum(per[k]["model_s"] for k in common)
+            # with two meetings a bootstrap interval says little: the table gives each meeting's difference instead
+            per_m = lambda n, d: [pb[k][n] / pb[k][d] - pa[k][n] / pa[k][d] if pa[k][d] and pb[k][d] else None for k in common]
+            dr = (dr[0], per_m("recall_hits", "gold_items"))
+            du = (du[0], per_m("unsupported", "support_counted"))
             think_rows.append((a, b, len(common), dr, du, lag(pa), lag(pb), ms(pa), ms(pb)))
     def trow(t):
         a, b, n, dr, du, la, lb, ma, mb = t
-        f = lambda d: r"\na" if d[0] is None else f"{d[0] * 100:+.1f}\\,\\ci{{{d[1] * 100:+.1f}}}{{{d[2] * 100:+.1f}}}"
-        return f"{head[a]['label']} / {head[b]['label']} & {n} & {f(dr)} & {f(du)} & {la:.1f} $\\to$ {lb:.1f} & {mb / max(ma, 1e-9):.1f}$\\times$ \\\\"
+        f = lambda d: r"\na" if d[0] is None else f"{d[0] * 100:+.1f}\\,{{\\color{{muted}}\\scriptsize(" + "; ".join("--" if x is None else f"{x * 100:+.0f}" for x in d[1]) + ")}"
+        name = SHORT.get(a, a) if head[a]["label"] == head[b]["label"] else f"{SHORT.get(a, a)} / {SHORT.get(b, b)}"
+        return f"{name} & {n} & {f(dr)} & {f(du)} & {la:.1f} $\\to$ {lb:.1f} & {mb / max(ma, 1e-9):.1f}$\\times$ \\\\"
     tbody = "\n".join(trow(t) for t in think_rows)
     def ttab(cap, hdr):
         return ("\\begin{table}[h]\\centering\\scriptsize\\setlength{\\tabcolsep}{3pt}\\caption{" + cap + "}\\label{tab:think}\n"
                 "\\begin{tabular}{@{}lrrrrr@{}}\\toprule\n" + hdr + "\\\\\\midrule\n" + tbody + "\n\\bottomrule\\end{tabular}\\end{table}\n")
     write("table-think",
           ttab("Thinking on minus off, same weights (or the Instruct/Thinking pair of one release), on the AMI ref meetings both ran: recall and unsupported in points "
-               "(paired bootstrap, 95\\%; with $n=2$ the intervals are close to the range of the two meetings), lag p90 in seconds (median over meetings), model time ratio.",
+               "(pooled over the meetings; in grey each meeting's own difference, IS1009a; TS3003a), lag p90 in seconds (median over meetings), model time ratio.",
                "Off / on & $n$ & $\\Delta$Recall & $\\Delta$Unsup. & Lag p90 (s) & Time") if tbody else "",
-          ttab("思考开减去思考关（同一权重，或同一发布的 Instruct/Thinking 两版），只在两者都运行过的 AMI ref 会议上：召回与无据为百分点（配对 bootstrap 95\\%；$n=2$ 时区间接近两场会议的取值范围），"
+          ttab("思考开减去思考关（同一权重，或同一发布的 Instruct/Thinking 两版），只在两者都运行过的 AMI ref 会议上：召回与无据为百分点（按会议合并；灰色为每场会议各自的差值，依次为 IS1009a、TS3003a），"
                "延迟为 p90 秒数（各会议中位数），以及模型耗时之比。",
                "关 / 开 & $n$ & $\\Delta$召回 & $\\Delta$无据 & 延迟 p90 (s) & 耗时") if tbody else "")
     # ---- Tidy table and performance table (appendix)
@@ -471,16 +476,20 @@ def results(gen: Path, head: dict, m: dict) -> None:
         ratios = [t[8] / max(t[7], 1e-9) for t in think_rows]
         lags = [(t[5], t[6]) for t in think_rows]
         dr = [t[3][0] * 100 for t in think_rows if t[3][0] is not None]
-        sig_r = [t for t in think_rows if t[3][1] is not None and (t[3][1] > 0 or t[3][2] < 0)]
+        sig_r = [t for t in think_rows if t[3][1] and all(x is not None and x < 0 for x in t[3][1])]
+        up_r = [t for t in think_rows if t[3][1] and all(x is not None and x > 0 for x in t[3][1])]
         en = (f"With thinking on, a meeting took {min(ratios):.1f} to {max(ratios):.1f} times the model time of the same weights with thinking off "
               f"(Table~\\ref{{tab:think}}), and the p90 lag behind speech went from {min(a for a, _ in lags):.1f}--{max(a for a, _ in lags):.1f}\\,s to {min(b for _, b in lags):.1f}--{max(b for _, b in lags):.1f}\\,s. "
               f"Recall changed by {min(dr):+.1f} to {max(dr):+.1f} points on the two meetings; "
-              + (f"for {', '.join(L(t[1]) for t in sig_r)} the paired interval excludes zero, but with two meetings that interval is little more than the spread of two numbers." if sig_r else "no paired interval excludes zero, and with two meetings none could be narrow.")
-              )
+              + (f"recall fell on both meetings for {', '.join(SHORT.get(t[1], t[1]) for t in sig_r)}" if sig_r else "no setting lost recall on both meetings")
+              + (f" and rose on both for {', '.join(SHORT.get(t[1], t[1]) for t in up_r)}" if up_r else "")
+              + ". Two meetings cannot show a quality difference of a few points either way; what they do show is the cost.")
         zh = (f"开启思考后，一场会议所需模型时间是同一权重关闭思考时的 {min(ratios):.1f} 到 {max(ratios):.1f} 倍（表~\\ref{{tab:think}}），"
               f"落后语音的 p90 从 {min(a for a, _ in lags):.1f}--{max(a for a, _ in lags):.1f}\\,s 变为 {min(b for _, b in lags):.1f}--{max(b for _, b in lags):.1f}\\,s。"
               f"两场会议上召回变化 {min(dr):+.1f} 到 {max(dr):+.1f} 个百分点；"
-              + (f"{'、'.join(L(t[1]) for t in sig_r)} 的配对区间不含 0，但只有两场会议，这个区间不过是两个数的范围。" if sig_r else "没有配对区间排除 0；只有两场会议，区间也不可能窄。"))
+              + (f"{'、'.join(SHORT.get(t[1], t[1]) for t in sig_r)} 在两场会议上召回都下降" if sig_r else "没有设置在两场会议上召回都下降")
+              + (f"，{'、'.join(SHORT.get(t[1], t[1]) for t in up_r)} 在两场上都上升" if up_r else "")
+              + "。两场会议无法显示几个百分点的质量差异；它们能显示的是成本。")
         write("res-think", en + "\n", zh + "\n")
     # Chinese meetings.
     zrows = []

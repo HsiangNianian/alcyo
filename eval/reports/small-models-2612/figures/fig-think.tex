@@ -1,14 +1,14 @@
 \input{figures/style}
 \pgfplotstableread[col sep=comma]{generated/fig-think.csv}\thinktable
 \begin{tikzpicture}
-\begin{axis}[alcyo, name=rec, width=0.56\columnwidth, height=0.62\columnwidth, xbar=0pt, bar width=4pt, y dir=reverse, ytick=data,
+\begin{axis}[alcyo, name=rec, width=0.54\columnwidth, height=0.62\columnwidth, xbar=0pt, bar width=4pt, y dir=reverse, ytick=data,
   yticklabels from table={\thinktable}{short}, xlabel={\tr{Recall, AMI ref (\%)}{召回，AMI ref（\%）}}, enlarge y limits=0.12, xmin=0,
   grid=none, xmajorgrids, legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, font=\scriptsize, draw=none}]
 \addplot[fill=nothink, draw=none] table[y=idx, x=recall_off] {\thinktable};
 \addplot[fill=think, draw=none] table[y=idx, x=recall_on] {\thinktable};
 \legend{\tr{thinking off}{思考关}, \tr{thinking on}{思考开}}
 \end{axis}
-\begin{axis}[alcyo, at={(rec.south east)}, anchor=south west, xshift=4pt, width=0.42\columnwidth, height=0.62\columnwidth, xbar=0pt, bar width=4pt,
+\begin{axis}[alcyo, at={(rec.south east)}, anchor=south west, xshift=12pt, width=0.40\columnwidth, height=0.62\columnwidth, xbar=0pt, bar width=4pt,
   y dir=reverse, ytick=data, yticklabels={}, xmode=log, log basis x=10, xlabel={\tr{Seconds per request}{每请求秒数}}, enlarge y limits=0.12,
   grid=none, xmajorgrids]
 \addplot[fill=nothink, draw=none] table[y=idx, x=req_off] {\thinktable};

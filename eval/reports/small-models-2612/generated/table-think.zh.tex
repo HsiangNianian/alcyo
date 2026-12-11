@@ -1,0 +1,5 @@
+\begin{table}[h]\centering\scriptsize\setlength{\tabcolsep}{3pt}\caption{思考开减去思考关（同一权重，或同一发布的 Instruct/Thinking 两版），只在两者都运行过的 AMI ref 会议上：召回与无据为百分点（按会议合并；灰色为每场会议各自的差值，依次为 IS1009a、TS3003a），延迟为 p90 秒数（各会议中位数），以及模型耗时之比。}\label{tab:think}
+\begin{tabular}{@{}lrrrrr@{}}\toprule
+关 / 开 & $n$ & $\Delta$召回 & $\Delta$无据 & 延迟 p90 (s) & 耗时\\\midrule
+Qwen3.5-4B & 2 & -14.3\,{\color{muted}\scriptsize(-14; -14)} & +0.4\,{\color{muted}\scriptsize(-2; +2)} & 5.9 $\to$ 205.2 & 10.1$\times$ \\
+\bottomrule\end{tabular}\end{table}
