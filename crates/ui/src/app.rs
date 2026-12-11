@@ -2207,6 +2207,8 @@ struct Workbench {
     /// A tidy done by rule alone while the local model was busy listening: said where "Tidying…" is said, as a
     /// short result with the rest behind Details (`true` while they are open). Information, never an error.
     tidied_by_rule: Option<bool>,
+    /// What that result says: by rule, or nothing more to tidy.
+    tidy_said: TidySaid,
     /// The meeting the Home Screen's quick action last showed, once set.
     quick_recent: Option<Option<crate::quick_actions::Recent>>,
     /// Meeting search, while it is turned on and its model is here.
@@ -2322,6 +2324,92 @@ struct Tidying {
     mark: u64,
     done: usize,
     total: usize,
+    /// The rule pass changed nothing, nor moved anything: a model pass that changes nothing either makes the tidy
+    /// one that did nothing, said so.
+    rules_idle: bool,
+    /// Asked of the local model, which only arranges.
+    local: bool,
+}
+
+/// What the tidy's result in the status says: tidied by rule alone, or that there was nothing more to tidy, with why.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) enum TidySaid {
+    #[default]
+    ByRule,
+    NothingMore(Vec<TidyWhy>),
+}
+
+/// Why a tidy changed nothing, each said only when true (TestFlight 0.36.2, item 5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TidyWhy {
+    /// The rules, and the model where asked, found nothing to change.
+    AlreadyTidy,
+    /// The local model is drawing lines heard live or imported: it arranges the board once that is done.
+    LocalAfterListening,
+    /// Only a remote model consolidates the board; the local one arranges what is there, and none is set up.
+    AddRemote,
+    /// The model was asked and was not there to answer.
+    ModelUnavailable,
+}
+
+/// The model's layer of a tidy, as far as whether it changed anything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TidyModel {
+    /// No board model at all.
+    NoModel,
+    /// A board that is no outline (a page, a flow chart): no model pass applies.
+    NotOutline,
+    /// The local model is kept for listening or an import.
+    HeldForListening,
+    /// The model answered with no change; `local`: it was the local model, which only arranges.
+    NoChange { local: bool },
+    Unavailable,
+    /// It changed the board.
+    Changed,
+}
+
+/// Whether a tidy did nothing at all, and if so why: `rules` is whether the rule pass changed the board or moved
+/// anything on it. None when something changed.
+pub(super) fn tidy_did_nothing(rules: bool, model: TidyModel) -> Option<Vec<TidyWhy>> {
+    if rules {
+        return None;
+    }
+    Some(match model {
+        TidyModel::Changed => return None,
+        TidyModel::NoModel => vec![TidyWhy::AlreadyTidy, TidyWhy::AddRemote],
+        TidyModel::NotOutline => vec![TidyWhy::AlreadyTidy],
+        TidyModel::HeldForListening => vec![TidyWhy::LocalAfterListening],
+        TidyModel::NoChange { local: true } => vec![TidyWhy::AlreadyTidy, TidyWhy::AddRemote],
+        TidyModel::NoChange { local: false } => vec![TidyWhy::AlreadyTidy],
+        TidyModel::Unavailable => vec![TidyWhy::ModelUnavailable],
+    })
+}
+
+impl TidySaid {
+    /// The pill's words.
+    pub(super) fn text(&self) -> &'static str {
+        match self {
+            TidySaid::ByRule => t("tidied-by-rule"),
+            TidySaid::NothingMore(_) => t("tidy-nothing-more"),
+        }
+    }
+
+    /// The rest, behind Details.
+    pub(super) fn details(&self) -> String {
+        match self {
+            TidySaid::ByRule => t("tidied-by-rule-details").to_string(),
+            TidySaid::NothingMore(why) => why
+                .iter()
+                .map(|why| match why {
+                    TidyWhy::AlreadyTidy => t("tidy-why-already-tidy"),
+                    TidyWhy::LocalAfterListening => t("tidied-by-rule-details"),
+                    TidyWhy::AddRemote => t("tidy-why-add-remote"),
+                    TidyWhy::ModelUnavailable => t("tidy-why-model-unavailable"),
+                })
+                .collect::<Vec<_>>()
+                .join(" "),
+        }
+    }
 }
 
 /// The spoken lines the board model could not draw, in the order they were said: what the status chip counts and
@@ -6299,23 +6387,48 @@ impl Workbench {
         let memory = ink.board.snapshot();
         drop(ink);
         let before = self.live.undo_mark();
+        // Laid out again where everything already was: nothing moved either.
+        let moved = memory != self.live.memory;
         self.live.change_board(cleaned, memory);
         // A rule pass that changed nothing made no step: the model's pass then makes its own, rather than joining
         // whatever was done before.
         let mark = Some(self.live.undo_mark()).filter(|mark| *mark != before).unwrap_or(u64::MAX);
+        let rules = mark != u64::MAX || moved;
         let local = matches!(engine_of(&backend_from(&self.form.saved, false, &self.binaries, &self.models)), Engine::Local(_));
         let busy = self.pipeline.listening() || self.open_import().is_some();
-        if self.needs_model || !alcyo_agent::consolidate::applies_to(&self.live.graph) {
-            // No model to ask, or a board that is no outline (a page, a flow chart): the rules are the whole tidy.
+        let model = if self.needs_model {
+            // No model to ask: the rules are the whole tidy.
+            Some(TidyModel::NoModel)
+        } else if !alcyo_agent::consolidate::applies_to(&self.live.graph) {
+            // A board that is no outline (a page, a flow chart): the rules are the whole tidy.
+            Some(TidyModel::NotOutline)
         } else if local && busy {
-            self.tidied_by_rule = Some(false);
+            Some(TidyModel::HeldForListening)
         } else {
             let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
             if self.session().tidy(cancel.clone()) {
-                self.tidying = Some(Tidying { meeting: self.session().meeting(), cancel, mark, done: 0, total: 0 });
+                self.tidying = Some(Tidying { meeting: self.session().meeting(), cancel, mark, done: 0, total: 0, rules_idle: !rules, local });
+                None
+            } else {
+                Some(TidyModel::Unavailable)
+            }
+        };
+        if let Some(model) = model {
+            match tidy_did_nothing(rules, model) {
+                // Nothing changed, and no step made: said so, neutrally, where "Tidied by rule" is said.
+                Some(why) => self.say_tidy(TidySaid::NothingMore(why)),
+                None if model == TidyModel::HeldForListening => self.say_tidy(TidySaid::ByRule),
+                None => {}
             }
         }
         cx.notify();
+    }
+
+    /// Say the tidy's result in the status, its details put away.
+    fn say_tidy(&mut self, said: TidySaid) {
+        alcyo_diag::event("board.tidy_said", serde_json::json!({ "said": format!("{said:?}") }));
+        self.tidy_said = said;
+        self.tidied_by_rule = Some(false);
     }
 
     /// Give up the Tidy button's model pass: the rule-based pass stays.
@@ -6336,6 +6449,21 @@ impl Workbench {
     /// The model's tidy came back: its board goes on as part of the same undo step as the rules' pass.
     fn tidied(&mut self, graph: Result<Option<Graph>, String>, cx: &mut Context<Self>) {
         let Some(tidying) = self.tidying.take() else { return };
+        // The model's board as it was: no change, and no undo step for it.
+        let graph = match graph {
+            Ok(Some(graph)) if graph == self.live.graph => Ok(None),
+            other => other,
+        };
+        let model = match &graph {
+            Ok(Some(_)) => TidyModel::Changed,
+            Ok(None) => TidyModel::NoChange { local: tidying.local },
+            Err(message) if alcyo_agent::unavailable(message) => TidyModel::Unavailable,
+            Err(_) => TidyModel::Changed,
+        };
+        if let Some(why) = tidy_did_nothing(!tidying.rules_idle, model) {
+            self.say_tidy(TidySaid::NothingMore(why));
+            return;
+        }
         match graph {
             Ok(Some(graph)) => {
                 self.exit_replay(cx);
@@ -10036,7 +10164,7 @@ impl Workbench {
             // A tidy done by rule alone: said briefly, with the rest behind Details (under the title bar, as
             // information), and put away with x. As the iPad's status pill says it (TestFlight 0.36.1, item 1).
             .when_some(self.tidied_by_rule.filter(|_| self.tidying.is_none()), |d, open| {
-                d.child(chip(format!("\u{2713} {}", t("tidied-by-rule")), pal().muted, false)).child(
+                d.child(chip(format!("\u{2713} {}", self.tidy_said.text()), pal().muted, false)).child(
                     div()
                         .flex()
                         .items_center()
@@ -11900,7 +12028,7 @@ impl Workbench {
         let dismissable = self.notice.is_some();
         let info = self.info.clone();
         // On the desktop the tidy's details open under the title bar, as information (the iPad's under its pill).
-        let tidied_more = (!crate::platform::ipad_layout() && self.tidying.is_none() && self.tidied_by_rule == Some(true)).then(|| t("tidied-by-rule-details"));
+        let tidied_more = (!crate::platform::ipad_layout() && self.tidying.is_none() && self.tidied_by_rule == Some(true)).then(|| self.tidy_said.details());
         let away_notices = self.away_notices(float, cx);
         let notices = (view_only.is_some() || banner.is_some() || info.is_some() || tidied_more.is_some() || !away_notices.is_empty()).then(|| {
             div()
@@ -13145,6 +13273,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     jumped_line: None,
                     tidying: None,
                     tidied_by_rule: None,
+                    tidy_said: TidySaid::ByRule,
                     quick_recent: None,
                     search: None,
                     search_tried: false,
@@ -13434,6 +13563,29 @@ mod switch_tests {
         let failed = ModelList { failed: true, ..ModelList::default() };
         assert_eq!(failed.empty_note(), t("could-not-list-models"));
         assert_eq!(ModelList::default().empty_note(), t("no-models-listed"));
+    }
+
+    /// A tidy that changes nothing says so, with only the reasons that hold (TestFlight 0.36.2, item 5).
+    #[test]
+    fn a_tidy_that_changes_nothing_says_so_with_only_the_true_reasons() {
+        use TidyWhy::*;
+        // Anything changed, by the rules or by the model: nothing to say of the kind.
+        for model in [TidyModel::NoModel, TidyModel::NotOutline, TidyModel::HeldForListening, TidyModel::NoChange { local: true }, TidyModel::Unavailable, TidyModel::Changed] {
+            assert_eq!(tidy_did_nothing(true, model), None, "{model:?}");
+        }
+        assert_eq!(tidy_did_nothing(false, TidyModel::Changed), None);
+        // Nothing changed.
+        assert_eq!(tidy_did_nothing(false, TidyModel::NoChange { local: false }), Some(vec![AlreadyTidy]), "a remote model found nothing to consolidate");
+        assert_eq!(tidy_did_nothing(false, TidyModel::NoChange { local: true }), Some(vec![AlreadyTidy, AddRemote]), "the local model only arranges");
+        assert_eq!(tidy_did_nothing(false, TidyModel::NoModel), Some(vec![AlreadyTidy, AddRemote]));
+        assert_eq!(tidy_did_nothing(false, TidyModel::NotOutline), Some(vec![AlreadyTidy]), "no model consolidates a page");
+        assert_eq!(tidy_did_nothing(false, TidyModel::HeldForListening), Some(vec![LocalAfterListening]), "not said to be tidy: the model was not asked");
+        assert_eq!(tidy_did_nothing(false, TidyModel::Unavailable), Some(vec![ModelUnavailable]));
+        // Said as the pill says it, neutrally, with the reasons behind Details.
+        let said = TidySaid::NothingMore(vec![AlreadyTidy, AddRemote]);
+        assert_eq!(said.text(), t("tidy-nothing-more"));
+        assert_eq!(said.details(), format!("{} {}", t("tidy-why-already-tidy"), t("tidy-why-add-remote")));
+        assert_eq!(TidySaid::ByRule.text(), t("tidied-by-rule"));
     }
 
     /// Draw all again is offered from three lines not drawn, and tries them in the order they were said; typed

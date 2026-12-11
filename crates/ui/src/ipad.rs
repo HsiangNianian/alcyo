@@ -1891,7 +1891,7 @@ impl Workbench {
         let tidied = self.tidied_by_rule.filter(|_| tidying.is_none());
         let (text, busy): (Option<String>, bool) = match () {
             _ if tidying.is_some() => (tidying.clone(), true),
-            _ if tidied.is_some() => (Some(t("tidied-by-rule").to_string()), false),
+            _ if tidied.is_some() => (Some(self.tidy_said.text().to_string()), false),
             _ if waiting > 0 && self.preparing.is_some() => (Some(ta!("count-waiting-for-the-model", n = waiting)), true),
             _ if waiting > 0 => (Some(ta!("ipad-model-drawing", model = self.model_name())), true),
             _ if self.needs_model => (Some(t("choose-a-board-model").to_string()), false),
@@ -1916,6 +1916,7 @@ impl Workbench {
         if tidied.is_some() {
             need += chip_w(t("tidy-details")) + 14.0 + 24.0 + 8.0;
         }
+        let details_text = self.tidy_said.details();
         if let Some((label, _)) = &missed {
             need += chip_w(label);
         }
@@ -1984,7 +1985,7 @@ impl Workbench {
                 .text_size(px(12.5))
                 .line_height(gpui_kit::relative(1.4))
                 .text_color(rgb(pal().text))
-                .child(t("tidied-by-rule-details"))
+                .child(details_text)
         });
         let bottom = top + 32.0 + if details_open { 8.0 + TIDIED_DETAILS_H } else { 0.0 };
         Some((div().absolute().top(px(top)).left(px(left)).right(px(right)).flex().flex_col().items_center().gap(px(8.)).child(pill).children(details), bottom))
