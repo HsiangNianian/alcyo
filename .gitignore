@@ -3,7 +3,8 @@ node_modules/
 dist/
 .claude/
 models/
-eval/reports/
+eval/reports/*
+!eval/reports/small-models-2612/
 *.log
 .playwright-mcp/
 assets/hanzi/

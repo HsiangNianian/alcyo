@@ -1,0 +1,7 @@
+Alcyo 在会议进行中把听到的话画成一块白板：语音先被转写成带说话人的句子，再由一个“白板模型”把每个发言轮次（turn）变成几条绘图命令（新建主题、挂条目、连箭头、划掉、加星标等）。为了让音频和文字都留在用户自己的设备上，白板模型默认在本机运行：目前随应用发布的是 Qwen3-4B-Instruct-2507 的 Q4\_K\_M 量化版~\cite{card-qwen3-2507,unsloth}，由 llama.cpp~\cite{llamacpp} 以 \texttt{-c 6144 --cache-ram 1024}、思考关闭的方式运行，输出受 GBNF 语法约束~\cite{gbnf}。
+
+过去一年出现了一批新的 4B 以下开源模型，其中不少带“思考”（推理）模式。本文回答一个具体的工程问题：在一块 6\,GB 显存的笔记本显卡（RTX 3060 Laptop）上，是否有别的模型或别的思考设置能比现有模型画出更好的白板，且跟得上说话速度？我们沿用 2026-12-04 内部基准~\cite{alcyo-bench-1204}的会议、流程与度量，使结果可以直接比较。
+
+\begin{center}
+\fcolorbox{rulegray}{band}{\parbox{0.92\columnwidth}{\small\textbf{要点}\par\vspace{2pt}\gen{keyfindings}}}
+\end{center}

@@ -1,0 +1,61 @@
+% Shared by main.tex and supplement.tex. Fonts: fontspec, with Noto CJK SC switched in for Chinese characters by
+% XeTeX character classes (ctex/xeCJK are not installed on the build machine: texlive-langchinese is missing).
+\usepackage{fontspec}
+\setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\setsansfont{Noto Sans}[Scale=0.92]
+\setmonofont{Noto Sans Mono}[Scale=0.86]
+\newfontfamily\cjkserif{Noto Serif CJK SC}[Scale=0.94]
+\newfontfamily\cjksans{Noto Sans CJK SC}[Scale=0.94]
+\newfontfamily\cjkmono{Noto Sans Mono CJK SC}[Scale=0.86]
+\newif\ifcjksans
+\newif\ifcjkmono
+\newcommand\cjkfont{\ifcjkmono\cjkmono\else\ifcjksans\cjksans\else\cjkserif\fi\fi}
+\XeTeXinterchartokenstate=1
+\newXeTeXintercharclass\CJKclass
+\makeatletter
+\def\cjkrange#1#2{\count@=#1 \loop \XeTeXcharclass\count@=\CJKclass \ifnum\count@<#2 \advance\count@ by 1 \repeat}
+\cjkrange{"2E80}{"9FFF}
+\cjkrange{"3000}{"303F}
+\cjkrange{"F900}{"FAFF}
+\cjkrange{"FF00}{"FFEF}
+\cjkrange{"201C}{"201D}
+\makeatother
+\XeTeXinterchartoks 0 \CJKclass = {\begingroup\cjkfont}
+\XeTeXinterchartoks 4095 \CJKclass = {\begingroup\cjkfont}
+\XeTeXinterchartoks \CJKclass 0 = {\endgroup}
+\XeTeXinterchartoks \CJKclass 4095 = {\endgroup}
+\XeTeXlinebreaklocale "zh"
+\XeTeXlinebreakskip = 0pt plus 0.8pt
+
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{siunitx}
+\sisetup{group-separator={,},detect-all}
+\usepackage{pdflscape}
+\usepackage{enumitem}
+\setlist{itemsep=0.1em,topsep=0.25em,leftmargin=1.3em}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{float}
+\usepackage{pgfplots}
+\usepackage{pgfplotstable}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{calc,positioning,fit,backgrounds,arrows.meta,shapes.geometric}
+
+% Colours: one per role, used the same way in every figure and table.
+\definecolor{ink}{HTML}{1F2328}
+\definecolor{muted}{HTML}{6E7781}
+\definecolor{rulegray}{HTML}{D0D7DE}
+\definecolor{shipped}{HTML}{0969DA}   % the model Alcyo ships
+\definecolor{think}{HTML}{BF3989}     % thinking on
+\definecolor{nothink}{HTML}{1A7F37}   % thinking off, other models
+\definecolor{warn}{HTML}{BC4C00}
+\definecolor{band}{HTML}{F3F5F7}
+
+\newcommand\ci[2]{{\color{muted}\scriptsize[#1,\,#2]}}
+\newcommand\na{\textcolor{muted}{--}}
+\newcommand\pending{\textcolor{warn}{\textit{\ifen(pending)\else（待测）\fi}}}

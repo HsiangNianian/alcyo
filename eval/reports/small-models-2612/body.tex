@@ -1,0 +1,58 @@
+% The paper, shared by main-en.tex and main-zh.tex: prose comes from text/<part>.<lang>.tex, generated tables and
+% numbers from generated/<part>.<lang>.tex (make_data.py), figures from figures/*.tex with \tr{English}{中文} labels.
+\newcommand\lang{\ifen en\else zh\fi}
+\newcommand\tr[2]{\ifen#1\else#2\fi}
+
+\newcommand\txt[1]{\input{text/#1.\lang}}
+\newcommand\gen[1]{\IfFileExists{generated/#1.\lang.tex}{\input{generated/#1.\lang}}{\pending}}
+\newcommand\fig[1]{\IfFileExists{generated/#1.csv}{\input{figures/#1}}{\fbox{\parbox{0.9\columnwidth}{\centering\pending\\[2pt]\footnotesize\detokenize{#1}}}}}
+\IfFileExists{generated/numbers.tex}{\input{generated/numbers}}{}
+\IfFileExists{generated/status.\lang.tex}{\input{generated/status.\lang}}{\providecommand\statusline{}}
+
+\ifen\else\renewcommand\abstractname{摘要}\renewcommand\IEEEkeywordsname{关键词}\renewcommand\refname{参考文献}\renewcommand\figurename{图}\renewcommand\tablename{表}\renewcommand\appendixname{附录}\fi
+\begin{document}
+\title{\tr{Choosing a Local Small Model for a Live Meeting Whiteboard on a 6\,GB GPU:\\Open Models up to 4B Parameters, Thinking On and Off}{在 6\,GB 显卡上为会议白板挑选本地小模型：\\4B 以下开源模型（思考开/关）的评测}}
+\author{\IEEEauthorblockN{Alcyo team}\IEEEauthorblockA{\tr{December 2026}{2026 年 12 月}\\{\color{warn}\small\statusline}}}
+\maketitle
+
+\begin{abstract}
+\gen{abstract}
+\end{abstract}
+
+\begin{IEEEkeywords}
+\tr{meeting transcription, live whiteboard, small language models, on-device inference, llama.cpp, grammar-constrained decoding, thinking mode}{会议转写，实时白板，小语言模型，本地推理，llama.cpp，语法约束解码，思考模式}
+\end{IEEEkeywords}
+
+\section{\tr{Introduction}{引言}}\label{sec:intro}
+\txt{intro}
+\section{\tr{Related Work}{相关工作}}\label{sec:related}
+\txt{related}
+\section{\tr{System}{系统}}\label{sec:system}
+\txt{system}
+\section{\tr{Method and Setup}{方法与设置}}\label{sec:method}
+\txt{method}
+\section{\tr{Results}{结果}}\label{sec:results}
+\txt{results}
+\section{\tr{Discussion}{讨论}}\label{sec:discussion}
+\txt{discussion}
+\section{\tr{Limitations}{局限}}\label{sec:limits}
+\txt{limits}
+\section{\tr{Conclusion}{结论}}\label{sec:conclusion}
+\gen{conclusion}
+\section*{\tr{Data Licences and Attribution}{数据许可与署名}}
+\txt{licence}
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\clearpage
+\onecolumn
+\appendices
+\section{\tr{Model Provenance}{模型来源}}\label{app:provenance}
+\gen{provenance}
+\section{\tr{Full Result Tables}{完整结果表}}\label{app:tables}
+\gen{fulltables}
+\section{\tr{Boards Before and After Tidy}{白板图：Tidy 前后}}\label{app:boards}
+\txt{boards-intro}
+\IfFileExists{generated/boards.tex}{\input{generated/boards}}{\pending}
+\end{document}

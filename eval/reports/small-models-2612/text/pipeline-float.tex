@@ -1,0 +1,8 @@
+\def\pipelinecaption{\tr{Alcyo's speech and board pipeline.}{Alcyo 的语音与白板流程。}}
+\IfFileExists{pipeline/caption.\lang.tex}{\input{pipeline/caption.\lang}}{}
+\begin{figure*}[t]
+\centering
+\IfFileExists{pipeline/figure.tex}{\input{pipeline/figure}}{\fbox{\parbox{0.9\textwidth}{\centering\pending\ \tr{pipeline figure}{流程图}}}}
+\caption{\pipelinecaption}
+\label{fig:pipeline}
+\end{figure*}

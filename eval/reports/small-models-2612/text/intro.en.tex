@@ -1,0 +1,7 @@
+Alcyo draws a whiteboard while a meeting is going on. Speech is first transcribed into sentences with speakers; a ``board model'' then turns each speaker turn into a few drawing commands (start a topic, hang an item under it, draw an arrow, strike out, star, and so on). So that audio and text stay on the user's own device, the board model runs locally by default: the app ships the Q4\_K\_M quantisation of Qwen3-4B-Instruct-2507~\cite{card-qwen3-2507,unsloth}, run by llama.cpp~\cite{llamacpp} with \texttt{-c 6144 --cache-ram 1024} and thinking off, its output held to a GBNF grammar~\cite{gbnf}.
+
+Over the past year a number of open models of 4B parameters or fewer have appeared, many with a ``thinking'' (reasoning) mode. This paper answers a concrete engineering question: on a laptop GPU with 6\,GB of memory (RTX 3060 Laptop), does another model or another thinking setting draw a better board than the current one, and keep up with speech? We reuse the meetings, pipeline and measures of the internal benchmark of 2026-12-04~\cite{alcyo-bench-1204}, so the numbers can be compared directly.
+
+\begin{center}
+\fcolorbox{rulegray}{band}{\parbox{0.92\columnwidth}{\small\textbf{Key findings}\par\vspace{2pt}\gen{keyfindings}}}
+\end{center}
