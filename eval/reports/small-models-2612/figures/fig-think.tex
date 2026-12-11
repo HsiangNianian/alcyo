@@ -9,7 +9,7 @@
 \legend{\tr{thinking off}{思考关}, \tr{thinking on}{思考开}}
 \end{axis}
 \begin{axis}[alcyo, at={(rec.south east)}, anchor=south west, xshift=12pt, width=0.40\columnwidth, height=0.62\columnwidth, xbar=0pt, bar width=4pt,
-  y dir=reverse, ytick=data, yticklabels={}, xmode=log, log basis x=10, xlabel={\tr{Seconds per request}{每请求秒数}}, enlarge y limits=0.12,
+  y dir=reverse, ytick=data, yticklabels={}, xmode=log, log basis x=10, log origin x=infty, xmin=0.2, xmax=60, xlabel={\tr{Seconds per request}{每请求秒数}}, enlarge y limits=0.12,
   grid=none, xmajorgrids]
 \addplot[fill=nothink, draw=none] table[y=idx, x=req_off] {\thinktable};
 \addplot[fill=think, draw=none] table[y=idx, x=req_on] {\thinktable};

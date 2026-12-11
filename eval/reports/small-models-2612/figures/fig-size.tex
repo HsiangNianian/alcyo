@@ -2,9 +2,10 @@
 \begin{tikzpicture}
 \begin{axis}[alcyo, width=0.92\columnwidth, height=0.62\columnwidth, xlabel={\tr{GGUF file size (GB, Q4\_K\_M)}{GGUF 文件大小（GB，Q4\_K\_M）}}, ylabel={\tr{Lexical recall (\%)}{词面召回（\%）}}]
 \addplot[clsmarks, only marks] table[x=gb, y=recall, meta=cls, col sep=comma] {generated/fig-size.csv};
-\addplot[only marks, mark=none, nodes near coords, point meta=explicit symbolic, every node near coord/.style={font=\tiny, anchor=west, xshift=1.5pt, color=muted}]
-  table[x=gb, y=recall, meta=short, col sep=comma] {generated/fig-size.csv};
+\addplot[only marks, mark=none, nodes near coords, point meta=explicit, every node near coord/.style={font=\tiny, anchor=south west, xshift=0.5pt, yshift=0.5pt, color=black}, nodes near coords={\pgfmathprintnumber[int detect]{\pgfplotspointmeta}}]
+  table[x=gb, y=recall, meta expr=\thisrow{idx}+1, col sep=comma] {generated/fig-size.csv};
 \end{axis}
 \end{tikzpicture}
+\IfFileExists{generated/fig-key.tex}{\input{generated/fig-key}}{}
 \caption{\tr{Quality against file size (AMI ref, thinking-off settings, 12 test meetings).}{质量与文件大小（AMI ref，关闭思考的设置，12 场测试会议）。}}
 \label{fig:size}

@@ -3,3 +3,4 @@ idx,short,cls,before,rule,after,recall_before,recall_after,failed,meetings
 1,Qwen3-VL-4B-I,nothink,256,253,253,31.25,31.25,0,12
 2,Qwen3.5-4B,nothink,156,154,153,41.25,41.25,0,12
 3,Qwen3.5-4B+T,think,64,64,64,42.86,42.86,1,2
+4,Gemma-4-E2B,nothink,18,18,18,16.25,16.25,0,12

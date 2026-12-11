@@ -179,6 +179,11 @@ def figures(gen: Path, head: dict, m: dict):
             return None
         return (SHORT.get(sid, sid), cls(sid), x, y * 100, (y - lo) * 100, (hi - y) * 100)
     dump("fig-pareto", ["rtf", "recall", "elo", "ehi"], pareto)
+    # The scatter plots number their points (names would overlap); the key goes under the figure.
+    pk = rows(gen / "fig-pareto.csv")
+    if pk:
+        key = "; ".join(f"{int(r['idx']) + 1}~{r['short']}" for r in pk)
+        (gen / "fig-key.tex").write_text("{\\scriptsize\\color{muted}" + key + "\\par}\n")
     def size(sid):
         h = head[sid]
         if h["think"] == "on":

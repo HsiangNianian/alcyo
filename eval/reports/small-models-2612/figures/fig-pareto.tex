@@ -1,14 +1,15 @@
 \input{figures/style}
 \begin{tikzpicture}
 \begin{axis}[alcyo, xmode=log, log basis x=10, xlabel={\tr{Model time per second of speech (AMI ref, log)}{每秒语音所需模型时间（AMI ref，对数）}},
-  ylabel={\tr{Lexical recall of decisions+actions (\%)}{决定与行动的词面召回（\%）}}, xmin=0.03, xmax=30,
+  ylabel={\tr{Lexical recall of decisions+actions (\%)}{决定与行动的词面召回（\%）}}, xmin=0.05, xmax=3,
   extra x ticks={1}, extra x tick style={grid style={warn, dashed, line width=0.6pt}}, extra x tick labels={}]
 \addplot[clsmarks, only marks, error bars/.cd, y dir=both, y explicit, error bar style={muted, line width=0.4pt}]
   table[x=rtf, y=recall, y error plus=ehi, y error minus=elo, meta=cls, col sep=comma] {generated/fig-pareto.csv};
-\addplot[only marks, mark=none, nodes near coords, point meta=explicit symbolic, every node near coord/.style={font=\tiny, anchor=west, xshift=1.5pt, color=muted}]
-  table[x=rtf, y=recall, meta=short, col sep=comma] {generated/fig-pareto.csv};
+\addplot[only marks, mark=none, nodes near coords, point meta=explicit, every node near coord/.style={font=\tiny, anchor=south west, xshift=0.5pt, yshift=0.5pt, color=black}, nodes near coords={\pgfmathprintnumber[int detect]{\pgfplotspointmeta}}]
+  table[x=rtf, y=recall, meta expr=\thisrow{idx}+1, col sep=comma] {generated/fig-pareto.csv};
 \node[font=\scriptsize, color=warn, anchor=south east, rotate=90] at (axis cs:1, \pgfkeysvalueof{/pgfplots/ymin}) {\tr{real time}{实时}};
 \end{axis}
 \end{tikzpicture}
+\IfFileExists{generated/fig-key.tex}{\input{generated/fig-key}}{}
 \caption{\tr{Quality against speed on the AMI manual transcripts. Right of the dashed line the model needs more time than the speech lasts. Bars: 95\% bootstrap intervals over meetings. Thinking-off settings on the 12 test meetings; circle: the shipped model. Thinking-on settings ran two meetings and are compared in Section~\ref{sec:res-think}.}{AMI 人工转写上的质量与速度。虚线右侧表示模型所需时间超过语音时长。误差线：对会议的 95\% bootstrap 区间。只含关闭思考的设置（12 场测试会议）；圆为发布模型。开启思考的设置只跑了两场，比较见第~\ref{sec:res-think}~节。}}
 \label{fig:pareto}
