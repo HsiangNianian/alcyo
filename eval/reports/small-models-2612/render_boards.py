@@ -100,12 +100,14 @@ def main() -> None:
                 png = t / f"{side}.png"
                 w, h = size(png)
                 names = []
+                n_y = max(1, -(-h // slice_px))
+                step = -(-h // n_y)  # equal slices, so no page holds only a sliver
                 for x0, tw in cuts(png, w):
-                    for y0 in range(0, h, slice_px):
+                    for y0 in range(0, h, step):
                         name = f"{m}--{st['id']}--{side}-{len(names) + 1}.png"
-                        run("magick", str(png), "-crop", f"{tw}x{slice_px}+{x0}+{y0}", "+repage", "-background", "#fbfbf9",
+                        run("magick", str(png), "-crop", f"{tw}x{step}+{x0}+{y0}", "+repage", "-background", "#fbfbf9",
                             "-flatten", "-colors", "16", "-strip", f"PNG8:{img / name}")
-                        names.append((name, tw, min(slice_px, h - y0)))
+                        names.append((name, tw, min(step, h - y0)))
                 slices[side] = names
             pages[m][i] = (st, tidy, slices)
             print(m, st["id"], {k: len(v) for k, v in slices.items()}, file=sys.stderr)
