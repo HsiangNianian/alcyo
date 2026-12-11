@@ -60,3 +60,15 @@
 \newcommand\ci[2]{{\color{muted}\scriptsize[#1,\,#2]}}
 \newcommand\na{\textcolor{muted}{--}}
 \newcommand\pending{\textcolor{warn}{\textit{\ifen(pending)\else（待测）\fi}}}
+
+% Board pages (appendix): one landscape page per slice, before Tidy on the left, after on the right, at one scale.
+% \boardmeeting{id}{description}; \boardpage{setting}{thinking}{meeting}{k}{n}{nodes before}{nodes after}{note}
+% followed by \boardpair{left cell}{right cell}; \boardimg{file}{width}.
+% The meeting's heading goes on its first board page, not on a page of its own.
+\newcommand\boardhead{}
+\newcommand\boardmeeting[2]{\gdef\boardhead{\subsection{\texttt{#1}: #2}}}
+\newcommand\boardimg[2]{\includegraphics[width=#2]{#1}}
+\newcommand\boardpage[8]{\begin{landscape}\boardhead\gdef\boardhead{}\noindent{\small\textbf{#1}\ (\tr{thinking}{思考}\ #2)\quad\texttt{#3}\hfill
+  \ifnum#5>1 \tr{part}{第}\ #4/#5\ \tr{}{页}\quad\fi\tr{nodes}{节点}\ #6\,$\to$\,#7\ifx\relax#8\relax\else\quad\textcolor{warn}{#8}\fi}\par
+  \vspace{2pt}\noindent{\footnotesize\color{muted}\makebox[0.5\linewidth][l]{\tr{Before Tidy (as drawn live)}{Tidy 前（现场绘制）}}\makebox[0.5\linewidth][l]{\tr{After Tidy (rule pass + local arrangement)}{Tidy 后（规则整理 + 本地排列）}}}\par\vspace{2pt}}
+\newcommand\boardpair[2]{\noindent\begin{minipage}[t]{0.5\linewidth}\vspace{0pt}\noindent#1\end{minipage}\begin{minipage}[t]{0.5\linewidth}\vspace{0pt}\noindent#2\end{minipage}\end{landscape}}

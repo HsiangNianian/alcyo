@@ -5,7 +5,7 @@
 所有运行使用 llama.cpp build 9870（29700cb）的 CUDA 版本，单块 RTX 3060 Laptop GPU（6\,GB）与 i7-12700H，参数与应用一致：\texttt{-c 6144 -np 1 --jinja --cache-ram 1024}，全部层放在 GPU 上。思考关即应用实际发送的 \texttt{enable\_thinking: false}。思考开时，在流程与服务器之间加一个小中继：设 \texttt{enable\_thinking: true}；让语法在白板命令之前接受一段思考（否则语法会约束思考本身，模型会把白板命令写进思考里）；并把思考预算加到 \texttt{max\_tokens} 上。服务器以 \texttt{-c 8192 --reasoning-budget 1024} 运行，超出预算的思考会被结束。中继同时记录每个请求体与 llama.cpp 自己的计时。全程贪心采样。
 
 \subsection{会议}
-\textbf{AMI}~\cite{ami}：测试集的 12 场情景会议，分别用人工转写（“ref”）与 Alcyo 自己对远场单麦（SDM）录音的识别结果（“SDM”），以人工摘要中的决定与行动为金标准。\textbf{AliMeeting}~\cite{m2met} 与 \textbf{AISHELL-4}~\cite{aishell4}：Alcyo 对测试集录音（远场第 0 通道）自己的识别结果，说话人为应用标注的说话人。\gen{cuts}
+\textbf{AMI}~\cite{ami}：测试集的 12 场情景会议，分别用人工转写（“ref”）与 Alcyo 自己对远场单麦（SDM）录音的识别结果（“SDM”），以人工摘要中的决定与行动为金标准。\textbf{AliMeeting}~\cite{m2met} 与 \textbf{AISHELL-4}~\cite{aishell4}：Alcyo 对测试集录音（远场第 0 通道）自己的识别结果，说话人为应用标注的说话人。\txt{cuts}
 
 \subsection{流程}
 每场会议由 \texttt{alcyo-tools agent-eval --turns} 回放：按应用的方式向白板模型提问，每个发言轮次一个请求（过长的轮次按应用的方式切块），不生成会后摘要。随后 \texttt{alcyo-tools tidy-eval} 对每块完成的白板按下 Tidy：规则整理，再由同一模型、同一设置做本地排列。

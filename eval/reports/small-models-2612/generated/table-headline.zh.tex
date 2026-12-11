@@ -1,0 +1,7 @@
+\begin{table*}[t]\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\caption{主要结果（无评委）。AMI ref：人工转写，测试会议（$n$ 场）；AMI SDM：Alcyo 自己的识别，12 场测试会议；中文：Alcyo 识别的 AliMeeting 与 AISHELL-4 各 2 场。召回与速读：金标准决定与行动被覆盖的百分比（词面）；无据：要点在转写中找不到词面依据的百分比；串语：语言不对的节点百分比（AMI / 中文）；延迟：AMI ref 上落后语音秒数的 p90（各会议中位数）；失败：失败或被截断的请求 / 全部请求。灰色为按会议 bootstrap 的 95\% 区间。$^\ast$发布模型。开启思考的设置只在 2 场 AMI ref 会议上运行。}\label{tab:headline}
+\begin{tabular}{@{}lcrrrrrrrrcrrrr@{}}\toprule
+& & & \multicolumn{4}{c}{AMI ref} & \multicolumn{2}{c}{AMI SDM} & \multicolumn{1}{c}{中文} & & & & & \\\cmidrule(lr){4-7}\cmidrule(lr){8-9}\cmidrule(lr){10-10}\\
+模型 & 思考 & $n$ & 召回 & 速读 & 无据 & 节点 & 召回 & 无据 & 无据 & 串语 & 延迟 p90 & tok/s & 显存 GB & 失败\\\midrule
+Qwen3-4B-Instruct-2507$^\ast$ & \tr{off}{关} & 0 & \na & \na & \na & \na & \na & \na & \na & \na/\na & \na & \na & \na & 0/0 \\
+\bottomrule\end{tabular}\end{table*}

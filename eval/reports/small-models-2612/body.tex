@@ -49,6 +49,8 @@
 
 \clearpage
 \onecolumn
+% Chinese only: empty pages that build.sh adds (build/zhpad.tex) when no leading puts the appendix on the English page.
+\ifen\else\IfFileExists{build/zhpad.tex}{\input{build/zhpad.tex}}{}\fi
 \appendices
 \section{\tr{Model Provenance}{模型来源}}\label{app:provenance}
 \gen{provenance}

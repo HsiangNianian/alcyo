@@ -1,3 +1,4 @@
 id,label,family,params_b,file_gb,think,ctx,vram_mib,load_s,perf_requests,perf_failed_http,perf_cut_off,perf_prompt_tps,perf_gen_tps,perf_req_ms_p50,perf_req_ms_p90,perf_req_ms_mean,perf_thought_tokens_mean,perf_thought_tokens_p50,perf_thought_ms_mean,perf_gen_tokens_mean
+qwen3-4b-2507,Qwen3-4B-Instruct-2507,Qwen3,4.0,2.4973,off,6144,nan,nan,0,0,0,nan,nan,nan,nan,nan,0,0,0,nan
 pilot-qwen3-4b-2507,Qwen3-4B-Instruct-2507 (pilot),Qwen3,4.0,2.4973,off,6144,3464,2.2914,473,0,0,1452.4046,55.4203,759,1702,927.1268,0,0,0.0,25.1332
-pilot-qwen3.5-4b-think,Qwen3.5-4B (pilot),Qwen3.5,4.2,2.7409,on,8192,3130,1.8898,159,0,1,939.8075,34.096,4819,15499,7730.9874,235.3145,146,6902.2382,244.1447
+pilot-qwen3.5-4b-think,Qwen3.5-4B (pilot),Qwen3.5,4.2,2.7409,on,8192,3130,1.8898,254,0,2,960.217,34.3545,5340,29999,9718.7559,301.0866,170,8763.0989,314.1339

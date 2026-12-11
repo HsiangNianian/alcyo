@@ -16,10 +16,17 @@ import sys
 import tempfile
 from pathlib import Path
 
-# The scale every board is printed at: 13.2 cm for 1,700 px, so handwriting is the same size on every page.
-MM_PER_PX = 132 / 1700
-# A slice is as tall as fits under the page's heading.
-SLICE_PX = int(158 / MM_PER_PX)
+# Each board is printed at one scale per meeting: the meeting's widest board (any setting, before or after Tidy)
+# takes half the landscape text width (IEEEtran A4: 236 mm), so handwriting is the same size on all its pages.
+HALF_MM = 115
+# A slice is as tall as fits under the page's heading (landscape text height 181 mm, less the headings).
+SLICE_MM = 158
+# What each meeting is, for its heading.
+ABOUT = {"IS1009a": r"\tr{AMI, manual transcript (English)}{AMI，人工转写（英文）}",
+         "R8006_M8012": r"\tr{AliMeeting, Alcyo's own recognition (Chinese)}{AliMeeting，Alcyo 自己的识别（中文）}",
+         "R8009_M8026": r"\tr{AliMeeting, Alcyo's own recognition (Chinese)}{AliMeeting，Alcyo 自己的识别（中文）}",
+         "S_R003S03C01": r"\tr{AISHELL-4, Alcyo's own recognition (Chinese)}{AISHELL-4，Alcyo 自己的识别（中文）}",
+         "S_R004S03C01": r"\tr{AISHELL-4, Alcyo's own recognition (Chinese)}{AISHELL-4，Alcyo 自己的识别（中文）}"}
 SETS = ["ami-reference", "ami-heard-sdm", "alimeeting-heard", "aishell4-heard"]
 
 
@@ -41,7 +48,11 @@ def main() -> None:
     img = out / "boards"
     img.mkdir(parents=True, exist_ok=True)
     pages = {m: [] for m in meetings}
-    for st in manifest["settings"]:
+    tmpdir = tempfile.TemporaryDirectory(dir=Path.home() / ".cache/alcyo-smallbench-tmp/tmp")
+    tmp = Path(tmpdir.name)
+    for old in img.glob("*.png"):
+        old.unlink()
+    for st in [x for x in manifest["settings"] if x.get("note") != "pilot"]:
         folder = runs / st["id"]
         for m in meetings:
             tidy = None
@@ -53,28 +64,37 @@ def main() -> None:
                         break
             if not tidy:
                 continue
+            t = tmp / f"{m}--{st['id']}"
+            t.mkdir()
+            (t / "b.json").write_text(json.dumps([{"id": "before", "graph": tidy["before"]}, {"id": "after", "graph": tidy["graph"]}], ensure_ascii=False))
+            run(tools, "board-svg", root, str(t / "b.json"), str(t))
+            for side in ("before", "after"):
+                run("rsvg-convert", "-f", "png", "-o", str(t / f"{side}.png"), str(t / f"{side}.svg"))
+            pages[m].append((st, tidy, t))
+    # One scale per meeting: the widest board of that meeting (any setting, before or after) fills half the page.
+    scale = {}
+    for m in meetings:
+        widest = max([size(t / f"{side}.png")[0] for _, _, t in pages[m] for side in ("before", "after")] or [1])
+        scale[m] = HALF_MM / widest
+        for i, (st, tidy, t) in enumerate(pages[m]):
+            slice_px = int(SLICE_MM / scale[m])
             slices = {}
-            with tempfile.TemporaryDirectory(dir=Path.home() / ".cache/alcyo-smallbench-tmp/tmp") as tmp:
-                t = Path(tmp)
-                (t / "b.json").write_text(json.dumps([{"id": "before", "graph": tidy["before"]}, {"id": "after", "graph": tidy["graph"]}], ensure_ascii=False))
-                run(tools, "board-svg", root, str(t / "b.json"), str(t))
-                for side in ("before", "after"):
-                    png = t / f"{side}.png"
-                    run("rsvg-convert", "-f", "png", "-o", str(png), str(t / f"{side}.svg"))
-                    w, h = size(png)
-                    n = max(1, -(-h // SLICE_PX))
-                    names = []
-                    for k in range(n):
-                        name = f"{m}--{st['id']}--{side}-{k + 1}.png"
-                        run("magick", str(png), "-crop", f"{w}x{SLICE_PX}+0+{k * SLICE_PX}", "+repage", "-background", "#fbfbf9",
-                            "-flatten", "-colors", "16", "-strip", f"PNG8:{img / name}")
-                        names.append((name, w, min(SLICE_PX, h - k * SLICE_PX)))
-                    slices[side] = names
-            pages[m].append((st, tidy, slices))
+            for side in ("before", "after"):
+                png = t / f"{side}.png"
+                w, h = size(png)
+                n = max(1, -(-h // slice_px))
+                names = []
+                for k in range(n):
+                    name = f"{m}--{st['id']}--{side}-{k + 1}.png"
+                    run("magick", str(png), "-crop", f"{w}x{slice_px}+0+{k * slice_px}", "+repage", "-background", "#fbfbf9",
+                        "-flatten", "-colors", "16", "-strip", f"PNG8:{img / name}")
+                    names.append((name, w, min(slice_px, h - k * slice_px)))
+                slices[side] = names
+            pages[m][i] = (st, tidy, slices)
             print(m, st["id"], {k: len(v) for k, v in slices.items()}, file=sys.stderr)
     tex = []
     for m in meetings:
-        tex.append(f"\\boardmeeting{{{m}}}")
+        tex.append(f"\\boardmeeting{{{m.replace('_', chr(92) + '_')}}}{{{ABOUT.get(m, '')}}}")
         for st, tidy, slices in pages[m]:
             n = max(len(slices["before"]), len(slices["after"]))
             for k in range(n):
@@ -82,12 +102,14 @@ def main() -> None:
                 for side in ("before", "after"):
                     if k < len(slices[side]):
                         name, w, h = slices[side][k]
-                        cells.append(f"\\boardimg{{boards/{name}}}{{{w * MM_PER_PX:.1f}mm}}")
+                        cells.append(f"\\boardimg{{{(img / name).as_posix()}}}{{{w * scale[m]:.1f}mm}}")
                     else:
                         cells.append("")
                 nb, na = len(tidy["before"]["nodes"]), len(tidy["graph"]["nodes"])
-                note = "Tidy 失败，保留规则整理结果" if tidy.get("error") else ("模型整理未适用" if not tidy.get("model_applies") else "")
-                tex.append(f"\\boardpage{{{st['label']}}}{{{'思考开' if st['think'] == 'on' else '思考关'}}}{{{m}}}{{{k + 1}}}{{{n}}}{{{nb}}}{{{na}}}{{{note}}}\\boardpair{{{cells[0]}}}{{{cells[1]}}}")
+                note = (r"\tr{Tidy failed; the rule pass is kept}{Tidy 失败，保留规则整理结果}" if tidy.get("error")
+                        else r"\tr{the model's arrangement did not apply}{模型排列未生效}" if not tidy.get("model_applies") else "")
+                think = r"\tr{on}{开}" if st["think"] == "on" else r"\tr{off}{关}"
+                tex.append(f"\\boardpage{{{st['label']}}}{{{think}}}{{{m.replace('_', chr(92) + '_')}}}{{{k + 1}}}{{{n}}}{{{nb}}}{{{na}}}{{{note}}}\\boardpair{{{cells[0]}}}{{{cells[1]}}}")
     (out / "boards.tex").write_text("\n".join(tex) + "\n")
 
 

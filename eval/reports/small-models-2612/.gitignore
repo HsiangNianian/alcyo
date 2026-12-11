@@ -1,1 +1,4 @@
 build/
+generated/boards/
+generated/boards.tex
+generated/boards.log

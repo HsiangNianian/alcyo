@@ -1,0 +1,7 @@
+\begin{table*}[t]\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\caption{Headline results (judge-free). AMI ref: manual transcript, test meetings ($n$); AMI SDM: Alcyo's own recognition, 12 test meetings; Chinese: 2 AliMeeting + 2 AISHELL-4 meetings heard by Alcyo. Recall and glance: \% of gold decisions and actions (lexical); unsupported: \% of points lexically unsupported by the transcript; stray: \% of nodes in the wrong language (AMI / Chinese); lag: p90 of seconds behind speech on AMI ref (median over meetings); fail: failed or cut-off requests / all requests. 95\% bootstrap intervals over meetings in grey. $^\ast$Shipped. Thinking-on settings ran on 2 AMI ref meetings only.}\label{tab:headline}
+\begin{tabular}{@{}lcrrrrrrrrcrrrr@{}}\toprule
+& & & \multicolumn{4}{c}{AMI ref} & \multicolumn{2}{c}{AMI SDM} & \multicolumn{1}{c}{\tr{Chinese}{中文}} & & & & & \\\cmidrule(lr){4-7}\cmidrule(lr){8-9}\cmidrule(lr){10-10}\\
+Model & Think & $n$ & Recall & Glance & Unsup. & Nodes & Recall & Unsup. & Unsup. & Stray & Lag p90 & tok/s & VRAM GB & Fail\\\midrule
+Qwen3-4B-Instruct-2507$^\ast$ & \tr{off}{关} & 0 & \na & \na & \na & \na & \na & \na & \na & \na/\na & \na & \na & \na & 0/0 \\
+\bottomrule\end{tabular}\end{table*}
