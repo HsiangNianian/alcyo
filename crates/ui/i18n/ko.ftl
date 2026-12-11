@@ -748,6 +748,10 @@ board-waits-for-return = 돌아오면 보드가 업데이트됩니다
 background-draw-title = Alcyo가 보드를 그리는 중
 background-draw-caught-up = 보드가 최신 상태입니다
 background-draw-waiting = 그릴 줄 { $n }개 남음
+background-work-summary = Alcyo가 요약을 쓰는 중
+background-work-tidy = Alcyo가 보드를 정리하는 중
+background-work-finishing = Alcyo가 보드 모델 작업을 마무리하는 중
+background-work-going-on = 자리를 비운 동안에도 계속됩니다
 
 # The iPad's own sound, from iPadOS 27.
 ipad-needs-ipados-27 = iPadOS 27 이상이 필요합니다.

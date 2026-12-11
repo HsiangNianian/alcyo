@@ -841,6 +841,10 @@ background-draw-waiting = { $n ->
         [many] Осталось нарисовать { $n } строк
        *[other] Осталось нарисовать { $n } строки
     }
+background-work-summary = Alcyo пишет сводку
+background-work-tidy = Alcyo наводит порядок на доске
+background-work-finishing = Alcyo заканчивает работу с моделью доски
+background-work-going-on = Продолжается, пока вас нет
 
 # The iPad's own sound, from iPadOS 27.
 ipad-needs-ipados-27 = Нужна iPadOS 27 или новее.

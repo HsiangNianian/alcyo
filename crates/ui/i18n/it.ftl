@@ -849,6 +849,10 @@ background-draw-waiting = { $n ->
         [one] { $n } frase da disegnare
        *[other] { $n } frasi da disegnare
     }
+background-work-summary = Alcyo sta scrivendo il riepilogo
+background-work-tidy = Alcyo sta riordinando la lavagna
+background-work-finishing = Alcyo sta finendo con il modello della lavagna
+background-work-going-on = Continua mentre sei via
 
 # The iPad's own sound, from iPadOS 27.
 ipad-needs-ipados-27 = Richiede iPadOS 27 o successivo.

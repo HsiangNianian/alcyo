@@ -1463,6 +1463,10 @@ board-waits-for-return = 回来后板会补画
 background-draw-title = Alcyo 正在画板
 background-draw-caught-up = 板已画到最新
 background-draw-waiting = 还有 { $n } 句待画
+background-work-summary = Alcyo 正在写摘要
+background-work-tidy = Alcyo 正在整理板
+background-work-finishing = Alcyo 正在完成板模型的工作
+background-work-going-on = 离开期间也会继续
 
 # The iPad's own sound, from iPadOS 27.
 ipad-needs-ipados-27 = 需要 iPadOS 27 或更新版本。

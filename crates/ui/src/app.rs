@@ -4047,12 +4047,15 @@ impl Workbench {
     /// checks again that no request is under way (`Session::shed_local`).
     fn memory_warning(&mut self) {
         eprintln!("memory warning: {:?} bytes left to the app", alcyo_llama::available_memory());
-        let (listening, waiting, summary) = (self.pipeline.listening(), self.lines_waiting(), self.summary.job.is_some());
-        alcyo_diag::event("mem.warning", serde_json::json!({ "listening": listening, "lines_waiting": waiting, "summary": summary, "model_kept": listening || waiting > 0 || summary }));
+        // Kept for the same work the background task is held for (background_draw.rs): listening, lines to draw, a
+        // summary, a tidy, an import drawing.
+        let work = self.local_model_work();
+        let kept = work.doing().is_some();
+        alcyo_diag::event("mem.warning", serde_json::json!({ "listening": work.listening, "lines_waiting": work.lines, "summary": work.summary, "tidy": work.tidy, "import": work.import, "model_kept": kept }));
         if let Some(search) = &self.search {
             let _ = search.jobs.send(alcyo_search::service::Job::Unload);
         }
-        if listening || waiting > 0 || summary {
+        if kept {
             return;
         }
         self.session().shed_local(t("ipad-model-unloaded-memory").to_string());

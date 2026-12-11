@@ -22,6 +22,14 @@
 //! and, while in front, after [`RETRY`]. The task is ended with success when Alcyo ends it (listening stopped); only
 //! the system expiring or the person cancelling it shows as a failure.
 //!
+//! Listening is not all the local model does. Stopped, a meeting may still have lines queued for the board, a summary
+//! being written, a tidy, an import's drawing or its final pass: work that used to stop the moment Alcyo was left,
+//! the model unloaded, and start over on return with "Loading the board model…" (TestFlight 0.36.2, item 4). So the
+//! task is held for any of it ([`Work`], [`hold_task`]), asked for in front as that work starts (or kept from
+//! listening, when it goes on after), and ended once it is all done, after a short [`GRACE`] so the step from one job
+//! to the next does not end it and ask again. Refused or ended by the system, it is as while listening: the model
+//! stops away and the work goes on once Alcyo is back.
+//!
 //! The CPU is no way round it: the server inside the app is built once per process with Metal (ggml reads that once,
 //! crates/agent's note_metal_check), and a 4-billion-parameter model on the CPU, slowed further in the background,
 //! would take minutes a line. There is no falling back to it.
@@ -60,10 +68,58 @@ pub enum Step {
     End,
 }
 
+/// What has the local model at work now, or has work queued for it: what the task is held for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Work {
+    /// Listening (or paused by the system, to go on).
+    pub listening: bool,
+    /// Lines heard (or imported, or asked to be drawn again) and not drawn yet.
+    pub lines: u64,
+    /// A summary being written.
+    pub summary: bool,
+    /// The Tidy button's model pass.
+    pub tidy: bool,
+    /// An import drawing the open meeting, or its final board pass.
+    pub import: bool,
+    /// A request to the model under way, or about to be sent (`Session::working`): a wrap-up, a scene, a retry.
+    pub asking: bool,
+}
+
+/// What the task's title says it is for, the most telling first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Doing {
+    /// Listening, or lines to draw: the board.
+    Drawing,
+    Summary,
+    Tidy,
+    /// Anything else the model is still answering.
+    Finishing,
+}
+
+impl Work {
+    /// What the model is busy with, if anything.
+    pub fn doing(&self) -> Option<Doing> {
+        match () {
+            _ if self.listening => Some(Doing::Drawing),
+            _ if self.summary => Some(Doing::Summary),
+            _ if self.tidy => Some(Doing::Tidy),
+            _ if self.lines > 0 || self.import => Some(Doing::Drawing),
+            _ if self.asking => Some(Doing::Finishing),
+            _ => None,
+        }
+    }
+}
+
+/// Should the continued processing task be held: the board drawn by the model inside the app (`local`), and work
+/// for it under way or queued. Not for a remote model, which goes on in the background without it.
+pub fn hold_task(local: bool, work: Work) -> bool {
+    local && work.doing().is_some()
+}
+
 /// What the board stands at now: whether the task is wanted, and the lines heard and those still to draw.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wanted {
-    /// Listening (or lines still to draw while away), with the local model drawing the board.
+    /// Work for the local model ([`hold_task`]).
     pub wanted: bool,
     /// In front, where the task may be asked for.
     pub front: bool,
@@ -76,6 +132,10 @@ pub struct Wanted {
 pub const BEAT: Duration = Duration::from_secs(5);
 /// While in front, how long after the task was asked for and ended (refused, expired, cancelled) it is asked for again.
 pub const RETRY: Duration = Duration::from_secs(60);
+/// How long a task is kept once the work is done, before it is ended: enough for the step from one job to the next
+/// (listening stopped and its wrap-up asked; a summary written and the next line queued), which would otherwise end
+/// it and, away, leave the next with none. Short, for the battery.
+pub const GRACE: Duration = Duration::from_secs(3);
 
 /// When to ask for the task, report its progress and end it.
 #[derive(Default)]
@@ -89,6 +149,8 @@ pub struct Planner {
     reported: Option<(u64, u64)>,
     beats: u64,
     beat_at: Option<Duration>,
+    /// Since when nothing has wanted the task while it lived ([`GRACE`]).
+    idle_since: Option<Duration>,
 }
 
 impl Planner {
@@ -96,14 +158,21 @@ impl Planner {
     pub fn step(&mut self, now: Wanted, supported: bool, task: Task, at: Duration) -> Step {
         let came_front = now.front && !self.was_front;
         self.was_front = now.front;
+        let live = matches!(task, Task::Waiting | Task::Running);
         if !now.wanted {
-            (self.reported, self.beats, self.beat_at) = (None, 0, None);
-            if self.asked.take().is_some() && matches!(task, Task::Waiting | Task::Running) {
+            if self.asked.is_some() && live {
+                let since = *self.idle_since.get_or_insert(at);
+                if at.saturating_sub(since) < GRACE {
+                    return Step::Nothing;
+                }
+            }
+            (self.reported, self.beats, self.beat_at, self.idle_since) = (None, 0, None, None);
+            if self.asked.take().is_some() && live {
                 return Step::End;
             }
             return Step::Nothing;
         }
-        let live = matches!(task, Task::Waiting | Task::Running);
+        self.idle_since = None;
         if !live {
             // Only in front, as iPadOS asks, and where it can have the GPU: without it the task is of no use here.
             // Never asked yet; or asked, ended since, and back in front or long enough ago.
@@ -179,19 +248,25 @@ impl Default for BackgroundDrawing {
 }
 
 impl BackgroundDrawing {
-    /// Called with every pump: asks for, reports on or ends the task. `title` and `subtitle` make the words the
+    /// Called with every pump: asks for, reports on or ends the task. `words` makes the title and subtitle the
     /// system shows, made only when wanted.
-    pub fn sync(&mut self, now: Wanted, words: impl Fn(u64) -> (String, String)) {
+    pub fn sync(&mut self, now: Wanted, words: impl Fn() -> (String, String)) {
         let task = self.task();
         match self.planner.step(now, platform::supported(), task, self.start.elapsed()) {
             Step::Nothing => {}
             Step::Begin => {
-                let (title, subtitle) = words(now.undrawn);
+                let (title, subtitle) = words();
                 let begun = platform::begin(&title, &subtitle);
-                alcyo_diag::event("model.background_task", serde_json::json!({ "begun": begun, "before": format!("{task:?}") }));
+                alcyo_diag::event("model.background_task", serde_json::json!({ "begun": begun, "before": format!("{task:?}"), "front": now.front }));
             }
-            Step::Progress { done, total } => platform::progress(done, total, &words(now.undrawn).1),
-            Step::End => platform::end(),
+            Step::Progress { done, total } => {
+                let (title, subtitle) = words();
+                platform::progress(done, total, &title, &subtitle);
+            }
+            Step::End => {
+                alcyo_diag::event("model.background_task", serde_json::json!({ "ended": true }));
+                platform::end();
+            }
         }
     }
 
@@ -207,7 +282,7 @@ mod platform {
     extern "C" {
         fn alcyo_draw_task_supported() -> bool;
         fn alcyo_draw_task_begin(title: *const c_char, subtitle: *const c_char) -> bool;
-        fn alcyo_draw_task_progress(done: i64, total: i64, subtitle: *const c_char);
+        fn alcyo_draw_task_progress(done: i64, total: i64, title: *const c_char, subtitle: *const c_char);
         fn alcyo_draw_task_end();
         fn alcyo_draw_task_state() -> i32;
     }
@@ -227,10 +302,10 @@ mod platform {
         unsafe { alcyo_draw_task_begin(title.as_ptr(), subtitle.as_ptr()) }
     }
 
-    pub fn progress(done: u64, total: u64, subtitle: &str) {
-        let subtitle = c(subtitle);
+    pub fn progress(done: u64, total: u64, title: &str, subtitle: &str) {
+        let (title, subtitle) = (c(title), c(subtitle));
         // SAFETY: as above.
-        unsafe { alcyo_draw_task_progress(done as i64, total as i64, subtitle.as_ptr()) }
+        unsafe { alcyo_draw_task_progress(done as i64, total as i64, title.as_ptr(), subtitle.as_ptr()) }
     }
 
     pub fn end() {
@@ -252,7 +327,7 @@ mod platform {
     pub fn begin(_: &str, _: &str) -> bool {
         false
     }
-    pub fn progress(_: u64, _: u64, _: &str) {}
+    pub fn progress(_: u64, _: u64, _: &str, _: &str) {}
     pub fn end() {}
     pub fn state() -> i32 {
         0
@@ -279,9 +354,10 @@ mod tests {
         assert_eq!(p.step(wanted(true, 0, 0), true, Task::Waiting, secs(0)), Step::Nothing, "not asked again while it waits");
         assert_eq!(p.step(wanted(true, 0, 0), true, Task::Running, secs(1)), Step::Progress { done: 0, total: 1 });
         assert_eq!(p.step(wanted(true, 0, 0), true, Task::Running, secs(2)), Step::Nothing, "the same progress is not said again");
-        assert_eq!(p.step(Wanted::default(), true, Task::Running, secs(3)), Step::End);
-        assert_eq!(p.step(Wanted::default(), true, Task::None, secs(3)), Step::Nothing);
-        assert_eq!(p.step(wanted(true, 5, 0), true, Task::None, secs(4)), Step::Begin, "the next listening asks again");
+        assert_eq!(p.step(Wanted::default(), true, Task::Running, secs(3)), Step::Nothing, "kept a moment for the next job");
+        assert_eq!(p.step(Wanted::default(), true, Task::Running, secs(3) + GRACE), Step::End);
+        assert_eq!(p.step(Wanted::default(), true, Task::None, secs(7)), Step::Nothing);
+        assert_eq!(p.step(wanted(true, 5, 0), true, Task::None, secs(8)), Step::Begin, "the next listening asks again");
     }
 
     #[test]
@@ -339,9 +415,86 @@ mod tests {
         // Back in front: asked again at once, so the next time away has it.
         assert_eq!(p.step(wanted(true, 6, 2), true, Task::Ended, RETRY + secs(101)), Step::Begin);
         assert_eq!(p.step(wanted(true, 6, 2), true, Task::Running, RETRY + secs(102)), Step::Progress { done: 4, total: 7 }, "the beats start again");
-        // Listening stops: ended by Alcyo.
-        assert_eq!(p.step(Wanted::default(), true, Task::Running, RETRY + secs(103)), Step::End);
-        assert_eq!(p.step(Wanted::default(), true, Task::Ended, RETRY + secs(104)), Step::Nothing, "nothing left to end");
+        // Listening stops: ended by Alcyo, once the grace is over.
+        assert_eq!(p.step(Wanted::default(), true, Task::Running, RETRY + secs(103)), Step::Nothing);
+        assert_eq!(p.step(Wanted::default(), true, Task::Running, RETRY + secs(103) + GRACE), Step::End);
+        assert_eq!(p.step(Wanted::default(), true, Task::Ended, RETRY + secs(110)), Step::Nothing, "nothing left to end");
+    }
+
+    #[test]
+    fn the_task_is_held_for_any_work_of_the_local_model_not_only_listening() {
+        let none = Work::default();
+        assert!(!hold_task(true, none), "nothing to do: no task, the model may go");
+        for work in [
+            Work { listening: true, ..none },
+            Work { lines: 3, ..none },
+            Work { summary: true, ..none },
+            Work { tidy: true, ..none },
+            Work { import: true, ..none },
+            Work { asking: true, ..none },
+        ] {
+            assert!(hold_task(true, work), "{work:?}");
+            assert!(!hold_task(false, work), "a remote model needs no task: {work:?}");
+        }
+        // What the system's progress view is told it is for.
+        assert_eq!(Work { listening: true, summary: true, ..none }.doing(), Some(Doing::Drawing));
+        assert_eq!(Work { summary: true, tidy: true, lines: 2, ..none }.doing(), Some(Doing::Summary));
+        assert_eq!(Work { tidy: true, lines: 2, ..none }.doing(), Some(Doing::Tidy));
+        assert_eq!(Work { lines: 2, asking: true, ..none }.doing(), Some(Doing::Drawing));
+        assert_eq!(Work { import: true, ..none }.doing(), Some(Doing::Drawing));
+        assert_eq!(Work { asking: true, ..none }.doing(), Some(Doing::Finishing));
+        assert_eq!(none.doing(), None);
+    }
+
+    #[test]
+    fn listening_stopped_with_a_summary_to_write_keeps_the_task_until_it_is_written() {
+        // TestFlight 0.36.2, item 4: stop listening, the summary is being written, Alcyo is left at once.
+        let mut p = Planner::default();
+        let mut g = Gate::default();
+        let at = |s: u64| secs(s);
+        assert_eq!(p.step(wanted(true, 0, 0), true, Task::None, at(0)), Step::Begin);
+        assert!(matches!(p.step(wanted(true, 6, 0), true, Task::Running, at(1)), Step::Progress { .. }));
+        // Stopped; the summary is written from here on: still wanted, so the task is not ended.
+        let summary = Wanted { wanted: hold_task(true, Work { summary: true, ..Work::default() }), front: true, heard: 0, undrawn: 0 };
+        assert!(summary.wanted);
+        assert_ne!(p.step(summary, true, Task::Running, at(2)), Step::End);
+        // Away while it is written: the task runs, so the model is not stopped.
+        let away = Wanted { front: false, ..summary };
+        for t in 3..40 {
+            assert_ne!(p.step(away, true, Task::Running, at(t)), Step::End);
+            assert_eq!(g.step(true, Task::Running), None);
+        }
+        assert!(!g.paused());
+        // Written: the task ends soon after, and with it the model may stop away.
+        let done = Wanted { wanted: hold_task(true, Work::default()), front: false, heard: 0, undrawn: 0 };
+        assert_eq!(p.step(done, true, Task::Running, at(40)), Step::Nothing);
+        assert_eq!(p.step(done, true, Task::Running, at(40) + GRACE), Step::End);
+        assert_eq!(g.step(true, Task::None), Some(true), "ended: the model is let go");
+    }
+
+    #[test]
+    fn a_job_asked_for_in_front_after_listening_gets_a_task_of_its_own_and_none_lingers() {
+        let mut p = Planner::default();
+        let tidy = Wanted { wanted: hold_task(true, Work { tidy: true, ..Work::default() }), front: true, heard: 0, undrawn: 0 };
+        let idle = Wanted { front: true, ..Wanted::default() };
+        assert_eq!(p.step(idle, true, Task::None, secs(0)), Step::Nothing);
+        assert_eq!(p.step(tidy, true, Task::None, secs(1)), Step::Begin, "a tidy started in front asks for it");
+        assert_eq!(p.step(tidy, true, Task::Waiting, secs(1)), Step::Nothing);
+        // Back to work within the grace: kept, not ended and asked again.
+        assert_eq!(p.step(idle, true, Task::Running, secs(2)), Step::Nothing);
+        assert!(matches!(p.step(tidy, true, Task::Running, secs(3)), Step::Progress { .. }));
+        // Done for good: ended within the grace, and never left running.
+        let mut ended = None;
+        for t in 4..30 {
+            if p.step(idle, true, Task::Running, secs(t)) == Step::End {
+                ended = Some(t);
+                break;
+            }
+        }
+        assert!(ended.is_some_and(|t| secs(t) <= secs(4) + GRACE));
+        // A refused task while the work goes on: asked again only on coming back or after a while, never away.
+        assert_eq!(p.step(tidy, true, Task::None, secs(31)), Step::Begin);
+        assert_eq!(p.step(Wanted { front: false, ..tidy }, true, Task::Ended, secs(32)), Step::Nothing);
     }
 
     #[test]

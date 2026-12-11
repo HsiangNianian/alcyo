@@ -1101,15 +1101,36 @@ impl Workbench {
             },
             move |_, bounds, window: &mut Window, _| {
                 let (this, id) = (this.clone(), pressed.clone());
-                window.on_mouse_event(move |event: &LongPressEvent, phase, _, cx| {
-                    if phase.bubble() && event.phase == TouchPhase::Started && bounds.contains(&event.start_position) {
-                        let id = id.clone();
-                        let _ = this.update(cx, |this, cx| {
-                            this.home.menus += 1;
-                            this.home.pressed = None;
-                            this.home.menu = Some((id, event.position));
-                            cx.notify();
-                        });
+                window.on_mouse_event(move |event: &LongPressEvent, phase, window, cx| {
+                    if !phase.bubble() || !bounds.contains(&event.start_position) {
+                        return;
+                    }
+                    match event.phase {
+                        TouchPhase::Started => {
+                            // Claimed, so lifting the finger is the long press ending, never a tap that opens the
+                            // meeting under the menu just held out (TestFlight 0.36.2, item 2). The menu stays until
+                            // one of its rows or the veil around it is tapped, as iPadOS's own do.
+                            window.prevent_default();
+                            let id = id.clone();
+                            let _ = this.update(cx, |this, cx| {
+                                this.home.menus += 1;
+                                this.home.pressed = None;
+                                this.home.menu = Some((id, event.position));
+                                cx.notify();
+                            });
+                        }
+                        // Slid onto a row and let go there: that row, as on iPadOS. Let go anywhere else, the menu
+                        // stays out.
+                        TouchPhase::Ended => {
+                            let _ = this.update(cx, |this, cx| {
+                                let Some((id, at)) = this.home.menu.clone() else { return };
+                                let screen = window.viewport_size();
+                                if let Some(item) = menu_item_at(at, (f32::from(screen.width), f32::from(screen.height)), event.position) {
+                                    this.home_menu_do(item, &id, window, cx);
+                                }
+                            });
+                        }
+                        _ => {}
                     }
                 });
             },
@@ -1386,15 +1407,13 @@ impl Workbench {
         let p = pal();
         let pinned = self.pinned.iter().any(|x| *x == id);
         let screen = window.viewport_size();
-        const W: f32 = 232.;
-        const ROW: f32 = 44.;
-        let h = ROW * 5. + 9.;
-        let x = (f32::from(at.x) - 12.).clamp(12., f32::from(screen.width) - W - 12.);
-        let y = (f32::from(at.y) + 8.).min(f32::from(screen.height) - h - 24.).max(12.);
-        let row = |key: &'static str, name: &'static str, label: &'static str, danger: bool| {
+        let (x, y) = menu_origin(at, (f32::from(screen.width), f32::from(screen.height)));
+        let row = |item: MenuItem, key: &'static str, name: &'static str, label: &'static str| {
+            let danger = item == MenuItem::Delete;
+            let id = id.clone();
             div()
                 .id(key)
-                .h(px(ROW))
+                .h(px(MENU_ROW))
                 .flex()
                 .items_center()
                 .justify_between()
@@ -1406,8 +1425,8 @@ impl Workbench {
                 .active(|d| d.bg(rgb(p.press)))
                 .child(label)
                 .child(icon(&format!("ipad/{name}")).size(px(20.)))
+                .on_click(cx.listener(move |this, _, window, cx| this.home_menu_do(item, &id, window, cx)))
         };
-        let (a, b, c, d, e) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
         Some(
             div()
                 .absolute()
@@ -1423,28 +1442,86 @@ impl Workbench {
                         .absolute()
                         .left(px(x))
                         .top(px(y))
-                        .w(px(W))
-                        .py(px(4.))
+                        .w(px(MENU_W))
+                        .py(px(MENU_PAD))
                         .rounded(px(14.))
                         .overflow_hidden()
                         .flex()
                         .flex_col()
-                        .child(row("home-menu-pin", "pin", if pinned { t("unpin") } else { t("home-pin") }, false).on_click(cx.listener(move |this, _, _, cx| {
-                            this.home.menu = None;
-                            this.pin_meeting(&a, cx);
-                        })))
-                        .child(row("home-menu-rename", "pen", t("rename"), false).on_click(cx.listener(move |this, _, window, cx| this.home_start_rename(&b, window, cx))))
-                        .child(row("home-menu-export", "export", t("export"), false).on_click(cx.listener(move |this, _, _, cx| this.home_export(&c, cx))))
-                        .child(row("home-menu-diag", "info", t("diag-export-menu"), false).on_click(cx.listener(move |this, _, _, cx| this.home_diagnostics(&e, cx))))
+                        .child(row(MenuItem::Pin, "home-menu-pin", "pin", if pinned { t("unpin") } else { t("home-pin") }))
+                        .child(row(MenuItem::Rename, "home-menu-rename", "pen", t("rename")))
+                        .child(row(MenuItem::Export, "home-menu-export", "export", t("export")))
+                        .child(row(MenuItem::Diagnostics, "home-menu-diag", "info", t("diag-export-menu")))
                         .child(div().h(px(1.)).mx(px(0.)).my(px(0.5)).bg(rgb(p.line)))
-                        .child(row("home-menu-delete", "trash", t("delete"), true).on_click(cx.listener(move |this, _, _, cx| {
-                            this.home.menu = None;
-                            this.delete_meeting(&d, cx);
-                        })))
+                        .child(row(MenuItem::Delete, "home-menu-delete", "trash", t("delete")))
                         .with_animation(("home-menu-in", self.home.menus), rise(Duration::ZERO), |d, t| d.opacity(t.clamp(0., 1.)).mt(px(-8. * (1. - t)))),
                 )
                 .into_any_element(),
         )
+    }
+
+    /// A row of a card's actions, tapped or slid onto and let go.
+    fn home_menu_do(&mut self, item: MenuItem, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match item {
+            MenuItem::Pin => {
+                self.home.menu = None;
+                self.pin_meeting(id, cx);
+            }
+            MenuItem::Rename => self.home_start_rename(id, window, cx),
+            MenuItem::Export => self.home_export(id, cx),
+            MenuItem::Diagnostics => self.home_diagnostics(id, cx),
+            MenuItem::Delete => {
+                self.home.menu = None;
+                self.delete_meeting(id, cx);
+            }
+        }
+        cx.notify();
+    }
+}
+
+/// A card's actions, in the order its menu lists them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuItem {
+    Pin,
+    Rename,
+    Export,
+    Diagnostics,
+    Delete,
+}
+
+/// The card menu's width, the height of a row, its padding top and bottom, and the rule over Delete with its margin.
+const MENU_W: f32 = 232.;
+const MENU_ROW: f32 = 44.;
+const MENU_PAD: f32 = 4.;
+const MENU_RULE: f32 = 2.;
+
+/// Where the card menu's top left goes for a press `at`, on a screen `screen` (width, height) big: just under the
+/// finger, and on the screen.
+fn menu_origin(at: Point<Pixels>, screen: (f32, f32)) -> (f32, f32) {
+    let h = MENU_ROW * 5. + 2. * MENU_PAD + MENU_RULE;
+    let x = (f32::from(at.x) - 12.).clamp(12., (screen.0 - MENU_W - 12.).max(12.));
+    let y = (f32::from(at.y) + 8.).min(screen.1 - h - 24.).max(12.);
+    (x, y)
+}
+
+/// The row of the card menu, held out by a press `at`, under `point`: where a finger slid onto from the long press
+/// let go.
+fn menu_item_at(at: Point<Pixels>, screen: (f32, f32), point: Point<Pixels>) -> Option<MenuItem> {
+    let (x, y) = menu_origin(at, screen);
+    let (px_, py_) = (f32::from(point.x) - x, f32::from(point.y) - y - MENU_PAD);
+    if !(0.0..MENU_W).contains(&px_) || py_ < 0.0 {
+        return None;
+    }
+    let row = (py_ / MENU_ROW).floor() as usize;
+    match row {
+        0 => Some(MenuItem::Pin),
+        1 => Some(MenuItem::Rename),
+        2 => Some(MenuItem::Export),
+        3 => Some(MenuItem::Diagnostics),
+        _ => {
+            let below = py_ - 4. * MENU_ROW - MENU_RULE;
+            (0.0..MENU_ROW).contains(&below).then_some(MenuItem::Delete)
+        }
     }
 }
 
@@ -1568,5 +1645,26 @@ mod tests {
         assert_eq!(marked("物业费下个月起按季度收", &["季度".into()]), vec![24..30]);
         assert!(marked("anything", &[String::new()]).is_empty());
         assert_eq!(marked("abc", &["ab".into(), "b".into()]), vec![0..2], "overlaps keep the first");
+    }
+
+    #[test]
+    fn a_finger_slid_from_the_long_press_onto_a_row_lets_go_on_that_row() {
+        let screen = (1180.0, 820.0);
+        let at = point(px(300.), px(200.));
+        let (x, y) = menu_origin(at, screen);
+        let on = |row: f32| point(px(x + 100.), px(y + MENU_PAD + row));
+        assert_eq!(menu_item_at(at, screen, on(10.)), Some(MenuItem::Pin));
+        assert_eq!(menu_item_at(at, screen, on(MENU_ROW + 10.)), Some(MenuItem::Rename));
+        assert_eq!(menu_item_at(at, screen, on(2. * MENU_ROW + 10.)), Some(MenuItem::Export));
+        assert_eq!(menu_item_at(at, screen, on(3. * MENU_ROW + 10.)), Some(MenuItem::Diagnostics));
+        assert_eq!(menu_item_at(at, screen, on(4. * MENU_ROW + 1.)), None, "the rule");
+        assert_eq!(menu_item_at(at, screen, on(4. * MENU_ROW + MENU_RULE + 10.)), Some(MenuItem::Delete));
+        // Let go where it was pressed, under the finger and above the menu, or beside it: nothing, the menu stays.
+        assert_eq!(menu_item_at(at, screen, at), None);
+        assert_eq!(menu_item_at(at, screen, point(px(x - 5.), px(y + 30.))), None);
+        assert_eq!(menu_item_at(at, screen, on(5. * MENU_ROW + MENU_RULE + 10.)), None);
+        // Near the bottom of the screen it goes up to stay on it.
+        let (_, low) = menu_origin(point(px(300.), px(800.)), screen);
+        assert!(low + 5. * MENU_ROW + 2. * MENU_PAD + MENU_RULE <= screen.1);
     }
 }

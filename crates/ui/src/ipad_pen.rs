@@ -831,6 +831,9 @@ impl Workbench {
                     if phase == gpui_kit::DispatchPhase::Capture && e.button == MouseButton::Left && bounds.contains(&e.position) {
                         let (x, y) = share(e.position);
                         let _ = down.update(cx, |w, cx| {
+                            if w.ipad_board_inert() {
+                                return;
+                            }
                             w.ipad.rail.sliding = Some(id);
                             s1(w, x, y);
                             cx.notify();
@@ -864,6 +867,10 @@ impl Workbench {
                     }
                     match e.phase {
                         gpui_kit::TouchPhase::Started if bounds.contains(&e.start_position) => {
+                            // Not while the meetings list is out over it (TestFlight 0.36.2, item 3).
+                            if touch.update(cx, |w, _| w.ipad_board_inert()).unwrap_or(true) {
+                                return;
+                            }
                             window.prevent_default();
                             let (x, y) = share(e.position);
                             let _ = touch.update(cx, |w, cx| {
@@ -1452,7 +1459,7 @@ impl Workbench {
                     }
                 });
                 window.on_mouse_event(move |e: &gpui_kit::TouchDragEvent, phase, window, cx| {
-                    if phase != gpui_kit::DispatchPhase::Capture {
+                    if phase != gpui_kit::DispatchPhase::Capture || touched.update(cx, |w, _| w.ipad_board_inert()).unwrap_or(true) {
                         return;
                     }
                     window.prevent_default();
