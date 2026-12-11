@@ -57,14 +57,13 @@ struct Script {
     lines: &'static [Said],
     marks: &'static [At],
     /// Each speaker's initial, for the avatar, and name, as the app's transcript shows them.
-    who: [&'static str; 3],
-    names: [&'static str; 3],
+    who: [(&'static str, &'static str); 3],
     listening: &'static str,
     circle: &'static [At],
 }
 
-const EN: Script = Script { lines: &LINES, marks: &MEETING, who: ["A", "B", "L"], names: ["Ana", "Ben", "Lin"], listening: "Listening…", circle: &CIRCLE };
-const ZH: Script = Script { lines: &LINES_ZH, marks: &MEETING_ZH, who: ["王", "孙", "陈"], names: ["王梅", "孙磊", "陈静"], listening: "正在收音…", circle: &CIRCLE_ZH };
+const EN: Script = Script { lines: &LINES, marks: &MEETING, who: [("A", "Ana"), ("B", "Ben"), ("L", "Lin")], listening: "Listening…", circle: &CIRCLE };
+const ZH: Script = Script { lines: &LINES_ZH, marks: &MEETING_ZH, who: [("王", "王梅"), ("孙", "孙磊"), ("陈", "陈静")], listening: "正在收音…", circle: &CIRCLE_ZH };
 
 /// The meeting a page asks for on its element: `data-script="zh"` for Chinese, else English.
 fn script_of(el: &Element) -> &'static Script {
@@ -267,8 +266,8 @@ fn transcript(script: &Script, t: f64) -> String {
             r#"<div class="tl{}"><div class="tl-h"><span class="who p{}">{}</span><b>{}</b><span class="tl-t">0:{:02}</span></div><p>{}{}</p></div>"#,
             if live { " live" } else { "" },
             l.who,
-            script.who[l.who],
-            script.names[l.who],
+            script.who[l.who].0,
+            script.who[l.who].1,
             l.t as u32,
             words[..n].concat(),
             if live { r#"<i class="caret"></i>"# } else { "" }

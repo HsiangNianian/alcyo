@@ -735,7 +735,8 @@ mod tests {
             assert_eq!(html.matches("data-board-copy").count(), 2);
             assert_eq!(html.matches("data-tx").count(), 2);
             assert_eq!(html.matches("data-clock").count(), 2);
-            assert!(html.contains(r#"id="live-cap""#) && html.contains(r#"<div class="fit" data-w="1180">"#) && html.contains(r#"<div class="fit" data-w="1280">"#));
+            assert_eq!(html.matches(r#"id="live-cap""#).count(), 1, "one caption, under the devices");
+            assert!(html.contains(r#"<div class="fit" data-w="1180">"#) && html.contains(r#"<div class="fit" data-w="1280">"#));
             assert!(words.iter().all(|w| html.contains(w)), "the screens speak the page's language");
         }
         for (href, label) in [("../how/", "工作原理"), ("../demo/", "网页演示")] {
