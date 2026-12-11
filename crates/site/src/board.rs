@@ -1,12 +1,13 @@
-//! The live board under the opening: a six-sentence meeting whose board writes itself in stroke order, with
-//! its transcript beside it, looping while it is on screen. The same player draws the small "circle, then say
+//! The live board in the opening: a six-sentence meeting whose board writes itself in stroke order, with its
+//! transcript beside it, looping while it is on screen. It plays on the app's iPad screen and, on a wide page,
+//! on its desktop screen too: every board, transcript and clock the page marks shows the same moment. The same player draws the small "circle, then say
 //! it" figure once when it comes into view. The letters are the app's own Excalifont centerlines (pen.rs), and
 //! its hanzi. The Chinese home page asks for its own meeting with `data-script="zh"`: a lesson-planning
 //! discussion, said and drawn in Chinese.
 
 use crate::pen::text_strokes;
 use crate::sketch::{arrow_head, box_side, box_sides, length, loop_round, smooth, wobbly, Pt, Rand};
-use crate::util::{frozen, observer, q, reduced, set_style, set_text, svg_el};
+use crate::util::{frozen, observer, q, qa, reduced, set_style, set_text, svg_el};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
@@ -55,13 +56,15 @@ struct Said {
 struct Script {
     lines: &'static [Said],
     marks: &'static [At],
+    /// Each speaker's initial, for the avatar, and name, as the app's transcript shows them.
     who: [&'static str; 3],
+    names: [&'static str; 3],
     listening: &'static str,
     circle: &'static [At],
 }
 
-const EN: Script = Script { lines: &LINES, marks: &MEETING, who: ["A", "B", "C"], listening: "Listening…", circle: &CIRCLE };
-const ZH: Script = Script { lines: &LINES_ZH, marks: &MEETING_ZH, who: ["王", "孙", "C"], listening: "正在听…", circle: &CIRCLE_ZH };
+const EN: Script = Script { lines: &LINES, marks: &MEETING, who: ["A", "B", "L"], names: ["Ana", "Ben", "Lin"], listening: "Listening…", circle: &CIRCLE };
+const ZH: Script = Script { lines: &LINES_ZH, marks: &MEETING_ZH, who: ["王", "孙", "陈"], names: ["王梅", "孙磊", "陈静"], listening: "正在收音…", circle: &CIRCLE_ZH };
 
 /// The meeting a page asks for on its element: `data-script="zh"` for Chinese, else English.
 fn script_of(el: &Element) -> &'static Script {
@@ -261,10 +264,11 @@ fn transcript(script: &Script, t: f64) -> String {
         let n = (words.len() as f64 * p).ceil() as usize;
         let live = i + 1 == said.len() && p < 1.0;
         out += &format!(
-            r#"<div class="tl{}"><div class="tl-h"><span class="who p{}">{}</span><span class="tl-t">0:{:02}</span></div><p>{}{}</p></div>"#,
+            r#"<div class="tl{}"><div class="tl-h"><span class="who p{}">{}</span><b>{}</b><span class="tl-t">0:{:02}</span></div><p>{}{}</p></div>"#,
             if live { " live" } else { "" },
             l.who,
             script.who[l.who],
+            script.names[l.who],
             l.t as u32,
             words[..n].concat(),
             if live { r#"<i class="caret"></i>"# } else { "" }
@@ -281,24 +285,31 @@ fn live_caption(script: &Script, t: f64) -> String {
     })
 }
 
-/// The meeting in the app's window, looping while it shows.
+/// The meeting on the app's screens, looping while it shows: `#board` and every `svg[data-board-copy]` (the
+/// desktop's board, the iPad's map) draw it, every `[data-tx]` lists what is said and every `[data-clock]`
+/// counts, so the two devices keep the same moment.
 pub fn live() {
-    let svg = q("#board");
-    let script = script_of(&svg);
-    let strokes = Rc::new(build(&svg, script.marks));
-    let (tx, clock, cap) = (q("#tx"), q("#clock"), q("#live-cap"));
+    let first = q("#board");
+    let script = script_of(&first);
+    let boards: Vec<Element> = std::iter::once(first).chain(qa("svg[data-board-copy]")).collect();
+    let strokes = Rc::new(boards.iter().map(|svg| build(svg, script.marks)).collect::<Vec<_>>());
+    let (txs, clocks, cap) = (qa("[data-tx]"), qa("[data-clock]"), q("#live-cap"));
     let last_text = RefCell::new(String::new());
     let show = move |t: f64| {
-        render(&strokes, t);
-        let fade = ((LENGTH - t) / 1.2).clamp(0.0, 1.0);
-        set_style(&svg, "opacity", &fade.to_string());
+        let fade = ((LENGTH - t) / 1.2).clamp(0.0, 1.0).to_string();
+        for (svg, strokes) in boards.iter().zip(strokes.iter()) {
+            render(strokes, t);
+            set_style(svg, "opacity", &fade);
+        }
         let text = transcript(script, t);
         if *last_text.borrow() != text {
-            tx.set_inner_html(&text);
+            txs.iter().for_each(|tx| tx.set_inner_html(&text));
             *last_text.borrow_mut() = text;
         }
-        set_style(&tx, "opacity", &fade.to_string());
-        set_text(&clock, &format!("0:{:02}", t as u32));
+        for tx in &txs {
+            set_style(tx, "opacity", &fade);
+        }
+        clocks.iter().for_each(|c| set_text(c, &format!("0:{:02}", t as u32)));
         set_text(&cap, &live_caption(script, t));
     };
     if let Some(t) = frozen() {
@@ -309,7 +320,7 @@ pub fn live() {
         show(LENGTH - 2.0);
         return;
     }
-    run_while_visible(q(".window"), move |elapsed| show(elapsed % LENGTH));
+    run_while_visible(q("#live"), move |elapsed| show(elapsed % LENGTH));
 }
 
 /// The small figure in the features: drawn once, the first time it comes into view.
@@ -386,7 +397,10 @@ mod tests {
         assert_eq!(live_caption(&EN, 3.0), "Listening…");
         // Chinese is said character by character.
         assert!(transcript(&ZH, 1.0).contains("<p>我们来") && transcript(&ZH, 30.0).matches("class=\"who").count() == 6);
-        assert_eq!(live_caption(&ZH, 3.0), "正在听…");
+        assert_eq!(live_caption(&ZH, 3.0), "正在收音…");
+        // Each line says who, by initial and by name, as the app's transcript does.
+        assert!(transcript(&EN, 30.0).contains(r#"<span class="who p2">L</span><b>Lin</b>"#));
+        assert!(transcript(&ZH, 30.0).contains(r#"<span class="who p0">王</span><b>王梅</b>"#));
     }
 
     #[test]

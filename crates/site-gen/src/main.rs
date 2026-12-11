@@ -729,6 +729,15 @@ mod tests {
         assert!(zh.contains(r#"<h1 class="display"><span class="l"><span>你只管说，</span></span><em class="l"><span>板书它来画。</span></em></h1>"#));
         assert!(zh.contains("<li>不用账号</li><li>听得懂中英混说</li><li>断网也能用</li>") && zh.contains("下载 macOS 版"));
         assert!(zh.contains(r#"<svg id="board" data-script="zh""#) && zh.contains("分数单元 · 教研"));
+        // The opening plays on the app's two screens, the desktop's and the iPad's, in each page's language: one
+        // board with its two copies, two transcripts and two clocks, and a caption that says it is drawn here.
+        for (html, words) in [(&en, ["Listening", "Transcript", "Type a line for the board", "Live: one meeting, drawn in your browser"]), (&zh, ["正在收音", "转写", "输入一行，放上白板", "实时演示"])] {
+            assert_eq!(html.matches("data-board-copy").count(), 2);
+            assert_eq!(html.matches("data-tx").count(), 2);
+            assert_eq!(html.matches("data-clock").count(), 2);
+            assert!(html.contains(r#"id="live-cap""#) && html.contains(r#"<div class="fit" data-w="1180">"#) && html.contains(r#"<div class="fit" data-w="1280">"#));
+            assert!(words.iter().all(|w| html.contains(w)), "the screens speak the page's language");
+        }
         for (href, label) in [("../how/", "工作原理"), ("../demo/", "网页演示")] {
             assert!(zh.contains(&format!(r#"<a href="{href}" hreflang="en">{label}<small class="en-mark">（英文）</small></a>"#)), "{label} is marked as English");
         }
