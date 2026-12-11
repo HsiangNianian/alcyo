@@ -1904,8 +1904,25 @@ enum SummaryUpdate {
     Finished(Result<String, String>),
 }
 
+#[derive(Default)]
+struct ParsedSummary {
+    source: String,
+    blocks: Vec<Block>,
+}
+
+impl ParsedSummary {
+    fn update(&mut self, text: &str) {
+        if self.source != text {
+            self.blocks = summary::blocks(text);
+            self.source = text.to_owned();
+        }
+    }
+}
+
 struct SummaryPanel {
     editor: Entity<TextareaState>,
+    reading: ParsedSummary,
+    proposed: ParsedSummary,
     editing: bool,
     job: Option<SummaryJob>,
     /// A generated draft waiting for the choice to replace or keep. Text, then its source.
@@ -1927,6 +1944,8 @@ impl SummaryPanel {
         }
         self.editing = false;
         self.draft = None;
+        self.reading = ParsedSummary::default();
+        self.proposed = ParsedSummary::default();
         self.cleared = None;
         self.note = None;
         self.edits += 1;
@@ -1979,6 +1998,7 @@ struct SettingsForm {
     glossary_heard: Entity<InputState>,
     /// The name being changed, by its place in the glossary; None while adding one.
     glossary_editing: Option<usize>,
+    glossary_scroll: VirtualList,
     /// The glossary is shown as text rather than as a list.
     glossary_as_text: bool,
     /// What the last import or export did.
@@ -2044,6 +2064,55 @@ impl ModelList {
 /// How long the address and key must stay as typed before the service is asked for its models.
 const MODEL_LIST_PAUSE: Duration = Duration::from_millis(700);
 
+/// Virtualized list state paired with per-row keys so updates invalidate only changed or shifted rows.
+pub(super) struct VirtualList {
+    pub(super) state: gpui_kit::ListState,
+    keys: std::cell::RefCell<Vec<u64>>,
+}
+
+impl VirtualList {
+    pub(super) fn new() -> Self {
+        Self { state: scroll_list(), keys: std::cell::RefCell::new(vec![]) }
+    }
+
+    pub(super) fn sync(&self, keys: Vec<u64>) {
+        let mut prev = self.keys.borrow_mut();
+        if self.state.item_count() != prev.len() {
+            self.state.splice(0..self.state.item_count(), keys.len());
+            *prev = keys;
+            return;
+        }
+        if *prev == keys {
+            return;
+        }
+        let prefix = prev.iter().zip(&keys).take_while(|(a, b)| a == b).count();
+        let old_rem = prev.len() - prefix;
+        let new_rem = keys.len() - prefix;
+        let suffix = prev[prefix..]
+            .iter()
+            .rev()
+            .zip(keys[prefix..].iter().rev())
+            .take(old_rem.min(new_rem))
+            .take_while(|(a, b)| a == b)
+            .count();
+        let old_end = prev.len() - suffix;
+        let new_count = keys.len() - prefix - suffix;
+        self.state.splice(prefix..old_end, new_count);
+        *prev = keys;
+    }
+}
+
+pub(super) fn row_key<T: std::hash::Hash>(value: &T) -> u64 {
+    use std::hash::Hasher;
+    let mut hasher = std::hash::DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn scroll_list() -> gpui_kit::ListState {
+    gpui_kit::ListState::new(0, gpui_kit::ListAlignment::Top, px(240.))
+}
+
 struct Workbench {
     /// Saved people, and the dialogs and sheets about them (people_ui.rs).
     people: people_ui::PeopleUi,
@@ -2082,6 +2151,7 @@ struct Workbench {
     panel: Panel,
     settings_tab: SettingsTab,
     library: Vec<Info>,
+    library_scroll: VirtualList,
     /// Meetings kept at the top of the list.
     pinned: Vec<String>,
     /// The meeting just taken off the list, which can still come back: its id and name.
@@ -2199,7 +2269,10 @@ struct Workbench {
     map_moved: bool,
     /// The speaker under the pointer, whose contributions stand out on the board.
     speaker_hovered: Option<String>,
-    transcript_scroll: gpui_kit::ScrollHandle,
+    transcript_scroll: gpui_kit::ListState,
+    transcript_focus_row: Option<usize>,
+    /// Whether new transcript lines should keep the list at the tail, preserved while the list is hidden.
+    transcript_follow: bool,
     /// The line just jumped to, shown for a moment.
     jumped_line: Option<(usize, Instant)>,
     /// The Tidy button's model pass, while it runs.
@@ -2773,11 +2846,53 @@ impl Workbench {
     /// A line was just added: type it in if it was heard, and keep the newest line in view unless the reader
     /// has scrolled back through the meeting.
     fn line_arrived(&mut self, animate: bool) {
-        let (offset, max) = (f32::from(self.transcript_scroll.offset().y), f32::from(self.transcript_scroll.max_offset().y));
-        let follow = -offset >= max - 24.0;
+        let follow = self.near_transcript_tail();
         let line = self.live.lines.len().saturating_sub(1);
         self.typing.retain(|t| t.line != line);
         self.typing.push(Typing { line, started: Instant::now(), animate, follow });
+    }
+
+    fn transcript_tail_gap(&self) -> Option<Pixels> {
+        let list = &self.transcript_scroll;
+        let footer = list.bounds_for_item(list.item_count().checked_sub(1)?)?;
+        // ListState reports item bounds before applying the list's vertical padding.
+        let padding = if crate::platform::ipad_layout() { px(18.) } else { px(32.) };
+        Some((footer.bottom() + padding - list.viewport_bounds().bottom()).max(px(0.)))
+    }
+
+    fn near_transcript_tail(&mut self) -> bool {
+        if self.transcript_scroll.item_count() <= 1 {
+            self.transcript_follow = true;
+        } else if let Some(gap) = self.transcript_tail_gap() {
+            self.transcript_follow = gap <= px(24.);
+        }
+        self.transcript_follow
+    }
+
+    fn follow_transcript(&self, reduce_motion: bool) -> bool {
+        match self.transcript_tail_gap() {
+            Some(gap) if gap <= px(1.) => false,
+            Some(gap) if !reduce_motion => {
+                self.transcript_scroll.scroll_by(gap * 0.45);
+                true
+            }
+            _ => {
+                self.transcript_scroll.scroll_to_end();
+                true
+            }
+        }
+    }
+
+    fn reveal_transcript_line(&self, line: usize) {
+        if line < self.transcript_scroll.item_count()
+            && !self.transcript_scroll.bounds_for_item(line).is_some_and(|bounds| {
+                let viewport = self.transcript_scroll.viewport_bounds();
+                bounds.top() >= viewport.top() && bounds.bottom() <= viewport.bottom()
+            })
+        {
+            // The target can be outside the measured part of the list.
+            self.transcript_scroll.scroll_to(gpui_kit::ListOffset { item_ix: line, offset_in_item: px(0.) });
+        }
     }
 
     fn session(&self) -> &alcyo_agent::Session {
@@ -3228,29 +3343,39 @@ impl Workbench {
         if glossary.is_empty() {
             rows.push(div().px_4().py_4().text_ui().text_color(rgb(pal().faint)).child(t("no-names-yet-add-one")).into_any_element());
         } else {
-            let list = div().id("glossary-terms").flex().flex_col().max_h(px(300.)).overflow_y_scroll().children(glossary.terms.iter().enumerate().map(|(i, term)| {
-                let chosen = editing == Some(i);
-                div()
-                    .id(("glossary-term", i))
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .px_4()
-                    .py(px(theme::space::S))
-                    .when(i > 0, |d| d.border_t_1().border_color(line))
-                    .when(chosen, |d| d.bg(rgb(pal().selected)))
-                    .hover(|d| d.bg(rgb(pal().selected)))
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, window, cx| this.edit_glossary_term(i, window, cx)))
-                    .child(div().flex_none().w(px(180.)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_ui().font_weight(gpui_kit::FontWeight::MEDIUM).child(term.text.clone()))
-                    .child(div().flex_1().min_w_0().flex().flex_wrap().gap_1().children(term.heard.iter().map(|h| {
-                        div().px(px(theme::space::S)).py(px(1.)).rounded(px(4.)).border_1().border_color(line).bg(rgb(pal().paper)).text_small().text_color(rgb(pal().muted)).child(h.clone())
-                    })))
-                    .child(Quiet::new(("glossary-remove", i)).icon("x", 10.).square(px(20.)).tooltip(t("delete")).on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.remove_glossary_term(i, window, cx);
-                    })))
-            }));
+            let keys: Vec<u64> = glossary.terms.iter().enumerate().map(|(i, term)| row_key(&(&term.text, &term.heard, editing == Some(i)))).collect();
+            self.form.glossary_scroll.sync(keys);
+            let workbench = cx.entity().downgrade();
+            let list = gpui_kit::list(self.form.glossary_scroll.state.clone(), move |i, _, cx| {
+                workbench.update(cx, |_, cx| {
+                    let term = &glossary.terms[i];
+                    let chosen = editing == Some(i);
+                    div()
+                        .id(("glossary-term", i))
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .px_4()
+                        .py(px(theme::space::S))
+                        .when(i > 0, |d| d.border_t_1().border_color(line))
+                        .when(chosen, |d| d.bg(rgb(pal().selected)))
+                        .hover(|d| d.bg(rgb(pal().selected)))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, window, cx| this.edit_glossary_term(i, window, cx)))
+                        .child(div().flex_none().w(px(180.)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_ui().font_weight(gpui_kit::FontWeight::MEDIUM).child(term.text.clone()))
+                        .child(div().flex_1().min_w_0().flex().flex_wrap().gap_1().children(term.heard.iter().map(|h| {
+                            div().px(px(theme::space::S)).py(px(1.)).rounded(px(4.)).border_1().border_color(line).bg(rgb(pal().paper)).text_small().text_color(rgb(pal().muted)).child(h.clone())
+                        })))
+                        .child(Quiet::new(("glossary-remove", i)).icon("x", 10.).square(px(20.)).tooltip(t("delete")).on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.remove_glossary_term(i, window, cx);
+                        })))
+                        .into_any_element()
+                }).unwrap_or_else(|_| div().into_any_element())
+            })
+            .with_sizing_behavior(gpui_kit::ListSizingBehavior::Infer)
+            .w_full()
+            .max_h(px(300.));
             rows.push(list.into_any_element());
         }
         rows.push(
@@ -3370,8 +3495,7 @@ impl Workbench {
                         // Said while something is circled on the iPad: the command's words, never the draft line.
                         self.lasso_draft(draft);
                     } else if meeting == self.session().meeting() && self.editable() {
-                        let (offset, max) = (f32::from(self.transcript_scroll.offset().y), f32::from(self.transcript_scroll.max_offset().y));
-                        self.draft_follow = -offset >= max - 24.0;
+                        self.draft_follow = self.near_transcript_tail();
                         self.draft = Some(draft);
                         self.draft_at = Instant::now();
                         // Someone is still talking: a turn held for the board waits for them to finish.
@@ -3515,7 +3639,7 @@ impl Workbench {
             } else if at.elapsed() < JUMP_SCROLLING {
                 // A list scrolls only once it has been laid out, which the transcript may not have
                 // been if another panel was showing.
-                self.transcript_scroll.scroll_to_item(line);
+                self.reveal_transcript_line(line);
                 changed = true;
             }
         }
@@ -3525,26 +3649,12 @@ impl Workbench {
         }
         changed |= self.lasso_tick();
         if self.draft.is_some() && self.draft_follow && self.typing.is_empty() {
-            let (at, end) = (self.transcript_scroll.offset(), -self.transcript_scroll.max_offset().y);
-            let gap = end - at.y;
-            if cx.reduce_motion() || gap.abs() < px(1.) {
-                self.transcript_scroll.scroll_to_bottom();
-            } else {
-                self.transcript_scroll.set_offset(point(at.x, at.y + gap * 0.45));
-                changed = true;
-            }
+            changed |= self.follow_transcript(cx.reduce_motion());
         }
         if !self.typing.is_empty() {
             // The newest line decides whether the list follows.
             if self.typing.last().is_some_and(|t| t.follow) {
-                // Glide down to the newest line rather than jumping: a good part of the way each tick.
-                let (at, end) = (self.transcript_scroll.offset(), -self.transcript_scroll.max_offset().y);
-                let gap = end - at.y;
-                if cx.reduce_motion() || gap.abs() < px(1.) {
-                    self.transcript_scroll.scroll_to_bottom();
-                } else {
-                    self.transcript_scroll.set_offset(point(at.x, at.y + gap * 0.45));
-                }
+                self.follow_transcript(cx.reduce_motion());
             }
             // Each is kept a little past its last character, so the list is laid out before it stops following.
             let lines = &self.live.lines;
@@ -3782,7 +3892,13 @@ impl Workbench {
         cx.notify();
     }
 
-    fn copy_summary(&mut self, text: String, what: &str, cx: &mut Context<Self>) {
+    fn copy_summary(&mut self, markdown: bool, cx: &mut Context<Self>) {
+        let source = self.live.summary();
+        let (text, what) = if markdown {
+            (source.to_owned(), t("copied-the-markdown-source"))
+        } else {
+            (summary::plain_text(source), t("copied-as-plain-text"))
+        };
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
         self.summary.note = Some(what.to_string());
         cx.notify();
@@ -5162,6 +5278,9 @@ impl Workbench {
         self.jumped_line = None;
         self.typing.clear();
         self.typed.clear();
+        self.transcript_scroll.reset(0);
+        self.transcript_focus_row = None;
+        self.transcript_follow = true;
         self.live = live;
         self.live.adopt_summary_source(&fingerprint_of(&self.live));
         self.show_page_image();
@@ -7375,9 +7494,10 @@ impl Workbench {
             return self.ipad_speakers_panel(editable, cx);
         }
         let names = self.live.speakers();
+        let line_counts = self.live.speaker_line_counts();
         let rows = names.iter().enumerate().map(|(i, name)| {
             let chosen = self.speaker_chosen.as_deref() == Some(name.as_str());
-            let (lines, _, _) = self.live.speaker_impact(name);
+            let lines = line_counts.get(name.as_str()).copied().unwrap_or(0);
             let (picked, hovered) = (name.clone(), name.clone());
             // Recognised by a saved voice, saved a moment ago, or a voice not saved with the way to save it (round 8).
             let recognised = self.recognised_here(name);
@@ -7590,12 +7710,15 @@ fn owner_of(text: &str) -> (String, Option<String>) {
     (body[..open].trim_end().to_string(), (!nobody).then(|| name.to_string()))
 }
 
-fn summary_blocks(text: &str, group: &'static str, tick: Option<&Context<Workbench>>) -> Vec<gpui_kit::AnyElement> {
-    let blocks = summary::blocks(text);
+fn summary_blocks(blocks: &[Block], group: &'static str, tick: Option<&Context<Workbench>>) -> Vec<gpui_kit::AnyElement> {
     // A section with to-dos says how many are done beside its name.
     let progress = |from: usize| {
-        let todos: Vec<bool> = blocks[from + 1..].iter().take_while(|b| !matches!(b, Block::Heading(_))).filter_map(|b| if let Block::Todo { done, .. } = b { Some(*done) } else { None }).collect();
-        (!todos.is_empty()).then(|| format!("{}/{}", todos.iter().filter(|d| **d).count(), todos.len()))
+        let (done, total) = blocks[from + 1..]
+            .iter()
+            .take_while(|b| !matches!(b, Block::Heading(_)))
+            .filter_map(|b| if let Block::Todo { done, .. } = b { Some(*done) } else { None })
+            .fold((0, 0), |(done, total), ticked| (done + usize::from(ticked), total + 1));
+        (total > 0).then(|| format!("{done}/{total}"))
     };
     blocks
         .iter()
@@ -8421,7 +8544,7 @@ impl Workbench {
             self.summary.current = Some((id, changes, fingerprint_of(&self.live)));
         }
         let current = self.summary.current.as_ref().map_or("", |(_, _, value)| value.as_str());
-        let text = self.live.summary().to_string();
+        let text = self.live.summary();
         // A view-only meeting cannot change, and its board may not have been read in full.
         let stale = editable && !text.is_empty() && self.live.summary_source().is_some_and(|source| source != current);
         let draft_stale = self.summary.draft.as_ref().is_some_and(|(_, source)| source != current);
@@ -8559,10 +8682,9 @@ impl Workbench {
                 });
             let mut right: Vec<gpui_kit::AnyElement> = vec![];
             if has_text {
-                let (markdown, plain) = (text.clone(), summary::plain_text(&text));
                 let rows = vec![
-                    ipad_dialogs::MenuRow::new(t("copy-as-plain-text"), move |this, _, cx| this.copy_summary(plain.clone(), t("copied-as-plain-text"), cx)).glyph("ipad/copy"),
-                    ipad_dialogs::MenuRow::new(t("copy-the-markdown-source"), move |this, _, cx| this.copy_summary(markdown.clone(), t("copied-the-markdown-source"), cx)).glyph("ipad/export"),
+                    ipad_dialogs::MenuRow::new(t("copy-as-plain-text"), move |this, _, cx| this.copy_summary(false, cx)).glyph("ipad/copy"),
+                    ipad_dialogs::MenuRow::new(t("copy-the-markdown-source"), move |this, _, cx| this.copy_summary(true, cx)).glyph("ipad/export"),
                 ];
                 right.push(self.ipad_menu("copy-summary", tinted("copy-summary", "ipad/copy", true), rows, true, cx).into_any_element());
             }
@@ -8616,17 +8738,16 @@ impl Workbench {
                     .gap_1()
                     .flex_none()
                     .when(has_text && !editing, |d| {
-                        let (markdown, plain) = (text.clone(), summary::plain_text(&text));
                         // One copy button, which asks how: the two ways were an icon and the letters "MD" side by side.
                         let workbench = cx.entity().downgrade();
                         d.child(Button::new("copy-summary").small().ghost().icon(icon("copy")).tooltip(t("copy-as-plain-text")).dropdown_menu_with_anchor(gpui_kit::Anchor::TopRight, move |menu, _, _| {
-                            let (plain, markdown, a, b) = (plain.clone(), markdown.clone(), workbench.clone(), workbench.clone());
+                            let (a, b) = (workbench.clone(), workbench.clone());
                             menu.min_w(px(220.))
                                 .item(PopupMenuItem::new(t("copy-as-plain-text")).on_click(move |_, _, cx| {
-                                    let _ = a.update(cx, |this, cx| this.copy_summary(plain.clone(), t("copied-as-plain-text"), cx));
+                                    let _ = a.update(cx, |this, cx| this.copy_summary(false, cx));
                                 }))
                                 .item(PopupMenuItem::new(t("copy-the-markdown-source")).on_click(move |_, _, cx| {
-                                    let _ = b.update(cx, |this, cx| this.copy_summary(markdown.clone(), t("copied-the-markdown-source"), cx));
+                                    let _ = b.update(cx, |this, cx| this.copy_summary(true, cx));
                                 }))
                         }))
                     })
@@ -8637,8 +8758,14 @@ impl Workbench {
                     .when(editing, |d| d.child(Quiet::new("edit-summary").solid().label(t("done")).on_click(cx.listener(|this, _, window, cx| this.edit_summary(window, cx))))),
             );
         let tick = editable.then_some(&*cx);
-        let reading = (!editing).then(|| summary_blocks(&text, "todo", tick)).unwrap_or_default();
-        let proposed = self.summary.draft.as_ref().map(|(draft, _)| summary_blocks(draft, "draft-todo", None));
+        let reading = if editing {
+            Vec::new()
+        } else {
+            self.summary.reading.update(text);
+            summary_blocks(&self.summary.reading.blocks, "todo", tick)
+        };
+        self.summary.proposed.update(self.summary.draft.as_ref().map_or("", |(draft, _)| draft.as_str()));
+        let proposed = self.summary.draft.as_ref().map(|_| summary_blocks(&self.summary.proposed.blocks, "draft-todo", None));
         let empty = !has_text && !editing && busy.is_none() && self.summary.draft.is_none() && self.summary.cleared.is_none();
         let body = div()
             .id("summary-body")
@@ -9063,6 +9190,314 @@ impl Render for Workbench {
 }
 
 impl Workbench {
+    fn library_list_intro(&self, query_empty: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        div().flex().flex_col()
+            .when(self.store.is_none(), |d| {
+                d.child(div().p_2().text_ui().text_color(rgb(pal().faint)).child(t("this-is-a-sample-which")))
+            })
+            .when(self.store.is_some() && query_empty, |d| {
+                let own: Vec<(String, Vec<String>, Option<usize>)> = templates()
+                    .into_iter()
+                    .map(|(n, t)| (n.to_string(), t, None))
+                    .chain(self.form.saved.templates.iter().enumerate().map(|(i, (n, t))| (n.clone(), t.clone(), Some(i))))
+                    .collect();
+                let has_topics = self.live.graph.nodes.iter().any(|n| n.kind == Kind::Topic);
+                let section = |name: &'static str| div().pt_2().pb_3().font_family(theme::MONO).text_label().text_color(rgb(pal().faint)).child(name.to_uppercase());
+                // Templates as cards, rows of three, or two when that leaves none alone; the page is at most
+                // LIBRARY_W wide.
+                let count = own.len() + usize::from(has_topics);
+                let per_row = if count % 4 != 1 || count < 4 { 4.0 } else { 3.0 };
+                let card_w = (LIBRARY_W - (per_row - 1.0) * 8.0) / per_row;
+                d.child(section(t("start-from-a-template")))
+                    .child(
+                        // A grid, so the cards fill the column edge to edge whatever its width.
+                        div()
+                            .grid()
+                            .grid_cols(per_row as u16)
+                            .gap_2()
+                            .pb_6()
+                            .children(own.into_iter().enumerate().map(|(i, (name, topics, saved))| {
+                                let tip = topics.join(" · ");
+                                let started = topics.clone();
+                                div()
+                                    .relative()
+                                    .group("template")
+                                    .child(
+                                        template_card(("template", i), name, &topics, card_w)
+                                            .w_full()
+                                            .h_full()
+                                            .relative()
+                                            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                                            .on_hover(cx.listener(move |this, over: &bool, _, cx| this.hover(gpui_kit::ElementId::NamedInteger("template".into(), i as u64), *over, cx)))
+                                            .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(started.clone(), cx)))
+                                            // Lifting off the page under the pointer: up a little, its shadow fading in.
+                                            .with_spring(("template-lift", i), SpringAnimation::new(motion::SNAP).to(self.hovered == Some(gpui_kit::ElementId::NamedInteger("template".into(), i as u64))), |d, t| {
+                                                d.top(px(-2. * t.0)).shadow(theme::shadow_at(theme::Lift::Float, t.0))
+                                            }),
+                                    )
+                                    // A template the user kept can be let go of, from its corner.
+                                    .when_some(saved, |d, index| {
+                                        d.child(
+                                            div()
+                                                .id(("forget-template", index))
+                                                .absolute()
+                                                .top(px(6.))
+                                                .right(px(6.))
+                                                .size(px(18.))
+                                                .flex()
+                                                .items_center()
+                                                .justify_center()
+                                                .rounded_full()
+                                                .bg(rgb(pal().surface))
+                                                .opacity(0.)
+                                                .group_hover("template", |s| s.opacity(1.))
+                                                .cursor_pointer()
+                                                .child(icon("x").size(px(9.)).text_color(rgb(pal().muted)))
+                                                .tooltip(|window, cx| Tooltip::new(t("forget-this-template")).build(window, cx))
+                                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    cx.stop_propagation();
+                                                    this.forget_template(index, cx)
+                                                })),
+                                        )
+                                    })
+                            }))
+                            .when(has_topics, |d| {
+                                d.child(
+                                    div()
+                                        .id("save-template")
+                                        .w_full()
+                                        .min_h(px(92.))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .gap_2()
+                                        .rounded(px(3.))
+                                        .border_1()
+                                        .border_dashed()
+                                        .border_color(rgb(pal().faint))
+                                        .cursor_pointer()
+                                        .text_small()
+                                        .text_color(rgb(pal().muted))
+                                        .hover(|d| d.text_color(rgb(pal().text)).border_color(rgb(pal().text)))
+                                        .px_4()
+                                        .on_click(cx.listener(|this, _, _, cx| this.save_template(cx)))
+                                        .child(icon("plus").size(px(11.)).flex_none())
+                                        .child(div().min_w_0().text_center().child(t("keep-this-board-s-topics"))),
+                                )
+                            }),
+                    )
+            })
+            .when(self.store.is_some() && self.library.is_empty(), |d| {
+                d.child(div().py_4().text_ui().text_color(rgb(pal().faint)).child(t("no-meetings-yet-a-meeting")))
+            })
+            .into_any_element()
+    }
+
+    fn library_search_hit_row(&self, i: usize, heading: Option<&'static str>, found: &alcyo_search::service::Found, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let place = match &found.source {
+            alcyo_search::Source::Transcript { .. } => t("transcript"),
+            alcyo_search::Source::Board { .. } => t("board-2"),
+            alcyo_search::Source::Summary { .. } => t("summary"),
+        };
+        let snippet: String = found.text.split('\n').map(|l| l.trim()).collect::<Vec<_>>().join("  ").chars().take(180).collect();
+        let open = found.clone();
+        div()
+            .flex()
+            .flex_col()
+            .when_some(heading, |d, name| {
+                d.child(div().pt_5().pb_2().text_small().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(pal().muted)).border_b_1().border_color(rgb(pal().line)).child(name))
+            })
+            .child(
+                div()
+                    .id(("found", i))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .px_3()
+                    .py_3()
+                    .border_b_1()
+                    .border_color(rgb(pal().line))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(rgb(pal().selected)))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(div().text_ui().overflow_hidden().whitespace_nowrap().child(found.title.clone()))
+                            .child(div().font_family(theme::MONO).text_small().text_color(rgb(pal().faint)).child(place)),
+                    )
+                    .child(div().text_small().text_color(rgb(pal().muted)).child(snippet))
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_found(&open, cx))),
+            )
+            .into_any_element()
+    }
+
+    fn library_status_row(&self, query_empty: bool, empty: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .when(self.search.as_ref().is_some_and(|s| s.asking) && !query_empty, |d| {
+                d.child(div().p_2().text_ui().text_color(rgb(pal().faint)).child(t("searching-what-was-said")))
+            })
+            .when(!self.library.is_empty() && empty && self.search.as_ref().is_none_or(|s| s.hits.is_empty() && !s.asking), |d| {
+                d.child(div().p_2().text_ui().text_color(rgb(pal().faint)).child(if self.search.is_some() { t("nothing-in-the-meetings-names") } else { t("no-meeting-has-that-in") }))
+            })
+            .when_some(self.deleted_meeting.clone(), |d, (_, title)| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .my_2()
+                        .px_3()
+                        .py_2()
+                        .bg(rgb(pal().selected))
+                        .text_small()
+                        .child(ta!("deleted-title", title = title.to_string()))
+                        .child(button("restore-meeting", t("undo")).on_click(cx.listener(|this, _, _, cx| this.restore_meeting(cx)))),
+                )
+            })
+            .into_any_element()
+    }
+
+    fn library_meeting_row(&self, i: usize, m: &Info, group: usize, pinned: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let id = m.id.clone();
+        let current = id == self.live.id();
+        let confirming = self.confirm_delete.as_deref() == Some(id.as_str());
+        let (pin_id, delete_id, sure_id, folder_id) = (id.clone(), id.clone(), id.clone(), id.clone());
+        // When, as the group says it: the time today and yesterday, the date before; then how long.
+        let when = if group == 1 || group == 2 { local_time(m.updated_at).split(' ').nth(1).unwrap_or_default().to_string() } else { local_time(m.updated_at).split(' ').next().unwrap_or_default().to_string() };
+        let detail = match &m.read_error {
+            Some(error) => crate::ta!("could-not-be-read-and", error = format!("{error}")),
+            None if m.pages > 1 => format!("{when} · {} · {}", ta!("line-count", n = m.lines), ta!("board-count", n = m.pages)),
+            None => format!("{when} · {}", ta!("line-count", n = m.lines)),
+        };
+        // A row of a list: the name with when and how long under it, its actions on the right.
+        let row = div()
+            .id(("meeting", i))
+            .group("meeting-row")
+            .relative()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_4()
+            .px_3()
+            .py(px(theme::space::M))
+            // Rows of a list, each ruled off from the next; the meeting on the board is in the heavier weight.
+            .border_b_1()
+            .border_color(rgb(pal().line))
+            .when(m.read_error.is_none(), |d| d.cursor_pointer().hover(|d| d.bg(rgb(pal().hover))))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .min_w_0()
+                    .child(div().text_body().overflow_hidden().whitespace_nowrap().text_ellipsis().when(m.read_error.is_some(), |d| d.text_color(rgb(pal().muted))).child(m.title.clone()))
+                    .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(theme::MONO).text_meta().text_color(rgb(if m.read_error.is_some() { pal().danger } else { pal().faint })).child(detail)),
+            )
+            // A pinned meeting asks first, in its own row.
+            .when(confirming, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .flex_none()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(div().text_small().text_color(rgb(pal().muted)).child(t("delete-this-pinned-meeting")))
+                        .child(Quiet::new(("confirm-delete", i)).danger().label(t("delete")).on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.delete_meeting(&sure_id, cx);
+                        })))
+                        .child(Quiet::new(("cancel-delete", i)).label(t("cancel")).on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.confirm_delete = None;
+                            cx.notify();
+                        }))),
+                )
+            })
+            .when(!confirming, |d| d.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_none()
+                    // Who was there: the first few speakers' badges, overlapping a little, in a slot of their
+                    // own so they line up from row to row whatever actions follow.
+                    .child(div().w(px(84.)).flex().items_center().justify_end().mr_2().children(m.speakers.iter().enumerate().map(|(k, s)| {
+                        div().when(k > 0, |d| d.ml(px(-4.))).rounded_full().border_2().border_color(rgb(pal().paper)).child(speaker_badge(&m.speakers, s))
+                    })))
+                    // Shown on hover, and the pin stays once a meeting is pinned, in ink: red is for recording and
+                    // for what is marked on the board.
+                    .when(self.store.is_some(), |d| {
+                        d.child(
+                            div()
+                                .id(("pin-meeting", i))
+                                .p_1()
+                                .cursor_pointer()
+                                .when(!pinned, |d| d.opacity(0.).group_hover("meeting-row", |s| s.opacity(1.)))
+                                .child(icon("pin").size_3().text_color(rgb(if pinned { pal().text } else { pal().faint })))
+                                .tooltip(move |window, cx| Tooltip::new(if pinned { t("unpin") } else { t("pin-to-the-top") }).build(window, cx))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.pin_meeting(&pin_id, cx);
+                                })),
+                        )
+                    })
+                                    // Its folder, with its pictures and its audio; a meeting with neither shows its file instead.
+                    .when(self.store.is_some(), |d| {
+                        let id = folder_id.clone();
+                        d.child(
+                            div()
+                                .id(("meeting-folder", i))
+                                .p_1()
+                                .cursor_pointer()
+                                .opacity(0.)
+                                .group_hover("meeting-row", |s| s.opacity(1.))
+                                .child(icon("folder").size_3().text_color(rgb(pal().faint)))
+                                .tooltip(|window, cx| Tooltip::new(t("open-its-folder-the-meeting")).build(window, cx))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.open_meeting_folder(&id, cx);
+                                })),
+                        )
+                    })
+                    // The open meeting cannot be deleted from here; its gap keeps the row's actions in line.
+                    .when(self.store.is_some() && current, |d| d.child(div().flex_none().size(px(20.))))
+                    .when(self.store.is_some() && !current, |d| {
+                        d.child(
+                            div()
+                                .id(("delete-meeting", i))
+                                .p_1()
+                                .cursor_pointer()
+                                .opacity(0.)
+                                .group_hover("meeting-row", |s| s.opacity(1.))
+                                .child(icon("trash").size_3().text_color(rgb(pal().faint)))
+                                .tooltip(|window, cx| Tooltip::new(t("delete")).build(window, cx))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if pinned {
+                                        this.confirm_delete = Some(delete_id.clone());
+                                        cx.notify();
+                                    } else {
+                                        this.delete_meeting(&delete_id, cx);
+                                    }
+                                })),
+                        )
+                    }),
+            ))
+            .when(m.read_error.is_none(), |d| d.on_click(cx.listener(move |this, _, _, cx| this.open_meeting(&id, cx))));
+        row.into_any_element()
+    }
+
     fn render_main(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         // The desktop's first run asks for the voice packs before anything else.
         if !crate::platform::ipad_layout() {
@@ -10477,36 +10912,53 @@ impl Workbench {
             times
         };
         let replay_bar = self.replay_bar(window, cx);
-        let transcript = div()
-            .id("transcript")
-            .track_scroll(&self.transcript_scroll)
-            .flex_1()
-            .overflow_y_scroll()
-            // A little larger on the iPad, read at arm's length.
-            .map(|d| if ipad { d.px(px(18.)).pt(px(6.)).pb(px(12.)).gap(px(16.)) } else { d.p_4().gap_4() })
-            .flex()
-            .flex_col()
-            .when(shown_lines == 0 && self.draft.is_none(), |d| {
-                d.child(
-                    div()
-                        .flex_1()
+        // The final item holds live draft text and lasso commands. Keeping it at a fixed
+        // index relative to the end lets the list follow it even while its height changes.
+        let follow = self.near_transcript_tail();
+        let item_count = shown_lines + 1;
+        let old_count = self.transcript_scroll.item_count();
+        if old_count != item_count {
+            let first_changed = old_count.min(item_count).saturating_sub(1);
+            self.transcript_scroll.splice(first_changed..old_count, item_count - first_changed);
+            if follow && self.typing.is_empty() {
+                self.transcript_scroll.scroll_to_end();
+            }
+        }
+        let focus_row = self.edit.editing.as_ref().filter(|(i, _)| ipad && editable && *i < shown_lines);
+        let focused_index = focus_row.map(|(i, _)| *i);
+        if self.transcript_focus_row != focused_index {
+            if let Some(i) = self.transcript_focus_row.filter(|&i| i < shown_lines) {
+                self.transcript_scroll.splice(i..i + 1, 1);
+            }
+            if let Some((i, field)) = focus_row {
+                let focus = gpui_kit::Focusable::focus_handle(field.read(cx), cx);
+                self.transcript_scroll.splice_focusable(*i..*i + 1, [Some(focus)]);
+            }
+            self.transcript_focus_row = focused_index;
+        }
+        let imported_from = if self.live.import_info().is_null() { None } else { self.live.audio().first().map(|(_, start, _)| *start) };
+        let workbench = cx.entity().downgrade();
+        let transcript_speakers = speakers.clone();
+        let rows = gpui_kit::list(self.transcript_scroll.clone(), move |i, _, cx| {
+            workbench.update(cx, |this, cx| {
+                if i == shown_lines {
+                    let lasso = this.lasso_row(cx);
+                    let draft = this.draft.as_ref().filter(|_| this.replay.is_none());
+                    return div()
                         .flex()
                         .flex_col()
-                        .items_center()
-                        .justify_center()
-                        .gap_1()
-                        .text_center()
-                        .child(div().text_ui().child(t("nothing-said-yet")))
-                        .child(div().max_w(px(220.)).text_small().text_color(rgb(pal().muted)).child(t("what-is-heard-or-typed"))),
-                )
-            })
-            .children(self.live.lines[..shown_lines].iter().enumerate().map(|(i, l)| {
-                let imported_from = (!self.live.import_info().is_null()).then(|| self.live.audio().first().map(|(_, start, _)| *start)).flatten();
-                // Deleted lines, and lines merged into another, stay in the meeting but not in the transcript (#362):
-                // an empty place keeps every other line at its index, which scrolling to a line counts by.
+                        .gap_4()
+                        .when(shown_lines > 0 && (lasso.is_some() || draft.is_some()), |d| d.pt_4())
+                        .when_some(lasso, |d, row| d.child(row))
+                        .when_some(draft, |d, draft| {
+                            d.child(div().id("draft-line").pl(px(if ipad { 32. } else { 28. })).text_body().when(ipad, |d| d.text_size(px(15.))).line_height(gpui_kit::relative(1.5)).text_color(rgb(pal().faint)).child(format!("{}▍", draft.text)))
+                        })
+                        .into_any_element();
+                }
+                // Keep the original indices for jump-to-source and transcript editing.
+                let l = &this.live.lines[i];
                 if alcyo_meetings::is_gone(l) {
-                    // Taking back the gap the list puts before it.
-                    return div().mt(px(-16.)).into_any_element();
+                    return div().into_any_element();
                 }
                 // Kept with the line since lines carried their time; before that, read off the board's steps.
                 let said_at = l["at"].as_f64().or_else(|| said_times.get(i).copied().flatten());
@@ -10515,37 +10967,36 @@ impl Workbench {
                 let drawn = !l["ms"].is_null() && !l["failed"].as_bool().unwrap_or(false);
                 // A note about a change made by hand is shown in the language shown now.
                 let text = crate::i18n::line_text(l);
-                let typing = self.typing.iter().find(|t| t.line == i && t.animate).map(Typing::chars).filter(|&n| n < text.chars().count());
+                let typing = this.typing.iter().find(|t| t.line == i && t.animate).map(Typing::chars).filter(|&n| n < text.chars().count());
                 let writing = typing.is_some();
                 let text = match typing {
                     Some(n) => format!("{}▍", text.chars().take(n).collect::<String>()),
                     None => text,
                 };
-                let note = if l["failed"].as_bool().unwrap_or(false) || last_waiting == Some(i) { line_note(l, self.preparing.is_some()) } else { String::new() };
+                let note = if l["failed"].as_bool().unwrap_or(false) || last_waiting == Some(i) { line_note(l, this.preparing.is_some()) } else { String::new() };
                 // Every line's words keep to one column, under the speaker's name: a line without a speaker too,
                 // and a note such as an imported recording's part or a stretch missing from it.
                 let column = px(if ipad { 32. } else { 28. });
-                let jumped = self.jumped_line.is_some_and(|(line, _)| line == i);
+                let jumped = this.jumped_line.is_some_and(|(line, _)| line == i);
                 // Lines in a row from one speaker share the first one's header, as a paragraph does.
                 let speaker = l["speaker"].as_str().filter(|s| !s.is_empty());
-                let before = self.live.lines[..i].iter().rposition(|p| !alcyo_meetings::is_gone(p));
-                let same_as_before = speaker.is_some() && before.is_some_and(|b| self.live.lines[b]["speaker"].as_str() == speaker) && !l["manual"].as_bool().unwrap_or(false);
+                let before = this.live.lines[..i].iter().rposition(|p| !alcyo_meetings::is_gone(p));
+                let same_as_before = speaker.is_some() && before.is_some_and(|b| this.live.lines[b]["speaker"].as_str() == speaker) && !l["manual"].as_bool().unwrap_or(false);
                 // Editing the transcript on the iPad (transcript_edit.rs): held for a menu, edited in place, picked.
                 let edits = ipad && editable;
-                let picked = edits && self.edit.picked.contains(&i);
-                let field = if edits { self.line_field(i) } else { None };
-                div()
+                let picked = edits && this.edit.picked.contains(&i);
+                let field = if edits { this.line_field(i) } else { None };
+                let row = div()
                     .flex()
                     .flex_col()
                     .relative()
-                    .when(edits && self.edit.selecting, |d| d.ml(px(30.)))
+                    .when(edits && this.edit.selecting, |d| d.ml(px(30.)))
                     .when(picked, |d| {
                         let mut tint: Hsla = rgb(pal().accent).into();
                         tint.a = 0.08;
                         d.rounded(px(10.)).bg(tint)
                     })
-                    .when_some(edits.then(|| self.pick_circle(i)).flatten(), |d, circle| d.child(circle))
-                    .when(same_as_before, |d| d.mt(px(-10.)))
+                    .when_some(edits.then(|| this.pick_circle(i)).flatten(), |d, circle| d.child(circle))
                     .when(jumped, |d| d.rounded(px(2.)).bg(rgb(pal().jumped)))
                     .when_some(speaker.filter(|_| !same_as_before).map(str::to_string), |d, name| {
                         let (picked, hovered) = (name.clone(), name.clone());
@@ -10558,11 +11009,11 @@ impl Workbench {
                                 .gap_2()
                                 .mb_1()
                                 .cursor_pointer()
-                                .child(if ipad { ipad::who(&speakers, &name, 24., drawn).into_any_element() } else { line_badge(&speakers, &name, drawn).into_any_element() })
+                                .child(if ipad { ipad::who(&transcript_speakers, &name, 24., drawn).into_any_element() } else { line_badge(&transcript_speakers, &name, drawn).into_any_element() })
                                 // A speaker known only by a letter is named as one, rather than the letter twice.
                                 .child(div().text_ui().font_weight(if ipad { gpui_kit::FontWeight::SEMIBOLD } else { gpui_kit::FontWeight::MEDIUM }).child(if name.chars().count() == 1 { ta!("speaker-letter", name = name.clone()) } else { name.clone() }))
                                 // Named by a saved voice (round 8).
-                                .when(self.recognised_here(&name), |d| d.child(div().text_color(rgb(pal().faint)).child(icon("ipad/waveform").size(px(12.)))))
+                                .when(this.recognised_here(&name), |d| d.child(div().text_color(rgb(pal().faint)).child(icon("ipad/waveform").size(px(12.)))))
                                 .map(|d| match (writing, said_at) {
                                     (true, _) => d.child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().danger)).child(t("now"))),
                                     // An imported recording's lines say where in it they were said (round 8).
@@ -10591,7 +11042,7 @@ impl Workbench {
                             field
                         } else if writing {
                             line.text_color(rgb(pal().faint)).into_any_element()
-                        } else if !manual && self.typed.contains(&i) {
+                        } else if !manual && this.typed.contains(&i) {
                             line.with_animation(("line-settle", i), motion::ease(motion::BASE), |d, t| d.text_color(motion::mix(pal().faint, pal().text, t))).into_any_element()
                         } else {
                             line.into_any_element()
@@ -10600,16 +11051,16 @@ impl Workbench {
                     // A name written the saved way says how it was heard; a missing stretch can be tried again (round 8).
                     .map(|d| {
                         // The note on a name put right, and the Edited tag of a line changed by hand, share one line.
-                        let tag = editable.then(|| self.edited_tag(i, cx)).flatten();
-                        match (self.names_note(l), tag) {
+                        let tag = editable.then(|| this.edited_tag(i, cx)).flatten();
+                        match (this.names_note(l), tag) {
                             (None, None) => d,
                             (note, tag) => d.child(div().pl(px(if ipad { 32. } else { 28. })).pt(px(3.)).flex().flex_wrap().items_center().gap(px(10.)).when_some(note, |d, n| d.child(n)).when_some(tag, |d, t| d.child(t))),
                         }
                     })
-                    .when_some(self.missing_retry(i, l, cx), |d, retry| d.child(div().pl(px(if ipad { 32. } else { 28. })).child(retry)))
-                    .when_some(editable.then(|| self.heard_note(i, cx)).flatten(), |d, note| d.child(note))
-                    .when_some(edits.then(|| self.line_status(i, cx)).flatten(), |d, status| d.child(status))
-                    .when_some(edits.then(|| self.line_menu(i, cx)).flatten(), |d, menu| d.child(menu))
+                    .when_some(this.missing_retry(i, l, cx), |d, retry| d.child(div().pl(px(if ipad { 32. } else { 28. })).child(retry)))
+                    .when_some(editable.then(|| this.heard_note(i, cx)).flatten(), |d, note| d.child(note))
+                    .when_some(edits.then(|| this.line_status(i, cx)).flatten(), |d, status| d.child(status))
+                    .when_some(edits.then(|| this.line_menu(i, cx)).flatten(), |d, menu| d.child(menu))
                     // Someone heard under this line: their words are lost, but not that they spoke (#295).
                     .when_some(also_note(l).filter(|_| !manual), |d, also| d.child(div().pl(px(28.)).text_small().text_color(rgb(pal().faint)).child(also)))
                     .when(!note.is_empty() && !manual, |d| {
@@ -10620,17 +11071,33 @@ impl Workbench {
                             return d.child(div().mt_1().flex().child(ipad_dialogs::pill(("retry-line", i), t("draw-it-again"), ipad_dialogs::Look::Plain, Some("ipad/redo")).h(px(36.)).px(px(14.)).text_size(px(13.5)).on_click(cx.listener(move |this, _, _, cx| this.retry_line(i, cx)))));
                         }
                         d.child(div().mt_1().child(button(("retry-line", i), t("draw-it-again")).on_click(cx.listener(move |this, _, _, cx| this.retry_line(i, cx)))))
-                    })
-                    // The newest line rises a little into place as it arrives. Every line keeps the same wrapper, so
-                    // nothing inside it starts over when a newer line arrives; only the newest has any time to move.
-                    .with_animation(("line-in", i), motion::ease(if i + 1 == shown_lines { motion::BASE } else { Duration::from_millis(1) }), |d, t| d.relative().top(px(6. * (1. - t))).opacity(t))
-                    .into_any_element()
-            }))
-            // A command said over a circle, in place of the draft line: below the meeting's lines, never among them.
-            .when_some(self.lasso_row(cx), |d, row| d.child(row))
-            // What is being said now: faint, unnamed until its sentence arrives with a speaker, and never saved.
-            .when_some(self.draft.as_ref().filter(|_| self.replay.is_none()).map(|d| d.text.clone()), |d, text| {
-                d.child(div().id("draft-line").pl(px(if ipad { 32. } else { 28. })).text_body().when(ipad, |d| d.text_size(px(15.))).line_height(gpui_kit::relative(1.5)).text_color(rgb(pal().faint)).child(format!("{text}▍")))
+                    });
+                let row = if i + 1 == shown_lines && this.typing.iter().any(|typing| typing.line == i) {
+                    row.with_animation(("line-in", i), motion::ease(motion::BASE), |d, t| d.relative().top(px(6. * (1. - t))).opacity(t)).into_any_element()
+                } else {
+                    row.into_any_element()
+                };
+                div().pt(px(if same_as_before { 6. } else if before.is_some() { 16. } else { 0. })).child(row).into_any_element()
+            }).unwrap_or_else(|_| div().into_any_element())
+        })
+        .min_h_0()
+        .flex_1()
+        .map(|d| if ipad { d.px(px(18.)).pt(px(6.)).pb(px(12.)) } else { d.p_4() });
+        let transcript = div().id("transcript").relative().flex().flex_col().flex_1().min_h_0().child(rows)
+            .when(shown_lines == 0 && self.draft.is_none(), |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap_1()
+                        .text_center()
+                        .child(div().text_ui().child(t("nothing-said-yet")))
+                        .child(div().max_w(px(220.)).text_small().text_color(rgb(pal().muted)).child(t("what-is-heard-or-typed"))),
+                )
             });
         // Building every meeting's search index takes a while, so the board and the library say so until it is done.
         let building = self.search.as_ref().and_then(|s| s.building.map(|total| (s.indexing.unwrap_or((0, total)), s.held)));
@@ -10641,7 +11108,61 @@ impl Workbench {
         // Pinned meetings first, in the order they were pinned; the rest stay newest first.
         let pin_rank = |id: &str| self.pinned.iter().position(|p| p == id).unwrap_or(usize::MAX);
         found.sort_by_key(|(_, m)| pin_rank(&m.id));
-        let mut last_group: Option<usize> = None;
+        let today = chrono::Local::now().date_naive();
+        let mut last_group = None;
+        let rows: Vec<_> = found.into_iter().map(|(i, m)| {
+            use chrono::TimeZone;
+            let pinned = pin_rank(&m.id) != usize::MAX;
+            let group = if pinned { 0 } else {
+                1 + chrono::Local.timestamp_millis_opt(m.updated_at as i64).single()
+                    .map_or(2, |t| (today - t.date_naive()).num_days().clamp(0, 2)) as usize
+            };
+            let heading = last_group != Some(group);
+            last_group = Some(group);
+            (i, group, heading, pinned)
+        }).collect();
+        enum LibraryRow {
+            Intro,
+            SearchHit { index: usize, heading: Option<&'static str>, found: alcyo_search::service::Found },
+            Status,
+            Meeting { index: usize, group: usize, heading: bool, pinned: bool },
+            Bottom,
+        }
+        let query_empty = query.is_empty();
+        let meetings_empty = rows.is_empty();
+        let has_topics = self.live.graph.nodes.iter().any(|n| n.kind == Kind::Topic);
+        let show_asking = self.search.as_ref().is_some_and(|s| s.asking) && !query_empty;
+        let show_empty = !self.library.is_empty() && meetings_empty && self.search.as_ref().is_none_or(|s| s.hits.is_empty() && !s.asking);
+        let mut items = Vec::with_capacity(rows.len() + 3);
+        items.push(LibraryRow::Intro);
+        if !query_empty {
+            if let Some(hits) = self.search.as_ref().filter(|s| !s.hits.is_empty()).map(|s| &s.hits) {
+                let (stands, said): (Vec<_>, Vec<_>) = hits.iter().enumerate().partition(|(_, f)| f.stands());
+                for (pos, (index, found)) in stands.into_iter().enumerate() {
+                    items.push(LibraryRow::SearchHit { index, heading: (pos == 0).then_some(t("where-things-stand")), found: found.clone() });
+                }
+                for (pos, (index, found)) in said.into_iter().enumerate() {
+                    items.push(LibraryRow::SearchHit { index, heading: (pos == 0).then_some(t("what-was-said")), found: found.clone() });
+                }
+            }
+        }
+        if show_asking || show_empty || self.deleted_meeting.is_some() {
+            items.push(LibraryRow::Status);
+        }
+        items.extend(rows.into_iter().map(|(index, group, heading, pinned)| LibraryRow::Meeting { index, group, heading, pinned }));
+        items.push(LibraryRow::Bottom);
+        let library_keys: Vec<u64> = items.iter().map(|item| match item {
+            LibraryRow::Intro => row_key(&(0u8, self.store.is_some(), query_empty, self.library.is_empty(), self.form.saved.templates.len(), has_topics)),
+            LibraryRow::SearchHit { index, heading, found } => row_key(&(1u8, *index, *heading, &found.meeting, &found.title, &found.text)),
+            LibraryRow::Status => row_key(&(2u8, show_asking, show_empty, self.search.is_some(), self.deleted_meeting.as_ref().map(|(id, _)| id.as_str()))),
+            LibraryRow::Meeting { index, group, heading, pinned } => {
+                let m = &self.library[*index];
+                row_key(&(3u8, &m.id, &m.title, m.updated_at.to_bits(), *group, *heading, *pinned))
+            }
+            LibraryRow::Bottom => row_key(&4u8),
+        }).collect();
+        self.library_scroll.sync(library_keys);
+        let workbench = cx.entity().downgrade();
         let library = div()
             .id("library")
             .flex_1()
@@ -10667,323 +11188,23 @@ impl Workbench {
                         .child(format!("{text} {done} / {total}")),
                 )
             })
-            .child(
-                div()
-                    .id("library-list")
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .pb_8()
-                    .flex()
-                    .flex_col()
-                    .when(self.store.is_none(), |d| {
-                        d.child(div().p_2().text_ui().text_color(rgb(pal().faint)).child(t("this-is-a-sample-which")))
-                    })
-                    .when(self.store.is_some() && query.is_empty(), |d| {
-                        let own: Vec<(String, Vec<String>, Option<usize>)> = templates()
-                            .into_iter()
-                            .map(|(n, t)| (n.to_string(), t, None))
-                            .chain(self.form.saved.templates.iter().enumerate().map(|(i, (n, t))| (n.clone(), t.clone(), Some(i))))
-                            .collect();
-                        let has_topics = self.live.graph.nodes.iter().any(|n| n.kind == Kind::Topic);
-                        let section = |name: &'static str| div().pt_2().pb_3().font_family(theme::MONO).text_label().text_color(rgb(pal().faint)).child(name.to_uppercase());
-                        // Templates as cards, rows of three, or two when that leaves none alone; the page is at most
-                        // LIBRARY_W wide.
-                        let count = own.len() + usize::from(has_topics);
-                        let per_row = if count % 4 != 1 || count < 4 { 4.0 } else { 3.0 };
-                        let card_w = (LIBRARY_W - (per_row - 1.0) * 8.0) / per_row;
-                        d.child(section(t("start-from-a-template")))
-                            .child(
-                                // A grid, so the cards fill the column edge to edge whatever its width.
-                                div()
-                                    .grid()
-                                    .grid_cols(per_row as u16)
-                                    .gap_2()
-                                    .pb_6()
-                                    .children(own.into_iter().enumerate().map(|(i, (name, topics, saved))| {
-                                        let tip = topics.join(" · ");
-                                        let started = topics.clone();
-                                        div()
-                                            .relative()
-                                            .group("template")
-                                            .child(
-                                                template_card(("template", i), name, &topics, card_w)
-                                                    .w_full()
-                                                    .h_full()
-                                                    .relative()
-                                                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                                                    .on_hover(cx.listener(move |this, over: &bool, _, cx| this.hover(gpui_kit::ElementId::NamedInteger("template".into(), i as u64), *over, cx)))
-                                                    .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(started.clone(), cx)))
-                                                    // Lifting off the page under the pointer: up a little, its shadow fading in.
-                                                    .with_spring(("template-lift", i), SpringAnimation::new(motion::SNAP).to(self.hovered == Some(gpui_kit::ElementId::NamedInteger("template".into(), i as u64))), |d, t| {
-                                                        d.top(px(-2. * t.0)).shadow(theme::shadow_at(theme::Lift::Float, t.0))
-                                                    }),
-                                            )
-                                            // A template the user kept can be let go of, from its corner.
-                                            .when_some(saved, |d, index| {
-                                                d.child(
-                                                    div()
-                                                        .id(("forget-template", index))
-                                                        .absolute()
-                                                        .top(px(6.))
-                                                        .right(px(6.))
-                                                        .size(px(18.))
-                                                        .flex()
-                                                        .items_center()
-                                                        .justify_center()
-                                                        .rounded_full()
-                                                        .bg(rgb(pal().surface))
-                                                        .opacity(0.)
-                                                        .group_hover("template", |s| s.opacity(1.))
-                                                        .cursor_pointer()
-                                                        .child(icon("x").size(px(9.)).text_color(rgb(pal().muted)))
-                                                        .tooltip(|window, cx| Tooltip::new(t("forget-this-template")).build(window, cx))
-                                                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                                            cx.stop_propagation();
-                                                            this.forget_template(index, cx)
-                                                        })),
-                                                )
-                                            })
-                                    }))
-                                    .when(has_topics, |d| {
-                                        d.child(
-                                            div()
-                                                .id("save-template")
-                                                .w_full()
-                                                .min_h(px(92.))
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .gap_2()
-                                                .rounded(px(3.))
-                                                .border_1()
-                                                .border_dashed()
-                                                .border_color(rgb(pal().faint))
-                                                .cursor_pointer()
-                                                .text_small()
-                                                .text_color(rgb(pal().muted))
-                                                .hover(|d| d.text_color(rgb(pal().text)).border_color(rgb(pal().text)))
-                                                .px_4()
-                                                .on_click(cx.listener(|this, _, _, cx| this.save_template(cx)))
-                                                .child(icon("plus").size(px(11.)).flex_none())
-                                                .child(div().min_w_0().text_center().child(t("keep-this-board-s-topics"))),
-                                        )
-                                    }),
-                            )
-                    })
-                    .when(self.store.is_some() && self.library.is_empty(), |d| {
-                        d.child(div().py_4().text_ui().text_color(rgb(pal().faint)).child(t("no-meetings-yet-a-meeting")))
-                    })
-                    // What matches by meaning, under the meetings whose names do: first where things stand (the
-                    // boards and summaries as the meetings left them), then what was said on the way.
-                    .when_some(self.search.as_ref().filter(|s| !s.hits.is_empty() && !query.is_empty()).map(|s| s.hits.clone()), |d, hits| {
-                        let row = |i: usize, found: alcyo_search::service::Found, cx: &mut Context<Self>| {
-                            let place = match &found.source {
-                                alcyo_search::Source::Transcript { .. } => t("transcript"),
-                                alcyo_search::Source::Board { .. } => t("board-2"),
-                                alcyo_search::Source::Summary { .. } => t("summary"),
-                            };
-                            let snippet: String = found.text.split('\n').map(|l| l.trim()).collect::<Vec<_>>().join("  ").chars().take(180).collect();
-                            let open = found.clone();
-                            div()
-                                .id(("found", i))
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .px_3()
-                                .py_3()
-                                .border_b_1()
-                                .border_color(rgb(pal().line))
-                                .cursor_pointer()
-                                .hover(|d| d.bg(rgb(pal().selected)))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .child(div().text_ui().overflow_hidden().whitespace_nowrap().child(found.title.clone()))
-                                        .child(div().font_family(theme::MONO).text_small().text_color(rgb(pal().faint)).child(place)),
-                                )
-                                .child(div().text_small().text_color(rgb(pal().muted)).child(snippet))
-                                .on_click(cx.listener(move |this, _, _, cx| this.open_found(&open, cx)))
+            .child(gpui_kit::list(self.library_scroll.state.clone(), move |index, _, cx| {
+                workbench.update(cx, |this, cx| match &items[index] {
+                    LibraryRow::Intro => this.library_list_intro(query_empty, cx),
+                    LibraryRow::SearchHit { index, heading, found } => this.library_search_hit_row(*index, *heading, found, cx),
+                    LibraryRow::Status => this.library_status_row(query_empty, meetings_empty, cx),
+                    LibraryRow::Meeting { index, group, heading, pinned } => {
+                        let Some(m) = this.library.get(*index) else {
+                            return div().into_any_element();
                         };
-                        let heading = |name: &'static str| div().pt_5().pb_2().text_small().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(pal().muted)).border_b_1().border_color(rgb(pal().line)).child(name);
-                        let (stands, said): (Vec<_>, Vec<_>) = hits.into_iter().enumerate().partition(|(_, f)| f.stands());
-                        d.when(!stands.is_empty(), |d| d.child(heading(t("where-things-stand"))).children(stands.into_iter().map(|(i, f)| row(i, f, cx))))
-                            .when(!said.is_empty(), |d| d.child(heading(t("what-was-said"))).children(said.into_iter().map(|(i, f)| row(i, f, cx))))
-                    })
-                    .when(self.search.as_ref().is_some_and(|s| s.asking) && !query.is_empty(), |d| {
-                        d.child(div().p_2().text_ui().text_color(rgb(pal().faint)).child(t("searching-what-was-said")))
-                    })
-                    .when(!self.library.is_empty() && found.is_empty() && self.search.as_ref().is_none_or(|s| s.hits.is_empty() && !s.asking), |d| {
-                        d.child(div().p_2().text_ui().text_color(rgb(pal().faint)).child(if self.search.is_some() { t("nothing-in-the-meetings-names") } else { t("no-meeting-has-that-in") }))
-                    })
-                    .when_some(self.deleted_meeting.clone(), |d, (_, title)| {
-                        d.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap_2()
-                                .my_2()
-                                .px_3()
-                                .py_2()
-                                .bg(rgb(pal().selected))
-                                .text_small()
-                                .child(ta!("deleted-title", title = title.to_string()))
-                                .child(button("restore-meeting", t("undo")).on_click(cx.listener(|this, _, _, cx| this.restore_meeting(cx)))),
-                        )
-                    })
-                    .children(found.into_iter().flat_map(|(i, m)| {
-                        // A heading where the group changes: pinned, then today, yesterday and earlier, as the sidebar has them.
-                        let group = if self.pinned.iter().any(|p| *p == m.id) {
-                            0
-                        } else {
-                            use chrono::TimeZone;
-                            let today = chrono::Local::now().date_naive();
-                            1 + chrono::Local.timestamp_millis_opt(m.updated_at as i64).single().map_or(2, |t| (today - t.date_naive()).num_days().clamp(0, 2)) as usize
-                        };
-                        let heading = (last_group != Some(group)).then(|| {
-                            last_group = Some(group);
-                            let name = [t("pinned-2"), t("today-2"), t("yesterday-2"), t("earlier-2")][group];
-                            div().pt_5().pb_1().px_3().font_family(theme::MONO).text_label().text_color(rgb(pal().faint)).child(name.to_uppercase()).into_any_element()
-                        });
-                        let id = m.id.clone();
-                        let current = id == self.live.id();
-                        let pinned = self.pinned.iter().any(|p| *p == id);
-                        let confirming = self.confirm_delete.as_deref() == Some(id.as_str());
-                        let (pin_id, delete_id, sure_id, folder_id) = (id.clone(), id.clone(), id.clone(), id.clone());
-                        // When, as the group says it: the time today and yesterday, the date before; then how long.
-                        let when = if group == 1 || group == 2 { local_time(m.updated_at).split(' ').nth(1).unwrap_or_default().to_string() } else { local_time(m.updated_at).split(' ').next().unwrap_or_default().to_string() };
-                        let detail = match &m.read_error {
-                            Some(error) => crate::ta!("could-not-be-read-and", error = format!("{error}")),
-                            None if m.pages > 1 => format!("{when} · {} · {}", ta!("line-count", n = m.lines), ta!("board-count", n = m.pages)),
-                            None => format!("{when} · {}", ta!("line-count", n = m.lines)),
-                        };
-                        // A row of a list: the name with when and how long under it, its actions on the right.
-                        let row = div()
-                            .id(("meeting", i))
-                            .group("meeting-row")
-                            .relative()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .gap_4()
-                            .px_3()
-                            .py(px(theme::space::M))
-                            // Rows of a list, each ruled off from the next; the meeting on the board is in the heavier weight.
-                            .border_b_1()
-                            .border_color(rgb(pal().line))
-                            .when(m.read_error.is_none(), |d| d.cursor_pointer().hover(|d| d.bg(rgb(pal().hover))))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(2.))
-                                    .min_w_0()
-                                    .child(div().text_body().overflow_hidden().whitespace_nowrap().text_ellipsis().when(m.read_error.is_some(), |d| d.text_color(rgb(pal().muted))).child(m.title.clone()))
-                                    .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(theme::MONO).text_meta().text_color(rgb(if m.read_error.is_some() { pal().danger } else { pal().faint })).child(detail)),
-                            )
-                            // A pinned meeting asks first, in its own row.
-                            .when(confirming, |d| {
-                                d.child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .flex_none()
-                                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                        .child(div().text_small().text_color(rgb(pal().muted)).child(t("delete-this-pinned-meeting")))
-                                        .child(Quiet::new(("confirm-delete", i)).danger().label(t("delete")).on_click(cx.listener(move |this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.delete_meeting(&sure_id, cx);
-                                        })))
-                                        .child(Quiet::new(("cancel-delete", i)).label(t("cancel")).on_click(cx.listener(|this, _, _, cx| {
-                                            cx.stop_propagation();
-                                            this.confirm_delete = None;
-                                            cx.notify();
-                                        }))),
-                                )
-                            })
-                            .when(!confirming, |d| d.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .flex_none()
-                                    // Who was there: the first few speakers' badges, overlapping a little, in a slot of their
-                                    // own so they line up from row to row whatever actions follow.
-                                    .child(div().w(px(84.)).flex().items_center().justify_end().mr_2().children(m.speakers.iter().enumerate().map(|(k, s)| {
-                                        div().when(k > 0, |d| d.ml(px(-4.))).rounded_full().border_2().border_color(rgb(pal().paper)).child(speaker_badge(&m.speakers, s))
-                                    })))
-                                    // Shown on hover, and the pin stays once a meeting is pinned, in ink: red is for recording and
-                                    // for what is marked on the board.
-                                    .when(self.store.is_some(), |d| {
-                                        d.child(
-                                            div()
-                                                .id(("pin-meeting", i))
-                                                .p_1()
-                                                .cursor_pointer()
-                                                .when(!pinned, |d| d.opacity(0.).group_hover("meeting-row", |s| s.opacity(1.)))
-                                                .child(icon("pin").size_3().text_color(rgb(if pinned { pal().text } else { pal().faint })))
-                                                .tooltip(move |window, cx| Tooltip::new(if pinned { t("unpin") } else { t("pin-to-the-top") }).build(window, cx))
-                                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.pin_meeting(&pin_id, cx);
-                                                })),
-                                        )
-                                    })
-                                    // Its folder, with its pictures and its audio; a meeting with neither shows its file instead.
-                    .when(self.store.is_some(), |d| {
-                        let id = folder_id.clone();
-                        d.child(
-                            div()
-                                .id(("meeting-folder", i))
-                                .p_1()
-                                .cursor_pointer()
-                                .opacity(0.)
-                                .group_hover("meeting-row", |s| s.opacity(1.))
-                                .child(icon("folder").size_3().text_color(rgb(pal().faint)))
-                                .tooltip(|window, cx| Tooltip::new(t("open-its-folder-the-meeting")).build(window, cx))
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.open_meeting_folder(&id, cx);
-                                })),
-                        )
-                    })
-                    // The meeting that is open cannot be deleted from under itself.
-                                    // The open meeting cannot be deleted from here; its gap keeps the row's actions in line.
-                                    .when(self.store.is_some() && current, |d| d.child(div().flex_none().size(px(20.))))
-                                    .when(self.store.is_some() && !current, |d| {
-                                        d.child(
-                                            div()
-                                                .id(("delete-meeting", i))
-                                                .p_1()
-                                                .cursor_pointer()
-                                                .opacity(0.)
-                                                .group_hover("meeting-row", |s| s.opacity(1.))
-                                                .child(icon("trash").size_3().text_color(rgb(pal().faint)))
-                                                .tooltip(|window, cx| Tooltip::new(t("delete")).build(window, cx))
-                                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    if pinned {
-                                                        this.confirm_delete = Some(delete_id.clone());
-                                                        cx.notify();
-                                                    } else {
-                                                        this.delete_meeting(&delete_id, cx);
-                                                    }
-                                                })),
-                                        )
-                                    }),
-                            ))
-                            .when(m.read_error.is_none(), |d| d.on_click(cx.listener(move |this, _, _, cx| this.open_meeting(&id, cx))));
-                        heading.into_iter().chain(std::iter::once(row.into_any_element())).collect::<Vec<_>>()
-                    })),
-            );
+                        div().flex().flex_col().when(*heading, |d| {
+                            let name = [t("pinned-2"), t("today-2"), t("yesterday-2"), t("earlier-2")][*group];
+                            d.child(div().pt_5().pb_1().px_3().font_family(theme::MONO).text_label().text_color(rgb(pal().faint)).child(name.to_uppercase()))
+                        }).child(this.library_meeting_row(*index, m, *group, *pinned, cx)).into_any_element()
+                    }
+                    LibraryRow::Bottom => div().h(px(32.)).into_any_element(),
+                }).unwrap_or_else(|_| div().into_any_element())
+            }).flex_1().min_h_0());
         let field = |label: &'static str, input: &Entity<InputState>| div().flex().flex_col().gap_1().child(div().text_small().text_color(rgb(pal().muted)).child(label)).child(crate::scribble::field(input, Input::new(input)));
         let local_only = self.live.local_only();
         let current_model = alcyo_models::current(&self.models);
@@ -12391,6 +12612,13 @@ impl Workbench {
                         .child(side(true).when_some(page_tools.filter(|_| dock.pages), |d, tools| d.child(tools))),
                 )
             });
+        let side_tabs = [
+            (Panel::Transcript, "tab-transcript", t("transcript-2"), 0),
+            (Panel::Summary, "tab-summary", t("summary-2"), 0),
+            (Panel::Speakers, "tab-speakers", t("speakers"), speakers.len()),
+        ];
+        let tab_width = 1. / side_tabs.len() as f32;
+        let active_tab = side_tabs.iter().position(|(panel, ..)| *panel == side_panel).unwrap_or(0);
         let side = div()
             .id("side")
             .occlude()
@@ -12406,26 +12634,24 @@ impl Workbench {
             // What is kept beside the board, a tab each.
             .child(
                 div()
+                    .relative()
                     .flex()
                     .items_center()
-                    .gap_3()
-                    .pl_3()
-                    .pr_1()
                     .h(px(40.))
                     .flex_none()
                     .border_b_1()
                     .border_color(rgb(pal().line))
                     // Named in words: three icons side by side said less than three short names.
-                    .children([(Panel::Transcript, "tab-transcript", t("transcript-2"), 0), (Panel::Summary, "tab-summary", t("summary-2"), 0), (Panel::Speakers, "tab-speakers", t("speakers"), speakers.len())].map(|(panel, id, label, count)| {
+                    .children(side_tabs.map(|(panel, id, label, count)| {
                         let on = side_panel == panel;
                         div()
                             .id(id)
                             .h_full()
+                            .w(gpui_kit::relative(tab_width))
                             .flex()
                             .items_center()
+                            .justify_center()
                             .gap(px(theme::space::S))
-                            .border_b_2()
-                            .border_color(rgb(if on { pal().text } else { pal().surface }))
                             .cursor_pointer()
                             .text_ui()
                             .px_1()
@@ -12437,7 +12663,18 @@ impl Workbench {
                                 this.transcript_open = true;
                                 cx.notify();
                             }))
-                    })),
+                    }))
+                    .child(
+                        div()
+                            .absolute()
+                            .bottom_0()
+                            .w(gpui_kit::relative(tab_width))
+                            .h(px(2.))
+                            .bg(rgb(pal().text))
+                            .with_spring("side-tab-underline", SpringAnimation::new(motion::GLIDE).to(active_tab as f32 * tab_width), |d, x| {
+                                d.left(gpui_kit::relative(x))
+                            }),
+                    ),
             )
             .when(side_panel == Panel::Transcript, |d| {
                 d.child(transcript).when(editable, |d| {
@@ -13094,8 +13331,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     outputs: vec![],
                     library_query,
                     label_input,
-                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_as_text: false, glossary_note: None, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None },
-                    summary: SummaryPanel { editor, editing: false, job: None, draft: None, draft_written: None, cleared: None, edits: 0, note: None, current: None },
+                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_scroll: VirtualList::new(), glossary_as_text: false, glossary_note: None, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None },
+                    summary: SummaryPanel { editor, reading: ParsedSummary::default(), proposed: ParsedSummary::default(), editing: false, job: None, draft: None, draft_written: None, cleared: None, edits: 0, note: None, current: None },
                     replay: None,
                     import: ImportState::Idle,
                     arxiv_input,
@@ -13138,7 +13375,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     map_grab: Point::default(),
                     map_moved: false,
                     speaker_hovered: None,
-                    transcript_scroll: gpui_kit::ScrollHandle::new(),
+                    library_scroll: VirtualList::new(),
+                    transcript_scroll: gpui_kit::ListState::new(0, gpui_kit::ListAlignment::Top, px(240.)),
+                    transcript_focus_row: None,
+                    transcript_follow: true,
                     jumped_line: None,
                     tidying: None,
                     tidied_by_rule: None,

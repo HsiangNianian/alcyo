@@ -95,6 +95,8 @@ pub(super) struct Home {
     renaming: Option<String>,
     rename_input: Option<Entity<InputState>>,
     placeholder: bool,
+    scroll: super::VirtualList,
+    rename_row: Option<usize>,
     /// The app's name as the splash wrote it, and when the page took over from the splash: on a cold start
     /// the name flows into the page's title and the rest follows.
     intro: Option<(Vec<Inked>, Instant)>,
@@ -122,6 +124,8 @@ impl Home {
             renaming: None,
             rename_input: None,
             placeholder: false,
+            scroll: super::VirtualList::new(),
+            rename_row: None,
             intro: None,
             said: (u64::MAX, HashMap::new()),
         }
@@ -619,8 +623,8 @@ impl Workbench {
         let query = typed.trim().to_lowercase();
         let mut hits: HashSet<String> = self.search.as_ref().filter(|s| !query.is_empty() && s.error.is_none()).map(|s| s.hits.iter().map(|h| h.meeting.clone()).collect()).unwrap_or_default();
         // Where search by meaning cannot run (the iPad), the words themselves are looked for.
-        if !self.searching_by_meaning() && !query.is_empty() {
-            hits.extend(self.word_hits(&query));
+        if !self.searching_by_meaning() {
+            hits.extend(self.word_hits(&query, cx));
         }
         let pinned = |id: &str| self.pinned.iter().any(|p| p == id);
         let meta = |id: &str| self.home.thumbs.get(id).map(|t| t.meta.clone()).unwrap_or_default();
@@ -647,28 +651,33 @@ impl Workbench {
         let today = chrono::Local::now().date_naive();
         let day_of = |ms: f64| chrono::Local.timestamp_millis_opt(ms as i64).single().map(|t| t.date_naive());
         let age = |e: &Entry| day_of(e.updated).map_or(2, |d| (today - d).num_days().clamp(0, 2)) as usize;
-        let mut groups: [Vec<&Entry>; 3] = [vec![], vec![], vec![]];
-        for e in &entries {
-            groups[age(e)].push(e);
+        let mut groups: [Vec<usize>; 3] = Default::default();
+        for (i, e) in entries.iter().enumerate() {
+            groups[age(e)].push(i);
         }
         // The meeting on the board leads its day, next to the card that starts a new one.
         for group in &mut groups {
-            group.sort_by_key(|e| !e.open);
+            group.sort_by_key(|&i| !entries[i].open);
         }
         let starting = filter == Filter::All && query.is_empty() && self.editable_store();
         let opened = self.home.opened;
         let mut order = 0usize;
-        let mut sections: Vec<AnyElement> = vec![];
-        for (age, group) in groups.iter().enumerate() {
+        enum GridRow {
+            Heading { age: usize, aside: Option<String> },
+            Cards { age: usize, order: usize, cards: Vec<Option<usize>> },
+            Empty,
+            Bottom,
+        }
+        let mut rows = Vec::new();
+        for (age, group) in groups.into_iter().enumerate() {
             let start_card = age == 0 && starting;
             if group.is_empty() && !start_card {
                 continue;
             }
-            let name = [t("today-2"), t("yesterday-2"), t("earlier-2")][age];
-            let aside: Option<String> = match age {
+            let aside = match age {
                 1 => Some((today - chrono::Duration::days(1)).format("%a %-d %b").to_string()),
                 2 => {
-                    let weeks: Vec<u32> = group.iter().filter_map(|e| day_of(e.updated)).map(|d| d.iso_week().week()).collect();
+                    let weeks: Vec<u32> = group.iter().filter_map(|&i| day_of(entries[i].updated)).map(|d| d.iso_week().week()).collect();
                     match (weeks.iter().max(), weeks.iter().min()) {
                         (Some(newest), Some(oldest)) if newest == oldest => Some(ta!("home-week", n = *newest)),
                         (Some(_), Some(_)) => Some(ta!("home-weeks", from = weeks[weeks.len() - 1], to = weeks[0])),
@@ -677,36 +686,40 @@ impl Workbench {
                 }
                 _ => None,
             };
-            let mut cards: Vec<AnyElement> = vec![];
-            if start_card {
-                cards.push(self.start_card(opened, order, after, cx));
-                order += 1;
+            rows.push(GridRow::Heading { age, aside });
+            let cards: Vec<_> = start_card.then_some(None).into_iter().chain(group.into_iter().map(Some)).collect();
+            for cards in cards.chunks(columns) {
+                rows.push(GridRow::Cards { age, order, cards: cards.to_vec() });
+                order += cards.len();
             }
-            for e in group {
-                cards.push(self.meeting_card(e, age, opened, order, after, listening, cx));
-                order += 1;
-            }
-            sections.push(
-                div()
-                    .flex()
-                    .flex_col()
-                    .when(!sections.is_empty(), |d| d.pt(px(46.)))
-                    .child(
-                        div()
-                            .flex()
-                            .items_baseline()
-                            .gap(px(10.))
-                            .pb(px(12.))
-                            .child(div().text_size(px(20.)).font_weight(FontWeight::BOLD).child(name))
-                            .when_some(aside, |d, aside| d.child(div().font_family(theme::MONO).text_size(px(11.)).text_color(rgb(p.faint)).child(aside))),
-                    )
-                    .child(div().grid().grid_cols(columns as u16).gap(px(GUTTER)).children(cards))
-                    .into_any_element(),
-            );
         }
-        let nothing = sections.is_empty().then(|| {
-            div().pt(px(40.)).text_size(px(15.)).text_color(rgb(p.faint)).child(if query.is_empty() { t("home-nothing-here") } else { t("home-nothing-found") })
-        });
+        if rows.is_empty() {
+            rows.push(GridRow::Empty);
+        }
+        rows.push(GridRow::Bottom);
+        let keys: Vec<u64> = rows.iter().map(|row| match row {
+            GridRow::Heading { age, aside } => super::row_key(&(0u8, *age, aside)),
+            GridRow::Cards { age, order, cards } => {
+                let ids: Vec<Option<&str>> = cards.iter().map(|c| c.map(|i| entries[i].id.as_str())).collect();
+                super::row_key(&(1u8, *age, *order, ids))
+            }
+            GridRow::Empty => super::row_key(&2u8),
+            GridRow::Bottom => super::row_key(&3u8),
+        }).collect();
+        self.home.scroll.sync(keys);
+        let rename_row = self.home.renaming.as_ref().and_then(|id| rows.iter().position(|row| {
+            matches!(row, GridRow::Cards { cards, .. } if cards.iter().flatten().any(|&i| &entries[i].id == id))
+        }));
+        if self.home.rename_row != rename_row {
+            if let Some(i) = self.home.rename_row.filter(|&i| i < rows.len()) {
+                self.home.scroll.state.splice(i..i + 1, 1);
+            }
+            if let Some((i, input)) = rename_row.zip(self.home.rename_input.as_ref()) {
+                let focus = gpui_kit::Focusable::focus_handle(input.read(cx), cx);
+                self.home.scroll.state.splice_focusable(i..i + 1, [Some(focus)]);
+            }
+            self.home.rename_row = rename_row;
+        }
 
         // Header: the page's name, then search, import, settings and a new meeting.
         let narrow = f32::from(window.viewport_size().width) < 760.0;
@@ -847,6 +860,32 @@ impl Workbench {
         let list_top = top + 72. + 34.;
         let bottom = f32::from(safe.bottom);
         let results = results_shown.then(|| self.home_results(&typed_now, list_top, bottom, beside, cx));
+        let workbench = cx.entity().downgrade();
+        let empty_message = if query.is_empty() { t("home-nothing-here") } else { t("home-nothing-found") };
+        let grid = gpui_kit::list(self.home.scroll.state.clone(), move |index, _, cx| {
+            workbench.update(cx, |this, cx| {
+                let row = match &rows[index] {
+                    GridRow::Heading { age, aside } => {
+                        let name = [t("today-2"), t("yesterday-2"), t("earlier-2")][*age];
+                        div().pt(px(if index == 0 { 20. } else { 46. })).pb(px(12.))
+                            .flex().items_baseline().gap(px(10.))
+                            .child(div().text_size(px(20.)).font_weight(FontWeight::BOLD).child(name))
+                            .when_some(aside.clone(), |d, aside| d.child(div().font_family(theme::MONO).text_size(px(11.)).text_color(rgb(p.faint)).child(aside)))
+                    }
+                    GridRow::Cards { age, order, cards } => {
+                        div().grid().grid_cols(columns as u16).gap(px(GUTTER))
+                            .when(matches!(rows.get(index + 1), Some(GridRow::Cards { .. })), |d| d.pb(px(GUTTER)))
+                            .children(cards.iter().enumerate().map(|(col, card)| match card {
+                                Some(i) => this.meeting_card(&entries[*i], *age, opened, order + col, after, listening, cx),
+                                None => this.start_card(opened, order + col, after, cx),
+                            }))
+                    }
+                    GridRow::Empty => div().pt(px(60.)).text_size(px(15.)).text_color(rgb(p.faint)).child(empty_message),
+                    GridRow::Bottom => div().h(px(bottom + 60.)),
+                };
+                div().px(px(SIDE)).child(row).into_any_element()
+            }).unwrap_or_else(|_| div().into_any_element())
+        }).size_full();
         let list = div()
             .id("home-grid")
             .absolute()
@@ -855,8 +894,7 @@ impl Workbench {
             .right(px(if beside { RESULTS_W + SIDE } else { 0. }))
             .bottom_0()
             .when(results_shown && !beside, |d| d.invisible())
-            .overflow_y_scroll()
-            .child(div().pt(px(20.)).px(px(SIDE)).pb(px(bottom + 60.)).flex().flex_col().children(sections).when_some(nothing, |d, n| d.child(n)));
+            .child(grid);
         let fade = div().absolute().left_0().right_0().bottom_0().h(px(70.)).bg(gpui_kit::linear_gradient(
             180.,
             gpui_kit::linear_color_stop(alpha(p.chrome, 0.), 0.),

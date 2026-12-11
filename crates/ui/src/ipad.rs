@@ -163,6 +163,8 @@ pub(super) struct Chrome {
     /// The last word search where search by meaning cannot run: the query and the library as it was, and the
     /// meetings it found.
     word_search: (String, Vec<String>),
+    word_search_task: Option<gpui_kit::Task<()>>,
+    drawer_scroll: super::VirtualList,
     /// Which of the iPad's floating menus is open (ipad_dialogs::ipad_menu), by its id.
     pub(super) menu: Option<&'static str>,
     /// The transcript sheet's height when upright or narrow.
@@ -208,6 +210,8 @@ impl Chrome {
             sheet: DETENTS[1],
             card_w: Rc::new(Cell::new(320.0)),
             word_search: (String::new(), vec![]),
+            word_search_task: None,
+            drawer_scroll: super::VirtualList::new(),
             menu: None,
             newest_for: None,
             touched: Rc::new(Cell::new(Instant::now())),
@@ -521,26 +525,44 @@ impl Workbench {
     /// The meetings whose transcript, boards or summary hold `query`, for search where search by meaning
     /// cannot run (the iPad): the words themselves, case left aside. Read once for each query and state of the
     /// library, so a meeting saved since is searched too.
-    pub(super) fn word_hits(&mut self, query: &str) -> Vec<String> {
+    pub(super) fn word_hits(&mut self, query: &str, cx: &mut Context<Self>) -> Vec<String> {
+        let Some(store) = self.store.clone().filter(|_| !query.is_empty()) else {
+            self.ipad.word_search_task = None;
+            self.ipad.word_search = (String::new(), vec![]);
+            return vec![];
+        };
         let newest = self.library.iter().map(|m| m.updated_at).fold(0.0, f64::max);
-        let key = format!("{query}\u{0}{}\u{0}{newest}", self.library.len());
-        if self.ipad.word_search.0 == key {
-            return self.ipad.word_search.1.clone();
+        let key = format!("{query}\u{0}{}\u{0}{}\u{0}{newest}", store.root().display(), self.library.len());
+        if self.ipad.word_search.0 != key {
+            self.ipad.word_search = (key.clone(), vec![]);
+            let ids: Vec<_> = self.library.iter().filter(|m| m.read_error.is_none()).map(|m| m.id.clone()).collect();
+            let query = query.to_owned();
+            self.ipad.word_search_task = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(150)).await;
+                let hits = cx.background_executor().spawn(async move {
+                    ids.into_iter()
+                        .filter(|id| store.load(id).ok().flatten().is_some_and(|loaded| words_of(&serde_json::Value::Object(loaded.raw)).contains(&query)))
+                        .collect()
+                }).await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.ipad.word_search.0 == key {
+                        this.ipad.word_search.1 = hits;
+                        cx.notify();
+                    }
+                });
+            }));
         }
-        let Some(store) = self.store.as_ref() else { return vec![] };
-        let mut hits: Vec<String> = self
-            .library
-            .iter()
-            .filter(|m| store.load(&m.id).ok().flatten().is_some_and(|loaded| words_of(&serde_json::Value::Object(loaded.raw)).contains(query)))
-            .map(|m| m.id.clone())
-            .collect();
-        // The meeting open now, as it is, though not saved yet.
-        let id = self.live.id().to_string();
-        let open: Vec<String> = self.live.lines.iter().filter_map(|l| l["text"].as_str().map(str::to_string)).chain(self.live.graph.nodes.iter().map(|n| n.label.clone())).chain([self.live.summary().to_string(), self.live.title().to_string()]).collect();
-        if !hits.contains(&id) && open.iter().any(|text| text.to_lowercase().contains(query)) {
-            hits.push(id);
+        let mut hits = self.ipad.word_search.1.clone();
+        // The open meeting can change before it is next saved.
+        let id = self.live.id();
+        hits.retain(|hit| hit != id);
+        if self.live.lines.iter().filter_map(|l| l["text"].as_str())
+            .chain(self.live.graph.nodes.iter().map(|n| n.label.as_str()))
+            .chain([self.live.summary(), self.live.title()])
+            .any(|text| text.to_lowercase().contains(query))
+        {
+            hits.push(id.to_owned());
         }
-        self.ipad.word_search = (key, hits.clone());
         hits
     }
 
@@ -1155,7 +1177,7 @@ impl Workbench {
         let newest = (self.live.id().to_string(), self.side_shown());
         if self.ipad.newest_for.as_ref() != Some(&newest) {
             self.ipad.newest_for = Some(newest);
-            self.transcript_scroll.scroll_to_bottom();
+            self.transcript_scroll.scroll_to_end();
         }
         // The Pencil starts with the rail's tool in hand, as it was left (the pen on a first run).
         if !self.ipad.primed && self.editable() {
@@ -1591,60 +1613,93 @@ impl Workbench {
             chrono::Local.timestamp_millis_opt(m.updated_at as i64).single().map_or(2, |t| (today - t.date_naive()).num_days().clamp(0, 2))
         };
         let pinned = |id: &str| self.pinned.iter().any(|p| p == id);
-        let readable: Vec<&Info> = self.library.iter().filter(|m| m.read_error.is_none()).collect();
-        let unsaved = self.store.is_some() && !self.library.iter().any(|m| m.id == current);
-        let row = |index: usize, id: String, title: String, when: Option<f64>| {
-            let open = id == current;
-            let lit = open && !page_open;
-            let live = open && listening;
-            div()
-                .id(("drawer-meeting", index))
-                .flex_none()
-                .min_h(px(TARGET))
-                .flex()
-                .items_center()
-                .gap(px(DRAWER_GAP))
-                .px(px(DRAWER_PAD))
-                .rounded(px(12.))
-                .text_size(px(15.))
-                .cursor_pointer()
-                .map(|d| if lit { d.bg(accent_fill).text_color(rgb(p.accent)).font_weight(FontWeight::SEMIBOLD) } else { d.text_color(rgb(p.text)).active(|d| d.bg(soft(1.5))) })
-                // The icon column, empty but for the dot of a meeting being listened to, so the names line up with
-                // those of the rows above.
-                .child(div().flex_none().w(px(DRAWER_ICON)).flex().justify_center().when(live, |d| d.child(div().size(px(8.)).rounded_full().bg(rgb(p.recording)).with_animation("drawer-live", motion::pulse(), |d, t| d.opacity(t)))))
-                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title))
-                .map(|d| match (live, when) {
-                    (true, _) => d.child(div().flex_none().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(p.recording)).child(t("live"))),
-                    (false, Some(ms)) => d.child(div().flex_none().text_size(px(12.5)).text_color(rgb(if lit { p.accent } else { p.faint })).child(short_time(ms, today))),
-                    _ => d,
-                })
-                .on_click(cx.listener(move |this, _, _, cx| this.open_meeting(&id, cx)))
-                .into_any_element()
-        };
-        let heading = |text: &'static str| div().flex_none().pt(px(18.)).pb(px(4.)).pl(px(DRAWER_TEXT)).pr(px(DRAWER_PAD)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(p.faint)).child(text).into_any_element();
-        let title_of = |m: &Info| if m.id == current { self.live.title().to_string() } else { m.title.clone() };
-        let mut rows: Vec<AnyElement> = vec![];
-        let pins: Vec<(usize, &Info)> = readable.iter().copied().enumerate().filter(|(_, m)| pinned(&m.id)).collect();
-        if !pins.is_empty() {
-            rows.push(heading(t("pinned")));
-            rows.extend(pins.iter().map(|(i, m)| row(*i, m.id.clone(), title_of(m), Some(m.updated_at))));
+        let mut groups: [Vec<usize>; 4] = Default::default();
+        for (i, meeting) in self.library.iter().enumerate().filter(|(_, m)| m.read_error.is_none()) {
+            let group = if pinned(&meeting.id) { 0 } else { 1 + age(meeting) as usize };
+            groups[group].push(i);
         }
-        for (days, name) in [t("today"), t("yesterday"), t("earlier")].into_iter().enumerate() {
-            let group: Vec<(usize, &Info)> = readable.iter().copied().enumerate().filter(|(_, m)| !pinned(&m.id) && age(m) == days as i64).collect();
-            let first = days == 0 && unsaved;
-            if group.is_empty() && !first {
+        let unsaved = self.store.is_some() && !self.library.iter().any(|m| m.id == current);
+        enum DrawerRow {
+            Heading(&'static str),
+            Meeting(usize),
+            Current,
+            Sample,
+            Bottom,
+        }
+        let mut rows = Vec::new();
+        for (group, (indices, name)) in groups.into_iter().zip([t("pinned"), t("today"), t("yesterday"), t("earlier")]).enumerate() {
+            let first = group == 1 && unsaved;
+            if indices.is_empty() && !first {
                 continue;
             }
-            rows.push(heading(name));
+            rows.push(DrawerRow::Heading(name));
             if first {
-                rows.push(row(usize::MAX, current.clone(), self.live.title().to_string(), None));
+                rows.push(DrawerRow::Current);
             }
-            rows.extend(group.iter().map(|(i, m)| row(*i, m.id.clone(), title_of(m), Some(m.updated_at))));
+            rows.extend(indices.into_iter().map(DrawerRow::Meeting));
         }
         if self.store.is_none() {
-            rows.push(div().pl(px(DRAWER_TEXT)).pr(px(DRAWER_PAD)).pt(px(18.)).text_size(px(13.)).text_color(rgb(p.muted)).child(t("this-is-a-sample-it")).into_any_element());
+            rows.push(DrawerRow::Sample);
         }
-        let meetings = div().id("drawer-meetings").flex_1().min_h_0().overflow_y_scroll().pb(px(12.)).flex().flex_col().gap(px(2.)).children(rows);
+        rows.push(DrawerRow::Bottom);
+        let keys: Vec<u64> = rows.iter().map(|row| match row {
+            DrawerRow::Heading(name) => super::row_key(&(0u8, *name)),
+            DrawerRow::Meeting(i) => {
+                let m = &self.library[*i];
+                super::row_key(&(1u8, &m.id, &m.title, m.updated_at.to_bits()))
+            }
+            DrawerRow::Current => super::row_key(&(2u8, &current, self.live.title())),
+            DrawerRow::Sample => super::row_key(&3u8),
+            DrawerRow::Bottom => super::row_key(&4u8),
+        }).collect();
+        self.ipad.drawer_scroll.sync(keys);
+        let current = current.clone();
+        let workbench = cx.entity().downgrade();
+        let meetings = gpui_kit::list(self.ipad.drawer_scroll.state.clone(), move |index, _, cx| {
+            workbench.update(cx, |this, cx| {
+                let row = |index: usize, id: String, title: String, when: Option<f64>, cx: &mut Context<Self>| {
+                    let open = id == current;
+                    let lit = open && !page_open;
+                    let live = open && listening;
+                    div()
+                        .id(("drawer-meeting", index))
+                        .flex_none()
+                        .min_h(px(TARGET))
+                        .flex()
+                        .items_center()
+                        .gap(px(DRAWER_GAP))
+                        .px(px(DRAWER_PAD))
+                        .rounded(px(12.))
+                        .text_size(px(15.))
+                        .cursor_pointer()
+                        .map(|d| if lit { d.bg(accent_fill).text_color(rgb(p.accent)).font_weight(FontWeight::SEMIBOLD) } else { d.text_color(rgb(p.text)).active(|d| d.bg(soft(1.5))) })
+                        // The icon column, empty but for the dot of a meeting being listened to, so the names line up with
+                        // those of the rows above.
+                        .child(div().flex_none().w(px(DRAWER_ICON)).flex().justify_center().when(live, |d| d.child(div().size(px(8.)).rounded_full().bg(rgb(p.recording)).with_animation("drawer-live", motion::pulse(), |d, t| d.opacity(t)))))
+                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title))
+                        .map(|d| match (live, when) {
+                            (true, _) => d.child(div().flex_none().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(p.recording)).child(t("live"))),
+                            (false, Some(ms)) => d.child(div().flex_none().text_size(px(12.5)).text_color(rgb(if lit { p.accent } else { p.faint })).child(short_time(ms, today))),
+                            _ => d,
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_meeting(&id, cx)))
+                        .into_any_element()
+                };
+                let heading = |text: &'static str| div().flex_none().pt(px(18.)).pb(px(4.)).pl(px(DRAWER_TEXT)).pr(px(DRAWER_PAD)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(p.faint)).child(text).into_any_element();
+                let content = match rows[index] {
+                    DrawerRow::Heading(name) => heading(name),
+                    DrawerRow::Meeting(i) => {
+                        let m = &this.library[i];
+                        let title = if m.id == current { this.live.title() } else { &m.title };
+                        row(i, m.id.clone(), title.to_owned(), Some(m.updated_at), cx)
+                    }
+                    DrawerRow::Current => row(usize::MAX, current.clone(), this.live.title().to_owned(), None, cx),
+                    DrawerRow::Sample => div().pl(px(DRAWER_TEXT)).pr(px(DRAWER_PAD)).pt(px(18.)).text_size(px(13.)).text_color(rgb(p.muted)).child(t("this-is-a-sample-it")).into_any_element(),
+                    DrawerRow::Bottom => div().h(px(10.)).into_any_element(),
+                };
+                div().pb(px(2.)).child(content).into_any_element()
+            }).unwrap_or_else(|_| div().into_any_element())
+        }).flex_1().min_h_0();
         let settings = div()
             .flex_none()
             .pt(px(8.))

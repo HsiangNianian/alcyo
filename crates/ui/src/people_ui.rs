@@ -126,6 +126,8 @@ pub(super) struct PeopleUi {
     pub(super) latin: Entity<InputState>,
     pub(super) alias: Entity<InputState>,
     pub(super) search: Entity<InputState>,
+    desk_scroll: super::VirtualList,
+    voice_bytes: std::cell::Cell<Option<u64>>,
     /// The alias field is out.
     pub(super) typing_alias: bool,
     /// The name or note on a person's page is being changed.
@@ -165,6 +167,8 @@ impl PeopleUi {
             latin: cx.new(|cx| InputState::new(window, cx)),
             alias: cx.new(|cx| InputState::new(window, cx)),
             search: cx.new(|cx| InputState::new(window, cx)),
+            desk_scroll: super::VirtualList::new(),
+            voice_bytes: std::cell::Cell::new(None),
             typing_alias: false,
             editing: false,
             desk_loaded: None,
@@ -178,10 +182,26 @@ impl PeopleUi {
     }
 
     pub(super) fn save(&self) -> Result<()> {
+        self.voice_bytes.set(None);
         match &self.path {
             Some(path) => self.all.save(path),
             None => Ok(()),
         }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.all = People::default();
+        self.open = None;
+        self.voice_bytes.set(None);
+    }
+
+    fn voiceprint_kb(&self) -> u64 {
+        let bytes = self.voice_bytes.get().unwrap_or_else(|| {
+            let bytes = self.all.voiceprint_bytes();
+            self.voice_bytes.set(Some(bytes));
+            bytes
+        });
+        bytes.div_ceil(1024)
     }
 
 }
@@ -1233,7 +1253,7 @@ impl Workbench {
                     .into_any_element()]))
                 .into_any_element(),
         );
-        let kb = (self.people.all.voiceprint_bytes() as f64 / 1024.0).ceil() as u64;
+        let kb = self.people.voiceprint_kb();
         out.push(
             div()
                 .flex()
@@ -2895,12 +2915,21 @@ impl Workbench {
         }
         let id = self.desk_person().unwrap_or_default();
         let query = self.people.search.read(cx).value().trim().to_lowercase();
-        let people = self.sorted_people();
-        let rows = people
-            .iter()
-            .filter(|q| query.is_empty() || q.name.to_lowercase().contains(&query) || q.latin.to_lowercase().contains(&query) || q.aliases.iter().any(|a| a.text.to_lowercase().contains(&query)))
-            .map(|q| {
-                let on = q.id == id;
+        let indices: Vec<_> = self.people.all.people.iter().enumerate()
+            .filter(|(_, q)| query.is_empty() || q.name.to_lowercase().contains(&query) || q.latin.to_lowercase().contains(&query) || q.aliases.iter().any(|a| a.text.to_lowercase().contains(&query)))
+            .map(|(i, _)| i)
+            .collect();
+        let keys: Vec<u64> = indices.iter().map(|&i| {
+            let q = &self.people.all.people[i];
+            super::row_key(&(&q.id, &q.name, q.aliases.len(), q.voice.is_some()))
+        }).collect();
+        self.people.desk_scroll.sync(keys);
+        let workbench = cx.entity().downgrade();
+        let selected = id.clone();
+        let rows = gpui_kit::list(self.people.desk_scroll.state.clone(), move |index, _, cx| {
+            workbench.update(cx, |this, cx| {
+                let q = &this.people.all.people[indices[index]];
+                let on = q.id == selected;
                 let pick = q.id.clone();
                 let aka: Vec<&str> = q.aliases.iter().filter(|a| !a.misheard).map(|a| a.text.as_str()).take(3).collect();
                 let voice = q.voice.as_ref().map(|v| if voice_poor(v) { orange() } else { good() });
@@ -2925,9 +2954,11 @@ impl Workbench {
                         this.people.recorder = None;
                         cx.notify();
                     }))
-            })
-            .collect::<Vec<_>>();
-        let kb = (self.people.all.voiceprint_bytes() as f64 / 1024.0).ceil() as u64;
+                    .into_any_element()
+            }).unwrap_or_else(|_| div().into_any_element())
+        }).flex_1().min_h_0();
+
+        let kb = self.people.voiceprint_kb();
         let list = div()
             .w(px(290.))
             .flex_none()
@@ -2947,7 +2978,7 @@ impl Workbench {
                     .child(div().flex_1().min_w_0().h(px(30.)).flex().items_center().gap(px(6.)).px(px(8.)).border_1().border_color(rgb(p.line)).rounded(px(2.)).text_color(rgb(p.faint)).child(icon("search").size(px(13.))).child(div().flex_1().min_w_0().text_color(rgb(p.text)).child(placeheld(&self.people.search, 13., t("ppl-search"), cx))))
                     .child(button("ppl-desk-add", t("add")).h(px(30.)).on_click(cx.listener(|this, _, window, cx| this.start_adding(window, cx)))),
             )
-            .child(div().id("ppl-desk-list").flex_1().min_h_0().overflow_y_scroll().children(rows))
+            .child(rows)
             .child(div().flex_none().flex().items_center().gap(px(6.)).px(px(12.)).py(px(10.)).text_size(px(12.)).text_color(rgb(p.muted)).child(icon("ipad/lock").size(px(12.))).child(div().flex_1().min_w_0().child(ta!("ppl-stay-computer-short", kb = kb))));
         let detail = self.desk_person_page(&id, cx);
         div()
