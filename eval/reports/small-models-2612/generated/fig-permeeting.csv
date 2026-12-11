@@ -83,3 +83,15 @@ row,short,cls,meeting,recall
 6,Llama-3.2-3B,nothink,TS3003b,46.15
 6,Llama-3.2-3B,nothink,TS3003c,55.56
 6,Llama-3.2-3B,nothink,TS3003d,0.0
+7,Granite-4.1-3B,nothink,ES2004a,0.0
+7,Granite-4.1-3B,nothink,ES2004b,0.0
+7,Granite-4.1-3B,nothink,ES2004c,0.0
+7,Granite-4.1-3B,nothink,ES2004d,0.0
+7,Granite-4.1-3B,nothink,IS1009a,42.86
+7,Granite-4.1-3B,nothink,IS1009b,75.0
+7,Granite-4.1-3B,nothink,IS1009c,28.57
+7,Granite-4.1-3B,nothink,IS1009d,0.0
+7,Granite-4.1-3B,nothink,TS3003a,28.57
+7,Granite-4.1-3B,nothink,TS3003b,38.46
+7,Granite-4.1-3B,nothink,TS3003c,77.78
+7,Granite-4.1-3B,nothink,TS3003d,0.0
