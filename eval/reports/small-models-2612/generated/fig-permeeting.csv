@@ -59,3 +59,15 @@ row,short,cls,meeting,recall
 4,Gemma-4-E2B,nothink,TS3003b,38.46
 4,Gemma-4-E2B,nothink,TS3003c,44.44
 4,Gemma-4-E2B,nothink,TS3003d,0.0
+5,Phi-4-mini,nothink,ES2004a,0.0
+5,Phi-4-mini,nothink,ES2004b,0.0
+5,Phi-4-mini,nothink,ES2004c,0.0
+5,Phi-4-mini,nothink,ES2004d,0.0
+5,Phi-4-mini,nothink,IS1009a,0.0
+5,Phi-4-mini,nothink,IS1009b,0.0
+5,Phi-4-mini,nothink,IS1009c,14.29
+5,Phi-4-mini,nothink,IS1009d,11.11
+5,Phi-4-mini,nothink,TS3003a,42.86
+5,Phi-4-mini,nothink,TS3003b,46.15
+5,Phi-4-mini,nothink,TS3003c,33.33
+5,Phi-4-mini,nothink,TS3003d,0.0

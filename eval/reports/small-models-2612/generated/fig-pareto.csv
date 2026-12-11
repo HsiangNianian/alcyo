@@ -4,3 +4,4 @@ idx,short,cls,rtf,recall,elo,ehi
 2,Qwen3.5-4B,nothink,0.1241,41.25,17.81,14.91
 3,Qwen3.5-2B,nothink,0.089,27.5,15.45,15.78
 4,Gemma-4-E2B,nothink,0.1534,16.25,12.25,11.12
+5,Phi-4-mini,nothink,0.1249,17.5,12.44,12.05

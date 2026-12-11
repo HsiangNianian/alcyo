@@ -608,6 +608,102 @@
 \params{\{"model": "local", "temperature": 0, "max\_tokens": 224, "cache\_prompt": true, "chat\_template\_kwargs": \{"enable\_thinking": false\}\}}
 \serversettings
 \templatesection
+\template{Llama-3.2-3B-Instruct-Q4\_K\_M}{Llama 3}{—}{none (no thinking mode)}{5816fce10444e03c}
+\begin{promptbox}
+\ind{0}\{\{- bos\_token \}\}\par
+\ind{0}\{\%- if custom\_tools is defined \%\}\par
+\ind{4}\{\%- set tools = custom\_tools \%\}\par
+\ind{0}\{\%- endif \%\}\par
+\ind{0}\{\%- if not tools\_in\_user\_message is defined \%\}\par
+\ind{4}\{\%- set tools\_in\_user\_message = true \%\}\par
+\ind{0}\{\%- endif \%\}\par
+\ind{0}\{\%- if not date\_string is defined \%\}\par
+\ind{4}\{\%- if strftime\_now is defined \%\}\par
+\ind{8}\{\%- set date\_string = strftime\_now("\%d \%b \%Y") \%\}\par
+\ind{4}\{\%- else \%\}\par
+\ind{8}\{\%- set date\_string = "26 Jul 2024" \%\}\par
+\ind{4}\{\%- endif \%\}\par
+\ind{0}\{\%- endif \%\}\par
+\ind{0}\{\%- if not tools is defined \%\}\par
+\ind{4}\{\%- set tools = none \%\}\par
+\ind{0}\{\%- endif \%\}\par
+\ind{0}\par
+\ind{0}\{\#- This block extracts the system message, so we can slot it into the right place. \#\}\par
+\ind{0}\{\%- if messages[0]['role'] == 'system' \%\}\par
+\ind{4}\{\%- set system\_message = messages[0]['content']|trim \%\}\par
+\ind{4}\{\%- set messages = messages[1:] \%\}\par
+\ind{0}\{\%- else \%\}\par
+\ind{4}\{\%- set system\_message = "" \%\}\par
+\ind{0}\{\%- endif \%\}\par
+\ind{0}\par
+\ind{0}\{\#- System message \#\}\par
+\ind{0}\{\{- "<|start\_header\_id|>system<|end\_header\_id|>\textbackslash{}n\textbackslash{}n" \}\}\par
+\ind{0}\{\%- if tools is not none \%\}\par
+\ind{4}\{\{- "Environment: ipython\textbackslash{}n" \}\}\par
+\ind{0}\{\%- endif \%\}\par
+\ind{0}\{\{- "Cutting Knowledge Date: December 2023\textbackslash{}n" \}\}\par
+\ind{0}\{\{- "Today Date: " + date\_string + "\textbackslash{}n\textbackslash{}n" \}\}\par
+\ind{0}\{\%- if tools is not none and not tools\_in\_user\_message \%\}\par
+\ind{4}\{\{- "You have access to the following functions. To call a function, please respond with JSON for a function call." \}\}\par
+\ind{4}\{\{- 'Respond in the format \{"name": function name, "parameters": dictionary of argument name and its value\}.' \}\}\par
+\ind{4}\{\{- "Do not use variables.\textbackslash{}n\textbackslash{}n" \}\}\par
+\ind{4}\{\%- for t in tools \%\}\par
+\ind{8}\{\{- t | tojson(indent=4) \}\}\par
+\ind{8}\{\{- "\textbackslash{}n\textbackslash{}n" \}\}\par
+\ind{4}\{\%- endfor \%\}\par
+\ind{0}\{\%- endif \%\}\par
+\ind{0}\{\{- system\_message \}\}\par
+\ind{0}\{\{- "<|eot\_id|>" \}\}\par
+\ind{0}\par
+\ind{0}\{\#- Custom tools are passed in a user message with some extra guidance \#\}\par
+\ind{0}\{\%- if tools\_in\_user\_message and not tools is none \%\}\par
+\ind{4}\{\#- Extract the first user message so we can plug it in here \#\}\par
+\ind{4}\{\%- if messages | length != 0 \%\}\par
+\ind{8}\{\%- set first\_user\_message = messages[0]['content']|trim \%\}\par
+\ind{8}\{\%- set messages = messages[1:] \%\}\par
+\ind{4}\{\%- else \%\}\par
+\ind{8}\{\{- raise\_exception("Cannot put tools in the first user message when there's no first user message!") \}\}\par
+\ind{0}\{\%- endif \%\}\par
+\ind{4}\{\{- '<|start\_header\_id|>user<|end\_header\_id|>\textbackslash{}n\textbackslash{}n' -\}\}\par
+\ind{4}\{\{- "Given the following functions, please respond with a JSON for a function call " \}\}\par
+\ind{4}\{\{- "with its proper arguments that best answers the given prompt.\textbackslash{}n\textbackslash{}n" \}\}\par
+\ind{4}\{\{- 'Respond in the format \{"name": function name, "parameters": dictionary of argument name and its value\}.' \}\}\par
+\ind{4}\{\{- "Do not use variables.\textbackslash{}n\textbackslash{}n" \}\}\par
+\ind{4}\{\%- for t in tools \%\}\par
+\ind{8}\{\{- t | tojson(indent=4) \}\}\par
+\ind{8}\{\{- "\textbackslash{}n\textbackslash{}n" \}\}\par
+\ind{4}\{\%- endfor \%\}\par
+\ind{4}\{\{- first\_user\_message + "<|eot\_id|>"\}\}\par
+\ind{0}\{\%- endif \%\}\par
+\ind{0}\par
+\ind{0}\{\%- for message in messages \%\}\par
+\ind{4}\{\%- if not (message.role == 'ipython' or message.role == 'tool' or 'tool\_calls' in message) \%\}\par
+\ind{8}\{\{- '<|start\_header\_id|>' + message['role'] + '<|end\_header\_id|>\textbackslash{}n\textbackslash{}n'+ message['content'] | trim + '<|eot\_id|>' \}\}\par
+\ind{4}\{\%- elif 'tool\_calls' in message \%\}\par
+\ind{8}\{\%- if not message.tool\_calls|length == 1 \%\}\par
+\ind{12}\{\{- raise\_exception("This model only supports single tool-calls at once!") \}\}\par
+\ind{8}\{\%- endif \%\}\par
+\ind{8}\{\%- set tool\_call = message.tool\_calls[0].function \%\}\par
+\ind{8}\{\{- '<|start\_header\_id|>assistant<|end\_header\_id|>\textbackslash{}n\textbackslash{}n' -\}\}\par
+\ind{8}\{\{- '\{"name": "' + tool\_call.name + '", ' \}\}\par
+\ind{8}\{\{- '"parameters": ' \}\}\par
+\ind{8}\{\{- tool\_call.arguments | tojson \}\}\par
+\ind{8}\{\{- "\}" \}\}\par
+\ind{8}\{\{- "<|eot\_id|>" \}\}\par
+\ind{4}\{\%- elif message.role == "tool" or message.role == "ipython" \%\}\par
+\ind{8}\{\{- "<|start\_header\_id|>ipython<|end\_header\_id|>\textbackslash{}n\textbackslash{}n" \}\}\par
+\ind{8}\{\%- if message.content is mapping or message.content is iterable \%\}\par
+\ind{12}\{\{- message.content | tojson \}\}\par
+\ind{8}\{\%- else \%\}\par
+\ind{12}\{\{- message.content \}\}\par
+\ind{8}\{\%- endif \%\}\par
+\ind{8}\{\{- "<|eot\_id|>" \}\}\par
+\ind{4}\{\%- endif \%\}\par
+\ind{0}\{\%- endfor \%\}\par
+\ind{0}\{\%- if add\_generation\_prompt \%\}\par
+\ind{4}\{\{- '<|start\_header\_id|>assistant<|end\_header\_id|>\textbackslash{}n\textbackslash{}n' \}\}\par
+\ind{0}\{\%- endif \%\}\par
+\end{promptbox}
 \template{Phi-4-mini-instruct-Q4\_K\_M}{?}{—}{none (no thinking mode)}{46bcd040271c497e}
 \begin{promptbox}
 \ind{0}\{\% for message in messages \%\}\{\% if message['role'] == 'system' and 'tools' in message and message['tools'] is not none \%\}\{\{ '<|' + message['role'] + '|>' + message['content'] + '<|tool|>' + message['tools'] + '<|/tool|>' + '<|end|>' \}\}\{\% else \%\}\{\{ '<|' + message['role'] + '|>' + message['content'] + '<|end|>' \}\}\{\% endif \%\}\{\% endfor \%\}\{\% if add\_generation\_prompt \%\}\{\{ '<|assistant|>' \}\}\{\% endif \%\}\par
