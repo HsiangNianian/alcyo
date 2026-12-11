@@ -63,3 +63,15 @@ phi-4-mini,Phi-4-mini-instruct,alimeeting-heard,unsup,-0.0831,-0.1165,-0.0792,2
 phi-4-mini,Phi-4-mini-instruct,alimeeting-heard,stray,0.0712,0.0,0.1266,2
 phi-4-mini,Phi-4-mini-instruct,aishell4-heard,unsup,-0.1406,-0.1613,-0.0939,2
 phi-4-mini,Phi-4-mini-instruct,aishell4-heard,stray,0.0027,0.0,0.0769,2
+llama-3.2-3b,Llama-3.2-3B-Instruct,ami-reference,recall,-0.175,-0.2771,-0.0825,12
+llama-3.2-3b,Llama-3.2-3B-Instruct,ami-reference,glance,-0.025,-0.1125,0.0811,12
+llama-3.2-3b,Llama-3.2-3B-Instruct,ami-reference,unsup,0.0123,-0.0019,0.03,12
+llama-3.2-3b,Llama-3.2-3B-Instruct,ami-reference,stray,0.0,0.0,0.0,12
+llama-3.2-3b,Llama-3.2-3B-Instruct,ami-heard-sdm,recall,-0.2,-0.3232,-0.0625,12
+llama-3.2-3b,Llama-3.2-3B-Instruct,ami-heard-sdm,glance,-0.05,-0.1364,0.0233,12
+llama-3.2-3b,Llama-3.2-3B-Instruct,ami-heard-sdm,unsup,0.0048,-0.0158,0.0243,12
+llama-3.2-3b,Llama-3.2-3B-Instruct,ami-heard-sdm,stray,-0.001,-0.0024,0.0,12
+llama-3.2-3b,Llama-3.2-3B-Instruct,alimeeting-heard,unsup,-0.2616,-0.2622,-0.2305,2
+llama-3.2-3b,Llama-3.2-3B-Instruct,alimeeting-heard,stray,0.0,0.0,0.0,2
+llama-3.2-3b,Llama-3.2-3B-Instruct,aishell4-heard,unsup,-0.1274,-0.164,-0.0991,2
+llama-3.2-3b,Llama-3.2-3B-Instruct,aishell4-heard,stray,0.0,0.0,0.0,2

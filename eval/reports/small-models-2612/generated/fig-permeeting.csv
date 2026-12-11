@@ -71,3 +71,15 @@ row,short,cls,meeting,recall
 5,Phi-4-mini,nothink,TS3003b,46.15
 5,Phi-4-mini,nothink,TS3003c,33.33
 5,Phi-4-mini,nothink,TS3003d,0.0
+6,Llama-3.2-3B,nothink,ES2004a,0.0
+6,Llama-3.2-3B,nothink,ES2004b,0.0
+6,Llama-3.2-3B,nothink,ES2004c,0.0
+6,Llama-3.2-3B,nothink,ES2004d,0.0
+6,Llama-3.2-3B,nothink,IS1009a,14.29
+6,Llama-3.2-3B,nothink,IS1009b,25.0
+6,Llama-3.2-3B,nothink,IS1009c,0.0
+6,Llama-3.2-3B,nothink,IS1009d,22.22
+6,Llama-3.2-3B,nothink,TS3003a,71.43
+6,Llama-3.2-3B,nothink,TS3003b,46.15
+6,Llama-3.2-3B,nothink,TS3003c,55.56
+6,Llama-3.2-3B,nothink,TS3003d,0.0
