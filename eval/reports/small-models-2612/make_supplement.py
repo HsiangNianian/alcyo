@@ -8,13 +8,14 @@ order. The board model's input differs between models only in the board and earl
 own board); the new lines are the same for every model, which make_supplement checks against every other
 setting's bodies and records in the manifest.
 
-Writes, under <runs dir>/supplement/: <set>/<meeting>.txt (one request per line: request number, seconds into
-the recording when the turn was heard, the new lines; the time is not sent to the model), prompts/*.txt (the
+Writes, under <runs dir>/supplement/: <set>/<meeting>.txt (one request per line: request number, tab, the new
+lines as sent), prompts/*.txt (the
 system prompts, worked examples, a grammar per language, the Tidy prompts, each once, named by SHA-256), and
 records every file's SHA-256 in manifest.json under "supplement". Then writes supplement-content.tex here, which
 supplement.tex inputs.
 """
 
+import gzip
 import hashlib
 import json
 import re
@@ -41,8 +42,10 @@ def bodies(folder: Path):
     """Every logged body (no "sent_as" copies), with the phase and set it was sent in."""
     marks = phases(folder / "run.log")
     out = []
-    for f in sorted(folder.glob("requests-*.bodies.jsonl")):
-        for line in f.read_text().splitlines():
+    files = sorted([*folder.glob("requests-*.bodies.jsonl"), *folder.glob("requests-*.bodies.jsonl.gz")])
+    for f in files:
+        text = gzip.decompress(f.read_bytes()).decode() if f.suffix == ".gz" else f.read_text()
+        for line in text.splitlines():
             e = json.loads(line)
             if "body" not in e:
                 continue
@@ -65,7 +68,7 @@ def new_lines(body: dict) -> str | None:
 
 def by_meeting(reqs: list[dict], rows: list[dict]) -> dict[str, list[tuple[str, dict]]]:
     """The set's turn requests cut into meetings, in agent-eval's order. A meeting starts at a request with no
-    earlier lines whose new line begins as the meeting's first turn does; retries (the same body again) count once."""
+    board yet whose new line begins as the meeting's first turn does; retries (the same body again) count once."""
     turns = [r for r in reqs if new_lines(r["body"]) is not None]
     # agent-eval's first request checks the model is there ("大家好。" on an empty board); it belongs to no meeting.
     if turns and new_lines(turns[0]["body"]) == "大家好。":
@@ -75,7 +78,8 @@ def by_meeting(reqs: list[dict], rows: list[dict]) -> dict[str, list[tuple[str, 
     for r in turns:
         text = new_lines(r["body"])
         content = r["body"]["messages"][-1]["content"]
-        fresh = "Earlier (already drawn):" not in content and "前文（已经画过了）：" not in content
+        # a new meeting starts on an empty board (its earlier lines may already hold fillers that were not sent as turns)
+        fresh = "Board:\n(empty)" in content or "白板：\n（空）" in content
         if fresh and k + 1 < len(rows):
             first = next((t["line"] for t in rows[k + 1].get("turns_log", []) if t.get("line")), "")
             if first and first[:12] in text:
@@ -114,6 +118,8 @@ def main() -> None:
     prompts: dict[str, tuple[str, str]] = {}
 
     def keep(kind: str, text: str):
+        if not text:
+            return
         h = sha(text)
         if h not in prompts:
             prompts[h] = (kind, text)
@@ -151,19 +157,12 @@ def main() -> None:
         tex.append(f"\\dataset{{{en}}}{{{zh}}}")
         for mid, items in meetings.items():
             lines = []
-            log = {t.get("line"): t.get("heard_until") for t in next(r for r in rows if r["id"] == mid).get("turns_log", [])}
             out = sup / s / f"{mid}.txt"
             out.parent.mkdir(parents=True, exist_ok=True)
             txt = []
-            heard = None
             for i, (text, r) in enumerate(items, 1):
-                for line, at in log.items():
-                    if line and line[:12] in text:
-                        heard = at
-                        break
-                t = f"{heard:.1f}" if isinstance(heard, (int, float)) else ""
-                txt.append(f"{i}\t{t}\t{text}")
-                lines.append(f"\\req{{{i}}}{{{t}}}{{{tex_escape(text)}}}")
+                txt.append(f"{i}\t{text}")
+                lines.append(f"\\req{{{i}}}{{{tex_escape(text)}}}")
             out.write_text("\n".join(txt) + "\n")
             files[str(out.relative_to(runs))] = sha(out.read_text())
             dur = max((c.get("end") or 0) for c in cases[mid]["turns"]) / 60
@@ -176,11 +175,46 @@ def main() -> None:
         pr.append("\n".join(f"\\ind{{{len(l) - len(l.lstrip(' '))}}}{tex_escape(l.lstrip(' '))}\\par" for l in text.splitlines()))
         pr.append("\\end{promptbox}")
     pr.append(f"\\params{{{tex_escape(json.dumps(params or {}, ensure_ascii=False))}}}")
+    pr.append(r"\serversettings")
+    # Each model's chat template as read from its GGUF (runs/templates/), with its turn markers and thinking tags.
+    pr.append(r"\templatesection")
+    MARKERS = [("<|im_start|>", "ChatML"), ("<|turn>", "Gemma 4"), ("<start_of_turn>", "Gemma"), ("<|start_header_id|>", "Llama 3"),
+               ("[INST]", "Mistral"), ("[SYSTEM_PROMPT]", "Mistral"), ("<|start_of_role|>", "Granite"), ("<|user|>", "Phi"), ("<|system|>", "Phi")]
+    for f in sorted((runs / "templates").glob("*.json")):
+        meta = json.loads(f.read_text())
+        t = meta.get("tokenizer.chat_template") or ""
+        fam = next((n for k, n in MARKERS if k in t), "?")
+        tags = "<think> … </think>" if "<think>" in t else ("<|channel>thought … <channel|>" if "<|channel>" in t else "—")
+        opens = re.search(r"assistant\\n<think>|<\|im_start\|>assistant\\n' \+ '<think>|add_generation_prompt[^%]*%\}[^{]*\{\{-? *'<\|im_start\|>assistant\\n<think>", t)
+        toggle = ("enable_thinking" if "enable_thinking" in t else
+                  "always on (the generation prompt opens <think>)" if opens else "none (no thinking mode)")
+        files[str(f.relative_to(runs))] = sha(f.read_text())
+        pr.append(f"\\template{{{tex_escape(f.stem)}}}{{{tex_escape(fam)}}}{{{tex_escape(tags)}}}{{{tex_escape(toggle)}}}{{{sha(t)[:16]}}}")
+        pr.append("\\begin{promptbox}")
+        pr.append("\n".join(f"\\ind{{{len(l) - len(l.lstrip(' '))}}}{tex_escape(l.lstrip(' '))}\\par" for l in t.splitlines()))
+        pr.append("\\end{promptbox}")
     (HERE / "generated").mkdir(exist_ok=True)
     (HERE / "generated" / "supplement-content.tex").write_text("\n".join(pr + tex) + "\n")
+    # The new lines are the same for every model: compare each other finished setting's sequence of new lines per set.
+    def sequence(b_: list[dict], s_: str) -> list[str]:
+        seq = []
+        for r in b_:
+            if r["set"] == s_ and r["phase"] == "board":
+                t = new_lines(r["body"])
+                if t is not None and t != "大家好。" and (not seq or seq[-1] != t):
+                    seq.append(t)
+        return seq
+    ref_seq = {s: sequence(allb, s) for s in sets}
+    same = {}
+    for other in sorted(p for p in runs.iterdir() if p.is_dir() and p.name != setting and not p.name.startswith("pilot")):
+        if not (other / "run.log").exists() or f"done {other.name} both" not in (other / "run.log").read_text():
+            continue
+        ob = bodies(other)
+        same[other.name] = {s: (sequence(ob, s) == ref_seq[s]) if any(r["set"] == s for r in ob) else None for s in sets}
     mf = runs / "manifest.json"
     m = json.loads(mf.read_text()) if mf.exists() else {}
-    m["supplement"] = {"source_setting": setting, "files": files}
+    m["supplement"] = {"source_setting": setting, "files": files, "same_new_lines": same}
+    print("same new lines:", same)
     mf.write_text(json.dumps(m, indent=1, ensure_ascii=False))
     print(f"{len(files)} files, {sum(1 for l in tex if l.startswith(chr(92) + 'req'))} requests")
 

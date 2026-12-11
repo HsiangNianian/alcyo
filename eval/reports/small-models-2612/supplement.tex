@@ -4,7 +4,7 @@
 \usepackage[a4paper,margin=14mm,top=16mm,bottom=18mm,columnsep=7mm]{geometry}
 \usepackage{fancyhdr}
 \usepackage{tocloft}
-\setlength\cftsecnumwidth{0pt}
+\setlength\cftsecnumwidth{1.6em}
 \pagestyle{fancy}\fancyhf{}
 \fancyhead[L]{\scriptsize\color{muted}Supplement / 补充材料: the board model's input as sent / 白板模型实际收到的输入}
 \fancyhead[R]{\scriptsize\color{muted}\leftmark}
@@ -16,10 +16,14 @@
 \newcommand\ind[1]{\hspace*{#1\fontcharwd\font`0}}
 \newcommand\dataset[2]{\clearpage\section{#1 / #2}\markboth{#1 / #2}{}}
 \newcommand\meeting[3]{\subsection*{#1\quad{\normalfont\footnotesize\color{muted}#2 requests / 请求 · #3 min / 分钟}}\addcontentsline{toc}{subsection}{#1}}
-\newcommand\req[3]{{\cjkmonotrue\ttfamily\scriptsize\hangindent=5.2em\hangafter=1\makebox[2.2em][r]{\color{muted}#1}\makebox[3em][r]{\color{muted}#2}\hspace{0.4em}#3\par}}
+\newcommand\req[2]{{\cjkmonotrue\ttfamily\scriptsize\hangindent=2.8em\hangafter=1\makebox[2.2em][r]{\color{muted}#1}\hspace{0.6em}#2\par}}
 \newcommand\promptsection{\section{Prompts, grammars and settings as sent / 实际发送的提示、语法与参数}\markboth{Prompts / 提示}{}}
 \newcommand\prompt[2]{\subsection*{\texttt{#1}\quad{\normalfont\scriptsize\color{muted}sha256 #2…}}}
 \newenvironment{promptbox}{\par\begingroup\cjkmonotrue\ttfamily\tiny\raggedright\hyphenpenalty=10000\exhyphenpenalty=10000}{\endgroup\par\medskip}
+\newcommand\serversettings{\subsection*{Server and thinking settings / 服务与思考设置}{\scriptsize\raggedright
+llama.cpp \texttt{llama-server} build 9870 (29700cb), CUDA, RTX 3060 Laptop (6\,GB). Thinking off / 思考关: \texttt{-c 6144 -np 1 --jinja --cache-ram 1024 -ngl 99 -t 4}, the app sends \texttt{chat\_template\_kwargs: \{enable\_thinking: false\}}. Thinking on / 思考开: \texttt{-c 8192 --reasoning-budget 1024}, same otherwise; the relay (\texttt{eval/bench/relay.py}) sets \texttt{enable\_thinking: true}, raises \texttt{max\_tokens} by the budget and lets the grammar accept a thought before the board commands: \texttt{root ::= think alcyo-board}, \texttt{think ::= "<open>"? (any text without the closing tag) "<close>" [ \textbackslash n]*}, with \texttt{<think>}/\texttt{</think>}, or \texttt{<|channel>}/\texttt{<channel|>} for Gemma~4. Sampling: temperature 0 (greedy) as the app sends it.\par}}
+\newcommand\templatesection{\section{Chat templates / 对话模板}\markboth{Chat templates / 对话模板}{}{\scriptsize Each model's \texttt{tokenizer.chat\_template} from its GGUF, which \texttt{llama-server --jinja} applies to the messages above. / 各模型 GGUF 中的 \texttt{tokenizer.chat\_template}，\texttt{llama-server --jinja} 用它套用上面的消息。\par}}
+\newcommand\template[5]{\subsection*{\texttt{#1}}{\scriptsize format / 格式: #2; thinking tags / 思考标记: \texttt{#3}; switch / 开关: \texttt{#4}; sha256 #5…\par}}
 \newcommand\params[1]{\subsection*{Request parameters / 请求参数}{\cjkmonotrue\ttfamily\scriptsize\raggedright #1\par}}
 
 \begin{document}
@@ -28,8 +32,8 @@
 {\large 补充材料：白板模型实际收到的输入\par}\vspace{4pt}
 {\small Alcyo team · 2026-12\par}\vspace{8pt}
 \begin{minipage}{0.93\textwidth}\small
-\textbf{About this document.} For every meeting in the evaluation, the text that was sent to the board model, taken from the request bodies logged during the runs (\texttt{eval/bench/relay.py}), not re-exported: each request's new lines with the speaker letters exactly as the model saw them. The model was not sent any time stamps; the second column gives the second of the recording at which the turn had been heard, for orientation only. The new lines are the same for every model (checked against every setting's logged bodies; the board and earlier lines in each request differ, as each model drew its own board). The first section gives the system prompts, worked examples, message templates, grammars and request parameters as sent, each once. Raw text files with SHA-256 sums are in the run directory (\texttt{runs/small-models-2612/supplement/}, listed in \texttt{manifest.json}).\par\smallskip
-\textbf{关于本文件。} 本文给出评测中每场会议实际发送给白板模型的文本，取自运行时记录的请求体（\texttt{eval/bench/relay.py}），而非事后重新导出：每个请求中的新句子，说话人字母与模型看到的完全一致。模型没有收到任何时间戳；第二列是该轮次被听到时在录音中的秒数，仅供定位。新句子对所有模型都相同（已与每个设置记录的请求体核对；每个请求中的白板与前文不同，因为每个模型画的是自己的白板）。第一节给出实际发送的系统提示、示例、消息模板、语法与请求参数，各只出现一次。原始文本及其 SHA-256 见运行目录（\texttt{runs/small-models-2612/supplement/}，列于 \texttt{manifest.json}）。\par\smallskip
+\textbf{About this document.} For every meeting in the evaluation, the text that was sent to the board model, taken from the request bodies logged during the runs (\texttt{eval/bench/relay.py}), not re-exported: each request's new lines with the speaker letters exactly as the model saw them. The model was not sent any time stamps; the number before each request is its position in the meeting. The new lines are the same for every model (checked against every finished setting's logged bodies, recorded in the run manifest; the board and earlier lines in each request differ, as each model drew its own board). The first section gives the system prompts, worked examples, message templates, grammars and request parameters as sent, each once. Raw text files with SHA-256 sums are in the run directory (\texttt{runs/small-models-2612/supplement/}, listed in \texttt{manifest.json}).\par\smallskip
+\textbf{关于本文件。} 本文给出评测中每场会议实际发送给白板模型的文本，取自运行时记录的请求体（\texttt{eval/bench/relay.py}），而非事后重新导出：每个请求中的新句子，说话人字母与模型看到的完全一致。模型没有收到任何时间戳；每个请求前的编号是它在该会议中的序号。新句子对所有模型都相同（已与每个已完成设置记录的请求体核对，结果记于运行清单；每个请求中的白板与前文不同，因为每个模型画的是自己的白板）。第一节给出实际发送的系统提示、示例、消息模板、语法与请求参数，各只出现一次。原始文本及其 SHA-256 见运行目录（\texttt{runs/small-models-2612/supplement/}，列于 \texttt{manifest.json}）。\par\smallskip
 \textbf{Licence / 许可.} AMI Meeting Corpus: CC BY 4.0, \copyright{} the AMI Consortium. AliMeeting: CC BY-SA 4.0, \copyright{} Alibaba DAMO Academy and the M2MeT organisers. AISHELL-4: CC BY-SA 4.0, \copyright{} Beijing Shell Shell Technology Co., Ltd. The transcripts below are derived from these corpora (Alcyo's own recognition of the recordings; for AMI ref, the corpus's manual transcript). The AMI parts of this document are shared under CC BY 4.0 and the AliMeeting and AISHELL-4 parts under CC BY-SA 4.0; this whole document is therefore distributed under CC BY-SA 4.0. / 以下转写源自上述语料（Alcyo 对录音的识别结果；AMI ref 为语料自带人工转写）。本文 AMI 部分以 CC BY 4.0 共享，AliMeeting 与 AISHELL-4 部分以 CC BY-SA 4.0 共享，因此全文以 CC BY-SA 4.0 发布。
 \end{minipage}\par\vspace{10pt}}]
 {\small\tableofcontents}

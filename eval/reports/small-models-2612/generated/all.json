@@ -1466,18 +1466,18 @@
   },
   "sets": {},
   "perf": {
-   "requests": 893,
+   "requests": 1260,
    "failed_http": 0,
    "cut_off": 0,
-   "prompt_tps": 1024.9128208562347,
-   "gen_tps": 43.724622839059705,
-   "req_ms_p50": 693,
-   "req_ms_p90": 1154,
-   "req_ms_mean": 745.1847704367301,
+   "prompt_tps": 1029.5254481830632,
+   "gen_tps": 44.23823588559676,
+   "req_ms_p50": 716,
+   "req_ms_p90": 1145,
+   "req_ms_mean": 765.3642857142858,
    "thought_tokens_mean": 0,
    "thought_tokens_p50": 0,
    "thought_ms_mean": 0.0,
-   "gen_tokens_mean": 8.959686450167974
+   "gen_tokens_mean": 8.773809523809524
   },
   "perf_tidy": {
    "requests": 0,

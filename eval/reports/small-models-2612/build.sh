@@ -29,7 +29,8 @@ for doc in main-en main-zh supplement; do
   flt=$(grep -c "Float too large" "$L" || true)
   miss=$(grep -c "Missing character" "$L" || true)
   undef=$(grep -cE "undefined on input|There were undefined" "$L" || true)
-  qq=$(pdftotext "build/$doc.pdf" - | grep -c "??" || true)
+  # the supplement quotes transcripts, which may contain "??"; its references are checked through the log
+  if [ "$doc" = supplement ]; then qq=0; else qq=$(pdftotext "build/$doc.pdf" - | grep -c "??" || true); fi
   pages=$(pdfinfo "build/$doc.pdf" | awk '/^Pages/{print $2}')
   echo "$doc: $pages pages; overfull>2pt $over; float too large $flt; missing chars $miss; undefined refs $undef; ?? $qq"
   [ "$over" -eq 0 ] && [ "$flt" -eq 0 ] && [ "$miss" -eq 0 ] && [ "$undef" -eq 0 ] && [ "$qq" -eq 0 ] || bad=1
