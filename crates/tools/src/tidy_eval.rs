@@ -1,0 +1,91 @@
+//! The Tidy button on finished boards, as the app runs it with a local model: the rule pass
+//! (`alcyo_board::tidy::clean`), then the local model's arrangement of the notes already on the board
+//! (`alcyo_agent::arrange::arrange_board`), with the whole meeting heard.
+//!
+//!   tidy-eval <run.json> <cases.json> <out.json> [--llm <url>]
+//!
+//! `<run.json>` is what `agent-eval --cases` wrote (each meeting's final board); `<cases.json>` the lines it was
+//! given. Each meeting becomes a row of `<out.json>`: the board before, after the rule pass and after the model's
+//! pass (the rule pass's board when the model's pass failed or did not apply), what the rule pass changed, how
+//! long the model's pass took, in how many parts, and why it failed if it did. A failed arrangement leaves the
+//! board as the rule pass left it, as in the app.
+
+use alcyo_agent::{arrange, consolidate, Provider, CONTEXT_LINES};
+use alcyo_board::graph::{board_is_english, is_english, Graph, Utterance};
+use anyhow::{Context, Result};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::time::Instant;
+
+pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
+    const USAGE: &str = "tidy-eval <run.json> <cases.json> <out.json> [--llm <url>]";
+    let run = PathBuf::from(args.next().context(USAGE)?);
+    let cases = PathBuf::from(args.next().context(USAGE)?);
+    let out = PathBuf::from(args.next().context(USAGE)?);
+    let mut base = "http://127.0.0.1:18765".to_string();
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--llm" => base = args.next().context("--llm <url>")?,
+            other => anyhow::bail!("unknown flag {other}; {USAGE}"),
+        }
+    }
+    let provider = Provider::Local { base };
+    let read = |p: &PathBuf| -> Result<Vec<Value>> { serde_json::from_slice(&std::fs::read(p).with_context(|| p.display().to_string())?).with_context(|| p.display().to_string()) };
+    let rows = read(&run)?;
+    let cases = read(&cases)?;
+    let mut done = vec![];
+    for row in rows {
+        let id = row["id"].as_str().context("a board without an id")?.to_string();
+        let graph: Graph = serde_json::from_value(row["graph"].clone()).with_context(|| format!("{id}: graph"))?;
+        let case = cases.iter().find(|c| c["id"] == id.as_str()).with_context(|| format!("{id}: not in the cases"))?;
+        let heard: Vec<Utterance> = case["history"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .chain(case["turns"].as_array().into_iter().flatten())
+            .map(|t| Utterance { speaker: t["speaker"].as_str().map(str::to_string), text: t["text"].as_str().unwrap_or_default().to_string(), pointing: vec![] })
+            .collect();
+        // As the app decides it for a tidy: from the last lines heard, or from the board when nothing was.
+        let english = match heard.split_last() {
+            Some((last, before)) => board_is_english(&before[before.len().saturating_sub(CONTEXT_LINES)..], last),
+            None => is_english(graph.nodes.iter().map(|n| n.label.as_str())),
+        };
+        let (cleaned, rules) = alcyo_board::tidy::clean(&graph);
+        let applies = consolidate::applies_to(&cleaned);
+        let started = Instant::now();
+        let mut parts_seen = 0;
+        let result = if applies { arrange::arrange_board(&provider, &cleaned, &heard, english, &|| false, &mut |_, total| parts_seen = total) } else { Ok(None) };
+        let ms = started.elapsed().as_millis() as u64;
+        let (after, outline, parts, error) = match result {
+            Ok(Some(a)) => (a.graph, a.outline, a.parts, None),
+            Ok(None) => (cleaned.clone(), String::new(), 0, None),
+            Err(e) => (cleaned.clone(), String::new(), parts_seen, Some(format!("{e:#}"))),
+        };
+        eprintln!(
+            "{id}: {} nodes -> rules {} (empty topics {}, merged {}) -> model {} in {:.1} s{}",
+            graph.nodes.len(),
+            cleaned.nodes.len(),
+            rules.empty_topics.len(),
+            rules.merged.len(),
+            after.nodes.len(),
+            ms as f64 / 1000.0,
+            error.as_ref().map_or_else(String::new, |e| format!(" FAILED: {}", e.chars().take(200).collect::<String>()))
+        );
+        done.push(json!({
+            "id": id,
+            "english": english,
+            "before": graph,
+            "rules": cleaned,
+            "graph": after,
+            "empty_topics": rules.empty_topics,
+            "merged": rules.merged,
+            "model_applies": applies,
+            "model_ms": ms,
+            "parts": parts,
+            "outline": outline,
+            "error": error,
+        }));
+    }
+    std::fs::write(&out, serde_json::to_vec(&done)?)?;
+    Ok(())
+}

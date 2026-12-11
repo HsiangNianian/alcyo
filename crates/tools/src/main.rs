@@ -4,6 +4,8 @@
 //!              [--only-dev | --only-holdout] [--only <id>] [--workers <n>]
 //!   ask <requests.jsonl> <replies.jsonl> [<model>] [--workers <n>]   Questions to a model at temperature 0, as
 //!              eval/bench/judge.py's judge asks them; see ask.rs.
+//!   tidy-eval <run.json> <cases.json> <out.json> [--llm <url>]   The Tidy button on each finished board, as the app
+//!              runs it with a local model: the rule pass, then the model's arrangement; see tidy_eval.rs.
 //!   board-svg <root> <boards.json> <out dir>   Boards drawn as the app draws them, as SVG with a box over every
 //!              node to point at; see board_svg.rs.
 //!   eval-report <root> <out.html> [--history <dir>] [--price <label>=<hit>,<miss>,<out>]... <summary.json>...
@@ -41,6 +43,7 @@ mod release;
 mod score;
 mod search_eval;
 mod summary_eval;
+mod tidy_eval;
 mod meetings;
 mod mirror;
 mod model_flags;
@@ -73,6 +76,7 @@ fn main() -> Result<()> {
         Some("ink-sample") => ink_sample::run(args),
         Some("onboarding-art") => onboarding_art::run(args),
         Some("score-board") => score_board(args),
+        Some("tidy-eval") => tidy_eval::run(args),
         _ => bail!("usage: check <root> ... | agent-eval <root> <output.json> ..."),
     }
 }
