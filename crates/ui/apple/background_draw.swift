@@ -3,7 +3,8 @@
 //
 // iPadOS ends an app that uses the GPU in the background, and the local model runs on it (Metal, crates/llama). The
 // one way it allows is a continued processing task (BackgroundTasks, iPadOS 26+) that asked for the GPU: the
-// request is submitted in front, when listening starts (someone pressed Listen), it runs while the app is in front
+// request is submitted in front, when listening starts (someone pressed Listen) or other work for the local model
+// does (a summary, a tidy, lines queued to draw; background_draw.rs's Work), it runs while the app is in front
 // and goes on when the app leaves, the system showing its progress, which a person can cancel. It needs:
 // - BGTaskScheduler.supportedResources to have .gpu (not every iPad does; Apple publishes no list);
 // - the com.apple.developer.background-tasks.continued-processing.gpu entitlement ("Background GPU Access" on the
@@ -42,7 +43,7 @@ private final class DrawTask {
     /// The BGContinuedProcessingTask, when it runs (typed loosely: the class is iPadOS 26's).
     private var task: AnyObject?
     /// The progress last asked for, applied when the task starts if it was asked for before.
-    private var progress: (done: Int64, total: Int64, subtitle: String)?
+    private var progress: (done: Int64, total: Int64, title: String, subtitle: String)?
     private var serial = 0
 
     var current: TaskState {
@@ -120,23 +121,25 @@ private final class DrawTask {
     }
 
     @available(iOS 26.0, *)
-    private func apply(_ progress: (done: Int64, total: Int64, subtitle: String), to task: BGContinuedProcessingTask) {
+    private func apply(_ progress: (done: Int64, total: Int64, title: String, subtitle: String), to task: BGContinuedProcessingTask) {
         task.progress.totalUnitCount = max(progress.total, 1)
         task.progress.completedUnitCount = min(progress.done, max(progress.total, 1))
-        task.updateTitle(task.title, subtitle: progress.subtitle)
+        // What it is for may change under one task (listening stopped, then the summary written): said in the title.
+        task.updateTitle(progress.title.isEmpty ? task.title : progress.title, subtitle: progress.subtitle)
     }
 
-    func report(done: Int64, total: Int64, subtitle: String) {
+    func report(done: Int64, total: Int64, title: String, subtitle: String) {
         lock.lock()
-        progress = (done, total, subtitle)
+        progress = (done, total, title, subtitle)
         let task = self.task
         lock.unlock()
         if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask {
-            apply((done, total, subtitle), to: task)
+            apply((done, total, title, subtitle), to: task)
         }
     }
 
-    /// Listening is over: the task is done.
+    /// The work for the local model is over (listening stopped, the board caught up, the summary written): the
+    /// task is done.
     func end() {
         lock.lock()
         let (task, id, state) = (self.task, identifier, self.state)
@@ -175,19 +178,20 @@ public func alcyo_draw_task_supported() -> Bool {
     DrawTask.supported
 }
 
-/// Ask for the task, ending any before it; false when it was not submitted. Called in front, as listening starts.
+/// Ask for the task, ending any before it; false when it was not submitted. Called in front, as listening or other
+/// work for the local model starts.
 @_cdecl("alcyo_draw_task_begin")
 public func alcyo_draw_task_begin(_ title: UnsafePointer<CChar>?, _ subtitle: UnsafePointer<CChar>?) -> Bool {
     DrawTask.shared.begin(title: text(title), subtitle: text(subtitle))
 }
 
-/// How far the board has got: `done` of `total` lines drawn, said in `subtitle` in the system's progress view.
+/// How far the work has got: `done` of `total`, under `title`, said in `subtitle` in the system's progress view.
 @_cdecl("alcyo_draw_task_progress")
-public func alcyo_draw_task_progress(_ done: Int64, _ total: Int64, _ subtitle: UnsafePointer<CChar>?) {
-    DrawTask.shared.report(done: done, total: total, subtitle: text(subtitle))
+public func alcyo_draw_task_progress(_ done: Int64, _ total: Int64, _ title: UnsafePointer<CChar>?, _ subtitle: UnsafePointer<CChar>?) {
+    DrawTask.shared.report(done: done, total: total, title: text(title), subtitle: text(subtitle))
 }
 
-/// End the task: listening stopped and the board has caught up.
+/// End the task: the local model's work is done (listening stopped, the board caught up, nothing else asked of it).
 @_cdecl("alcyo_draw_task_end")
 public func alcyo_draw_task_end() {
     DrawTask.shared.end()

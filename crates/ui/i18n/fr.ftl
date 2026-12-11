@@ -203,6 +203,10 @@ tidying-the-board-parts = Rangement du tableau… { $done } sur { $total }
 tidied-by-rule = Rangé selon les règles
 tidied-by-rule-details = Rangez à nouveau après l’écoute pour que le modèle local organise le tableau.
 tidy-details = Détails
+tidy-nothing-more = Plus rien à ranger
+tidy-why-already-tidy = Le tableau est déjà rangé.
+tidy-why-add-remote = Ajoutez un modèle distant dans les Réglages pour le condenser davantage.
+tidy-why-model-unavailable = Le modèle du tableau n'est pas disponible pour l'instant ; réessayez dans un moment.
 tidy-model-unavailable = Rangé selon les règles. Le modèle n’est pas disponible pour le moment.
 tidy-model-failed = Rangé selon les règles. Le modèle n’a pas pu ranger le tableau : { $error }
 zoom-out = Dézoomer
@@ -849,6 +853,10 @@ background-draw-waiting = { $n ->
         [one] { $n } phrase à dessiner
        *[other] { $n } phrases à dessiner
     }
+background-work-summary = Alcyo rédige le résumé
+background-work-tidy = Alcyo range le tableau
+background-work-finishing = Alcyo termine avec le modèle du tableau
+background-work-going-on = Continue pendant votre absence
 
 # The iPad's own sound, from iPadOS 27.
 ipad-needs-ipados-27 = Nécessite iPadOS 27 ou ultérieur.

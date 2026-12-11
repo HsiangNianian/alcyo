@@ -203,6 +203,10 @@ tidying-the-board-parts = Riordino della lavagna… { $done } di { $total }
 tidied-by-rule = Riordinata con le regole
 tidied-by-rule-details = Riordina di nuovo dopo l’ascolto perché il modello locale sistemi la lavagna.
 tidy-details = Dettagli
+tidy-nothing-more = Non c'è altro da riordinare
+tidy-why-already-tidy = La lavagna è già in ordine.
+tidy-why-add-remote = Aggiungi un modello remoto nelle Impostazioni per condensarla ancora.
+tidy-why-model-unavailable = Il modello della lavagna non è disponibile ora; riprova tra poco.
 tidy-model-unavailable = Riordinata con le regole. Il modello ora non è disponibile.
 tidy-model-failed = Riordinata con le regole. Il modello non è riuscito a riordinare la lavagna: { $error }
 zoom-out = Riduci
@@ -849,6 +853,10 @@ background-draw-waiting = { $n ->
         [one] { $n } frase da disegnare
        *[other] { $n } frasi da disegnare
     }
+background-work-summary = Alcyo sta scrivendo il riepilogo
+background-work-tidy = Alcyo sta riordinando la lavagna
+background-work-finishing = Alcyo sta finendo con il modello della lavagna
+background-work-going-on = Continua mentre sei via
 
 # The iPad's own sound, from iPadOS 27.
 ipad-needs-ipados-27 = Richiede iPadOS 27 o successivo.

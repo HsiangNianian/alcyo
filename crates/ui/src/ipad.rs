@@ -459,7 +459,8 @@ impl Workbench {
     /// The part of the screen's width the board shows through, as the room taken on the left and on the right:
     /// clear of the palette along its side, and of the transcript panel when it stands beside the board (a side
     /// sheet, or a card reaching into the top half). A bottom sheet, a card low down or the folded tab take no
-    /// width. What floats over the board's middle (the status pill, the notices, the toasts) is centred in it.
+    /// width. What floats over the board's middle (the status pill, the notices, the toasts) is kept inside it, and
+    /// centred on the board as seen ([`Self::ipad_centred_band`]).
     pub(super) fn ipad_band(&self, f: &Frame) -> (f32, f32) {
         let (mut left, mut right) = (f.margin, f.margin);
         if matches!(f.mode, Mode::Compact { .. }) {
@@ -476,6 +477,21 @@ impl Workbench {
             right = right.max(panel_right + 8.0);
         }
         (left, right)
+    }
+
+    /// The middle of the board as it is seen, across: between the transcript panel and the other edge when it is out
+    /// beside the board, the middle of the screen when not. The rail, the card and the actions float over the board
+    /// and do not move it; what goes along the top is centred here and only kept clear of them (TestFlight 0.36.2,
+    /// item 1).
+    pub(super) fn ipad_centre(&self, f: &Frame) -> f32 {
+        let (left, right, _) = if matches!(f.mode, Mode::Compact { .. }) { (0.0, 0.0, 0.0) } else { self.ipad_panel_room(f) };
+        (left + f.w - right) / 2.0
+    }
+
+    /// The board's band (see [`Self::ipad_band`]) narrowed to be centred on [`Self::ipad_centre`]: where what floats
+    /// over the board, centred, is centred on the board as seen.
+    pub(super) fn ipad_centred_band(&self, f: &Frame) -> (f32, f32) {
+        panels::centred_slot(f.w, self.ipad_band(f), self.ipad_centre(f))
     }
 
     /// The room the transcript panel takes from the board: from the left, from the right, from the bottom.
@@ -931,6 +947,19 @@ impl Workbench {
             Some(_) => None,
             None => Some((self.panel, self.live.id().to_string())),
         };
+        // A drag of something over the board, begun as the list came out, goes no further.
+        if self.ipad.sidebar.is_some() {
+            self.ipad.drag = None;
+            self.ipad.rail.sliding = None;
+        }
+    }
+
+    /// Whether what lies on and over the board (the board, the map, the rail and its sliders, the transcript card,
+    /// the dock, the pills along the top) is out of reach: while the meetings list is out, over its veil
+    /// (TestFlight 0.36.2, item 3). The veil and the list occlude the elements' own clicks; this is for the
+    /// listeners that hear every press in the window and keep to their own bounds, as the drag areas do.
+    pub(super) fn ipad_board_inert(&self) -> bool {
+        self.ipad.sidebar.is_some()
     }
 
     /// A drag began on something that can be dragged: the panel, its tab or an edge of it, the sheet, the palette,
@@ -938,6 +967,9 @@ impl Workbench {
     /// Whether a press at `at` starts a drag of `grab`: the rail only from its glass, never from one of its controls
     /// (a press there is a tap on it, and a drag from there does not move the rail).
     pub(super) fn ipad_drag_accepts(&self, grab: Grab, at: Point<Pixels>) -> bool {
+        if self.ipad_board_inert() {
+            return false;
+        }
         if grab != Grab::Palette || self.ipad.pens.minimised {
             return true;
         }
@@ -1295,7 +1327,9 @@ impl Workbench {
         // Under the status pill: the way back to the newest ink, and a board the talk moved to.
         // Kept between the palette and the transcript card, never over either, and centred between them: the
         // welcome, the status pill, the offers, the notices and the toasts alike.
-        let (left_room, right_room) = self.ipad_band(&f);
+        // Centred on the board as seen, between the panels, not on the band, which the rail on one side pulls off the
+        // middle (TestFlight 0.36.2, item 1).
+        let (left_room, right_room) = self.ipad_centred_band(&f);
         // Without the status pill the offers and notices take its place: in the top row between the meeting's card
         // and the actions where they fit, under the bars where they do not; never under either (item 1).
         let (offers_top, offers_left, offers_right) = match status_bottom {
@@ -1561,7 +1595,7 @@ impl Workbench {
                 .map(|d| if on { d.bg(accent_fill).text_color(rgb(p.accent)) } else { d.text_color(rgb(p.text)).active(|d| d.bg(soft(1.5))) })
                 .child(div().flex_none().w(px(DRAWER_ICON)).flex().justify_center().text_color(rgb(if on { p.accent } else { p.muted })).child(icon(glyph).size(px(18.))))
                 .child(div().flex_1().min_w_0().child(text))
-                .when_some(aside, |d, aside| d.child(div().text_size(px(13.)).text_color(rgb(p.faint)).child(aside)))
+                .when_some(aside, |d, aside| d.child(div().flex_none().text_size(px(13.)).text_color(rgb(p.faint)).child(aside)))
         };
         let page_open = matches!(self.panel, Panel::Library | Panel::Settings | Panel::Import);
         let actions = div()
@@ -1645,17 +1679,29 @@ impl Workbench {
             rows.push(div().pl(px(DRAWER_TEXT)).pr(px(DRAWER_PAD)).pt(px(18.)).text_size(px(13.)).text_color(rgb(p.muted)).child(t("this-is-a-sample-it")).into_any_element());
         }
         let meetings = div().id("drawer-meetings").flex_1().min_h_0().overflow_y_scroll().pb(px(12.)).flex().flex_col().gap(px(2.)).children(rows);
+        // Settings and the version, at the foot: the whole strip one target, its padding, the gap between them and the
+        // version too, with the press shown across all of the row (TestFlight 0.36.2, item 3).
+        let settings_on = self.panel == Panel::Settings;
         let settings = div()
+            .id("drawer-settings-foot")
+            .group("drawer-settings-foot")
             .flex_none()
+            .w_full()
             .pt(px(8.))
             .pb(px(8.))
             .border_t_1()
             .border_color(rgb(p.line))
-            .child(nav("drawer-settings", "ipad/sliders", t("settings"), self.panel == Panel::Settings, Some(format!("v{}", alcyo_update::VERSION))).on_click(cx.listener(|this, _, _, cx| {
+            .cursor_pointer()
+            .child(
+                nav("drawer-settings", "ipad/sliders", t("settings"), settings_on, Some(format!("v{}", alcyo_update::VERSION)))
+                    .w_full()
+                    .when(!settings_on, |d| d.group_active("drawer-settings-foot", |s| s.bg(soft(1.5)))),
+            )
+            .on_click(cx.listener(|this, _, _, cx| {
                 this.ipad.sidebar = None;
                 this.panel = Panel::Settings;
                 cx.notify();
-            })));
+            }));
         div().flex_1().min_h_0().flex().flex_col().child(actions).child(meetings).child(settings)
     }
 
@@ -1828,7 +1874,7 @@ impl Workbench {
         let page_open = matches!(self.panel, Panel::Library | Panel::Settings);
         let card_right = if self.ipad.sidebar.is_some() { Some(f.top_left + SIDEBAR_PANEL_W) } else { (!compact).then(|| f.top_left + self.ipad.card_w.get()) };
         let actions_left = (!compact && !page_open).then(|| f.w - f.margin - Self::ipad_actions_w(f));
-        let (left, right, below) = panels::top_row(f.w, band, card_right, actions_left, need);
+        let (left, right, below) = panels::top_row(f.w, band, self.ipad_centre(f), card_right, actions_left, need);
         let top = if below { f.top() + 10.0 + CARD_H + 8.0 } else { f.top() + 10.0 + (CARD_H - h) / 2.0 };
         (top, left, right)
     }
@@ -1845,7 +1891,7 @@ impl Workbench {
         let tidied = self.tidied_by_rule.filter(|_| tidying.is_none());
         let (text, busy): (Option<String>, bool) = match () {
             _ if tidying.is_some() => (tidying.clone(), true),
-            _ if tidied.is_some() => (Some(t("tidied-by-rule").to_string()), false),
+            _ if tidied.is_some() => (Some(self.tidy_said.text().to_string()), false),
             _ if waiting > 0 && self.preparing.is_some() => (Some(ta!("count-waiting-for-the-model", n = waiting)), true),
             _ if waiting > 0 => (Some(ta!("ipad-model-drawing", model = self.model_name())), true),
             _ if self.needs_model => (Some(t("choose-a-board-model").to_string()), false),
@@ -1870,6 +1916,7 @@ impl Workbench {
         if tidied.is_some() {
             need += chip_w(t("tidy-details")) + 14.0 + 24.0 + 8.0;
         }
+        let details_text = self.tidy_said.details();
         if let Some((label, _)) = &missed {
             need += chip_w(label);
         }
@@ -1938,7 +1985,7 @@ impl Workbench {
                 .text_size(px(12.5))
                 .line_height(gpui_kit::relative(1.4))
                 .text_color(rgb(pal().text))
-                .child(t("tidied-by-rule-details"))
+                .child(details_text)
         });
         let bottom = top + 32.0 + if details_open { 8.0 + TIDIED_DETAILS_H } else { 0.0 };
         Some((div().absolute().top(px(top)).left(px(left)).right(px(right)).flex().flex_col().items_center().gap(px(8.)).child(pill).children(details), bottom))

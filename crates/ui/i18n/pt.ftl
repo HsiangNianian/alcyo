@@ -203,6 +203,10 @@ tidying-the-board-parts = Organizando o quadro… { $done } de { $total }
 tidied-by-rule = Organizado por regras
 tidied-by-rule-details = Organize de novo quando parar de ouvir para o modelo local arrumar o quadro.
 tidy-details = Detalhes
+tidy-nothing-more = Nada mais para organizar
+tidy-why-already-tidy = O quadro já está organizado.
+tidy-why-add-remote = Adicione um modelo remoto nos Ajustes para condensá-lo mais.
+tidy-why-model-unavailable = O modelo do quadro não está disponível agora; tente de novo daqui a pouco.
 tidy-model-unavailable = Organizado por regras. O modelo não está disponível agora.
 tidy-model-failed = Organizado por regras. O modelo não conseguiu organizar o quadro: { $error }
 zoom-out = Diminuir zoom
@@ -848,6 +852,10 @@ background-draw-waiting = { $n ->
         [one] { $n } linha para desenhar
        *[other] { $n } linhas para desenhar
     }
+background-work-summary = O Alcyo está escrevendo o resumo
+background-work-tidy = O Alcyo está organizando o quadro
+background-work-finishing = O Alcyo está terminando com o modelo do quadro
+background-work-going-on = Continua enquanto você está fora
 
 # The iPad's own sound, from iPadOS 27.
 ipad-needs-ipados-27 = Requer iPadOS 27 ou posterior.

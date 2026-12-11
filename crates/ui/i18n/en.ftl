@@ -213,6 +213,10 @@ tidying-the-board-parts = Tidying the board… { $done } of { $total }
 tidied-by-rule = Tidied by rule
 tidied-by-rule-details = Tidy again after listening stops to let the local model arrange the board.
 tidy-details = Details
+tidy-nothing-more = Nothing more to tidy
+tidy-why-already-tidy = The board is already tidy.
+tidy-why-add-remote = Add a remote model in Settings to consolidate it further.
+tidy-why-model-unavailable = The board model isn't available right now; try again in a moment.
 tidy-model-unavailable = Tidied by rule. The model is not available right now.
 tidy-model-failed = Tidied by rule. The model could not tidy the board: { $error }
 zoom-out = Zoom out
@@ -1655,6 +1659,10 @@ background-draw-waiting = { $n ->
         [one] { $n } line to draw
        *[other] { $n } lines to draw
     }
+background-work-summary = Alcyo is writing the summary
+background-work-tidy = Alcyo is tidying the board
+background-work-finishing = Alcyo is finishing with the board model
+background-work-going-on = Keeps going while you're away
 
 # The iPad's own sound, from iPadOS 27.
 ipad-needs-ipados-27 = Needs iPadOS 27 or later.

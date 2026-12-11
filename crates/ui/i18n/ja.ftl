@@ -203,6 +203,10 @@ tidying-the-board-parts = ボードを整理中… { $done }/{ $total }
 tidied-by-rule = ルールで整理しました
 tidied-by-rule-details = 聞き取りを止めてからもう一度整理すると、ローカルモデルがボードを並べ直します。
 tidy-details = 詳細
+tidy-nothing-more = これ以上整理するものはありません
+tidy-why-already-tidy = ボードはすでに整理されています。
+tidy-why-add-remote = さらにまとめるには、設定でリモートモデルを追加してください。
+tidy-why-model-unavailable = ボードモデルは今使えません。しばらくしてからもう一度お試しください。
 tidy-model-unavailable = ルールで整理しました。モデルは今は使えません。
 tidy-model-failed = ルールで整理しました。モデルはボードを整理できませんでした：{ $error }
 zoom-out = 縮小
@@ -748,6 +752,10 @@ board-waits-for-return = 戻るとボードが更新されます
 background-draw-title = Alcyo がボードを描いています
 background-draw-caught-up = ボードは最新です
 background-draw-waiting = 描画待ち { $n } 行
+background-work-summary = Alcyo が要約を書いています
+background-work-tidy = Alcyo がボードを整理しています
+background-work-finishing = Alcyo がボードモデルの処理を仕上げています
+background-work-going-on = 離れている間も続けます
 
 # The iPad's own sound, from iPadOS 27.
 ipad-needs-ipados-27 = iPadOS 27 以降が必要です。
