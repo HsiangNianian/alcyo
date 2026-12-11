@@ -194,6 +194,8 @@ def phases(run_log: Path) -> list[tuple[float, str, str]]:
 def tag_requests(folder: Path) -> list[dict]:
     reqs = []
     for f in sorted(folder.glob("requests-*.jsonl")):
+        if f.name.endswith(".bodies.jsonl"):
+            continue
         reqs += [json.loads(l) for l in f.read_text().splitlines() if l.strip()]
     marks = phases(folder / "run.log") if (folder / "run.log").exists() else []
     for r in reqs:
@@ -206,7 +208,7 @@ def tag_requests(folder: Path) -> list[dict]:
 
 
 def perf(reqs: list[dict]) -> dict:
-    ok = [r for r in reqs if r.get("status") == 200 and r.get("timings")]
+    ok = [r for r in reqs if r.get("status") == 200 and (r.get("timings") or {}).get("predicted_n") is not None]
     pn = sum(r["timings"].get("prompt_n") or 0 for r in ok)
     pms = sum(r["timings"].get("prompt_ms") or 0 for r in ok)
     gn = sum(r["timings"].get("predicted_n") or 0 for r in ok)
@@ -268,7 +270,7 @@ def main() -> None:
         if not folder.is_dir():
             continue
         reqs = tag_requests(folder)
-        vram = [int(l.split()[1]) for f in folder.glob("vram-*.txt") for l in f.read_text().splitlines() if len(l.split()) == 2]
+        vram = [int(l.split()[1]) for f in folder.glob("vram-*.txt") for l in f.read_text().splitlines() if len(l.split()) == 2 and l.split()[1].isdigit()]
         loads = [json.loads(l)["load_s"] for l in (folder / "load.jsonl").read_text().splitlines()] if (folder / "load.jsonl").exists() else []
         res = {"setting": st, "sets": {}, "perf": perf([r for r in reqs if r["phase"] == "board"]),
                "perf_tidy": perf([r for r in reqs if r["phase"] == "tidy"]),

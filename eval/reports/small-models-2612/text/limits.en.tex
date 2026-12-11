@@ -1,1 +1,8 @@
-\pending
+\begin{itemize}
+\item \textbf{No judge.} Every quality number is lexical. Lexical recall misses paraphrase and rewards volume; ``lexically unsupported'' catches words never said, not a wrong owner, number or decision built from words that were said. The earlier report's model judge and glance reader are not used, and the human review sheet (\texttt{eval/bench/review.py}) has too few answers to calibrate anything.
+\item \textbf{One run each, greedy.} Differences of a few points are within the meeting-to-meeting spread; the intervals show it.
+\item \textbf{One GPU, one quantisation.} All speeds are from one RTX 3060 Laptop GPU; Q4\_K\_M may hurt some models more than others. iPad and Mac suitability is inferred from file size and measured memory, not measured on those devices.
+\item \textbf{Thinking is an add-on here.} The app never asks a local model to think; the relay and the thinking budget are this study's choices, and a different budget would give different speed and quality.
+\item \textbf{Replay, not live.} Turns are drawn one request each in order; the app would batch turns that queue up behind a slow model, so the replayed lag of slow settings overstates what a user would see, and their boards would differ.
+\item \textbf{Data.} AMI scenario meetings are role-played design meetings with small gold; the Chinese sets have no summary gold, so only judge-free structure measures apply.
+\end{itemize}

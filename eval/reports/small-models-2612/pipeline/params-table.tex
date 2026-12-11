@@ -1,0 +1,62 @@
+% Parameters of the pipeline in Fig.~\ref{fig:pipeline}, checked against origin/main 1df0017 (sources: pipeline/FACTS.md).
+% Needs booktabs and \tr{English}{中文}.
+\begin{table*}[!t]
+\centering
+\caption{\tr{Pipeline parameters}{流程参数}}
+\label{tab:params}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}[t]{@{}llr@{}}
+\toprule
+\tr{Stage}{阶段} & \tr{Parameter}{参数} & \tr{Value}{取值} \\
+\midrule
+\tr{Input}{输入} & \tr{Sample rate; VAD window}{采样率；VAD 窗口} & 16\,kHz; 32\,ms \\
+\tr{Segmentation}{分句} & \tr{Silero VAD threshold; shortest speech}{Silero VAD 阈值；最短语音} & 0.5; 0.25\,s \\
+ & \tr{Pause that ends a sentence}{结束一句的停顿} & 0.45\,s \\
+ & \tr{Soft cut after; longest sentence}{软切起点；最长句} & 4\,s; 10\,s \\
+ & \tr{Audio kept before onset}{起点前保留} & 1\,s \\
+\tr{Diarization}{说话人分离} & \tr{Speaker slots; frame}{槽位数；帧长} & 8; 80\,ms \\
+ & \tr{Latency (chunk / right context)}{延迟（块 / 右侧上下文）} & 1.04\,s (9 / 4) \\
+ & \tr{Off when slower than real time by}{慢于实时比超过即关闭} & ${>}0.8$ (90\,s) \\
+ & \tr{New stream when backlog over}{积压超过即重开流} & 10\,s \\
+\tr{Splitting}{切分} & \tr{Flicker merged below}{短于此视为抖动} & 0.24\,s \\
+ & \tr{\textit{Also speaking} from; shortest piece}{\textit{同时在说}起点；最短片段} & 0.32\,s; 0.25\,s \\
+\tr{Recognition}{识别} & \tr{Shortest piece read as Japanese}{日语复读最短片段} & 0.3\,s \\
+ & \tr{Short English held for the next (under; gap)}{短英语句等待下一句（短于；间隔）} & 1.2\,s; 2.5\,s \\
+\tr{Voiceprint}{声纹} & \tr{Shortest piece with a voiceprint}{生成声纹的最短片段} & 0.8\,s \\
+\tr{Naming}{命名} & \tr{Same voice at cosine; shortest new voice}{同一声音余弦；新声音最短} & ${\ge}0.5$; 1.5\,s \\
+ & \tr{Most voices (or people given)}{最多声音数（或给定人数）} & 8 \\
+\tr{People}{人员} & \tr{Saved person at cosine (ticked)}{已存人员余弦（勾选）} & ${\ge}0.55$ (${\ge}0.52$) \\
+ & \tr{Lead over next voice}{领先下一声音} & ${\ge}0.06$ \\
+ & \tr{Shortest sentence; whole speaker}{最短句；整位说话人} & 1.5\,s; 5\,s \\
+ & \tr{Enrolment: read; least; quietest}{登记：朗读；至少；最低音量} & 15\,s; 12\,s; ${-}42$\,dBFS \\
+\tr{Live captions}{实时字幕} & \tr{Re-read step (en, ja)}{复读步长（英、日）} & ${\ge}\frac13$\,s, ${+}25\%$ \\
+\bottomrule
+\end{tabular}\hfill
+\begin{tabular}[t]{@{}llr@{}}
+\toprule
+\tr{Stage}{阶段} & \tr{Parameter}{参数} & \tr{Value}{取值} \\
+\midrule
+\tr{Model files}{模型文件} & \tr{Silero VAD (bundled)}{Silero VAD（随应用）} & 1.8\,MB \\
+ & SenseVoice int8 & 240\,MB \\
+ & \tr{Parakeet (en); ReazonSpeech (ja)}{Parakeet（英）；ReazonSpeech（日）} & 663; 160\,MB \\
+ & \tr{Streaming Zipformer (zh drafts)}{流式 Zipformer（中文草稿）} & 167\,MB \\
+ & \tr{CAM++; Nemotron-3-Diarization}{CAM++；Nemotron-3-Diarization} & 28; 104\,MB \\
+ & Qwen3-4B-Instruct-2507 Q4\_K\_M & 2.50\,GB \\
+\tr{Turns}{轮次} & \tr{Same speaker within; longest turn}{同一说话人间隔；最长轮次} & 1.2\,s; 160 \tr{chars}{字符} \\
+ & \tr{Quiet before drawing (no drafts); at most}{绘制前静默（无草稿）；最长等待} & 1\,s (2.5\,s); 15\,s \\
+\tr{Board model}{白板模型} & \tr{llama.cpp context; slots; prompt cache}{llama.cpp 上下文；槽位；提示缓存} & 6144; 1; 1024\,MiB \\
+ & \tr{iPad: cache; K/V type}{iPad：缓存；K/V 类型} & 256\,MiB; q8\_0 \\
+ & \tr{Instructions and examples}{系统提示与示例} & ${\approx}3300$ tok. \\
+ & \tr{Earlier lines; message limit}{前文行数；消息上限} & 6; 2000 \tr{chars}{字符} \\
+ & \tr{Temperature; thinking}{温度；思考} & 0; \tr{off}{关} \\
+\tr{Grammar}{语法} & \tr{Lines per reply: 1 turn; each more; most}{每次回复行数：1 轮；每多一轮；上限} & 8; ${+}4$; 24 \\
+ & \tr{Name length in 「」 (zh / en)}{「」内名称长度（中 / 英）} & 20 / 48 \\
+ & \tr{Reply tokens per line}{每行回复 token} & 28 \\
+\tr{Batches}{分批} & \tr{Local: turns; tokens of lines}{本地：轮次；新句 token} & 6; 856 \\
+ & \tr{Remote: turns; tokens of lines}{远程：轮次；新句 token} & 30; 6000 \\
+\tr{Tidy}{整理} & \tr{Same point at likeness (rule)}{同一要点相似度（规则）} & ${\ge}0.9$ \\
+ & \tr{Remote rewrite: every; when a topic has}{远程改写：间隔；主题下要点} & 8 \tr{lines}{句}; ${>}7$ \\
+\bottomrule
+\end{tabular}
+\end{table*}

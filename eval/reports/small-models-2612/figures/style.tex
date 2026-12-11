@@ -1,0 +1,8 @@
+% Shared look for every plot.
+\pgfplotsset{
+  alcyo/.style={width=\columnwidth, height=0.72\columnwidth, font=\footnotesize, tick label style={font=\scriptsize},
+    label style={font=\footnotesize}, axis line style={rulegray}, tick style={rulegray}, grid=major, grid style={rulegray!60, line width=0.3pt},
+    legend style={font=\scriptsize, draw=none, fill=white, fill opacity=0.85, text opacity=1}, legend cell align=left},
+  clsmarks/.style={scatter, scatter src=explicit symbolic, scatter/classes={
+    shipped={mark=*, shipped, mark size=2.6pt}, nothink={mark=square*, nothink, mark size=2.1pt}, think={mark=triangle*, think, mark size=2.8pt}}},
+}

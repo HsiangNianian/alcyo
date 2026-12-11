@@ -1,0 +1,12 @@
+\input{figures/style}
+\pgfplotstableread[col sep=comma]{generated/fig-think.csv}\thinktable
+\begin{tikzpicture}
+\begin{axis}[alcyo, height=0.66\columnwidth, xbar=0pt, bar width=5pt, y dir=reverse, ytick=data, yticklabels from table={\thinktable}{short},
+  xlabel={\tr{Lexical recall, AMI ref (\%)}{词面召回，AMI ref（\%）}}, enlarge y limits=0.15, xmin=0, legend pos=south east, grid=none, xmajorgrids]
+\addplot[fill=nothink, draw=none] table[y=idx, x=recall_off] {\thinktable};
+\addplot[fill=think, draw=none] table[y=idx, x=recall_on] {\thinktable};
+\legend{\tr{thinking off}{思考关}, \tr{thinking on}{思考开}}
+\end{axis}
+\end{tikzpicture}
+\caption{\tr{The same weights with thinking off and on (or a model's Instruct and Thinking releases).}{同一权重思考关与开（或同一模型的 Instruct 与 Thinking 版本）。}}
+\label{fig:think}

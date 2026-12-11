@@ -1,1 +1,14 @@
-\pending
+\subsection{模型}
+我们检索了 Hugging Face Hub 上 Unsloth 发布的 GGUF（2026 年 12 月，6B 参数以下、可由 llama.cpp 运行的文本模型），保留约 4B 参数以内、来自不同系列、能处理中英文的指令微调模型，因为 Alcyo 的会议两种语言都有（附录~\ref{app:provenance} 表~\ref{tab:models} 列出每个文件的仓库、版本与 SHA-256）。所有模型都用同一量化 Q4\_K\_M，使体积、速度与质量可以公平比较。混合模型（同一权重、可切换思考）分别测思考开与关；以独立 Instruct 与 Thinking 版本发布的模型按发布形态测试。未纳入的模型及理由与该表一并列出。
+
+\subsection{推理服务}
+所有运行使用 llama.cpp build 9870（29700cb）的 CUDA 版本，单块 RTX 3060 Laptop GPU（6\,GB）与 i7-12700H，参数与应用一致：\texttt{-c 6144 -np 1 --jinja --cache-ram 1024}，全部层放在 GPU 上。思考关即应用实际发送的 \texttt{enable\_thinking: false}。思考开时，在流程与服务器之间加一个小中继：设 \texttt{enable\_thinking: true}；让语法在白板命令之前接受一段思考（否则语法会约束思考本身，模型会把白板命令写进思考里）；并把思考预算加到 \texttt{max\_tokens} 上。服务器以 \texttt{-c 8192 --reasoning-budget 1024} 运行，超出预算的思考会被结束。中继同时记录每个请求体与 llama.cpp 自己的计时。全程贪心采样。
+
+\subsection{会议}
+\textbf{AMI}~\cite{ami}：测试集的 12 场情景会议，分别用人工转写（“ref”）与 Alcyo 自己对远场单麦（SDM）录音的识别结果（“SDM”），以人工摘要中的决定与行动为金标准。\textbf{AliMeeting}~\cite{m2met} 与 \textbf{AISHELL-4}~\cite{aishell4}：Alcyo 对测试集录音（远场第 0 通道）自己的识别结果，说话人为应用标注的说话人。\gen{cuts}
+
+\subsection{流程}
+每场会议由 \texttt{alcyo-tools agent-eval --turns} 回放：按应用的方式向白板模型提问，每个发言轮次一个请求（过长的轮次按应用的方式切块），不生成会后摘要。随后 \texttt{alcyo-tools tidy-eval} 对每块完成的白板按下 Tidy：规则整理，再由同一模型、同一设置做本地排列。
+
+\subsection{度量}
+本文不用模型评判白板：此前的远程评判已被停用，也不使用任何付费 API。所有度量都由白板与转写直接计算。\emph{词面召回}：AMI 金标准中的决定与行动，有多少被某个白板节点覆盖了一半以上的实词；方法粗糙，但在前一份报告中它对各版本的排序与模型评判一致~\cite{alcyo-bench-1204}。\emph{一瞥（词面）}：同上，但只看按大纲顺序的前 450 个词，约两分钟的阅读量。\emph{词面无依据}：白板要点中，实词（英文）或相邻汉字对（中文）在该会议人工转写中出现不足一半的比例。\emph{串语言}：英文会议中含汉字或假名的节点，中文会议中含转写从未出现的拉丁词的节点。\emph{规模}：节点数与词数。\emph{可靠性}：重试后仍失败的请求、非 200 回复、被 \texttt{max\_tokens} 截断的回复。\emph{速度}：llama.cpp 报告的提示与生成速度（token/s）、请求耗时、每请求思考 token 数、落后语音的延迟（每轮一听到就画、一次一个，按~\cite{alcyo-bench-1204} 的回放方式）、服务器进程的显存峰值与加载时间。比例按会议汇总，95\% 区间为对会议的 bootstrap（2\,000 次）~\cite{efron}；每个设置与发布模型在相同会议上做配对 bootstrap 比较。

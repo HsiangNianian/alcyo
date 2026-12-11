@@ -1,0 +1,29 @@
+% Standalone check of figure.tex, in the paper's fonts (preamble.tex: TeX Gyre Termes, Noto CJK by XeTeX character
+% classes). Build: xelatex pipeline-standalone.tex (or ./build.sh), from this folder.
+\documentclass[10pt,tikz,border=0pt]{standalone}
+\usepackage{fontspec}
+\setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\setsansfont{Noto Sans}[Scale=0.92]
+\setmonofont{Noto Sans Mono}[Scale=0.86]
+\newfontfamily\cjkserif{Noto Serif CJK SC}[Scale=0.94]
+\newfontfamily\cjkmono{Noto Sans Mono CJK SC}[Scale=0.86]
+\XeTeXinterchartokenstate=1
+\newXeTeXintercharclass\CJKclass
+\makeatletter
+\def\cjkrange#1#2{\count@=#1 \loop \XeTeXcharclass\count@=\CJKclass \ifnum\count@<#2 \advance\count@ by 1 \repeat}
+\cjkrange{"2E80}{"9FFF}
+\cjkrange{"3000}{"303F}
+\cjkrange{"F900}{"FAFF}
+\cjkrange{"FF00}{"FFEF}
+\makeatother
+\XeTeXinterchartoks 0 \CJKclass = {\begingroup\cjkserif}
+\XeTeXinterchartoks 4095 \CJKclass = {\begingroup\cjkserif}
+\XeTeXinterchartoks \CJKclass 0 = {\endgroup}
+\XeTeXinterchartoks \CJKclass 4095 = {\endgroup}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usetikzlibrary{calc,arrows.meta}
+\newcommand\alcyoIconDir{icons}
+\begin{document}
+\input{figure}
+\end{document}
