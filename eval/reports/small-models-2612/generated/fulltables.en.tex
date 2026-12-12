@@ -9,6 +9,7 @@ Ministral-3-3B-Instruct-2512 & off & \textbf{-15.0}\,\ci{-25.4}{-4.1} & \textbf{
 Llama-3.2-3B-Instruct & off & \textbf{-17.5}\,\ci{-27.7}{-8.2} & {+1.2}\,\ci{-0.2}{+3.0} & \textbf{-20.0}\,\ci{-32.3}{-6.2} & {+0.5}\,\ci{-1.6}{+2.4} & \textbf{-26.2}\,\ci{-26.2}{-23.1} & \textbf{-12.7}\,\ci{-16.4}{-9.9} \\
 Phi-4-mini-instruct & off & \textbf{-25.0}\,\ci{-40.0}{-12.2} & \textbf{+15.1}\,\ci{+8.8}{+22.8} & \textbf{-27.5}\,\ci{-43.1}{-10.4} & \textbf{+23.8}\,\ci{+10.5}{+38.4} & \textbf{-8.3}\,\ci{-11.7}{-7.9} & \textbf{-14.1}\,\ci{-16.1}{-9.4} \\
 Gemma-4-E2B-it & off & \textbf{-26.2}\,\ci{-37.7}{-14.8} & {+1.2}\,\ci{-0.9}{+3.3} & \textbf{-32.5}\,\ci{-45.8}{-16.7} & {+2.8}\,\ci{-0.3}{+6.6} & \textbf{-22.7}\,\ci{-23.8}{-19.4} & \textbf{-15.1}\,\ci{-18.5}{-11.2} \\
+Qwen3-VL-2B-Instruct & off & \textbf{-40.0}\,\ci{-59.6}{-19.4} & {+4.7}\,\ci{-2.3}{+17.8} & \textbf{-26.2}\,\ci{-42.9}{-10.5} & \textbf{+3.8}\,\ci{+1.9}{+9.4} & \textbf{-22.4}\,\ci{-22.4}{-20.4} & \textbf{-17.2}\,\ci{-23.1}{-12.1} \\
 Qwen3.5-4B & on & \textbf{-21.4}\,\ci{-28.6}{-14.3} & {+0.5}\,\ci{+0.0}{+0.8} & \na & \na & \na & \na \\
 \bottomrule\end{tabular}\end{table*}
 \begin{table*}[h]\centering\scriptsize\setlength{\tabcolsep}{3pt}\caption{Speed and memory on the RTX 3060 Laptop (6\,GB), llama.cpp's own timings over every board request: peak VRAM of the server process, load time, prompt and generation tokens/s, request time p50/p90, reply and thought tokens per request, lag behind speech p50/p90 on AMI ref (median over meetings), and model time per second of meeting (AMI ref).}\label{tab:perf}
@@ -23,6 +24,7 @@ Ministral-3-3B-Instruct-2512 & off & 2.82 & 1.7 & 2074 & 68 & 0.36 & 0.94 & 16 &
 Llama-3.2-3B-Instruct & off & 2.74 & 1.7 & 1940 & 62 & 0.56 & 1.13 & 29 & 0 & 1.0 & 6.7 & 0.11 \\
 Phi-4-mini-instruct & off & 3.27 & 2.9 & 1891 & 49 & 0.41 & 2.23 & 32 & 0 & 0.9 & 8.0 & 0.12 \\
 Gemma-4-E2B-it & off & 1.73 & 2.9 & 2619 & 92 & 0.79 & 1.63 & 64 & 0 & 1.7 & 7.5 & 0.15 \\
+Qwen3-VL-2B-Instruct & off & 1.88 & 1.9 & 3326 & 94 & 0.61 & 1.35 & 54 & 0 & 1.1 & 6.1 & 0.11 \\
 Qwen3.5-4B & on & 3.06 & 4.4 & 989 & 37 & 4.54 & 13.56 & 217 & 209 & 94.8 & 286.3 & 1.04 \\
 \bottomrule\end{tabular}\end{table*}
 \begin{table*}[h]\centering\scriptsize\setlength{\tabcolsep}{4pt}\caption{Tidy on each finished board: nodes (median over meetings) before $\to$ rule pass $\to$ local arrangement; recall, or $^\dagger$stray language on the Chinese sets, and the unsupported share, \% before $\to$ after; meetings where the model's arrangement applied; failed Tidy runs (the rule pass's board is kept); median seconds of the arrangement.}\label{tab:tidy}
@@ -64,5 +66,9 @@ Gemma-4-E2B-it & off & AMI ref & 18$\to$18$\to$18 & 16.2$\to$16.2 & 3.2$\to$3.2 
  &  & AMI SDM & 15$\to$15$\to$15 & 6.2$\to$6.2 & 7.4$\to$7.5 & 5/12 & 0 & 1 \\
  &  & AliMeeting & 274$\to$274$\to$274 & 0.0$\to$0.0$^\dagger$ & 8.8$\to$8.7 & 2/2 & 0 & 13 \\
  &  & AISHELL-4 & 269$\to$267$\to$267 & 0.0$\to$0.0$^\dagger$ & 9.1$\to$9.1 & 0/2 & 0 & \na \\
+Qwen3-VL-2B-Instruct & off & AMI ref & 1$\to$1$\to$1 & 2.5$\to$2.5 & 6.2$\to$6.7 & 5/12 & 0 & 3 \\
+ &  & AMI SDM & 9$\to$9$\to$10 & 12.5$\to$12.5 & 8.6$\to$8.8 & 8/12 & 0 & 4 \\
+ &  & AliMeeting & 427$\to$420$\to$420 & 0.0$\to$0.0$^\dagger$ & 9.1$\to$9.3 & 2/2 & 0 & 55 \\
+ &  & AISHELL-4 & 318$\to$318$\to$318 & 0.0$\to$0.0$^\dagger$ & 7.0$\to$7.0 & 0/2 & 0 & \na \\
 Qwen3.5-4B & on & AMI ref & 64$\to$64$\to$64 & 42.9$\to$42.9 & 1.9$\to$1.9 & 2/2 & 1 & 56 \\
 \bottomrule\end{tabular}\end{table*}

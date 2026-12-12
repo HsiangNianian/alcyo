@@ -271,7 +271,7 @@ def main() -> None:
             continue
         reqs = tag_requests(folder)
         vram = [int(l.split()[1]) for f in folder.glob("vram-*.txt") for l in f.read_text().splitlines() if len(l.split()) == 2 and l.split()[1].isdigit()]
-        loads = [json.loads(l)["load_s"] for l in (folder / "load.jsonl").read_text().splitlines()] if (folder / "load.jsonl").exists() else []
+        loads = [json.loads(re.sub(r'":(-?)\.', r'":\g<1>0.', l))["load_s"] for l in (folder / "load.jsonl").read_text().splitlines()] if (folder / "load.jsonl").exists() else []
         res = {"setting": st, "sets": {}, "perf": perf([r for r in reqs if r["phase"] == "board"]),
                "perf_tidy": perf([r for r in reqs if r["phase"] == "tidy"]),
                "vram_peak_mib": max(vram) if vram else None, "load_s": min(loads) if loads else None}
