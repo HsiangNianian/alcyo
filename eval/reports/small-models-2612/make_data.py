@@ -127,13 +127,13 @@ def main() -> None:
     for s in m["settings"]:
         if s["note"] == "pilot":
             continue
-        lines.append(f"{s['label']} & {s['think']} & {s['params_b']} & \\texttt{{{s['repo'].replace('_', chr(92) + '_')}}} & \\texttt{{{s['revision'][:10]}}} & \\texttt{{{s['sha256'][:16]}}} & {(f"{s['file_bytes'] / 1e9:.2f}" if s['file_bytes'] else chr(92) + 'na')} \\\\")
+        lines.append(f"{s['label']} & {s['think']} & {s['params_b']} & \\texttt{{{s['repo'].removeprefix('unsloth/').replace('_', chr(92) + '_')}}} & \\texttt{{{s['revision'][:10]}}} & \\texttt{{{s['sha256'][:16]}}} & {(f"{s['file_bytes'] / 1e9:.2f}" if s['file_bytes'] else chr(92) + 'na')} \\\\")
     body = "\n".join(lines)
     tab = lambda cap, hdr: (f"\\begin{{table}}[h]\\centering\\footnotesize\\caption{{{cap}}}\\label{{tab:models}}\n\\begin{{tabular}}{{lcrlllr}}\\toprule\n{hdr}\\\\\\midrule\n{body}\n\\bottomrule\\end{{tabular}}\\end{{table}}\n")
     write("provenance",
-          tab("Models and settings. All files Q4\\_K\\_M from Unsloth; SHA-256 checked after download (first 16 hex digits shown; full values in the run manifest).",
+          tab("Models and settings. All files Q4\\_K\\_M from Unsloth (repositories under \\texttt{unsloth/}); SHA-256 checked after download (first 16 hex digits shown; full values in the run manifest).",
               "Model & Thinking & Params (B) & Repository & Revision & SHA-256 & GB"),
-          tab("模型与设置。所有文件均为 Unsloth 的 Q4\\_K\\_M；下载后校验 SHA-256（此处列前 16 位，完整值见运行清单）。",
+          tab("模型与设置。所有文件均为 Unsloth 的 Q4\\_K\\_M（仓库位于 \\texttt{unsloth/} 下）；下载后校验 SHA-256（此处列前 16 位，完整值见运行清单）。",
               "模型 & 思考 & 参数 (B) & 仓库 & 版本 & SHA-256 & GB"))
     figures(gen, head, m)
     results(gen, head, m)

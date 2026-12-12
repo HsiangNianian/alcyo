@@ -8,3 +8,4 @@ idx,short,cls,vram,gen_tps,prompt_tps,lag50,lag90,thought
 6,Phi-4-mini,nothink,3348.0,48.8592,1891.0817,0.95,7.951,0.0
 7,Llama-3.2-3B,nothink,2806.0,62.0577,1939.6981,0.979,6.702,0.0
 8,Granite-4.1-3B,nothink,2692.0,63.1859,1577.2456,0.829,6.246,0.0
+9,Ministral-3-3B,nothink,2886.0,68.185,2074.06,0.501,4.86,0.0

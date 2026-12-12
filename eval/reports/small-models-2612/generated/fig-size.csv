@@ -7,3 +7,4 @@ idx,short,cls,gb,recall,vram
 5,Phi-4-mini,nothink,2.4919,17.5,3348.0
 6,Llama-3.2-3B,nothink,2.0194,25.0,2806.0
 7,Granite-4.1-3B,nothink,2.0995,27.5,2692.0
+8,Ministral-3-3B,nothink,2.1465,27.5,2886.0

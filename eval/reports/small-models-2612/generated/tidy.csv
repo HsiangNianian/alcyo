@@ -32,3 +32,7 @@ granite-4.1-3b,Granite-4.1-3B,ami-reference,12,144,142,121,811,716,0,11,3.418,45
 granite-4.1-3b,Granite-4.1-3B,ami-heard-sdm,12,99,97,92,639,549,0,12,3.604,27,0,0.0839,0.0897,0.0008,0.0008,0.375,0.3625,0.325,0.3125
 granite-4.1-3b,Granite-4.1-3B,alimeeting-heard,2,334,332,332,3614,3584,1,2,2.461,5,0,0.0687,0.0692,0.0,0.0,nan,nan,nan,nan
 granite-4.1-3b,Granite-4.1-3B,aishell4-heard,2,259,258,258,2349,2340,0,1,3.758,1,0,0.0752,0.0754,0.0,0.0,nan,nan,nan,nan
+ministral-3-3b,Ministral-3-3B-Instruct-2512,ami-reference,12,133,130,120,634,479,0,11,4.212,18,11,0.0578,0.0552,0.0,0.0,0.275,0.275,0.25,0.25
+ministral-3-3b,Ministral-3-3B-Instruct-2512,ami-heard-sdm,12,112,112,111,577,486,0,12,6.073,8,9,0.0709,0.0704,0.0,0.0,0.2375,0.2375,0.2,0.2
+ministral-3-3b,Ministral-3-3B-Instruct-2512,alimeeting-heard,2,257,254,252,2132,2014,0,2,13.712,2,5,0.3014,0.2833,0.0,0.0,nan,nan,nan,nan
+ministral-3-3b,Ministral-3-3B-Instruct-2512,aishell4-heard,2,234,233,188,1787,1496,0,1,17.697,1,0,0.182,0.1927,0.0,0.0,nan,nan,nan,nan

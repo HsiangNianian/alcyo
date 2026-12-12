@@ -7,3 +7,4 @@ idx,short,cls,rtf,recall,elo,ehi
 5,Phi-4-mini,nothink,0.1249,17.5,12.44,12.05
 6,Llama-3.2-3B,nothink,0.1085,25.0,15.54,15.0
 7,Granite-4.1-3B,nothink,0.0961,27.5,16.23,16.62
+8,Ministral-3-3B,nothink,0.0657,27.5,16.23,15.52
