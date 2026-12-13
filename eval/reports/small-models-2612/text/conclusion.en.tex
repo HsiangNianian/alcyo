@@ -1,0 +1,7 @@
+On a 6\,GB laptop GPU and by judge-free measures, no open model of 4B parameters or fewer drew a clearly better live board than the shipped Qwen3-4B-Instruct-2507, and thinking made every model too slow for live drawing. Our recommendation:
+\begin{enumerate}\setlength\itemsep{1pt}
+\item Keep the board model's thinking off, for every model.
+\item Make Qwen3.5-4B (Q4\_K\_M, thinking off) the next default if a reading by people confirms it: put both models' boards for six AMI meetings and two Chinese meetings in front of reviewers with \texttt{eval/bench/review.py}, and switch if Qwen3.5-4B's boards are not worse. Until then keep Qwen3-4B-Instruct-2507.
+\item Devices: both 4B models peak at 3.0--3.5\,GB of GPU memory at the app's context, which is comfortable on Macs with 16\,GB and possible but tight on 8\,GB Macs and 8\,GB iPads next to speech recognition; this needs measuring on those devices before it is offered there. Where memory rules out 4B, Qwen3.5-2B (1.3\,GB file, 1.5\,GB peak) is the fallback, at 15 recall points less.
+\item Guard the pipeline against a model that floods the board: LFM2.5-1.2B showed that board size alone can make each request take minutes.
+\end{enumerate}

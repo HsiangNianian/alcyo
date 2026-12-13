@@ -1,0 +1,12 @@
+\input{figures/style}
+\pgfplotstableread[col sep=comma]{generated/fig-pareto.csv}\ptable
+\begin{tikzpicture}
+\begin{axis}[alcyo, width=0.95\textwidth, height=0.36\textwidth, ytick=data, yticklabels from table={\ptable}{short}, y dir=reverse,
+  xlabel={\tr{Lexical recall per meeting, AMI ref (\%); bar: total with 95\% interval}{各会议词面召回，AMI ref（\%）；横线：总体及 95\% 区间}}, xmin=0, xmax=100, enlarge y limits=0.05, grid=none, xmajorgrids]
+\addplot[only marks, mark=*, mark size=1.1pt, color=muted, opacity=0.6] table[x=recall, y=row, col sep=comma] {generated/fig-permeeting.csv};
+\addplot[only marks, mark=|, mark size=4pt, color=shipped, line width=1pt, error bars/.cd, x dir=both, x explicit, error bar style={shipped, line width=0.8pt}]
+  table[x=recall, y=idx, x error plus=ehi, x error minus=elo] {\ptable};
+\end{axis}
+\end{tikzpicture}
+\caption{\tr{Each meeting's lexical recall (grey) and the total with its interval (blue), AMI manual transcripts.}{各会议的词面召回（灰）与总体及其区间（蓝），AMI 人工转写。}}
+\label{fig:permeeting}
