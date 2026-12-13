@@ -117,9 +117,14 @@ def main() -> None:
     # Only finished settings go into the papers; the one running is left out until it is done.
     head = {r["id"]: r for r in rows(gen / "headline.csv") if r["id"] in {s[0] for s in done}}
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
-    if len(done) < len(SETTINGS):
-        write("status", f"\\def\\statusline{{Status: {len(done)} of {len(SETTINGS)} configurations done ({now})}}\n",
-              f"\\def\\statusline{{状态：{len(SETTINGS)} 个配置中已完成 {len(done)} 个（{now}）}}\n")
+    global CAPPED
+    CAPPED = [s[0] for s in SETTINGS if s not in done and (runs / s[0] / "run.log").exists() and f"capped {s[0]} " in (runs / s[0] / "run.log").read_text()]
+    fin = len(done) + len(CAPPED)
+    if fin < len(SETTINGS):
+        cap_en = f", {len(CAPPED)} of them stopped early" if CAPPED else ""
+        cap_zh = f"，其中 {len(CAPPED)} 个提前中止" if CAPPED else ""
+        write("status", f"\\def\\statusline{{Status: {fin} of {len(SETTINGS)} configurations done{cap_en} ({now})}}\n",
+              f"\\def\\statusline{{状态：{len(SETTINGS)} 个配置中已完成 {fin} 个{cap_zh}（{now}）}}\n")
     else:
         write("status", "\\def\\statusline{}\n", "\\def\\statusline{}\n")
     # Provenance table.
@@ -138,6 +143,22 @@ def main() -> None:
     figures(gen, head, m)
     results(gen, head, m)
     print(f"{len(done)} of {len(SETTINGS)} settings done; {len(head)} with results")
+
+
+CAPPED: list = []
+# Settings stopped before they finished (run.log has "capped <id>"), with the reason, in both languages.
+CAPPED_TEXT = {
+    "lfm2.5-1.2b": ("@ was stopped by hand after 30.8\\,h and has no results: in 741 requests it finished 2 of the 12 AMI ref meetings and saved no board. "
+                    "It floods the board (hundreds of nodes, links drawn both ways, text copied from the prompt's examples; node ids passed n690 within one meeting), "
+                    "and the agent's own processing between requests grew with the board to about 16\\,minutes while model time stayed under 1\\,s per request. "
+                    "It was not a grammar or JSON failure: 731 of the 741 requests ended normally under the grammar and 10 were cut off at \\texttt{max\\_tokens}.",
+                    "@ 在运行 30.8\\,小时后被手动中止，没有结果：741 个请求只完成了 12 场 AMI ref 会议中的 2 场，没有保存白板。"
+                    "它不断往白板上堆内容（数百个节点、双向连线、照抄提示词示例的文字；一场会议内节点编号超过 n690），"
+                    "智能体在两次请求之间的自身处理时间随白板增大，涨到约 16\\,分钟，而模型每次请求的耗时始终不到 1\\,秒。"
+                    "这不是语法或 JSON 失败：741 个请求中 731 个在语法约束下正常结束，10 个在 \\texttt{max\\_tokens} 处被截断。"),
+    "*": ("@ ran past the 3\\,h per-setting limit and was stopped; it has no results.",
+          "@ 超过每个设置 3\\,小时的上限而被中止，没有结果。"),
+}
 
 
 SHORT = {"qwen3-4b-2507": "Qwen3-4B-2507", "qwen3-4b-thinking-2507": "Qwen3-4B-T-2507", "qwen3-vl-4b-instruct": "Qwen3-VL-4B-I",
@@ -458,7 +479,7 @@ def results(gen: Path, head: dict, m: dict) -> None:
                + (f"明显更低的是 {names(worse)}；" if worse else "没有明显更低的；")
                + (f"其余（{names(same)}）的差异区间包含 0。" if same else "没有差异区间包含 0 的。"))
     write("res-ami", en + "\n", zh + "\n")
-    L = lambda i: head[i]["label"]
+    L = lambda i: head[i]["label"] if i in head else next(x[1] for x in SETTINGS if x[0] == i)
     # Pareto: thinking-off settings that no other is both faster than and better than (AMI ref recall, model time).
     pts = {i: (fnum(head[i].get("ami_reference_rtf")), fnum(head[i].get("ami_reference_recall"))) for i in off}
     pts = {i: v for i, v in pts.items() if None not in v}
@@ -538,10 +559,10 @@ def results(gen: Path, head: dict, m: dict) -> None:
         tot_f, tot_r = sum(r[1] for r in rel), sum(r[2] for r in rel)
         en = (f"Over {tot_r:,} board requests, {tot_f} failed after the agent's retries or were cut off at \\texttt{{max\\_tokens}}. "
               + (f"More than 1\\% of requests failed for {', '.join(f'{L(i)} ({f}/{n})' for i, f, n in bad)}." if bad else "No setting failed on more than 1\\% of its requests.")
-              + " A failed request leaves the board as it was; the lines are not drawn.").replace(",", ",", 1)
+              + " A failed request leaves the board as it was; the lines are not drawn." + "".join(" " + CAPPED_TEXT.get(c, CAPPED_TEXT["*"])[0].replace("@", L(c)) for c in CAPPED))
         zh = (f"在 {tot_r:,} 个白板请求中，有 {tot_f} 个在智能体重试后仍失败或因 \\texttt{{max\\_tokens}} 被截断。"
               + (f"失败超过 1\\% 的设置：{'、'.join(f'{L(i)}（{f}/{n}）' for i, f, n in bad)}。" if bad else "没有设置的失败超过其请求的 1\\%。")
-              + "失败的请求不改变白板，那几句话不会被画上。")
+              + "失败的请求不改变白板，那几句话不会被画上。" + "".join(CAPPED_TEXT.get(c, CAPPED_TEXT["*"])[1].replace("@", L(c)) for c in CAPPED))
         write("res-rel", en.replace(f"{tot_r:,}", f"{tot_r:,}".replace(",", "\\,")) + "\n", zh.replace(f"{tot_r:,}", f"{tot_r:,}".replace(",", "\\,")) + "\n")
     # Speed and memory.
     pfr = [(i, fnum(pf.get(i, {}).get("vram_mib")), fnum(pf.get(i, {}).get("gen_tps")), fnum(head[i]["file_gb"])) for i in ids]

@@ -1448,6 +1448,54 @@
   "vram_peak_mib": 3464,
   "load_s": 2.288994373
  },
+ "qwen3-4b-thinking-2507": {
+  "setting": {
+   "id": "qwen3-4b-thinking-2507",
+   "label": "Qwen3-4B-Thinking-2507",
+   "family": "Qwen3",
+   "file": "Qwen3-4B-Thinking-2507-Q4_K_M.gguf",
+   "think": "on",
+   "params_b": 4.0,
+   "note": "",
+   "ctx": 8192,
+   "reasoning_budget": 1024,
+   "repo": "unsloth/Qwen3-4B-Thinking-2507-GGUF",
+   "revision": "f40adb104d4d44aee52f398b60597c5866a973a3",
+   "sha256": "ddd52e18200baab281c5c46f70d544ce4d4fe4846eab1608f2fff48a64554212",
+   "file_bytes": 2497281152
+  },
+  "sets": {},
+  "perf": {
+   "requests": 6,
+   "failed_http": 0,
+   "cut_off": 0,
+   "prompt_tps": 2487.4085284469083,
+   "gen_tps": 75.03277307269721,
+   "req_ms_p50": 8792,
+   "req_ms_p90": 16980,
+   "req_ms_mean": 9238.333333333334,
+   "thought_tokens_mean": 619,
+   "thought_tokens_p50": 547,
+   "thought_ms_mean": 8231.27424600458,
+   "gen_tokens_mean": 654.1666666666666
+  },
+  "perf_tidy": {
+   "requests": 0,
+   "failed_http": 0,
+   "cut_off": 0,
+   "prompt_tps": null,
+   "gen_tps": null,
+   "req_ms_p50": null,
+   "req_ms_p90": null,
+   "req_ms_mean": null,
+   "thought_tokens_mean": 0,
+   "thought_tokens_p50": 0,
+   "thought_ms_mean": 0,
+   "gen_tokens_mean": null
+  },
+  "vram_peak_mib": 3754,
+  "load_s": 1.245
+ },
  "qwen3-vl-4b-instruct": {
   "setting": {
    "id": "qwen3-vl-4b-instruct",
@@ -13211,18 +13259,18 @@
   },
   "sets": {},
   "perf": {
-   "requests": 49,
+   "requests": 741,
    "failed_http": 0,
-   "cut_off": 0,
-   "prompt_tps": 9447.469286465099,
-   "gen_tps": 180.08818015352782,
-   "req_ms_p50": 489,
-   "req_ms_p90": 1059,
-   "req_ms_mean": 550.0408163265306,
+   "cut_off": 10,
+   "prompt_tps": 9572.438816710644,
+   "gen_tps": 157.28035047249853,
+   "req_ms_p50": 649,
+   "req_ms_p90": 1148,
+   "req_ms_mean": 700.1821862348178,
    "thought_tokens_mean": 0,
    "thought_tokens_p50": 0,
    "thought_ms_mean": 0.0,
-   "gen_tokens_mean": 76.93877551020408
+   "gen_tokens_mean": 92.12280701754386
   },
   "perf_tidy": {
    "requests": 0,
