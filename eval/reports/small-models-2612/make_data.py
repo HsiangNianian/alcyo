@@ -156,8 +156,8 @@ CAPPED_TEXT = {
                     "它不断往白板上堆内容（数百个节点、双向连线、照抄提示词示例的文字；一场会议内节点编号超过 n690），"
                     "智能体在两次请求之间的自身处理时间随白板增大，涨到约 16\\,分钟，而模型每次请求的耗时始终不到 1\\,秒。"
                     "这不是语法或 JSON 失败：741 个请求中 731 个在语法约束下正常结束，10 个在 \\texttt{max\\_tokens} 处被截断。"),
-    "*": ("@ ran past the 3\\,h per-setting limit and was stopped; it has no results.",
-          "@ 超过每个设置 3\\,小时的上限而被中止，没有结果。"),
+    "*": ("@ ran past the 4\\,h per-setting limit and was stopped; it has no results.",
+          "@ 超过每个设置 4\\,小时的上限而被中止，没有结果。"),
 }
 
 
@@ -390,7 +390,7 @@ def results(gen: Path, head: dict, m: dict) -> None:
     def trow(t):
         a, b, n, dr, du, la, lb, ma, mb = t
         f = lambda d: r"\na" if d[0] is None else f"{d[0] * 100:+.1f}\\,{{\\color{{muted}}\\scriptsize(" + "; ".join("--" if x is None else f"{x * 100:+.0f}" for x in d[1]) + ")}"
-        name = SHORT.get(a, a) if head[a]["label"] == head[b]["label"] else f"{SHORT.get(a, a)} / {SHORT.get(b, b)}"
+        name = SHORT.get(a, a) if head[a]["label"] == head[b]["label"] else SHORT.get(a, a).replace("-I", "").replace("-2507", "") + " I/T"
         return f"{name} & {n} & {f(dr)} & {f(du)} & {la:.1f} $\\to$ {lb:.1f} & {mb / max(ma, 1e-9):.1f}$\\times$ \\\\"
     tbody = "\n".join(trow(t) for t in think_rows)
     def ttab(cap, hdr):
@@ -398,10 +398,10 @@ def results(gen: Path, head: dict, m: dict) -> None:
                 "\\begin{tabular}{@{}lrrrrr@{}}\\toprule\n" + hdr + "\\\\\\midrule\n" + tbody + "\n\\bottomrule\\end{tabular}\\end{table}\n")
     write("table-think",
           ttab("Thinking on minus off, same weights (or the Instruct/Thinking pair of one release), on the AMI ref meetings both ran: recall and unsupported in points "
-               "(pooled over the meetings; in grey each meeting's own difference, IS1009a; TS3003a), lag p90 in seconds (median over meetings), model time ratio.",
+               "(pooled over the meetings; in grey each meeting's own difference, IS1009a; TS3003a), lag p90 in seconds (median over meetings), model time ratio. I/T: the Instruct release against the Thinking release.",
                "Off / on & $n$ & $\\Delta$Recall & $\\Delta$Unsup. & Lag p90 (s) & Time") if tbody else "",
           ttab("思考开减去思考关（同一权重，或同一发布的 Instruct/Thinking 两版），只在两者都运行过的 AMI ref 会议上：召回与无据为百分点（按会议合并；灰色为每场会议各自的差值，依次为 IS1009a、TS3003a），"
-               "延迟为 p90 秒数（各会议中位数），以及模型耗时之比。",
+               "延迟为 p90 秒数（各会议中位数），以及模型耗时之比。I/T：Instruct 版对 Thinking 版。",
                "关 / 开 & $n$ & $\\Delta$召回 & $\\Delta$无据 & 延迟 p90 (s) & 耗时") if tbody else "")
     # ---- Tidy table and performance table (appendix)
     td = rows(gen / "tidy.csv")
