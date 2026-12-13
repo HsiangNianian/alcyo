@@ -15,6 +15,10 @@ qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,alimeeting-heard,unsup,-0.0891,-0.1171
 qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,alimeeting-heard,stray,0.0,0.0,0.0,2
 qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,aishell4-heard,unsup,-0.0985,-0.0985,-0.0957,2
 qwen3-vl-4b-instruct,Qwen3-VL-4B-Instruct,aishell4-heard,stray,0.0,0.0,0.0,2
+qwen3-vl-4b-thinking,Qwen3-VL-4B-Thinking,ami-reference,recall,0.0,-0.1429,0.1429,2
+qwen3-vl-4b-thinking,Qwen3-VL-4B-Thinking,ami-reference,glance,0.1429,0.0,0.2857,2
+qwen3-vl-4b-thinking,Qwen3-VL-4B-Thinking,ami-reference,unsup,0.0078,-0.0026,0.0211,2
+qwen3-vl-4b-thinking,Qwen3-VL-4B-Thinking,ami-reference,stray,0.0,0.0,0.0,2
 qwen3-vl-2b-instruct,Qwen3-VL-2B-Instruct,ami-reference,recall,-0.4,-0.5963,-0.1935,12
 qwen3-vl-2b-instruct,Qwen3-VL-2B-Instruct,ami-reference,glance,-0.1875,-0.2763,-0.0732,12
 qwen3-vl-2b-instruct,Qwen3-VL-2B-Instruct,ami-reference,unsup,0.0473,-0.0226,0.1781,6
