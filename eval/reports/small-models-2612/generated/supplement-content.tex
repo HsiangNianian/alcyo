@@ -1181,6 +1181,130 @@
 \ind{4}\{\{- '<|im\_start|>assistant\textbackslash{}n' \}\}\par
 \ind{0}\{\%- endif \%\}\par
 \end{promptbox}
+\template{Qwen3-VL-2B-Thinking-1M-Q4\_K\_M}{ChatML}{<think> … </think>}{always on (the generation prompt opens <think>)}{0b832fa1fae909e3}
+\begin{promptbox}
+\ind{0}\{\# Unsloth template fixes \#\}\par
+\ind{0}\{\%- set image\_count = namespace(value=0) \%\}\par
+\ind{0}\{\%- set video\_count = namespace(value=0) \%\}\par
+\ind{0}\{\%- macro render\_content(content, do\_vision\_count) \%\}\par
+\ind{4}\{\%- if content is string \%\}\par
+\ind{8}\{\{- content \}\}\par
+\ind{4}\{\%- else \%\}\par
+\ind{8}\{\%- for item in content \%\}\par
+\ind{12}\{\%- if 'image' in item or 'image\_url' in item or item.type == 'image' \%\}\par
+\ind{16}\{\%- if do\_vision\_count \%\}\par
+\ind{20}\{\%- set image\_count.value = image\_count.value + 1 \%\}\par
+\ind{16}\{\%- endif \%\}\par
+\ind{16}\{\%- if add\_vision\_id \%\}Picture \{\{ image\_count.value \}\}: \{\% endif -\%\}\par
+\ind{16}<|vision\_start|><|image\_pad|><|vision\_end|>\par
+\ind{12}\{\%- elif 'video' in item or item.type == 'video' \%\}\par
+\ind{16}\{\%- if do\_vision\_count \%\}\par
+\ind{20}\{\%- set video\_count.value = video\_count.value + 1 \%\}\par
+\ind{16}\{\%- endif \%\}\par
+\ind{16}\{\%- if add\_vision\_id \%\}Video \{\{ video\_count.value \}\}: \{\% endif -\%\}\par
+\ind{16}<|vision\_start|><|video\_pad|><|vision\_end|>\par
+\ind{12}\{\%- elif 'text' in item \%\}\par
+\ind{16}\{\{- item.text \}\}\par
+\ind{12}\{\%- endif \%\}\par
+\ind{8}\{\%- endfor \%\}\par
+\ind{4}\{\%- endif \%\}\par
+\ind{0}\{\%- endmacro \%\}\par
+\ind{0}\{\%- if tools \%\}\par
+\ind{4}\{\{- '<|im\_start|>system\textbackslash{}n' \}\}\par
+\ind{4}\{\%- if messages[0].role == 'system' \%\}\par
+\ind{8}\{\{- render\_content(messages[0].content, false) + '\textbackslash{}n\textbackslash{}n' \}\}\par
+\ind{4}\{\%- endif \%\}\par
+\ind{4}\{\{- "\# Tools\textbackslash{}n\textbackslash{}nYou may call one or more functions to assist with the user query.\textbackslash{}n\textbackslash{}nYou are provided with function signatures within <tools></tools> XML tags:\textbackslash{}n<tools>" \}\}\par
+\ind{4}\{\%- for tool in tools \%\}\par
+\ind{8}\{\{- "\textbackslash{}n" \}\}\par
+\ind{8}\{\{- tool | tojson \}\}\par
+\ind{4}\{\%- endfor \%\}\par
+\ind{4}\{\{- "\textbackslash{}n</tools>\textbackslash{}n\textbackslash{}nFor each function call, return a json object with function name and arguments within <tool\_call></tool\_call> XML tags:\textbackslash{}n<tool\_call>\textbackslash{}n\{\textbackslash{}"name\textbackslash{}": <function-name>, \textbackslash{}"arguments\textbackslash{}": <args-json-object>\}\textbackslash{}n</tool\_call><|im\_end|>\textbackslash{}n" \}\}\par
+\ind{0}\{\%- else \%\}\par
+\ind{4}\{\%- if messages[0].role == 'system' \%\}\par
+\ind{8}\{\{- '<|im\_start|>system\textbackslash{}n' + render\_content(messages[0].content, false) + '<|im\_end|>\textbackslash{}n' \}\}\par
+\ind{4}\{\%- endif \%\}\par
+\ind{0}\{\%- endif \%\}\par
+\ind{0}\{\%- set ns = namespace(multi\_step\_tool=true, last\_query\_index=messages|length - 1) \%\}\par
+\ind{0}\{\%- for message in messages[::-1] \%\}\par
+\ind{4}\{\%- set index = (messages|length - 1) - loop.index0 \%\}\par
+\ind{4}\{\%- if ns.multi\_step\_tool and message.role == "user" \%\}\par
+\ind{8}\{\%- set content = render\_content(message.content, false) \%\}\par
+\ind{8}\{\%- if not(content.startswith('<tool\_response>') and content.endswith('</tool\_response>')) \%\}\par
+\ind{12}\{\%- set ns.multi\_step\_tool = false \%\}\par
+\ind{12}\{\%- set ns.last\_query\_index = index \%\}\par
+\ind{8}\{\%- endif \%\}\par
+\ind{4}\{\%- endif \%\}\par
+\ind{0}\{\%- endfor \%\}\par
+\ind{0}\{\%- for message in messages \%\}\par
+\ind{4}\{\%- set content = render\_content(message.content, True) \%\}\par
+\ind{4}\{\%- if (message.role == "user") or (message.role == "system" and not loop.first) \%\}\par
+\ind{8}\{\{- '<|im\_start|>' + message.role + '\textbackslash{}n' + content + '<|im\_end|>' + '\textbackslash{}n' \}\}\par
+\ind{4}\{\%- elif message.role == "assistant" \%\}\par
+\ind{8}\{\%- set reasoning\_content = '' \%\}\par
+\ind{8}\{\%- if message.reasoning\_content is string \%\}\par
+\ind{12}\{\%- set reasoning\_content = message.reasoning\_content \%\}\par
+\ind{8}\{\%- else \%\}\par
+\ind{12}\{\%- if '</think>' in content \%\}\par
+\ind{16}\{\# Unsloth template fixes - must change to for loop since llama.cpp will error out if not \#\}\par
+\ind{16}\{\%- set parts = content.split('</think>') \%\}\par
+\ind{16}\{\%- for part in parts \%\}\par
+\ind{20}\{\%- if loop.index0 == 0 -\%\}\par
+\ind{24}\{\%- set reasoning\_content = part.rstrip('\textbackslash{}n') \%\}\par
+\ind{24}\{\%- set reasoning\_content = (reasoning\_content.split('<think>')|last) \%\}\par
+\ind{24}\{\%- set reasoning\_content = reasoning\_content.lstrip('\textbackslash{}n') -\%\}\par
+\ind{20}\{\%- else -\%\}\par
+\ind{24}\{\%- set content = part.lstrip('\textbackslash{}n') \%\}\par
+\ind{20}\{\%- endif \%\}\par
+\ind{16}\{\%- endfor \%\}\par
+\ind{12}\{\%- endif \%\}\par
+\ind{8}\{\%- endif \%\}\par
+\ind{8}\{\%- if loop.index0 > ns.last\_query\_index \%\}\par
+\ind{12}\{\%- if loop.last or (not loop.last and reasoning\_content) \%\}\par
+\ind{16}\{\{- '<|im\_start|>' + message.role + '\textbackslash{}n<think>\textbackslash{}n' + reasoning\_content.strip('\textbackslash{}n') + '\textbackslash{}n</think>\textbackslash{}n\textbackslash{}n' + content.lstrip('\textbackslash{}n') \}\}\par
+\ind{12}\{\%- else \%\}\par
+\ind{16}\{\{- '<|im\_start|>' + message.role + '\textbackslash{}n' + content \}\}\par
+\ind{12}\{\%- endif \%\}\par
+\ind{8}\{\%- else \%\}\par
+\ind{12}\{\{- '<|im\_start|>' + message.role + '\textbackslash{}n' + content \}\}\par
+\ind{8}\{\%- endif \%\}\par
+\ind{8}\{\%- if message.tool\_calls \%\}\par
+\ind{12}\{\%- for tool\_call in message.tool\_calls \%\}\par
+\ind{16}\{\%- if (loop.first and content) or (not loop.first) \%\}\par
+\ind{20}\{\{- '\textbackslash{}n' \}\}\par
+\ind{16}\{\%- endif \%\}\par
+\ind{16}\{\%- if tool\_call.function \%\}\par
+\ind{20}\{\%- set tool\_call = tool\_call.function \%\}\par
+\ind{16}\{\%- endif \%\}\par
+\ind{16}\{\{- '<tool\_call>\textbackslash{}n\{"name": "' \}\}\par
+\ind{16}\{\{- tool\_call.name \}\}\par
+\ind{16}\{\{- '", "arguments": ' \}\}\par
+\ind{16}\{\%- if tool\_call.arguments is string \%\}\par
+\ind{20}\{\{- tool\_call.arguments \}\}\par
+\ind{16}\{\%- else \%\}\par
+\ind{20}\{\{- tool\_call.arguments | tojson \}\}\par
+\ind{16}\{\%- endif \%\}\par
+\ind{16}\{\{- '\}\textbackslash{}n</tool\_call>' \}\}\par
+\ind{12}\{\%- endfor \%\}\par
+\ind{8}\{\%- endif \%\}\par
+\ind{8}\{\{- '<|im\_end|>\textbackslash{}n' \}\}\par
+\ind{4}\{\%- elif message.role == "tool" \%\}\par
+\ind{8}\{\%- if loop.first or (messages[loop.index0 - 1].role != "tool") \%\}\par
+\ind{12}\{\{- '<|im\_start|>user' \}\}\par
+\ind{8}\{\%- endif \%\}\par
+\ind{8}\{\{- '\textbackslash{}n<tool\_response>\textbackslash{}n' \}\}\par
+\ind{8}\{\{- content \}\}\par
+\ind{8}\{\{- '\textbackslash{}n</tool\_response>' \}\}\par
+\ind{8}\{\%- if loop.last or (messages[loop.index0 + 1].role != "tool") \%\}\par
+\ind{12}\{\{- '<|im\_end|>\textbackslash{}n' \}\}\par
+\ind{8}\{\%- endif \%\}\par
+\ind{4}\{\%- endif \%\}\par
+\ind{0}\{\%- endfor \%\}\par
+\ind{0}\{\%- if add\_generation\_prompt \%\}\par
+\ind{4}\{\{- '<|im\_start|>assistant\textbackslash{}n<think>\textbackslash{}n' \}\}\par
+\ind{0}\{\%- endif \%\}\par
+\ind{0}\{\# Copyright 2025-present Unsloth. Apache 2.0 License. \#\}\par
+\end{promptbox}
 \template{Qwen3-VL-4B-Instruct-1M-Q4\_K\_M}{ChatML}{—}{none (no thinking mode)}{3636d0f0bd6bef02}
 \begin{promptbox}
 \ind{0}\{\%- if tools \%\}\par

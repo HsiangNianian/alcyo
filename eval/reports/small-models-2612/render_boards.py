@@ -46,7 +46,9 @@ def cuts(png: Path, w: int) -> list[tuple[int, int]]:
         x1 = min(range(lo, hi), key=lambda x: (sum(ink[max(0, x - 20):x + 20]), -x))
         out.append((x0, x1 - x0))
         x0 = x1
-    out.append((x0, w - x0))
+    # A last strip that is a sliver or nearly empty (the board's right margin) is left out rather than given a page.
+    if not out or (w - x0 >= TILE_PX // 10 and sum(ink[x0:]) > 0.005 * sum(ink)):
+        out.append((x0, w - x0))
     return out
 
 

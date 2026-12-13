@@ -15,6 +15,7 @@ Qwen3-4B-Thinking-2507 & on & {-14.3}\,\ci{-42.9}{+14.3} & {+1.0}\,\ci{-0.2}{+2.
 Gemma-4-E2B-it & on & {-14.3}\,\ci{-28.6}{+0.0} & \textbf{+9.8}\,\ci{+8.5}{+11.4} & \na & \na & \na & \na \\
 Qwen3.5-4B & on & \textbf{-21.4}\,\ci{-28.6}{-14.3} & {+0.5}\,\ci{+0.0}{+0.8} & \na & \na & \na & \na \\
 Qwen3.5-2B & on & \textbf{-28.6}\,\ci{-28.6}{-28.6} & \textbf{+27.1}\,\ci{+27.1}{+27.9} & \na & \na & \na & \na \\
+Qwen3-VL-2B-Thinking & on & \textbf{-64.3}\,\ci{-71.4}{-57.1} & {+0.0}\,\ci{+0.0}{+0.0} & \na & \na & \na & \na \\
 \bottomrule\end{tabular}\end{table*}
 \begin{table*}[h]\centering\scriptsize\setlength{\tabcolsep}{3pt}\caption{Speed and memory on the RTX 3060 Laptop (6\,GB), llama.cpp's own timings over every board request: peak VRAM of the server process, load time, prompt and generation tokens/s, request time p50/p90, reply and thought tokens per request, lag behind speech p50/p90 on AMI ref (median over meetings), and model time per second of meeting (AMI ref).}\label{tab:perf}
 \begin{tabular}{@{}lcrrrrrrrrrrr@{}}\toprule
@@ -34,6 +35,7 @@ Qwen3-4B-Thinking-2507 & on & 3.67 & 1.2 & 1257 & 40 & 25.25 & 27.59 & 838 & 826
 Gemma-4-E2B-it & on & 1.74 & 4.6 & 2950 & 91 & 13.23 & 14.87 & 989 & 200 & 568.9 & 980.4 & 1.80 \\
 Qwen3.5-4B & on & 3.06 & 4.4 & 989 & 37 & 4.54 & 13.56 & 217 & 209 & 94.8 & 286.3 & 1.04 \\
 Qwen3.5-2B & on & 1.49 & 2.5 & 2877 & 83 & 13.55 & 15.46 & 1120 & 1023 & 739.6 & 1331.3 & 2.20 \\
+Qwen3-VL-2B-Thinking & on & 2.11 & 0.8 & 3205 & 88 & 12.09 & 13.34 & 1055 & 1018 & 577.2 & 1080.4 & 1.95 \\
 \bottomrule\end{tabular}\end{table*}
 \begin{table*}[h]\centering\scriptsize\setlength{\tabcolsep}{4pt}\caption{Tidy on each finished board: nodes (median over meetings) before $\to$ rule pass $\to$ local arrangement; recall, or $^\dagger$stray language on the Chinese sets, and the unsupported share, \% before $\to$ after; meetings where the model's arrangement applied; failed Tidy runs (the rule pass's board is kept); median seconds of the arrangement.}\label{tab:tidy}
 \begin{tabular}{@{}lclllllrr@{}}\toprule
@@ -83,4 +85,5 @@ Qwen3-4B-Thinking-2507 & on & AMI ref & 133$\to$133$\to$133 & 50.0$\to$50.0 & 2.
 Gemma-4-E2B-it & on & AMI ref & 176$\to$176$\to$176 & 50.0$\to$50.0 & 11.3$\to$11.3 & 0/2 & 0 & \na \\
 Qwen3.5-4B & on & AMI ref & 64$\to$64$\to$64 & 42.9$\to$42.9 & 1.9$\to$1.9 & 2/2 & 1 & 56 \\
 Qwen3.5-2B & on & AMI ref & 57$\to$42$\to$42 & 35.7$\to$14.3 & 28.6$\to$33.3 & 2/2 & 1 & 20 \\
+Qwen3-VL-2B-Thinking & on & AMI ref & 5$\to$5$\to$5 & 0.0$\to$0.0 & 0.0$\to$0.0 & 1/2 & 0 & 12 \\
 \bottomrule\end{tabular}\end{table*}

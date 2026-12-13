@@ -313,7 +313,7 @@ def main() -> None:
             res["sets"][s] = per
         everything[sid] = res
 
-    (out / "all.json").write_text(json.dumps(everything, indent=1, ensure_ascii=False))
+    (out / "all.json").write_text(json.dumps(everything, indent=1, ensure_ascii=False) + "\n")
     summarise(everything, manifest, out)
 
 
