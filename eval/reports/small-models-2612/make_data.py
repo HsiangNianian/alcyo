@@ -146,6 +146,13 @@ def main() -> None:
 
 
 CAPPED: list = []
+# Notes on thinking settings whose numbers depend on the harness, in both languages.
+THINK_NOTES = {
+    "gemma-4-e2b-think": ("For Gemma-4-E2B with thinking on, 224 of its 369 requests (61\\,\\%) never reached the closing tag of the thought: llama-server did not end the thought at the 1,024-token budget, so the reply was cut off at the request's token limit and the board was left unchanged; in the other 145 the budget held. "
+                          "Its thinking-on numbers therefore show how this harness and llama-server handle Gemma~4's thought channel as much as the model itself; a run that enforces the budget could differ.",
+                          "Gemma-4-E2B 开启思考时，369 个请求中有 224 个（61\\,\\%）的思考始终没有写到结束标记：llama-server 没有在 1024 个 token 的预算处结束思考，回复在请求的 token 上限处被截断，白板保持不变；其余 145 个请求预算生效。"
+                          "因此它开启思考的数字既反映模型本身，也反映本测试框架与 llama-server 对 Gemma~4 思考通道的处理；强制执行预算的运行结果可能不同。"),
+}
 # Settings stopped before they finished (run.log has "capped <id>"), with the reason, in both languages.
 CAPPED_TEXT = {
     "lfm2.5-1.2b": ("@ was stopped by hand after 30.8\\,h and has no results: in 741 requests it finished 2 of the 12 AMI ref meetings and saved no board. "
@@ -516,6 +523,9 @@ def results(gen: Path, head: dict, m: dict) -> None:
               + (f"{'、'.join(SHORT.get(t[1], t[1]) for t in sig_r)} 在两场会议上召回都下降" if sig_r else "没有设置在两场会议上召回都下降")
               + (f"，{'、'.join(SHORT.get(t[1], t[1]) for t in up_r)} 在两场上都上升" if up_r else "")
               + "。两场会议无法显示几个百分点的质量差异；它们能显示的是成本。")
+        for k, (ne, nz) in THINK_NOTES.items():
+            if k in head:
+                en += " " + ne; zh += nz
         write("res-think", en + "\n", zh + "\n")
     # Chinese meetings.
     zrows = []
