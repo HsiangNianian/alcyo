@@ -12,6 +12,7 @@ Gemma-4-E2B-it & off & \textbf{-26.2}\,\ci{-37.7}{-14.8} & {+1.2}\,\ci{-0.9}{+3.
 Qwen3-VL-2B-Instruct & off & \textbf{-40.0}\,\ci{-59.6}{-19.4} & {+4.7}\,\ci{-2.3}{+17.8} & \textbf{-26.2}\,\ci{-42.9}{-10.5} & \textbf{+3.8}\,\ci{+1.9}{+9.4} & \textbf{-22.4}\,\ci{-22.4}{-20.4} & \textbf{-17.2}\,\ci{-23.1}{-12.1} \\
 Qwen3-4B-Thinking-2507 & on & {-14.3}\,\ci{-42.9}{+14.3} & {+1.0}\,\ci{-0.2}{+2.5} & \na & \na & \na & \na \\
 Qwen3.5-4B & on & \textbf{-21.4}\,\ci{-28.6}{-14.3} & {+0.5}\,\ci{+0.0}{+0.8} & \na & \na & \na & \na \\
+Qwen3.5-2B & on & \textbf{-28.6}\,\ci{-28.6}{-28.6} & \textbf{+27.1}\,\ci{+27.1}{+27.9} & \na & \na & \na & \na \\
 \bottomrule\end{tabular}\end{table*}
 \begin{table*}[h]\centering\scriptsize\setlength{\tabcolsep}{3pt}\caption{RTX 3060 Laptop（6\,GB）上的速度与内存，取 llama.cpp 对每个白板请求的计时：服务进程显存峰值、加载时间、提示与生成 token/s、请求耗时 p50/p90、每请求回复与思考 token、AMI ref 上落后语音的 p50/p90（各会议中位数），以及每秒会议所需模型时间（AMI ref）。}\label{tab:perf}
 \begin{tabular}{@{}lcrrrrrrrrrrr@{}}\toprule
@@ -28,6 +29,7 @@ Gemma-4-E2B-it & off & 1.73 & 2.9 & 2619 & 92 & 0.79 & 1.63 & 64 & 0 & 1.7 & 7.5
 Qwen3-VL-2B-Instruct & off & 1.88 & 1.9 & 3326 & 94 & 0.61 & 1.35 & 54 & 0 & 1.1 & 6.1 & 0.11 \\
 Qwen3-4B-Thinking-2507 & on & 3.67 & 1.2 & 1257 & 40 & 25.25 & 27.59 & 838 & 826 & 1773.6 & 3034.5 & 3.39 \\
 Qwen3.5-4B & on & 3.06 & 4.4 & 989 & 37 & 4.54 & 13.56 & 217 & 209 & 94.8 & 286.3 & 1.04 \\
+Qwen3.5-2B & on & 1.49 & 2.5 & 2877 & 83 & 13.55 & 15.46 & 1120 & 1023 & 739.6 & 1331.3 & 2.20 \\
 \bottomrule\end{tabular}\end{table*}
 \begin{table*}[h]\centering\scriptsize\setlength{\tabcolsep}{4pt}\caption{对每块完成的白板做 Tidy：节点数（各会议中位数）整理前 $\to$ 规则整理 $\to$ 本地排列；召回（中文集为 $^\dagger$串语）与无据比例，整理前 $\to$ 后的百分比；模型排列生效的会议数；Tidy 失败次数（保留规则整理的白板）；排列耗时中位数（秒）。}\label{tab:tidy}
 \begin{tabular}{@{}lclllllrr@{}}\toprule
@@ -74,4 +76,5 @@ Qwen3-VL-2B-Instruct & off & AMI ref & 1$\to$1$\to$1 & 2.5$\to$2.5 & 6.2$\to$6.7
  &  & AISHELL-4 & 318$\to$318$\to$318 & 0.0$\to$0.0$^\dagger$ & 7.0$\to$7.0 & 0/2 & 0 & \na \\
 Qwen3-4B-Thinking-2507 & on & AMI ref & 133$\to$133$\to$133 & 50.0$\to$50.0 & 2.4$\to$2.4 & 2/2 & 0 & 63 \\
 Qwen3.5-4B & on & AMI ref & 64$\to$64$\to$64 & 42.9$\to$42.9 & 1.9$\to$1.9 & 2/2 & 1 & 56 \\
+Qwen3.5-2B & on & AMI ref & 57$\to$42$\to$42 & 35.7$\to$14.3 & 28.6$\to$33.3 & 2/2 & 1 & 20 \\
 \bottomrule\end{tabular}\end{table*}

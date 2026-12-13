@@ -143,6 +143,8 @@ qwen3.5-2b,Qwen3.5-2B,alimeeting-heard,R8006_M8012,156,784,nan,nan,nan,25,132,0,
 qwen3.5-2b,Qwen3.5-2B,alimeeting-heard,R8009_M8026,195,952,nan,nan,nan,17,143,0,0,0.685,3.384,141,695,nan,13,99,0,7.137
 qwen3.5-2b,Qwen3.5-2B,aishell4-heard,S_R003S03C01,129,652,nan,nan,nan,6,92,0,0,0.672,3.26,126,635,nan,6,92,0,0.0
 qwen3.5-2b,Qwen3.5-2B,aishell4-heard,S_R004S03C01,212,926,nan,nan,nan,17,163,0,0,1.326,4.116,195,825,nan,17,176,0,4.805
+qwen3.5-2b-think,Qwen3.5-2B,ami-reference,IS1009a,57,189,2,2,7,11,40,0,0,627.718,1266.343,42,128,0,11,31,1,20.335
+qwen3.5-2b-think,Qwen3.5-2B,ami-reference,TS3003a,29,110,3,3,7,7,23,0,0,739.591,1331.323,27,100,2,7,23,0,14.348
 gemma-4-e2b,Gemma-4-E2B-it,ami-reference,ES2004a,3,8,0,0,1,0,2,0,0,1.159,7.543,4,10,0,0,2,0,1.07
 gemma-4-e2b,Gemma-4-E2B-it,ami-reference,ES2004b,16,82,0,0,5,0,15,0,0,1.525,7.062,17,84,0,0,15,0,2.027
 gemma-4-e2b,Gemma-4-E2B-it,ami-reference,ES2004c,14,62,0,0,1,0,13,0,0,1.941,9.688,16,68,0,0,13,0,1.837

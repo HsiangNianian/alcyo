@@ -6,8 +6,9 @@ idx,short,cls,before,rule,after,recall_before,recall_after,failed,meetings
 4,Qwen3.5-4B,nothink,156,154,153,41.25,41.25,0,12
 5,Qwen3.5-4B+T,think,64,64,64,42.86,42.86,1,2
 6,Qwen3.5-2B,nothink,193,167,167,27.5,26.25,0,12
-7,Gemma-4-E2B,nothink,18,18,18,16.25,16.25,0,12
-8,Phi-4-mini,nothink,81,57,57,17.5,8.75,0,12
-9,Llama-3.2-3B,nothink,82,70,70,25.0,23.75,0,12
-10,Granite-4.1-3B,nothink,144,142,121,27.5,27.5,0,12
-11,Ministral-3-3B,nothink,133,130,120,27.5,27.5,0,12
+7,Qwen3.5-2B+T,think,57,42,42,35.71,14.29,1,2
+8,Gemma-4-E2B,nothink,18,18,18,16.25,16.25,0,12
+9,Phi-4-mini,nothink,81,57,57,17.5,8.75,0,12
+10,Llama-3.2-3B,nothink,82,70,70,25.0,23.75,0,12
+11,Granite-4.1-3B,nothink,144,142,121,27.5,27.5,0,12
+12,Ministral-3-3B,nothink,133,130,120,27.5,27.5,0,12
