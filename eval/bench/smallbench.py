@@ -232,7 +232,7 @@ def write_csv(path: Path, rows: list[dict]):
     for r in rows[1:]:
         keys += [k for k in r if k not in keys]
     with path.open("w", newline="") as f:
-        w = csv.DictWriter(f, keys, restval="nan")
+        w = csv.DictWriter(f, keys, restval="nan", lineterminator="\n")
         w.writeheader()
         for r in rows:
             w.writerow({k: ("nan" if v is None else (round(v, 4) if isinstance(v, float) else v)) for k, v in r.items()})

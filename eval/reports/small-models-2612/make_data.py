@@ -192,7 +192,7 @@ def figures(gen: Path, head: dict, m: dict):
         if not out:
             return
         with (gen / f"{name}.csv").open("w", newline="") as f:
-            w = csv.writer(f)
+            w = csv.writer(f, lineterminator="\n")
             w.writerow(["idx", "short", "cls"] + cols)
             for i, r in enumerate(out):
                 w.writerow([i, r[0], r[1]] + [("nan" if v is None else round(v, 4)) for v in r[2:]])
@@ -230,7 +230,7 @@ def figures(gen: Path, head: dict, m: dict):
     pairs = [(a, b) for a, b in THINK_PAIRS if "ami-reference" in allj.get(a, {}).get("sets", {}) and "ami-reference" in allj.get(b, {}).get("sets", {})]
     if pairs:
         with (gen / "fig-think.csv").open("w", newline="") as f:
-            w = csv.writer(f)
+            w = csv.writer(f, lineterminator="\n")
             w.writerow(["idx", "short", "recall_off", "recall_on", "unsup_off", "unsup_on", "lag90_off", "lag90_on", "req_off", "req_on", "meetings"])
             for i, (a, b) in enumerate(pairs):
                 pa, pb = allj[a]["sets"]["ami-reference"], allj[b]["sets"]["ami-reference"]
@@ -244,7 +244,7 @@ def figures(gen: Path, head: dict, m: dict):
     tidy = rows(gen / "tidy.csv")
     if tidy:
         with (gen / "fig-tidy.csv").open("w", newline="") as f:
-            w = csv.writer(f)
+            w = csv.writer(f, lineterminator="\n")
             w.writerow(["idx", "short", "cls", "before", "rule", "after", "recall_before", "recall_after", "failed", "meetings"])
             i = 0
             for sid in order:
@@ -256,7 +256,7 @@ def figures(gen: Path, head: dict, m: dict):
     pm = rows(gen / "permeeting.csv")
     if pm:
         with (gen / "fig-permeeting.csv").open("w", newline="") as f:
-            w = csv.writer(f)
+            w = csv.writer(f, lineterminator="\n")
             w.writerow(["row", "short", "cls", "meeting", "recall"])
             pidx = {r["short"]: int(r["idx"]) for r in rows(gen / "fig-pareto.csv")}
             for sid in order:
