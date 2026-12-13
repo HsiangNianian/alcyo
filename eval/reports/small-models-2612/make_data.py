@@ -507,6 +507,7 @@ def results(gen: Path, head: dict, m: dict) -> None:
     # Thinking.
     if think_rows:
         ratios = [t[8] / max(t[7], 1e-9) for t in think_rows]
+        write("thinkcost", f"\\def\\thinkcost{{{min(ratios):.0f}--{max(ratios):.0f}$\\times$}}\n", f"\\def\\thinkcost{{{min(ratios):.0f}--{max(ratios):.0f}}}\n")
         lags = [(t[5], t[6]) for t in think_rows]
         dr = [t[3][0] * 100 for t in think_rows if t[3][0] is not None]
         sig_r = [t for t in think_rows if t[3][1] and all(x is not None and x < 0 for x in t[3][1])]

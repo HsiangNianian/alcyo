@@ -5,6 +5,7 @@
 
 \newcommand\txt[1]{\input{text/#1.\lang}}
 \newcommand\gen[1]{\IfFileExists{generated/#1.\lang.tex}{\input{generated/#1.\lang}}{\pending}}
+\IfFileExists{generated/thinkcost.\lang.tex}{\input{generated/thinkcost.\lang}}{\def\thinkcost{\pending}}
 % A figure once its data exist; until then one line in the text, and no float.
 \newcommand\figc[1]{\IfFileExists{generated/#1.csv}{\begin{figure}[t]\centering\input{figures/#1}\end{figure}}{\par\noindent{\footnotesize\pending\ \tr{figure}{图}: \texttt{#1}}\par}}
 \newcommand\figw[1]{\IfFileExists{generated/#1.csv}{\begin{figure*}[t]\centering\input{figures/#1}\end{figure*}}{\par\noindent{\footnotesize\pending\ \tr{figure}{图}: \texttt{#1}}\par}}
@@ -18,7 +19,7 @@
 \maketitle
 
 \begin{abstract}
-\gen{abstract}
+\txt{abstract}
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -40,7 +41,7 @@
 \section{\tr{Limitations}{局限}}\label{sec:limits}
 \txt{limits}
 \section{\tr{Conclusion}{结论}}\label{sec:conclusion}
-\gen{conclusion}
+\txt{conclusion}
 \section*{\tr{Data Licences and Attribution}{数据许可与署名}}
 \txt{licence}
 

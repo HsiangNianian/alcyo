@@ -1,0 +1,6 @@
+\begin{itemize}\setlength\itemsep{1pt}\setlength\leftmargini{1.1em}
+\item \textbf{发布：}Qwen3.5-4B（思考关）是最值得考虑的替换：召回与现用模型相当（AMI ref $-1.2$ 个百分点，区间 $-9.3$ 到 $+6.2$；SDM $\pm0$），速读 $+10$ 个百分点（区间不含零），无据要点更少，模型耗时少 22\%，显存少 0.4\,GB。替换前先请人阅读白板确认；在此之前保留 Qwen3-4B-Instruct-2507。
+\item \textbf{思考：关。}每个思考设置的模型耗时都是 \thinkcost{} 倍，白板落后语音数分钟；召回没有稳定提高。
+\item \textbf{其余模型}在人工转写上召回少 11--40 个百分点；2B 中最好的 Qwen3.5-2B 少 15 个，文件 1.3\,GB。
+\item \textbf{设备：}4B 模型的显存峰值为 3.0--3.5\,GB：16\,GB 的 Mac 没有问题，8\,GB 的 Mac 与 iPad 偏紧（未在这些设备上实测）。
+\end{itemize}

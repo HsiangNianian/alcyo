@@ -3050,6 +3050,54 @@
   "vram_peak_mib": 3476,
   "load_s": 3.377573262
  },
+ "qwen3-vl-4b-thinking": {
+  "setting": {
+   "id": "qwen3-vl-4b-thinking",
+   "label": "Qwen3-VL-4B-Thinking",
+   "family": "Qwen3-VL",
+   "file": "Qwen3-VL-4B-Thinking-1M-Q4_K_M.gguf",
+   "think": "on",
+   "params_b": 4.4,
+   "note": "",
+   "ctx": 8192,
+   "reasoning_budget": 1024,
+   "repo": "unsloth/Qwen3-VL-4B-Thinking-1M-GGUF",
+   "revision": "6b10c2abc1572f5b4eb0e680f86972fcfff3fb55",
+   "sha256": "131675be919e38aec857fb85cfe55433f576ef26b56f02a097190c89c1d3239c",
+   "file_bytes": 2497282976
+  },
+  "sets": {},
+  "perf": {
+   "requests": 25,
+   "failed_http": 0,
+   "cut_off": 0,
+   "prompt_tps": 2006.410977768815,
+   "gen_tps": 49.048771966192476,
+   "req_ms_p50": 22176,
+   "req_ms_p90": 25046,
+   "req_ms_mean": 18445.56,
+   "thought_tokens_mean": 880.8,
+   "thought_tokens_p50": 1023,
+   "thought_ms_mean": 17950.402139560225,
+   "gen_tokens_mean": 894.2
+  },
+  "perf_tidy": {
+   "requests": 0,
+   "failed_http": 0,
+   "cut_off": 0,
+   "prompt_tps": null,
+   "gen_tps": null,
+   "req_ms_p50": null,
+   "req_ms_p90": null,
+   "req_ms_mean": null,
+   "thought_tokens_mean": 0,
+   "thought_tokens_p50": 0,
+   "thought_ms_mean": 0,
+   "gen_tokens_mean": null
+  },
+  "vram_peak_mib": 3764,
+  "load_s": 1.473
+ },
  "qwen3-vl-2b-instruct": {
   "setting": {
    "id": "qwen3-vl-2b-instruct",
