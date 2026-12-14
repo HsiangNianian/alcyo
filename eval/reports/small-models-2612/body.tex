@@ -1,0 +1,63 @@
+% The paper, shared by main-en.tex and main-zh.tex: prose comes from text/<part>.<lang>.tex, generated tables and
+% numbers from generated/<part>.<lang>.tex (make_data.py), figures from figures/*.tex with \tr{English}{中文} labels.
+\newcommand\lang{\ifen en\else zh\fi}
+\newcommand\tr[2]{\ifen#1\else#2\fi}
+
+\newcommand\txt[1]{\input{text/#1.\lang}}
+\newcommand\gen[1]{\IfFileExists{generated/#1.\lang.tex}{\input{generated/#1.\lang}}{\pending}}
+\IfFileExists{generated/thinkcost.\lang.tex}{\input{generated/thinkcost.\lang}}{\def\thinkcost{\pending}}
+% A figure once its data exist; until then one line in the text, and no float.
+\newcommand\figc[1]{\IfFileExists{generated/#1.csv}{\begin{figure}[t]\centering\input{figures/#1}\end{figure}}{\par\noindent{\footnotesize\pending\ \tr{figure}{图}: \texttt{#1}}\par}}
+\newcommand\figw[1]{\IfFileExists{generated/#1.csv}{\begin{figure*}[t]\centering\input{figures/#1}\end{figure*}}{\par\noindent{\footnotesize\pending\ \tr{figure}{图}: \texttt{#1}}\par}}
+\IfFileExists{generated/numbers.tex}{\input{generated/numbers}}{}
+\IfFileExists{generated/status.\lang.tex}{\input{generated/status.\lang}}{\providecommand\statusline{}}
+
+\ifen\else\renewcommand\abstractname{摘要}\renewcommand\IEEEkeywordsname{关键词}\renewcommand\refname{参考文献}\renewcommand\figurename{图}\renewcommand\tablename{表}\renewcommand\appendixname{附录}\fi
+\begin{document}
+\title{\tr{Drawing the Meeting On-Device: Evaluating Sub-4B Open Language Models for Live Whiteboards}{端侧实时会议板书：4B 以下开源语言模型评测}}
+\author{\IEEEauthorblockN{Alcyo team}\IEEEauthorblockA{\tr{December 2026}{2026 年 12 月}\\{\color{warn}\small\statusline}}}
+\maketitle
+
+\begin{abstract}
+\txt{abstract}
+\end{abstract}
+
+\begin{IEEEkeywords}
+\tr{meeting transcription, live whiteboard, small language models, on-device inference, llama.cpp, grammar-constrained decoding, thinking mode}{会议转写，实时白板，小语言模型，本地推理，llama.cpp，语法约束解码，思考模式}
+\end{IEEEkeywords}
+
+\section{\tr{Introduction}{引言}}\label{sec:intro}
+\txt{intro}
+\section{\tr{Related Work}{相关工作}}\label{sec:related}
+\txt{related}
+\section{\tr{System}{系统}}\label{sec:system}
+\txt{system}
+\section{\tr{Method and Setup}{方法与设置}}\label{sec:method}
+\txt{method}
+\section{\tr{Results}{结果}}\label{sec:results}
+\txt{results}
+\section{\tr{Discussion}{讨论}}\label{sec:discussion}
+\txt{discussion}
+\section{\tr{Limitations}{局限}}\label{sec:limits}
+\txt{limits}
+\section{\tr{Conclusion}{结论}}\label{sec:conclusion}
+\txt{conclusion}
+\section*{\tr{Data Licences and Attribution}{数据许可与署名}}
+\txt{licence}
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\clearpage
+\onecolumn
+% Chinese only: empty pages that build.sh adds (build/zhpad.tex) when no leading puts the appendix on the English page.
+\ifen\else\IfFileExists{build/zhpad.tex}{\input{build/zhpad.tex}}{}\fi
+\appendices
+\section{\tr{Model Provenance}{模型来源}}\label{app:provenance}
+\gen{provenance}
+\section{\tr{Full Result Tables}{完整结果表}}\label{app:tables}
+\gen{fulltables}
+\section{\tr{Boards Before and After Tidy}{白板图：Tidy 前后}}\label{app:boards}
+\txt{boards-intro}
+\IfFileExists{generated/boards.tex}{\input{generated/boards}}{\pending}
+\end{document}

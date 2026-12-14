@@ -1,0 +1,260 @@
+% Alcyo speech and board pipeline: the tikzpicture alone, for \input inside a figure* (IEEEtran two-column).
+% Drawn at its printed width, 18.10 cm (IEEEtran a4paper \textwidth = 516 pt = 18.13 cm); do not scale it.
+% Checked against origin/main 1df0017 (2026-12-11); FACTS.md gives every label's source.
+% Needs in the preamble: tikz with the calc and arrows.meta libraries, graphicx, xcolor. Text: 8 pt titles, 7 pt
+% labels in the document's own fonts. 「」 in the board model's command line are CJK characters: the paper's
+% XeTeX character classes (preamble.tex) set them in Noto CJK. Every name here starts with "alcyo"; the icons are
+% read from \alcyoIconDir (pipeline/icons, from the report folder), which a wrapper may set first.
+\providecommand\alcyoIconDir{pipeline/icons}
+\providecommand\alcyoIc[2][3.2mm]{\raisebox{-0.2em}{\includegraphics[height=#1]{\alcyoIconDir/#2.pdf}}}
+\providecommand\alcyoFrz{\alcyoIc[2.3mm]{snow}}
+\providecommand\alcyoT{\fontsize{8}{9.4}\selectfont}
+\providecommand\alcyoLs{\fontsize{7}{8.2}\selectfont}
+% Speakers (validated for colour-vision deficiency; always labelled with a letter as well)
+\definecolor{alcyoSpA}{HTML}{2A78D6}
+\definecolor{alcyoSpB}{HTML}{EB6834}
+\definecolor{alcyoSpC}{HTML}{1BAF7A}
+% Block types
+\definecolor{alcyoModel}{HTML}{5B4FA8}  % pretrained neural model
+\definecolor{alcyoRule}{HTML}{B7791F}   % rules and algorithms
+\definecolor{alcyoData}{HTML}{3F7F8C}   % input, output, saved
+\definecolor{alcyoDraft}{HTML}{7A7A7A}  % drafts: grey until the final line
+\definecolor{alcyoInk}{HTML}{222222}
+\definecolor{alcyoCut}{HTML}{C62828}
+% \alcyoBlk{name}{x}{y}{w}{h}{type colour}{title}: a frame with a header strip
+\providecommand\alcyoBlk[7]{%
+  \fill[#6!7, rounded corners=2.5pt] (#2,#3) rectangle ++(#4,-#5);
+  \fill[#6!22, rounded corners=2.5pt] (#2,#3) rectangle ++(#4,-0.5);
+  \fill[#6!22] (#2,#3-0.25) rectangle ++(#4,-0.25);
+  \draw[#6!85!black, line width=0.7pt, rounded corners=2.5pt] (#2,#3) rectangle ++(#4,-#5);
+  \node[anchor=west, font=\alcyoT\bfseries, text=alcyoInk, inner sep=0] at (#2+0.12,#3-0.25) {#7};
+  \coordinate (#1-w) at (#2,#3-#5/2);
+  \coordinate (#1-e) at (#2+#4,#3-#5/2);
+}
+% A square bracket under (or, with a negative height, over) a span: a brace without the decorations library.
+\providecommand\alcyoBracket[3]{\draw[alcyoInk!60, line width=0.4pt] (#1,#3) -- ++(0,-0.06) -| (#2,#3);}
+\begin{tikzpicture}[x=1cm, y=1cm,
+  >={Stealth[length=1.9mm,width=1.5mm]},
+  alcyo flow/.style={->, line width=0.8pt, draw=alcyoInk!80},
+  alcyo lab/.style={font=\alcyoLs, text=alcyoInk!85, inner sep=1pt},
+  alcyo chip/.style={draw=#1!80!black, fill=#1!10, rounded corners=1.2pt, line width=0.45pt, inner sep=1.6pt, font=\alcyoLs, text=alcyoInk},
+  alcyo text/.style={font=\alcyoLs, text=alcyoInk!85},
+]
+\useasboundingbox (0,0.05) rectangle (18.10,-9.92);
+\def\H{3.15}
+
+% ======================= row 1: speech, left to right =======================
+% 1 Audio input
+\alcyoBlk{in}{0}{0}{1.75}{\H}{alcyoData}{\alcyoIc{mic}\,Audio}
+\node[alcyo text, text=alcyoInk, align=center] at (0.875,-0.95) {mic / system\\audio / both};
+\node[alcyo text, text=alcyoInk!75, align=center] at (0.875,-1.56) {\alcyoIc[2.6mm]{tablet}\,iPad: mic;\\own sound 27+};
+\draw[alcyoInk!70, line width=0.5pt] plot[smooth, tension=0.6] coordinates {(0.15,-2.1) (0.3,-2.0) (0.45,-2.22) (0.6,-1.96) (0.75,-2.26) (0.9,-1.98) (1.05,-2.2) (1.2,-2.03) (1.35,-2.14) (1.6,-2.1)};
+\node[alcyo text, align=center] at (0.875,-2.72) {16\,kHz mono\\32\,ms windows};
+
+% 2 Segmentation
+\alcyoBlk{vad}{2.05}{0}{2.45}{\H}{alcyoModel}{\alcyoIc{wave}\,Segmentation}
+\node[alcyo chip=alcyoModel, anchor=north west] at (2.17,-0.62) {Silero VAD\,\alcyoFrz};
+\begin{scope}[shift={(2.2,-1.75)}]
+  \fill[alcyoSpA!18] (0.05,-0.42) rectangle (0.95,0.42);
+  \fill[alcyoSpA!18] (1.2,-0.42) rectangle (2.1,0.42);
+  \draw[alcyoInk!70, line width=0.45pt] plot[smooth, tension=0.5] coordinates {(0,0) (0.1,0.25) (0.2,-0.3) (0.3,0.35) (0.4,-0.2) (0.5,0.3) (0.6,-0.35) (0.7,0.2) (0.8,-0.25) (0.92,0.05) (1.05,0.02) (1.15,-0.02) (1.25,0.3) (1.35,-0.35) (1.45,0.25) (1.55,-0.3) (1.65,0.35) (1.75,-0.25) (1.85,0.2) (1.95,-0.2) (2.05,0.05) (2.15,0)};
+  \alcyoBracket{0.05}{0.95}{-0.47}
+  \alcyoBracket{1.2}{2.1}{-0.47}
+  \node[alcyo lab, below] at (0.5,-0.55) {sent.\,1};
+  \node[alcyo lab, below] at (1.65,-0.55) {sent.\,2};
+\end{scope}
+\node[alcyo text] at (3.275,-2.95) {cut at 0.45\,s pause};
+
+% 3 Turn splitting
+\alcyoBlk{split}{4.8}{0}{2.75}{\H}{alcyoRule}{\alcyoIc{scissors}\,Turn splitting}
+\begin{scope}[shift={(5.12,-1.05)}]
+  \node[alcyo lab, anchor=east] at (0,0) {A}; \node[alcyo lab, anchor=east] at (0,-0.32) {B};
+  \fill[alcyoSpA] (0.05,-0.08) rectangle (0.85,0.08);
+  \fill[alcyoSpB] (0.85,-0.4) rectangle (1.35,-0.24);
+  \fill[alcyoSpA] (1.35,-0.08) rectangle (2.3,0.08);
+  \fill[alcyoSpB] (1.7,-0.4) rectangle (2.0,-0.24);
+  \draw[alcyoCut, line width=0.7pt, dash pattern=on 1.5pt off 1pt] (0.85,0.22) -- (0.85,-0.55);
+  \draw[alcyoCut, line width=0.7pt, dash pattern=on 1.5pt off 1pt] (1.35,0.22) -- (1.35,-0.55);
+  \node[alcyo lab, text=alcyoCut] at (1.1,0.33) {cuts};
+  \draw[alcyoInk!60, line width=0.4pt] (1.85,-0.42) -- (1.85,-0.6) node[below left, alcyo lab, inner sep=0.5pt, xshift=3pt] {overlap kept};
+  \node[alcyo chip=alcyoSpA, anchor=west] at (-0.12,-1.25) {A};
+  \node[alcyo chip=alcyoSpB, anchor=west] at (0.45,-1.25) {B};
+  \node[alcyo chip=alcyoSpA, anchor=west] at (1.02,-1.25) {A\,{\color{alcyoInk!70}+\,\textit{also}\,B}};
+\end{scope}
+\node[alcyo text] at (6.175,-2.95) {waits for diarization};
+
+% 4 Recognition
+\alcyoBlk{asr}{7.85}{0}{2.75}{\H}{alcyoModel}{\alcyoIc{text}\,Recognition}
+\node[alcyo chip=alcyoModel, anchor=north] (sv) at (9.225,-0.66) {SenseVoice\,+\,LID\,\alcyoFrz};
+\node[alcyo chip=alcyoModel, anchor=north, inner sep=1pt] (pk) at (8.36,-1.45) {Parakeet};
+\node[alcyo chip=alcyoModel, anchor=north, inner sep=1pt] (rz) at (9.33,-1.45) {Reazon};
+\node[alcyo chip=alcyoModel, anchor=north, inner sep=1pt] (zh) at (10.14,-1.45) {SV-zh};
+\foreach \t/\l in {pk/en, rz/ja, zh/zh} {\draw[->, alcyoInk!70, line width=0.5pt] (sv.south) -- (\t.north); \node[alcyo lab, below=0.5pt] at (\t.south) {\l};}
+\node[alcyo text, align=center] at (9.225,-2.72) {re-read by language, or\\Apple Speech (Mac, iPad)};
+
+% 5 Speaker naming
+\alcyoBlk{name}{10.9}{0}{2.55}{\H}{alcyoRule}{\alcyoIc{badge}\,Naming}
+\begin{scope}[shift={(11.0,-0.64)}]
+  \foreach \i/\t in {0/{saved person}, 1/{voice heard ${\ge}0.5$}, 2/{else slot's name}, 3/{else new, ${\ge}1.5$\,s}, 4/{else last speaker}} {
+    \node[alcyo chip=alcyoRule, anchor=north west, text width=2.1cm, align=left, inner ysep=1.1pt] at (0.06,-\i*0.43) {\textbf{\the\numexpr\i+1\relax}\ \t};
+  }
+\end{scope}
+\node[alcyo text] at (12.175,-2.95) {at most 8 voices};
+
+% 6 Transcript
+\alcyoBlk{store}{13.75}{0}{2.5}{\H}{alcyoData}{\alcyoIc{file}\,Transcript}
+\begin{scope}[shift={(13.87,-0.72)}, every node/.style={font=\alcyoLs, text=alcyoInk, anchor=west, inner sep=0.8pt}]
+  \fill[alcyoSpA] (0.06,-0.08) circle (0.055); \node at (0.13,-0.08) {Mia: ship on Friday.};
+  \fill[alcyoSpB] (0.06,-0.5) circle (0.055); \node at (0.13,-0.5) {B: next Tuesday.};
+  \fill[alcyoSpA] (0.06,-0.92) circle (0.055); \node at (0.13,-0.92) {Mia: fine, Tuesday.};
+  \node[text=alcyoInk!60] at (0.13,-1.22) {\itshape also speaking: B};
+  \draw[alcyoDraft, dash pattern=on 1.5pt off 1pt, rounded corners=1pt] (0.0,-1.48) rectangle (2.26,-1.86);
+  \node[text=alcyoDraft] at (0.06,-1.67) {\itshape and the rollback\textbar};
+\end{scope}
+\node[alcyo text] at (15.0,-2.95) {saved with the meeting};
+
+% 7 Turns: what the board hears
+\alcyoBlk{turns}{16.55}{0}{1.55}{\H}{alcyoRule}{\alcyoIc{route}\,Turns}
+\begin{scope}[shift={(16.68,-0.95)}]
+  \fill[alcyoSpA] (0,-0.07) rectangle (0.42,0.07);
+  \fill[alcyoSpA] (0.56,-0.07) rectangle (0.9,0.07);
+  \fill[alcyoSpA] (1.02,-0.07) rectangle (1.29,0.07);
+  \alcyoBracket{0}{1.29}{-0.12}
+  \node[alcyo lab, below] at (0.645,-0.2) {one turn};
+\end{scope}
+\node[alcyo text, align=center] at (17.325,-1.95) {same speaker,\\gap ${<}1.2$\,s,\\${\le}160$ chars};
+\node[alcyo text] at (17.325,-2.95) {quiet 1\,s};
+
+% row 1 arrows
+\foreach \a/\b in {in/vad, vad/split, split/asr, asr/name, name/store, store/turns} {
+  \draw[alcyo flow] ($(\a-e)+(0,0.6)$) -- ($(\b-w)+(0,0.6)$);
+}
+
+% ======================= row 2: what the speech row is fed =======================
+% Diarization, under segmentation, into turn splitting
+\alcyoBlk{dia}{2.05}{-3.5}{2.45}{1.95}{alcyoModel}{\alcyoIc{users}\,Diarization}
+\node[alcyo chip=alcyoModel, anchor=north west] at (2.17,-4.1) {Sortformer\,\alcyoFrz};
+\begin{scope}[shift={(2.42,-4.56)}]
+  \foreach \y/\c/\L in {0/alcyoSpA/A, -0.2/alcyoSpB/B, -0.4/alcyoSpC/C} {
+    \node[alcyo lab, anchor=east] at (-0.03,\y) {\L};
+    \fill[\c!12] (0,\y-0.07) rectangle (1.95,\y+0.07);
+  }
+  \fill[alcyoSpA] (0,-0.07) rectangle (0.75,0.07); \fill[alcyoSpA] (1.2,-0.07) rectangle (1.95,0.07);
+  \fill[alcyoSpB] (0.75,-0.27) rectangle (1.2,-0.13); \fill[alcyoSpB] (1.45,-0.27) rectangle (1.6,-0.13);
+  \fill[alcyoSpC] (0.25,-0.47) rectangle (0.45,-0.33);
+\end{scope}
+\node[alcyo text] at (3.275,-5.3) {8 slots, every 80\,ms};
+\draw[alcyo flow] (4.5,-4.5) -| node[alcyo lab, pos=0.25, above] {slots} (6.175,-3.15);
+\draw[alcyo flow, dash pattern=on 2.2pt off 1.6pt] (0.875,-3.15) |- node[alcyo lab, pos=0.75, above] {speech} (2.05,-4.5);
+
+% Voiceprint, under recognition, into naming
+\alcyoBlk{spk}{7.85}{-3.5}{2.25}{1.95}{alcyoModel}{\alcyoIc{fingerprint}\,Voiceprint}
+\node[alcyo chip=alcyoModel, anchor=north west] at (7.97,-4.1) {CAM++\,\alcyoFrz};
+\begin{scope}[shift={(8.0,-4.85)}]
+  \foreach \i/\v in {0/70,1/25,2/55,3/90,4/35,5/60,6/15,7/80,8/45,9/65} {\fill[alcyoModel!\v] (\i*0.2,0) rectangle ++(0.17,0.17);}
+\end{scope}
+\node[alcyo text] at (8.975,-5.3) {pieces ${\ge}0.8$\,s};
+\draw[alcyo flow] (9.225,-3.15) -- (9.225,-3.5);
+\draw[alcyo flow] (10.1,-4.5) -| (11.15,-3.15);
+
+% People (saved voiceprints), under naming, into naming
+\alcyoBlk{ppl}{11.45}{-3.5}{2.7}{1.95}{alcyoData}{\alcyoIc{person}\,People}
+\begin{scope}[shift={(11.57,-4.27)}, every node/.style={font=\alcyoLs, text=alcyoInk, anchor=west, inner sep=0.5pt}]
+  \node[alcyo chip=alcyoData] at (-0.02,0) {enrolled from 15\,s read};
+  \foreach \y/\k/\v in {-0.4/{saved voice}/{${\ge}0.55$}, -0.68/{if ticked}/{${\ge}0.52$}, -0.96/{ahead of next}/{${+}0.06$}} {
+    \node at (0,\y) {\k};
+    \draw[alcyoInk!30, line width=0.3pt, dash pattern=on 0.6pt off 0.9pt] (1.52,\y) -- (1.92,\y);
+    \node[anchor=east] at (2.46,\y) {\v};
+  }
+\end{scope}
+\draw[alcyo flow] (12.8,-3.5) -- (12.8,-3.15);
+
+% Live captions, under the transcript
+\alcyoBlk{live}{14.45}{-3.5}{3.2}{1.95}{alcyoModel}{\alcyoIc{captions}\,Live captions}
+\node[alcyo chip=alcyoModel, anchor=north west] at (14.57,-4.1) {\alcyoFrz\,zh: streaming Zipformer};
+\node[alcyo chip=alcyoModel, anchor=north west] at (14.57,-4.52) {\alcyoFrz\,en, ja: SenseVoice re-read};
+\node[alcyo text] at (16.05,-5.18) {grey until the final; not saved};
+\draw[alcyo flow] (15.4,-3.5) -- (15.4,-3.15);
+\node[alcyo lab, above] at (6.175,-5.68) {speech so far};
+\draw[alcyo flow, dash pattern=on 2.2pt off 1.6pt] (0.45,-3.15) |- (16.05,-5.68) -- (16.05,-5.45);
+
+% Turns down to the board row
+\draw[alcyo flow] (17.86,-3.15) -- (17.86,-6.0);
+
+% ======================= row 3: the board, right to left =======================
+\def\B{2.3}
+% Batches
+\alcyoBlk{batch}{14.95}{-6.0}{3.15}{\B}{alcyoRule}{\alcyoIc{hourglass}\,Batches}
+\begin{scope}[shift={(15.1,-6.68)}]
+  \foreach \i/\c in {0/alcyoSpA,1/alcyoSpB,2/alcyoSpA,3/alcyoSpC,4/alcyoSpB,5/alcyoSpA,6/alcyoSpB,7/alcyoSpA} {\fill[\c] (\i*0.27,0) rectangle ++(0.2,0.16);}
+  \alcyoBracket{0}{1.55}{-0.05}
+  \alcyoBracket{1.62}{2.09}{-0.05}
+  \node[alcyo lab, below right, inner sep=0.5pt] at (-0.02,-0.15) {queued turns, a request each};
+\end{scope}
+\begin{scope}[shift={(15.07,-7.33)}, every node/.style={font=\alcyoLs, text=alcyoInk, anchor=west, inner sep=0.5pt}]
+  \node at (0,0) {local: ${\le}6$ turns in \texttt{-c 6144}};
+  \node[text=alcyoInk!80] at (0,-0.3) {\quad lines: $8{+}4$/turn, ${\le}24$};
+  \node at (0,-0.6) {remote: ${\le}30$ turns, 6000 tok.};
+\end{scope}
+
+% Board model
+\alcyoBlk{llm}{10.3}{-6.0}{4.35}{\B}{alcyoModel}{\alcyoIc{chip}\,Board model}
+\node[alcyo chip=alcyoModel, anchor=north west] at (10.42,-6.6) {Qwen3-4B-Instruct-2507 Q4\_K\_M\,\alcyoFrz};
+\node[alcyo text, anchor=north west] at (10.42,-7.0) {llama.cpp, grammar from the board:};
+\node[draw=alcyoInk!40, fill=white, rounded corners=1pt, inner sep=1.6pt, anchor=north west, font=\alcyoLs\ttfamily, text=alcyoInk] at (10.55,-7.33) {R n2 「Ship Tuesday」};
+\node[alcyo text, anchor=west] at (13.42,-7.5) {1--8 lines};
+\node[alcyo text, anchor=north west, text=alcyoInk!75] at (10.42,-7.8) {or remote API \quad \alcyoIc[2.6mm]{tablet}\,iPad: in the app};
+
+% Board
+\alcyoBlk{board}{7.4}{-6.0}{2.6}{\B}{alcyoData}{\alcyoIc{board}\,Board}
+\begin{scope}[shift={(7.6,-6.68)}]
+  \draw[alcyoInk!60, line width=0.5pt, rounded corners=1pt] (0,0) rectangle (2.2,-1.0);
+  \node[font=\alcyoLs\bfseries, text=alcyoInk, anchor=west, inner sep=0.5pt] at (0.1,-0.17) {Release};
+  \fill[alcyoSpA] (0.22,-0.45) circle (0.045);
+  \node[font=\alcyoLs, text=alcyoInk, anchor=west, inner sep=0.5pt] at (0.3,-0.45) {Ship Tuesday};
+  \fill[alcyoSpB] (0.22,-0.74) circle (0.045);
+  \node[font=\alcyoLs, text=alcyoInk!60, anchor=west, inner sep=0.5pt] at (0.3,-0.74) {\itshape Rollback?};
+  \draw[alcyoInk!60, line width=0.5pt] (1.85,-0.6) circle (0.14);
+\end{scope}
+\node[alcyo text] at (8.7,-8.05) {drawn as it is said};
+
+% Tidy
+\alcyoBlk{tidy}{0}{-6.0}{7.1}{\B}{alcyoRule}{\alcyoIc{pencil}\,Tidy (button)}
+\node[alcyo chip=alcyoRule, anchor=north west] (t1) at (0.12,-6.62) {\textbf{1} by rule, any board};
+\node[alcyo text, anchor=north west, align=left] at (0.12,-7.0) {empty topics go;\\the same point drawn\\again is folded (${\ge}0.9$)};
+\node[alcyo chip=alcyoModel, anchor=north west] (t2) at (3.05,-6.62) {\textbf{2} local model: arrange by id};
+\node[alcyo text, anchor=north west] at (3.1,-6.98) {notes only moved or merged, by id};
+\node[alcyo chip=alcyoModel, anchor=north west] (t3) at (3.05,-7.42) {\textbf{2} remote model: rewrite};
+\node[alcyo text, anchor=north west, text=alcyoInk!75] at (3.1,-7.79) {also while listening, when piled up};
+\draw[->, alcyoInk!70, line width=0.5pt] (t1.east) -- (t2.west);
+\draw[->, alcyoInk!70, line width=0.5pt] (t1.east) -| (2.8,-7.3) |- (t3.west);
+
+% row 3 arrows, right to left
+\foreach \a/\b in {batch/llm, llm/board, board/tidy} {
+  \draw[alcyo flow] ($(\a-w)+(0,0.55)$) -- ($(\b-e)+(0,0.55)$);
+}
+
+% ======================= latency of one sentence =======================
+\begin{scope}[shift={(2.05,-9.0)}]
+  \def\s{2.1} % cm per second
+  \node[anchor=west, font=\alcyoT\bfseries, text=alcyoInk, inner sep=0] at (-2.05,0.05) {Latency};
+  \node[anchor=west, font=\alcyoLs, text=alcyoInk!75, inner sep=0] at (-2.05,-0.33) {one sentence};
+  \draw[->, alcyoInk!70, line width=0.5pt] (0,-0.4) -- (12.25,-0.4) node[right, alcyo lab] {$t$};
+  \foreach \t in {0,1,2,3,4,5} {\draw[alcyoInk!70, line width=0.4pt] (\t*\s,-0.4) -- ++(0,-0.07) node[below, alcyo lab, inner sep=0.5pt] {\t\,s};}
+  \fill[alcyoSpA!85] (0,-0.15) rectangle (3.0*\s,0.0);
+  \node[alcyo lab, anchor=south west] at (0,0.0) {speech (A)};
+  \foreach \t in {0.8,1.15,1.5,1.9,2.3,2.7,3.0} {\fill[alcyoDraft] (\t*\s,0.08) circle (0.04);}
+  \draw[alcyoDraft, line width=0.4pt] (0.8*\s,0.08) -- (0.8*\s,0.3) node[above, alcyo lab, text=alcyoDraft!90!black, inner sep=0.5pt] {first draft ${\approx}0.8$\,s (zh)};
+  \draw[alcyoInk!70, line width=0.4pt] (3.45*\s,-0.15) -- (3.45*\s,0.3) node[above, alcyo lab, inner sep=0.5pt] {VAD cut ${+}0.45$\,s};
+  \fill[alcyoInk] (3.75*\s,-0.075) circle (0.055);
+  \draw[alcyoInk!70, line width=0.4pt] (3.75*\s,-0.02) -- (3.75*\s,0.08) -- (4.25*\s,0.08) node[right, alcyo lab, inner sep=0.5pt] {final line ${\approx}0.75$\,s after speech};
+\end{scope}
+
+% ======================= legend =======================
+\begin{scope}[shift={(15.0,-8.6)}, every node/.style={font=\alcyoLs, text=alcyoInk, anchor=west, inner sep=0.5pt}]
+  \fill[alcyoModel!22, draw=alcyoModel!85!black, line width=0.4pt] (0,0) rectangle (0.22,-0.16); \node at (0.27,-0.08) {model \alcyoFrz};
+  \fill[alcyoRule!22, draw=alcyoRule!85!black, line width=0.4pt] (0,-0.3) rectangle (0.22,-0.46); \node at (0.27,-0.38) {rule};
+  \fill[alcyoData!22, draw=alcyoData!85!black, line width=0.4pt] (0,-0.6) rectangle (0.22,-0.76); \node at (0.27,-0.68) {in / out / saved};
+  \node[anchor=north west, align=left, text=alcyoInk!80] at (1.75,0.04) {\alcyoIc[2.6mm]{tablet}\,iPad runs\\every stage};
+\end{scope}
+\end{tikzpicture}

@@ -876,15 +876,31 @@ pub(crate) fn tabs_fit(control_w: f32, labels: &[&str]) -> TabsFit {
 /// The room kept between something floating in the top row and the meeting's card or the actions beside it.
 pub(crate) const TOP_GAP: f32 = 12.0;
 
+/// The widest slot inside the board's band (`band` taken from the left and the right of a screen `w` wide) that is
+/// centred on `centre`, the middle of the board as it is seen: between the panels when one is out, the whole width
+/// when none is (TestFlight 0.36.2, item 1). What is laid out centred in it is centred on the board, not on the band,
+/// which the rail on one side only would pull off the middle. As (from the left, from the right).
+pub(crate) fn centred_slot(w: f32, band: (f32, f32), centre: f32) -> (f32, f32) {
+    let half = (centre - band.0).min(w - band.1 - centre).max(0.0);
+    (centre - half, w - centre - half)
+}
+
 /// Where something `need` wide floats along the top of the board: in the row of the bars, between the meeting's
 /// card and the actions (and inside the board's band, `band` taken from the left and the right), when it fits
 /// there; otherwise under the bars, across the band. `true` when it goes under. Without a card or actions (a page
-/// open, a compact window) only the band counts.
-pub(crate) fn top_row(w: f32, band: (f32, f32), card_right: Option<f32>, actions_left: Option<f32>, need: f32) -> (f32, f32, bool) {
+/// open, a compact window) only the band counts. Either way the slot is centred on `centre`, the middle of the board
+/// as it is seen (see [`centred_slot`]), so the pills along the top all sit on one line down the board's middle;
+/// under the bars, a band too lopsided to hold `need` about it gives the whole band instead.
+pub(crate) fn top_row(w: f32, band: (f32, f32), centre: f32, card_right: Option<f32>, actions_left: Option<f32>, need: f32) -> (f32, f32, bool) {
     let left = band.0.max(card_right.map_or(0.0, |r| r + TOP_GAP));
     let right = band.1.max(actions_left.map_or(0.0, |x| w - x + TOP_GAP));
-    if w - left - right >= need {
-        (left, right, false)
+    let (l, r) = centred_slot(w, (left, right), centre);
+    if w - l - r >= need {
+        return (l, r, false);
+    }
+    let (l, r) = centred_slot(w, band, centre);
+    if w - l - r >= need {
+        (l, r, true)
     } else {
         (band.0, band.1, true)
     }
@@ -1458,22 +1474,24 @@ mod tests {
     fn along_the_top_a_notice_keeps_clear_of_the_card_and_the_actions_or_goes_under_them() {
         let w = 1376.0;
         let band = (90.0, 337.0);
+        // The board as seen: left of the transcript panel.
+        let centre = (w - 337.0 + 8.0) / 2.0;
         let actions = w - 24.0 - ACTIONS_13;
         // The owner's screen: "Concepts", a short card. The notice goes between it and the actions.
-        let (l, r, below) = top_row(w, band, Some(25.0 + 300.0), Some(actions), 360.0);
+        let (l, r, below) = top_row(w, band, centre, Some(25.0 + 300.0), Some(actions), 360.0);
         assert!(!below);
         assert!(l >= 25.0 + 300.0 + TOP_GAP && w - r <= actions - TOP_GAP && w - l - r >= 360.0);
         // A long meeting name with the transcript beside the board: not room enough, so under the bars, in the band.
-        let (l, r, below) = top_row(w, (90.0, 337.0), Some(25.0 + 700.0), Some(actions), 360.0);
+        let (l, r, below) = top_row(w, (90.0, 337.0), centre, Some(25.0 + 700.0), Some(actions), 360.0);
         assert!(below);
-        assert_eq!((l, r), (90.0, 337.0));
+        assert!(l >= 90.0 && r >= 337.0 && w - l - r >= 360.0);
         // Upright, or in split view: the same.
-        assert!(top_row(744.0, (20.0, 20.0), Some(345.0), Some(744.0 - 20.0 - 247.0), 360.0).2);
+        assert!(top_row(744.0, (20.0, 20.0), 372.0, Some(345.0), Some(744.0 - 20.0 - 247.0), 360.0).2);
         // Whatever the sizes, what stays in the row never reaches under either bar.
         for card in [200.0, 300.0, 420.0, 560.0] {
             for screen in [744.0, 1024.0, 1180.0, 1376.0] {
                 let actions = screen - 24.0 - ACTIONS_13;
-                let (l, r, below) = top_row(screen, (90.0, 20.0), Some(25.0 + card), Some(actions), 240.0);
+                let (l, r, below) = top_row(screen, (90.0, 20.0), screen / 2.0, Some(25.0 + card), Some(actions), 240.0);
                 if !below {
                     assert!(l >= 25.0 + card + TOP_GAP && screen - r <= actions - TOP_GAP, "{card} {screen}");
                     assert!(screen - l - r >= 240.0);
@@ -1481,7 +1499,31 @@ mod tests {
             }
         }
         // With neither bar (a page open, a compact window), only the band counts.
-        assert_eq!(top_row(w, band, None, None, 360.0), (90.0, 337.0, false));
+        let (l, r, below) = top_row(w, band, centre, None, None, 360.0);
+        assert!(!below && l >= 90.0 && r >= 337.0);
+    }
+
+    #[test]
+    fn the_pills_along_the_top_are_centred_on_the_board_as_seen() {
+        // TestFlight 0.36.2, item 1: the zoom pill sat between the meeting's card and the actions, which are not
+        // as wide as each other, so off the board's middle; and the offers under it, centred on the band, which
+        // the rail pulls to the right, somewhere else again.
+        let mid = |w: f32, (l, r): (f32, f32)| l + (w - l - r) / 2.0;
+        for w in [1024.0_f32, 1180.0, 1376.0] {
+            let actions = w - 24.0 - ACTIONS_13;
+            for card in [260.0, 340.0] {
+                // No panel out: the middle of the screen, though the rail takes 90 from the left only.
+                let (l, r, below) = top_row(w, (90.0, 20.0), w / 2.0, Some(25.0 + card), Some(actions), 220.0);
+                assert!((mid(w, (l, r)) - w / 2.0).abs() < 0.01, "{w} {card} {below}");
+                assert!((mid(w, centred_slot(w, (90.0, 20.0), w / 2.0)) - w / 2.0).abs() < 0.01);
+                // The transcript out on the right: the middle of what is left of it.
+                let centre = (w - 380.0) / 2.0;
+                let (l, r, _) = top_row(w, (90.0, 388.0), centre, Some(25.0 + card), Some(actions), 220.0);
+                assert!((mid(w, (l, r)) - centre).abs() < 0.01, "{w} {card}");
+                // And never over the rail or the panel.
+                assert!(l >= 90.0 && r >= 388.0);
+            }
+        }
     }
 
     #[test]

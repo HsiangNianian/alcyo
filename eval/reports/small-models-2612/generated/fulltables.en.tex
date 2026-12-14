@@ -1,0 +1,89 @@
+\begin{table*}[h]\centering\scriptsize\setlength{\tabcolsep}{4pt}\caption{Each setting minus the shipped model, in percentage points, over the meetings both ran (paired bootstrap, 95\%). Bold: the interval excludes zero. Recall: higher is better; unsupported: lower is better.}\label{tab:paired}
+\begin{tabular}{@{}lcrrrrrr@{}}\toprule
+Model & Think & Recall ref & Unsup. ref & Recall SDM & Unsup. SDM & Unsup. AliMeeting & Unsup. AISHELL-4\\\midrule
+Qwen3.5-4B & off & {-1.2}\,\ci{-9.3}{+6.2} & {-0.5}\,\ci{-1.4}{+0.2} & {+0.0}\,\ci{-7.9}{+6.5} & \textbf{-1.5}\,\ci{-2.6}{-0.4} & \textbf{-11.6}\,\ci{-15.2}{-11.3} & \textbf{-12.2}\,\ci{-12.9}{-11.3} \\
+Qwen3-VL-4B-Instruct & off & \textbf{-11.2}\,\ci{-22.6}{-1.2} & {-0.3}\,\ci{-1.3}{+0.7} & {+5.0}\,\ci{-5.8}{+15.4} & {-0.4}\,\ci{-2.0}{+1.3} & \textbf{-8.9}\,\ci{-11.7}{-8.2} & \textbf{-9.8}\,\ci{-9.8}{-9.6} \\
+Qwen3.5-2B & off & \textbf{-15.0}\,\ci{-23.7}{-3.8} & \textbf{+1.2}\,\ci{+0.2}{+2.2} & \textbf{-15.0}\,\ci{-22.1}{-7.5} & {-1.8}\,\ci{-3.7}{+0.1} & \textbf{-16.2}\,\ci{-18.8}{-15.3} & \textbf{-15.2}\,\ci{-18.2}{-13.0} \\
+Granite-4.1-3B & off & \textbf{-15.0}\,\ci{-25.5}{-3.5} & \textbf{+3.6}\,\ci{+2.1}{+5.2} & {-1.2}\,\ci{-6.4}{+4.5} & \textbf{+3.9}\,\ci{+1.7}{+5.9} & \textbf{-24.6}\,\ci{-27.2}{-23.6} & \textbf{-16.7}\,\ci{-21.8}{-11.3} \\
+Ministral-3-3B-Instruct-2512 & off & \textbf{-15.0}\,\ci{-25.4}{-4.1} & \textbf{+3.8}\,\ci{+1.3}{+6.5} & \textbf{-15.0}\,\ci{-25.8}{-3.8} & \textbf{+2.5}\,\ci{+0.8}{+4.1} & {-1.3}\,\ci{-9.7}{+4.4} & \textbf{-6.0}\,\ci{-7.4}{-2.7} \\
+Llama-3.2-3B-Instruct & off & \textbf{-17.5}\,\ci{-27.7}{-8.2} & {+1.2}\,\ci{-0.2}{+3.0} & \textbf{-20.0}\,\ci{-32.3}{-6.2} & {+0.5}\,\ci{-1.6}{+2.4} & \textbf{-26.2}\,\ci{-26.2}{-23.1} & \textbf{-12.7}\,\ci{-16.4}{-9.9} \\
+Phi-4-mini-instruct & off & \textbf{-25.0}\,\ci{-40.0}{-12.2} & \textbf{+15.1}\,\ci{+8.8}{+22.8} & \textbf{-27.5}\,\ci{-43.1}{-10.4} & \textbf{+23.8}\,\ci{+10.5}{+38.4} & \textbf{-8.3}\,\ci{-11.7}{-7.9} & \textbf{-14.1}\,\ci{-16.1}{-9.4} \\
+Gemma-4-E2B-it & off & \textbf{-26.2}\,\ci{-37.7}{-14.8} & {+1.2}\,\ci{-0.9}{+3.3} & \textbf{-32.5}\,\ci{-45.8}{-16.7} & {+2.8}\,\ci{-0.3}{+6.6} & \textbf{-22.7}\,\ci{-23.8}{-19.4} & \textbf{-15.1}\,\ci{-18.5}{-11.2} \\
+Qwen3-VL-2B-Instruct & off & \textbf{-40.0}\,\ci{-59.6}{-19.4} & {+4.7}\,\ci{-2.3}{+17.8} & \textbf{-26.2}\,\ci{-42.9}{-10.5} & \textbf{+3.8}\,\ci{+1.9}{+9.4} & \textbf{-22.4}\,\ci{-22.4}{-20.4} & \textbf{-17.2}\,\ci{-23.1}{-12.1} \\
+Qwen3-VL-4B-Thinking & on & {+0.0}\,\ci{-14.3}{+14.3} & {+0.8}\,\ci{-0.3}{+2.1} & \na & \na & \na & \na \\
+Qwen3-4B-Thinking-2507 & on & {-14.3}\,\ci{-42.9}{+14.3} & {+1.0}\,\ci{-0.2}{+2.5} & \na & \na & \na & \na \\
+Gemma-4-E2B-it & on & {-14.3}\,\ci{-28.6}{+0.0} & \textbf{+9.8}\,\ci{+8.5}{+11.4} & \na & \na & \na & \na \\
+Qwen3.5-4B & on & \textbf{-21.4}\,\ci{-28.6}{-14.3} & {+0.5}\,\ci{+0.0}{+0.8} & \na & \na & \na & \na \\
+Qwen3.5-2B & on & \textbf{-28.6}\,\ci{-28.6}{-28.6} & \textbf{+27.1}\,\ci{+27.1}{+27.9} & \na & \na & \na & \na \\
+Qwen3-VL-2B-Thinking & on & \textbf{-64.3}\,\ci{-71.4}{-57.1} & {+0.0}\,\ci{+0.0}{+0.0} & \na & \na & \na & \na \\
+\bottomrule\end{tabular}\end{table*}
+\begin{table*}[h]\centering\scriptsize\setlength{\tabcolsep}{3pt}\caption{Speed and memory on the RTX 3060 Laptop (6\,GB), llama.cpp's own timings over every board request: peak VRAM of the server process, load time, prompt and generation tokens/s, request time p50/p90, reply and thought tokens per request, lag behind speech p50/p90 on AMI ref (median over meetings), and model time per second of meeting (AMI ref).}\label{tab:perf}
+\begin{tabular}{@{}lcrrrrrrrrrrr@{}}\toprule
+Model & Think & VRAM GB & Load s & Prompt t/s & Gen t/s & Req p50 s & p90 s & Tok/req & Thought & Lag p50 & p90 & Time/s\\\midrule
+Qwen3-4B-Instruct-2507 & off & 3.38 & 2.3 & 1228 & 41 & 0.70 & 2.26 & 26 & 0 & 1.3 & 8.5 & 0.16 \\
+Qwen3.5-4B & off & 2.99 & 4.0 & 1113 & 48 & 0.70 & 1.24 & 9 & 0 & 1.1 & 6.6 & 0.12 \\
+Qwen3-VL-4B-Instruct & off & 3.39 & 3.4 & 1414 & 51 & 0.60 & 1.30 & 19 & 0 & 1.2 & 6.2 & 0.12 \\
+Qwen3.5-2B & off & 1.46 & 2.7 & 3515 & 106 & 0.35 & 1.07 & 30 & 0 & 0.8 & 5.7 & 0.09 \\
+Granite-4.1-3B & off & 2.63 & 1.1 & 1577 & 63 & 0.51 & 1.36 & 23 & 0 & 0.8 & 6.2 & 0.10 \\
+Ministral-3-3B-Instruct-2512 & off & 2.82 & 1.7 & 2074 & 68 & 0.36 & 0.94 & 16 & 0 & 0.5 & 4.9 & 0.07 \\
+Llama-3.2-3B-Instruct & off & 2.74 & 1.7 & 1940 & 62 & 0.56 & 1.13 & 29 & 0 & 1.0 & 6.7 & 0.11 \\
+Phi-4-mini-instruct & off & 3.27 & 2.9 & 1891 & 49 & 0.41 & 2.23 & 32 & 0 & 0.9 & 8.0 & 0.12 \\
+Gemma-4-E2B-it & off & 1.73 & 2.9 & 2619 & 92 & 0.79 & 1.63 & 64 & 0 & 1.7 & 7.5 & 0.15 \\
+Qwen3-VL-2B-Instruct & off & 1.88 & 1.9 & 3326 & 94 & 0.61 & 1.35 & 54 & 0 & 1.1 & 6.1 & 0.11 \\
+Qwen3-VL-4B-Thinking & on & 3.68 & 1.5 & 1320 & 42 & 25.11 & 26.28 & 946 & 934 & 1929.9 & 3291.3 & 3.70 \\
+Qwen3-4B-Thinking-2507 & on & 3.67 & 1.2 & 1257 & 40 & 25.25 & 27.59 & 838 & 826 & 1773.6 & 3034.5 & 3.39 \\
+Gemma-4-E2B-it & on & 1.74 & 4.6 & 2950 & 91 & 13.23 & 14.87 & 989 & 200 & 568.9 & 980.4 & 1.80 \\
+Qwen3.5-4B & on & 3.06 & 4.4 & 989 & 37 & 4.54 & 13.56 & 217 & 209 & 94.8 & 286.3 & 1.04 \\
+Qwen3.5-2B & on & 1.49 & 2.5 & 2877 & 83 & 13.55 & 15.46 & 1120 & 1023 & 739.6 & 1331.3 & 2.20 \\
+Qwen3-VL-2B-Thinking & on & 2.11 & 0.8 & 3205 & 88 & 12.09 & 13.34 & 1055 & 1018 & 577.2 & 1080.4 & 1.95 \\
+\bottomrule\end{tabular}\end{table*}
+\begin{table*}[h]\centering\scriptsize\setlength{\tabcolsep}{4pt}\caption{Tidy on each finished board: nodes (median over meetings) before $\to$ rule pass $\to$ local arrangement; recall, or $^\dagger$stray language on the Chinese sets, and the unsupported share, \% before $\to$ after; meetings where the model's arrangement applied; failed Tidy runs (the rule pass's board is kept); median seconds of the arrangement.}\label{tab:tidy}
+\begin{tabular}{@{}lclllllrr@{}}\toprule
+Model & Think & Set & Nodes & Recall / stray & Unsup. & Applied & Failed & s\\\midrule
+Qwen3-4B-Instruct-2507 & off & AMI ref & 201$\to$198$\to$199 & 42.5$\to$42.5 & 2.0$\to$2.1 & 11/12 & 0 & 38 \\
+ &  & AMI SDM & 202$\to$199$\to$199 & 38.8$\to$38.8 & 4.5$\to$4.6 & 12/12 & 0 & 33 \\
+ &  & AliMeeting & 297$\to$296$\to$296 & 0.0$\to$0.0$^\dagger$ & 31.5$\to$31.6 & 2/2 & 0 & 33 \\
+ &  & AISHELL-4 & 233$\to$230$\to$230 & 0.0$\to$0.0$^\dagger$ & 24.3$\to$24.1 & 0/2 & 0 & \na \\
+Qwen3.5-4B & off & AMI ref & 156$\to$154$\to$153 & 41.2$\to$41.2 & 1.5$\to$1.4 & 11/12 & 0 & 10 \\
+ &  & AMI SDM & 129$\to$129$\to$125 & 38.8$\to$38.8 & 3.1$\to$3.1 & 12/12 & 0 & 11 \\
+ &  & AliMeeting & 190$\to$190$\to$131 & 0.0$\to$0.0$^\dagger$ & 19.9$\to$18.4 & 2/2 & 0 & 20 \\
+ &  & AISHELL-4 & 230$\to$230$\to$230 & 0.0$\to$0.0$^\dagger$ & 12.0$\to$12.1 & 1/2 & 0 & 11 \\
+Qwen3-VL-4B-Instruct & off & AMI ref & 256$\to$253$\to$253 & 31.2$\to$31.2 & 1.7$\to$1.7 & 11/12 & 0 & 24 \\
+ &  & AMI SDM & 244$\to$241$\to$241 & 43.8$\to$43.8 & 4.1$\to$4.1 & 12/12 & 0 & 37 \\
+ &  & AliMeeting & 343$\to$343$\to$349 & 0.0$\to$0.0$^\dagger$ & 22.6$\to$22.8 & 2/2 & 0 & 81 \\
+ &  & AISHELL-4 & 317$\to$317$\to$317 & 0.0$\to$0.0$^\dagger$ & 14.4$\to$14.6 & 1/2 & 0 & 46 \\
+Qwen3.5-2B & off & AMI ref & 193$\to$167$\to$167 & 27.5$\to$26.2 & 3.2$\to$3.1 & 11/12 & 0 & 6 \\
+ &  & AMI SDM & 165$\to$153$\to$150 & 23.8$\to$21.2 & 2.7$\to$2.8 & 12/12 & 0 & 5 \\
+ &  & AliMeeting & 195$\to$184$\to$145 & 0.0$\to$0.0$^\dagger$ & 15.3$\to$16.1 & 2/2 & 0 & 7 \\
+ &  & AISHELL-4 & 212$\to$194$\to$195 & 0.0$\to$0.0$^\dagger$ & 9.0$\to$8.6 & 1/2 & 0 & 5 \\
+Granite-4.1-3B & off & AMI ref & 144$\to$142$\to$121 & 27.5$\to$27.5 & 5.7$\to$5.5 & 11/12 & 0 & 3 \\
+ &  & AMI SDM & 99$\to$97$\to$92 & 37.5$\to$36.2 & 8.4$\to$9.0 & 12/12 & 0 & 4 \\
+ &  & AliMeeting & 334$\to$332$\to$332 & 0.0$\to$0.0$^\dagger$ & 6.9$\to$6.9 & 2/2 & 1 & 2 \\
+ &  & AISHELL-4 & 259$\to$258$\to$258 & 0.0$\to$0.0$^\dagger$ & 7.5$\to$7.5 & 1/2 & 0 & 4 \\
+Ministral-3-3B-Instruct-2512 & off & AMI ref & 133$\to$130$\to$120 & 27.5$\to$27.5 & 5.8$\to$5.5 & 11/12 & 0 & 4 \\
+ &  & AMI SDM & 112$\to$112$\to$111 & 23.8$\to$23.8 & 7.1$\to$7.0 & 12/12 & 0 & 6 \\
+ &  & AliMeeting & 257$\to$254$\to$252 & 0.0$\to$0.0$^\dagger$ & 30.1$\to$28.3 & 2/2 & 0 & 14 \\
+ &  & AISHELL-4 & 234$\to$233$\to$188 & 0.0$\to$0.0$^\dagger$ & 18.2$\to$19.3 & 1/2 & 0 & 18 \\
+Llama-3.2-3B-Instruct & off & AMI ref & 82$\to$70$\to$70 & 25.0$\to$23.8 & 3.2$\to$3.4 & 12/12 & 0 & 5 \\
+ &  & AMI SDM & 78$\to$68$\to$68 & 18.8$\to$17.5 & 5.0$\to$5.5 & 12/12 & 0 & 5 \\
+ &  & AliMeeting & 178$\to$161$\to$159 & 0.0$\to$0.0$^\dagger$ & 5.3$\to$5.6 & 2/2 & 0 & 12 \\
+ &  & AISHELL-4 & 162$\to$150$\to$151 & 0.0$\to$0.0$^\dagger$ & 11.5$\to$11.2 & 2/2 & 0 & 13 \\
+Phi-4-mini-instruct & off & AMI ref & 81$\to$57$\to$57 & 17.5$\to$8.8 & 17.1$\to$15.5 & 4/12 & 0 & 3 \\
+ &  & AMI SDM & 30$\to$25$\to$22 & 11.2$\to$10.0 & 28.3$\to$27.2 & 7/12 & 0 & 2 \\
+ &  & AliMeeting & 158$\to$155$\to$155 & 7.1$\to$6.9$^\dagger$ & 23.2$\to$23.1 & 2/2 & 0 & 35 \\
+ &  & AISHELL-4 & 356$\to$347$\to$276 & 0.3$\to$0.4$^\dagger$ & 10.2$\to$10.3 & 2/2 & 0 & 64 \\
+Gemma-4-E2B-it & off & AMI ref & 18$\to$18$\to$18 & 16.2$\to$16.2 & 3.2$\to$3.2 & 9/12 & 0 & 2 \\
+ &  & AMI SDM & 15$\to$15$\to$15 & 6.2$\to$6.2 & 7.4$\to$7.5 & 5/12 & 0 & 1 \\
+ &  & AliMeeting & 274$\to$274$\to$274 & 0.0$\to$0.0$^\dagger$ & 8.8$\to$8.7 & 2/2 & 0 & 13 \\
+ &  & AISHELL-4 & 269$\to$267$\to$267 & 0.0$\to$0.0$^\dagger$ & 9.1$\to$9.1 & 0/2 & 0 & \na \\
+Qwen3-VL-2B-Instruct & off & AMI ref & 1$\to$1$\to$1 & 2.5$\to$2.5 & 6.2$\to$6.7 & 5/12 & 0 & 3 \\
+ &  & AMI SDM & 9$\to$9$\to$10 & 12.5$\to$12.5 & 8.6$\to$8.8 & 8/12 & 0 & 4 \\
+ &  & AliMeeting & 427$\to$420$\to$420 & 0.0$\to$0.0$^\dagger$ & 9.1$\to$9.3 & 2/2 & 0 & 55 \\
+ &  & AISHELL-4 & 318$\to$318$\to$318 & 0.0$\to$0.0$^\dagger$ & 7.0$\to$7.0 & 0/2 & 0 & \na \\
+Qwen3-VL-4B-Thinking & on & AMI ref & 136$\to$136$\to$144 & 64.3$\to$64.3 & 2.2$\to$2.2 & 2/2 & 0 & 63 \\
+Qwen3-4B-Thinking-2507 & on & AMI ref & 133$\to$133$\to$133 & 50.0$\to$50.0 & 2.4$\to$2.4 & 2/2 & 0 & 63 \\
+Gemma-4-E2B-it & on & AMI ref & 176$\to$176$\to$176 & 50.0$\to$50.0 & 11.3$\to$11.3 & 0/2 & 0 & \na \\
+Qwen3.5-4B & on & AMI ref & 64$\to$64$\to$64 & 42.9$\to$42.9 & 1.9$\to$1.9 & 2/2 & 1 & 56 \\
+Qwen3.5-2B & on & AMI ref & 57$\to$42$\to$42 & 35.7$\to$14.3 & 28.6$\to$33.3 & 2/2 & 1 & 20 \\
+Qwen3-VL-2B-Thinking & on & AMI ref & 5$\to$5$\to$5 & 0.0$\to$0.0 & 0.0$\to$0.0 & 1/2 & 0 & 12 \\
+\bottomrule\end{tabular}\end{table*}

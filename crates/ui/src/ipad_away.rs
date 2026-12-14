@@ -70,18 +70,40 @@ impl Workbench {
         }
     }
 
-    /// With every pump on the iPad: the continued processing task asked for as listening starts with the local model,
-    /// told how far the board has got, and ended once listening stops and the board has caught up; and the local
-    /// model stopped at once if the task ends while away (cancelled from the system's progress view).
+    /// What the local model has to do now, or has queued: listening, lines to draw, a summary, a tidy, an import's
+    /// drawing, or any request under way (background_draw.rs's [`crate::background_draw::Work`]).
+    pub(super) fn local_model_work(&self) -> crate::background_draw::Work {
+        crate::background_draw::Work {
+            listening: self.pipeline.listening() || self.paused_by_system(),
+            lines: self.lines_waiting() as u64,
+            summary: self.summary.job.is_some(),
+            tidy: self.tidying.is_some(),
+            import: self.import_draws(),
+            asking: self.session().working().now(),
+        }
+    }
+
+    /// With every pump on the iPad: the continued processing task asked for as the local model gets work (listening
+    /// starts; or, stopped, a summary, a tidy or lines still to draw), told how far it has got, and ended once all of
+    /// it is done (TestFlight 0.36.2, item 4); and the local model stopped at once if the task ends while away
+    /// (cancelled from the system's progress view).
     pub(super) fn pump_background_draw(&mut self) {
+        use crate::background_draw::{hold_task, Doing};
         let local = self.draws_locally();
-        let waiting = self.lines_waiting() as u64;
-        let listening = self.pipeline.listening() || self.paused_by_system();
-        let heard = if local && (listening || waiting > 0) { self.live.lines.iter().filter(|l| !l["manual"].as_bool().unwrap_or(false)).count() as u64 } else { 0 };
-        let now = crate::background_draw::Wanted { wanted: local && (listening || (self.away.hidden && waiting > 0)), front: !self.away.hidden, heard, undrawn: waiting };
-        self.background_draw.sync(now, |waiting| {
-            let subtitle = if waiting == 0 { t("background-draw-caught-up").to_string() } else { ta!("background-draw-waiting", n = waiting) };
-            (t("background-draw-title").to_string(), subtitle)
+        let work = self.local_model_work();
+        let wanted = hold_task(local, work);
+        let waiting = work.lines;
+        let heard = if wanted { self.live.lines.iter().filter(|l| !l["manual"].as_bool().unwrap_or(false)).count() as u64 } else { 0 };
+        let now = crate::background_draw::Wanted { wanted, front: !self.away.hidden, heard, undrawn: waiting };
+        let doing = work.doing();
+        self.background_draw.sync(now, || {
+            let lines = if waiting == 0 { t("background-draw-caught-up").to_string() } else { ta!("background-draw-waiting", n = waiting) };
+            match doing {
+                Some(Doing::Summary) => (t("background-work-summary").to_string(), if waiting == 0 { t("background-work-going-on").to_string() } else { lines }),
+                Some(Doing::Tidy) => (t("background-work-tidy").to_string(), t("background-work-going-on").to_string()),
+                Some(Doing::Finishing) => (t("background-work-finishing").to_string(), t("background-work-going-on").to_string()),
+                Some(Doing::Drawing) | None => (t("background-draw-title").to_string(), lines),
+            }
         });
         self.gate_local_model();
     }

@@ -207,6 +207,10 @@ tidying-the-board-parts = 正在整理白板… { $done }/{ $total }
 tidied-by-rule = 已按规则整理
 tidied-by-rule-details = 停止聆听后再点一次整理，本地模型会重新编排白板。
 tidy-details = 详情
+tidy-nothing-more = 已经没有可整理的了
+tidy-why-already-tidy = 白板已经很整齐了。
+tidy-why-add-remote = 在设置里添加远程模型，可以进一步归并整理。
+tidy-why-model-unavailable = 板书模型现在不可用，请稍后再试。
 tidy-model-unavailable = 已按规则整理。模型现在不可用。
 tidy-model-failed = 已按规则整理。模型没能整理白板：{ $error }
 zoom-out = 缩小
@@ -1463,6 +1467,10 @@ board-waits-for-return = 回来后板会补画
 background-draw-title = Alcyo 正在画板
 background-draw-caught-up = 板已画到最新
 background-draw-waiting = 还有 { $n } 句待画
+background-work-summary = Alcyo 正在写摘要
+background-work-tidy = Alcyo 正在整理板
+background-work-finishing = Alcyo 正在完成板模型的工作
+background-work-going-on = 离开期间也会继续
 
 # The iPad's own sound, from iPadOS 27.
 ipad-needs-ipados-27 = 需要 iPadOS 27 或更新版本。

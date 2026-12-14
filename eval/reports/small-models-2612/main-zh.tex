@@ -1,0 +1,8 @@
+\documentclass[10pt,a4paper,conference]{IEEEtran}
+\newif\ifen \enfalse
+\input{preamble}
+% Chinese text sets denser than English; a little more leading reads better and keeps the two papers on the same pages.
+% build.sh picks the leading (1.0 to 1.25) that puts the appendix on the same page as in English, in build/zhspread.tex.
+\def\zhspread{1.1}\IfFileExists{build/zhspread.tex}{\input{build/zhspread.tex}}{}
+\linespread{\zhspread}\selectfont
+\input{body}

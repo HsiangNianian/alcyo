@@ -203,6 +203,10 @@ tidying-the-board-parts = Доска упорядочивается… { $done }
 tidied-by-rule = Упорядочено по правилам
 tidied-by-rule-details = Упорядочьте ещё раз после прослушивания, чтобы локальная модель разложила доску.
 tidy-details = Подробнее
+tidy-nothing-more = Больше нечего упорядочивать
+tidy-why-already-tidy = Доска уже упорядочена.
+tidy-why-add-remote = Добавьте удалённую модель в настройках, чтобы сжать доску ещё сильнее.
+tidy-why-model-unavailable = Модель доски сейчас недоступна; попробуйте чуть позже.
 tidy-model-unavailable = Упорядочено по правилам. Модель сейчас недоступна.
 tidy-model-failed = Упорядочено по правилам. Модели не удалось упорядочить доску: { $error }
 zoom-out = Уменьшить
@@ -841,6 +845,10 @@ background-draw-waiting = { $n ->
         [many] Осталось нарисовать { $n } строк
        *[other] Осталось нарисовать { $n } строки
     }
+background-work-summary = Alcyo пишет сводку
+background-work-tidy = Alcyo наводит порядок на доске
+background-work-finishing = Alcyo заканчивает работу с моделью доски
+background-work-going-on = Продолжается, пока вас нет
 
 # The iPad's own sound, from iPadOS 27.
 ipad-needs-ipados-27 = Нужна iPadOS 27 или новее.

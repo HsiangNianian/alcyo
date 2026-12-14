@@ -1,0 +1,17 @@
+qwen3-4b-2507 Qwen3-4B-Instruct-2507-GGUF Qwen3-4B-Instruct-2507-Q4_K_M.gguf a06e946bb6b655725eafa393f4a9745d460374c9 off
+qwen3.5-4b Qwen3.5-4B-GGUF Qwen3.5-4B-Q4_K_M.gguf e87f176479d0855a907a41277aca2f8ee7a09523 off
+qwen3.5-4b-think Qwen3.5-4B-GGUF Qwen3.5-4B-Q4_K_M.gguf e87f176479d0855a907a41277aca2f8ee7a09523 on
+qwen3-vl-4b-instruct Qwen3-VL-4B-Instruct-1M-GGUF Qwen3-VL-4B-Instruct-1M-Q4_K_M.gguf d2eed5304942e9a03f01858ee15bcdb74952110c off
+gemma-4-e2b gemma-4-E2B-it-GGUF gemma-4-E2B-it-Q4_K_M.gguf 0314792d7f1f7e229411f620751375812bb9faf2 off
+qwen3.5-2b Qwen3.5-2B-GGUF Qwen3.5-2B-Q4_K_M.gguf f6d5376be1edb4d416d56da11e5397a961aca8ae off
+phi-4-mini Phi-4-mini-instruct-GGUF Phi-4-mini-instruct-Q4_K_M.gguf 78eb92a46fc37e6b524df991ed9aca9bc6aa7b80 off
+llama-3.2-3b Llama-3.2-3B-Instruct-GGUF Llama-3.2-3B-Instruct-Q4_K_M.gguf e7d0997e49c9cb00d88b4c1a6a16aa894b0bbc31 off
+granite-4.1-3b granite-4.1-3b-GGUF granite-4.1-3b-Q4_K_M.gguf 5b88826e4b80789548180f8faab39c5cf68772c9 off
+ministral-3-3b Ministral-3-3B-Instruct-2512-GGUF Ministral-3-3B-Instruct-2512-Q4_K_M.gguf 7564922f37fa5bbb62b87f09a55c12f1f91d7a6a off
+qwen3-vl-2b-instruct Qwen3-VL-2B-Instruct-1M-GGUF Qwen3-VL-2B-Instruct-1M-Q4_K_M.gguf 087152757aef54719b22c5fadd867bf4c26a92e2 off
+lfm2.5-1.2b LFM2.5-1.2B-Instruct-GGUF LFM2.5-1.2B-Instruct-Q4_K_M.gguf b01cc872e5918b0fdec170003cd854851e3ed854 off
+qwen3-4b-thinking-2507 Qwen3-4B-Thinking-2507-GGUF Qwen3-4B-Thinking-2507-Q4_K_M.gguf f40adb104d4d44aee52f398b60597c5866a973a3 on
+qwen3.5-2b-think Qwen3.5-2B-GGUF Qwen3.5-2B-Q4_K_M.gguf f6d5376be1edb4d416d56da11e5397a961aca8ae on
+gemma-4-e2b-think gemma-4-E2B-it-GGUF gemma-4-E2B-it-Q4_K_M.gguf 0314792d7f1f7e229411f620751375812bb9faf2 on
+qwen3-vl-4b-thinking Qwen3-VL-4B-Thinking-1M-GGUF Qwen3-VL-4B-Thinking-1M-Q4_K_M.gguf 6b10c2abc1572f5b4eb0e680f86972fcfff3fb55 on
+qwen3-vl-2b-thinking Qwen3-VL-2B-Thinking-1M-GGUF Qwen3-VL-2B-Thinking-1M-Q4_K_M.gguf 0b69024fe0f1a7713d02aca0d31b5e3128cad6b8 on

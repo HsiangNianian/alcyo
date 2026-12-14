@@ -1791,6 +1791,13 @@ impl Workbench {
         self.imports.jobs.iter().find(|j| j.meeting == id)
     }
 
+    /// Whether an import is drawing the open meeting with the board model, or its final board pass runs: work the
+    /// iPad's background task is held for (background_draw.rs).
+    pub(super) fn import_draws(&self) -> bool {
+        let open = self.live.id();
+        self.imports.jobs.iter().any(|j| j.error.is_none() && (j.final_pass == Some(false) || (j.mode == Mode::DrawWhileImporting && j.meeting == open && !j.queued)))
+    }
+
     pub(super) fn import_of(&self, meeting: &str) -> Option<&Job> {
         self.imports.jobs.iter().find(|j| j.meeting == meeting)
     }

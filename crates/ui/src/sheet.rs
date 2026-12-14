@@ -451,7 +451,7 @@ impl Workbench {
         let packs_sheet = self.ipad_packs_sheet(window, cx);
         // Centred over the board where it shows between the palette and the transcript card, as the notices are;
         // over the meetings page, on the screen.
-        let (left, right) = if on_home { (0.0, 0.0) } else { self.ipad_band(&super::ipad::Frame::of(window)) };
+        let (left, right) = if on_home { (0.0, 0.0) } else { self.ipad_centred_band(&super::ipad::Frame::of(window)) };
         let screen = if packs_note.is_some() || packs_toast.is_some() || packs_sheet.is_some() {
             div()
                 .relative()

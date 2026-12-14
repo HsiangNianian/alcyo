@@ -203,6 +203,10 @@ tidying-the-board-parts = Tafel wird aufgeräumt… { $done } von { $total }
 tidied-by-rule = Nach Regeln aufgeräumt
 tidied-by-rule-details = Nach dem Zuhören noch einmal aufräumen, damit das lokale Modell die Tafel ordnet.
 tidy-details = Details
+tidy-nothing-more = Nichts mehr aufzuräumen
+tidy-why-already-tidy = Die Tafel ist schon aufgeräumt.
+tidy-why-add-remote = Füge in den Einstellungen ein Remote-Modell hinzu, um sie weiter zusammenzufassen.
+tidy-why-model-unavailable = Das Tafelmodell ist gerade nicht verfügbar; versuch es gleich noch einmal.
 tidy-model-unavailable = Nach Regeln aufgeräumt. Das Modell ist gerade nicht verfügbar.
 tidy-model-failed = Nach Regeln aufgeräumt. Das Modell konnte die Tafel nicht aufräumen: { $error }
 zoom-out = Verkleinern
@@ -852,6 +856,10 @@ background-draw-waiting = { $n ->
         [one] { $n } Zeile zu zeichnen
        *[other] { $n } Zeilen zu zeichnen
     }
+background-work-summary = Alcyo schreibt die Zusammenfassung
+background-work-tidy = Alcyo räumt die Tafel auf
+background-work-finishing = Alcyo wird mit dem Tafelmodell fertig
+background-work-going-on = Läuft weiter, während du weg bist
 
 # The iPad's own sound, from iPadOS 27.
 ipad-needs-ipados-27 = Erfordert iPadOS 27 oder neuer.

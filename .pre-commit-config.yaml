@@ -21,3 +21,5 @@ repos:
       - id: check-merge-conflict
       - id: check-added-large-files
         args: [--maxkb=1024]
+        # The built benchmark papers (eval/reports/*/main-*.pdf) carry board images; the owner asked for them in the repo.
+        exclude: ^eval/reports/.*\.pdf$

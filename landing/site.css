@@ -91,24 +91,11 @@ h1.display { font-size: clamp(44px, 5.7vw, 92px); max-width: 11em; text-wrap: ba
 .sub { font: 300 clamp(19px, 1.6vw, 23px)/1.5 var(--sans); color: var(--ink2); margin: 28px 0 34px; max-width: 30em; letter-spacing: -.01em; }
 .get { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 
-/* The product, live: the app's window in the opening */
+/* A window of the app, as the web demo draws it */
 .window { border-radius: 18px; background: #fff; border: 1px solid var(--line); overflow: hidden; box-shadow: 0 50px 100px -50px rgb(20 18 16 / .45), 0 2px 6px rgb(20 18 16 / .05); }
-.win-bar { display: flex; align-items: center; gap: 14px; height: 46px; padding: 0 18px; border-bottom: 1px solid var(--line); font-size: 14px; background: #fbfaf8; }
-.win-bar b { font-weight: 600; }
-.lights { display: flex; gap: 7px; } .lights i { width: 11px; height: 11px; border-radius: 50%; background: var(--soft); border: 1px solid var(--line); }
 .state { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; color: var(--ink2); font-size: 13px; }
-.win-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
-.board-wrap { position: relative; aspect-ratio: 800 / 430; background: #fdfcfa; background-image: radial-gradient(circle, #ddd6ce 1px, transparent 1.3px); background-size: 22px 22px; }
-.board-wrap svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.pill { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: 80%; padding: 10px 18px; border-radius: 999px;
-  background: #fff; border: 1px solid var(--line); box-shadow: 0 10px 30px -16px rgb(20 18 16 / .3); font-size: 14px; color: var(--ink2); white-space: nowrap; overflow: hidden; }
-.pill span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.tx-col { border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; contain: size; }
 .tabs { display: flex; gap: 16px; padding: 14px 18px 12px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink3); }
 .tabs b { color: var(--ink); font-weight: 600; box-shadow: 0 11px 0 -9px var(--ink); }
-.tx { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; padding: 16px 18px; overflow: hidden; font-size: 14px; line-height: 1.45;
-  -webkit-mask-image: linear-gradient(transparent, #000 30%); mask-image: linear-gradient(transparent, #000 30%); }
-.tx p { margin-top: 4px; } .tx .tl:not(.live) p { color: var(--ink2); }
 .live-note { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 18px; font: 400 13px var(--mono); color: var(--ink3); }
 
 /* Sections */
@@ -555,11 +542,7 @@ footer.foot .fh { font: 500 12px var(--mono); letter-spacing: .1em; text-transfo
   .sub { font-size: 19px; margin: 22px 0 28px; }
   .get .btn { width: 100%; justify-content: center; }
   .window { border-radius: 14px; }
-  .win-bar { height: 40px; font-size: 13px; } .lights { display: none; }
-  .win-body { grid-template-columns: minmax(0, 1fr); }
-  .tx-col { contain: none; border-left: 0; border-top: 1px solid var(--line); } .tabs { display: none; }
-  .tx { height: 132px; flex: none; font-size: 13px; gap: 10px; }
-  .pill { bottom: 10px; padding: 7px 12px; font-size: 12px; }
+  .tabs { display: none; }
   .live-note { font-size: 11.5px; text-align: center; }
   .sec { padding-top: 96px; }
   .sec-head { margin-bottom: 34px; }
@@ -839,16 +822,140 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 .checks li::before { content: ''; flex: none; width: 11px; height: 6px; transform: translateY(-3px) rotate(-45deg); border-left: 1.8px solid var(--red); border-bottom: 1.8px solid var(--red); }
 .hero-fine { margin-top: 18px; font-size: 12.5px; color: var(--ink3); }
 .hero-live { min-width: 0; }
-.hero .window { box-shadow: 0 50px 100px -50px rgb(20 18 16 / .45), 0 2px 6px rgb(20 18 16 / .05); }
-.hero .win-body { grid-template-columns: minmax(0, 1fr) clamp(190px, 34%, 280px); }
-/* The board fits the window's width whole, and the draft of the sentence being said sits under its lower edge. */
-.hero .board-wrap { aspect-ratio: auto; padding-bottom: 56px; }
-.hero .board-wrap svg { position: relative; inset: auto; display: block; width: 100%; height: auto; aspect-ratio: 800 / 430; }
-.hero .pill { bottom: 12px; padding: 8px 15px; font-size: 13px; }
-.hero .tabs { gap: 14px; padding: 13px 16px 11px; white-space: nowrap; overflow: hidden; }
-.hero .tabs span:not(:last-child) { display: none; }
-.hero .tx { gap: 12px; padding: 14px 16px; font-size: 13px; }
-.hero .live-note { margin-top: 16px; font-size: 12px; text-align: center; }
+/* The live board on the app's own screens: its desktop layout on a laptop behind, its iPad layout on a tablet in
+   front, both playing the same meeting (board.rs). Each screen is laid out at its device's size in points and
+   scaled to its frame (lib.rs sets --k); its colours, sizes and icons are the app's (crates/ui: theme.rs, ipad.rs,
+   ipad_rail.rs, ipad_panels.rs, app.rs; scripts/site-sprite.py). The devices are drawn here, generic. Below
+   1000 px the tablet shows alone, with a stylus resting in front of it. */
+.devices { position: relative; container-type: inline-size; aspect-ratio: 100 / 76; }
+@media (min-width: 1200px) { .devices { margin-right: -6%; } }
+.fit { position: relative; width: 100%; overflow: hidden; }
+.scr { position: absolute; left: 0; top: 0; transform: scale(var(--k, .45)); transform-origin: 0 0; overflow: hidden; font-family: var(--sans); line-height: 1.3; color: var(--a-text);
+  background: var(--a-paper) radial-gradient(circle, var(--a-dot) 1.1px, transparent 1.4px) 6px 6px / 22px 22px;
+  --a-paper: #fbfbf9; --a-surface: #fff; --a-line: #e2e2e2; --a-text: #111; --a-muted: #555; --a-faint: #6e6e6e; --a-rec: #e8432a; --a-dot: #d9d9d3;
+  --a-soft: rgb(0 0 0 / .12); --a-well: rgb(118 118 128 / .1); --a-rule: rgb(0 0 0 / .1);
+  --i0: #1e1e1e; --i1: #e03131; --i2: #1971c2; --i3: #f59f00; --i4: #555; }
+.scr > *, .dk-canvas > * { position: absolute; }
+.scr .ai { display: block; flex: none; width: 22px; height: 22px; }
+.scr .mono { font-family: var(--mono); }
+.scr .c-ink { stroke: var(--i0); } .scr .c-red { stroke: var(--i1); } .scr .c-blue { stroke: var(--i2); }
+.scr .rule { flex: none; width: 1px; height: 22px; margin: 0 4px; background: var(--a-rule); }
+.scr .dim { opacity: .35; }
+.glass { background: rgb(255 255 255 / .82); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .85), 0 0 0 .5px rgb(0 0 0 / .08), 0 1px 1px rgb(0 0 0 / .04), 0 8px 28px rgb(0 0 0 / .1); }
+.cardglass { background: rgb(255 255 255 / .9); box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .85), 0 0 0 .5px rgb(0 0 0 / .08), 0 1px 1px rgb(0 0 0 / .04), 0 8px 28px rgb(0 0 0 / .1); }
+.wv { display: flex; align-items: center; gap: 2.5px; height: 18px; } .wv i { width: 3px; height: 40%; border-radius: 2px; background: currentColor; }
+.wv i:nth-child(2) { height: 80%; } .wv i:nth-child(3) { height: 100%; } .wv i:nth-child(4) { height: 60%; } .wv i:nth-child(5) { height: 35%; } .wv i:nth-child(6) { height: 70%; }
+
+/* The iPad, 1180 x 820 pt in landscape: the meeting's card, the actions with the transcript's, the tool rail with
+   each pen in its ink, the transcript panel, the map and the dock, listening. */
+.ipx { width: 1180px; height: 820px; }
+.ipd .fit { aspect-ratio: 1180 / 820; border-radius: 1.9cqw; }
+.ip-sb { right: 30px; top: 9px; display: flex; gap: 7px; align-items: center; color: var(--a-text); }
+.ip-sb svg { height: 12px; width: auto; fill: currentColor; }
+.ip-board { left: 78px; top: 166px; width: 784px; height: 421px; overflow: visible; }
+.ip-card { left: 20px; top: 34px; height: 52px; display: flex; align-items: center; gap: 4px; padding: 0 22px 0 4px; border-radius: 26px; }
+.ip-card .rb { width: 44px; height: 44px; display: grid; place-items: center; }
+.ip-card .t { display: flex; flex-direction: column; padding-left: 4px; }
+.ip-card b { font-size: 16px; font-weight: 600; }
+.ip-card small { display: flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 11.5px; color: var(--a-faint); white-space: nowrap; }
+.ip-card small .ai { width: 11px; height: 11px; }
+.ip-tbar { right: 20px; top: 38px; height: 44px; display: flex; align-items: center; gap: 2px; padding: 0 4px; border-radius: 22px; }
+.ip-tbar > span { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
+.ip-tbar > span.on { background: var(--a-soft); }
+.ip-rail { left: 14px; top: 168px; width: 52px; padding: 8px 0; border-radius: 26px; display: flex; flex-direction: column; align-items: center; }
+.ip-tool { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; color: var(--c, var(--a-text)); }
+.ip-tool.on { background: var(--a-soft); } .ip-tool.more-t { height: 38px; }
+.ip-rail .div { width: 24px; height: 1px; margin: 6px 0; background: var(--a-rule); }
+.ip-rail .sw { width: 34px; height: 34px; display: grid; place-items: center; }
+.ip-rail .sw::before { content: ''; width: 24px; height: 24px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 .5px rgb(127 127 127 / .5); }
+.ip-rail .sw.on::before { box-shadow: 0 0 0 2px var(--a-paper), 0 0 0 3.5px var(--a-text); }
+.ip-rail .sw.wheel::before { background: radial-gradient(circle, #fff 32%, transparent 34%), conic-gradient(#e03131, #f59f00, #f5d547, #2f9e44, #1971c2, #7048e8, #e03131); }
+.ip-panel { right: 20px; top: 96px; bottom: 96px; width: 293px; border-radius: 26px; display: flex; flex-direction: column; overflow: hidden; }
+.ip-panel .grip { flex: none; height: 20px; display: grid; place-items: center; } .ip-panel .grip i { width: 40px; height: 5px; border-radius: 3px; background: var(--a-soft); }
+.ip-panel .seg { flex: none; display: flex; gap: 2px; margin: 0 12px 6px; padding: 3px; border-radius: 12px; background: var(--a-well); }
+.ip-panel .seg span { flex: 1; padding: 8px 0; border-radius: 9px; text-align: center; font-size: 13px; color: var(--a-muted); }
+.ip-panel .seg .on { background: #fff; color: var(--a-text); box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
+.ip-panel .typing { flex: none; height: 44px; margin: 10px 12px 12px; padding: 0 14px; display: flex; align-items: center; border-radius: 14px; background: var(--a-well); color: var(--a-faint); font-size: 14px; }
+.ip-map { left: 20px; bottom: 20px; width: 136px; height: 88px; padding: 6px; border-radius: 6px; background: var(--a-surface); box-shadow: 0 0 0 1px var(--a-soft), 0 4px 12px rgb(0 0 0 / .12); }
+.ip-map svg { width: 100%; height: 100%; display: block; }
+.ip-map .shr { position: absolute; left: 4px; top: 4px; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: rgb(0 0 0 / .55); color: #fff; }
+.ip-map .shr .ai { width: 12px; height: 12px; }
+.ip-dock { left: 50%; bottom: 16px; transform: translateX(-50%); height: 60px; padding: 0 8px; display: flex; align-items: center; gap: 2px; border-radius: 30px; white-space: nowrap; }
+.ip-dock > span { width: 44px; height: 44px; display: grid; place-items: center; }
+.ip-dock > .pg { width: auto; padding: 0 2px; font-size: 14px; }
+.ip-dock > .recp { width: auto; height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 16px 0 8px; margin-right: 6px; border-radius: 24px; background: var(--a-rec); color: #fff; font-size: 15px; font-weight: 600; }
+.recp .stop { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: rgb(255 255 255 / .22); }
+.recp .stop i { width: 10px; height: 10px; border-radius: 2px; background: #fff; }
+.recp .mono { font-size: 13px; font-weight: 500; }
+
+/* The transcript, as the app lists it; board.rs writes its lines. */
+.dev-tx { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 16px; padding: 8px 18px 4px; overflow: hidden;
+  -webkit-mask-image: linear-gradient(transparent, #000 22%); mask-image: linear-gradient(transparent, #000 22%); }
+.dev-tx .tl-h { gap: 8px; font-size: 13px; color: var(--a-muted); } .dev-tx .tl-h b { font-weight: 500; }
+.dev-tx .tl-t { color: var(--a-faint); }
+.dev-tx p { margin: 3px 0 0 30px; font-size: 15px; line-height: 1.45; color: var(--a-text); }
+.dev-tx .caret { display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; vertical-align: -.15em; border-radius: 1px; background: var(--a-rec); }
+
+/* The desktop, 1280 x 800 with its sidebar folded: the title bar's commands, the board with its zoom, dock and
+   boards, and the transcript beside it. */
+.dsk { width: 1280px; height: 800px; background: var(--a-surface); }
+.lid .fit { aspect-ratio: 1280 / 800; border-radius: .4cqw; }
+.dk-top { left: 0; right: 0; top: 0; height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 86px; border-bottom: 1px solid var(--a-line); font-size: 14px; }
+.dk-top::before { content: ''; position: absolute; left: 16px; top: 16px; width: 12px; height: 12px; border-radius: 50%; background: #d6d6d3; box-shadow: 20px 0 #d6d6d3, 40px 0 #d6d6d3; }
+.dk-top .ai { width: 17px; height: 17px; }
+.dk-top b { font-size: 15px; font-weight: 500; } .dk-top .sp { flex: 1; }
+.dk-top .tb { display: flex; align-items: center; gap: 6px; margin-right: 6px; font-size: 13.5px; } .dk-top .tb .ai { width: 14px; height: 14px; }
+.dk-canvas { left: 0; top: 44px; right: 340px; bottom: 0; background: var(--a-paper) radial-gradient(circle, var(--a-dot) 1.1px, transparent 1.4px) 6px 6px / 22px 22px; }
+.dk-board { left: 70px; top: 130px; width: 800px; height: 430px; overflow: visible; }
+.grp { bottom: 14px; height: 42px; display: flex; align-items: center; gap: 2px; padding: 0 6px; border: 1px solid var(--a-line); border-radius: 6px; background: var(--a-surface); font-size: 13px; box-shadow: 0 2px 8px rgb(0 0 0 / .04); }
+.grp > span { min-width: 30px; height: 30px; padding: 0 6px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 4px; }
+.grp .ai { width: 16px; height: 16px; } .grp .rule { height: 20px; background: var(--a-line); }
+.dk-zoom { left: 12px; } .dk-zoom .mono { font-size: 11.5px; } .dk-pages { right: 12px; } .dk-pages .mono { font-size: 12.5px; }
+.dk-dock { left: 50%; transform: translateX(-50%); white-space: nowrap; }
+.dk-dock > .recb { height: 32px; padding: 0 12px; gap: 8px; border-radius: 4px 0 0 4px; background: var(--a-rec); color: #fff; }
+.recb .stopsq { width: 10px; height: 10px; background: #fff; } .recb .mono { font-size: 12px; }
+.dk-dock > .dd { min-width: 22px; height: 32px; margin-left: -1px; padding: 0; border-radius: 0 4px 4px 0; background: var(--a-rec); color: #fff; box-shadow: inset 1px 0 rgb(255 255 255 / .25); }
+.dk-dock > .dd .ai { width: 10px; height: 10px; }
+.dk-panel { right: 0; top: 44px; bottom: 0; width: 340px; display: flex; flex-direction: column; border-left: 1px solid var(--a-line); }
+.dk-tabs { flex: none; display: flex; gap: 16px; padding: 12px 14px 0; border-bottom: 1px solid var(--a-line); font-size: 13.5px; color: var(--a-muted); }
+.dk-tabs > * { padding-bottom: 9px; } .dk-tabs b { font-weight: 500; color: var(--a-text); box-shadow: inset 0 -2px 0 var(--a-text); } .dk-tabs small { margin-left: 4px; font-size: 11px; color: var(--a-faint); }
+.dk-panel .dev-tx { gap: 14px; padding: 12px 16px 6px; } .dk-panel .dev-tx p { font-size: 14px; }
+.dk-in { flex: none; height: 34px; margin: 10px 12px 12px; padding: 0 10px; display: flex; align-items: center; border: 1px solid var(--a-line); border-radius: 4px; color: var(--a-faint); font-size: 13px; }
+
+/* The tablet: an even dark bezel, the camera on its long edge, a thin metal rim. */
+.ipd { position: absolute; left: -1cqw; bottom: 1cqw; width: 58cqw; container-type: inline-size; transform: perspective(240cqw) rotateY(9deg) rotateX(3deg) rotateZ(-1deg); transform-origin: 30% 70%; }
+.ipd-body { position: relative; padding: 2.5cqw; border-radius: 4.4cqw; background: #18181a;
+  box-shadow: 0 0 0 .18cqw #9ea1a7, 0 0 0 .34cqw #d7d9dd, 0 0 0 .44cqw #a4a7ad, 0 6cqw 8cqw -3cqw rgb(20 18 16 / .6), 0 1.2cqw 2.4cqw -1cqw rgb(20 18 16 / .3); }
+.ipd .cam { position: absolute; left: 50%; top: 1.05cqw; width: .55cqw; height: .55cqw; margin-left: -.27cqw; border-radius: 50%; background: #2c2e36; }
+.stylus { display: none; }
+/* The laptop: a dark-bezelled lid on a metal base with a thumb lip. */
+.lap { position: absolute; right: -2cqw; top: 0; width: 92cqw; container-type: inline-size; transform: perspective(240cqw) rotateY(-11deg) rotateX(2deg); transform-origin: 70% 50%; }
+.lid { position: relative; width: 86%; margin: 0 auto; padding: 2.1cqw 1.6cqw 1.9cqw; border-radius: 2.4cqw 2.4cqw .5cqw .5cqw; background: #0f0f11; box-shadow: 0 0 0 .16cqw #b9bcc2, inset 0 0 0 .1cqw #2a2a2e; }
+.lid .cam { position: absolute; left: 50%; top: .78cqw; width: .5cqw; height: .5cqw; margin-left: -.25cqw; border-radius: 50%; background: #23252c; }
+.lap .base { position: relative; height: 1.9cqw; border-radius: .2cqw .2cqw 2.2cqw 2.2cqw / .2cqw .2cqw 1.7cqw 1.7cqw; background: linear-gradient(#f1f2f4, #d9dbdf 30%, #b7babf 75%, #8d9096); box-shadow: 0 3cqw 4cqw -2.4cqw rgb(20 18 16 / .55); }
+.lap .lip { position: absolute; left: 50%; top: 0; width: 15%; height: .7cqw; transform: translateX(-50%); border-radius: 0 0 1cqw 1cqw; background: linear-gradient(#a8abb1, #c9cbcf); }
+
+/* Under the devices, the sentence being said, readable at any size, and what this is. */
+.said { display: flex; align-items: center; justify-content: center; gap: 10px; max-width: 90%; min-height: 1.5em; margin: 8px auto 0; font-size: 15px; color: var(--ink2); white-space: nowrap; overflow: hidden; }
+.said span { overflow: hidden; text-overflow: ellipsis; }
+.said .rec { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
+.hero .live-note { margin-top: 8px; font-size: 12px; text-align: center; }
+.on-narrow { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.still) .scr .wv i { animation: dev-level 1s ease-in-out infinite alternate; }
+  html:not(.still) .scr .wv i:nth-child(2n) { animation-delay: -.4s; } html:not(.still) .scr .wv i:nth-child(3n) { animation-delay: -.7s; }
+  html:not(.still) .said .rec { animation: dev-said 1.4s ease-in-out infinite; }
+}
+@keyframes dev-level { from { transform: scaleY(.45); } }
+@keyframes dev-said { 50% { opacity: .35; } }
+@media (max-width: 1000px) {
+  .devices { aspect-ratio: auto; padding-bottom: 3%; }
+  .lap { display: none; }
+  .ipd { position: relative; left: auto; bottom: auto; width: 100%; transform: none; }
+  .stylus { display: block; position: absolute; right: 3cqw; bottom: -2.6cqw; width: 52cqw; transform: rotate(-3.5deg); filter: drop-shadow(0 .5cqw .7cqw rgb(20 18 16 / .28)); }
+  .said { margin-top: 18px; }
+  .on-wide { display: none; } .on-narrow { display: inline; }
+}
 @media (min-width: 1700px) {
   .hero-r .hero-in { gap: 72px; }
 }
@@ -864,12 +971,6 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
   .hero-r .sub { font-size: 18px; margin: 20px 0 18px; }
   .checks { gap: 6px 18px; margin-bottom: 26px; font-size: 14.5px; }
   .hero-fine { text-align: center; }
-  /* On a phone: the whole board, its draft under it, and only the last two lines of the transcript. */
-  .hero .win-body { grid-template-columns: minmax(0, 1fr); }
-  .hero .board-wrap { padding-bottom: 46px; }
-  .hero .pill { bottom: 9px; padding: 6px 12px; font-size: 12px; max-width: 88%; }
-  .hero .tx { height: 152px; gap: 10px; padding: 12px 16px; -webkit-mask-image: none; mask-image: none; }
-  .hero .tx .tl:nth-last-child(n + 3) { display: none; }
   .hero .live-note { gap: 8px; font-size: 10.5px; }
 }
 

@@ -203,6 +203,10 @@ tidying-the-board-parts = Ordenando la pizarra… { $done } de { $total }
 tidied-by-rule = Ordenada con reglas
 tidied-by-rule-details = Vuelve a ordenar cuando termine la escucha para que el modelo local organice la pizarra.
 tidy-details = Detalles
+tidy-nothing-more = No queda nada por ordenar
+tidy-why-already-tidy = La pizarra ya está ordenada.
+tidy-why-add-remote = Añade un modelo remoto en Ajustes para condensarla más.
+tidy-why-model-unavailable = El modelo de la pizarra no está disponible ahora; inténtalo de nuevo en un momento.
 tidy-model-unavailable = Ordenada con reglas. El modelo no está disponible ahora.
 tidy-model-failed = Ordenada con reglas. El modelo no pudo ordenar la pizarra: { $error }
 zoom-out = Alejar
@@ -849,6 +853,10 @@ background-draw-waiting = { $n ->
         [one] Falta { $n } frase por dibujar
        *[other] Faltan { $n } frases por dibujar
     }
+background-work-summary = Alcyo está escribiendo el resumen
+background-work-tidy = Alcyo está ordenando la pizarra
+background-work-finishing = Alcyo está terminando con el modelo de la pizarra
+background-work-going-on = Sigue mientras no estás
 
 # The iPad's own sound, from iPadOS 27.
 ipad-needs-ipados-27 = Requiere iPadOS 27 o posterior.
