@@ -2876,9 +2876,14 @@ impl Workbench {
                 self.transcript_scroll.scroll_by(gap * 0.45);
                 true
             }
-            _ => {
+            Some(_) => {
                 self.transcript_scroll.scroll_to_end();
                 true
+            }
+            None => {
+                // Queue the scroll for the next layout without requesting a frame.
+                self.transcript_scroll.scroll_to_end();
+                false
             }
         }
     }
