@@ -1,0 +1,2 @@
+# E: the embedding tidy (pair cosine 0.88, orphan cosine 0.6, chosen on AMI dev) on the boards setting D drew.
+export ETIDY="0.88 0.6" BOARDS_FROM=D

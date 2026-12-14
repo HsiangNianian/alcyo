@@ -1,0 +1,5 @@
+B Qwen3.5-4B-Q4_K_M.gguf both cases/test/ami-reference.json cases/test/ami-heard-sdm.json cases/test/alimeeting-heard.json cases/test/aishell4-heard.json
+C Qwen3.5-4B-Q4_K_M.gguf both cases/test/ami-reference.json cases/test/ami-heard-sdm.json cases/test/alimeeting-heard.json cases/test/aishell4-heard.json
+D Qwen3.5-4B-Q4_K_M.gguf both cases/test/ami-reference.json cases/test/ami-heard-sdm.json cases/test/alimeeting-heard.json cases/test/aishell4-heard.json
+E Qwen3.5-4B-Q4_K_M.gguf etidy cases/test/ami-reference.json cases/test/ami-heard-sdm.json cases/test/alimeeting-heard.json cases/test/aishell4-heard.json
+Dp Qwen3-4B-Instruct-2507-Q4_K_M.gguf both cases/test/ami-reference.json cases/test/ami-heard-sdm.json cases/test/alimeeting-heard.json cases/test/aishell4-heard.json

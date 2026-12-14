@@ -1,0 +1,2 @@
+# Dev only: the embedding tidy on the dev boards, with loose thresholds, to read the answers by cosine.
+export ETIDY="0.80 0.45" BOARDS_FROM=dev-log

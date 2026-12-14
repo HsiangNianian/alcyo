@@ -17,6 +17,8 @@ pub mod scene;
 pub mod script;
 pub mod turns;
 pub mod secrets;
+pub mod semantic;
+pub mod embed_tidy;
 pub mod settings;
 pub mod sound;
 pub mod summary;
@@ -25,7 +27,7 @@ pub mod tools;
 pub mod vision;
 
 use anyhow::{anyhow, bail, Context, Result};
-use alcyo_board::graph::{board_is_english, grammar_for_local_board_keeping, parse_ops, user_message, user_message_within, Graph, Kind, Op, Ref, Utterance};
+use alcyo_board::graph::{board_is_english, board_room, grammar_for_local_board_keeping, parse_ops, user_message, user_message_ranked, Graph, Kind, Op, Ref, Utterance};
 use alcyo_board::speakers::{attribute, rename_by};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader};
@@ -1085,8 +1087,13 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
     // Only a local model's context is too small for a long meeting's board; a remote model sees all of it.
     let local = provider.short_reply();
     let ground = script::grounding(graph, recent, next, glossary);
+    // The embedding benchmark's switches (semantic.rs), all off unless set: topics by meaning for a large board. Timed
+    // with the turn, as the line waits for it.
+    let started = Instant::now();
+    let semantic = semantic::active().filter(|_| local);
+    let relevance = semantic.and_then(|s| s.relevance(graph, &next.text, english, board_room(recent, next, LOCAL_PROMPT_CHARS)));
     let asked_again = |budget: usize, again: Option<&str>| -> Vec<Value> {
-        let mut content = if local { user_message_within(graph, recent, next, budget) } else { user_message(graph, recent, next) };
+        let mut content = if local { user_message_ranked(graph, recent, next, budget, relevance.as_ref()) } else { user_message(graph, recent, next) };
         if let Some(again) = again {
             content = format!("{again}\n{content}");
         }
@@ -1109,7 +1116,6 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
         return Ok(reply);
     }
     let keep = if english { script::kept_words(&ground, true) } else { vec![] };
-    let started = Instant::now();
     let turn = |again: Option<&str>| -> Result<(String, Value)> {
         // Still too long for the server, as with a model that spends more tokens on a character: once more with
         // half as much of the board.
@@ -1140,6 +1146,10 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
             }
         }
         ops = script::drop_stray(&ops, english, &ground);
+    }
+    // And a point already there, or past the most one reply adds, is not written.
+    if let Some(s) = semantic {
+        ops = s.guard(graph, &ops);
     }
     Ok(Reply {
         ops,
@@ -2970,7 +2980,7 @@ mod tests {
         g.apply(&parse_ops("T 「Rooms」\nL n1 「Two doors」\nM n2 圈出 注 「this one」\nI n2 待办\nQ n1 「Reading room?」\nA n1 「Offices」"));
         let earlier = [Utterance { speaker: Some("A".into()), text: "One room has two doors.".into(), pointing: vec!["n2".into()] }];
         let next = Utterance { speaker: Some("C".into()), text: "Person room on the right, yeah.".into(), pointing: vec!["n1".into()] };
-        for asked in [user_message(&g, &earlier, &next), user_message_within(&g, &earlier, &next, 60)] {
+        for asked in [user_message(&g, &earlier, &next), alcyo_board::graph::user_message_within(&g, &earlier, &next, 60)] {
             assert_eq!(chinese_left(&asked), "", "{asked}");
             assert!(asked.contains("Board:\n") && asked.contains("New line: C: Person room"), "{asked}");
         }

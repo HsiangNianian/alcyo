@@ -2,7 +2,11 @@
 //! (`alcyo_board::tidy::clean`), then the local model's arrangement of the notes already on the board
 //! (`alcyo_agent::arrange::arrange_board`), with the whole meeting heard.
 //!
-//!   tidy-eval <run.json> <cases.json> <out.json> [--llm <url>]
+//!   tidy-eval <run.json> <cases.json> <out.json> [--llm <url>] [--embed-tidy <pair cosine> <orphan cosine>]
+//!
+//! `--embed-tidy`: after the rule pass, the tidy of `alcyo_agent::embed_tidy` instead of the model's arrangement: an
+//! embedding model (`ALCYO_BOARD_EMBED`, see `alcyo_agent::semantic`) proposes near duplicates and the nearest topic
+//! of points under none, and the board model only answers same / different / opposite, or belongs / not.
 //!
 //! `<run.json>` is what `agent-eval --cases` wrote (each meeting's final board); `<cases.json>` the lines it was
 //! given. Each meeting becomes a row of `<out.json>`: the board before, after the rule pass and after the model's
@@ -10,7 +14,7 @@
 //! long the model's pass took, in how many parts, and why it failed if it did. A failed arrangement leaves the
 //! board as the rule pass left it, as in the app.
 
-use alcyo_agent::{arrange, consolidate, Provider, CONTEXT_LINES};
+use alcyo_agent::{arrange, consolidate, embed_tidy, Provider, CONTEXT_LINES};
 use alcyo_board::graph::{board_is_english, is_english, Graph, Utterance};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
@@ -18,14 +22,20 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
-    const USAGE: &str = "tidy-eval <run.json> <cases.json> <out.json> [--llm <url>]";
+    const USAGE: &str = "tidy-eval <run.json> <cases.json> <out.json> [--llm <url>] [--embed-tidy <pair cosine> <orphan cosine>]";
     let run = PathBuf::from(args.next().context(USAGE)?);
     let cases = PathBuf::from(args.next().context(USAGE)?);
     let out = PathBuf::from(args.next().context(USAGE)?);
     let mut base = "http://127.0.0.1:18765".to_string();
+    let mut embed: Option<embed_tidy::Options> = None;
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--llm" => base = args.next().context("--llm <url>")?,
+            "--embed-tidy" => {
+                let pair_min = args.next().context("--embed-tidy <pair cosine> <orphan cosine>")?.parse()?;
+                let orphan_min = args.next().context("--embed-tidy <pair cosine> <orphan cosine>")?.parse()?;
+                embed = Some(embed_tidy::Options { pair_min, orphan_min, ..Default::default() });
+            }
             other => anyhow::bail!("unknown flag {other}; {USAGE}"),
         }
     }
@@ -54,7 +64,18 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         let applies = consolidate::applies_to(&cleaned);
         let started = Instant::now();
         let mut parts_seen = 0;
-        let result = if applies { arrange::arrange_board(&provider, &cleaned, &heard, english, &|| false, &mut |_, total| parts_seen = total) } else { Ok(None) };
+        let mut asked = Value::Null;
+        let result = if let Some(options) = &embed {
+            let sem = alcyo_agent::semantic::active().context("--embed-tidy needs ALCYO_BOARD_EMBED")?;
+            embed_tidy::tidy(&provider, sem, &cleaned, english, options).map(|t| {
+                asked = json!({ "asked": t.asked, "merged": t.merged, "attached": t.attached, "embed_ms": t.embed_ms });
+                Some(arrange::Arranged { graph: t.graph, outline: String::new(), parts: 1 })
+            })
+        } else if applies {
+            arrange::arrange_board(&provider, &cleaned, &heard, english, &|| false, &mut |_, total| parts_seen = total)
+        } else {
+            Ok(None)
+        };
         let ms = started.elapsed().as_millis() as u64;
         let (after, outline, parts, error) = match result {
             Ok(Some(a)) => (a.graph, a.outline, a.parts, None),
@@ -84,6 +105,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             "parts": parts,
             "outline": outline,
             "error": error,
+            "embed_tidy": asked,
         }));
     }
     std::fs::write(&out, serde_json::to_vec(&done)?)?;

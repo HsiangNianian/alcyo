@@ -1,0 +1,2 @@
+# B: context by meaning (word share weight 0.1, as meeting search).
+export ALCYO_BOARD_CONTEXT=semantic ALCYO_BOARD_CONTEXT_WORDS=0.1
