@@ -1,0 +1,2 @@
+# C: the guard (cosine 0.95, chosen on AMI dev) and at most 6 new nodes a reply (4 of 1,266 dev requests added more).
+export ALCYO_BOARD_DEDUPE=0.95 ALCYO_BOARD_MAX_NEW=6

@@ -702,6 +702,13 @@ impl Graph {
 
     /// [`Self::describe_within`] in the meeting's language, as [`Self::describe_in`].
     pub fn describe_within_in(&self, budget: usize, said: &str, pointing: &[String], english: bool) -> String {
+        self.describe_within_ranked(budget, said, pointing, english, None)
+    }
+
+    /// [`Self::describe_within_in`], with topics after those pointed at ranked by `relevance` when given: each
+    /// node's closeness in meaning to the line (a cosine, by id), the best in a topic counting for it, plus
+    /// `word_weight` times the share of the line's letter pairs the topic has. Without it, by letter pairs alone.
+    pub fn describe_within_ranked(&self, budget: usize, said: &str, pointing: &[String], english: bool, relevance: Option<&Relevance>) -> String {
         let whole = self.describe_in(english);
         if whole.chars().count() <= budget {
             return whole;
@@ -749,7 +756,18 @@ impl Graph {
             });
         }
         let mut order: Vec<usize> = (0..parts.len()).collect();
-        order.sort_by_key(|&i| (std::cmp::Reverse(parts[i].pointed), std::cmp::Reverse(parts[i].hits), std::cmp::Reverse(parts[i].newest)));
+        match relevance {
+            None => order.sort_by_key(|&i| (std::cmp::Reverse(parts[i].pointed), std::cmp::Reverse(parts[i].hits), std::cmp::Reverse(parts[i].newest))),
+            Some(r) => {
+                let score = |p: &Part| {
+                    let cosine = p.ids.iter().filter_map(|id| r.cosine.get(id)).copied().fold(f32::NEG_INFINITY, f32::max);
+                    let cosine = if cosine.is_finite() { cosine } else { 0.0 };
+                    cosine + r.word_weight * p.hits as f32 / pairs.len().max(1) as f32
+                };
+                let scores: Vec<f32> = parts.iter().map(score).collect();
+                order.sort_by(|&a, &b| parts[b].pointed.cmp(&parts[a].pointed).then(scores[b].total_cmp(&scores[a])).then(parts[b].newest.cmp(&parts[a].newest)));
+            }
+        }
         let note = if english {
             "(The board is large: only the parts about this line are shown in full; other topics are listed by title, with how many entries are under them in brackets)"
         } else {
@@ -1248,6 +1266,16 @@ pub fn is_pen(tool: &str) -> bool {
 pub const CLIP_MAX_W: f64 = 360.0;
 pub const CLIP_MAX_H: f64 = 300.0;
 
+/// How close in meaning each node is to a line, for choosing which topics a large board shows in full
+/// ([`Graph::describe_within_ranked`]).
+#[derive(Clone, Debug, Default)]
+pub struct Relevance {
+    /// A cosine by node id; a node without one counts as 0.
+    pub cosine: std::collections::HashMap<String, f32>,
+    /// What a topic holding every letter pair of the line adds to its best cosine.
+    pub word_weight: f32,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ref {
     Id(String),
@@ -1482,6 +1510,23 @@ fn pointing_line(g: &Graph, ids: &[String], english: bool) -> Option<String> {
 /// going first, and the board gets the rest, described around the new line ([`Graph::describe_within`]). What
 /// fits is word for word what [`user_message`] writes.
 pub fn user_message_within(g: &Graph, recent: &[Utterance], next: &Utterance, budget: usize) -> String {
+    user_message_ranked(g, recent, next, budget, None)
+}
+
+/// [`user_message_within`], the board's topics ranked by `relevance` when it is given ([`Graph::describe_within_ranked`]).
+pub fn user_message_ranked(g: &Graph, recent: &[Utterance], next: &Utterance, budget: usize, relevance: Option<&Relevance>) -> String {
+    let (recent, board) = within(recent, next, budget);
+    let english = board_is_english(recent, next);
+    message_with(g, recent, next, &g.describe_within_ranked(board, &next.text, &next.pointing, english, relevance))
+}
+
+/// How many characters of `budget` [`user_message_within`] leaves the board.
+pub fn board_room(recent: &[Utterance], next: &Utterance, budget: usize) -> usize {
+    within(recent, next, budget).1
+}
+
+/// The earlier lines kept, at most a quarter of `budget`, and the room left for the board.
+fn within<'a>(recent: &'a [Utterance], next: &Utterance, budget: usize) -> (&'a [Utterance], usize) {
     let english = board_is_english(recent, next);
     let mut from = 0;
     while from < recent.len() && recent[from..].iter().map(|u| u.line(english).chars().count() + 1).sum::<usize>() > budget / 4 {
@@ -1490,8 +1535,7 @@ pub fn user_message_within(g: &Graph, recent: &[Utterance], next: &Utterance, bu
     let recent = &recent[from..];
     let english = board_is_english(recent, next);
     let spoken: usize = recent.iter().chain([next]).map(|u| u.line(english).chars().count() + 1).sum();
-    let board = budget.saturating_sub(spoken).max(budget / 3);
-    message_with(g, recent, next, &g.describe_within_in(board, &next.text, &next.pointing, english))
+    (recent, budget.saturating_sub(spoken).max(budget / 3))
 }
 
 pub fn user_message(g: &Graph, recent: &[Utterance], next: &Utterance) -> String {

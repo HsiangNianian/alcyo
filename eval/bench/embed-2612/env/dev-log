@@ -1,0 +1,2 @@
+# Dev only: context by meaning (as B), and the guard logging every new point's nearest neighbour without acting.
+export ALCYO_BOARD_CONTEXT=semantic ALCYO_BOARD_DEDUPE=0 ALCYO_BOARD_DEDUPE_LOG=1

@@ -11,6 +11,8 @@
 \newcommand\figw[1]{\IfFileExists{generated/#1.csv}{\begin{figure*}[t]\centering\input{figures/#1}\end{figure*}}{\par\noindent{\footnotesize\pending\ \tr{figure}{图}: \texttt{#1}}\par}}
 \IfFileExists{generated/numbers.tex}{\input{generated/numbers}}{}
 \IfFileExists{generated/status.\lang.tex}{\input{generated/status.\lang}}{\providecommand\statusline{}}
+% While the embedding study (Section~\ref{sec:embed}) runs, its line takes the place of the status line.
+\IfFileExists{generated/embed-status.\lang.tex}{\input{generated/embed-status.\lang}}{}
 
 \ifen\else\renewcommand\abstractname{摘要}\renewcommand\IEEEkeywordsname{关键词}\renewcommand\refname{参考文献}\renewcommand\figurename{图}\renewcommand\tablename{表}\renewcommand\appendixname{附录}\fi
 \begin{document}
@@ -36,6 +38,8 @@
 \txt{method}
 \section{\tr{Results}{结果}}\label{sec:results}
 \txt{results}
+\section{\tr{Embedding Assistance}{嵌入模型辅助}}\label{sec:embed}
+\txt{embed}
 \section{\tr{Discussion}{讨论}}\label{sec:discussion}
 \txt{discussion}
 \section{\tr{Limitations}{局限}}\label{sec:limits}
@@ -56,8 +60,13 @@
 \section{\tr{Model Provenance}{模型来源}}\label{app:provenance}
 \gen{provenance}
 \section{\tr{Full Result Tables}{完整结果表}}\label{app:tables}
-\gen{fulltables}
+% Single leading in the tables, so the Chinese ones take the pages the English ones do.
+{\linespread{1}\selectfont\gen{fulltables}}
+\clearpage
 \section{\tr{Boards Before and After Tidy}{白板图：Tidy 前后}}\label{app:boards}
 \txt{boards-intro}
 \IfFileExists{generated/boards.tex}{\input{generated/boards}}{\pending}
+\section{\tr{Embedding Study: Boards Before and After Tidy}{嵌入研究：Tidy 前后的白板}}\label{app:embed-boards}
+\txt{embed-boards-intro}
+\IfFileExists{generated/embed-boards.tex}{\input{generated/embed-boards}}{\pending}
 \end{document}

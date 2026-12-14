@@ -108,6 +108,13 @@ fn merge_alike(g: &mut Graph, done: &mut Cleaned) {
             done.merged.push((g.nodes[later].id.clone(), g.nodes[earlier].id.clone()));
         }
     }
+    fold_into(g, &into);
+}
+
+/// Fold each node of `into` into the node it maps to: the kept node keeps its words, takes the folded one's words as
+/// an alias, its marks and its speaker where it has none, and its sub-points and links. Also used by a tidy that finds
+/// duplicates by meaning (`alcyo_agent::embed_tidy`), where a model has said each pair is the same.
+pub fn fold_into(g: &mut Graph, into: &HashMap<String, String>) {
     if into.is_empty() {
         return;
     }

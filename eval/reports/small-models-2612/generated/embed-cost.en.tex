@@ -1,0 +1,9 @@
+\begin{table}[t]\centering\scriptsize\setlength{\tabcolsep}{2.5pt}
+\caption{The embedding model's cost and the guard's decisions, all 28 test meetings. Requests: those that embedded anything / all requests; ms: the client's time embedding per such request (p50, p90), which the line waits for; CPU s: the embedding server's CPU time over the whole run (drawing and Tidy); RSS: its peak resident memory; dropped: points the guard took as already there; kept: points above the cosine kept because negation or numbers differ; capped: lines past 6 new nodes in a reply.}\label{tab:embed-cost}
+\begin{tabular}{@{}lrrrrrrrr@{}}\toprule
+Setting & Requests & ms p50 & ms p90 & CPU s & RSS MB & Dropped & Kept & Capped\\\midrule
+B & 4214/5609 & 58 & 216 & 1729 & 610 & 0 & 0 & 0 \\
+C & 2301/5609 & 45 & 137 & 475 & 641 & 50 & 2 & 4 \\
+D & 4792/5607 & 100 & 373 & 2442 & 881 & 41 & 1 & 4 \\
+D$'$ & 5093/5609 & 115 & 407 & 2683 & 885 & 402 & 12 & 7 \\
+\bottomrule\end{tabular}\end{table}

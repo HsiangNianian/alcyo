@@ -72,3 +72,7 @@
   \ifnum#5>1 \tr{part}{第}\ #4/#5\ \tr{}{页}\quad\fi\tr{nodes}{节点}\ #6\,$\to$\,#7\ifx\relax#8\relax\else\quad\textcolor{warn}{#8}\fi}\par
   \vspace{2pt}\noindent{\footnotesize\color{muted}\makebox[0.5\linewidth][l]{\tr{Before Tidy (as drawn live)}{Tidy 前（现场绘制）}}\makebox[0.5\linewidth][l]{\tr{After Tidy (rule pass + local arrangement)}{Tidy 后（规则整理 + 本地排列）}}}\par\vspace{2pt}}
 \newcommand\boardpair[2]{\noindent\begin{minipage}[t]{0.5\linewidth}\vspace{0pt}\noindent#1\end{minipage}\begin{minipage}[t]{0.5\linewidth}\vspace{0pt}\noindent#2\end{minipage}\end{landscape}}
+% The embedding study's boards (render_embed_boards.py): \embedboardpage{T|E}{meeting}{part}{parts}{nodes before}{after}.
+\newcommand\embedboardpage[6]{\begin{landscape}\boardhead\gdef\boardhead{}\noindent{\small\textbf{\tr{Qwen3.5-4B, setting D}{Qwen3.5-4B，设置 D}}\quad\texttt{#2}\hfill
+  \ifnum#4>1 \tr{part}{第}\ #3/#4\ \tr{}{页}\quad\fi\tr{nodes}{节点}\ #5\,$\to$\,#6}\par
+  \vspace{2pt}\noindent{\footnotesize\color{muted}\makebox[0.5\linewidth][l]{\tr{Before Tidy (as drawn live)}{Tidy 前（现场绘制）}}\makebox[0.5\linewidth][l]{\if#1E\tr{After the embedding tidy (E: rule pass + same/different/opposite)}{嵌入式 Tidy 后（E：规则整理 + 相同/不同/相反）}\else\tr{After the usual Tidy (rule pass + local arrangement)}{常规 Tidy 后（规则整理 + 本地排列）}\fi}}\par\vspace{2pt}}

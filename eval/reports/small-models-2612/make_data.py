@@ -110,7 +110,7 @@ def main() -> None:
     gen = Path(sys.argv[2]) if len(sys.argv) > 2 else HERE / "generated"
     gen.mkdir(parents=True, exist_ok=True)
     for old in [*gen.glob("*.tex"), *gen.glob("*.csv")]:
-        if old.name != "boards.tex":
+        if old.name != "boards.tex" and not old.name.startswith("embed-"):
             old.unlink()
     subprocess.run([sys.executable, "-I", str(BENCH / "smallbench.py"), str(runs), str(gen)], check=True)
     done = [s for s in SETTINGS if (runs / s[0] / "run.log").exists() and f"done {s[0]} both" in (runs / s[0] / "run.log").read_text()]

@@ -244,8 +244,13 @@ fn run_case(case: &Case, root: &Path, options: &Options) -> Result<Run> {
                 let _ = writeln!(log, "> {}\n{}\n  ({} ms, {} tokens out)", next.text, if ops.is_empty() { "-" } else { ops }, reply.ms, reply.tokens_out);
                 graph.apply(&parse_ops(&reply.ops));
                 turns_log.push(json!({ "speaker": next.speaker, "line": next.text, "ops": ops, "thinking": reply.thinking, "tokens_in": reply.tokens_in, "tokens_out": reply.tokens_out, "reasoning_tokens": reply.reasoning_tokens, "ms": reply.ms, "heard_until": heard_until, "nodes": graph.nodes.len() }));
+                // The embedding benchmark's switches, when any is set (alcyo_agent::semantic): time spent embedding, the guard's decisions.
+                if let (Some(stats), Some(entry)) = (alcyo_agent::semantic::take_stats(), turns_log.last_mut()) {
+                    entry["semantic"] = stats;
+                }
             }
             Err(e) => {
+                let _ = alcyo_agent::semantic::take_stats();
                 errors += 1;
                 let _ = writeln!(log, "> {}\n! {e:#}", next.text);
             }

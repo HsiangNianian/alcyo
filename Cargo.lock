@@ -161,6 +161,7 @@ dependencies = [
  "alcyo-diag",
  "alcyo-llama",
  "alcyo-models",
+ "alcyo-search",
  "anyhow",
  "base64",
  "chacha20poly1305",
