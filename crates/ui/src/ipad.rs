@@ -160,9 +160,9 @@ pub(super) struct Chrome {
     pub(super) map_reveal: Reveal,
     /// Whether the panel was folded at the last frame, to fold or unfold it when that changes.
     was_folded: Option<bool>,
-    /// The last word search where search by meaning cannot run: the query and the library as it was, and the
-    /// meetings it found.
-    word_search: (String, Vec<String>),
+    /// The requested search and the last completed results, which stay visible while a scan runs.
+    word_search: Option<WordSearchKey>,
+    word_search_hits: Vec<String>,
     word_search_task: Option<gpui_kit::Task<()>>,
     drawer_scroll: super::VirtualList,
     /// Which of the iPad's floating menus is open (ipad_dialogs::ipad_menu), by its id.
@@ -209,7 +209,8 @@ impl Chrome {
             was_folded: None,
             sheet: DETENTS[1],
             card_w: Rc::new(Cell::new(320.0)),
-            word_search: (String::new(), vec![]),
+            word_search: None,
+            word_search_hits: vec![],
             word_search_task: None,
             drawer_scroll: super::VirtualList::new(),
             menu: None,
@@ -385,6 +386,15 @@ pub(super) fn words_of(meeting: &serde_json::Value) -> String {
     out
 }
 
+#[derive(Clone, PartialEq)]
+struct WordSearchKey {
+    query: String,
+    root: PathBuf,
+    open_id: String,
+    saved_count: usize,
+    newest_saved: f64,
+}
+
 /// A round 44 pt button with a line icon, filled in ink when `on`.
 fn round_button(id: impl Into<gpui_kit::ElementId>, name: &str, on: bool) -> gpui_kit::Stateful<gpui_kit::Div> {
     let p = pal();
@@ -528,14 +538,23 @@ impl Workbench {
     pub(super) fn word_hits(&mut self, query: &str, cx: &mut Context<Self>) -> Vec<String> {
         let Some(store) = self.store.clone().filter(|_| !query.is_empty()) else {
             self.ipad.word_search_task = None;
-            self.ipad.word_search = (String::new(), vec![]);
+            self.ipad.word_search = None;
+            self.ipad.word_search_hits.clear();
             return vec![];
         };
-        let newest = self.library.iter().map(|m| m.updated_at).fold(0.0, f64::max);
-        let key = format!("{query}\u{0}{}\u{0}{}\u{0}{newest}", store.root().display(), self.library.len());
-        if self.ipad.word_search.0 != key {
-            self.ipad.word_search = (key.clone(), vec![]);
-            let ids: Vec<_> = self.library.iter().filter(|m| m.read_error.is_none()).map(|m| m.id.clone()).collect();
+        let id = self.live.id();
+        // The open meeting is searched from live text, so its autosaves do not invalidate the disk scan.
+        let saved = self.library.iter().filter(|m| m.id != id && m.read_error.is_none());
+        let (saved_count, newest_saved) = saved.clone().fold((0, 0.0_f64), |(count, newest), m| {
+            (count + 1, newest.max(m.updated_at))
+        });
+        let key = WordSearchKey { query: query.to_owned(), root: store.root().to_owned(), open_id: id.to_owned(), saved_count, newest_saved };
+        if self.ipad.word_search.as_ref() != Some(&key) {
+            if self.ipad.word_search.as_ref().is_some_and(|previous| previous.root != key.root) {
+                self.ipad.word_search_hits.clear();
+            }
+            self.ipad.word_search = Some(key.clone());
+            let ids: Vec<_> = saved.map(|m| m.id.clone()).collect();
             let query = query.to_owned();
             self.ipad.word_search_task = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(Duration::from_millis(150)).await;
@@ -545,16 +564,15 @@ impl Workbench {
                         .collect()
                 }).await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.ipad.word_search.0 == key {
-                        this.ipad.word_search.1 = hits;
+                    if this.ipad.word_search.as_ref() == Some(&key) {
+                        this.ipad.word_search_hits = hits;
                         cx.notify();
                     }
                 });
             }));
         }
-        let mut hits = self.ipad.word_search.1.clone();
+        let mut hits = self.ipad.word_search_hits.clone();
         // The open meeting can change before it is next saved.
-        let id = self.live.id();
         hits.retain(|hit| hit != id);
         if self.live.lines.iter().filter_map(|l| l["text"].as_str())
             .chain(self.live.graph.nodes.iter().map(|n| n.label.as_str()))
