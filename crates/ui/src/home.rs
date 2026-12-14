@@ -96,7 +96,6 @@ pub(super) struct Home {
     rename_input: Option<Entity<InputState>>,
     placeholder: bool,
     scroll: super::VirtualList,
-    rename_row: Option<usize>,
     /// The app's name as the splash wrote it, and when the page took over from the splash: on a cold start
     /// the name flows into the page's title and the rest follows.
     intro: Option<(Vec<Inked>, Instant)>,
@@ -125,7 +124,6 @@ impl Home {
             rename_input: None,
             placeholder: false,
             scroll: super::VirtualList::new(),
-            rename_row: None,
             intro: None,
             said: (u64::MAX, HashMap::new()),
         }
@@ -697,29 +695,22 @@ impl Workbench {
             rows.push(GridRow::Empty);
         }
         rows.push(GridRow::Bottom);
-        let keys: Vec<u64> = rows.iter().map(|row| match row {
+        let rename_row = self.home.renaming.as_ref().and_then(|id| rows.iter().position(|row| {
+            matches!(row, GridRow::Cards { cards, .. } if cards.iter().flatten().any(|&i| &entries[i].id == id))
+        }));
+        let focus = rename_row.zip(self.home.rename_input.as_ref()).map(|(i, input)| {
+            (i, gpui_kit::Focusable::focus_handle(input.read(cx), cx))
+        });
+        let keys = rows.iter().enumerate().map(|(i, row)| match row {
             GridRow::Heading { age, aside } => super::row_key(&(0u8, *age, aside)),
             GridRow::Cards { age, order, cards } => {
                 let ids: Vec<Option<&str>> = cards.iter().map(|c| c.map(|i| entries[i].id.as_str())).collect();
-                super::row_key(&(1u8, *age, *order, ids))
+                super::row_key(&(1u8, *age, *order, ids, focus.as_ref().is_some_and(|(row, _)| *row == i)))
             }
             GridRow::Empty => super::row_key(&2u8),
             GridRow::Bottom => super::row_key(&3u8),
         }).collect();
-        self.home.scroll.sync(keys);
-        let rename_row = self.home.renaming.as_ref().and_then(|id| rows.iter().position(|row| {
-            matches!(row, GridRow::Cards { cards, .. } if cards.iter().flatten().any(|&i| &entries[i].id == id))
-        }));
-        if self.home.rename_row != rename_row {
-            if let Some(i) = self.home.rename_row.filter(|&i| i < rows.len()) {
-                self.home.scroll.state.splice(i..i + 1, 1);
-            }
-            if let Some((i, input)) = rename_row.zip(self.home.rename_input.as_ref()) {
-                let focus = gpui_kit::Focusable::focus_handle(input.read(cx), cx);
-                self.home.scroll.state.splice_focusable(i..i + 1, [Some(focus)]);
-            }
-            self.home.rename_row = rename_row;
-        }
+        self.home.scroll.sync_with_focus(keys, focus);
 
         // Header: the page's name, then search, import, settings and a new meeting.
         let narrow = f32::from(window.viewport_size().width) < 760.0;

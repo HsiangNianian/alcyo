@@ -2076,9 +2076,19 @@ impl VirtualList {
     }
 
     pub(super) fn sync(&self, keys: Vec<u64>) {
+        self.sync_with_focus(keys, None);
+    }
+
+    /// The caller includes focus in the row key so changing it replaces the measured item.
+    pub(super) fn sync_with_focus(&self, keys: Vec<u64>, focus: Option<(usize, FocusHandle)>) {
         let mut prev = self.keys.borrow_mut();
+        let splice = |old: std::ops::Range<usize>, new: std::ops::Range<usize>| {
+            self.state.splice_focusable(old, new.map(|i| {
+                focus.as_ref().filter(|(row, _)| *row == i).map(|(_, handle)| handle.clone())
+            }));
+        };
         if self.state.item_count() != prev.len() {
-            self.state.splice(0..self.state.item_count(), keys.len());
+            splice(0..self.state.item_count(), 0..keys.len());
             *prev = keys;
             return;
         }
@@ -2096,8 +2106,7 @@ impl VirtualList {
             .take_while(|(a, b)| a == b)
             .count();
         let old_end = prev.len() - suffix;
-        let new_count = keys.len() - prefix - suffix;
-        self.state.splice(prefix..old_end, new_count);
+        splice(prefix..old_end, prefix..keys.len() - suffix);
         *prev = keys;
     }
 }
