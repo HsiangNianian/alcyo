@@ -2,3 +2,5 @@ build/
 generated/boards/
 generated/boards.tex
 generated/boards.log
+generated/embed-boards/
+generated/embed-boards.tex

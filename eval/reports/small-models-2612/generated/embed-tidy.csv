@@ -1,0 +1,5 @@
+set,meetings,asked,merged,attached,opposite,blocked,invented,failed,tidy_s_p50,nodes_before,nodes_rule,nodes_after,dup_before,dup_rule,dup_after,unsup_before,unsup_rule,unsup_after,recall_before,recall_rule,recall_after,orphans_before,empty_before,orphans_rule,empty_rule,orphans_after,empty_after
+ami-reference,12,58,32,1,0,2,0,0,6.791,153,153,146,0.0362,0.032,0.0237,0.0106,0.0107,0.0109,0.325,0.325,0.325,2,1,2,0,2,0
+ami-heard-sdm,12,48,28,1,0,3,0,0,5.025,124,124,124,0.0145,0.0145,0.0103,0.0246,0.0246,0.0251,0.3875,0.3875,0.3875,0,1,0,0,0,0
+alimeeting-heard,2,14,7,0,1,1,0,0,8.363,195,195,190,0.0331,0.0331,0.0282,0.2105,0.2105,0.2085,nan,nan,nan,0,0,0,0,0,0
+aishell4-heard,2,20,9,0,0,0,0,0,9.732,230,230,227,0.0284,0.0284,0.0193,0.1066,0.1066,0.1065,nan,nan,nan,0,0,0,0,0,0

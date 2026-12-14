@@ -2,7 +2,7 @@
 # run-setting.sh <setting> <gguf> <phase:board|tidy|both|etidy> <cases>...
 # One setting of the embedding benchmark, as smallbench-2612/run-setting.sh runs one (the app's flags, thinking off,
 # relay in front, agent-eval --turns, then tidy-eval), with the embedding model beside it on the CPU (llama-server
-# --device none -ngl 0, the flags the app's meeting search starts it with) and env/<setting> sourced for the switches
+# --device none -ngl 0; from setting C on, small buffers to keep RAM low: -c 2048 -np 1 -b 512 -ub 512 --threads 4) and env/<setting> sourced for the switches
 # (alcyo_agent::semantic). Phase etidy draws nothing: it runs the embedding tidy (tidy-eval --embed-tidy $ETIDY) on
 # the boards setting $BOARDS_FROM drew, into <name>.etidy.json. The embedding server's resident memory and CPU time
 # are sampled every 2 s into embed-<phase>.txt (time, RSS kB, utime+stime ticks).
@@ -15,9 +15,14 @@ PORT=8292; RP=8293; EP=8294
 mkdir -p "$O"; export TMPDIR="$X/tmp"
 [ -f "$W/eval/bench/embed-2612/env/$S" ] && . "$W/eval/bench/embed-2612/env/$S"
 log() { echo "$(date -Iseconds) $*" | tee -a "$O/run.log"; }
+# RAM: wait for 8 GB available before starting anything (owner's rule after the study once ran the machine out).
+until [ "$(awk '/MemAvailable/{print int($2/1048576)}' /proc/meminfo)" -ge 8 ]; do sleep 30; done
 until [ "$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits | head -1)" -lt 1200 ] && ! pgrep -f "llama-server .*-ngl 99" > /dev/null; do sleep 30; done
-llama-server -m "$EMB" --embeddings --host 127.0.0.1 --port $EP -c 8192 -np 4 -b 2048 -ub 2048 --device none -ngl 0 > "$O/embed-server-$PH.log" 2>&1 &
+llama-server -m "$EMB" --embeddings --host 127.0.0.1 --port $EP -c 2048 -np 1 -b 512 -ub 512 --threads 4 --device none -ngl 0 > "$O/embed-server-$PH.log" 2>&1 &
 EPID=$!
+# Whatever happens, the servers this started are stopped by PID.
+trap 'kill $RLP $LP $EPID $VP $EMP 2>/dev/null' EXIT INT TERM
+RLP=""; LP=""; VP=""; EMP=""
 export ALCYO_BOARD_EMBED="http://127.0.0.1:$EP"
 echo "$(date -Iseconds) GPU START [embed-2612 $S $PH] llama-server :$PORT $G -c 6144 (+ CPU embed :$EP $(basename "$EMB"))" >> "$L"
 log "start $S $G phase=$PH tools=$(sha256sum "$TOOLS" | cut -c1-16) env: $(env | grep ^ALCYO_BOARD_ | sort | tr '\n' ' ') ETIDY=${ETIDY:-} BOARDS_FROM=${BOARDS_FROM:-}"

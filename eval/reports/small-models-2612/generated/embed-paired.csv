@@ -1,0 +1,81 @@
+key,base,set,measure,diff,lo,hi,meetings
+B,A,ami-reference,recall,-0.0375,-0.0938,0.023,12
+B,A,ami-reference,glance,-0.0375,-0.0946,0.0,12
+B,A,ami-reference,unsup,-0.0008,-0.0036,0.0019,12
+B,A,ami-reference,dup,-0.0011,-0.0144,0.0141,12
+B,A,ami-reference,dupshare,-0.0034,-0.0236,0.0168,12
+B,A,ami-heard-sdm,recall,0.0125,-0.029,0.0556,12
+B,A,ami-heard-sdm,glance,-0.0375,-0.069,0.0,12
+B,A,ami-heard-sdm,unsup,-0.0009,-0.0067,0.0049,12
+B,A,ami-heard-sdm,dup,0.0025,-0.0041,0.0116,12
+B,A,ami-heard-sdm,dupshare,0.0035,-0.0078,0.0173,12
+B,A,alimeeting-heard,unsup,-0.009,-0.0322,0.0278,2
+B,A,alimeeting-heard,dup,-0.0016,-0.0075,-0.0013,2
+B,A,alimeeting-heard,dupshare,-0.0017,-0.015,0.0036,2
+B,A,aishell4-heard,unsup,-0.0214,-0.028,-0.0148,2
+B,A,aishell4-heard,dup,0.0066,-0.0001,0.0134,2
+B,A,aishell4-heard,dupshare,0.0132,-0.0002,0.0267,2
+C,A,ami-reference,recall,-0.0125,-0.0494,0.0357,12
+C,A,ami-reference,glance,0.0125,-0.0267,0.0641,12
+C,A,ami-reference,unsup,-0.0024,-0.0046,-0.0005,12
+C,A,ami-reference,dup,-0.009,-0.0194,0.0017,12
+C,A,ami-reference,dupshare,-0.018,-0.035,-0.0026,12
+C,A,ami-heard-sdm,recall,0.025,0.0,0.0602,12
+C,A,ami-heard-sdm,glance,0.0,0.0,0.0,12
+C,A,ami-heard-sdm,unsup,-0.0015,-0.006,0.0033,12
+C,A,ami-heard-sdm,dup,-0.0103,-0.0163,-0.0033,12
+C,A,ami-heard-sdm,dupshare,-0.0164,-0.026,-0.0054,12
+C,A,alimeeting-heard,unsup,-0.0112,-0.0296,0.0217,2
+C,A,alimeeting-heard,dup,-0.001,-0.0219,0.0103,2
+C,A,alimeeting-heard,dupshare,-0.0006,-0.0438,0.0275,2
+C,A,aishell4-heard,unsup,0.0072,0.0,0.018,2
+C,A,aishell4-heard,dup,-0.0039,-0.0083,0.0,2
+C,A,aishell4-heard,dupshare,-0.0078,-0.0165,0.0,2
+D,A,ami-reference,recall,-0.0875,-0.1481,-0.0253,12
+D,A,ami-reference,glance,-0.0375,-0.1075,0.0303,12
+D,A,ami-reference,unsup,-0.0042,-0.007,-0.0017,12
+D,A,ami-reference,dup,-0.0081,-0.0189,0.0028,12
+D,A,ami-reference,dupshare,-0.0151,-0.0316,0.001,12
+D,A,ami-heard-sdm,recall,0.0,-0.0357,0.0375,12
+D,A,ami-heard-sdm,glance,-0.025,-0.0543,0.0,12
+D,A,ami-heard-sdm,unsup,-0.0062,-0.0105,-0.0022,12
+D,A,ami-heard-sdm,dup,-0.008,-0.0143,-0.0017,12
+D,A,ami-heard-sdm,dupshare,-0.0132,-0.0235,-0.0017,12
+D,A,alimeeting-heard,unsup,0.0112,0.0112,0.0231,2
+D,A,alimeeting-heard,dup,-0.0065,-0.0159,-0.0049,2
+D,A,alimeeting-heard,dupshare,-0.0091,-0.0318,0.0016,2
+D,A,aishell4-heard,unsup,-0.0138,-0.0275,0.0041,2
+D,A,aishell4-heard,dup,0.008,0.0016,0.0137,2
+D,A,aishell4-heard,dupshare,0.0136,0.0032,0.0228,2
+D',A',ami-reference,recall,0.0,-0.0824,0.087,12
+D',A',ami-reference,glance,0.0875,-0.0215,0.2222,12
+D',A',ami-reference,unsup,0.0135,0.0064,0.0204,12
+D',A',ami-reference,dup,-0.0948,-0.1203,-0.0693,12
+D',A',ami-reference,dupshare,-0.115,-0.1376,-0.0919,12
+D',A',ami-heard-sdm,recall,0.0,-0.0933,0.0968,12
+D',A',ami-heard-sdm,glance,0.05,0.0,0.1067,12
+D',A',ami-heard-sdm,unsup,-0.0132,-0.0288,0.0002,12
+D',A',ami-heard-sdm,dup,-0.1462,-0.2094,-0.0914,12
+D',A',ami-heard-sdm,dupshare,-0.1431,-0.1682,-0.1167,12
+D',A',alimeeting-heard,unsup,0.0335,0.0043,0.0468,2
+D',A',alimeeting-heard,dup,0.0012,-0.0168,0.02,2
+D',A',alimeeting-heard,dupshare,-0.0137,-0.0462,0.0182,2
+D',A',aishell4-heard,unsup,-0.0603,-0.0846,-0.0352,2
+D',A',aishell4-heard,dup,-0.0521,-0.0712,-0.0321,2
+D',A',aishell4-heard,dupshare,-0.0584,-0.0715,-0.0452,2
+E,D (before tidy),ami-reference,recall,0.0,0.0,0.0,12
+E,D (before tidy),ami-reference,glance,0.0,0.0,0.0,12
+E,D (before tidy),ami-reference,unsup,0.0003,0.0001,0.0004,12
+E,D (before tidy),ami-reference,dup,-0.0125,-0.0192,-0.0058,12
+E,D (before tidy),ami-reference,dupshare,-0.0189,-0.0284,-0.0094,12
+E,D (before tidy),ami-heard-sdm,recall,0.0,0.0,0.0,12
+E,D (before tidy),ami-heard-sdm,glance,0.0,0.0,0.0,12
+E,D (before tidy),ami-heard-sdm,unsup,0.0005,0.0003,0.0008,12
+E,D (before tidy),ami-heard-sdm,dup,-0.0041,-0.0062,-0.0018,12
+E,D (before tidy),ami-heard-sdm,dupshare,-0.0083,-0.0124,-0.0037,12
+E,D (before tidy),alimeeting-heard,unsup,-0.0021,-0.003,-0.0015,2
+E,D (before tidy),alimeeting-heard,dup,-0.005,-0.0095,0.0001,2
+E,D (before tidy),alimeeting-heard,dupshare,-0.01,-0.0192,0.0003,2
+E,D (before tidy),aishell4-heard,unsup,-0.0001,-0.0001,0.0008,2
+E,D (before tidy),aishell4-heard,dup,-0.009,-0.0146,-0.0041,2
+E,D (before tidy),aishell4-heard,dupshare,-0.0181,-0.0291,-0.0083,2

@@ -1,0 +1,13 @@
+\begin{table*}[t]\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\caption{Embedding study on the test meetings (thinking off, the app's flags). Recall, glance: \% of AMI's gold decisions and actions (lexical); unsup.: \% of points lexically unsupported; near-dup.: pairs of points with cosine $\ge 0.90$ under Qwen3-Embedding-0.6B (not the EmbeddingGemma the switches use) per 100 points; empty/orphan: topics with nothing under them / points alone at the top, all 28 meetings; nodes: median, AMI ref; lag: seconds behind speech, p50/p90, AMI ref (median over meetings); fail: failed requests / requests. 95\% bootstrap intervals over meetings in grey. $^\ast$Shipped.}\label{tab:embed}
+\begin{tabular}{@{}lrrrrrrrrcrcr@{}}\toprule
+& \multicolumn{3}{c}{AMI ref} & \multicolumn{1}{c}{AMI SDM} & \multicolumn{1}{c}{Chinese} & \multicolumn{3}{c}{Near-dup. /100 points} & & & & \\\cmidrule(lr){2-4}\cmidrule(lr){5-5}\cmidrule(lr){6-6}\cmidrule(lr){7-9}
+& Recall & Glance & Unsup. & Recall & Unsup. & ref & SDM & zh & Empty/orph. & Nodes & Lag s & Fail\\\midrule
+Qwen3.5-4B (A) & 41.2\,\ci{23.4}{56.2} & 31.2 & 1.5 & 38.8\,\ci{22.2}{53.4} & 15.2 & 4.4\,\ci{3.2}{5.5} & 2.2 & 2.8 & 6/0 & 156 & 1.1/6.6 & 0/8522 \\
+\quad + context by meaning (B) & 37.5\,\ci{20.8}{53.7} & 27.5 & 1.4 & 40.0\,\ci{23.4}{55.8} & 14.2 & 4.3\,\ci{3.0}{5.6} & 2.5 & 3.2 & 3/2 & 160 & 0.9/6.0 & 0/8522 \\
+\quad + dedupe guard (C) & 40.0\,\ci{23.9}{54.5} & 32.5 & 1.2 & 41.2\,\ci{24.1}{56.5} & 15.7 & 3.5\,\ci{2.1}{5.0} & 1.2 & 2.7 & 2/0 & 156 & 0.9/6.0 & 0/8521 \\
+\quad + both (D) & 32.5\,\ci{20.0}{43.4} & 27.5 & 1.1 & 38.8\,\ci{23.2}{52.5} & 15.5 & 3.6\,\ci{2.3}{5.0} & 1.4 & 3.1 & 2/2 & 153 & 1.2/6.3 & 2/8521 \\
+\midrule
+Qwen3-4B-2507$^\ast$ (A$'$) & 42.5\,\ci{23.3}{61.1} & 21.2 & 2.0 & 38.8\,\ci{20.3}{53.5} & 28.1 & 17.4\,\ci{13.4}{21.6} & 21.8 & 8.4 & 17/8 & 201 & 1.3/8.5 & 0/8521 \\
+\quad + both (D$'$) & 42.5\,\ci{21.2}{60.5} & 30.0 & 3.4 & 38.8\,\ci{22.9}{53.3} & 27.1 & 7.9\,\ci{5.5}{10.7} & 7.2 & 6.0 & 8/9 & 200 & 1.3/7.1 & 0/8520 \\
+\bottomrule\end{tabular}\end{table*}
