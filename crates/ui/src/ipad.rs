@@ -479,19 +479,28 @@ impl Workbench {
         (left, right)
     }
 
-    /// The middle of the board as it is seen, across: between the transcript panel and the other edge when it is out
-    /// beside the board, the middle of the screen when not. The rail, the card and the actions float over the board
-    /// and do not move it; what goes along the top is centred here and only kept clear of them (TestFlight 0.36.2,
-    /// item 1).
+    /// The line down the screen that what floats over the board's middle is centred on: the dock's middle, so the
+    /// pills along the top (zoom, the board's state, "Back to latest"), the notices and the toasts sit on one line
+    /// with the dock whether the transcript panel is out or not (TestFlight 0.36.3). The dock moves only for a side
+    /// sheet, and then everything moves with it.
     pub(super) fn ipad_centre(&self, f: &Frame) -> f32 {
+        self.ipad_dock_rect(f).centre().0
+    }
+
+    /// The middle of the board as it is seen, across: between the transcript panel and the other edge when it is out
+    /// beside the board, the middle of the screen when not. Used only when the dock's line leaves too little room
+    /// beside the panel (upright, a wide panel).
+    fn ipad_seen_centre(&self, f: &Frame) -> f32 {
         let (left, right, _) = if matches!(f.mode, Mode::Compact { .. }) { (0.0, 0.0, 0.0) } else { self.ipad_panel_room(f) };
         (left + f.w - right) / 2.0
     }
 
-    /// The board's band (see [`Self::ipad_band`]) narrowed to be centred on [`Self::ipad_centre`]: where what floats
-    /// over the board, centred, is centred on the board as seen.
+    /// The board's band (see [`Self::ipad_band`]) narrowed to be centred on [`Self::ipad_centre`], the dock's line;
+    /// on the board as seen instead when that slot is narrower than a notice needs.
     pub(super) fn ipad_centred_band(&self, f: &Frame) -> (f32, f32) {
-        panels::centred_slot(f.w, self.ipad_band(f), self.ipad_centre(f))
+        let band = self.ipad_band(f);
+        let (l, r) = panels::centred_slot(f.w, band, self.ipad_centre(f));
+        if f.w - l - r >= NOTICE_NEED { (l, r) } else { panels::centred_slot(f.w, band, self.ipad_seen_centre(f)) }
     }
 
     /// The room the transcript panel takes from the board: from the left, from the right, from the bottom.
@@ -1874,7 +1883,10 @@ impl Workbench {
         let page_open = matches!(self.panel, Panel::Library | Panel::Settings);
         let card_right = if self.ipad.sidebar.is_some() { Some(f.top_left + SIDEBAR_PANEL_W) } else { (!compact).then(|| f.top_left + self.ipad.card_w.get()) };
         let actions_left = (!compact && !page_open).then(|| f.w - f.margin - Self::ipad_actions_w(f));
-        let (left, right, below) = panels::top_row(f.w, band, self.ipad_centre(f), card_right, actions_left, need);
+        // On the dock's line; on the board as seen when only that fits in the row of the bars.
+        let on_dock = panels::top_row(f.w, band, self.ipad_centre(f), card_right, actions_left, need);
+        let seen = panels::top_row(f.w, band, self.ipad_seen_centre(f), card_right, actions_left, need);
+        let (left, right, below) = if on_dock.2 && !seen.2 { seen } else { on_dock };
         let top = if below { f.top() + 10.0 + CARD_H + 8.0 } else { f.top() + 10.0 + (CARD_H - h) / 2.0 };
         (top, left, right)
     }
