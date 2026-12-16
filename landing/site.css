@@ -907,9 +907,9 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 .dk-top .tb { display: flex; align-items: center; gap: 6px; margin-right: 6px; font-size: 13.5px; } .dk-top .tb .ai { width: 14px; height: 14px; }
 .dk-canvas { left: 0; top: 44px; right: 340px; bottom: 0; background: var(--a-paper) radial-gradient(circle, var(--a-dot) 1.1px, transparent 1.4px) 6px 6px / 22px 22px; }
 .dk-board { left: 70px; top: 130px; width: 800px; height: 430px; overflow: visible; }
-.grp { bottom: 14px; height: 42px; display: flex; align-items: center; gap: 2px; padding: 0 6px; border: 1px solid var(--a-line); border-radius: 6px; background: var(--a-surface); font-size: 13px; box-shadow: 0 2px 8px rgb(0 0 0 / .04); }
-.grp > span { min-width: 30px; height: 30px; padding: 0 6px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 4px; }
-.grp .ai { width: 16px; height: 16px; } .grp .rule { height: 20px; background: var(--a-line); }
+.dsk .grp { bottom: 14px; height: 42px; display: flex; align-items: center; gap: 2px; padding: 0 6px; border: 1px solid var(--a-line); border-radius: 6px; background: var(--a-surface); font-size: 13px; box-shadow: 0 2px 8px rgb(0 0 0 / .04); }
+.dsk .grp > span { min-width: 30px; height: 30px; padding: 0 6px; display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 4px; }
+.dsk .grp .ai { width: 16px; height: 16px; } .dsk .grp .rule { height: 20px; background: var(--a-line); }
 .dk-zoom { left: 12px; } .dk-zoom .mono { font-size: 11.5px; } .dk-pages { right: 12px; } .dk-pages .mono { font-size: 12.5px; }
 .dk-dock { left: 50%; transform: translateX(-50%); white-space: nowrap; }
 .dk-dock > .recb { height: 32px; padding: 0 12px; gap: 8px; border-radius: 4px 0 0 4px; background: var(--a-rec); color: #fff; }
