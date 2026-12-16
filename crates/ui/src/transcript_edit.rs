@@ -168,7 +168,7 @@ impl Workbench {
         }
         if let Some((i, since)) = self.edit.follow {
             if since.elapsed() < Duration::from_millis(400) {
-                self.transcript_scroll.scroll_to_item(i);
+                self.reveal_transcript_line(i);
                 *changed = true;
             } else {
                 self.edit.follow = None;

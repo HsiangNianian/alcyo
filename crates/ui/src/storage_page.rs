@@ -237,8 +237,7 @@ impl Workbench {
                 }
                 if people {
                     // Their voiceprints are gone; their names and aliases go with the file too.
-                    this.people.all = alcyo_agent::people::People::default();
-                    this.people.open = None;
+                    this.people.clear();
                     this.refresh_people();
                 }
                 if meetings {

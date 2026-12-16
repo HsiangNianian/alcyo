@@ -134,6 +134,7 @@ impl Workbench {
     pub(super) fn ipad_speakers_panel(&self, editable: bool, cx: &mut Context<Self>) -> gpui_kit::Stateful<gpui_kit::Div> {
         let p = pal();
         let names = self.live.speakers();
+        let line_counts = self.live.speaker_line_counts();
         // Which rows are lit (marked, just saved, or with their menu open): the highlight fills the card's width,
         // takes its corners at the top and bottom, and the separators beside it go, as Settings' lists do.
         let lit: Vec<bool> = names
@@ -149,7 +150,7 @@ impl Workbench {
             .map(|(i, name)| {
                 let chosen = self.speaker_chosen.as_deref() == Some(name.as_str());
                 let next = self.speaker.as_deref() == Some(name.as_str());
-                let (lines, _, _) = self.live.speaker_impact(name);
+                let lines = line_counts.get(name.as_str()).copied().unwrap_or(0);
                 let hovered = name.clone();
                 let saved = self.people.all.by_name(name).is_some();
                 let recognised = self.recognised_here(name);

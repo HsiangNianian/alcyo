@@ -734,6 +734,15 @@ impl Live {
         names
     }
 
+    /// Count the visible transcript lines by speaker in one pass.
+    pub fn speaker_line_counts(&self) -> HashMap<&str, usize> {
+        let mut counts = HashMap::new();
+        for name in shown(&self.lines).filter_map(|(_, line)| line["speaker"].as_str()) {
+            *counts.entry(name).or_default() += 1;
+        }
+        counts
+    }
+
     /// What renaming a speaker touches: lines of the transcript, things on boards, and how many boards.
     pub fn speaker_impact(&self, who: &str) -> (usize, usize, usize) {
         let lines = shown(&self.lines).filter(|(_, l)| l["speaker"] == who).count();
@@ -1634,10 +1643,12 @@ mod tests {
         assert_eq!(shown(&live.lines).count(), 1);
         assert_eq!(live.steps.len(), steps, "steps keep their places");
         assert_eq!(live.speakers(), vec!["D".to_string()]);
+        assert_eq!(live.speaker_line_counts(), HashMap::from([("D", 1)]));
         live.restore_line(0).unwrap();
         assert_eq!(live.lines[0]["text"], "可以共同的多少");
         assert!(live.lines[0]["edited"].is_null() && live.lines[0]["heard"]["text"].is_null());
         assert_eq!(shown(&live.lines).count(), 3);
+        assert_eq!(live.speaker_line_counts(), HashMap::from([("B", 1), ("D", 2)]));
         // A merge written out, under another speaker.
         let edit = live.merge_lines(&[1, 2], Some("B"), Some("钱要算清楚")).unwrap();
         assert_eq!((edit.line, live.lines[1]["text"].as_str(), live.lines[1]["speaker"].as_str()), (1, Some("钱要算清楚"), Some("B")));
@@ -1655,9 +1666,11 @@ mod tests {
         assert_eq!(edit.lines, vec![0], "only lines on the board");
         assert_eq!(live.lines[0]["deleted"], true);
         assert_eq!(live.lines[0]["text"], "嗯", "what was said stays in the file");
+        assert_eq!(live.speaker_line_counts().get("A"), Some(&2));
         assert_eq!(live.history, vec![json!({ "text": "正题", "speaker": "A" })]);
         live.undo();
         assert!(live.lines[0]["deleted"].is_null());
+        assert_eq!(live.speaker_line_counts().get("A"), Some(&3));
     }
 
     #[test]
