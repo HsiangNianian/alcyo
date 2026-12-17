@@ -134,6 +134,49 @@ fn short(text: &str) -> bool {
     }
 }
 
+/// Whether a note has words of small talk in it (greetings, thanks, laughter, food, the weather, the meeting's own
+/// running): the model's word alone takes nothing off the board. On AliMeeting R8009_M8026 it called "由A牵头，先推进招聘"
+/// (A leads, recruit first) small talk.
+fn chatty(text: &str) -> bool {
+    const WORDS: [&str; 34] = [
+        "hello", "thank", "bye", "lunch", "coffee", "weather", "joke", "laugh", "haha", "sorry", "welcome", "nice to", "good morning", "how are",
+        "break", "谢谢", "你好", "大家好", "辛苦", "哈哈", "吃饭", "午饭", "天气", "再见", "拜拜", "玩笑", "不好意思", "欢迎", "早上好", "休息",
+        "喝水", "喝茶", "咖啡", "开心",
+    ];
+    let lower = text.to_lowercase();
+    WORDS.iter().any(|w| lower.contains(w))
+}
+
+/// Whether a note names a time, as a milestone does: a day, a week, a date or a deadline.
+fn dated(text: &str) -> bool {
+    const WORDS: [&str; 30] = [
+        "日", "号", "周", "星期", "月底", "月初", "年底", "前完成", "之前", "截止", "今天", "明天", "下周", "本周", "季度",
+        "deadline", "by ", "week", "month", "monday", "tuesday", "wednesday", "thursday", "friday", "tomorrow", "today", "date", "quarter", "q1", "q2",
+    ];
+    let lower = format!("{} ", text.to_lowercase());
+    WORDS.iter().any(|w| lower.contains(w))
+}
+
+/// Whether a note says something holds work up.
+fn blocking(text: &str) -> bool {
+    const WORDS: [&str; 28] = [
+        "block", "waiting", "wait for", "lack", "missing", "can't", "cannot", "problem", "issue", "risk", "depends on", "stuck", "delay", "short of",
+        "卡住", "阻", "等着", "缺", "不够", "问题", "风险", "困难", "没法", "无法", "来不及", "依赖", "延误", "推不动",
+    ];
+    let lower = text.to_lowercase();
+    WORDS.iter().any(|w| lower.contains(w))
+}
+
+/// A question about the meeting itself ("any other questions?", "is everyone happy?"), not about its matters.
+fn meta_question(text: &str) -> bool {
+    const WORDS: [&str; 14] = [
+        "any question", "any other", "anything else", "everyone happy", "everybody happy", "any more", "all ok", "还有什么问题", "还有没有", "有问题吗", "有没有问题",
+        "大家还有", "还有其他", "还有别的",
+    ];
+    let lower = text.to_lowercase();
+    WORDS.iter().any(|w| lower.contains(w))
+}
+
 fn is_question(node: &NodeData) -> bool {
     node.kind == Kind::Question || node.label.trim_end().ends_with(['?', '？'])
 }
@@ -180,9 +223,9 @@ pub fn allowed(graph: &Graph, node: &NodeData, scene: Scene, grouped: bool) -> V
         let fits = match column.role {
             Role::Decision => statement && !todo && settled(node),
             Role::Action | Role::Followup => node.kind == Kind::Item && !question && task(node),
-            Role::Milestone => node.kind == Kind::Item && !question && has_figure(&node.label),
-            Role::Open | Role::Question => question,
-            Role::Blocker => question || node.kind == Kind::Item,
+            Role::Milestone => node.kind == Kind::Item && !question && has_figure(&node.label) && dated(&node.label),
+            Role::Open | Role::Question => question && !meta_question(&node.label),
+            Role::Blocker => matches!(node.kind, Kind::Item | Kind::Note | Kind::Question) && blocking(&node.label),
             Role::Given => statement && has_figure(&node.label) && !todo && !decided(node),
             Role::Key => !question,
         };
@@ -193,7 +236,7 @@ pub fn allowed(graph: &Graph, node: &NodeData, scene: Scene, grouped: bool) -> V
         }
     }
     let has_children = graph.nodes.iter().any(|n| n.parent.as_deref() == Some(node.id.as_str()));
-    let plain = node.marks.is_empty() && node.icon.is_none() && status_of_node(node).is_none() && !number && !has_children && short(&node.label);
+    let plain = node.marks.is_empty() && node.icon.is_none() && status_of_node(node).is_none() && !number && !has_children && short(&node.label) && chatty(&node.label);
     if plain && matches!(node.kind, Kind::Item | Kind::Note | Kind::Question) {
         out.push(Place::Drop);
     }
@@ -603,7 +646,7 @@ mod tests {
     fn board() -> Graph {
         let mut g = Graph::default();
         g.apply(&parse_ops(
-            "T 「Money」\nL 「Money」 「Price 25 euro」\nL 「Money」 「Decided: build cost 12.50 euro」\nQ 「Money」 「Undercut the shops?」\nL 「Money」 「okay let's see」\nT 「Look」\nL 「Look」 「rubber case」\nL 「Look」 「rubber case for the remote」\nL 「Look」 「no rubber case」\nL 「Look」 「flip top」\nM 「flip top」 划掉\nL 「Look」 「Sarah · send the figures」\nI 「Sarah · send the figures」 待办",
+            "T 「Money」\nL 「Money」 「Price 25 euro」\nL 「Money」 「Decided: build cost 12.50 euro」\nQ 「Money」 「Undercut the shops?」\nL 「Money」 「thanks, coffee first」\nT 「Look」\nL 「Look」 「rubber case」\nL 「Look」 「rubber case for the remote」\nL 「Look」 「no rubber case」\nL 「Look」 「flip top」\nM 「flip top」 划掉\nL 「Look」 「Sarah · send the figures」\nI 「Sarah · send the figures」 待办",
         ));
         g
     }
@@ -623,16 +666,26 @@ mod tests {
         let col = Place::Column;
         assert_eq!(allowed("Price 25 euro"), [Place::Keep, col(Role::Given)], "a figure may be a given, never small talk; nothing says it was decided or is a task");
         assert_eq!(allowed("Decided: build cost 12.50 euro"), [Place::Keep, col(Role::Decision)]);
-        assert_eq!(allowed("Undercut the shops?"), [Place::Keep, col(Role::Open), Place::Drop]);
+        assert_eq!(allowed("Undercut the shops?"), [Place::Keep, col(Role::Open)]);
         assert_eq!(allowed("flip top"), [Place::Keep], "a struck option stays where it is");
         assert_eq!(allowed("Sarah · send the figures"), [Place::Keep, col(Role::Action)]);
-        assert!(allowed("okay let's see").contains(&Place::Drop));
+        assert!(allowed("thanks, coffee first").contains(&Place::Drop));
         // A detail further down may only stay or go.
         let mut deep = g.clone();
-        deep.apply(&parse_ops("K 「rubber case」 「we will decide on friday」\nK 「rubber case」 「ha」"));
+        deep.apply(&parse_ops("K 「rubber case」 「we will decide on friday」\nK 「rubber case」 「haha」"));
         let of = |label: &str| candidates(&deep, Scene::General).into_iter().find(|c| c.id == id(&deep, label)).unwrap().allowed;
-        assert_eq!(of("we will decide on friday"), [Place::Keep, Place::Drop]);
-        assert_eq!(of("ha"), [Place::Keep, Place::Drop]);
+        assert_eq!(of("we will decide on friday"), [Place::Keep], "short is not small talk: it needs words of small talk");
+        assert_eq!(of("haha"), [Place::Keep, Place::Drop]);
+        // A blocker says what holds work up, a milestone names a time, an open question is about the matters.
+        let mut team = g.clone();
+        team.apply(&parse_ops("L 「Money」 「Wang · ten more guards」\nL 「Money」 「Waiting for the supplier's price」\nL 「Money」 「Prototype by Friday 12th」\nL 「Money」 「10 people」\nQ 「Money」 「Any other questions?」"));
+        let of = |label: &str| candidates(&team, Scene::Team).into_iter().find(|c| c.id == id(&team, label)).unwrap().allowed;
+        assert!(!of("Wang · ten more guards").contains(&col(Role::Blocker)));
+        assert!(of("Waiting for the supplier's price").contains(&col(Role::Blocker)));
+        assert!(of("Prototype by Friday 12th").contains(&col(Role::Milestone)));
+        assert!(!of("10 people").contains(&col(Role::Milestone)));
+        let general = |label: &str| candidates(&team, Scene::General).into_iter().find(|c| c.id == id(&team, label)).unwrap().allowed;
+        assert_eq!(general("Any other questions?"), [Place::Keep]);
         // A scene without a decision column offers none.
         assert!(!candidates(&g, Scene::Team).iter().any(|c| c.allowed.contains(&col(Role::Action))));
     }
@@ -644,10 +697,10 @@ mod tests {
         let grammar = grammar(&batch);
         assert!(grammar.starts_with("root ::= l0 l1"));
         assert!(grammar.contains(&format!("\"{} \" (\"keep\" | \"decision\")", id(&g, "Decided: build cost 12.50 euro"))));
-        let answer = format!("{} decision\n{} chat\n{} given\n", id(&g, "Undercut the shops?"), id(&g, "okay let's see"), id(&g, "Price 25 euro"));
+        let answer = format!("{} decision\n{} chat\n{} given\n", id(&g, "Undercut the shops?"), id(&g, "thanks, coffee first"), id(&g, "Price 25 euro"));
         let places = parse_places(&answer, &batch);
         assert!(!places.contains_key(&id(&g, "Undercut the shops?")), "a question is never a decision");
-        assert_eq!(places[&id(&g, "okay let's see")], Place::Drop);
+        assert_eq!(places[&id(&g, "thanks, coffee first")], Place::Drop);
         assert_eq!(places[&id(&g, "Price 25 euro")], Place::Column(Role::Given));
     }
 
@@ -658,7 +711,7 @@ mod tests {
         places.insert(id(&g, "Decided: build cost 12.50 euro"), Place::Column(Role::Decision));
         places.insert(id(&g, "Price 25 euro"), Place::Column(Role::Given));
         places.insert(id(&g, "Undercut the shops?"), Place::Column(Role::Open));
-        places.insert(id(&g, "okay let's see"), Place::Drop);
+        places.insert(id(&g, "thanks, coffee first"), Place::Drop);
         let (after, done) = build(&g, Scene::General, true, &places);
         assert_eq!(done.columns, ["decision", "open", "given"], "no To do: nothing went there");
         let titles: Vec<&str> = after.nodes.iter().take(3).map(|n| n.label.as_str()).collect();
@@ -667,7 +720,7 @@ mod tests {
         assert_eq!(decision.id, id(&g, "Decided: build cost 12.50 euro"), "the same node, moved");
         assert_eq!(after.nodes.iter().find(|n| Some(&n.id) == decision.parent.as_ref()).unwrap().label, "Decided");
         assert_eq!(decision.extra.get(FROM), Some(&json!("Money")));
-        assert!(!after.nodes.iter().any(|n| n.label == "okay let's see"));
+        assert!(!after.nodes.iter().any(|n| n.label == "thanks, coffee first"));
         // Every word on the board was there before, but the columns' titles.
         for n in &after.nodes {
             assert!(g.nodes.iter().any(|o| o.label == n.label) || ["Decided", "Open", "Given"].contains(&n.label.as_str()), "{}", n.label);
