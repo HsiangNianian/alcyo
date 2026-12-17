@@ -17,9 +17,31 @@
    "Follow up"
   ]
  },
+ "strip": [
+  {
+   "role": "key",
+   "zh": "重点",
+   "en": "Key points"
+  },
+  {
+   "role": "question",
+   "zh": "学生提问",
+   "en": "Questions"
+  },
+  {
+   "role": "action",
+   "zh": "作业",
+   "en": "Homework"
+  },
+  {
+   "role": "followup",
+   "zh": "要跟进",
+   "en": "Follow up"
+  }
+ ],
  "guide": {
-  "zh": "这场会是教育场景（小班授课、辅导、备课、教研）。板书多画这些：\n- 概念和它们的联系画成流程图，公式挂在概念上：F 「二次函数」 「y = ax² + bx + c」\n- 例题一题一条 L，解答用 K 写在题下\n- 学生问的用 Q 挂在「学生提问」话题下，老师的回答用 K 写在问题上\n- 作业一项一条 L，再 I 那条 待办\n- 谁需要跟进：起「要跟进」话题，人和原因写一条，M 星标\n这类会常分：概念 / 例题 / 作业",
-  "en": "This meeting is a teaching session (small-group teaching, tutoring, lesson planning). The board draws more of:\n- concepts and how they connect as a flow chart, a formula on its concept: F 「Quadratic」 「y = ax² + bx + c」\n- one L per worked example, its answer as a K under it\n- a student's question as Q under a 「Questions」 topic, the teacher's answer as K on it\n- homework one L per task, then I it 待办\n- who needs follow-up: a 「Follow up」 topic, one L per student, M 星标\nUsual parts: Concepts / Examples / Homework"
+  "zh": "这场会是教育场景（小班授课、辅导、备课、教研）。板书多画这些：\n- 老师强调的重点 M 星标\n- 概念和它们的联系画成流程图，公式挂在概念上：F 「二次函数」 「y = ax² + bx + c」\n- 例题一题一条 L，解答用 K 写在题下\n- 学生问的用 Q 挂在「学生提问」话题下，老师的回答用 K 写在问题上\n- 作业一项一条 L 挂在「作业」下，再 I 那条 待办\n- 谁需要跟进：起「要跟进」话题，人和原因写一条，M 星标\n这类会常分：概念 / 例题 / 作业",
+  "en": "This meeting is a teaching session (small-group teaching, tutoring, lesson planning). The board draws more of:\n- what the teacher stresses as key M 星标\n- concepts and how they connect as a flow chart, a formula on its concept: F 「Quadratic」 「y = ax² + bx + c」\n- one L per worked example, its answer as a K under it\n- a student's question as Q under a 「Questions」 topic, the teacher's answer as K on it\n- homework one L per task under 「Homework」, then I it 待办\n- who needs follow-up: a 「Follow up」 topic, one L per student, M 星标\nUsual parts: Concepts / Examples / Homework"
  },
  "example": {
   "zh": [
