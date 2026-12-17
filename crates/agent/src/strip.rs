@@ -262,8 +262,8 @@ fn meaning(place: Place, english: bool) -> &'static str {
         (Place::Column(Role::Followup), false) => "要回头跟进的学生或事",
         (Place::Keep, true) => "stays in its topic: a fact, idea, reason, option, or anything you are not sure of",
         (Place::Keep, false) => "留在原话题：事实、想法、理由、方案，或拿不准的",
-        (Place::Drop, true) => "small talk, filler or a remark off the meeting's subject (greetings, \"okay\", \"let's see\", thanks, jokes, an ice-breaker game)",
-        (Place::Drop, false) => "寒暄、口头禅、跑题的闲话（你好、好的、我看看、谢谢、玩笑、暖场游戏）",
+        (Place::Drop, true) => "only small talk or filler that says nothing about the meeting's matters (greetings, \"okay\", \"let's see\", thanks, a joke); anything about the product, the plan or the people's work is keep",
+        (Place::Drop, false) => "只有寒暄、口头禅这类和会议内容无关的话（你好、好的、我看看、谢谢、玩笑）；和产品、计划、工作有关的都选 keep",
     }
 }
 
