@@ -58,6 +58,24 @@ pub enum Job {
     Hold(bool),
     /// Let the model go now, as when the system is short of memory: the next question or meeting loads it again.
     Unload,
+    /// Vectors for these texts as they are, for the board's guard against repeats (alcyo_agent::semantic), answered
+    /// between two meetings like a question. Cut to the index's size.
+    Embed { texts: Vec<String>, reply: Sender<Result<Vec<Vec<f32>>>> },
+}
+
+/// Embeds texts through the worker behind `jobs`, waiting at most `wait` for the answer: a worker busy with a long
+/// meeting, or starting its model, fails the request rather than hold up whoever asked.
+pub fn embed_through(jobs: Sender<Job>, wait: Duration) -> impl Fn(&[String]) -> Result<Vec<Vec<f32>>> + Send + Sync {
+    let jobs = std::sync::Mutex::new(jobs);
+    move |texts: &[String]| {
+        let (reply, answer) = channel();
+        jobs.lock().map_err(|_| anyhow::anyhow!("meeting search is stopping"))?.send(Job::Embed { texts: texts.to_vec(), reply }).map_err(|_| anyhow::anyhow!("meeting search has stopped"))?;
+        match answer.recv_timeout(wait) {
+            Ok(vectors) => vectors,
+            Err(RecvTimeoutError::Timeout) => bail!("the meeting search model did not answer within {} ms", wait.as_millis()),
+            Err(RecvTimeoutError::Disconnected) => bail!("meeting search has stopped"),
+        }
+    }
 }
 
 /// A passage found, with what the interface needs to show it and open the meeting there.
@@ -388,6 +406,10 @@ fn run(data: &Path, model: PathBuf, backend: Backend, idle: Duration) -> (Sender
                         worker.loaded = None;
                         continue;
                     }
+                    Some(Job::Embed { texts, reply }) => {
+                        let _ = reply.send(worker.embed(&texts));
+                        continue;
+                    }
                     None => {
                         let id = todo.pop_front().expect("there is a meeting to index");
                         let _ = outbox.send(Event::Indexing { done, total });
@@ -537,6 +559,24 @@ mod tests {
         assert_eq!(ticket, 7);
         assert!(!hits.is_empty() && hits.iter().all(|h| h.meeting == "20260101-000000-aaaa"), "{:?}", hits.iter().map(|h| &h.text).collect::<Vec<_>>());
         assert_eq!(hits[0].title, "Release review");
+        drop(jobs);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn the_board_embeds_through_the_worker_and_fails_fast_without_a_model() {
+        let data = folder("board-embed");
+        let load: Load = Box::new(|_| Ok(Box::new(|texts: &[String]| -> Result<Vec<Vec<f32>>> { Ok(texts.iter().map(|t| fake_vector(t)).collect()) })));
+        let (jobs, _events) = start_with(&data, data.join("model.gguf"), Backend::InProcess(load));
+        let embed = embed_through(jobs.clone(), Duration::from_secs(5));
+        let v = embed(&["use a rubber case".into(), "battery".into()]).unwrap();
+        assert_eq!((v.len(), v[0].len()), (2, DIMS));
+        // No model file: an error at once, not a wait.
+        let spawn: Spawn = Box::new(|_| bail!("never started"));
+        let (none, _e) = start(&data, data.join("missing.gguf"), spawn);
+        let started = Instant::now();
+        assert!(embed_through(none, Duration::from_secs(5))(&["x".into()]).is_err());
+        assert!(started.elapsed() < Duration::from_secs(2));
         drop(jobs);
         let _ = std::fs::remove_dir_all(&data);
     }
