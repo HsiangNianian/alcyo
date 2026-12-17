@@ -19,6 +19,8 @@ const GAP: f64 = 90.0;
 const NODE_GAP: f64 = 40.0;
 const DIAGRAM: &str = "__diagram";
 const LOOSE: &str = "__loose";
+/// The key on a topic that makes it a column of the board's top strip (alcyo_agent::strip::STRIP).
+pub const STRIP: &str = "strip";
 
 pub type P = [f64; 2];
 
@@ -460,7 +462,9 @@ impl StableLayout {
         const COLUMN_GAP: f64 = 56.0;
         let zoom = |w: f64, h: f64| (width / (w + 120.0)).min(height / (h + 120.0)).min(1.0);
         let mut best = zoom(layout.bounds.x1 - layout.bounds.x0, layout.bounds.y1 - layout.bounds.y0);
-        if best >= 0.62 || layout.regions.len() < 3 || graph.has_annotations() || graph.underlay().is_some()
+        // A board with a strip keeps it across the top rather than packed into columns.
+        let strip = graph.nodes.iter().any(|n| n.kind == Kind::Topic && n.extra.contains_key(STRIP));
+        if strip || best >= 0.62 || layout.regions.len() < 3 || graph.has_annotations() || graph.underlay().is_some()
             || !graph.edges.is_empty() || !graph.nodes.iter().all(|node| matches!(node.kind, Kind::Topic | Kind::Item | Kind::Note | Kind::Question))
         {
             return None;
@@ -670,6 +674,17 @@ impl StableLayout {
     }
 
     /// A new region goes beside or below an existing one, keeping the board close to 16:10.
+    /// Push a box down until it overlaps nothing placed.
+    fn push_clear(b: &mut Rect, placed: &[Rect]) {
+        for _ in 0..60 {
+            let hit: Vec<&Rect> = placed.iter().filter(|o| overlaps(b, o, GAP / 2.0 - 1.0)).collect();
+            if hit.is_empty() {
+                break;
+            }
+            b.y = hit.iter().map(|o| o.y + o.h).fold(f64::MIN, f64::max) + GAP;
+        }
+    }
+
     fn free_spot(key: &str, w: f64, h: f64, placed: &[Rect]) -> Rect {
         let jx = jitter(key, 14.0);
         let jy = jitter(&format!("{key}y"), 10.0);
@@ -744,7 +759,10 @@ impl StableLayout {
             let at = loose.iter().map(|n| order(&n.id)).min().expect("not empty");
             slots.push(Slot { key: LOOSE.into(), at, x0: 0.0, y0: 0.0, w: r.rect.w, h: r.rect.h, region: Some(r) });
         }
-        slots.sort_by_key(|s| s.at);
+        // The strip's columns, topics a tidy marked as the strip's (alcyo_agent::strip), stand in a row across the top
+        // in board order, and everything else is placed below them.
+        let strip: Vec<&str> = g.nodes.iter().filter(|n| n.kind == Kind::Topic && n.extra.contains_key(STRIP) && is_head(g, n)).map(|n| n.id.as_str()).collect();
+        slots.sort_by_key(|s| (!strip.contains(&s.key.as_str()), s.at));
         self.region_at.retain(|k, _| slots.iter().any(|s| &s.key == k));
         self.box_at.retain(|k, _| slots.iter().any(|s| &s.key == k));
 
@@ -761,6 +779,24 @@ impl StableLayout {
                     }
                     b.y = hit.iter().map(|o| o.y + o.h).fold(f64::MIN, f64::max) + GAP;
                 }
+                b
+            } else if strip.contains(&s.key.as_str()) {
+                let right = placed.iter().filter(|r| strip.contains(&r.id.as_str())).map(|r| r.x + r.w + GAP).fold(0.0, f64::max);
+                let mut b = Rect { id: s.key.clone(), x: right + jitter(&s.key, 14.0), y: jitter(&format!("{}y", s.key), 10.0), w: s.w, h: s.h };
+                Self::push_clear(&mut b, &placed);
+                b
+            } else if !strip.is_empty() {
+                let below = placed.iter().filter(|r| strip.contains(&r.id.as_str())).map(|r| r.y + r.h + GAP).fold(0.0, f64::max);
+                let others: Vec<Rect> = placed.iter().filter(|r| !strip.contains(&r.id.as_str())).cloned().collect();
+                let mut b = if others.is_empty() {
+                    let mut b = Self::free_spot(&s.key, s.w, s.h, &[]);
+                    b.y += below;
+                    b
+                } else {
+                    Self::free_spot(&s.key, s.w, s.h, &others)
+                };
+                b.y = b.y.max(below);
+                Self::push_clear(&mut b, &placed);
                 b
             } else {
                 Self::free_spot(&s.key, s.w, s.h, &placed)
@@ -906,6 +942,27 @@ impl StableLayout {
 #[cfg(test)]
 mod wrap_tests {
     use super::*;
+
+    #[test]
+    fn the_strip_stands_in_a_row_across_the_top_and_the_topics_go_below() {
+        let mut g = Graph::default();
+        g.apply(&crate::graph::parse_ops("T 「Budget」\nL 「Budget」 「price 25 euro」\nT 「Decided」\nL 「Decided」 「rubber case」\nT 「Open」\nQ 「Open」 「LCD or not」\nT 「Look」\nL 「Look」 「fruit colours」"));
+        for n in g.nodes.iter_mut().filter(|n| n.label == "Decided" || n.label == "Open") {
+            let mut data: crate::graph::NodeData = (**n).clone();
+            data.extra.insert(STRIP.into(), json!("decision"));
+            *n = Node::new(data);
+        }
+        let layout = StableLayout::default().layout(&g, &mut |_, _| Diagram::default());
+        let at = |label: &str| {
+            let id = &g.nodes.iter().find(|n| n.label == label).unwrap().id;
+            layout.regions.iter().find(|r| &r.rect.id == id).unwrap().rect.clone()
+        };
+        let (decided, open, budget, look) = (at("Decided"), at("Open"), at("Budget"), at("Look"));
+        assert!(open.x > decided.x + decided.w, "side by side");
+        assert!((open.y - decided.y).abs() < 30.0, "in one row");
+        let bottom = (decided.y + decided.h).max(open.y + open.h);
+        assert!(budget.y > bottom && look.y > bottom, "the other topics below the strip");
+    }
 
     #[test]
     fn text_breaks_where_its_script_allows() {
