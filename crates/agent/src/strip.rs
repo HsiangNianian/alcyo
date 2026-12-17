@@ -127,6 +127,29 @@ fn decided(node: &NodeData) -> bool {
     status_of_node(node).is_some_and(|s| matches!(s, "结论" | "Decided" | "Decision"))
 }
 
+/// Whether a note says it was settled: written as decided, starred or circled, or in words that say so. The model's
+/// word alone puts nothing in the decision column (on AMI ES2004a, a kick-off that decided nothing, Qwen3-4B called
+/// a third of the points decided).
+fn settled(node: &NodeData) -> bool {
+    const WORDS: [&str; 22] = [
+        "decided", "decision", "agreed", "agree", "settled", "go with", "going with", "chose", "chosen", "will be", "final", "决定", "定了", "定下", "确定", "同意", "就用",
+        "就这么", "拍板", "敲定", "通过", "改成",
+    ];
+    let lower = node.label.to_lowercase();
+    decided(node) || node.marks.iter().any(|m| m == "星标" || m == "圈出") || WORDS.iter().any(|w| lower.contains(w))
+}
+
+/// Whether a note reads as a task: the to-do box, an owner written as the live board writes one (`who · what`), or
+/// words of someone doing something next.
+fn task(node: &NodeData) -> bool {
+    const WORDS: [&str; 24] = [
+        " will ", "to do", "needs to", "need to", "has to", "have to", "should", "must", "next meeting", "by friday", "send", "prepare", "负责", "要去", "去做", "会去", "下次", "之前",
+        "跟进", "落实", "安排", "联系", "准备", "交给",
+    ];
+    let lower = format!(" {} ", node.label.to_lowercase());
+    node.icon.as_deref() == Some("待办") || node.label.contains(" · ") || WORDS.iter().any(|w| lower.contains(w))
+}
+
 /// The places a note may take in `scene`: by its kind, marks, status and box, so the model's choice is one these
 /// allow, whatever it answers. `grouped`: its topic is one of several options drawn side by side.
 pub fn allowed(graph: &Graph, node: &NodeData, scene: Scene, grouped: bool) -> Vec<Place> {
@@ -140,8 +163,9 @@ pub fn allowed(graph: &Graph, node: &NodeData, scene: Scene, grouped: bool) -> V
     let statement = matches!(node.kind, Kind::Item | Kind::Note) && !question;
     for column in scene.strip() {
         let fits = match column.role {
-            Role::Decision => statement && !todo,
-            Role::Action | Role::Milestone | Role::Followup => node.kind == Kind::Item && !question,
+            Role::Decision => statement && !todo && settled(node),
+            Role::Action | Role::Followup => node.kind == Kind::Item && !question && task(node),
+            Role::Milestone => node.kind == Kind::Item && !question && number,
             Role::Open | Role::Question => question,
             Role::Blocker => question || node.kind == Kind::Item,
             Role::Given => statement && number && !todo && !decided(node),
@@ -169,8 +193,8 @@ pub struct Candidate {
     pub allowed: Vec<Place>,
 }
 
-/// The notes the tidy places: every point straight under a topic, its details travelling with it. Flow charts,
-/// imported pages and notes deeper down stay as they are.
+/// The notes the tidy places: every point straight under a topic, its details travelling with it, and a detail
+/// further down only to stay or go as small talk. Flow charts and imported pages stay as they are.
 pub fn candidates(graph: &Graph, scene: Scene) -> Vec<Candidate> {
     let find = |id: &str| graph.nodes.iter().find(|n| n.id == id);
     graph
@@ -178,9 +202,24 @@ pub fn candidates(graph: &Graph, scene: Scene) -> Vec<Candidate> {
         .iter()
         .filter(|n| matches!(n.kind, Kind::Item | Kind::Note | Kind::Question | Kind::Formula) && !n.label.trim().is_empty())
         .filter_map(|n| {
-            let topic = find(n.parent.as_deref()?).filter(|t| t.kind == Kind::Topic)?;
-            let grouped = topic.group.is_some() && column_of(topic, scene).is_none();
-            Some(Candidate { id: n.id.clone(), topic: topic.label.clone(), allowed: allowed(graph, n, scene, grouped) })
+            let parent = find(n.parent.as_deref()?)?;
+            if parent.kind != Kind::Topic {
+                // A detail: it stays, or goes as small talk when it holds nothing and has nothing under it.
+                if !matches!(parent.kind, Kind::Item | Kind::Note | Kind::Question) {
+                    return None;
+                }
+                let mut topic = parent;
+                for _ in 0..graph.nodes.len() {
+                    match topic.parent.as_deref().and_then(find) {
+                        Some(up) => topic = up,
+                        None => break,
+                    }
+                }
+                let allowed: Vec<Place> = allowed(graph, n, scene, true).into_iter().chain(allowed(graph, n, scene, false).into_iter().filter(|p| *p == Place::Drop)).collect();
+                return Some(Candidate { id: n.id.clone(), topic: topic.label.clone(), allowed });
+            }
+            let grouped = parent.group.is_some() && column_of(parent, scene).is_none();
+            Some(Candidate { id: n.id.clone(), topic: parent.label.clone(), allowed: allowed(graph, n, scene, grouped) })
         })
         .collect()
 }
@@ -208,8 +247,8 @@ fn meaning(place: Place, english: bool) -> &'static str {
         (Place::Column(Role::Followup), false) => "要回头跟进的学生或事",
         (Place::Keep, true) => "stays in its topic: a fact, idea, reason, option, or anything you are not sure of",
         (Place::Keep, false) => "留在原话题：事实、想法、理由、方案，或拿不准的",
-        (Place::Drop, true) => "small talk or filler with nothing in it (greetings, \"okay\", \"let's see\", thanks)",
-        (Place::Drop, false) => "寒暄、口头禅、没有内容的话（你好、好的、我看看、谢谢）",
+        (Place::Drop, true) => "small talk, filler or a remark off the meeting's subject (greetings, \"okay\", \"let's see\", thanks, jokes, an ice-breaker game)",
+        (Place::Drop, false) => "寒暄、口头禅、跑题的闲话（你好、好的、我看看、谢谢、玩笑、暖场游戏）",
     }
 }
 
@@ -567,12 +606,18 @@ mod tests {
         let g = board();
         let allowed = |label: &str| candidates(&g, Scene::General).into_iter().find(|c| c.id == id(&g, label)).unwrap().allowed;
         let col = Place::Column;
-        assert_eq!(allowed("Price 25 euro"), [Place::Keep, col(Role::Decision), col(Role::Action), col(Role::Given)], "a figure may be a given, never small talk");
+        assert_eq!(allowed("Price 25 euro"), [Place::Keep, col(Role::Given)], "a figure may be a given, never small talk; nothing says it was decided or is a task");
         assert_eq!(allowed("Decided: build cost 12.50 euro"), [Place::Keep, col(Role::Decision)]);
         assert_eq!(allowed("Undercut the shops?"), [Place::Keep, col(Role::Open), Place::Drop]);
         assert_eq!(allowed("flip top"), [Place::Keep], "a struck option stays where it is");
         assert_eq!(allowed("Sarah · send the figures"), [Place::Keep, col(Role::Action)]);
         assert!(allowed("okay let's see").contains(&Place::Drop));
+        // A detail further down may only stay or go.
+        let mut deep = g.clone();
+        deep.apply(&parse_ops("K 「rubber case」 「we will decide on friday」\nK 「rubber case」 「ha」"));
+        let of = |label: &str| candidates(&deep, Scene::General).into_iter().find(|c| c.id == id(&deep, label)).unwrap().allowed;
+        assert_eq!(of("we will decide on friday"), [Place::Keep, Place::Drop]);
+        assert_eq!(of("ha"), [Place::Keep, Place::Drop]);
         // A scene without a decision column offers none.
         assert!(!candidates(&g, Scene::Team).iter().any(|c| c.allowed.contains(&col(Role::Action))));
     }
