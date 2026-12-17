@@ -8,6 +8,8 @@
 //!              runs it with a local model: the rule pass, then the model's arrangement; see tidy_eval.rs.
 //!   board-svg <root> <boards.json> <out dir>   Boards drawn as the app draws them, as SVG with a box over every
 //!              node to point at; see board_svg.rs.
+//!   board-shape <rows.json> [<field>...]   Each row's board (`graph`, or each field named) measured for concision
+//!              and structure, as JSON lines; see board_shape.rs.
 //!   eval-report <root> <out.html> [--history <dir>] [--price <label>=<hit>,<miss>,<out>]... <summary.json>...
 //!              Runs side by side, cost, the trend over earlier reports and every case, as a page to print.
 //!   fetch voice | search | pdfium [platform] | llama [platform] | glyphs
@@ -29,6 +31,7 @@
 
 mod agent_eval;
 mod ask;
+mod board_shape;
 mod board_svg;
 mod eval_report;
 mod check;
@@ -57,6 +60,7 @@ fn main() -> Result<()> {
         Some("check") => check::run(args),
         Some("agent-eval") => agent_eval::run(args),
         Some("ask") => ask::run(args),
+        Some("board-shape") => board_shape::run(args),
         Some("board-svg") => board_svg::run(args),
         Some("eval-report") => eval_report::run(args),
         Some("summary-eval") => summary_eval::run(args),

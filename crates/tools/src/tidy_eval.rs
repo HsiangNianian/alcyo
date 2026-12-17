@@ -125,6 +125,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             "embed_tidy": asked,
             "scene": scene.id(),
             "strip": sorted,
+            "shape_before": crate::board_shape::shape(&graph),
+            "shape": crate::board_shape::shape(&after),
         }));
     }
     std::fs::write(&out, serde_json::to_vec(&done)?)?;

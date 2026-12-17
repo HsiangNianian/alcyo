@@ -314,6 +314,7 @@ fn run_case(case: &Case, root: &Path, options: &Options) -> Result<Run> {
     let row = json!({
         "id": case.id,
         "graph": graph,
+        "shape": crate::board_shape::shape(&graph),
         "final_soft": last.soft,
         "final_hard": last.hard,
         "fit_zoom": last.fit_zoom,
