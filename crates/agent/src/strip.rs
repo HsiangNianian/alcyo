@@ -9,7 +9,7 @@
 //! only says where each note goes, one word for each, held by a grammar to the places that note may take
 //! ([`allowed`]). A struck option stays in its topic, a note with the to-do box can only be a task, a question only
 //! open, a figure given from outside only a given; a note can be dropped as small talk only when it holds no number,
-//! no mark, no status and nothing under it. Nothing is written but the columns' titles.
+//! no mark, no status and nothing under it, and is short. Nothing is written but the columns' titles.
 //!
 //! Notes are merged only when they say the same near enough word for word, or above a strict cosine of the
 //! embedding model with no difference in negation or numbers ([`same_point`]); never a struck one with one that is
@@ -119,6 +119,21 @@ fn has_number(text: &str) -> bool {
     text.chars().any(|c| c.is_ascii_digit() || HAN.contains(c)) || text.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| WORDS.contains(&w))
 }
 
+/// A figure, as a given or a milestone holds one: digits, or Chinese numerals other than 一 (which most words have).
+fn has_figure(text: &str) -> bool {
+    text.chars().any(|c| c.is_ascii_digit() || "零二两三四五六七八九十百千万亿半".contains(c))
+}
+
+/// Whether a note is short enough to be small talk: a few words, or a dozen characters. A longer one says something,
+/// however off the subject it seems, and stays.
+fn short(text: &str) -> bool {
+    if text.chars().any(alcyo_board::graph::is_han) {
+        text.chars().filter(|c| c.is_alphanumeric()).count() <= 12
+    } else {
+        text.split_whitespace().count() <= 6
+    }
+}
+
 fn is_question(node: &NodeData) -> bool {
     node.kind == Kind::Question || node.label.trim_end().ends_with(['?', '？'])
 }
@@ -165,10 +180,10 @@ pub fn allowed(graph: &Graph, node: &NodeData, scene: Scene, grouped: bool) -> V
         let fits = match column.role {
             Role::Decision => statement && !todo && settled(node),
             Role::Action | Role::Followup => node.kind == Kind::Item && !question && task(node),
-            Role::Milestone => node.kind == Kind::Item && !question && number,
+            Role::Milestone => node.kind == Kind::Item && !question && has_figure(&node.label),
             Role::Open | Role::Question => question,
             Role::Blocker => question || node.kind == Kind::Item,
-            Role::Given => statement && number && !todo && !decided(node),
+            Role::Given => statement && has_figure(&node.label) && !todo && !decided(node),
             Role::Key => !question,
         };
         // A point written as decided can only be a decision, or stay; one with the to-do box only a task.
@@ -178,7 +193,7 @@ pub fn allowed(graph: &Graph, node: &NodeData, scene: Scene, grouped: bool) -> V
         }
     }
     let has_children = graph.nodes.iter().any(|n| n.parent.as_deref() == Some(node.id.as_str()));
-    let plain = node.marks.is_empty() && node.icon.is_none() && status_of_node(node).is_none() && !number && !has_children;
+    let plain = node.marks.is_empty() && node.icon.is_none() && status_of_node(node).is_none() && !number && !has_children && short(&node.label);
     if plain && matches!(node.kind, Kind::Item | Kind::Note | Kind::Question) {
         out.push(Place::Drop);
     }
