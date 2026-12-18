@@ -191,28 +191,33 @@ fn closing_saved<E>(saved: Result<(), E>, refused: bool) -> Closing<E> {
 /// room left to be read.
 const MAIN_SIZE: (f32, f32) = (1360.0, 860.0);
 const MAIN_MIN: (f32, f32) = (720.0, 480.0);
-/// On Windows the window's resize border lies outside what it draws and counts against the room, about 8 px at either
-/// side and below and 4 above (GetWindowRect of the window at 0, 0 began at -8, -4).
-const WINDOWS_FRAME: (f32, f32) = (16.0, 12.0);
+/// On Windows the bounds a window is given are what it draws; its resize border lies outside them, unseen but still
+/// what is grabbed to resize it: 8 px at the left, 4 above, 8 at the right and 8 below (GetWindowRect of a window drawn
+/// from 0, 0 began at -8, -4). Left, top, right, bottom.
+const WINDOWS_FRAME: [f32; 4] = [8.0, 4.0, 8.0, 8.0];
 
 /// Where the main window opens, from what the primary display leaves clear of the taskbar or the Dock (`visible`: x,
-/// y, width, height), and whether maximized. With room, the usual size, at the corner (on Windows, the corner of that
-/// room). Without,
-/// the size is what the room holds (never under the least), in the middle of it; on Windows it opens maximized
-/// instead, as its own maximize button does, and that is the size it is restored to, so restoring stays clear of
-/// the taskbar too. Not known (none, or empty), as it always has.
+/// y, width, height), and whether maximized. With room, as it always has: the usual size, at the corner. Without, the
+/// size is what the room holds (never under the least), in the middle of it; on Windows it opens maximized instead,
+/// as its own maximize button does, and that is the size it is restored to, its border too inside the room, so
+/// restoring stays clear of the taskbar and can be resized from every edge. Not known (none, or empty), as it always
+/// has.
+///
+/// On Windows the place is counted from the corner of the room, not of the screen: the toolkit gives it to the
+/// system as the window's placement (SetWindowPlacement), which reads it so, and a taskbar at the left or the top is
+/// already kept clear of. Elsewhere it is on the screen, and a Mac keeps a window off its menu bar itself.
 fn main_window_place(visible: Option<[f32; 4]>, windows: bool) -> ([f32; 4], bool) {
     let usual = [0.0, 0.0, MAIN_SIZE.0, MAIN_SIZE.1];
     let Some([x, y, w, h]) = visible.filter(|v| v[2] > 0.0 && v[3] > 0.0) else { return (usual, false) };
-    let (frame_w, frame_h) = if windows { WINDOWS_FRAME } else { (0.0, 0.0) };
-    if MAIN_SIZE.0 + frame_w <= w && MAIN_SIZE.1 + frame_h <= h {
-        // On Windows at the corner of what the taskbar leaves, not of the screen, which a taskbar at the left or the
-        // top covers; elsewhere as it always has (a Mac keeps a window off its menu bar itself).
-        return (if windows { [x, y, MAIN_SIZE.0, MAIN_SIZE.1] } else { usual }, false);
+    let ([left, top, right, bottom], corner) = if windows { (WINDOWS_FRAME, [0.0, 0.0]) } else { ([0.0; 4], [x, y]) };
+    // At the corner, as always: the border left of and above it was always off the room; the rest must be in it.
+    if MAIN_SIZE.0 + right <= w && MAIN_SIZE.1 + bottom <= h {
+        return (usual, false);
     }
-    let width = (w - frame_w).min(MAIN_SIZE.0).max(MAIN_MIN.0);
-    let height = (h - frame_h).min(MAIN_SIZE.1).max(MAIN_MIN.1);
-    ([x + ((w - width) / 2.0).max(0.0), y + ((h - height) / 2.0).max(0.0), width, height], windows)
+    let (room_w, room_h) = (w - left - right, h - top - bottom);
+    let width = room_w.min(MAIN_SIZE.0).max(MAIN_MIN.0);
+    let height = room_h.min(MAIN_SIZE.1).max(MAIN_MIN.1);
+    ([corner[0] + left + ((room_w - width) / 2.0).max(0.0), corner[1] + top + ((room_h - height) / 2.0).max(0.0), width, height], windows)
 }
 
 /// Whether a sentence heard ends the draft shown: one of this meeting's, for the stretch drafted or a later one.
@@ -14242,21 +14247,33 @@ mod tests {
 
     #[test]
     fn the_main_window_fits_the_room_the_taskbar_leaves() {
-        use super::{main_window_place, MAIN_MIN};
-        // Windows, 1280 × 800 with a 40 px taskbar: maximized, and restored to a size clear of the taskbar.
-        let ([x, y, w, h], maximized) = main_window_place(Some([0.0, 0.0, 1280.0, 760.0]), true);
+        use super::{main_window_place, MAIN_MIN, WINDOWS_FRAME};
+        let [left, top, right, bottom] = WINDOWS_FRAME;
+        // Windows, 1280 × 800 with its taskbar below (760 clear): maximized, restored to what the room holds with the
+        // border in it too, counted from the room's corner: the whole window, border and all, is the room.
+        let (b, maximized) = main_window_place(Some([0.0, 0.0, 1280.0, 760.0]), true);
         assert!(maximized);
-        assert!(x >= 0.0 && y >= 0.0 && x + w + 16.0 <= 1280.0 + 0.5 && y + h + 12.0 <= 760.0 + 0.5, "{x} {y} {w} {h}");
-        // A big screen: the usual size, as it always was.
+        assert_eq!(b, [8.0, 4.0, 1264.0, 748.0]);
+        assert_eq!([b[0] - left, b[1] - top, b[0] + b[2] + right, b[1] + b[3] + bottom], [0.0, 0.0, 1280.0, 760.0]);
+        // The taskbar at the left of that screen: the same, counted from the room's corner, which the system puts
+        // right of the taskbar; the room narrower.
+        let (b, maximized) = main_window_place(Some([62.0, 0.0, 1218.0, 800.0]), true);
+        assert!(maximized);
+        assert_eq!(b, [8.0, 4.0, 1202.0, 788.0]);
+        assert_eq!([b[0] - left, b[1] - top, b[0] + b[2] + right, b[1] + b[3] + bottom], [0.0, 0.0, 1218.0, 800.0]);
+        // At the top.
+        assert_eq!(main_window_place(Some([0.0, 48.0, 1280.0, 752.0]), true), ([8.0, 4.0, 1264.0, 740.0], true));
+        // A big screen, the taskbar anywhere: the usual size at the room's corner, as it always was.
         assert_eq!(main_window_place(Some([0.0, 0.0, 2560.0, 1400.0]), true), ([0.0, 0.0, 1360.0, 860.0], false));
-        // Windows with its taskbar at the left (or the top): at the corner of what it leaves, the size the same.
-        assert_eq!(main_window_place(Some([62.0, 0.0, 2498.0, 1440.0]), true), ([62.0, 0.0, 1360.0, 860.0], false));
-        assert_eq!(main_window_place(Some([0.0, 48.0, 2560.0, 1392.0]), true), ([0.0, 48.0, 1360.0, 860.0], false));
+        assert_eq!(main_window_place(Some([62.0, 0.0, 2498.0, 1440.0]), true), ([0.0, 0.0, 1360.0, 860.0], false));
+        // Just room: the border right of and below it inside, as the corner leaves it; one pixel less is not room.
+        assert_eq!(main_window_place(Some([0.0, 0.0, 1368.0, 868.0]), true).1, false);
+        assert!(main_window_place(Some([0.0, 0.0, 1367.0, 868.0]), true).1);
         // A Mac as it always was, its menu bar left to the system.
         assert_eq!(main_window_place(Some([0.0, 25.0, 1512.0, 920.0]), false), ([0.0, 0.0, 1360.0, 860.0], false));
-        // A Mac or Linux screen too small: windowed, within the room, nothing maximized.
-        let ([x, y, w, h], maximized) = main_window_place(Some([0.0, 25.0, 1280.0, 775.0]), false);
-        assert!(!maximized && y >= 25.0 && w <= 1280.0 && y + h <= 800.0, "{x} {y} {w} {h}");
+        // A Mac or Linux screen too small: windowed, on the screen, in the middle of the room, nothing maximized.
+        assert_eq!(main_window_place(Some([0.0, 25.0, 1280.0, 775.0]), false), ([0.0, 25.0, 1280.0, 775.0], false));
+        assert_eq!(main_window_place(Some([100.0, 25.0, 1300.0, 800.0]), false), ([100.0, 25.0, 1300.0, 800.0], false));
         // Never under the least the window may be.
         let (b, _) = main_window_place(Some([0.0, 0.0, 640.0, 400.0]), true);
         assert_eq!((b[2], b[3]), MAIN_MIN);
