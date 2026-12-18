@@ -47,6 +47,13 @@ pub fn is_gone(line: &Value) -> bool {
     line["deleted"].as_bool().unwrap_or(false) || !line["mergedInto"].is_null()
 }
 
+/// A place kept for a sentence taken as a command over a circle, in case it is added to the transcript after all
+/// (`Live::hold_line`): deleted, so gone to every reader, and without words, speaker or anything else of the
+/// sentence. Only told apart from a deleted line, which always has its words, where it must not count at all.
+pub fn is_held(line: &Value) -> bool {
+    line["deleted"].as_bool().unwrap_or(false) && line.get("text").is_none()
+}
+
 /// The lines a reader sees, with their places in the meeting: every line but the gone ones.
 pub fn shown(lines: &[Value]) -> impl Iterator<Item = (usize, &Value)> {
     lines.iter().enumerate().filter(|(_, l)| !is_gone(l))

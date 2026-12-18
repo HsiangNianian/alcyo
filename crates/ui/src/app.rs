@@ -3684,9 +3684,13 @@ impl Workbench {
     /// A line was just added: type it in if it was heard, and keep the newest line in view unless the reader
     /// has scrolled back through the meeting.
     fn line_arrived(&mut self, animate: bool) {
+        self.line_arrived_at(self.live.lines.len().saturating_sub(1), animate);
+    }
+
+    /// The same for the line at `line`: the last, or one put back in its place.
+    fn line_arrived_at(&mut self, line: usize, animate: bool) {
         self.transcript_grew();
         let follow = self.near_transcript_tail();
-        let line = self.live.lines.len().saturating_sub(1);
         self.typing.retain(|t| t.line != line);
         self.typing.push(Typing { line, started: Instant::now(), animate, follow });
     }
@@ -8536,6 +8540,14 @@ impl Workbench {
 
     /// A sentence heard for the meeting: a line of the transcript, and what the board model hears next.
     pub(super) fn hear_sentence(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, said: Option<[u64; 2]>, cx: &mut Context<Self>) {
+        self.hear_line(meeting, sentence, said, None, cx);
+    }
+
+    /// A sentence heard, as a line: at the end, or, once taken for a command over a circle and now added to the
+    /// transcript, in the place `held` kept for it (`Live::into_held`), with the stretch it was said over then. It
+    /// is added as any line is (who said it, names put right, what was heard, who else spoke), then put there; on
+    /// another page than its place's it stays at the end, as before.
+    pub(super) fn hear_line(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, said: Option<[u64; 2]>, held: Option<&ipad_card::Held>, cx: &mut Context<Self>) {
         // A line between: the next command is no slice of the last one's sentence.
         self.circle_tail = None;
         let speaker = self.who_spoke(sentence.voiceprint.as_deref(), sentence.seconds, sentence.slot);
@@ -8547,11 +8559,12 @@ impl Workbench {
             "engine": format!("{:?}", sentence.engine), "asr_ms": sentence.asr_ms as u64, "speaker": speaker, "slot": sentence.slot, "also": also,
             "final": true, "chars": sentence.text.chars().count(),
         }));
-        let id = self.add_heard_line(speaker.as_deref(), &sentence.text, Some(sentence.asr_ms));
+        let mut id = self.add_heard_line(speaker.as_deref(), &sentence.text, Some(sentence.asr_ms));
         // The stretch it was said over, for the replay's track and the board's steps (steps.rs).
         if let Some(i) = self.live.line_index(&id) {
             if let Some(at) = self.live.lines[i]["at"].as_u64() {
-                self.live.lines[i]["said"] = serde_json::json!(said_over(said.filter(|_| self.live.clock.is_none()), at, sentence.ended.elapsed().as_millis() as u64, sentence.seconds));
+                let over = held.map_or_else(|| said_over(said.filter(|_| self.live.clock.is_none()), at, sentence.ended.elapsed().as_millis() as u64, sentence.seconds), |h| h.said);
+                self.live.lines[i]["said"] = serde_json::json!(over);
             }
         }
         // Names written the saved people's way reach the board as the transcript has them.
@@ -8559,10 +8572,29 @@ impl Workbench {
             sentence.text = written;
         }
         self.live.mark_also(&also);
-        self.line_arrived(true);
         self.keep_heard_text();
-        if self.follow_pages(&sentence.text, cx) {
-            return;
+        // Back in its place, it asks nothing of the pages: it was said before what came since.
+        let placed = held.filter(|h| h.live == self.live.id()).and_then(|h| Some((h, self.live.into_held(&h.id, h.page)?)));
+        match placed {
+            Some((h, i)) => {
+                id = h.id.clone();
+                self.line_arrived_at(i, true);
+                // Something was said after it meanwhile: written as said then, heard by the model in its place, and no
+                // new turn for the board, which a decision since may have overtaken. Said so, after what undo said.
+                if self.live.written_late(i) {
+                    self.sync_history();
+                    let late = t("lasso-written-late").to_string();
+                    self.notice = Some(self.notice.take().map_or_else(|| late.clone(), |undo| format!("{undo} {late}")));
+                    cx.notify();
+                    return;
+                }
+            }
+            None => {
+                self.line_arrived(true);
+                if self.follow_pages(&sentence.text, cx) {
+                    return;
+                }
+            }
         }
         let renames = self.session().renames_seen();
         let line = Utterance { speaker, text: sentence.text, pointing: self.take_pointing() };
