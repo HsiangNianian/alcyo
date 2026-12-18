@@ -5,7 +5,9 @@
 # 26 (arm64), macOS 15 (Intel) and Windows Server 2022, the ZIP for that machine is downloaded from the Release's own
 # address, checked against the size and SHA-256 digest GitHub recorded for the asset, and unpacked into a new folder
 # with a space in its path. macOS's signature and Gatekeeper must accept the app before it is run (and a disk image,
-# when the Release has one, must have its ticket stapled); --version must say the tag's version and --self-check
+# when the Release has one, must have its ticket stapled; how long Gatekeeper took, what it judged by and whether the
+# ZIP's app carries a ticket are said, and a copy of the app is stapled and zipped again as a trial that decides
+# nothing); --version must say the tag's version and --self-check
 # report every check passed; and the app, with new empty data and settings folders (no model, nothing listened to),
 # must keep a window on screen for five seconds running, found by its process id (macOS: the system's window list;
 # Windows: the process's main window). No window, an exit, a crash and no window list are told apart. Then, with other
@@ -175,12 +177,63 @@ jobs:
         run: |
           set -uo pipefail
           failed=0
+          # A command, its output to a file, stopped after <limit> s: prints "<exit> <seconds>", or "timeout <limit>".
+          timed() {
+            local limit=$1 out=$2 start pid n=0
+            shift 2
+            start=$(date +%s)
+            "$@" > "$out" 2>&1 &
+            pid=$!
+            while kill -0 "$pid" 2>/dev/null; do
+              if [ "$n" -ge "$limit" ]; then
+                kill -TERM "$pid" 2>/dev/null; sleep 1; kill -KILL "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+                echo "timeout $limit"; return
+              fi
+              sleep 1; n=$((n + 1))
+            done
+            wait "$pid"
+            echo "$? $(($(date +%s) - start))"
+          }
+          # What Gatekeeper said it judged by ("source="), and nothing else of its output: no path, no name.
+          source_of() { sed -n 's/^source=//p' "$1" | head -n 1 | tr -cd '[:alnum:] ._()-' | cut -c1-60; }
+          cdhash() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p' | head -n 1 | tr -cd '0-9a-f'; }
+          diag="$ROOT/gatekeeper"
+          mkdir -p "$diag"
           if codesign --verify --deep --strict "$APP" > /dev/null 2>&1; then echo "codesign=ok" >> "$RESULT"; else echo "codesign=FAILED" >> "$RESULT"; failed=1; fi
           echo "signed_by=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -n 1)" >> "$RESULT"
-          if spctl --assess --type execute "$APP" > /dev/null 2>&1; then echo "gatekeeper=accepted" >> "$RESULT"; else echo "gatekeeper=REJECTED" >> "$RESULT"; failed=1; fi
+          # The first assessment of the downloaded app, as before, and how long it took and what it judged by.
+          read -r code secs <<< "$(timed 180 "$diag/assess.txt" spctl --assess --type execute --verbose=4 "$APP")"
+          if [ "$code" = 0 ]; then echo "gatekeeper=accepted" >> "$RESULT"; else echo "gatekeeper=REJECTED" >> "$RESULT"; failed=1; fi
+          echo "gatekeeper_detail=exit:$code secs:$secs source:$(source_of "$diag/assess.txt")" >> "$RESULT"
+          if xcrun stapler validate "$APP" > /dev/null 2>&1; then echo "zip_app_stapled=yes" >> "$RESULT"; else echo "zip_app_stapled=no" >> "$RESULT"; fi
           if [ -n "${DMG_SHA256:-}" ]; then
             if xcrun stapler validate "$ROOT/download/$DMG" > /dev/null 2>&1; then echo "dmg_stapled=ok" >> "$RESULT"; else echo "dmg_stapled=NO" >> "$RESULT"; failed=1; fi
           fi
+          # A trial only, never the package tested nor in place of it: a copy of the app with its notarization ticket
+          # stapled (Apple's way for an app shipped in a ZIP), zipped and unpacked again as a user's download would be.
+          # It needs Apple's ticket service; whatever it says, this step's result is the original app's alone.
+          trial="$ROOT/staple trial"
+          rm -rf "$trial" && mkdir -p "$trial/unpacked"
+          before=$(cdhash "$APP")
+          if ditto "$APP" "$trial/Alcyo.app" > /dev/null 2>&1; then
+            read -r code secs <<< "$(timed 120 "$diag/staple.txt" xcrun stapler staple "$trial/Alcyo.app")"
+            echo "trial_staple=exit:$code secs:$secs" >> "$RESULT"
+            if xcrun stapler validate "$trial/Alcyo.app" > /dev/null 2>&1; then echo "trial_stapled=yes" >> "$RESULT"; else echo "trial_stapled=no" >> "$RESULT"; fi
+            if ditto -c -k --keepParent "$trial/Alcyo.app" "$trial/Alcyo.zip" > /dev/null 2>&1 && ditto -x -k "$trial/Alcyo.zip" "$trial/unpacked" > /dev/null 2>&1; then
+              again="$trial/unpacked/Alcyo.app"
+              if codesign --verify --deep --strict "$again" > /dev/null 2>&1; then sig=ok; else sig=FAILED; fi
+              if [ -n "$before" ] && [ "$(cdhash "$again")" = "$before" ]; then same=same; else same=DIFFERS; fi
+              if xcrun stapler validate "$again" > /dev/null 2>&1; then kept=yes; else kept=no; fi
+              read -r code secs <<< "$(timed 180 "$diag/trial-assess.txt" spctl --assess --type execute --verbose=4 "$again")"
+              echo "trial_rezipped=codesign:$sig cdhash:$same stapled:$kept gatekeeper_exit:$code secs:$secs source:$(source_of "$diag/trial-assess.txt")" >> "$RESULT"
+            else
+              echo "trial_rezipped=NOT-RUN (zip or unzip failed)" >> "$RESULT"
+            fi
+          else
+            echo "trial=NOT-RUN (copy failed)" >> "$RESULT"
+          fi
+          # The original app as downloaded, untouched by the trial.
+          [ "$(cdhash "$APP")" = "$before" ] || { echo "original_cdhash=CHANGED" >> "$RESULT"; failed=1; }
           exit $failed
 
       - name: --version and --self-check
