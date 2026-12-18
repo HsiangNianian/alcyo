@@ -7046,7 +7046,12 @@ impl Workbench {
         if !self.editable() {
             return;
         }
-        let mut graph = self.session().edit(ops);
+        let graph = self.session().edit(ops);
+        self.board_edited(graph, cx);
+    }
+
+    /// The session's board, changed by hand: shown, and kept in the meeting as one change, which one undo takes back.
+    fn board_edited(&mut self, mut graph: Graph, cx: &mut Context<Self>) {
         if graph.has_loose_anchors() {
             let before = self.ink.borrow().targets.clone();
             graph = self.session().settle_anchors(&before);
