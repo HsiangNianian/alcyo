@@ -1,11 +1,11 @@
-//! Leaving a meeting whose sound is kept, while its last sentences are still being heard.
+//! Leaving a meeting while its last sentences are still being heard.
 //!
-//! Kept to a file, listening stops as the meeting is left (`leave`), and what the ear still holds of it comes a moment
-//! later: said with that meeting ([`crate::pipeline::Event::Spoken`]), it would arrive when another is open and be lost.
-//! So the window stays on the meeting until the ear has heard it to its end ([`crate::pipeline::Event::HeardToEnd`]),
-//! then goes on to what was asked: another meeting opens by itself. It never gives up on its own: after a while it
-//! says it is taking long, and switching now, with what is unfinished not kept, is the person's choice, as is staying.
-//! Not kept, listening goes on into the next meeting as before, and nothing waits.
+//! Listening stops as the meeting is left (`leave`; the next meeting opens quiet), and what the ear still holds of it
+//! comes a moment later: said with that meeting ([`crate::pipeline::Event::Spoken`]), it would arrive when another is
+//! open and be lost. So the window stays on the meeting until the ear has heard it to its end
+//! ([`crate::pipeline::Event::HeardToEnd`]), then goes on to what was asked: another meeting opens by itself. It never
+//! gives up on its own: after a while it says it is taking long, and switching now, with what is unfinished not kept,
+//! is the person's choice, as is staying.
 
 use super::*;
 use gpui_kit::AnyElement;
@@ -30,17 +30,17 @@ pub(super) struct TailWait {
 /// After this, the wait says it is taking long, and goes on waiting.
 const LONG: Duration = Duration::from_secs(30);
 
-/// Whether leaving waits: for kept sound still being heard, unless switching now was chosen.
-fn must_wait(hearing_kept_sound: bool, switch_now: bool) -> bool {
-    hearing_kept_sound && !switch_now
+/// Whether leaving waits: for sound still being heard, unless switching now was chosen.
+fn must_wait(hearing: bool, switch_now: bool) -> bool {
+    hearing && !switch_now
 }
 
 impl Workbench {
-    /// Leaving, for `next`: whether to go on now. Not when kept sound is still being heard; then the window waits on
+    /// Leaving, for `next`: whether to go on now. Not when sound is still being heard; then the window waits on
     /// this meeting and does `next` itself once it is heard to its end. Without `next` (an update's restart, a fresh
     /// import), it says to try again then, and does not do it later on its own.
     pub(super) fn tail_holds(&mut self, next: Option<Next>) -> bool {
-        if !must_wait(self.pipeline.hearing_kept_sound(), std::mem::take(&mut self.tail_switch_now)) {
+        if !must_wait(self.pipeline.hearing_the_tail(), std::mem::take(&mut self.tail_switch_now)) {
             self.tail_wait = None;
             return false;
         }
@@ -50,10 +50,10 @@ impl Workbench {
         true
     }
 
-    /// Kept `stream` is heard to its end, its sentences taken in before this: on to what leaving was for, if nothing
+    /// `stream` is heard to its end, its sentences taken in before this: on to what leaving was for, if nothing
     /// more is still being heard. An old listening's end does not let go of a newer one's.
     pub(super) fn tail_heard(&mut self, stream: u64, cx: &mut Context<Self>) {
-        if !self.pipeline.heard_to_end(stream) || self.pipeline.hearing_kept_sound() {
+        if !self.pipeline.heard_to_end(stream) || self.pipeline.hearing_the_tail() {
             return;
         }
         let Some(wait) = self.tail_wait.take() else { return };
@@ -137,9 +137,9 @@ mod tests {
     use super::must_wait;
 
     #[test]
-    fn leaving_waits_only_for_kept_sound_still_heard_and_not_when_told_to_go() {
-        assert!(must_wait(true, false), "kept sound still being heard: wait");
+    fn leaving_waits_only_for_sound_still_heard_and_not_when_told_to_go() {
+        assert!(must_wait(true, false), "sound still being heard: wait");
         assert!(!must_wait(true, true), "switching now was chosen");
-        assert!(!must_wait(false, false), "nothing kept is being heard: leave as before");
+        assert!(!must_wait(false, false), "nothing is being heard: leave as before");
     }
 }

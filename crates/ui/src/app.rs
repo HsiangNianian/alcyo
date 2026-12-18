@@ -5599,10 +5599,11 @@ impl Workbench {
         self.leave_for(None)
     }
 
-    /// Leaving, for `next`, which is done by itself if the meeting's kept sound must be heard to its end first.
+    /// Leaving, for `next`, which is done by itself if the meeting's sound must be heard to its end first.
     fn leave_for(&mut self, next: Option<tail_wait::Next>) -> bool {
-        // Listening stops before the meeting is saved, so audio kept of it is noted in it.
-        if self.pipeline.listening() && self.keeping.is_some() {
+        // Listening stops before the meeting is saved, so its time and audio kept of it are noted in it, and its last
+        // sentences come to it (the next meeting opens quiet: `show`).
+        if self.pipeline.listening() {
             self.toggle_mic();
         }
         // Its last sentences, still being heard, are this meeting's: the window stays for them (tail_wait.rs).
