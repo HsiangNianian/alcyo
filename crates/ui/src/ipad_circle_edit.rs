@@ -25,9 +25,49 @@ pub(crate) struct CircleEdit {
     pointed: Vec<String>,
     before: Graph,
     phase: EditPhase,
-    /// Where a request for the model goes has been put in front of the user: the first Preview or Enter that would
-    /// send one only says so, the next sends it.
-    told: bool,
+    /// What was typed, and where it would go, when that was put in front of the user: the first Preview or Return
+    /// that would send it to a model only says so, and only Send, tapped, then sends it, while those words and
+    /// that place are what the card shows. Changing the words, or a failure, asks again.
+    told: Option<(String, String)>,
+}
+
+/// How a request was given: Return in its field, or the card's button tapped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Press {
+    Key,
+    Button,
+}
+
+/// What a request the model would read does now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ModelStep {
+    /// Say where it goes; nothing is sent.
+    Tell,
+    /// Send it.
+    Send,
+    /// Nothing: where it goes is said, and only Send, tapped, sends it.
+    Hold,
+}
+
+/// What a request for the model does, given how it was given, whether where it goes (`goes`, none when nothing
+/// would leave: no model set up) was said for these words (`told`). Return never sends to a model.
+pub(crate) fn model_step(press: Press, told: bool, goes: bool) -> ModelStep {
+    match (goes, told, press) {
+        (false, _, _) => ModelStep::Send,
+        (true, false, _) => ModelStep::Tell,
+        (true, true, Press::Button) => ModelStep::Send,
+        (true, true, Press::Key) => ModelStep::Hold,
+    }
+}
+
+/// Whether Return does anything at `phase`: a preview is made only by Apply, and a question asked is waited for.
+fn key_acts(phase: &EditPhase) -> bool {
+    matches!(phase, EditPhase::Typing | EditPhase::Failed(_))
+}
+
+/// Whether where `text` goes, `goes`, is what was told.
+fn told_for(told: Option<&(String, String)>, text: &str, goes: Option<&str>) -> bool {
+    matches!((told, goes), (Some((said, place)), Some(goes)) if said == text && place == goes)
 }
 
 pub(crate) enum EditPhase {
@@ -79,7 +119,7 @@ impl Workbench {
             state.set_placeholder(example, window, cx);
             state.focus(window, cx);
         });
-        self.circle_edit = Some(CircleEdit { seq: 0, meeting: self.session().meeting(), page: self.live.page(), pointed, before: self.live.graph.clone(), phase: EditPhase::Typing, told: false });
+        self.circle_edit = Some(CircleEdit { seq: 0, meeting: self.session().meeting(), page: self.live.page(), pointed, before: self.live.graph.clone(), phase: EditPhase::Typing, told: None });
         cx.notify();
     }
 
@@ -94,15 +134,18 @@ impl Workbench {
         if let Some(edit) = self.circle_edit.as_mut() {
             edit.seq = 0;
             edit.phase = EditPhase::Typing;
+            edit.told = None;
         }
         cx.notify();
     }
 
-    /// Send what was typed: one topic goes to its alert; what the card does is read here; else the model is asked.
-    pub(super) fn send_circle_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Send what was typed: one topic goes to its alert; what the card does is read here; else the model is asked,
+    /// only by Send tapped once where it goes was said for these words (`model_step`). Return over a preview, or
+    /// while asking, does nothing: a preview is made only by Apply.
+    pub(super) fn send_circle_edit(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.circle_request.read(cx).value().trim().to_string();
         let Some(edit) = self.circle_edit.as_ref() else { return };
-        if text.is_empty() || matches!(edit.phase, EditPhase::Asking) {
+        if text.is_empty() || matches!(edit.phase, EditPhase::Asking) || (press == Press::Key && !key_acts(&edit.phase)) {
             return;
         }
         if !self.circle_edit_holds(edit) {
@@ -150,14 +193,21 @@ impl Workbench {
             }
             // More than the model may be asked about at once: said, not cut down to what fits.
             None if !model_may_take(pointed.len()) => self.circle_edit_failed("circle-too-many-for-model", cx),
-            // The first time this card would send to a model, where it goes is said and nothing is sent yet.
-            None if self.circle_edit.as_ref().is_some_and(|e| !e.told) && self.circle_edit_goes(cx).is_some() => {
-                if let Some(edit) = self.circle_edit.as_mut() {
-                    edit.told = true;
-                }
-                cx.notify();
-            }
+            // Where it goes is said first, and nothing is sent; then only Send, tapped, sends these words there.
             None => {
+                let goes = self.circle_edit_goes(cx);
+                match model_step(press, self.circle_edit_told(cx), goes.is_some()) {
+                    ModelStep::Tell => {
+                        if let Some(edit) = self.circle_edit.as_mut() {
+                            edit.told = goes.map(|goes| (text.clone(), goes));
+                            edit.phase = EditPhase::Typing;
+                        }
+                        cx.notify();
+                        return;
+                    }
+                    ModelStep::Hold => return,
+                    ModelStep::Send => {}
+                }
                 self.lasso_seq += 1;
                 let seq = self.lasso_seq;
                 if let Some(edit) = self.circle_edit.as_mut() {
@@ -191,7 +241,8 @@ impl Workbench {
             }
             Ok(_) => self.circle_edit_failed("circle-edit-not-understood", cx),
             Err(error) => {
-                eprintln!("circle request: {error}");
+                // Why stays in this device's log, with no credentials; the card says only that it was not reached.
+                eprintln!("circle request: {}", super::without_credentials(&error));
                 self.circle_edit_failed("circle-edit-no-model", cx);
             }
         }
@@ -226,6 +277,7 @@ impl Workbench {
     fn circle_edit_failed(&mut self, why: &'static str, cx: &mut Context<Self>) {
         if let Some(edit) = self.circle_edit.as_mut() {
             edit.phase = EditPhase::Failed(why);
+            edit.told = None;
         }
         cx.notify();
     }
@@ -285,8 +337,15 @@ impl Workbench {
         Some(if self.session().local() { t("circle-edit-goes-local").to_string() } else { ta!("circle-edit-goes-remote", host = host_of(&self.form.saved.base_url).to_string()) })
     }
 
+    /// Whether where the words typed now would go was said for them.
+    fn circle_edit_told(&self, cx: &Context<Self>) -> bool {
+        let text = self.circle_request.read(cx).value().trim().to_string();
+        let goes = self.circle_edit_goes(cx);
+        told_for(self.circle_edit.as_ref().and_then(|e| e.told.as_ref()), &text, goes.as_deref())
+    }
+
     pub(super) fn ipad_circle_edit_alert(&self, f: &super::ipad::Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let goes = self.circle_edit.as_ref().filter(|e| matches!(e.phase, EditPhase::Typing | EditPhase::Asking)).and_then(|_| self.circle_edit_goes(cx));
+        let goes = self.circle_edit.as_ref().filter(|e| !matches!(e.phase, EditPhase::Preview { .. })).and_then(|_| self.circle_edit_goes(cx));
         let edit = self.circle_edit.as_ref()?;
         let p = pal();
         let dark = theme::is_dark();
@@ -301,8 +360,8 @@ impl Workbench {
         let answer = |id: &'static str, text: &'static str, color: u32, bold: bool| {
             div().id(id).flex_1().h(px(44.)).flex().items_center().justify_center().text_size(px(16.)).text_color(rgb(color)).when(bold, |d| d.font_weight(FontWeight::SEMIBOLD)).cursor_pointer().active(|d| d.bg(ipad_dialogs::well())).child(text)
         };
-        // Once where it goes has been said, the button sends it there.
-        let told = edit.told && goes.is_some();
+        // Once where it goes has been said for these words, the button sends it there.
+        let told = self.circle_edit_told(cx);
         let go = if preview { t("circle-edit-apply") } else if told { t("circle-edit-send-model") } else { t("circle-edit-send") };
         let enabled = !asking && (!preview || holds);
         let card = div()
@@ -351,7 +410,7 @@ impl Workbench {
                             if preview {
                                 this.apply_circle_edit(window, cx);
                             } else {
-                                this.send_circle_edit(window, cx);
+                                this.send_circle_edit(Press::Button, window, cx);
                             }
                         }))
                     })),
@@ -514,6 +573,33 @@ mod tests {
     }
 
     /// Every phrase the request and its preview use is said.
+    /// Seen: where it goes was said, the words changed or it failed, and the card said Preview with no place on it
+    /// yet a tap sent it; and Return over a preview asked again. Only Send, tapped, with the place said for these
+    /// words, sends; Return never does, and never applies.
+    #[test]
+    fn only_send_tapped_after_its_place_was_said_for_these_words_asks_the_model() {
+        use super::{key_acts, model_step, told_for, EditPhase, ModelStep, Press};
+        // Somewhere to go: said first, by either; then Send sends, Return holds, pressed as often as it is.
+        assert_eq!(model_step(Press::Key, false, true), ModelStep::Tell);
+        assert_eq!(model_step(Press::Button, false, true), ModelStep::Tell);
+        assert_eq!(model_step(Press::Key, true, true), ModelStep::Hold);
+        assert_eq!(model_step(Press::Button, true, true), ModelStep::Send);
+        // No model set up: nothing leaves, and it goes on as it did (to say it was not reached).
+        assert_eq!(model_step(Press::Key, false, false), ModelStep::Send);
+        // Told is for the words and the place it was said for.
+        let told = ("把这些连起来".to_string(), "llm.example".to_string());
+        assert!(told_for(Some(&told), "把这些连起来", Some("llm.example")));
+        assert!(!told_for(Some(&told), "把这些连起来吧", Some("llm.example")), "the words changed");
+        assert!(!told_for(Some(&told), "把这些连起来", Some("other.example")), "the place changed");
+        assert!(!told_for(Some(&told), "把这些连起来", None));
+        assert!(!told_for(None, "把这些连起来", Some("llm.example")), "after a failure, asked again");
+        // Return: a preview is applied only by Apply, and a question asked is waited for.
+        assert!(key_acts(&EditPhase::Typing));
+        assert!(key_acts(&EditPhase::Failed("circle-edit-no-model")));
+        assert!(!key_acts(&EditPhase::Asking));
+        assert!(!key_acts(&EditPhase::Preview { ops: vec![], changes: vec![] }));
+    }
+
     #[test]
     fn every_phrase_is_said() {
         for key in [
