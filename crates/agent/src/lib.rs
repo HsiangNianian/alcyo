@@ -1625,6 +1625,12 @@ pub fn no_model(message: &str) -> bool {
     message.contains(NO_MODEL)
 }
 
+/// Whether `message` is a local model's that was started and did not come up ([`NotUp`]): it ended while starting,
+/// as llama-server does on a file it cannot load, or never answered.
+pub fn did_not_start(message: &str) -> bool {
+    message.contains("llama-server exited during startup") || message.contains("timed out waiting for")
+}
+
 /// How many times a line is asked again when the local model was not there to answer it ([`unavailable`]).
 const UNAVAILABLE_RETRIES: u32 = 3;
 /// How long a line waits before it is asked again while the last local server is still stopping.
@@ -1689,6 +1695,12 @@ impl Model {
     /// any thread; the desktop's program is tied to the thread that starts it (PR_SET_PDEATHSIG), the session's.
     fn may_start_here(&self) -> bool {
         cfg!(any(target_os = "ios", feature = "embedded")) || *self.starter.lock().expect("starter lock") == Some(thread::current().id())
+    }
+
+    /// Forget that the local model failed to come up, so the next line that needs it starts it again at once rather
+    /// than after [`START_AGAIN_AFTER`]: asked for by hand (Retry).
+    fn forget_start_failure(&self) {
+        *self.failed.lock().expect("failed lock") = None;
     }
 
     /// Mark the model busy until the guard goes: a memory warning does not stop it meanwhile.
@@ -2983,6 +2995,11 @@ impl Session {
 
     /// Choose what draws the board from the next line on. A local server the new choice does not want is stopped now,
     /// on a thread of its own, rather than on the next line: a server still starting is waited for first.
+    /// The local model that failed to come up is started again for the next line that needs it (Retry).
+    pub fn start_again(&self) {
+        self.model.forget_start_failure();
+    }
+
     pub fn set_backend(&self, backend: Backend) {
         *self.backend.lock().expect("backend lock") = backend;
         let model = self.model.clone();

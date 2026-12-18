@@ -1762,6 +1762,15 @@ no-board-model-line-kept = No board model is set up yet. The line is kept: choos
 
 # The local board model failed to start (app.rs)
 board-model-did-not-start = The board model did not start
+board-model-did-not-start-retry = The board model did not start. Retry it in Settings › Model, or choose another model.
+board-model-did-not-start-line = The board model did not start, so this line was kept for later. Retry it in Settings › Model, or choose another model.
+model-did-not-start-short = Did not start
+model-did-not-start-hint = Its file may be incomplete, or this device can’t load it. Retry, choose another model, or see it under Storage.
+model-starts-again = It will start again for the next line that needs it.
+model-download-offline = Couldn’t reach the download servers. The network may be off or limited. What was downloaded is kept; tap Retry once you’re online to carry on.
+model-download-no-space = Not enough free space for this model. Make room under Storage, then tap Retry; what was downloaded is kept.
+model-download-check-failed = The downloaded file didn’t pass its check and was discarded. Tap Retry to download it again.
+model-download-failed = The download didn’t finish. What was downloaded is kept; tap Retry to carry on, or try again later.
 open-board-model-settings = Board model settings
 
 # A line asked for by hand that put nothing new on the board (app.rs)

@@ -2785,6 +2785,8 @@ struct Workbench {
     needs_model: bool,
     /// The model whose download failed last, whose row offers to retry it.
     download_failed: Option<String>,
+    /// Why that download stopped, as the words said for it ([`download_why`]).
+    download_why: Option<&'static str>,
     notice: Option<String>,
     /// The iPad's floating board (Picture in Picture).
     ipad_float: ipad_float::Float,
@@ -3390,7 +3392,44 @@ enum LineFailure {
     NoModel,
     /// The local model was not there to answer (stopped, ended, restarting).
     Unavailable,
+    /// The local model was started and did not come up: said plainly, with the way to its settings.
+    DidNotStart,
     Other,
+}
+
+/// What a board model's download that stopped says, as the key of its words: the network, the disk, a file that
+/// failed its check, or, when that cannot be told, a plain word that it did not finish. Each says what is kept and
+/// what Retry does.
+fn download_why(error: &str) -> &'static str {
+    let lower = error.to_lowercase();
+    let any = |signs: &[&str]| signs.iter().any(|sign| lower.contains(sign));
+    if any(&["not enough disk space", "no space left", "disk full", "os error 28", "os error 112", "os error 39"]) {
+        "model-download-no-space"
+    } else if any(&["failed verification"]) {
+        "model-download-check-failed"
+    } else if any(&["all download sources failed", "dns", "failed to lookup", "resolve", "connect", "timed out", "timeout", "unreachable", "network", "os error 51", "os error 60", "os error 61", "os error 65", "os error 101", "os error 110", "os error 111", "os error 113", "broken pipe", "reset by peer"]) {
+        "model-download-offline"
+    } else {
+        "model-download-failed"
+    }
+}
+
+/// `text` with no user or password left in an address in it (`scheme://user:pass@host` → `scheme://host`), for the
+/// log.
+fn without_credentials(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (head, tail) = rest.split_at(at + 3);
+        out.push_str(head);
+        let end = tail.find(|c: char| c == '/' || c.is_whitespace()).unwrap_or(tail.len());
+        rest = match tail[..end].rfind('@') {
+            Some(user) => &tail[user + 1..],
+            None => tail,
+        };
+    }
+    out.push_str(rest);
+    out
 }
 
 fn line_failure(message: &str) -> LineFailure {
@@ -3398,6 +3437,8 @@ fn line_failure(message: &str) -> LineFailure {
         LineFailure::NoModel
     } else if alcyo_agent::unavailable(message) {
         LineFailure::Unavailable
+    } else if alcyo_agent::did_not_start(message) {
+        LineFailure::DidNotStart
     } else {
         LineFailure::Other
     }
@@ -4265,6 +4306,7 @@ impl Workbench {
                             t("no-board-model-line-kept").to_string()
                         }
                         LineFailure::Unavailable => t("local-model-missed-lines").to_string(),
+                        LineFailure::DidNotStart => t("board-model-did-not-start-line").to_string(),
                         LineFailure::Other => crate::ta!("the-model-did-not-answer", error = format!("{message}")),
                     });
                 }
@@ -4334,7 +4376,9 @@ impl Workbench {
                 Event::Agent(Update::Broken(message)) | Event::Failed(message) => {
                     self.preparing = None;
                     eprintln!("failed: {message}");
-                    self.notice = Some(message);
+                    // The board model not coming up is said plainly, with the way to its settings beside it (the
+                    // notice's button); what llama-server said is in the log above.
+                    self.notice = Some(if alcyo_agent::did_not_start(&message) { t("board-model-did-not-start-retry").to_string() } else { message });
                 }
                 Event::Session(event) => self.session_changed(event),
                 Event::ResumeFailed { attempt, error } => self.resume_failed(attempt, error),
@@ -5540,9 +5584,15 @@ impl Workbench {
             }
             Ok(Outcome::Cancelled) => self.form.note = Some(t("paused-download-again-to-continue").into()),
             Err(error) => {
-                self.form.note = Some(error);
+                // Why, in words a person can act on; the error itself stays in this computer's log, its addresses
+                // without any user or password in them.
+                let why = download_why(&error);
+                eprintln!("model download failed: {}", without_credentials(&error));
+                alcyo_diag::event("model.download_failed", serde_json::json!({ "model": id, "why": why, "error": without_credentials(&error) }));
+                self.form.note = Some(t(why).to_string());
                 // Its row says Retry, which goes on from what was downloaded.
                 self.download_failed = Some(id.to_string());
+                self.download_why = Some(why);
             }
         }
     }
@@ -5765,6 +5815,7 @@ impl Workbench {
 
     fn start_download(&mut self, model: Model, cx: &mut Context<Self>) {
         self.download_failed = None;
+        self.download_why = None;
         self.begin_download(model);
         cx.notify();
     }
@@ -5925,6 +5976,17 @@ impl Workbench {
             SaveState::Failed(error) if self.dirty() => Err(error.clone()),
             _ => Ok(()),
         }
+    }
+
+    /// Retry a board model that did not start: it is started again for the next line that needs it, at once rather
+    /// than after the pause a failed start otherwise keeps. Nothing of its file is touched.
+    fn start_model_again(&mut self, cx: &mut Context<Self>) {
+        self.session().start_again();
+        if self.status == ModelStatus::Failed {
+            self.status = ModelStatus::Quiet;
+        }
+        self.form.note = Some(t("model-starts-again").to_string());
+        cx.notify();
     }
 
     fn apply_backend(&mut self) {
@@ -12238,6 +12300,7 @@ impl Workbench {
         let local_models = alcyo_models::catalog().into_iter().enumerate().map(|(i, model)| {
             let installed = alcyo_models::installed(&model, &self.models);
             let active = !using_remote && current_model.as_ref().is_some_and(|p| p.ends_with(&model.file));
+            let start_failed = self.status == ModelStatus::Failed;
             let busy = self.download.is_some();
             let name = model.label.to_string();
             let size = gigabytes(model.size);
@@ -12264,9 +12327,32 @@ impl Workbench {
                                 .child(div().font_family(theme::MONO).text_small().text_color(rgb(pal().faint)).child(size))
                                 .when(recommended, |d| d.child(div().px(px(theme::space::S)).rounded(px(3.)).bg(rgb(pal().selected)).text_small().text_color(rgb(pal().accent)).child(t("recommended-2")))),
                         )
-                        .when_some(model.note, |d, (en, zh)| d.child(div().text_small().text_color(rgb(pal().muted)).child(if crate::i18n::chinese() { zh } else { en }))),
+                        .when_some(model.note, |d, (en, zh)| d.child(div().text_small().text_color(rgb(pal().muted)).child(if crate::i18n::chinese() { zh } else { en })))
+                        .when(active && start_failed, |d| d.child(div().text_small().text_color(rgb(pal().muted)).child(t("model-did-not-start-hint")))),
                 )
-                .when(active, |d| d.child(div().flex().items_center().gap(px(theme::space::S)).text_small().text_color(rgb(pal().muted)).child(div().size(px(7.)).rounded_full().bg(rgb(pal().accent))).child(t("in-use"))))
+                // In use only once it came up: one that did not start says so, with Retry and the way to its file.
+                .when(active && !start_failed, |d| d.child(div().flex().items_center().gap(px(theme::space::S)).text_small().text_color(rgb(pal().muted)).child(div().size(px(7.)).rounded_full().bg(rgb(pal().accent))).child(t("in-use"))))
+                .when(active && start_failed, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(theme::space::S))
+                            .child(div().text_small().text_color(rgb(pal().danger)).child(t("model-did-not-start-short")))
+                            .child(button(("retry-model", i), t("vp-retry")).on_click(cx.listener(|this, _, _, cx| this.start_model_again(cx))))
+                            .child(button(("model-storage", i), t("storage")).on_click(cx.listener(|this, _, _, cx| {
+                                this.settings_tab = SettingsTab::Storage;
+                                cx.notify();
+                            }))),
+                    )
+                })
+                // Out of room: the way to what can be cleared, beside Retry.
+                .when(!installed && !busy && self.download_failed.as_deref() == Some(model.id) && self.download_why == Some("model-download-no-space"), |d| {
+                    d.child(button(("model-storage-room", i), t("storage")).on_click(cx.listener(|this, _, _, cx| {
+                        this.settings_tab = SettingsTab::Storage;
+                        cx.notify();
+                    })))
+                })
                 .when(installed && !active, |d| {
                     d.child(button(("use-model", i), t("use")).on_click(cx.listener(move |this, _, _, cx| this.use_model(&action, cx))))
                 })
@@ -14522,6 +14608,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     data: update_data,
                     needs_model: false,
                     download_failed: None,
+                    download_why: None,
                     notice: None,
                     ipad_float: ipad_float::Float::default(),
                     info: None,
@@ -15364,7 +15451,28 @@ mod tests {
         assert_eq!(line_failure(none), LineFailure::NoModel);
         assert_eq!(line_failure(&format!("drawing the board: {none}")), LineFailure::NoModel);
         assert_eq!(line_failure("model request failed: Connection refused (os error 111)"), LineFailure::Unavailable);
-        assert_eq!(line_failure("llama-server exited during startup (exit status: 1)"), LineFailure::Other);
+        assert_eq!(line_failure("llama-server exited during startup (exit status: 1)"), LineFailure::DidNotStart);
+        assert_eq!(line_failure("timed out waiting for http://127.0.0.1:52811/health"), LineFailure::DidNotStart);
+    }
+
+    /// A board model's download that stopped says why in words a person can act on, as the voice packs do; what
+    /// cannot be told is said plainly. The error itself is for the log only, with no user or password in it.
+    #[test]
+    fn a_stopped_download_says_why_plainly() {
+        use super::{download_why, without_credentials};
+        use crate::i18n::t;
+        let offline = "Qwen3 4B stopped at 0 of 2497281952 bytes; the next attempt continues from there: Alcyo: https://example.com/q.gguf: Dns Failed: resolve dns name 'example.com:443': failed to lookup address information";
+        assert_eq!(download_why(offline), "model-download-offline");
+        assert_eq!(download_why("all download sources failed"), "model-download-offline");
+        assert_eq!(download_why("Not enough disk space for Qwen3 4B: it needs 2.6 GB and 0.4 GB is free."), "model-download-no-space");
+        assert_eq!(download_why("writing /Users/x/models/q.gguf.part: No space left on device (os error 28)"), "model-download-no-space");
+        assert_eq!(download_why("Qwen3 4B failed verification and was discarded. Please try again."), "model-download-check-failed");
+        assert_eq!(download_why("something new"), "model-download-failed");
+        for key in ["model-download-offline", "model-download-no-space", "model-download-check-failed", "model-download-failed"] {
+            assert!(!t(key).contains("://") && !t(key).contains("os error"), "{key}");
+        }
+        assert_eq!(without_credentials("via http://user:secret@proxy.example:8080/ to https://a.example/x"), "via http://proxy.example:8080/ to https://a.example/x");
+        assert_eq!(without_credentials("no address"), "no address");
         assert_eq!(line_failure("offline"), LineFailure::Other);
     }
 

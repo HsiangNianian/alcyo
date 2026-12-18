@@ -1567,6 +1567,15 @@ no-board-model-line-kept = 还没有设置板书模型。这句话已保留：�
 
 # The local board model failed to start (app.rs)
 board-model-did-not-start = 板书模型未能启动
+board-model-did-not-start-retry = 板书模型没能启动。可以在 设置 › 模型 里重试，或换一个模型。
+board-model-did-not-start-line = 板书模型没能启动，这句先保留着。可以在 设置 › 模型 里重试，或换一个模型。
+model-did-not-start-short = 未能启动
+model-did-not-start-hint = 模型文件可能不完整，或这台设备载入不了它。可以重试、换用其他模型，或到「储存空间」查看。
+model-starts-again = 下一句需要板书时会重新启动它。
+model-download-offline = 没能连上下载服务器，可能是断网或网络受限。已下载的部分会保留，联网后点「重试」接着下。
+model-download-no-space = 磁盘空间不够放下这个模型。请到「储存空间」腾出空间后点「重试」，已下载的部分会保留。
+model-download-check-failed = 下载的文件没通过校验，已丢弃。点「重试」重新下载。
+model-download-failed = 下载没能完成。已下载的部分会保留，点「重试」接着下，或稍后再试。
 open-board-model-settings = 板书模型设置
 
 # A line asked for by hand that put nothing new on the board (app.rs)
