@@ -239,7 +239,8 @@ mod tests {
         assert!(out[4_400..7_600].iter().all(|s| *s == 0));
         assert!(out[1_000..3_000].iter().any(|s| s.abs() > 1_000) && out[9_000..12_000].iter().any(|s| s.abs() > 1_000));
         let mut heard = crate::read(&a).unwrap();
-        crate::hush(&mut heard, &[(10_000.0, heard.len() as f64 / 16.0)], &[(10_250.0, 10_500.0)]);
+        let heard_ms = heard.len() as f64 / 16.0;
+        crate::hush(&mut heard, &[(10_000.0, heard_ms)], &[(10_250.0, 10_500.0)]);
         let expected: Vec<i16> = heard.iter().map(|s| (s.clamp(-1.0, 1.0) * 32767.0).round() as i16).collect();
         assert_eq!(out, expected, "as a replay hushes it");
     }
@@ -298,7 +299,7 @@ mod tests {
         let d = dir("each");
         let a = piece(&d.join("m1/audio-1.opus"), 0.73);
         let mut each = vec![];
-        let n = read_each(&a, |run| {
+        let n = crate::read_each(&a, |run| {
             assert!(run.len() <= FRAME * 6, "a packet at a time");
             each.extend_from_slice(run);
             Ok(())
