@@ -280,6 +280,18 @@ pub fn lines_heard(times: &[Option<f64>], seconds: f64) -> usize {
     times.iter().take_while(|t| t.is_some_and(|t| t <= seconds)).count()
 }
 
+/// How many of a meeting's `all` transcript lines a replay shows: those said by the step it is at (`said`), and with
+/// sound those heard by then (`heard`); all of them once it has truly reached its end (`at_end`: the last step played
+/// and, with sound, the sound played out). Lines said after the last step that drew anything are then shown too,
+/// and never before: a silent replay of a 507-line meeting whose last step was for line 505 ended without the last two.
+pub fn lines_shown(said: usize, heard: usize, all: usize, at_end: bool) -> usize {
+    if at_end {
+        all
+    } else {
+        said.max(heard).min(all)
+    }
+}
+
 /// How many steps have happened `seconds` into the sound, given each step's place in it.
 pub fn steps_heard(times: &[f64], seconds: f64) -> usize {
     times.partition_point(|t| *t <= seconds)
@@ -402,6 +414,28 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replay_at_its_end_shows_every_line_and_none_before() {
+        // Silent, 507 lines, the last step for line 505: played or dragged to the end, all; a step back, as said.
+        let steps: Vec<Value> = (1..=179).map(|i| json!({ "t": i as f64, "line": (i * 505 / 179) as u64, "d": {} })).collect();
+        let mut player = Player::new(steps.len());
+        player.seek(steps.len());
+        assert_eq!(lines_shown(player.lines_said(&steps), 0, 507, player.at == player.total), 507);
+        player.seek(steps.len() - 1);
+        let said = player.lines_said(&steps);
+        assert!(said < 505);
+        assert_eq!(lines_shown(said, 0, 507, player.at == player.total), said, "nothing ahead of the replay");
+        // One step only: none before it, all at it.
+        let one = [json!({ "t": 0.0, "line": 1, "d": {} })];
+        let mut player = Player::new(1);
+        assert_eq!(lines_shown(player.lines_said(&one), 0, 3, player.at == player.total), 0);
+        player.seek(1);
+        assert_eq!(lines_shown(player.lines_said(&one), 0, 3, player.at == player.total), 3);
+        // With sound: the steps all played but the sound still going, only what was heard.
+        assert_eq!(lines_shown(505, 506, 507, false), 506);
+        assert_eq!(lines_shown(505, 506, 507, true), 507);
+    }
 
     #[test]
     fn steps_fall_where_they_were_heard() {

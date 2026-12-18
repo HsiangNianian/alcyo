@@ -11486,7 +11486,9 @@ impl Workbench {
         // With sound, a line shows once it has been heard, even if it drew nothing.
         let shown_lines = self.replay.as_ref().map_or(self.live.lines.len(), |r| {
             let heard = r.sound.as_ref().map_or(0, |s| lines_heard(&s.lines, s.player.at()));
-            r.player.lines_said(&r.steps).max(heard).min(self.live.lines.len())
+            // At its end every line shows, said after the last step or not; with sound, once the sound has played out.
+            let at_end = r.player.at >= r.player.total && r.sound.as_ref().is_none_or(|s| s.player.at() >= s.player.seconds() - 0.05);
+            alcyo_board::steps::lines_shown(r.player.lines_said(&r.steps), heard, self.live.lines.len(), at_end)
         });
         // For lines kept before they carried their own time: when each was said, as the clock read when the
         // board first changed for it. Such a line that changed nothing on the board has no time.

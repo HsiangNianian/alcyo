@@ -338,6 +338,20 @@ fn page_html(doc: &Doc, data: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// The page shows every line only at the meeting's true end (the board it ends on, its last step, the sound played
+    /// out), not at the end of any board or when the last step is heard with sound still to come.
+    #[test]
+    fn the_page_shows_every_line_only_at_the_meeting_s_end() {
+        let show = &super::TEMPLATE[super::TEMPLATE.find("function showLines").unwrap()..];
+        assert!(show.contains("const atEnd = meetingEnded()"), "showLines decides by the meeting's end");
+        let ended = &super::TEMPLATE[super::TEMPLATE.find("function meetingEnded").unwrap()..];
+        let ended = &ended[..ended.find("\n  }").unwrap()];
+        for part in ["at >= total()", "page === lastBoard()", "sound.ended"] {
+            assert!(ended.contains(part), "{part}");
+        }
+        assert!(super::TEMPLATE.contains("follow(); showLines(true)"), "the sound ending shows the last lines");
+    }
+
     use super::*;
     use crate::Said;
     use alcyo_board::graph::parse_ops;

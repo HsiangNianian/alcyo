@@ -167,8 +167,22 @@ aside p{margin:2px 0}
     return node
   }
 
+  /* The board the meeting ends on: the one shown live, or the one whose last step is for the latest line. */
+  function lastBoard() {
+    if (LIVE) return DATA.current
+    let best = 0
+    for (const [i, b] of DATA.boards.entries()) if (b.frames[b.frames.length - 1].l >= DATA.boards[best].frames[DATA.boards[best].frames.length - 1].l) best = i
+    return best
+  }
+
+  /* Whether the replay has truly reached the meeting's end: the last step of the board it ends on and, with sound,
+     the sound played out. Only then is every line shown, those said after the last step too; never before. */
+  function meetingEnded() {
+    return at >= total() && page === lastBoard() && (!sound || sound.ended || sound.currentTime >= length() - 0.05)
+  }
+
   function showLines(follow) {
-    const atEnd = at >= total()
+    const atEnd = meetingEnded()
     const count = atEnd ? DATA.lines.length : board().frames[at].l
     const list = $('lines')
     list.replaceChildren()
@@ -387,7 +401,7 @@ aside p{margin:2px 0}
     hear(n ? frames[n].s : 0)
   }
   if (sound) {
-    sound.addEventListener('ended', () => { playing = false; follow() })
+    sound.addEventListener('ended', () => { playing = false; follow(); showLines(true) })
     sound.addEventListener('loadedmetadata', showBar)
   }
   $('toggle').addEventListener('click', toggle)
