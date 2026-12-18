@@ -79,14 +79,23 @@ pub fn tags(label: &str) -> Tags {
 }
 
 /// Words that say a rename or another name outright: such a line is taken at its word.
-const SAID_SO: [&str; 30] = [
-    "改名", "更名", "改叫", "改成", "改为", "换成", "换编号", "改编号", "编号改", "又称", "也叫", "也称", "别名", "简称", "兼任", "兼职", "同一个人", "同一人",
-    "renamed", "rename", "now called", "also called", "also known", "aka", "a.k.a", "same as", "same person", "doubles as", "also serves", "is also",
+const SAID_SO: [&str; 22] = [
+    "改名", "更名", "改叫", "改成", "改为", "换成", "换编号", "改编号", "编号改", "又称", "也叫", "也称", "别名", "简称", "renamed", "rename",
+    "now called", "also called", "also known", "aka", "a.k.a", "same as",
 ];
+
+/// Words that may say one person holds both, or is the same: ground for words added to someone's entry
+/// ([`unclaimed`]) only. Never for making two entries one ([`another`]): "002与003不是同一个人" says the opposite.
+const ONE_OF_THEM: [&str; 8] = ["兼任", "兼职", "同一个人", "同一人", "same person", "doubles as", "also serves", "is also"];
 
 fn says_so(said: &str) -> bool {
     let lower = said.to_lowercase();
     SAID_SO.iter().any(|w| lower.contains(w))
+}
+
+fn may_be_one(said: &str) -> bool {
+    let lower = said.to_lowercase();
+    says_so(said) || ONE_OF_THEM.iter().any(|w| lower.contains(w))
 }
 
 /// Whether the line said names an entry called by `names`: one of them as written, its code or letter, or, with
@@ -183,7 +192,7 @@ fn unclaimed(board: &Graph, target: &Ref, name: &str, said: &str, speaker: Optio
     let node = board.nodes.iter().find(|n| n.id == id)?;
     let (by, speaker) = (by_of_node(node)?, speaker?);
     let added = name != node.label && name.contains(node.label.as_str());
-    let ours = by == speaker || tags(&node.label).codes.is_empty() || says_so(said) || names_it(&names_of(node), said, true);
+    let ours = by == speaker || tags(&node.label).codes.is_empty() || may_be_one(said) || names_it(&names_of(node), said, true);
     (added && !ours).then_some(None)
 }
 
@@ -261,6 +270,15 @@ mod tests {
         // Someone already on the board is not named twice.
         let two = board("G 「业主」 「002小区业主A」\nG 「业主」 「004小区业主B」");
         assert_eq!(keep_apart("A n1 「004小区业主B」", &two, "004小区业主B。"), "");
+    }
+
+    /// Saying two are not one keeps them apart, as before the words for one person holding both were known.
+    #[test]
+    fn not_the_same_person_keeps_them_apart() {
+        let owner = board("G 「业主」 「002小区业主A」");
+        assert_eq!(keep_apart("A n1 「003物业主管」", &owner, "002与003不是同一个人。"), "G 「业主」 「003物业主管」");
+        assert_eq!(keep_apart("A n1 「Owner B」", &board("N 「Owner A」"), "A and B are not the same person."), "N 「Owner B」");
+        assert_eq!(keep_apart("A n1 「Owner B」", &board("N 「Owner A」"), "Owner B is also here."), "N 「Owner B」");
     }
 
     #[test]
