@@ -1506,3 +1506,6 @@ quick-action-listen = 开始收音
 quick-action-new-meeting = 新建会议
 quick-action-import = 导入录音或文件
 quick-action-untitled = 未命名会议
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = 还没有设置板书模型。这句话已保留：先选择板书模型，再把它画上板。

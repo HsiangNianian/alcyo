@@ -820,3 +820,6 @@ quick-action-listen = 듣기 시작
 quick-action-new-meeting = 새 회의
 quick-action-import = 녹음이나 파일 가져오기
 quick-action-untitled = 제목 없는 회의
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = 아직 보드 모델이 설정되지 않았습니다. 이 줄은 남아 있으니 보드 모델을 선택한 뒤 그려 주세요.

@@ -913,3 +913,6 @@ quick-action-listen = Начать запись
 quick-action-new-meeting = Новая встреча
 quick-action-import = Импортировать запись или файл
 quick-action-untitled = Встреча без названия
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = Модель доски ещё не настроена. Строка сохранена: выберите модель доски, затем нарисуйте её.

@@ -562,7 +562,7 @@ impl Workbench {
         cx.notify();
     }
 
-    fn open_model_settings(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn open_model_settings(&mut self, cx: &mut Context<Self>) {
         self.close_import_form(cx);
         self.settings_tab = SettingsTab::Model;
         if self.panel != Panel::Settings {

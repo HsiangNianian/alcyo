@@ -924,3 +924,6 @@ quick-action-listen = Zuhören starten
 quick-action-new-meeting = Neue Besprechung
 quick-action-import = Aufnahme oder Datei importieren
 quick-action-untitled = Besprechung ohne Titel
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = Noch kein Tafelmodell eingerichtet. Die Zeile bleibt erhalten: Wählen Sie ein Tafelmodell und zeichnen Sie sie dann.

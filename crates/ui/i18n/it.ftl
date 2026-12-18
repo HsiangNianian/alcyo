@@ -921,3 +921,6 @@ quick-action-listen = Inizia ad ascoltare
 quick-action-new-meeting = Nuova riunione
 quick-action-import = Importa una registrazione o un file
 quick-action-untitled = Riunione senza titolo
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = Nessun modello per la lavagna è ancora configurato. La riga resta: scegli un modello per la lavagna, poi disegnala.

@@ -1698,3 +1698,6 @@ quick-action-listen = Start listening
 quick-action-new-meeting = New meeting
 quick-action-import = Import a recording or file
 quick-action-untitled = Untitled meeting
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = No board model is set up yet. The line is kept: choose a board model, then draw it.

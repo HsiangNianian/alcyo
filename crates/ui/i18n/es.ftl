@@ -921,3 +921,6 @@ quick-action-listen = Empezar a escuchar
 quick-action-new-meeting = Nueva reunión
 quick-action-import = Importar una grabación o un archivo
 quick-action-untitled = Reunión sin título
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = Aún no hay un modelo de pizarra. La línea se conserva: elige un modelo de pizarra y luego dibújala.

@@ -820,3 +820,6 @@ quick-action-listen = 聞き取りを開始
 quick-action-new-meeting = 新しい会議
 quick-action-import = 録音やファイルをインポート
 quick-action-untitled = 無題の会議
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = ボードモデルがまだ設定されていません。この行は残してあります。ボードモデルを選んでから描いてください。

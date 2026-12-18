@@ -3163,6 +3163,26 @@ fn also_note(line: &serde_json::Value) -> Option<String> {
     (!names.is_empty()).then(|| ta!("also-speaking", names = names.join(t("list-separator"))))
 }
 
+/// Why the board model could not draw a line, as far as what to offer next goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LineFailure {
+    /// No board model is chosen: choosing one is the way on, not trying again.
+    NoModel,
+    /// The local model was not there to answer (stopped, ended, restarting).
+    Unavailable,
+    Other,
+}
+
+fn line_failure(message: &str) -> LineFailure {
+    if alcyo_agent::no_model(message) {
+        LineFailure::NoModel
+    } else if alcyo_agent::unavailable(message) {
+        LineFailure::Unavailable
+    } else {
+        LineFailure::Other
+    }
+}
+
 fn line_note(line: &serde_json::Value, model_loading: bool) -> String {
     if line["failed"].as_bool().unwrap_or(false) {
         t("not-drawn").to_string()
@@ -3918,11 +3938,16 @@ impl Workbench {
                     eprintln!("model failed: {message}");
                     self.live.model_failed(&spoken(&lines, &ids));
                     // The local model not being there (stopped, ended, restarting) is said plainly; the details are in
-                    // the log above, not an address and an error number on the board.
-                    self.notice = Some(if alcyo_agent::unavailable(&message) {
-                        t("local-model-missed-lines").to_string()
-                    } else {
-                        crate::ta!("the-model-did-not-answer", error = format!("{message}"))
+                    // the log above, not an address and an error number on the board. With no model chosen at all,
+                    // trying again cannot help: the way on is to choose one, which the status and the line offer.
+                    self.notice = Some(match line_failure(&message) {
+                        LineFailure::NoModel => {
+                            self.needs_model = true;
+                            self.status = ModelStatus::NoModel;
+                            t("no-board-model-line-kept").to_string()
+                        }
+                        LineFailure::Unavailable => t("local-model-missed-lines").to_string(),
+                        LineFailure::Other => crate::ta!("the-model-did-not-answer", error = format!("{message}")),
                     });
                 }
                 Event::Agent(Update::WrappedUp { meeting }) => {
@@ -7718,6 +7743,11 @@ impl Workbench {
     /// Every line the board model could not draw, sent again in the order they were said, each as its own button
     /// sends it.
     fn retry_all_lines(&mut self, cx: &mut Context<Self>) {
+        // With no board model every one would fail again at once: the model's settings instead, as for one line.
+        if self.needs_model {
+            self.open_model_settings(cx);
+            return;
+        }
         for index in not_drawn_lines(&self.live.lines) {
             self.retry_line(index, cx);
         }
@@ -7750,13 +7780,19 @@ impl Workbench {
                 .cursor_pointer()
                 .active(|d| d.opacity(0.7))
                 .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(rgb(pal().danger)).child(ta!("not-drawn-count", n = n)))
-                .child(div().flex_none().flex().items_center().gap_1().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(pal().accent)).when(ipad, |d| d.child(icon("ipad/redo").size(px(15.)))).child(t("draw-all-again")))
+                .child(div().flex_none().flex().items_center().gap_1().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(pal().accent)).when(ipad && !self.needs_model, |d| d.child(icon("ipad/redo").size(px(15.)))).child(if self.needs_model { t("choose-a-board-model") } else { t("draw-all-again") }))
                 .on_click(cx.listener(|this, _, _, cx| this.retry_all_lines(cx)))
                 .into_any_element(),
         )
     }
 
     fn retry_line(&mut self, index: usize, cx: &mut Context<Self>) {
+        // Sent again with no board model, the line would only fail the same way: where one is chosen opens instead,
+        // and the line stays marked until it can be drawn.
+        if self.needs_model {
+            self.open_model_settings(cx);
+            return;
+        }
         let Some((speaker, text)) = self.live.retry_line(index) else { return };
         let id = self.live.lines.get(index).and_then(|l| l["id"].as_str()).map(str::to_string);
         let (meeting, renames) = (self.session().meeting(), self.session().renames_seen());
@@ -10735,8 +10771,9 @@ impl Workbench {
             _ if self.replay.is_some() || !editable => (String::new(), pal().faint, None),
             // An import says how it stands in its own chip, in the tint: not "Drawing" in red, which reads as listening.
             _ if self.open_import().is_some() => (String::new(), pal().faint, None),
-            _ if !not_drawn.is_empty() => (ta!("not-drawn-count-show", n = not_drawn.len()), pal().danger, not_drawn.last().copied()),
+            // With no board model, choosing one comes before the lines it could not draw: they wait for it.
             _ if self.needs_model => (t("choose-a-board-model").to_string(), pal().warning, None),
+            _ if !not_drawn.is_empty() => (ta!("not-drawn-count-show", n = not_drawn.len()), pal().danger, not_drawn.last().copied()),
             _ if waiting > 0 && self.preparing.is_some() => (ta!("count-waiting-for-the-model", n = waiting), pal().warning, None),
             _ if waiting > 1 => (ta!("drawing-count-waiting", n = waiting - 1), pal().recording, None),
             _ if waiting == 1 => (t("drawing-2").to_string(), pal().recording, None),
@@ -11496,11 +11533,14 @@ impl Workbench {
                     .when(!note.is_empty() && !manual, |d| {
                         d.child(div().pl(column).text_small().text_color(rgb(if l["failed"].as_bool().unwrap_or(false) { pal().danger } else { pal().faint })).child(note))
                     })
+                    // With no board model, trying again would fail the same way: the button chooses one instead
+                    // (`retry_line`).
                     .when(l["failed"].as_bool().unwrap_or(false) && editable, |d| {
+                        let (label, glyph) = if this.needs_model { (t("choose-a-board-model"), None) } else { (t("draw-it-again"), Some("ipad/redo")) };
                         if crate::platform::ipad_layout() {
-                            return d.child(div().mt_1().flex().child(ipad_dialogs::pill(("retry-line", i), t("draw-it-again"), ipad_dialogs::Look::Plain, Some("ipad/redo")).h(px(36.)).px(px(14.)).text_size(px(13.5)).on_click(cx.listener(move |this, _, _, cx| this.retry_line(i, cx)))));
+                            return d.child(div().mt_1().flex().child(ipad_dialogs::pill(("retry-line", i), label, ipad_dialogs::Look::Plain, glyph).h(px(36.)).px(px(14.)).text_size(px(13.5)).on_click(cx.listener(move |this, _, _, cx| this.retry_line(i, cx)))));
                         }
-                        d.child(div().mt_1().child(button(("retry-line", i), t("draw-it-again")).on_click(cx.listener(move |this, _, _, cx| this.retry_line(i, cx)))))
+                        d.child(div().mt_1().child(button(("retry-line", i), label).on_click(cx.listener(move |this, _, _, cx| this.retry_line(i, cx)))))
                     });
                 let row = if i + 1 == shown_lines && this.typing.iter().any(|typing| typing.line == i) {
                     row.with_animation(("line-in", i), motion::ease(motion::BASE), |d, t| d.relative().top(px(6. * (1. - t))).opacity(t)).into_any_element()
@@ -14524,5 +14564,17 @@ mod tests {
         // A loose hand-drawn loop that is not closed still counts as closed.
         let loop_ = [[0.0, 0.0], [20.0, 2.0], [22.0, 20.0], [1.0, 18.0]];
         assert!(encloses(&loop_, [10.0, 10.0]));
+    }
+
+    #[test]
+    fn a_line_failed_for_want_of_a_model_is_told_from_one_the_model_failed() {
+        use super::{line_failure, LineFailure};
+        // As the agent says it when nothing is chosen, and inside the context a batch adds.
+        let none = "No board model is set up. Download one or add a remote model in Settings.";
+        assert_eq!(line_failure(none), LineFailure::NoModel);
+        assert_eq!(line_failure(&format!("drawing the board: {none}")), LineFailure::NoModel);
+        assert_eq!(line_failure("model request failed: Connection refused (os error 111)"), LineFailure::Unavailable);
+        assert_eq!(line_failure("llama-server exited during startup (exit status: 1)"), LineFailure::Other);
+        assert_eq!(line_failure("offline"), LineFailure::Other);
     }
 }

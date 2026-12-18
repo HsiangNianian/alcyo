@@ -1555,6 +1555,12 @@ pub fn unavailable(message: &str) -> bool {
         .any(|sign| lower.contains(sign))
 }
 
+/// Whether a failed request means no board model is chosen at all: asking again cannot help until one is, so the
+/// window offers to choose one rather than to try again.
+pub fn no_model(message: &str) -> bool {
+    message.contains(NO_MODEL)
+}
+
 /// How many times a line is asked again when the local model was not there to answer it ([`unavailable`]).
 const UNAVAILABLE_RETRIES: u32 = 3;
 /// How long a line waits before it is asked again while the last local server is still stopping.
@@ -4200,8 +4206,9 @@ exit 1
         assert!(matches!(updates.recv_timeout(Duration::from_secs(5)).unwrap(), Update::NoModel));
         said.send(Said { id: None, line: Utterance { speaker: None, text: "这句没有模型".into(), pointing: vec![] }, ended: Instant::now(), asr_ms: None, meeting: session.meeting(), renames: 0, span: None }).unwrap();
         drained.recv_timeout(Duration::from_secs(5)).unwrap();
-        let Update::Failed { lines, .. } = updates.recv_timeout(Duration::from_secs(5)).unwrap() else { panic!("expected a failure") };
+        let Update::Failed { lines, message, .. } = updates.recv_timeout(Duration::from_secs(5)).unwrap() else { panic!("expected a failure") };
         assert_eq!(lines[0].text, "这句没有模型");
+        assert!(no_model(&message), "the window can tell this from a model that failed: {message}");
         session.set_backend(Backend::Ready(Provider::Scripted(Arc::new(|_| Ok("T 「现在有了」".into())))));
         said.send(Said { id: None, line: Utterance { speaker: None, text: "再试".into(), pointing: vec![] }, ended: Instant::now(), asr_ms: None, meeting: session.meeting(), renames: 0, span: None }).unwrap();
         drained.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -4216,6 +4223,7 @@ exit 1
         let Update::Failed { lines, message, .. } = h.updates.recv_timeout(Duration::from_secs(5)).unwrap() else { panic!("expected a failure") };
         assert_eq!(lines[0].text, "这句没画上");
         assert!(message.contains("offline"));
+        assert!(!no_model(&message), "a model that failed is not a missing one");
         assert!(h.session.board().nodes.is_empty());
     }
 }
