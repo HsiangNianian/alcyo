@@ -44,8 +44,35 @@ fn ask_for_landscape() {
         }
         let made: *mut AnyObject = msg_send![prefs, alloc];
         let wanted: *mut AnyObject = msg_send![made, initWithInterfaceOrientations: LANDSCAPE];
-        let none: Option<&block2::Block<dyn Fn(*mut AnyObject)>> = None;
-        let _: () = msg_send![scene, requestGeometryUpdateWithPreferences: wanted, errorHandler: none];
+        // A refused request is said, with UIKit's own words, rather than passing unseen.
+        let refused = block2::RcBlock::new(|error: *mut AnyObject| {
+            let words = if error.is_null() {
+                String::new()
+            } else {
+                let text: *mut AnyObject = msg_send![error, localizedDescription];
+                let utf8: *const std::ffi::c_char = if text.is_null() { std::ptr::null() } else { msg_send![text, UTF8String] };
+                if utf8.is_null() { String::new() } else { std::ffi::CStr::from_ptr(utf8).to_string_lossy().into_owned() }
+            };
+            println!("{}", serde_json::json!({ "qa_keyboard": "geometry request refused", "error": words }));
+        });
+        let _: () = msg_send![scene, requestGeometryUpdateWithPreferences: wanted, errorHandler: &*refused];
+    }
+}
+
+/// The app's speech recognition permission as the system has it now, without asking: 0 not determined, 1 denied,
+/// 2 restricted, 3 authorized. Not determined at the end of a run that never listened means nothing asked for it.
+fn speech_permission() -> String {
+    use objc2::msg_send;
+    use objc2::runtime::AnyClass;
+    let Some(class) = AnyClass::get(c"SFSpeechRecognizer") else { return "unknown (Speech not loaded)".into() };
+    // SAFETY: a class method that only reads the status.
+    let status: isize = unsafe { msg_send![class, authorizationStatus] };
+    match status {
+        0 => "not determined".into(),
+        1 => "denied".into(),
+        2 => "restricted".into(),
+        3 => "authorized".into(),
+        other => format!("unknown ({other})"),
     }
 }
 
@@ -84,7 +111,7 @@ impl Workbench {
             5 => {
                 let landscape = if w > h { "verified" } else { "NOT VERIFIED (window is not landscape)" };
                 let keyboard = if ime > 0.0 { "verified" } else { "NOT VERIFIED (ime.bottom is 0: no software keyboard seen)" };
-                println!("{{\"qa_keyboard\":\"done\",\"window_w\":{w},\"window_h\":{h},\"ime_bottom\":{ime},\"landscape\":\"{landscape}\",\"keyboard\":\"{keyboard}\"}}");
+                println!("{{\"qa_keyboard\":\"done\",\"window_w\":{w},\"window_h\":{h},\"ime_bottom\":{ime},\"landscape\":\"{landscape}\",\"keyboard\":\"{keyboard}\",\"speech_permission\":\"{}\"}}", speech_permission());
                 check.step = 6;
             }
             _ => {}

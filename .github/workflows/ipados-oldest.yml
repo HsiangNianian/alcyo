@@ -107,24 +107,54 @@ jobs:
           defaults write com.apple.iphonesimulator DevicePreferences -dict-add "$udid" '<dict><key>ConnectHardwareKeyboard</key><false/></dict>'
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b > /dev/null
-          xcrun simctl install "$udid" sim/Payload/Alcyo.app
+          # This run's copy only, never the package: landscape alone, and full screen, which makes UIKit keep to the
+          # orientations listed rather than any, so the app opens at 1133×744 on the iPad mini 6.
+          app=sim/Payload/Alcyo.app
+          /usr/libexec/PlistBuddy -c 'Delete :UISupportedInterfaceOrientations~ipad' \
+            -c 'Add :UISupportedInterfaceOrientations~ipad array' \
+            -c 'Add :UISupportedInterfaceOrientations~ipad:0 string UIInterfaceOrientationLandscapeLeft' \
+            -c 'Add :UISupportedInterfaceOrientations~ipad:1 string UIInterfaceOrientationLandscapeRight' "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Delete :UIRequiresFullScreen' "$app/Info.plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c 'Add :UIRequiresFullScreen bool true' "$app/Info.plist"
+          codesign --force --sign - "$app"
+          xcrun simctl install "$udid" "$app"
+          # Speech recognition is left as a new simulator has it, not determined: nothing grants or answers it, so a
+          # prompt, if the app asked, would be in the screenshots and the system's log.
           # Its own data folder, new and empty but for the note that the first run is done: no meetings, no settings.
           data="$(xcrun simctl get_app_container "$udid" app.alcyo.board data)/Library/Application Support/qa-keyboard"
           mkdir -p "$data" && touch "$data/first-run-done"
           # A synthetic board, which reads and writes no meetings, on the Speakers tab.
           SIMCTL_CHILD_ALCYO_QA_KEYBOARD=1 SIMCTL_CHILD_ALCYO_DATA="$data" \
             xcrun simctl launch --console-pty "$udid" app.alcyo.board --synthetic 40 --panel speakers > keyboard.log 2>&1 &
-          for _ in $(seq 60); do grep -q 'app.alcyo.board: [0-9]' keyboard.log && break; sleep 5; done
+          # Up once the app prints its check, or the console gives its pid (which --console-pty need not print).
+          for _ in $(seq 60); do grep -qE '"qa_keyboard"|app\.alcyo\.board: [0-9]' keyboard.log && break; sleep 5; done
           # The check runs from the app's first frame: landscape at 4 s, the alert at 9 s, measured at 12, 16 and 20 s.
-          # A screenshot every 5 s until it is done, two minutes at most, one more after.
+          # A screenshot every 5 s until it is done, two minutes at most, one more after; and one as soon as the field
+          # is focused in landscape.
+          focused=
           for i in $(seq 24); do
             sleep 5
             xcrun simctl io "$udid" screenshot "keyboard-$(printf %02d "$i").png" || true
+            if [ -z "$focused" ] && grep '"qa_keyboard":"measured, field focused"' keyboard.log | grep -qE '"window_w":1[0-9]{3}'; then
+              xcrun simctl io "$udid" screenshot keyboard-focused.png || true
+              focused=1
+            fi
             grep -q '"qa_keyboard":"done"' keyboard.log && break
           done
           sleep 3 && xcrun simctl io "$udid" screenshot keyboard-last.png || true
-          echo "--- measured (window and ime.bottom, in points) ---"
+          echo "--- measured (window and ime.bottom, in points; 1133×744 expected in landscape) ---"
           grep '"qa_keyboard"' keyboard.log || true
+          grep '"geometry request refused"' keyboard.log && echo "::warning::the landscape request was refused (above)"
+          [ -n "$focused" ] || echo "::warning::NOT VERIFIED: no screenshot with the field focused in landscape"
+          # Whether anything asked for speech recognition while the meeting was only opened and renamed.
+          xcrun simctl spawn "$udid" log show --last 10m --style compact --predicate 'subsystem == "com.apple.TCC"' > tcc.log 2>&1 || true
+          # A request, not the status read at the end of the check (a preflight).
+          if grep -i 'SpeechRecognition' tcc.log | grep -iE 'alcyo' | grep -qviE 'preflight'; then
+            echo "::error::speech recognition permission was asked before any listening"
+            grep -i 'SpeechRecognition' tcc.log | head -20
+            exit 1
+          fi
+          echo "speech recognition: not asked (TCC log), $(grep -o '"speech_permission":"[^"]*"' keyboard.log | tail -1)"
           if ! grep -q '"qa_keyboard":"done"' keyboard.log; then
             echo "::warning::NOT VERIFIED: the check did not finish; see keyboard.log and the screenshots"
           elif grep '"qa_keyboard":"done"' keyboard.log | grep -q 'NOT VERIFIED'; then
@@ -139,5 +169,6 @@ jobs:
             shot.png
             keyboard.log
             keyboard-*.png
+            tcc.log
           if-no-files-found: ignore
           retention-days: 7
