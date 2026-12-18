@@ -980,6 +980,9 @@ impl Workbench {
             .child(div().font_family(theme::MONO).text_meta().text_color(rgb(p.faint)).child(mb(Pack::Spk.size())))
             .child(Switch::new("vp-first-spk").checked(on(Pack::Spk)).accessibility_label(pack_name(Pack::Spk)).on_click(cx.listener(|this, _, _, cx| this.packs_tick(Pack::Spk, cx))));
         let search = mb(alcyo_models::embedding().size);
+        // A row of its own above the total and the buttons: opened, its list pushes them down, still together at the end,
+        // rather than leaving them beside the list's middle (1024×700) or out of reach below it (720×568).
+        let facts = self.model_facts("model-facts-first", super::model_facts::speech_facts(), cx);
         let total = div()
             .flex_1()
             .min_w_0()
@@ -991,7 +994,6 @@ impl Workbench {
                 None => ta!("vp-need", size = mb(need)),
             }))
             .child(div().text_meta().text_color(rgb(p.faint)).child(ta!("vp-bundled", size = search)))
-            .child(self.model_facts("model-facts-first", super::model_facts::speech_facts(), cx))
             // What is to download here is speech only: the board model, much bigger, comes apart (2026-12-18: 539 MB
             // read as all there was to get).
             .when_some(self.board_model_to_get(), |d, size| d.child(div().text_meta().text_color(rgb(p.faint)).child(ta!("vp-board-model-apart", size = size))));
@@ -1018,6 +1020,7 @@ impl Workbench {
             .when(apple, |d| {
                 d.child(div().flex().items_start().gap_2().px_3().py(px(10.)).rounded(px(3.)).bg(rgb(p.chrome)).text_small().text_color(rgb(p.muted)).child(icon("apple").size(px(14.)).text_color(rgb(p.text))).child(div().flex_1().min_w_0().child(t("vp-apple-now"))))
             })
+            .child(facts)
             .when(low, |d| d.child(div().text_small().text_color(rgb(p.danger)).child(ta!("vp-low-space", need = mb(need), free = mb(free.unwrap_or(0))))))
             .child(div().flex().items_center().gap_2().child(total).child(later).child(download))
     }
