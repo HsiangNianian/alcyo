@@ -30,8 +30,8 @@ pub enum Event {
     /// A scripted source has finished and every queued line has been drawn.
     Done,
     /// A listening whose sound was kept has been heard to its end, its file finished: every sentence of it has been
-    /// said, as `Spoken` before this ([`Pipeline::hearing_kept_sound`]).
-    HeardToEnd,
+    /// said, as `Spoken` before this. The window, once it has taken those in, lets it go ([`Pipeline::heard_to_end`]).
+    HeardToEnd { stream: u64 },
     /// The iPad's audio session was interrupted, or the interruption ended (listen.rs, watch_session).
     Session(alcyo_audio::SessionEvent),
     /// Listening that was paused by the system could not start again: the attempt ([`Pipeline::attempt`]), and why.
@@ -294,9 +294,9 @@ impl Pipeline {
                         }
                         wanted.ended(ear.is_some());
                         // Whatever the ear made of it (none if no voice pack hears, or none could be made), its
-                        // sentences have gone before this.
-                        if heard_to_end(&tail, stream) {
-                            let _ = tx.send(Event::HeardToEnd);
+                        // sentences have gone before this. Still waited for until the window has taken them in.
+                        if tail.load(Ordering::SeqCst) == stream {
+                            let _ = tx.send(Event::HeardToEnd { stream });
                         }
                     }
                     Err(RecvTimeoutError::Timeout) => {}
@@ -377,6 +377,12 @@ impl Pipeline {
     /// meeting's last sentences are yet to come. [`Event::HeardToEnd`] says when they have.
     pub fn hearing_kept_sound(&self) -> bool {
         self.kept_tail.load(Ordering::SeqCst) != 0
+    }
+
+    /// The window has taken in every sentence of kept `stream` ([`Event::HeardToEnd`]): it is no longer waited for,
+    /// unless another listening's kept sound has come since, which this end does not let go.
+    pub fn heard_to_end(&self, stream: u64) -> bool {
+        heard_to_end(&self.kept_tail, stream)
     }
 
     pub fn listening(&self) -> bool {
@@ -507,7 +513,7 @@ fn meeting_of(fixed: Option<u64>, open: &AtomicU64) -> u64 {
     fixed.unwrap_or_else(|| open.load(Ordering::SeqCst))
 }
 
-/// The ear is through with `stream`: whether that was the kept listening still to be heard to its end, now no longer.
+/// `stream` is heard to its end: whether that was the kept listening waited for, now no longer.
 fn heard_to_end(tail: &AtomicU64, stream: u64) -> bool {
     tail.compare_exchange(stream, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
 }

@@ -35,7 +35,7 @@ fn must_wait(hearing_kept_sound: bool, switch_now: bool) -> bool {
     hearing_kept_sound && !switch_now
 }
 
-impl App {
+impl Workbench {
     /// Leaving, for `next`: whether to go on now. Not when kept sound is still being heard; then the window waits on
     /// this meeting and does `next` itself once it is heard to its end. Without `next` (an update's restart, a fresh
     /// import), it says to try again then, and does not do it later on its own.
@@ -50,9 +50,10 @@ impl App {
         true
     }
 
-    /// The ear has heard kept sound to its end: on to what leaving was for, if nothing more is still being heard.
-    pub(super) fn tail_heard(&mut self, cx: &mut Context<Self>) {
-        if self.pipeline.hearing_kept_sound() {
+    /// Kept `stream` is heard to its end, its sentences taken in before this: on to what leaving was for, if nothing
+    /// more is still being heard. An old listening's end does not let go of a newer one's.
+    pub(super) fn tail_heard(&mut self, stream: u64, cx: &mut Context<Self>) {
+        if !self.pipeline.heard_to_end(stream) || self.pipeline.hearing_kept_sound() {
             return;
         }
         let Some(wait) = self.tail_wait.take() else { return };

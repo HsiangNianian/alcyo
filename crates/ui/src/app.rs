@@ -3765,14 +3765,18 @@ impl Workbench {
                     }
                 }
                 Event::Draft { meeting, draft } => {
+                    // A draft of a meeting left, coming late, is neither shown nor noted as this one's.
+                    if meeting != self.session().meeting() {
+                        continue;
+                    }
                     if self.diag.drafted != Some(draft.utterance) {
                         self.diag.drafted = Some(draft.utterance);
                         alcyo_diag::event("speech.draft", serde_json::json!({ "utterance": draft.utterance }));
                     }
-                    if meeting == self.session().meeting() && self.circle_hears() {
+                    if self.circle_hears() {
                         // Said while something is circled on the iPad: the command's words, never the draft line.
                         self.lasso_draft(draft);
-                    } else if meeting == self.session().meeting() && self.editable() {
+                    } else if self.editable() {
                         self.draft_follow = self.near_transcript_tail();
                         self.transcript_grew();
                         self.draft = Some(draft);
@@ -3903,7 +3907,7 @@ impl Workbench {
                 }
                 Event::Session(event) => self.session_changed(event),
                 Event::ResumeFailed { attempt, error } => self.resume_failed(attempt, error),
-                Event::HeardToEnd => self.tail_heard(cx),
+                Event::HeardToEnd { stream } => self.tail_heard(stream, cx),
                 Event::Done => {
                     if self.session().wrap_up_now() {
                         self.script_waiting_for_board = Some(self.session().meeting());

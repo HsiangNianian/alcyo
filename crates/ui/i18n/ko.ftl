@@ -820,3 +820,7 @@ quick-action-listen = 듣기 시작
 quick-action-new-meeting = 새 회의
 quick-action-import = 녹음이나 파일 가져오기
 quick-action-untitled = 제목 없는 회의
+tail-wait = 이 회의의 마지막 말을 아직 받아쓰고 녹음을 저장하는 중입니다. 끝나면 다음 회의가 자동으로 열립니다.
+tail-wait-again = 이 회의의 마지막 말을 아직 받아쓰고 녹음을 저장하는 중입니다. 끝난 뒤 다시 시도해 주세요.
+tail-wait-long = 평소보다 오래 걸리고 있습니다. 계속 기다리거나 지금 전환할 수 있습니다.
+tail-switch-now = 지금 전환 (끝나지 않은 받아쓰기는 저장되지 않음)

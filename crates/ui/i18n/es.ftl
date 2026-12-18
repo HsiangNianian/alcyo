@@ -921,3 +921,7 @@ quick-action-listen = Empezar a escuchar
 quick-action-new-meeting = Nueva reunión
 quick-action-import = Importar una grabación o un archivo
 quick-action-untitled = Reunión sin título
+tail-wait = Las últimas palabras de esta reunión aún se están transcribiendo y la grabación guardando. La siguiente se abrirá cuando termine.
+tail-wait-again = Las últimas palabras de esta reunión aún se están transcribiendo y la grabación guardando. Vuelve a intentarlo cuando termine.
+tail-wait-long = Está tardando más de lo habitual. Puedes seguir esperando o cambiar ahora.
+tail-switch-now = Cambiar ahora (la transcripción sin terminar no se guardará)
