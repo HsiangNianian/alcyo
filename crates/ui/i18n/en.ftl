@@ -1642,6 +1642,7 @@ lasso-not-understood = Didn’t catch what to do
 lasso-remove-tap = Not removed. To remove, check what is circled, then tap “Remove”.
 lasso-try = Say “highlight”, “group”, “one topic”, “note” or “new board”, or tap one. Removing is by tapping only.
 lasso-to-transcript = Add to transcript
+lasso-undo-later-change = Not undone: the board changed after the command. Undo it from the board’s own Undo.
 export-minutes-recorded = { $n } min recorded
 exp-pdf-short = Boards, summary, transcript
 exp-replay-short = A web page with the sound

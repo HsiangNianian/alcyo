@@ -2461,7 +2461,7 @@ impl Workbench {
         // Put away for now while the circle card needs the room on a short screen.
         let newest = (!self.side_shown() && !self.last_line_hidden(f)).then(|| {
             self.draft.as_ref().map(|d| (self.speaker.clone(), d.text.clone(), true)).or_else(|| {
-                self.live.lines.iter().rev().find(|l| !l["manual"].as_bool().unwrap_or(false)).map(|l| (l["speaker"].as_str().filter(|s| !s.is_empty()).map(str::to_string), l["text"].as_str().unwrap_or_default().to_string(), false))
+                self.live.lines.iter().rev().find(|l| !l["manual"].as_bool().unwrap_or(false) && !alcyo_meetings::is_gone(l)).map(|l| (l["speaker"].as_str().filter(|s| !s.is_empty()).map(str::to_string), l["text"].as_str().unwrap_or_default().to_string(), false))
             })
         });
         div()

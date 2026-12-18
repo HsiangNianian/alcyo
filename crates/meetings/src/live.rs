@@ -1,7 +1,7 @@
 //! The meeting a window has open: the board, what was said, undo, and the replay record.
 //! It keeps the file's raw JSON and overwrites only the fields it owns.
 
-use crate::edit::{self, assign_ids, editable, history_of, is_gone, join_words, keep_heard, mark_edited, next_line_id, shown, EditKind};
+use crate::edit::{self, assign_ids, editable, history_of, is_gone, is_held, join_words, keep_heard, mark_edited, next_line_id, shown, EditKind};
 use crate::store::{new_id, Loaded, Origin};
 use alcyo_board::graph::{Graph, Kind};
 use alcyo_board::names;
@@ -293,7 +293,8 @@ impl Live {
     /// Whether there is anything in the meeting to keep: something said, drawn by the model or by hand, or a
     /// summary.
     pub fn has_content(&self) -> bool {
-        !self.lines.is_empty() || !self.graph.nodes.is_empty() || self.graph.has_annotations() || !self.summary().is_empty()
+        // A place held for a sentence never added to the transcript is nothing said.
+        self.lines.iter().any(|l| !is_held(l)) || !self.graph.nodes.is_empty() || self.graph.has_annotations() || !self.summary().is_empty()
     }
 
     /// This meeting must not leave the machine, so it only uses the local model.
@@ -519,6 +520,41 @@ impl Live {
         self.lines.push(line);
         self.touch();
         id
+    }
+
+    /// Keep a place for a sentence taken as a command over a circle, in case it is added to the transcript after all
+    /// ([`Live::into_held`]): lines heard after it then stay after it, and no line, step, voiceprint or merge that
+    /// finds a line by its place has to move. Deleted, so no reader sees it, and nothing of the sentence: its id, the
+    /// page and when it came (`at`, as a line heard then would have), and `ms`, so nothing waits for the model.
+    /// `None` while the meeting is only viewed.
+    pub fn hold_line(&mut self) -> Option<String> {
+        if self.read_only.is_some() {
+            return None;
+        }
+        let id = next_line_id(&self.lines);
+        self.lines.push(json!({ "id": id, "page": self.page(), "at": self.now(), "ms": 0, "deleted": true }));
+        self.touch();
+        Some(id)
+    }
+
+    /// The line just added, the last, put in the place held as `id` on `page` ([`Live::hold_line`]) and taken from
+    /// the end: as it came in (words, speaker, what was heard and put right), with the place's id, page and time,
+    /// and the voiceprint it was named by. Where it now is; `None`, and nothing moved, when there is no such place
+    /// still held on that page, as in another meeting or once filled.
+    pub fn into_held(&mut self, id: &str, page: usize) -> Option<usize> {
+        let last = self.lines.len().checked_sub(1)?;
+        let i = self.lines[..last].iter().position(|l| l["id"] == id && is_held(l) && l["page"].as_u64() == Some(page as u64))?;
+        let mut line = self.lines.pop()?;
+        let held = &self.lines[i];
+        line["id"] = held["id"].clone();
+        line["page"] = held["page"].clone();
+        line["at"] = held["at"].clone();
+        self.lines[i] = line;
+        if let Some(print) = self.prints.remove(&last) {
+            self.prints.insert(i, print);
+        }
+        self.touch();
+        Some(i)
     }
 
     /// Where the line with this id is now.
@@ -2670,5 +2706,106 @@ mod tests {
         assert!(live.sound_may_hold_commands());
         live.hush(1_000.0, 2_000.0, false);
         assert!(!live.sound_may_hold_commands(), "no command marked");
+    }
+
+    /// The words of the transcript as a reader has them, in order.
+    fn said(live: &Live) -> Vec<&str> {
+        shown(&live.lines).map(|(_, l)| l["text"].as_str().unwrap_or_default()).collect()
+    }
+
+    /// Three sentences, the second taken for a command over a circle and added to the transcript once the third is
+    /// written (#480's 1, 3, 2): it goes back where it was said, with its own id, page and time, and the voice it was
+    /// named by; the lines and steps around it keep their places, and the model's answer for it finds it.
+    #[test]
+    fn a_sentence_taken_for_a_command_goes_back_where_it_was_said() {
+        let mut live = drawn(&[("A", "第一句")]);
+        live.lines[0]["at"] = json!(1_000);
+        live.clock = Some(2_000);
+        let held = live.hold_line().unwrap();
+        live.clock = Some(3_000);
+        let third = live.add_line(Some("A"), "第三句", Some(10));
+        let mut g = live.graph.clone();
+        g.apply(&parse_ops("N 「第三句」"));
+        live.model_drew(&[Spoken { id: Some(third.clone()), speaker: Some("A".into()), text: "第三句".into() }], g, Value::Null, "N", 5);
+        let steps = live.steps.clone();
+        assert_eq!(said(&live), ["第一句", "第三句"], "the place held is no line yet");
+        // Added later: the voice named first, then the line as any heard one, then put in its place.
+        live.clock = Some(9_000);
+        live.prints.insert(live.lines.len(), vec![0.5; 4]);
+        let added = live.add_line(Some("B"), "第二句", Some(12));
+        let i = live.into_held(&held, 0).unwrap();
+        assert_eq!(said(&live), ["第一句", "第二句", "第三句"]);
+        assert_eq!((i, live.lines.len()), (1, 3), "in its place, nothing after it moved");
+        assert_eq!(live.line_index(&third), Some(2));
+        assert_ne!(added, held);
+        assert_eq!(live.lines[1]["id"], json!(held));
+        assert_eq!(live.lines[1]["at"], json!(2_000), "when it was said, not when it was added");
+        assert_eq!(live.lines[1]["speaker"], "B");
+        assert!(live.lines[1]["deleted"].is_null() && live.lines[1]["ms"].is_null(), "a line waiting for the model");
+        assert_eq!(live.prints.get(&1), Some(&vec![0.5; 4]));
+        assert!(!live.prints.contains_key(&3));
+        assert_eq!(live.steps, steps, "steps keep the places they drew from");
+        let ats: Vec<u64> = live.lines.iter().filter_map(|l| l["at"].as_u64()).collect();
+        assert!(ats.windows(2).all(|w| w[0] <= w[1]), "a replay reaches them in order: {ats:?}");
+        // The model's answer for it finds it by its id, and its step draws from its place.
+        let mut g = live.graph.clone();
+        g.apply(&parse_ops("N 「第二句」"));
+        live.model_drew(&[Spoken { id: Some(held.clone()), speaker: Some("B".into()), text: "第二句".into() }], g, Value::Null, "N", 5);
+        assert_eq!(live.steps.last().unwrap()["from"], json!([1]));
+        // Filled once: nothing more goes there.
+        live.add_line(None, "第四句", None);
+        assert_eq!(live.into_held(&held, 0), None);
+        assert_eq!(said(&live), ["第一句", "第二句", "第三句", "第四句"]);
+    }
+
+    /// Nothing heard after it: added back, it is where it would have been anyway, the last.
+    #[test]
+    fn a_sentence_added_back_with_nothing_after_it_is_the_last() {
+        let mut live = drawn(&[("A", "第一句")]);
+        let held = live.hold_line().unwrap();
+        live.add_line(Some("A"), "第二句", None);
+        assert_eq!(live.into_held(&held, 0), Some(1));
+        assert_eq!(said(&live), ["第一句", "第二句"]);
+        assert_eq!(live.lines.len(), 2);
+    }
+
+    /// A place held and never filled is nothing: not said, not in the history the model reads, not anyone's line,
+    /// no content of a meeting, not counted in the list; and it keeps nothing of the sentence.
+    #[test]
+    fn a_place_never_filled_is_nothing_and_keeps_nothing() {
+        let mut live = Live::new();
+        live.clock = Some(5_000);
+        let held = live.hold_line().unwrap();
+        assert!(!live.has_content(), "an empty meeting stays empty");
+        let line = &live.lines[0];
+        assert_eq!(line, &json!({ "id": held, "page": 0, "at": 5_000, "ms": 0, "deleted": true }), "its id, page and time only");
+        assert!(edit::is_held(line) && is_gone(line) && !editable(line));
+        live.add_line(Some("A"), "说的", None);
+        live.lines[1]["ms"] = json!(3);
+        assert_eq!(said(&live), ["说的"]);
+        assert_eq!(history_of(&live.lines), vec![json!({ "text": "说的", "speaker": "A" })]);
+        assert_eq!(crate::store::speakers_of(&live.lines), ["A"]);
+        let saved = Value::Object(live.snapshot());
+        assert_eq!(crate::store::info(&saved).map(|m| m.lines), Some(1), "the meeting list counts what was said");
+        // A deleted line keeps its words; a held place has none, and is told apart by that alone.
+        let mut deleted = json!({ "id": "L9", "text": "删掉的", "deleted": true });
+        assert!(!edit::is_held(&deleted));
+        deleted["text"] = json!("");
+        assert!(!edit::is_held(&deleted));
+    }
+
+    /// The place is kept only on its own page, of a meeting that can be changed: added back on another, the line
+    /// stays where it was added.
+    #[test]
+    fn a_place_is_filled_only_on_its_own_page_and_never_while_only_viewed() {
+        let mut live = drawn(&[("A", "第一句")]);
+        let held = live.hold_line().unwrap();
+        live.add_line(Some("A"), "第三句", None);
+        live.add_line(Some("B"), "第二句", None);
+        assert_eq!(live.into_held(&held, 1), None);
+        assert_eq!(said(&live), ["第一句", "第三句", "第二句"]);
+        assert_eq!(live.into_held("L1", 0), None, "only a place held");
+        live.read_only = Some(ViewOnly::NewerFormat);
+        assert_eq!(live.hold_line(), None);
     }
 }

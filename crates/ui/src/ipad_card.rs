@@ -29,10 +29,37 @@ pub(super) struct LassoCmd {
     sentence: Option<(u64, alcyo_audio::Sentence, Option<[u64; 2]>)>,
     /// The stretch of speech whose sentence was heard: a late draft of it is not a new command.
     finished: Option<usize>,
+    /// The place kept in the transcript for the sentence, should it be added after all.
+    held: Option<Held>,
     /// When it was said, on the meeting's clock, kept out of the replay's sound.
     span: Option<(f64, f64)>,
     /// Where the card was, for the toast that takes its place.
     pub(super) at: Cell<(f32, f32)>,
+}
+
+/// The place kept in a meeting's transcript for a sentence taken as a command over a circle (`Live::hold_line`): in
+/// which meeting and on which page, its line's id, and when it was said, written only once it is added.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Held {
+    pub(super) live: String,
+    pub(super) page: usize,
+    pub(super) id: String,
+    pub(super) said: [u64; 2],
+}
+
+/// Where undo stood just after a command over a circle changed the board, in which meeting: its Undo, or adding its
+/// sentence to the transcript, takes back that change only while it is still the last (`Live::undo_mark`).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct UndoMark {
+    live: String,
+    mark: u64,
+}
+
+/// Whether undo would take back the command's change and nothing else: the same meeting, and no change, undo or redo
+/// since, of the board or the transcript, by hand or by the model. The undo stack's depth alone would not tell a
+/// later change undone from none.
+fn undo_still_last(mark: &UndoMark, live: &str, now: u64) -> bool {
+    mark.live == live && mark.mark == now
 }
 
 /// Where the last command said over a circle ended, and which stretch of speech it was a slice of (`Event::Spoken`'s
@@ -72,8 +99,8 @@ pub(super) enum Phase {
     Doing(Verb),
     /// Asked of the model, as no verb in it was known.
     Asking,
-    /// Done: the toast says what, and whether Undo can take it back.
-    Applied { said: String, undo: bool },
+    /// Done: the toast says what, and how Undo can take it back, if it can.
+    Applied { said: String, undo: Option<UndoMark> },
     /// Not done, and why (a message id): neither the verbs nor the model made anything of it, or it would have taken
     /// off something not circled. The circle stays.
     Failed(&'static str),
@@ -358,7 +385,7 @@ impl Workbench {
 
     /// Whether a narrow window has a newest line to show over its bar.
     fn has_last_line(&self) -> bool {
-        self.draft.is_some() || self.live.lines.iter().any(|l| !l["manual"].as_bool().unwrap_or(false))
+        self.draft.is_some() || self.live.lines.iter().any(|l| !l["manual"].as_bool().unwrap_or(false) && !alcyo_meetings::is_gone(l))
     }
 
     /// Whether a narrow window's newest line is put away for now: while the circle card is up on a screen too short
@@ -1044,7 +1071,7 @@ impl Workbench {
             .child(div().flex_none().size(px(26.)).rounded_full().bg(rgb(p.accent)).text_color(if dark { rgb(0x0b_0b_0c) } else { rgb(p.paper) }).flex().items_center().justify_center().child(icon("ipad/check").size(px(16.))))
             .child(div().flex().flex_col().child(said.clone()).child(div().text_size(px(13.)).text_color(rgb(p.muted)).child(t("lasso-still-in-hand"))))
             .when(l.sentence.is_some(), |d| d.child(to_transcript_button("ipad-lasso-toast-to-transcript", cx)))
-            .when(*undo, |d| {
+            .when(undo.is_some(), |d| {
                 d.child(
                     div()
                         .id("ipad-lasso-undo")
@@ -1063,8 +1090,10 @@ impl Workbench {
                         .child(icon("ipad/undo").size(px(16.)))
                         .child(t("undo"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.lasso = None;
-                            this.step(false, cx);
+                            if let Some(Phase::Applied { undo: Some(mark), .. }) = this.lasso.take().map(|l| l.phase) {
+                                this.undo_command(&mark, cx);
+                            }
+                            cx.notify();
                         })),
                 )
             });
@@ -1151,7 +1180,7 @@ impl Workbench {
             _ => {
                 self.lasso_seq += 1;
                 let at = self.lasso.as_ref().map(|l| l.at.get()).unwrap_or_default();
-                self.lasso = Some(LassoCmd { text: draft.text, phase: Phase::Listening, since: Instant::now(), pointed, circle, seq: self.lasso_seq, sentence: None, finished: None, span: None, at: Cell::new(at) });
+                self.lasso = Some(LassoCmd { text: draft.text, phase: Phase::Listening, since: Instant::now(), pointed, circle, seq: self.lasso_seq, sentence: None, finished: None, held: None, span: None, at: Cell::new(at) });
             }
         }
     }
@@ -1164,6 +1193,8 @@ impl Workbench {
         let text = sentence.text.trim().to_string();
         // Kept out of the replay's sound where it was said in the samples (said_over), not when the ear got to it.
         let [from, to] = super::said_over(said.filter(|_| self.live.clock.is_none()), self.live.now(), sentence.ended.elapsed().as_millis() as u64, sentence.seconds);
+        // Its place in the transcript, kept now, so the lines after it stay after it if it is added after all.
+        let held = self.live.hold_line().map(|id| Held { live: self.live.id().to_string(), page: self.live.page(), id, said: [from, to] });
         // The next speaker's slice of the stretch of speech the last command was: from where that one ended, the gap
         // between them being the command's too. Only where both were placed by their samples.
         let placed = said.is_some() && self.live.clock.is_none();
@@ -1201,6 +1232,7 @@ impl Workbench {
             seq,
             sentence: Some((meeting, sentence, said)),
             finished: Some(utterance),
+            held,
             span: Some(span),
             at: Cell::new(at),
         });
@@ -1262,6 +1294,7 @@ impl Workbench {
         }
         let n = pointed.len();
         let text = self.lasso.as_ref().map(|l| l.text.clone()).unwrap_or_default();
+        let before = self.live.undo_mark();
         let (said, undo) = match (verb, ops) {
             (_, Some(ops)) => {
                 let ops = self.session().name_command(ops, &text);
@@ -1305,6 +1338,9 @@ impl Workbench {
         ink.clear_circles();
         ink.circling = true;
         drop(ink);
+        // Undo is offered for the change this made, only if it made one.
+        let now = self.live.undo_mark();
+        let undo = (undo && now != before).then(|| UndoMark { live: self.live.id().to_string(), mark: now });
         if let Some(l) = self.lasso.as_mut() {
             l.phase = Phase::Applied { said, undo };
             l.since = Instant::now();
@@ -1313,14 +1349,17 @@ impl Workbench {
     }
 
     /// Someone else's speech was taken for a command: it goes back to being a line of the meeting, as if nothing
-    /// had been circled, and anything it did is undone.
+    /// had been circled, in the place kept for it, so after the lines said before it and before those said since,
+    /// however late it is added; and what it did is undone, if that is still the last change. Never into another
+    /// meeting than the one it was said in.
     fn lasso_to_transcript(&mut self, cx: &mut Context<Self>) {
         let Some(mut l) = self.lasso.take() else { return };
         self.lasso_seq += 1;
-        if matches!(l.phase, Phase::Applied { undo: true, .. }) {
-            self.step(false, cx);
+        let here = l.held.as_ref().is_none_or(|h| h.live == self.live.id());
+        if let Phase::Applied { undo: Some(mark), .. } = &l.phase {
+            self.undo_command(mark, cx);
         }
-        if let Some((from, to)) = l.span {
+        if let Some((from, to)) = l.span.filter(|_| here) {
             self.live.hush(from, to, false);
         }
         let mut ink = self.ink.borrow_mut();
@@ -1328,10 +1367,22 @@ impl Workbench {
         ink.circling = true;
         drop(ink);
         if let Some((meeting, sentence, said)) = l.sentence.take() {
-            alcyo_diag::event("lasso.to_transcript", serde_json::json!({ "utterance": sentence.utterance }));
-            self.hear_sentence(meeting, sentence, said, cx);
+            alcyo_diag::event("lasso.to_transcript", serde_json::json!({ "utterance": sentence.utterance, "held": l.held.is_some(), "here": here }));
+            if here {
+                self.hear_line(meeting, sentence, said, l.held.as_ref(), cx);
+            }
         }
         cx.notify();
+    }
+
+    /// Take back what a command over a circle did, if that is still the last change; if anything changed since, the
+    /// board is left as it is and the toast says so, so no later change, the model's or anyone's, is undone instead.
+    fn undo_command(&mut self, mark: &UndoMark, cx: &mut Context<Self>) {
+        if undo_still_last(mark, self.live.id(), self.live.undo_mark()) {
+            self.step(false, cx);
+        } else {
+            self.notice = Some(t("lasso-undo-later-change").into());
+        }
     }
 
     /// Put away a command whose circle went, a toast that has been shown long enough, or words that never became a
@@ -1391,7 +1442,7 @@ impl Workbench {
                     None => {
                         self.lasso_seq += 1;
                         let (circle, seq) = (self.circle_key(), self.lasso_seq);
-                        self.lasso = Some(LassoCmd { text: String::new(), phase: refused, since: Instant::now(), pointed: pointed.to_vec(), circle, seq, sentence: None, finished: None, span: None, at: Cell::new(Default::default()) });
+                        self.lasso = Some(LassoCmd { text: String::new(), phase: refused, since: Instant::now(), pointed: pointed.to_vec(), circle, seq, sentence: None, finished: None, held: None, span: None, at: Cell::new(Default::default()) });
                     }
                 }
                 cx.notify();
@@ -1439,7 +1490,7 @@ pub(super) fn lasso_still_holds(said_over: &[String], said_in: super::ipad_circl
 
 #[cfg(test)]
 mod tests {
-    use super::{circle_button_rows, circle_card_h, circle_escape, circle_card_place, circle_gap, group_is_plain, lasso_still_holds, last_line_gives_way, reason_beside_words, spoken_removes, CircleTail, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H, SPOKEN_REMOVE};
+    use super::{circle_button_rows, circle_card_h, circle_escape, circle_card_place, circle_gap, group_is_plain, lasso_still_holds, last_line_gives_way, reason_beside_words, spoken_removes, undo_still_last, CircleTail, UndoMark, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H, SPOKEN_REMOVE};
     use alcyo_agent::lasso::Verb;
     use alcyo_board::graph::{Op, Ref};
 
@@ -1473,6 +1524,36 @@ mod tests {
         assert!(!lasso_still_holds(&ids, key, &[], key, Some(key)), "the circle closed");
         assert!(!lasso_still_holds(&ids, key, &ids, key, None), "speech turned off, typing instead");
         assert!(!lasso_still_holds(&ids, key, &ids[..1], key, Some(key)), "other things circled");
+    }
+
+    /// A command's Undo, and adding its sentence to the transcript, take back its own change only while nothing has
+    /// moved undo since: not once the model drew on, nor once that was undone by hand (the stack as deep as at the
+    /// command again, which its depth alone would take as unchanged), nor in another meeting whose count is the same.
+    #[test]
+    fn a_commands_undo_takes_back_its_own_change_only() {
+        use alcyo_board::graph::parse_ops;
+        let mut live = alcyo_meetings::Live::new();
+        let drawn = |live: &alcyo_meetings::Live, ops: &str| {
+            let mut g = live.graph.clone();
+            g.apply(&parse_ops(ops));
+            g
+        };
+        let g = drawn(&live, "T 「发布」");
+        live.change_board(g, serde_json::Value::Null);
+        // The command's change.
+        let g = drawn(&live, "N 「登录页」");
+        live.change_board(g, serde_json::Value::Null);
+        let mark = UndoMark { live: live.id().to_string(), mark: live.undo_mark() };
+        assert!(undo_still_last(&mark, live.id(), live.undo_mark()));
+        // The model draws the next line.
+        let g = drawn(&live, "N 「验证码」");
+        live.change_board(g, serde_json::Value::Null);
+        assert!(!undo_still_last(&mark, live.id(), live.undo_mark()), "a later change is on top");
+        // Undone by hand: the stack is as deep as at the command, but undo has moved, and nothing is risked.
+        live.undo().unwrap();
+        assert!(!undo_still_last(&mark, live.id(), live.undo_mark()));
+        let other = alcyo_meetings::Live::new();
+        assert!(!undo_still_last(&UndoMark { live: other.id().to_string(), mark: mark.mark }, live.id(), mark.mark), "another meeting");
     }
 
     const ZH: [&str; 6] = ["高亮", "分组", "合为一个主题", "备注", "新白板", "删除"];

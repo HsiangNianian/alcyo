@@ -113,13 +113,13 @@ pub fn speakers_of(lines: &[Value]) -> Vec<String> {
     seen
 }
 
-fn info(v: &Value) -> Option<Info> {
+pub(crate) fn info(v: &Value) -> Option<Info> {
     Some(Info {
         id: v.get("id")?.as_str()?.to_string(),
         title: v.get("title").and_then(Value::as_str).unwrap_or("Untitled meeting").to_string(),
         created_at: v.get("createdAt").and_then(Value::as_f64).unwrap_or(0.0),
         updated_at: v.get("updatedAt").and_then(Value::as_f64).unwrap_or(0.0),
-        lines: v["lines"].as_array().map_or(0, |ls| ls.iter().filter(|l| !l["manual"].as_bool().unwrap_or(false)).count()),
+        lines: v["lines"].as_array().map_or(0, |ls| ls.iter().filter(|l| !l["manual"].as_bool().unwrap_or(false) && !crate::edit::is_held(l)).count()),
         pages: v["pages"].as_array().map_or(1, |p| p.len().max(1)),
         speakers: speakers_of(v["lines"].as_array().map_or(&[][..], Vec::as_slice)),
         read_error: None,
