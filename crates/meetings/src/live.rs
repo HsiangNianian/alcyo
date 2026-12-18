@@ -1448,6 +1448,13 @@ impl Live {
         array(&self.raw, "hushed").iter().filter_map(|h| Some((h[0].as_f64()?, h[1].as_f64()?))).filter(|(a, b)| b > a).collect()
     }
 
+    /// Whether the kept sound may still hold a command said over a circle: there is some, and a stretch of it was
+    /// marked as one. Older versions marked it from when the transcript came, seconds late, so a file with sound made
+    /// from it may still carry the command: said before such a file is shared. Read only; nothing is worked out again.
+    pub fn sound_may_hold_commands(&self) -> bool {
+        !self.audio().is_empty() && !self.hushed().is_empty()
+    }
+
     /// Keep the stretch from `from` to `to` out of the meeting's sound; `keep` false takes it back, as when a
     /// command turns out to have been speech for the meeting.
     pub fn hush(&mut self, from: f64, to: f64, keep: bool) {
@@ -2650,5 +2657,18 @@ mod tests {
         assert_eq!(again.title(), live.title());
         assert_eq!(again.revision, 1);
         let _ = std::fs::remove_dir_all(path);
+    }
+
+    /// Said only for a meeting with sound kept and a command's stretch marked in it: not for one without either.
+    #[test]
+    fn sound_kept_with_a_command_marked_is_said_to_be_listened_to_first() {
+        let mut live = Live::new();
+        assert!(!live.sound_may_hold_commands());
+        live.hush(1_000.0, 2_000.0, true);
+        assert!(!live.sound_may_hold_commands(), "no sound kept");
+        live.add_audio("audio-1.opus", 0.0, 5_000.0);
+        assert!(live.sound_may_hold_commands());
+        live.hush(1_000.0, 2_000.0, false);
+        assert!(!live.sound_may_hold_commands(), "no command marked");
     }
 }
