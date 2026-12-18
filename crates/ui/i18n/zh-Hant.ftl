@@ -855,3 +855,7 @@ join-changed = 圈中的內容已經變了，請重新圈選。
 join-diagram = 流程圖裡的方框要留在圖裡。
 join-unsupported = 頁面區塊、剪下的卡片、問題、備註和公式不能放進主題。
 join-more = 還有 { $n } 項
+join-count = 圈中有 { $n } 項各自獨立的內容。
+join-rename-title = 改名
+join-rename-message = 這是一個標題連同它下面的內容，可以直接改名。撤銷一次即可還原。
+join-rename-apply = 改名

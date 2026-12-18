@@ -740,6 +740,13 @@ join-changed = What was circled has changed. Circle it again.
 join-diagram = A box of a diagram stays in its diagram.
 join-unsupported = A page's block, a clip, a question, a note or a formula cannot go under a topic.
 join-more = { $n } more
+join-count = { $n ->
+    [one] One thing of its own circled.
+   *[other] { $n } things of their own circled.
+}
+join-rename-title = Rename
+join-rename-message = It is one title with what is under it: give it a new name. One undo takes it back.
+join-rename-apply = Rename
 ipad-note = Note
 ipad-note-text = Note
 ipad-new-board = New board

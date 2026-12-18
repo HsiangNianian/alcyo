@@ -567,25 +567,18 @@ impl Graph {
             .collect()
     }
 
-    /// Put the things `ids` names under a new topic called `title`, and give its id: each keeps its id, what is under
-    /// it, its marks and its links, and only these move. Everything is by id, never by name, so a topic of the same
-    /// name, or an alias of one, is never taken for the new one. One circled with what it is under goes with it, not
-    /// on its own. They must be two or more, each a topic, a point or a plain node (not part of a diagram, a page's
-    /// block, a clip, a question, a note or a formula). Under one same topic they make a point there; else the new
-    /// topic stands on its own, in the place of the first of them.
-    pub fn join_topic(&mut self, title: &str, ids: &[String]) -> Result<String, JoinRefused> {
-        let title = title.trim();
-        if title.is_empty() {
-            return Err(JoinRefused::NoTitle);
-        }
+    /// Of the things `ids` names, those that stand on their own, in the board's order: one circled with what it is
+    /// under goes with that one and is not counted. What is no longer on the board, or cannot go under a topic, says
+    /// why instead.
+    pub fn own_roots(&self, ids: &[String]) -> Result<Vec<String>, JoinRefused> {
         let mut roots: Vec<usize> = vec![];
         for id in ids {
             let i = self.index(id).ok_or_else(|| JoinRefused::Gone(id.clone()))?;
             let n = &self.nodes[i];
-            if crate::board_layout::is_diagram(self, n) {
+            if self.in_diagram(n) {
                 return Err(JoinRefused::Diagram(id.clone()));
             }
-            if !matches!(n.kind, Kind::Topic | Kind::Item | Kind::Node) {
+            if matches!(n.kind, Kind::Region | Kind::Clip) {
                 return Err(JoinRefused::Unsupported(id.clone()));
             }
             // Under another of them: it goes with that one.
@@ -593,7 +586,7 @@ impl Graph {
             let mut seen = HashSet::new();
             let mut inside = false;
             while let Some(p) = up.filter(|p| seen.insert(p.clone())) {
-                if ids.contains(&p) {
+                if ids.contains(&p) && self.index(&p).is_some() {
                     inside = true;
                     break;
                 }
@@ -603,18 +596,55 @@ impl Graph {
                 roots.push(i);
             }
         }
+        roots.sort_unstable();
+        Ok(roots.into_iter().map(|i| self.nodes[i].id.clone()).collect())
+    }
+
+    /// A box of a flow diagram, or what is written in one: a node on its own linked to another node, as the diagram
+    /// is laid out. A node on its own with no link is only words on the board, and is not one.
+    fn in_diagram(&self, n: &Node) -> bool {
+        let boxed = |n: &Node| {
+            n.kind == Kind::Node
+                && n.parent.as_deref().is_none_or(|p| self.index(p).is_none())
+                && self.edges.iter().any(|e| (e.from == n.id || e.to == n.id) && e.from != e.to && [&e.from, &e.to].iter().all(|id| self.index(id).is_some_and(|j| self.nodes[j].kind == Kind::Node)))
+        };
+        boxed(n) || n.parent.as_deref().and_then(|p| self.index(p)).is_some_and(|j| boxed(&self.nodes[j]))
+    }
+
+    /// An id no node has: the count kept with the board, past any an older file already used.
+    fn fresh_id(&mut self) -> String {
+        loop {
+            let id = format!("n{}", self.next_node);
+            self.next_node += 1;
+            if self.index(&id).is_none() {
+                return id;
+            }
+        }
+    }
+
+    /// Put the things `ids` names under a new topic called `title`, and give its id: each keeps its id, its kind
+    /// (a note stays a note, a question a question; a topic or a plain node becomes a point), its words, what is
+    /// under it, its marks and its links, and only these move. Everything is by id, never by name, so a topic of the
+    /// same name, or an alias of one, is never taken for the new one. One circled with what it is under goes with it
+    /// ([`Graph::own_roots`]); there must be two or more on their own. A box of a flow diagram, a page's block or a
+    /// clip cannot go. Under one same thing they go under a new point there; else the new topic stands on its own,
+    /// in the place of the first of them.
+    pub fn join_topic(&mut self, title: &str, ids: &[String]) -> Result<String, JoinRefused> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(JoinRefused::NoTitle);
+        }
+        let roots: Vec<usize> = self.own_roots(ids)?.iter().filter_map(|id| self.index(id)).collect();
         if roots.len() < 2 {
             return Err(JoinRefused::TooFew);
         }
-        roots.sort_unstable();
-        let parents: HashSet<Option<String>> = roots.iter().map(|&i| self.nodes[i].parent.clone().filter(|p| self.index(p).is_some())).collect();
-        let shared = parents.into_iter().next().filter(|_| roots.iter().map(|&i| self.nodes[i].parent.clone().filter(|p| self.index(p).is_some())).collect::<HashSet<_>>().len() == 1).flatten();
-        let id = format!("n{}", self.next_node);
-        self.next_node += 1;
+        let parent_of = |i: usize| self.nodes[i].parent.clone().filter(|p| self.index(p).is_some());
+        let parents: HashSet<Option<String>> = roots.iter().map(|&i| parent_of(i)).collect();
+        let shared = if parents.len() == 1 { parents.into_iter().next().flatten() } else { None };
+        let id = self.fresh_id();
         let kind = if shared.is_some() { Kind::Item } else { Kind::Topic };
         let made = Ordered::new(NodeData { id: id.clone(), label: title.to_string(), aliases: vec![], kind, parent: shared, group: None, marks: vec![], icon: None, ink: ink(), extra: Map::new() });
-        let at = roots[0];
-        self.nodes.insert(at, made);
+        self.nodes.insert(roots[0], made);
         for &i in &roots {
             let n = &mut self.nodes[i + 1];
             n.parent = Some(id.clone());
@@ -644,17 +674,26 @@ impl Graph {
     pub fn join_preview(&self, title: &str, ids: &[String]) -> Result<Vec<(usize, String)>, JoinRefused> {
         let mut after = self.clone();
         let id = after.join_topic(title, ids)?;
+        Ok(after.outline(&id))
+    }
+
+    /// `id` and everything under it, each with how deep it is, in the board's order.
+    pub fn outline(&self, id: &str) -> Vec<(usize, String)> {
         let mut out = vec![];
-        fn walk(g: &Graph, id: &str, depth: usize, out: &mut Vec<(usize, String)>) {
+        let mut seen = HashSet::new();
+        fn walk(g: &Graph, id: &str, depth: usize, out: &mut Vec<(usize, String)>, seen: &mut HashSet<String>) {
+            if !seen.insert(id.to_string()) {
+                return;
+            }
             if let Some(i) = g.index(id) {
                 out.push((depth, g.nodes[i].label.clone()));
                 for c in g.children(id).map(|c| c.id.clone()).collect::<Vec<_>>() {
-                    walk(g, &c, depth + 1, out);
+                    walk(g, &c, depth + 1, out, seen);
                 }
             }
         }
-        walk(&after, &id, 0, &mut out);
-        Ok(out)
+        walk(self, id, 0, &mut out, &mut seen);
+        out
     }
 
     /// A hand-made mark from the board's toolbar: on if absent, off if present.
@@ -1930,8 +1969,6 @@ mod tests {
         assert_eq!(g.join_topic("x", &ids(&["n2"])), Err(JoinRefused::TooFew));
         assert_eq!(g.join_topic("x", &ids(&["n2", "n3"])), Err(JoinRefused::TooFew), "the detail goes with its point");
         assert_eq!(g.join_topic("x", &ids(&["n2", "n99"])), Err(JoinRefused::Gone("n99".into())));
-        let question = g.nodes.iter().find(|n| n.kind == Kind::Question).unwrap().id.clone();
-        assert_eq!(g.join_topic("x", &[question.clone(), "n2".into()]), Err(JoinRefused::Unsupported(question)));
         let gateway = g.nodes.iter().find(|n| n.label == "网关").unwrap().id.clone();
         assert_eq!(g.join_topic("x", &[gateway.clone(), "n2".into()]), Err(JoinRefused::Diagram(gateway)));
         assert_eq!(g, before, "refused, nothing changed");
@@ -1940,6 +1977,96 @@ mod tests {
         let other = g.nodes.iter().find(|n| n.label == "另一个").unwrap().id.clone();
         let id = g.join_topic("合并", &[other.clone(), "n1".into(), "n2".into()]).unwrap();
         assert_eq!((node(&g, "n1").parent.as_deref(), node(&g, "n2").parent.as_deref()), (Some(id.as_str()), Some("n1")));
+    }
+
+    fn kinds_and_words(g: &Graph) -> Vec<(String, Kind, String)> {
+        let mut all: Vec<_> = g.nodes.iter().map(|n| (n.id.clone(), n.kind, n.label.clone())).collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
+    }
+
+    /// Five blue notes, as written under points (↳), circled and made one topic: each stays a note with its words,
+    /// none lost or twice, the rest where it was; and laid out, each shows once, under the new topic.
+    #[test]
+    fn notes_circled_become_one_topic_and_stay_notes() {
+        let mut g = Graph::default();
+        let mut ops = String::from("T 「复盘」\n");
+        for i in 1..=5 {
+            ops += &format!("L 「复盘」 「第{i}点」\nK 「第{i}点」 「备注{i}：要跟进」\n");
+        }
+        g.apply(&parse_ops(&ops));
+        let notes: Vec<String> = g.nodes.iter().filter(|n| n.kind == Kind::Note).map(|n| n.id.clone()).collect();
+        assert_eq!(notes.len(), 5);
+        let before = g.clone();
+        let id = g.join_topic("待跟进", &notes).unwrap();
+        assert_eq!(node(&g, &id).kind, Kind::Topic, "under different points: a topic of its own");
+        for n in &notes {
+            let after = node(&g, n);
+            let was = before.nodes.iter().find(|b| &b.id == n).unwrap();
+            assert_eq!((after.kind, after.label.as_str(), after.parent.as_deref()), (Kind::Note, was.label.as_str(), Some(id.as_str())));
+        }
+        assert_eq!(g.nodes.len(), before.nodes.len() + 1);
+        let mut ids: Vec<&str> = g.nodes.iter().map(|n| n.id.as_str()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), g.nodes.len(), "no id twice");
+        let layout = crate::board_layout::StableLayout::default().layout(&g, &mut crate::sugiyama::first_diagram);
+        let targets = layout.targets();
+        for n in notes.iter().chain([&id]) {
+            assert_eq!(targets.iter().filter(|t| &t.id == n).count(), 1, "{n} shown once");
+        }
+        let region = layout.regions.iter().find(|r| r.head.as_deref() == Some(id.as_str())).expect("the new topic is laid out");
+        assert_eq!(region.rows.iter().filter(|r| notes.contains(&r.id)).count(), 5, "its notes under it");
+    }
+
+    /// Two titles and a note of each, mixed: a title circled with its own note is one thing on its own, the note going
+    /// with it; with the other title that makes two. Two points of one topic make a point there. A title with all its
+    /// points is one: it is to be renamed, not made one. A plain node with no link is words on the board, not a
+    /// diagram; a page's block and a clip are not taken; and a count kept from an older file never gives an id twice.
+    #[test]
+    fn titles_notes_and_words_mixed_are_made_one_by_their_own_roots() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「前端」\nL 「前端」 「登录页」\nK 「登录页」 「前端备注」\nT 「后端」\nL 「后端」 「鉴权」\nK 「鉴权」 「后端备注」\nQ 「鉴权」 「谁来做？」\nN 「随手记」"));
+        let id_of = |g: &Graph, label: &str| g.nodes.iter().find(|n| n.label == label).unwrap().id.clone();
+        let (front, back, note_f, note_b, ask, loose) = (id_of(&g, "前端"), id_of(&g, "后端"), id_of(&g, "前端备注"), id_of(&g, "后端备注"), id_of(&g, "谁来做？"), id_of(&g, "随手记"));
+        assert_eq!(g.own_roots(&[front.clone(), note_f.clone(), back.clone()]).unwrap(), vec![front.clone(), back.clone()]);
+        let before = g.clone();
+        let mut mixed = g.clone();
+        let id = mixed.join_topic("全栈", &[note_f.clone(), front.clone(), back.clone(), note_b.clone()]).unwrap();
+        assert_eq!((node(&mixed, &front).parent.as_deref(), node(&mixed, &back).parent.as_deref()), (Some(id.as_str()), Some(id.as_str())));
+        assert_eq!((node(&mixed, &note_f).parent, node(&mixed, &note_b).parent), (before.nodes.iter().find(|n| n.id == note_f).unwrap().parent.clone(), before.nodes.iter().find(|n| n.id == note_b).unwrap().parent.clone()), "under their own still");
+        assert_eq!(mixed.nodes.len(), before.nodes.len() + 1);
+        // A note and a question of the same point make a point under it, keeping their kinds.
+        let mut same = g.clone();
+        let auth = id_of(&g, "鉴权");
+        let point = same.join_topic("待定", &[note_b.clone(), ask.clone()]).unwrap();
+        assert_eq!((node(&same, &point).kind, node(&same, &point).parent.as_deref()), (Kind::Item, Some(auth.as_str())));
+        assert_eq!((node(&same, &note_b).kind, node(&same, &ask).kind), (Kind::Note, Kind::Question));
+        // A title with all under it is one thing: renamed, not made one.
+        let points: Vec<String> = g.nodes.iter().filter(|n| n.parent.as_deref() == Some(front.as_str())).map(|n| n.id.clone()).collect();
+        let mut circled = vec![front.clone()];
+        circled.extend(points);
+        circled.push(note_f.clone());
+        assert_eq!(g.own_roots(&circled).unwrap(), vec![front.clone()]);
+        assert_eq!(g.join_topic("x", &circled), Err(JoinRefused::TooFew));
+        // Words on their own go; a diagram's box does not.
+        let mut words = g.clone();
+        assert!(words.join_topic("杂项", &[loose.clone(), front.clone()]).is_ok());
+        assert_eq!(node(&words, &loose).kind, Kind::Item);
+        let mut flow = g.clone();
+        flow.apply(&parse_ops("E 「网关」 -> 「服务」"));
+        let gateway = id_of(&flow, "网关");
+        assert_eq!(flow.join_topic("x", &[gateway.clone(), front.clone()]), Err(JoinRefused::Diagram(gateway)));
+        // A page's block or a clip is not taken.
+        let mut paged: Graph = serde_json::from_value(serde_json::json!({ "nodes": [{ "id": "n1", "label": "页块", "kind": "region" }, { "id": "n2", "label": "卡", "kind": "clip" }, { "id": "n3", "label": "字", "kind": "node" }] })).unwrap();
+        assert_eq!(paged.join_topic("x", &["n1".into(), "n3".into()]), Err(JoinRefused::Unsupported("n1".into())));
+        assert_eq!(paged.join_topic("x", &["n2".into(), "n3".into()]), Err(JoinRefused::Unsupported("n2".into())));
+        // An older file whose count was behind its ids: the new topic still gets one no node has.
+        paged.nodes.push(Ordered::new(NodeData { id: "n4".into(), label: "另一字".into(), aliases: vec![], kind: Kind::Node, parent: None, group: None, marks: vec![], icon: None, ink: ink(), extra: Map::new() }));
+        paged.next_node = 3;
+        let made = paged.join_topic("新", &["n3".into(), "n4".into()]).unwrap();
+        assert!(!["n1", "n2", "n3", "n4"].contains(&made.as_str()), "{made}");
+        assert_eq!(kinds_and_words(&g), kinds_and_words(&before), "nothing changed by what was only tried");
     }
 
     #[test]

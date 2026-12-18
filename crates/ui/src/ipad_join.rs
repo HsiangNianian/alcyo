@@ -36,8 +36,10 @@ impl Workbench {
         if !self.editable() || self.replay.is_some() {
             return;
         }
+        // One thing of its own circled (a title with what is under it) is renamed: its name is there to change.
+        let one = self.live.graph.own_roots(&ids).ok().filter(|r| r.len() == 1).and_then(|r| self.live.graph.nodes.iter().find(|n| n.id == r[0]).map(|n| n.label.clone()));
         self.join_title.update(cx, |state, cx| {
-            state.set_value("", window, cx);
+            state.set_value(one.unwrap_or_default(), window, cx);
             state.focus(window, cx);
         });
         self.join = Some(Joining { ids, meeting: self.session().meeting(), page: self.live.page(), before: self.live.graph.clone() });
@@ -57,11 +59,18 @@ impl Workbench {
             cx.notify();
             return;
         }
-        let title = self.join_title.read(cx).value().to_string();
+        let title = self.join_title.read(cx).value().trim().to_string();
         let ids = joining.ids.clone();
-        let Ok(graph) = self.session().join_topic(&title, &ids) else {
-            cx.notify();
-            return;
+        let graph = match self.live.graph.own_roots(&ids) {
+            // One thing of its own: renamed, by its id.
+            Ok(roots) if roots.len() == 1 && !title.is_empty() => self.session().edit(&[Op::R(Ref::Id(roots[0].clone()), title)]),
+            _ => match self.session().join_topic(&title, &ids) {
+                Ok(graph) => graph,
+                Err(_) => {
+                    cx.notify();
+                    return;
+                }
+            },
         };
         self.join = None;
         self.lasso = None;
@@ -78,8 +87,19 @@ impl Workbench {
         let dark = theme::is_dark();
         let room = f.alert_room(320.0);
         let title = self.join_title.read(cx).value().trim().to_string();
+        let shown_title = if title.is_empty() { "…" } else { title.as_str() };
+        // How many things of their own were circled: one is renamed, two or more made one topic.
+        let roots = self.live.graph.own_roots(&joining.ids);
+        let rename = roots.as_ref().is_ok_and(|r| r.len() == 1);
         // The outline as it will be: with no name yet, its shape under a stand-in, the name asked for.
-        let outline = self.live.graph.join_preview(if title.is_empty() { "…" } else { title.as_str() }, &joining.ids);
+        let outline = match &roots {
+            Ok(r) if r.len() == 1 => {
+                let mut after = self.live.graph.clone();
+                after.apply(&[Op::R(Ref::Id(r[0].clone()), shown_title.to_string())]);
+                Ok(after.outline(&r[0]))
+            }
+            _ => self.live.graph.join_preview(shown_title, &joining.ids),
+        };
         let why = if self.join_stale(joining) {
             Some(t("join-changed"))
         } else {
@@ -89,6 +109,7 @@ impl Workbench {
                 (Ok(_), false) => None,
             }
         };
+        let count = roots.as_ref().map_or(0, Vec::len);
         let enabled = why.is_none();
         let rows = outline.unwrap_or_default();
         let more = rows.len().saturating_sub(OUTLINE_ROWS);
@@ -135,8 +156,8 @@ impl Workbench {
                     .px(px(18.))
                     .pt(px(20.))
                     .pb(px(16.))
-                    .child(div().text_center().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(t("join-title")))
-                    .child(div().text_center().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(p.muted)).child(t("join-message")))
+                    .child(div().text_center().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(t(if rename { "join-rename-title" } else { "join-title" })))
+                    .child(div().text_center().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(p.muted)).child(format!("{} {}", ta!("join-count", n = count), t(if rename { "join-rename-message" } else { "join-message" }))))
                     .child(div().w_full().h(px(34.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().child(crate::scribble::field(&self.join_title, Input::new(&self.join_title).appearance(false)))))
                     .child(div().flex().flex_col().gap(px(3.)).pt(px(4.)).children(shown).when(more > 0, |d| d.child(div().text_size(px(12.)).text_color(rgb(p.faint)).child(ta!("join-more", n = more)))))
                     .when_some(why, |d, why| d.child(div().text_size(px(13.)).text_color(rgb(p.warning)).child(why))),
@@ -149,7 +170,7 @@ impl Workbench {
                     .border_color(rgb(p.line))
                     .child(answer("join-cancel", t("cancel"), p.accent, false).on_click(close))
                     .child(div().w(px(1.)).bg(rgb(p.line)))
-                    .child(answer("join-go", t("join-apply"), p.accent, true).when(!enabled, |d| d.opacity(0.35)).when(enabled, |d| d.on_click(cx.listener(|this, _, _, cx| this.apply_join(cx))))),
+                    .child(answer("join-go", t(if rename { "join-rename-apply" } else { "join-apply" }), p.accent, true).when(!enabled, |d| d.opacity(0.35)).when(enabled, |d| d.on_click(cx.listener(|this, _, _, cx| this.apply_join(cx))))),
             );
         Some(
             div()
@@ -194,7 +215,7 @@ mod tests {
             let key = refused_key(&why);
             assert_ne!(crate::i18n::t(key), key, "{why:?}");
         }
-        for key in ["join-title", "join-message", "join-apply", "join-placeholder", "join-changed", "ipad-join"] {
+        for key in ["join-title", "join-message", "join-apply", "join-placeholder", "join-changed", "ipad-join", "join-rename-title", "join-rename-message", "join-rename-apply"] {
             assert_ne!(crate::i18n::t(key), key);
         }
     }
