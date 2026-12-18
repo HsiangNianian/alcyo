@@ -1,5 +1,5 @@
-# QA only (qa/released-desktop, never merged): not the project's workflow. Run by hand after a release:
-#   gh workflow run rust.yml --ref qa/released-desktop -f tag=v0.36.4
+# QA only (qa/released-flow, never merged): not the project's workflow. Run by hand after a release:
+#   gh workflow run rust.yml --ref qa/released-flow -f tag=v0.36.4
 #
 # Checks the desktop packages users download from HsiangNianian/alcyo's own Release of that tag, read only: on macOS
 # 26 (arm64), macOS 15 (Intel) and Windows Server 2022, the ZIP for that machine is downloaded from the Release's own
@@ -8,7 +8,9 @@
 # when the Release has one, must have its ticket stapled); --version must say the tag's version and --self-check
 # report every check passed; and the app, with new empty data and settings folders (no model, nothing listened to),
 # must keep a window on screen for five seconds running, found by its process id (macOS: the system's window list;
-# Windows: the process's main window). No window, an exit, a crash and no window list are told apart.
+# Windows: the process's main window). No window, an exit, a crash and no window list are told apart. Then, with other
+# new empty folders, the app's own scripted run says two made-up lines (one Chinese, one English, each with a made-up
+# speaker) and must exit by itself having saved one meeting, with those lines in order, word for word and by whom.
 #
 # Nothing is built, checked out, signed, published or installed; no secret is used and no permission asked for. The
 # token reads the Release's asset list only, in that one step; nothing read from the network is run or sourced. Only
@@ -308,6 +310,124 @@ jobs:
           }
           Add-Content -Path $env:RESULT -Value "window=$state"
           if (-not $state.StartsWith('visible')) { exit 1 }
+
+      # One Python stdlib script, the same on macOS and Windows, and on Linux against a stand-in program: to try it alone,
+      # save the lines between <<'PY' and PY below as flow_check.py and run python3 -I flow_check.py <program> <folder>.
+      # It says one line, with no line's words, path or setting in it.
+      - name: A meeting saved as said
+        run: |
+          set -uo pipefail
+          py=$(command -v python3 || command -v python)
+          cat > "$ROOT/flow_check.py" <<'PY'
+          # QA only (qa/released-flow): the released program saves a scripted meeting as said. Python stdlib alone.
+          # python3 -I flow_check.py <program> <folder not there yet>: one line out; exit 0 only when it all holds.
+          import json, os, signal, subprocess, sys, time
+
+          # The app waits up to 240 s for the board to go quiet after the last line, then 6 s to save and leave.
+          LIMIT = 480
+          CASE = "qa-flow"
+          # Made up: nobody's words or names.
+          TURNS = [{"speaker": "测试甲", "text": "我们周五发布第一版，测试先过一遍。"}, {"speaker": "Sample Speaker B", "text": "I will write the release notes by Thursday."}]
+
+
+          def say(ok, **facts):
+              print("flow=%s %s" % ("ok" if ok else "FAILED", " ".join("%s=%s" % kv for kv in facts.items())))
+              sys.exit(0 if ok else 1)
+
+
+          def stop(p):
+              # This process and what it started, nothing else.
+              if os.name == "nt":
+                  subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              else:
+                  for sig in (signal.SIGTERM, signal.SIGKILL):
+                      try:
+                          os.killpg(p.pid, sig)
+                          p.wait(5)
+                          break
+                      except (ProcessLookupError, subprocess.TimeoutExpired):
+                          pass
+              try:
+                  p.wait(10)
+              except subprocess.TimeoutExpired:
+                  pass
+
+
+          def check(program, root):
+              data, config, case = (os.path.join(root, d) for d in ("data", "config", "case"))
+              for d in (data, config, os.path.join(case, "eval")):
+                  os.makedirs(d)
+              with open(os.path.join(case, "eval", "cases.json"), "w", encoding="utf-8") as f:
+                  json.dump([{"id": CASE, "turns": TURNS}], f, ensure_ascii=False)
+              # Its own empty folders; nothing of the app's from elsewhere, and no token, key or password passed on.
+              env = {k: v for k, v in os.environ.items() if not k.upper().startswith("ALCYO_") and not any(w in k.upper() for w in ("TOKEN", "SECRET", "KEY", "PASSWORD"))}
+              env.update(ALCYO_DATA=data, ALCYO_CONFIG=config)
+              group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+              started = time.monotonic()
+              with open(os.path.join(root, "out.txt"), "wb") as out, open(os.path.join(root, "err.txt"), "wb") as err:
+                  p = subprocess.Popen([program, "--root", case, "--case", CASE, "--exit-when-done"], stdin=subprocess.DEVNULL, stdout=out, stderr=err, cwd=root, env=env, **group)
+                  try:
+                      code = p.wait(LIMIT)
+                  except subprocess.TimeoutExpired:
+                      stop(p)
+                      say(False, why="still-running-after-%ds,stopped" % LIMIT)
+              secs = round(time.monotonic() - started)
+              # What it printed, where it can (a Windows window program may print nothing): read, never repeated.
+              said = []
+              for line in open(os.path.join(root, "out.txt"), encoding="utf-8", errors="replace"):
+                  try:
+                      said.append(json.loads(line))
+                  except ValueError:
+                      pass
+              said = [d for d in said if isinstance(d, dict)]
+              done = any(d.get("done") is True for d in said)
+              saved = [d["exit_save_ok"] for d in said if "exit_save_ok" in d]
+              if code != 0:
+                  # A crash: Windows gives its exception code (0xC0000005 and the like), elsewhere the signal.
+                  shown = "signal-%d" % -code if code < 0 else "0x%08X" % code if code > 255 else code
+                  say(False, why="exit-code", exit=shown, secs=secs, done_line=done)
+              if saved and saved[-1] is not True:
+                  say(False, why="its-own-save-at-exit-failed", secs=secs)
+              if sys.platform == "darwin" and not done:
+                  say(False, why="exited-without-its-done-line", secs=secs)
+              # Every meeting saved, in the folders this version or an older one keeps them in.
+              meetings = {}
+              for sub in ("meetings", os.path.join("meetings", "v2")):
+                  folder = os.path.join(data, sub)
+                  for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+                      if name.endswith(".json"):
+                          with open(os.path.join(folder, name), encoding="utf-8") as f:
+                              m = json.load(f)
+                          if isinstance(m, dict) and "id" in m:
+                              meetings.setdefault(m["id"], m)
+              if len(meetings) != 1:
+                  say(False, why="meetings-saved", meetings=len(meetings), secs=secs)
+              lines = [l for l in next(iter(meetings.values())).get("lines", []) if isinstance(l, dict) and not l.get("deleted")]
+              got = [(l.get("speaker"), l.get("text")) for l in lines]
+              want = [(t["speaker"], t["text"]) for t in TURNS]
+              if got != want:
+                  texts, speakers = [g[1] for g in got], [g[0] for g in got]
+                  order = "swapped" if sorted(got, key=str) == sorted(want, key=str) else "-"
+                  wrong_text = [i + 1 for i, w in enumerate(want) if i >= len(got) or texts[i] != w[1]]
+                  wrong_speaker = [i + 1 for i, w in enumerate(want) if i >= len(got) or speakers[i] != w[0]]
+                  say(False, why="lines-not-as-said", lines="%d/%d" % (len(got), len(want)), order=order, text_differs_at=wrong_text or "-", speaker_differs_at=wrong_speaker or "-")
+              # No model was there: the board may wait, as the app does then; none may have been fetched meanwhile.
+              board = "drawn" if all(l.get("ops") for l in lines) else "pending(%d)" % sum(1 for l in lines if not l.get("ops"))
+              large = sum(1 for d, _, names in os.walk(data) for n in names if n.endswith(".gguf") or os.path.getsize(os.path.join(d, n)) > 50 << 20)
+              if large:
+                  say(False, why="a-model-or-large-file-in-data", files=large)
+              say(True, exit=0, secs=secs, meetings=1, lines="%d/%d" % (len(got), len(want)), order="as-said", text="match", speakers="match", board=board, done_line=done, exit_save_ok=saved[-1] if saved else "not-said")
+
+
+          if __name__ == "__main__":
+              try:
+                  check(sys.argv[1], sys.argv[2])
+              except SystemExit:
+                  raise
+              except Exception as e:
+                  say(False, why="checker-error", kind=type(e).__name__)
+          PY
+          "$py" -I "$ROOT/flow_check.py" "$EXE" "$ROOT/flow" >> "$RESULT"
 
       - name: The result
         if: always()
