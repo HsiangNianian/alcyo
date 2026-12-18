@@ -56,7 +56,7 @@ Light mode uses whiteboard markers; when the system is dark, the board becomes a
 
 ## Circle, then say it
 
-Click **Circle** in the tool bar under the board, then drag around things on the board. Draw as many loops as you like; everything with its middle inside a loop is taken in, up to eight. The next line, spoken or typed, carries those targets to the model, and the circles go away. `Esc` or the same button cancels. Circles never become part of the board or its exports.
+Click **Circle** in the tool bar under the board, then drag around things on the board. Draw as many loops as you like; everything with its middle inside a loop is taken in, up to eight. The next line, spoken or typed, carries those targets to the model, and the circles go away. `Esc` or the same button cancels. Circles never become part of the board or its exports. On the iPad, nothing is removed by what is said over a circle: tap **Remove** on its card.
 
 ## Crop, inbox and mark
 
@@ -91,6 +91,8 @@ Added to a meeting that already has a board, a document also leaves a card on th
 | **Whole meeting PDF** | A page per board, then the summary and transcript, with selectable text. |
 
 Exports always use marker on white paper, whatever the window's theme.
+
+If commands were spoken over a circle on the iPad in a meeting with kept audio, the export panel says so: an older recording may still contain those commands, so listen to a file with sound before you share it. The recording itself is left as it is.
 
 On iPad an export goes to the share sheet. Chat apps don't take SVG or WebM, so an SVG reaches them as a PNG of the same board and the WebM video as the MP4, made beside it; Save to Files, AirDrop and Mail get the file in the format you chose.
 

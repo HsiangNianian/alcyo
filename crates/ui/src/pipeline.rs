@@ -19,7 +19,12 @@ pub enum Event {
     Heard { meeting: u64, speaker: Option<String>, text: String, asr_ms: Option<u128> },
     /// A sentence from the microphone or a recording. The window works out who said it, as it holds
     /// the meeting's voices, and passes it on to the model.
-    Spoken { meeting: u64, sentence: Sentence },
+    /// `said`: when it was said, in milliseconds since the epoch, from where it lies in its listening's samples
+    /// ([`SoundClock`]); none when that cannot be told.
+    /// `speech` names the stretch of speech it is a slice of, as the ear cut it from one listening's sound: the next
+    /// speaker's slice of the same carries the same, however late it comes (after listening stopped too); another
+    /// stretch, listening or ear never does (SoundClock::speech).
+    Spoken { meeting: u64, sentence: Sentence, said: Option<[u64; 2]>, speech: u64 },
     /// What is being said, while it is said (#291): shown until the sentence it belongs to arrives.
     Draft { meeting: u64, draft: alcyo_audio::Draft },
     Failed(String),
@@ -147,7 +152,9 @@ impl EarWanted {
 /// said in it belongs to that meeting however late the ear gets to it (loading, say, or after the meeting was left).
 /// `stream` tells one listening, or recording played, from the next.
 enum Input {
-    Sound { stream: u64, meeting: u64, chunk: Vec<f32> },
+    /// `began_ms`: when the listening's first sample was taken, in milliseconds since the epoch, the time its kept
+    /// file begins at too ([`SoundClock`]).
+    Sound { stream: u64, meeting: u64, began_ms: f64, chunk: Vec<f32> },
     /// That listening ended, in line after its last piece: what the ear still holds of it is heard, and it starts
     /// afresh.
     End { stream: u64 },
@@ -256,8 +263,14 @@ impl Pipeline {
             let mut wanted = EarWanted::new(speech);
             let mut ear: Option<Ear> = None;
             let mut hearing = Hearing::default();
+            // Where what the ear hears lies in its listening's samples, so a sentence is said when it was said, not
+            // when the ear got to it (loading, or behind).
+            let clock = std::rc::Rc::new(std::cell::RefCell::new(SoundClock::default()));
+            let said_by = clock.clone();
             let mut heard = |sentence: Sentence| {
-                let _ = tx.send(Event::Spoken { meeting: hearing_for.load(Ordering::SeqCst), sentence });
+                let said = said_by.borrow().said(sentence.start, sentence.seconds);
+                let speech = said_by.borrow_mut().speech(sentence.utterance);
+                let _ = tx.send(Event::Spoken { meeting: hearing_for.load(Ordering::SeqCst), sentence, said, speech });
             };
             loop {
                 // A new choice replaces the ear; what the old one was hearing is finished first.
@@ -267,10 +280,11 @@ impl Pipeline {
                     }
                     // The old one goes first, so two sets of models are never loaded at once.
                     drop(ear.take());
+                    clock.borrow_mut().ear_gone();
                     wanted.choose(speech);
                 }
                 match samples_rx.recv_timeout(Duration::from_millis(100)) {
-                    Ok(Input::Sound { stream, meeting, chunk }) => {
+                    Ok(Input::Sound { stream, meeting, began_ms, chunk }) => {
                         let level = chunk.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
                         let _ = tx.send(Event::Level(level));
                         // Another listening: what the ear holds is the one before's, heard and said with its meeting,
@@ -281,14 +295,17 @@ impl Pipeline {
                             }
                         }
                         hearing_for.store(meeting, Ordering::SeqCst);
+                        clock.borrow_mut().listening(stream, began_ms);
                         // The first sound makes the ear; what comes while it loads waits in the queue, each piece with
                         // its meeting, so none is lost or heard as another meeting's.
                         if let Some(speech) = wanted.for_sound(ear.is_some()) {
                             ear = load(&speech);
                         }
                         if let Some(ear) = ear.as_mut() {
+                            clock.borrow_mut().ear_at(ear.samples_given());
                             ear.feed(&chunk, &mut heard);
                         }
+                        clock.borrow_mut().heard(chunk.len());
                     }
                     Ok(Input::End { stream }) => {
                         if hearing.end(stream) {
@@ -335,8 +352,10 @@ impl Pipeline {
                 let (raw, played) = channel::<Vec<f32>>();
                 let out = feed.clone();
                 let tag = thread::spawn(move || {
+                    let mut began_ms = None;
                     for chunk in played {
-                        let _ = out.send(Input::Sound { stream, meeting, chunk });
+                        let began_ms = *began_ms.get_or_insert_with(|| first_sample_ms(chunk.len()));
+                        let _ = out.send(Input::Sound { stream, meeting, began_ms, chunk });
                     }
                 });
                 let result = play_wav(path, &raw);
@@ -522,6 +541,89 @@ impl Pipeline {
 /// one before kept a quiet voice from being heard at all, and a sentence cut off by the stop was held until
 /// listening resumed, to be heard with whatever came next. The end is told after the last piece is passed on,
 /// so it does not overtake them.
+/// When the first sample of a piece `len` samples long, come just now, was taken: in milliseconds since the epoch.
+fn first_sample_ms(len: usize) -> f64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64() * 1000.0;
+    now - len as f64 * 1000.0 / f64::from(alcyo_audio::SAMPLE_RATE)
+}
+
+/// When the file kept at `path` begins, in milliseconds since the epoch: the time its name was made with
+/// (`audio-{ms}.opus`, `Workbench::keep_for_listening`), the start the meeting keeps for it.
+fn kept_start(path: &std::path::Path) -> Option<f64> {
+    path.file_stem()?.to_str()?.strip_prefix("audio-")?.parse().ok()
+}
+
+/// Where the ear's sentences lie in the listening they were heard in. A sentence's `start` counts the samples the ear
+/// was given since it was made, across every listening (each one's end made up to a whole window) and from naught
+/// again when another ear takes over midway; so where the ear stood when it began on this listening (and how far
+/// into it) is kept, and a sentence put back on the listening's own samples, from its first: the kept file's.
+#[derive(Debug, Default)]
+struct SoundClock {
+    stream: u64,
+    began_ms: f64,
+    /// Samples of the listening come so far.
+    samples: usize,
+    /// Where the ear's count stood, and how many of the listening's samples had come, when it began on them.
+    ear_from: Option<(usize, usize)>,
+    /// Ears put away so far, and the stretches of speech said (`speech`): kept across listenings.
+    ears: u64,
+    speeches: u64,
+    /// The last sentence's listening, ear and stretch of speech.
+    last: Option<(u64, u64, usize)>,
+}
+
+impl SoundClock {
+    /// A piece of `stream`, its first sample taken at `began_ms`: a new listening starts the count afresh.
+    fn listening(&mut self, stream: u64, began_ms: f64) {
+        if stream != self.stream {
+            *self = Self { stream, began_ms, ears: self.ears, speeches: self.speeches, last: self.last, ..Self::default() };
+        }
+    }
+
+    /// The ear, its count at `given`, is about to be given the next piece: where it began on this listening, the
+    /// first time.
+    fn ear_at(&mut self, given: usize) {
+        self.ear_from.get_or_insert((given, self.samples));
+    }
+
+    /// `len` samples of the listening have come.
+    fn heard(&mut self, len: usize) {
+        self.samples += len;
+    }
+
+    /// The ear was put away (another chosen): the next begins on the listening where it is then.
+    fn ear_gone(&mut self) {
+        self.ear_from = None;
+        self.ears += 1;
+    }
+
+    /// Which stretch of speech a sentence of the ear's `utterance` is a slice of: the last one's while it is of the
+    /// same utterance, listening and ear, else a new one. An ear's sentences come in order, each utterance's slices
+    /// together, and those of a listening before the next's first sound; so this is what the ear cut from one
+    /// listening, whenever its slices come.
+    fn speech(&mut self, utterance: usize) -> u64 {
+        let now = (self.stream, self.ears, utterance);
+        if self.last != Some(now) {
+            self.speeches += 1;
+            self.last = Some(now);
+        }
+        self.speeches
+    }
+
+    /// When a sentence from `start` for `seconds` (on the ear's count) was said, in milliseconds since the epoch;
+    /// none before the ear began on this listening.
+    fn said(&self, start: f64, seconds: f64) -> Option<[u64; 2]> {
+        let (given, at) = self.ear_from?;
+        let rate = f64::from(alcyo_audio::SAMPLE_RATE);
+        let into = start * rate - given as f64;
+        if into < -1.0 {
+            return None;
+        }
+        let from = self.began_ms + (at as f64 + into.max(0.0)) * 1000.0 / rate;
+        Some([from.round() as u64, (from + seconds * 1000.0).round() as u64])
+    }
+}
+
 /// `stream` is heard to its end: whether that was the listening waited for, now no longer.
 fn heard_to_end(tail: &AtomicU64, stream: u64) -> bool {
     tail.compare_exchange(stream, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
@@ -532,6 +634,12 @@ fn listen(capture: impl FnOnce(&Sender<(u64, Vec<f32>)>) + Send + 'static, sampl
     // end, in line after the last piece, once the file is finished.
     let (raw, heard) = channel::<(u64, Vec<f32>)>();
     thread::spawn(move || {
+        // When the listening's first sample was taken, what its sentences are put on (SoundClock): the kept file's own
+        // start when one is kept (its name, `audio-{ms}.opus`, the start it is played and kept out from), so a
+        // command's stretch is where its samples are in that file however late the microphone gave the first; else
+        // when the first piece came, less its own length.
+        let kept_from = keep.as_deref().and_then(kept_start);
+        let mut began_ms = None;
         let mut keeper = keep.and_then(|path| match alcyo_audio::keep::Keeper::create(&path) {
             Ok(k) => Some(k),
             Err(e) => {
@@ -540,6 +648,7 @@ fn listen(capture: impl FnOnce(&Sender<(u64, Vec<f32>)>) + Send + 'static, sampl
             }
         });
         for (meeting, chunk) in heard {
+            let began_ms = *began_ms.get_or_insert_with(|| kept_from.unwrap_or_else(|| first_sample_ms(chunk.len())));
             // Sound came, so there is something to hear to its end: said before the piece goes on (`Pipeline::tail`).
             tail.store(stream, Ordering::SeqCst);
             if let Some(k) = keeper.as_mut() {
@@ -548,7 +657,7 @@ fn listen(capture: impl FnOnce(&Sender<(u64, Vec<f32>)>) + Send + 'static, sampl
                     keeper = None;
                 }
             }
-            let _ = samples.send(Input::Sound { stream, meeting, chunk });
+            let _ = samples.send(Input::Sound { stream, meeting, began_ms, chunk });
         }
         if let Some(k) = keeper {
             if let Err(e) = k.finish() {
@@ -625,6 +734,53 @@ mod tests {
         let _ = std::fs::remove_file(kept);
     }
 
+    /// A sentence is put on its listening's own samples, from the first: however late the ear got to it (it loaded
+    /// for 8 s while the sound waited), after a listening before it (its end made up to a whole window), or with
+    /// another ear taking over midway. Seen: 0.52 to 4.93 s into the file kept as 9.83 to 14.24 s.
+    #[test]
+    fn a_sentence_is_said_where_it_lies_in_its_listening() {
+        let rate = alcyo_audio::SAMPLE_RATE as usize;
+        let mut clock = SoundClock::default();
+        assert_eq!(clock.said(0.0, 1.0), None, "no ear on it yet");
+        // The first listening: the ear made at its first piece, then 8 s of pieces queued behind its loading.
+        clock.listening(1, 1_000_000.0);
+        clock.ear_at(0);
+        for _ in 0..400 {
+            clock.heard(rate / 50);
+            clock.listening(1, 1_000_000.0);
+            clock.ear_at(123_456);
+        }
+        assert_eq!(clock.said(0.52, 4.408), Some([1_000_520, 1_004_928]), "where it is in the samples, not when it was heard");
+        // The next listening: the ear's count goes on from the last, made up to a whole window at its end.
+        let given = 8 * rate + 300;
+        clock.listening(2, 2_000_000.0);
+        clock.ear_at(given);
+        clock.heard(rate);
+        assert_eq!(clock.said((given + rate / 2) as f64 / rate as f64, 1.0), Some([2_000_500, 2_001_500]));
+        assert_eq!(clock.said(1.0, 1.0), None, "the listening before's");
+        // Another ear chosen two seconds in: it counts from naught there.
+        clock.listening(3, 3_000_000.0);
+        clock.ear_at(given + rate);
+        clock.heard(2 * rate);
+        clock.ear_gone();
+        clock.ear_at(0);
+        clock.heard(rate);
+        assert_eq!(clock.said(0.5, 0.5), Some([3_002_500, 3_003_000]));
+    }
+
+    /// A kept listening's sentences are put on its file's own start, the one the meeting plays it from and keeps a
+    /// command out of, not on when the microphone first gave sound (later, by however long it took to start).
+    #[test]
+    fn a_kept_listening_is_put_on_its_files_start() {
+        assert_eq!(kept_start(std::path::Path::new("/m/abc/audio-1800000000123.opus")), Some(1_800_000_000_123.0));
+        assert_eq!(kept_start(std::path::Path::new("/m/abc/notes.opus")), None);
+        let mut clock = SoundClock::default();
+        clock.listening(1, 1_800_000_000_123.0);
+        clock.ear_at(0);
+        clock.heard(alcyo_audio::SAMPLE_RATE as usize);
+        assert_eq!(clock.said(0.25, 0.5), Some([1_800_000_000_373, 1_800_000_000_873]));
+    }
+
     /// The end of the listening waited for is told once, and no other listening's end takes its place.
     #[test]
     fn the_listening_waited_for_is_let_go_by_its_own_end_only() {
@@ -663,6 +819,25 @@ mod tests {
         assert!(!hearing.end(2), "the old end, late, does not cut the new listening");
         assert!(!hearing.sound(3));
         assert!(hearing.end(3));
+    }
+
+
+    /// The slices of one utterance are one stretch of speech, a slice coming after its listening stopped too; another
+    /// utterance, listening or ear is another, though the ear's utterances count from naught again.
+    #[test]
+    fn a_stretch_of_speech_is_one_utterance_of_one_listening_and_ear() {
+        let mut clock = SoundClock::default();
+        clock.listening(1, 1_000.0);
+        let first = clock.speech(0);
+        assert_eq!(clock.speech(0), first, "the next speaker's slice");
+        let next = clock.speech(1);
+        assert_ne!(next, first, "the next utterance");
+        assert_eq!(clock.speech(1), next, "its slice heard as listening stopped: the clock is still the listening's");
+        clock.listening(2, 9_000.0);
+        assert_ne!(clock.speech(1), next, "another listening, the same number");
+        let on = clock.speech(1);
+        clock.ear_gone();
+        assert_ne!(clock.speech(1), on, "another ear");
     }
 
 }

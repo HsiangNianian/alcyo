@@ -25,13 +25,36 @@ pub(super) struct LassoCmd {
     pub(super) pointed: Vec<String>,
     pub(super) seq: u64,
     /// The sentence and its meeting, to be a line after all when someone else's speech was taken for a command.
-    sentence: Option<(u64, alcyo_audio::Sentence)>,
+    sentence: Option<(u64, alcyo_audio::Sentence, Option<[u64; 2]>)>,
     /// The stretch of speech whose sentence was heard: a late draft of it is not a new command.
     finished: Option<usize>,
     /// When it was said, on the meeting's clock, kept out of the replay's sound.
     span: Option<(f64, f64)>,
     /// Where the card was, for the toast that takes its place.
     pub(super) at: Cell<(f32, f32)>,
+}
+
+/// Where the last command said over a circle ended, and which stretch of speech it was a slice of (`Event::Spoken`'s
+/// `speech`), to keep out of the sound what lies between it and the next slice (`circle_gap`).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct CircleTail {
+    /// The meeting it was said in (the session's) and which one is shown, and the circle.
+    pub(super) meeting: u64,
+    pub(super) live: String,
+    pub(super) pointed: Vec<String>,
+    pub(super) speech: u64,
+    /// Where it ended on the meeting's clock, in ms.
+    pub(super) said_end: u64,
+}
+
+/// Where this command's stretch starts instead when it is the next speaker's slice of the same stretch of speech as
+/// the last command (seen 2026-12-18: one sentence cut between two speakers, [0, 310] and [520, 4928] ms kept out, the
+/// 210 ms between heard in the replay page; and the same with listening stopped before the second slice came): from
+/// where that one ended, so the gap between them is kept out too and nothing more. The same meeting and circle;
+/// otherwise none, and the command keeps only its own stretch.
+pub(super) fn circle_gap(last: Option<&CircleTail>, now: &CircleTail, from: u64) -> Option<u64> {
+    let last = last?;
+    (last.meeting == now.meeting && last.live == now.live && last.pointed == now.pointed && last.speech == now.speech && last.said_end < from).then_some(last.said_end)
 }
 
 pub(super) enum Phase {
@@ -47,6 +70,18 @@ pub(super) enum Phase {
     /// Not done, and why (a message id): neither the verbs nor the model made anything of it, or it would have taken
     /// off something not circled. The circle stays.
     Failed(&'static str),
+}
+
+/// Why a spoken command that would remove was refused: only the card's Remove, tapped, removes.
+const SPOKEN_REMOVE: &str = "lasso-remove-tap";
+
+/// Whether a command spoken over a circle would remove anything: the word for it, or any removal among what the
+/// model read it as, with whatever else. Such a command is not done, none of it.
+fn spoken_removes(verb: &Verb, ops: Option<&[Op]>) -> bool {
+    match ops {
+        Some(ops) => ops.iter().any(|op| matches!(op, Op::D(_))),
+        None => *verb == Verb::Remove,
+    }
 }
 
 /// The card's button a command is the same as, by its id.
@@ -631,7 +666,8 @@ impl Workbench {
             Some((Phase::Doing(verb), text)) => well.child(wave(false)).child(quote(text, false)).child(busy(doing(verb))),
             Some((Phase::Asking, text)) => well.child(wave(false)).child(quote(text, false)).child(busy(t("lasso-asking"))),
             // Said: the words, and that they were not understood. A button's refusal has no words: why, in full.
-            Some((Phase::Failed(why), text)) if !text.is_empty() => well
+            // A removal said is refused in full words, wrapped: what to tap instead.
+            Some((Phase::Failed(why), text)) if !text.is_empty() && *why != SPOKEN_REMOVE => well
                 .child(div().flex_none().child(icon("ipad/warn").size(px(18.))))
                 .child(quote(text, false))
                 .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t(why))),
@@ -903,11 +939,18 @@ impl Workbench {
     /// A sentence said over a circle: read as a command and done, or asked of the model, but never written in the
     /// transcript, sent to the board model as a line, or kept in its history. Only when it was said is kept, so
     /// a replay and a video with sound are silent there.
-    pub(super) fn lasso_heard(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, cx: &mut Context<Self>) {
+    pub(super) fn lasso_heard(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, said: Option<[u64; 2]>, speech: u64, cx: &mut Context<Self>) {
         let pointed = self.ink.borrow().pointed.clone();
         let text = sentence.text.trim().to_string();
-        let to = (self.live.now() as f64 - sentence.ended.elapsed().as_millis() as f64).max(0.0);
-        let span = ((to - sentence.seconds * 1000.0).max(0.0), to);
+        // Kept out of the replay's sound where it was said in the samples (said_over), not when the ear got to it.
+        let [from, to] = super::said_over(said.filter(|_| self.live.clock.is_none()), self.live.now(), sentence.ended.elapsed().as_millis() as u64, sentence.seconds);
+        // The next speaker's slice of the stretch of speech the last command was: from where that one ended, the gap
+        // between them being the command's too. Only where both were placed by their samples.
+        let placed = said.is_some() && self.live.clock.is_none();
+        let tail = CircleTail { meeting, live: self.live.id().to_string(), pointed: pointed.clone(), speech, said_end: to };
+        let from = if placed { circle_gap(self.circle_tail.as_ref(), &tail, from).unwrap_or(from) } else { from };
+        self.circle_tail = placed.then_some(tail);
+        let span = (from as f64, to as f64);
         self.live.hush(span.0, span.1, true);
         self.lasso_seq += 1;
         let seq = self.lasso_seq;
@@ -918,18 +961,22 @@ impl Workbench {
         }));
         let at = self.lasso.as_ref().map(|l| l.at.get()).unwrap_or_default();
         let utterance = sentence.utterance;
+        // A removal said is refused at once, never shown as being done; the circle and the way back to the transcript
+        // stay, and the card's Remove can be tapped.
+        let refused = command.as_ref().is_some_and(|c| spoken_removes(&c.verb, None));
         self.lasso = Some(LassoCmd {
             text: text.clone(),
-            phase: command.as_ref().map_or(Phase::Asking, |c| Phase::Doing(c.verb.clone())),
+            phase: if refused { Phase::Failed(SPOKEN_REMOVE) } else { command.as_ref().map_or(Phase::Asking, |c| Phase::Doing(c.verb.clone())) },
             since: Instant::now(),
             pointed: pointed.clone(),
             seq,
-            sentence: Some((meeting, sentence)),
+            sentence: Some((meeting, sentence, said)),
             finished: Some(utterance),
             span: Some(span),
             at: Cell::new(at),
         });
         match command {
+            Some(_) if refused => {}
             // What it matched shows a moment before it is done, so voice and the buttons read as one.
             Some(command) => {
                 cx.spawn(async move |this, cx| {
@@ -970,6 +1017,15 @@ impl Workbench {
         // The circle must still be the one it was said over.
         if self.ink.borrow().pointed != pointed || !self.editable() {
             self.lasso = None;
+            cx.notify();
+            return;
+        }
+        // Spoken, a removal is not done, nor anything the model read with it: only the card's Remove removes.
+        if spoken_removes(verb, ops.as_deref()) {
+            if let Some(l) = self.lasso.as_mut() {
+                l.phase = Phase::Failed(SPOKEN_REMOVE);
+                l.since = Instant::now();
+            }
             cx.notify();
             return;
         }
@@ -1022,9 +1078,9 @@ impl Workbench {
         ink.clear_circles();
         ink.circling = true;
         drop(ink);
-        if let Some((meeting, sentence)) = l.sentence.take() {
+        if let Some((meeting, sentence, said)) = l.sentence.take() {
             alcyo_diag::event("lasso.to_transcript", serde_json::json!({ "utterance": sentence.utterance }));
-            self.hear_sentence(meeting, sentence, cx);
+            self.hear_sentence(meeting, sentence, said, cx);
         }
         cx.notify();
     }
@@ -1101,5 +1157,57 @@ impl Workbench {
                 false
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Seen: "不要把这项删除" removed what was circled, unasked. Spoken, no removal is done: not the word for it, not
+    /// a removal the model read, alone or with other changes. Everything else said is done as before.
+    #[test]
+    fn a_removal_spoken_is_never_done() {
+        let d = |id: &str| Op::D(Ref::Id(id.into()));
+        let mark = Op::M(Ref::Id("n1".into()), "高亮".into(), None);
+        assert!(spoken_removes(&Verb::Remove, None));
+        assert!(spoken_removes(&Verb::Note(None), Some(&[d("n1")])));
+        assert!(spoken_removes(&Verb::Note(None), Some(&[mark.clone(), d("n2")])), "mixed: none of it");
+        assert!(!spoken_removes(&Verb::Note(None), Some(&[mark])));
+        assert!(!spoken_removes(&Verb::Group, None));
+        assert!(!spoken_removes(&Verb::NewBoard, None));
+        assert!(!spoken_removes(&Verb::Mark("高亮"), None));
+        assert_ne!(crate::i18n::t(SPOKEN_REMOVE), SPOKEN_REMOVE);
+        // However "不要把这项删除" is read, it removes nothing: taken for Remove, refused; not taken for a command (as it
+        // ought to be), nothing to do or the model's reading, whose removals are refused above.
+        if let Some(c) = alcyo_agent::lasso::command("不要把这项删除", &["n1".into()]) {
+            let ops = c.ops(&["n1".into()], "G", "N");
+            assert!(!spoken_removes(&Verb::Note(None), Some(&ops)) || spoken_removes(&c.verb, None), "{:?} would remove, unrefused", c.verb);
+        }
+    }
+
+    fn tail(speech: u64, said_end: u64) -> CircleTail {
+        CircleTail { meeting: 1, live: "m".into(), pointed: vec!["a".into(), "b".into()], speech, said_end }
+    }
+
+    /// The next speaker's slice of the same stretch of speech keeps the gap before it out too (seen: [0, 310] and
+    /// [520, 4928]), from where the last ended; so too when listening stopped before it came, as it is the same stretch.
+    #[test]
+    fn a_sentences_next_slice_keeps_the_gap_before_it_out_too() {
+        assert_eq!(circle_gap(Some(&tail(7, 310)), &tail(7, 4928), 520), Some(310));
+    }
+
+    /// Anything else keeps only its own stretch: no command before, another stretch of speech (the next utterance,
+    /// another listening or ear), another circle or meeting, or slices that touch.
+    #[test]
+    fn a_command_not_the_next_slice_of_the_last_keeps_only_its_own_stretch() {
+        let last = tail(7, 310);
+        let now = tail(7, 4928);
+        assert_eq!(circle_gap(None, &now, 520), None);
+        assert_eq!(circle_gap(Some(&last), &tail(8, 4928), 520), None, "another stretch of speech");
+        assert_eq!(circle_gap(Some(&last), &CircleTail { pointed: vec!["c".into()], ..now.clone() }, 520), None, "another circle");
+        assert_eq!(circle_gap(Some(&last), &CircleTail { meeting: 2, ..now.clone() }, 520), None, "another meeting heard");
+        assert_eq!(circle_gap(Some(&last), &CircleTail { live: "n".into(), ..now.clone() }, 520), None, "another meeting shown");
+        assert_eq!(circle_gap(Some(&last), &now, 310), None, "nothing between");
     }
 }

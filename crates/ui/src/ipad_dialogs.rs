@@ -679,6 +679,11 @@ impl Workbench {
             .flex()
             .flex_col()
             .gap(px(16.))
+            // Sound kept with a command said over a circle marked in it: above the files, as an older version may have
+            // left the command in it.
+            .when(self.live.sound_may_hold_commands(), |d| {
+                d.child(div().id("export-circle-voice").px(px(14.)).py(px(10.)).rounded(px(14.)).bg(alpha(p.warning, if dark { 0.16 } else { 0.12 })).text_size(px(13.5)).font_weight(FontWeight::MEDIUM).line_height(gpui_kit::relative(1.35)).text_color(rgb(p.warning)).child(t("export-circle-voice-warning")))
+            })
             .when(self.live.read_only == Some(ViewOnly::ImportedContent), |d| d.child(div().text_size(px(13.)).text_color(rgb(p.warning)).child(t("free-edit-content-is-not"))))
             .child(tiles)
             .when_some(result, |d, result| d.child(result))

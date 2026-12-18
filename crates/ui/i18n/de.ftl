@@ -133,6 +133,7 @@ no-usable-font-was-found = Es wurde keine nutzbare Schriftart gefunden, daher fe
 show-in-folder = Im Ordner anzeigen
 could-not-export = Export nicht möglich: { $error }
 free-edit-content-is-not = Inhalte der freien Bearbeitung sind nicht enthalten.
+export-circle-voice-warning = In diesem Meeting wurden Kreisauswahlen per Sprache genutzt. Ältere Aufnahmen können die Befehle noch enthalten: Hören Sie Dateien mit Ton vor dem Teilen an.
 putting-it-together = Wird zusammengefügt…
 writing = Wird geschrieben…
 the-meeting-has-moved-on = Die Besprechung ist weitergegangen
