@@ -2191,6 +2191,19 @@ fn transcript_follows(follow: bool, items: usize, scrolled: bool, gap: Option<Pi
     }
 }
 
+/// Whether two boards differ only in what was drawn or rubbed out by hand: the same nodes, links, groups and all
+/// else, the strokes aside.
+fn only_hand_ink_differs(a: &Graph, b: &Graph) -> bool {
+    let without_ink = |g: &Graph| {
+        let mut v = serde_json::to_value(g).unwrap_or_default();
+        if let Some(o) = v.as_object_mut() {
+            o.remove("annotations");
+        }
+        v
+    };
+    without_ink(a) == without_ink(b)
+}
+
 /// One frame of easing the transcript to its end ([`Workbench::follow_transcript`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum FollowStep {
@@ -6630,6 +6643,10 @@ impl Workbench {
             self.session().set_graph(snap.graph.clone());
             self.next_batch += 1;
             let mut ink = self.ink.borrow_mut();
+            // A stroke or a rub undone or done again is a hand on the board in view, as it was when made: the view
+            // stays where it is, zoomed as it was, and the board is not packed anew. Anything else steps as before.
+            let by_hand = snap.lines.is_empty() && snap.pages.is_empty() && ink.graph.as_ref().is_some_and(|shown| only_hand_ink_differs(shown, &snap.graph));
+            ink.by_hand |= by_hand;
             ink.board.restore(&snap.memory);
             ink.update(&snap.graph, self.next_batch);
             drop(ink);
@@ -14069,6 +14086,27 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// Undoing or redoing a stroke, or a rub, changes only the hand's ink: the view is kept for it. A change to what
+    /// is written is not one, and the board follows as ever.
+    #[test]
+    fn a_stroke_undone_is_only_the_hands_ink() {
+        use super::only_hand_ink_differs;
+        use alcyo_board::graph::{parse_ops, Annotation, Graph};
+        let mut before = Graph::default();
+        before.apply(&parse_ops("T 「发布」\nL 「发布」 「登录页」"));
+        let mut drawn = before.clone();
+        drawn.annotate(Annotation { tool: "pen-black".into(), points: vec![[10.0, 10.0], [40.0, 30.0]], ..Default::default() });
+        assert!(only_hand_ink_differs(&drawn, &before), "the stroke undone");
+        assert!(only_hand_ink_differs(&before, &drawn), "and done again");
+        assert!(only_hand_ink_differs(&before, &before.clone()));
+        let mut written = drawn.clone();
+        written.apply(&parse_ops("L 「发布」 「注册页」"));
+        assert!(!only_hand_ink_differs(&drawn, &written), "a line added is not the hand's");
+        let mut renamed = before.clone();
+        renamed.apply(&parse_ops("R n2 「登录」"));
+        assert!(!only_hand_ink_differs(&before, &renamed));
+    }
+
     use super::{bar_speakers, dock_plan, encloses, erased, owner_of, page_ranges, zoomed, Mic, View, MAX_ZOOM};
 
     /// The eraser at 250 % (2026-12-18, the iPad): what it rubs out comes off the sharp rendering there, which keeps
