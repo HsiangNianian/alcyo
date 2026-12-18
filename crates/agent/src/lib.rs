@@ -1200,6 +1200,9 @@ impl turns::Piece for Said {
     fn urgent(&self) -> bool {
         self.asr_ms.is_none() || !self.line.pointing.is_empty()
     }
+    fn meeting(&self) -> u64 {
+        self.meeting
+    }
 }
 
 /// How long a turn is held after the last sound of speech, a line or a draft, before it is drawn: drafts come
@@ -2357,15 +2360,16 @@ impl Session {
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                 }
                 held_since = if assembler.holding() { held_since.or(Some(Instant::now())) } else { None };
-                // What was held for a meeting since closed goes with it.
-                ready.retain(|r| r.pieces.iter().all(|p| p.meeting == meeting.load(Ordering::SeqCst)));
+                // What was held for a meeting since closed goes with it. The meeting is read once, for this and for what
+                // follows: one opened after is caught where the answer is written, under the board's lock.
+                let current = meeting.load(Ordering::SeqCst);
+                ready.retain(|r| r.pieces.iter().all(|p| p.meeting == current));
                 if ready.is_empty() {
                     if !assembler.holding() {
                         let _ = drained.send(());
                     }
                     continue;
                 }
-                let current = meeting.load(Ordering::SeqCst);
                 // What queued goes in batches that fit the model's window, each one request (batch.rs).
                 let budget = batch::Budget::for_model(model.is_local());
                 let groups = batch::split(ready, budget, |r| r.turn.as_ref().map_or(0, |t| batch::turn_tokens(t.speaker.as_deref(), &t.text)));
