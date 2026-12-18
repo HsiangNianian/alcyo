@@ -3008,6 +3008,8 @@ struct Workbench {
     /// The eraser's drag under way, rubbing out as it goes.
     rubbing: Option<Rubbing>,
     exit_when_done: bool,
+    /// The scripted run's recording was heard to its end ([`Event::Done`]).
+    script_heard_to_end: bool,
     script_waiting_for_board: Option<u64>,
     /// A failed save blocked closing once; the next attempt closes anyway.
     close_refused: bool,
@@ -4613,7 +4615,8 @@ impl Workbench {
                     }
                 }
                 Event::HeardToEnd { stream } => self.tail_heard(stream, cx),
-                Event::Done => {
+                Event::Done { heard_to_end } => {
+                    self.script_heard_to_end = heard_to_end;
                     if self.session().wrap_up_now() {
                         self.script_waiting_for_board = Some(self.session().meeting());
                     } else {
@@ -4702,10 +4705,16 @@ impl Workbench {
         }
     }
 
-    /// Give the saves and the screen a moment, then leave. Only used by scripted runs.
+    /// Give the saves and the screen a moment, then leave. Only used by scripted runs. One whose recording was not
+    /// heard to its end says so on its done line, and is not summed up from what part of it was heard.
     fn finish_script(&mut self, cx: &mut Context<Self>) {
-        println!("{{\"done\":true,\"rss_mb\":{}}}", rss_mb());
-        if self.summarize_when_done {
+        if self.script_heard_to_end {
+            println!("{{\"done\":true,\"rss_mb\":{}}}", rss_mb());
+        } else {
+            println!("{{\"done\":true,\"rss_mb\":{},\"heard_to_end\":false}}", rss_mb());
+        }
+        let said = !Line::spoken(&self.live.lines).is_empty();
+        if sums_up_script(self.summarize_when_done, self.script_heard_to_end, said) {
             self.panel = Panel::Summary;
             self.make_summary(cx);
         } else if self.exit_when_done {
@@ -10468,6 +10477,13 @@ fn synthetic_board(chars: usize) -> Graph {
     g
 }
 
+/// Whether a scripted run, once done, is summed up (--summarize): not from part of a recording, one that could not be
+/// read or was not heard to its end, nor when nothing was said (`said`: a line in the transcript), which would leave
+/// the model nothing to sum up but to make up; that run still ends with --exit-when-done.
+fn sums_up_script(summarize: bool, heard_to_end: bool, said: bool) -> bool {
+    summarize && heard_to_end && said
+}
+
 fn rss_mb() -> u64 {
     std::fs::read_to_string("/proc/self/statm")
         .ok()
@@ -15028,6 +15044,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     next_batch: 0,
                     rubbing: None,
                     exit_when_done,
+                    script_heard_to_end: true,
                     script_waiting_for_board: None,
                     close_refused: false,
                     ipad: ipad::Chrome::new(),
@@ -15369,6 +15386,16 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// A scripted run whose recording could not be read or was not heard to its end is not summed up from part of it,
+    /// nor one in which nobody said anything.
+    #[test]
+    fn a_run_not_heard_to_its_end_is_not_summed_up() {
+        assert!(super::sums_up_script(true, true, true));
+        assert!(!super::sums_up_script(true, false, true), "not heard to its end, or unreadable: no summary");
+        assert!(!super::sums_up_script(true, true, false), "nothing said: nothing sent to the model");
+        assert!(!super::sums_up_script(false, true, true));
+    }
+
     /// A sentence written late is said as information: on its own, said once however often, and never in place of
     /// something else being said; the notice, where failures and undo's warning are, is another field and untouched.
     #[test]
