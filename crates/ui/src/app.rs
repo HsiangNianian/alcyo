@@ -2786,6 +2786,8 @@ struct Workbench {
     join_asked: Option<Vec<String>>,
     /// The circle speech was asked to be a command for, by its ids; none, and what is said is the meeting's.
     circle_voice: Option<ipad_circle_edit::CircleKey>,
+    /// What Voice takes for it: the next stretch of speech begun after it was tapped, and no more.
+    voice_take: ipad_circle_edit::VoiceTake,
     speaker_name: Entity<InputState>,
     /// Editing the transcript: a line's menu, the line edited in place, Select mode, redraws on their way (#362).
     edit: transcript_edit::EditState,
@@ -3812,6 +3814,7 @@ impl Workbench {
     /// With the setting on, a saved meeting keeps what it hears: a file for each time it listens. Where the file for
     /// listening that starts now goes, if one is kept.
     fn keep_for_listening(&mut self) -> Option<PathBuf> {
+        self.voice_take = self.voice_take.listening_changed();
         // A new listening: a command before it is no slice of a sentence after.
         self.circle_tail = None;
         let keep = (self.form.saved.keep_audio && self.editable()).then(|| {
@@ -3829,6 +3832,7 @@ impl Workbench {
     /// the meeting's. Paused (the Lock Screen), the time listened is already counted; the audio kept lasted the
     /// pause too.
     fn listening_stopped(&mut self) {
+        self.voice_take = self.voice_take.listening_changed();
         self.circle_tail = None;
         let ms = self.listening_since.take().map(|since| since.elapsed().as_secs_f64() * 1000.0);
         if let Some(ms) = ms {
@@ -3857,6 +3861,7 @@ impl Workbench {
     /// and on again (float.rs, tray.rs). On the iPad it stays open and passes silence: the system keeps the app
     /// running in the background only while it records, and listening could not start again from there.
     fn set_listening_paused(&mut self, pause: bool) {
+        self.voice_take = self.voice_take.listening_changed();
         self.circle_tail = None;
         if pause {
             if !self.pipeline.listening() || self.paused {
@@ -4372,7 +4377,7 @@ impl Workbench {
                         self.line_arrived(true);
                     }
                 }
-                Event::Draft { meeting, draft } => {
+                Event::Draft { meeting, draft, said_from } => {
                     // A draft of a meeting left, coming late, is neither shown nor noted as this one's. The meeting is
                     // the one sound is heard for, which a page turned while listening does not change.
                     if meeting != self.pipeline.meeting_heard() {
@@ -4382,8 +4387,8 @@ impl Workbench {
                         self.diag.drafted = Some(draft.utterance);
                         alcyo_diag::event("speech.draft", serde_json::json!({ "utterance": draft.utterance }));
                     }
-                    if self.circle_hears() {
-                        // Said while something is circled on the iPad: the command's words, never the draft line.
+                    if self.circle_hears() && ipad_circle_edit::voice_hears_draft(self.voice_take, draft.utterance, said_from) {
+                        // Said over a circle on the iPad after Voice: the command's words, never the draft line.
                         self.lasso_draft(draft);
                     } else if self.editable() {
                         self.draft_follow = self.near_transcript_tail();
@@ -4403,10 +4408,21 @@ impl Workbench {
                     if ours {
                         // To the board as it is now, on whatever page.
                         let meeting = self.session().meeting();
-                        // Said while something is circled on the iPad: a command for it, never a line (item 7).
-                        if self.circle_hears() {
+                        // Said over a circle on the iPad after Voice was tapped: a command for it, never a line (item 7). Only
+                        // the next stretch of speech begun since, by its samples (ipad_circle_edit::voice_takes).
+                        let takes = self.circle_hears() && {
+                            let (takes, after) = ipad_circle_edit::voice_takes(self.voice_take, meeting, sentence.utterance, sentence.start, sentence.seconds, said);
+                            self.voice_take = after;
+                            takes
+                        };
+                        if takes {
                             self.lasso_heard(meeting, sentence, said, cx);
                         } else {
+                            // Words a draft showed as the command, after all the meeting's: they go, the card of a
+                            // command heard before (and its Add to transcript) staying.
+                            if self.lasso.as_ref().is_some_and(|l| l.drafted_only()) {
+                                self.lasso = None;
+                            }
                             self.hear_sentence(meeting, sentence, said, cx);
                         }
                     }
@@ -6314,6 +6330,7 @@ impl Workbench {
         self.circle_edit = None;
         self.join = None;
         self.circle_voice = None;
+        self.voice_take = Default::default();
         self.join_asked = None;
         self.jumped_line = None;
         self.typing.clear();
@@ -14826,6 +14843,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     circle_edit: None,
                     circle_request,
                     circle_voice: None,
+                    voice_take: Default::default(),
                     join_asked: None,
                     speaker_name,
                     edit: Default::default(),

@@ -113,6 +113,76 @@ pub(crate) fn hears_voice(chosen: Option<CircleKey>, now: CircleKey, pointed: &[
     !pointed.is_empty() && chosen == Some(now)
 }
 
+/// How long before Voice was tapped speech may seem to begin and still be the command: the detector's start can lie
+/// a little before the first word.
+pub(crate) const VOICE_LEAD_MS: u64 = 250;
+
+/// What Voice on the circle's card takes: the next whole stretch of speech begun after it was tapped, by its samples,
+/// with its other speakers' slices, and nothing more (latearm38: tapped once at 7 s, the sentence ended at 3.9 s and the
+/// two after were all taken as commands, and nothing was the meeting's). Then it is off again, as it is after the
+/// command fails or is not understood, until tapped again.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum VoiceTake {
+    #[default]
+    Off,
+    /// Tapped at `at`, on the meeting's clock: waiting for speech begun since.
+    Armed { at: u64 },
+    /// Took this stretch of speech of this meeting, which ended there in the ear's input and on the meeting's clock:
+    /// another speaker's slice right after it is the command's too.
+    Took { meeting: u64, utterance: usize, ear_end: f64, said_end: Option<u64> },
+    /// Done: speech is the meeting's.
+    Done,
+}
+
+impl VoiceTake {
+    /// Whether the card shows Voice as on: waiting for the command.
+    pub(crate) fn armed(self) -> bool {
+        matches!(self, Self::Armed { .. })
+    }
+
+    /// The listening started, stopped or paused: a stretch taken is done with, as the ear's counts may start over.
+    /// Tapped and waiting, it still waits, so Voice tapped before listening starts takes the first thing said.
+    pub(crate) fn listening_changed(self) -> Self {
+        if matches!(self, Self::Took { .. }) { Self::Done } else { self }
+    }
+}
+
+/// Whether a sentence (`start` and `seconds` in the ear's input, `said` on the meeting's clock) is the command, and
+/// what Voice takes after it. Begun before the tap: the meeting's, still waiting. Once a stretch is taken, only its next
+/// slice right after it (the same meeting and stretch, from where it ended, the gap as long in the input as on the
+/// clock) is the command's; anything else is the meeting's and ends it. With nothing to place it by (a meeting on its
+/// own clock), the first sentence is taken.
+pub(crate) fn voice_takes(take: VoiceTake, meeting: u64, utterance: usize, start: f64, seconds: f64, said: Option<[u64; 2]>) -> (bool, VoiceTake) {
+    let took = VoiceTake::Took { meeting, utterance, ear_end: start + seconds, said_end: said.map(|[_, to]| to) };
+    match take {
+        VoiceTake::Off | VoiceTake::Done => (false, take),
+        VoiceTake::Armed { at } if said.is_some_and(|[from, _]| from + VOICE_LEAD_MS < at) => (false, take),
+        VoiceTake::Armed { .. } => (true, took),
+        VoiceTake::Took { meeting: m, utterance: u, ear_end, said_end } => {
+            let ear_gap = (start - ear_end) * 1000.0;
+            let in_step = match (said_end, said) {
+                (Some(end), Some([from, _])) => from >= end && (from as f64 - end as f64 - ear_gap).abs() <= 20.0,
+                _ => true,
+            };
+            if m == meeting && u == utterance && ear_gap > -2.0 && in_step {
+                (true, took)
+            } else {
+                (false, VoiceTake::Done)
+            }
+        }
+    }
+}
+
+/// Whether a draft is the command's words: of speech begun since Voice was tapped, or of the stretch taken, whose late
+/// drafts are kept from the transcript and are no new command (`LassoCmd::finished`).
+pub(crate) fn voice_hears_draft(take: VoiceTake, utterance: usize, said_from: Option<u64>) -> bool {
+    match take {
+        VoiceTake::Armed { at } => !said_from.is_some_and(|from| from + VOICE_LEAD_MS < at),
+        VoiceTake::Took { utterance: u, .. } => u == utterance,
+        VoiceTake::Off | VoiceTake::Done => false,
+    }
+}
+
 impl Workbench {
     /// The circle on screen now ([`CircleKey`]).
     pub(super) fn circle_key(&self) -> CircleKey {
@@ -517,7 +587,7 @@ pub(crate) fn keep_circled(pointed: &mut Vec<String>, ipad: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{hears_voice, host_of, keep_circled, line_takes_circle, model_may_take, read_here, still_holds};
+    use super::{hears_voice, host_of, keep_circled, line_takes_circle, model_may_take, read_here, still_holds, voice_hears_draft, voice_takes, VoiceTake};
 
     /// A line of the meeting, heard or typed beside the transcript, never takes the iPad's circle: the card keeps it
     /// while someone talks. On the desktop a line still points at what is circled.
@@ -609,6 +679,60 @@ mod tests {
         assert!(!hears_voice(Some((3, 0)), (4, 0), &circle), "cleared and circled again, the same ids");
         assert!(!hears_voice(Some((3, 0)), (3, 1), &circle), "another page");
         assert!(!hears_voice(Some((3, 0)), (3, 0), &[]), "nothing circled");
+    }
+
+    /// latearm38, on the meeting's clock from 0: said 0 to 3.936 s, Voice tapped at 7 s, then 11.288 to 15.04 s and
+    /// 21.798 to 23.518 s. Only the second is the command; the first, said before, and the third, after it, are the
+    /// meeting's, and Voice is off after it.
+    #[test]
+    fn voice_takes_the_next_stretch_of_speech_after_the_tap_and_no_more() {
+        let armed = VoiceTake::Armed { at: 7_000 };
+        let (first, take) = voice_takes(armed, 1, 0, 0.0, 3.936, Some([0, 3_936]));
+        assert!(!first, "said before the tap");
+        assert_eq!(take, armed, "still waiting");
+        let (second, take) = voice_takes(take, 1, 1, 11.288, 3.752, Some([11_288, 15_040]));
+        assert!(second);
+        assert!(!take.armed(), "off once it has its command");
+        let (third, take) = voice_takes(take, 1, 2, 21.798, 1.72, Some([21_798, 23_518]));
+        assert!(!third, "the next sentence is the meeting's");
+        assert_eq!(take, VoiceTake::Done);
+        assert!(!voice_takes(take, 1, 3, 30.0, 1.0, Some([30_000, 31_000])).0, "and the ones after");
+    }
+
+    /// The command's other speaker's slices are the command's too, right after it; not another listening's, nor a
+    /// sentence ending in the tap's moment but begun well before it. Speech begun just before it, as the detector's start
+    /// may be, is taken; with no clock to place it by, the first sentence is. Tapped before listening, the first said.
+    #[test]
+    fn voice_takes_a_commands_slices_and_waits_through_a_new_listening() {
+        let armed = VoiceTake::Armed { at: 7_000 };
+        let (_, took) = voice_takes(armed, 1, 4, 8.0, 0.31, Some([8_000, 8_310]));
+        let (slice, after) = voice_takes(took, 1, 4, 8.52, 4.408, Some([8_520, 12_928]));
+        assert!(slice, "the next speaker's slice of the same sentence");
+        assert!(voice_takes(after, 1, 4, 12.95, 0.5, Some([12_950, 13_450])).0, "and the one after that");
+        assert!(!voice_takes(took, 1, 4, 8.52, 4.408, Some([18_520, 22_928])).0, "the same number on another listening");
+        assert!(!voice_takes(took, 2, 4, 8.52, 4.408, Some([8_520, 12_928])).0, "another meeting's");
+        assert!(!voice_takes(took.listening_changed(), 1, 4, 8.52, 4.408, Some([8_520, 12_928])).0, "listening stopped between");
+        assert!(!voice_takes(armed, 1, 0, 2.0, 5.5, Some([2_000, 7_500])).0, "begun before the tap, ending after");
+        assert!(voice_takes(armed, 1, 0, 6.8, 1.0, Some([6_800, 7_800])).0, "begun a moment before, the detector's lead");
+        assert!(voice_takes(armed, 1, 0, 1.0, 1.0, None).0, "nothing to place it by");
+        assert_eq!(armed.listening_changed(), armed, "tapped before listening starts, still waiting");
+        assert!(voice_takes(armed.listening_changed(), 1, 0, 0.0, 1.0, Some([9_000, 10_000])).0);
+        assert!(!voice_takes(VoiceTake::Off, 1, 0, 0.0, 1.0, Some([9_000, 10_000])).0, "never tapped");
+    }
+
+    /// A draft is the command's only when its speech began after the tap, or it is the taken stretch's late one: one of
+    /// speech begun before, coming late, is the meeting's draft, not a command starting.
+    #[test]
+    fn a_late_draft_of_speech_before_the_tap_is_no_command() {
+        let armed = VoiceTake::Armed { at: 7_000 };
+        assert!(!voice_hears_draft(armed, 0, Some(0)));
+        assert!(voice_hears_draft(armed, 1, Some(11_288)));
+        assert!(voice_hears_draft(armed, 1, None));
+        let took = VoiceTake::Took { meeting: 1, utterance: 1, ear_end: 15.04, said_end: Some(15_040) };
+        assert!(voice_hears_draft(took, 1, Some(11_288)), "the command's own, kept from the transcript");
+        assert!(!voice_hears_draft(took, 2, Some(21_798)));
+        assert!(!voice_hears_draft(VoiceTake::Done, 2, Some(21_798)));
+        assert!(!voice_hears_draft(VoiceTake::Off, 2, Some(21_798)));
     }
 
     /// Every phrase the request and its preview use is said.
