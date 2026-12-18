@@ -142,7 +142,7 @@ const PAGES: [Page; 12] = [
         slug: "",
         lang: Lang::En,
         title: "Alcyo · you talk, it draws",
-        description: "Alcyo is the whiteboard for meetings. It listens and draws the meeting as you talk: titles, boxes, arrows and to-dos, handwritten on a board, on your own computer. No account, no bot in the call. Free to use.",
+        description: "Alcyo is the whiteboard for meetings. It listens and draws the meeting as you talk: titles, boxes, arrows and to-dos, handwritten on a board, on your own computer. No account, no bot in the call. Free under the current terms.",
         content: include_str!("../pages/home.html"),
     },
     Page {
@@ -191,7 +191,7 @@ const PAGES: [Page; 12] = [
         slug: "zh",
         lang: Lang::Zh,
         title: "Alcyo · 你只管说，板书它来画",
-        description: "Alcyo 是开会用的白板。你们说着，它边听边把会议画出来：标题、方框、箭头和待办，手写在白板上，全部在你自己的电脑上。不用账号，不往会议里拉机器人。免费使用。",
+        description: "Alcyo 是开会用的白板。你们说着，它边听边把会议画出来：标题、方框、箭头和待办，手写在白板上，全部在你自己的电脑上。不用账号，不往会议里拉机器人。按现行条款免费。",
         content: include_str!("../pages/zh/home.html"),
     },
     Page {
@@ -648,7 +648,7 @@ mod tests {
         assert!(home.contains(r#"favicon.svg" type="image/svg+xml""#) && !home.contains("favicon-32"));
         // No App Store badge without a listing (Apple allows it only for a live one): the status instead.
         assert!(!home.contains("Coming soon") && !home.contains(r##"<use href="#appstore-badge"/>"##));
-        assert!(home.contains("<b>In TestFlight now</b>") && !home.contains("App Store next") && home.contains("iPadOS 17 or later") && home.contains("Free to use · iPad in TestFlight"));
+        assert!(home.contains("<b>In TestFlight now</b>") && !home.contains("App Store next") && home.contains("iPadOS 17 or later") && home.contains("Free under the current terms · iPad in TestFlight"));
         assert!(home.contains("On iPad? It’s being tested in TestFlight.") && !home.contains("testflight.apple.com"));
         // One number for the board model, from the app's catalog, on the home page and in the FAQ.
         assert_eq!(board_model_size(), "2.5 GB");
@@ -659,7 +659,7 @@ mod tests {
             assert!(home.contains(&format!(r#"<article class="dl-card" data-os="{os}" data-reveal>"#)), "a card for {os}");
         }
         assert!(home.contains("href=\"#download\"") && !home.contains("href=\"../#"));
-        assert!(home.contains("Free to use") && !home.contains("Free during beta") && !home.contains("class=\"facts\""));
+        assert!(home.contains("Free under the current terms") && !home.contains("Free during beta") && !home.contains("class=\"facts\""));
         assert_eq!(home.matches(r#"<svg class="bfig" data-board=""#).count(), 6, "three scenes, two features and the languages' board, for the page's script to draw");
         // The languages the page names are the ones the app hears: a sentence SenseVoice writes in Hangul is read
         // again as Chinese, or left out (crates/audio), so Korean is not offered.
@@ -672,7 +672,7 @@ mod tests {
         let compare = page("compare");
         assert!(compare.contains(r#"<table class="cmp cmp-full">"#) && compare.contains("href=\"../#download\"") && !compare.contains("Bold marks"));
         let faq = page("faq");
-        assert!(faq.contains("href=\"../#download\"") && faq.contains("<details open>") && faq.contains("free to use"));
+        assert!(faq.contains("href=\"../#download\"") && faq.contains("<details open>") && faq.contains("under the current terms Alcyo is free to use"));
         assert!(faq.contains("the default board model is a 2.5 GB download."));
         // Away from the window: the floating board, the tray, Picture in Picture and the Lock Screen, in both languages;
         // the animated SVG and the silent video are gone from the exports.
@@ -696,7 +696,7 @@ mod tests {
         assert!(!listed.contains("TestFlight") && listed.contains("iPad on the App Store") && listed.contains(&format!(r#"<a href="{url}">Get it on the App Store.</a>"#)));
         let zh = include_str!("../pages/zh/home.html");
         let waiting = fill_listing(zh, None, Lang::Zh);
-        assert!(waiting.contains("免费使用 · iPad 版正在 TestFlight 测试") && waiting.contains("<b>正在 TestFlight 测试</b>") && !waiting.contains("接下来上架") && !waiting.contains("appstore-badge"));
+        assert!(waiting.contains("按现行条款免费 · iPad 版正在 TestFlight 测试") && waiting.contains("<b>正在 TestFlight 测试</b>") && !waiting.contains("接下来上架") && !waiting.contains("appstore-badge"));
         let listed = fill_listing(zh, Some(url), Lang::Zh);
         assert!(!listed.contains("TestFlight") && listed.contains("iPad 版已上架 App Store") && listed.contains(r##"<use href="#appstore-badge"/>"##));
     }

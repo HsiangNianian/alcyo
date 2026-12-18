@@ -12,7 +12,7 @@
 
 **[macOS](https://github.com/HsiangNianian/alcyo/releases/latest)** · **[Windows](https://github.com/HsiangNianian/alcyo/releases/latest)** · **[Linux](https://github.com/HsiangNianian/alcyo/releases/latest)** · iPad: in TestFlight testing
 
-<sub>[Free to use](https://alcyo.app/terms/) · No account · No bot in the call · Audio stays on your device</sub>
+<sub>[Free under the current terms](https://alcyo.app/terms/) · No account · No bot in the call · Audio stays on your device</sub>
 
 </div>
 

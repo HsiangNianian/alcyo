@@ -12,7 +12,7 @@
 
 **[macOS](https://github.com/HsiangNianian/alcyo/releases/latest)** · **[Windows](https://github.com/HsiangNianian/alcyo/releases/latest)** · **[Linux](https://github.com/HsiangNianian/alcyo/releases/latest)** · iPad：TestFlight 测试中
 
-<sub>[免费使用](https://alcyo.app/zh/terms/) · 不用注册 · 不往会议里拉机器人 · 音频不出你的设备</sub>
+<sub>[按现行条款免费](https://alcyo.app/zh/terms/) · 不用注册 · 不往会议里拉机器人 · 音频不出你的设备</sub>
 
 </div>
 
