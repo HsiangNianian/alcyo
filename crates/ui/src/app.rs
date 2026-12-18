@@ -15375,7 +15375,7 @@ mod tests {
     /// cannot be told is said plainly. The error itself is for the log only, with no user or password in it.
     #[test]
     fn a_stopped_download_says_why_plainly() {
-        use super::{download_why, without_credentials};
+        use super::{download_why, line_failure, without_credentials, LineFailure};
         use crate::i18n::t;
         let offline = "Qwen3 4B stopped at 0 of 2497281952 bytes; the next attempt continues from there: Alcyo: https://example.com/q.gguf: Dns Failed: resolve dns name 'example.com:443': failed to lookup address information";
         assert_eq!(download_why(offline), "model-download-offline");
