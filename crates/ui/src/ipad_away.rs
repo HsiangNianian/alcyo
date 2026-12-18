@@ -37,7 +37,7 @@ impl Workbench {
         self.away.hidden = true;
         self.away.held_back = false;
         let listening = self.pipeline.listening();
-        self.away.since = listening.then(|| (Instant::now(), self.live.lines.len()));
+        self.away.since = listening.then(|| (Instant::now(), self.lines_heard()));
         if listening {
             // Apple's recognizer is not documented to carry on in the background: said in the log, so a device test
             // can tell. What is heard keeps flowing either way, and is kept if the meeting keeps its audio.
@@ -93,7 +93,7 @@ impl Workbench {
         let work = self.local_model_work();
         let wanted = hold_task(local, work);
         let waiting = work.lines;
-        let heard = if wanted { self.live.lines.iter().filter(|l| !l["manual"].as_bool().unwrap_or(false)).count() as u64 } else { 0 };
+        let heard = if wanted { self.live.lines.iter().filter(|l| !l["manual"].as_bool().unwrap_or(false) && !alcyo_meetings::is_held(l)).count() as u64 } else { 0 };
         let now = crate::background_draw::Wanted { wanted, front: !self.away.hidden, heard, undrawn: waiting };
         let doing = work.doing();
         self.background_draw.sync(now, || {
@@ -114,15 +114,20 @@ impl Workbench {
         self.background_draw.gate.paused() && self.draws_locally()
     }
 
+    /// How many lines the meeting has, not counting places held for sentences taken as commands, never said.
+    fn lines_heard(&self) -> usize {
+        self.live.lines.iter().filter(|l| !alcyo_meetings::is_held(l)).count()
+    }
+
     /// In front again.
     pub(super) fn came_back(&mut self) {
         self.away.hidden = false;
         if let Some((since, lines)) = self.away.since.take() {
-            alcyo_diag::event("listen.back", serde_json::json!({ "seconds": since.elapsed().as_secs(), "lines": self.live.lines.len().saturating_sub(lines) }));
+            alcyo_diag::event("listen.back", serde_json::json!({ "seconds": since.elapsed().as_secs(), "lines": self.lines_heard().saturating_sub(lines) }));
             if self.pipeline.listening() {
                 // The local model held back at some time while away: the board is catching up now.
                 let local = (std::mem::take(&mut self.away.held_back) || self.background_draw.gate.paused()) && self.draws_locally();
-                self.away.note = away_note(since.elapsed(), lines, self.live.lines.len()).map(|(minutes, heard)| {
+                self.away.note = away_note(since.elapsed(), lines, self.lines_heard()).map(|(minutes, heard)| {
                     let detail = match (heard, local) {
                         (0, _) => None,
                         (n, true) => Some(ta!("away-heard-local", n = n)),
