@@ -708,7 +708,8 @@ impl Ink {
         // A real defect outweighs keeping things in place, unless the user is reading somewhere.
         if !report.hard.is_empty() && !self.reading {
             println!("{{\"auto_tidy\":{}}}", report.to_json());
-            self.board = StableLayout { fold: Some(self.opened.clone()), ..StableLayout::default() };
+            self.board = StableLayout::default();
+            self.board.fold = Some(self.opened.clone());
             layout = self.board.layout(graph, &mut first_diagram);
             (pieces, unclear) = compose(graph, &layout, &mut self.glyphs);
             report = check(graph, &layout, &unclear);
