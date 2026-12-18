@@ -73,8 +73,18 @@ pub(crate) struct Piece {
 }
 
 impl Drop for Turns {
+    /// Stop the model's thread and wait for it to end, so the model (C++, ONNX Runtime) is freed on it here, never
+    /// left running while the process exits and its runtime is torn down under it (macOS: "mutex lock failed",
+    /// SIGABRT). `stop` makes it drop what is queued; giving up the sender wakes it if it waits for an ask. At most
+    /// the one ask under way is finished first. A model that stopped answering is not waited for, as ever.
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.stop.store(true, Ordering::SeqCst);
+        drop(std::mem::replace(&mut self.ask, channel().0));
+        if let Some(worker) = self.worker.take() {
+            if !self.stalled {
+                let _ = worker.join();
+            }
+        }
     }
 }
 
@@ -157,18 +167,19 @@ struct Answer {
 }
 
 /// The model runs on a thread of its own, so the recognizers never wait for it. `None` if the system gives
-/// no thread: the ear then hears without it. Once `stop` is set, what is still queued is dropped.
-fn spawn(model: OnlineSpeakerDiarization, stop: Arc<AtomicBool>, skip_to: Arc<AtomicUsize>) -> Option<(Sender<Ask>, Receiver<Answer>)> {
+/// no thread: the ear then hears without it. Once `stop` is set, what is still queued is dropped; the thread ends,
+/// freeing the model, when `stop` is set or the sender is gone ([`Turns`]' drop joins it).
+fn spawn(model: OnlineSpeakerDiarization, stop: Arc<AtomicBool>, skip_to: Arc<AtomicUsize>) -> Option<(Sender<Ask>, Receiver<Answer>, thread::JoinHandle<()>)> {
     let (ask, asked) = channel::<Ask>();
     let (answer, answers) = channel::<Answer>();
     let rate = f64::from(model.sample_rate());
-    thread::Builder::new()
+    let worker = thread::Builder::new()
         .name("diarization".into())
         .spawn(move || {
             let mut model = model;
             let mut generation = 0;
             for ask in asked {
-                if stop.load(Ordering::Relaxed) {
+                if stop.load(Ordering::SeqCst) {
                     return;
                 }
                 let began = Instant::now();
@@ -207,7 +218,7 @@ fn spawn(model: OnlineSpeakerDiarization, stop: Arc<AtomicBool>, skip_to: Arc<At
         })
         .map_err(|e| eprintln!("no thread for the diarization model: {e}"))
         .ok()?;
-    Some((ask, answers))
+    Some((ask, answers, worker))
 }
 
 /// The model is too slow for this machine when, over this much audio, it took more than `TOO_SLOW` of its
@@ -227,6 +238,8 @@ pub(crate) struct Turns {
     answers: Receiver<Answer>,
     /// Tells the model's thread to drop what is queued and end, when this is dropped.
     stop: Arc<AtomicBool>,
+    /// The model's thread, joined when this is dropped.
+    worker: Option<thread::JoinHandle<()>>,
     /// Audio queued for streams before this one is dropped unheard ([`Turns::catch_up`]).
     skip_to: Arc<AtomicUsize>,
     /// Samples sent and samples answered for, to see how much waits for the model.
@@ -270,8 +283,8 @@ impl Turns {
         let rate = f64::from(model.sample_rate());
         let stop = Arc::new(AtomicBool::new(false));
         let skip_to = Arc::new(AtomicUsize::new(0));
-        let (ask, answers) = spawn(model, stop.clone(), skip_to.clone())?;
-        Some(Self { ask, answers, stop, skip_to, sent: 0, answered_samples: 0, rate, stalled: false, asked: 0, answered: 0, timeline: Timeline::default(), frames: VecDeque::new(), first: 0, shift: shift.max(1), generation: 0, width, pace: VecDeque::new() })
+        let (ask, answers, worker) = spawn(model, stop.clone(), skip_to.clone())?;
+        Some(Self { ask, answers, stop, worker: Some(worker), skip_to, sent: 0, answered_samples: 0, rate, stalled: false, asked: 0, answered: 0, timeline: Timeline::default(), frames: VecDeque::new(), first: 0, shift: shift.max(1), generation: 0, width, pace: VecDeque::new() })
     }
 
     fn send(&mut self, ask: Ask) {
@@ -496,6 +509,27 @@ pub(crate) fn changes(rows: &[&[f32]]) -> Vec<(usize, usize, Option<usize>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Dropping the turns ends the model's thread before the drop returns, so the model is freed then, not left
+    /// running at the process's exit: while it waits for an ask (woken by the sender going), and with 20 s of
+    /// audio queued (dropped, not heard). The thread holds `skip_to`; only this test's copy is left once it ended.
+    /// Needs the voice models (ALCYO_VOICE_DIR), as CI has them.
+    #[test]
+    fn dropping_the_turns_ends_the_models_thread() {
+        let Some(dir) = std::env::var_os("ALCYO_VOICE_DIR").map(std::path::PathBuf::from) else { return };
+        let turns = Turns::load(&dir, Latency::Long).expect("the diarization model loads");
+        let held = turns.skip_to.clone();
+        drop(turns);
+        assert_eq!(Arc::strong_count(&held), 1, "waiting for an ask, it ended");
+        let mut turns = Turns::load(&dir, Latency::Long).expect("the diarization model loads");
+        let held = turns.skip_to.clone();
+        let second = vec![0.0_f32; 16_000];
+        for _ in 0..20 {
+            turns.send(Ask::Hear(second.clone()));
+        }
+        drop(turns);
+        assert_eq!(Arc::strong_count(&held), 1, "with audio queued, it ended");
+    }
 
     #[test]
     fn the_timeline_maps_across_the_silence_left_out() {
