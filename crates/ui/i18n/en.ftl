@@ -1581,6 +1581,7 @@ lasso-done-remove = Removed { $n }
 lasso-done-other = Done
 lasso-still-in-hand = The lasso is still in hand: circle the next one
 lasso-not-understood = Didn’t catch what to do
+circle-too-many-for-model = More than 8 are circled, and the model takes 8 at most. The card’s buttons still work on all of them; to ask the model, circle fewer.
 circle-remove-uncircled = This also holds things not circled. Circle them too, then remove.
 lasso-remove-tap = Not removed. To remove, check what is circled, then tap “Remove”.
 lasso-try = Say “highlight”, “group”, “note” or “new board”, or tap one. Removing is by tapping only.

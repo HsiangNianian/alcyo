@@ -1127,8 +1127,10 @@ impl Ink {
                 self.pointed.push(t.id.clone());
             }
         }
-        let over = self.pointed.len().saturating_sub(alcyo_board::graph::MAX_POINTED);
-        self.pointed.drain(..over);
+        // On the desktop the next line points at what is circled, and a line points at eight at most: the latest are
+        // kept. On the iPad the card acts on what is circled itself, so all of it is kept; only what goes to the model
+        // is held to eight, and asking it with more is refused, never cut short (`ipad_card::model_may_take`).
+        ipad_card::keep_circled(&mut self.pointed, crate::platform::ipad_layout());
         self.loops.push(shape);
         self.closed_at = Some(Instant::now());
     }
@@ -7898,6 +7900,11 @@ impl Workbench {
     /// rail has it (feedback 1204, 318.png): only picking another tool puts it down.
     fn take_pointing(&mut self) -> Vec<String> {
         let mut ink = self.ink.borrow_mut();
+        // More circled on the iPad than a line can point at: the line goes as a line, pointing at nothing, and the
+        // circle stays for the card, rather than send the model part of it.
+        if crate::platform::ipad_layout() && !ipad_card::model_may_take(ink.pointed.len()) {
+            return vec![];
+        }
         let pointed = std::mem::take(&mut ink.pointed);
         ink.clear_circles();
         if crate::platform::ipad_layout() && self.ipad.pens.tool == ipad_rail::Tool::Lasso {
