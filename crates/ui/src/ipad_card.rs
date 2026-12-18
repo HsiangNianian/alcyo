@@ -91,6 +91,12 @@ fn spoken_removes(verb: &Verb, ops: Option<&[Op]>) -> bool {
     }
 }
 
+/// Whether a spoken command's refusal is short enough to go on one line beside its words on the card: only "not
+/// understood"; any other is given in full, wrapped.
+fn reason_beside_words(why: &str) -> bool {
+    why == "lasso-not-understood"
+}
+
 /// The card's button a command is the same as, by its id.
 fn button_for(verb: &Verb) -> Option<&'static str> {
     match verb {
@@ -838,9 +844,10 @@ impl Workbench {
             Some((Phase::Doing(verb), text)) => well.child(wave(false)).child(quote(text, false)).child(busy(doing(verb))),
             Some((Phase::Asking, text)) => well.child(wave(false)).child(quote(text, false)).child(busy(t("lasso-asking"))),
             // Said: the words, and that they were not understood. A button's refusal has no words: why, in full. Voice
-            // tapped again since, it listens as before (below). A removal said is refused in full words, wrapped: what
-            // to tap instead.
-            Some((Phase::Failed(why), text)) if !text.is_empty() && !voice && *why != SPOKEN_REMOVE => well
+            // tapped again since, it listens as before (below). Only the short "not understood" goes on one line beside
+            // the words; any longer reason (a removal said, too many for the model, something not circled under it) is
+            // given in full, wrapped, below.
+            Some((Phase::Failed(why), text)) if !text.is_empty() && !voice && reason_beside_words(why) => well
                 .child(div().flex_none().child(icon("ipad/warn").size(px(18.))))
                 .child(quote(text, false))
                 .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t(why))),
@@ -1074,14 +1081,20 @@ impl Workbench {
         let dark = theme::is_dark();
         let failed = matches!(l.phase, Phase::Failed(_));
         let tint = if failed { p.danger } else { p.accent };
-        let foot = |glyph: &'static str, text: String, tint: u32| div().mt(px(5.)).flex().items_center().gap(px(5.)).text_size(px(12.)).text_color(rgb(tint)).child(icon(glyph).size(px(13.))).child(text);
+        // Everything in the row wraps within the panel's width: the words said and why they were not done, however
+        // long, in any language; nothing in it is wider than the panel, so the row never is.
+        let foot = |glyph: &'static str, text: String, tint: u32| {
+            div().mt(px(5.)).flex().items_start().gap(px(5.)).text_size(px(12.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(tint)).child(div().flex_none().pt(px(2.)).child(icon(glyph).size(px(13.)))).child(div().flex_1().min_w_0().child(text))
+        };
         let words = if l.text.is_empty() {
-            div().mt(px(4.)).text_size(px(15.)).text_color(rgb(p.faint)).child(format!("{}▍", t("ipad-say-what-to-do")))
+            div().mt(px(4.)).min_w_0().text_size(px(15.)).text_color(rgb(p.faint)).child(format!("{}▍", t("ipad-say-what-to-do")))
         } else {
-            div().mt(px(4.)).text_size(px(15.)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.text)).child(if matches!(l.phase, Phase::Listening) { format!("{}▍", l.text) } else { l.text.clone() })
+            div().mt(px(4.)).min_w_0().text_size(px(15.)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.text)).child(if matches!(l.phase, Phase::Listening) { format!("{}▍", l.text) } else { l.text.clone() })
         };
         let row = div()
             .id("lasso-line")
+            .min_w_0()
+            .overflow_hidden()
             .ml(px(26.))
             .mt(px(6.))
             .mb(px(2.))
@@ -1095,7 +1108,7 @@ impl Workbench {
             .bg(alpha(tint, if dark { 0.12 } else { 0.08 }))
             .text_color(rgb(p.accent))
             .child(div().flex().items_center().gap(px(6.)).text_size(px(11.5)).font_weight(FontWeight::SEMIBOLD).child(icon("pen/lasso").size(px(14.))).child(t("lasso-panel-tag")))
-            .child(div().ml(px(20.)).mt(px(1.)).text_size(px(11.5)).opacity(0.8).child(t("lasso-panel-off")))
+            .child(div().ml(px(20.)).mt(px(1.)).min_w_0().text_size(px(11.5)).opacity(0.8).child(t("lasso-panel-off")))
             .child(words)
             .when_some(
                 match &l.phase {
@@ -1426,7 +1439,9 @@ pub(super) fn lasso_still_holds(said_over: &[String], said_in: super::ipad_circl
 
 #[cfg(test)]
 mod tests {
-    use super::{circle_button_rows, circle_card_h, circle_escape, circle_card_place, circle_gap, group_is_plain, lasso_still_holds, last_line_gives_way, CircleTail, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H};
+    use super::{circle_button_rows, circle_card_h, circle_escape, circle_card_place, circle_gap, group_is_plain, lasso_still_holds, last_line_gives_way, reason_beside_words, spoken_removes, CircleTail, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H, SPOKEN_REMOVE};
+    use alcyo_agent::lasso::Verb;
+    use alcyo_board::graph::{Op, Ref};
 
     /// Five lines of plain text circled (tiny3): Group would show nothing, so it is not offered and not made when
     /// said or typed; with a topic among them, it is as before.
@@ -1522,6 +1537,16 @@ mod tests {
         // Too short a screen for the whole card: as tall as the room, and it scrolls.
         let placed = circle_card_place(100.0, 200.0, 400.0, 70.0, 300.0);
         assert_eq!((placed.0, placed.2), (70.0, 230.0));
+    }
+
+    /// Seen: a removal said, refused, its reason ran past the card and the transcript panel. A long reason is never put
+    /// on one line beside the words.
+    #[test]
+    fn a_long_reason_is_wrapped_not_put_beside_the_words() {
+        assert!(reason_beside_words("lasso-not-understood"));
+        for long in [SPOKEN_REMOVE, "circle-too-many-for-model", "circle-remove-uncircled"] {
+            assert!(!reason_beside_words(long), "{long}");
+        }
     }
 
     /// Seen: "不要把这项删除" removed what was circled, unasked. Spoken, no removal is done: not the word for it, not

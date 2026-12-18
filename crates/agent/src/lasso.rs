@@ -646,7 +646,8 @@ mod tests {
         // Said: one topic, as the card's words name it, to be confirmed.
         assert_eq!(heard("合为一个主题"), Some(Verb::Join));
         assert_eq!(heard("make them one topic"), Some(Verb::Join));
-        assert_eq!(typed("備註：不要合為一個主題"), None, "a note's words are its words");
+        // A note's words are its words, exactly as typed: never made one topic.
+        assert_eq!(typed("備註：不要合為一個主題"), Some(Typed::Note("不要合為一個主題".into())));
     }
 
     /// A circled title with lines two levels under it, not circled: Remove would take all three (`Op::D` takes all
@@ -752,6 +753,23 @@ mod tests {
         assert_eq!(ops(Verb::Note(None)), vec![Op::K(Ref::Id("n7".into()), "备注".into())]);
         assert_eq!(ops(Verb::Remove).len(), 2);
         assert!(ops(Verb::NewBoard).is_empty());
+    }
+
+    /// Seen (a looped-back model, eight things on the board, n2 to n6 circled): n1, n7 and n8 went too. Only the five
+    /// and the command go.
+    #[test]
+    fn five_circled_of_eight_send_those_five_alone() {
+        let mut board = Graph::default();
+        board.apply(&parse_ops("T 「甲题」\nL 「甲题」 「乙一」\nL 「甲题」 「乙二」\nL 「甲题」 「乙三」\nL 「甲题」 「乙四」\nL 「甲题」 「乙五」\nT 「丙题」\nL 「丙题」 「丁一」"));
+        assert_eq!(board.nodes.len(), 8);
+        let pointed: Vec<String> = (2..=6).map(|i| format!("n{i}")).collect();
+        let said = circled_request(&board, "把这几条标成重点", &pointed);
+        for kept in ["n2（乙一）", "n6（乙五）", "指令：把这几条标成重点"] {
+            assert!(said.contains(kept), "{kept}: {said}");
+        }
+        for left in ["甲题", "丙题", "丁一", "n1", "n7", "n8"] {
+            assert!(!said.contains(left), "{left} went with it: {said}");
+        }
     }
 
     #[test]
