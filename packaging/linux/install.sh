@@ -24,6 +24,9 @@ desktop_exec() {
         *[\ \	\"\'\\\>\<\~\|\&\;\$\*\?\#\(\)\`]*) quoted="\"$(printf '%s\n' "$1" | sed 's/[\\"`$]/\\&/g')\"" ;;
         *) quoted=$1 ;;
     esac
+    # GLib looks for the program as Exec names it, %% and all, and finds none: env starts it instead, from an
+    # argument where GLib does turn %% back into %. A plain path is started directly, as before.
+    case $1 in *%*) quoted="/usr/bin/env -- $quoted" ;; esac
     printf '%s\n' "$quoted" | sed -e 's/%/%%/g' -e 's/\\/\\\\/g'
 }
 
@@ -60,10 +63,6 @@ while IFS= read -r line || [ -n "$line" ]; do
     esac
 done < "$here/share/app.alcyo.board.desktop.in" > "$APPDIR/app.alcyo.board.desktop"
 chmod 644 "$APPDIR/app.alcyo.board.desktop"
-case $BINDIR in
-    # Written as the specification says (%%), which GLib 2.90 looks for as it stands, without the program's real %.
-    *%*) echo "The folder's name has a %: launchers built on GLib (GNOME and others) may not list Alcyo. $BINDIR/alcyo runs it." ;;
-esac
 refresh
 
 "$BINDIR/alcyo" --self-check >/dev/null

@@ -27,9 +27,9 @@ check() {
     [ "$got" = "$want" ] || { echo "$1: Exec=$got, wanted $want" >&2; fail=1; }
     grep -qx 'X-AppVersion=0.0.0-test' "$file" || { echo "$1: no version" >&2; fail=1; }
     [ "$(grep -cv '^Exec=\|^X-AppVersion=' "$file")" = "$(grep -cv '^Exec=\|^X-AppVersion=' "$src/app.alcyo.board.desktop.in")" ] || { echo "$1: other lines changed" >&2; fail=1; }
-    # Where GLib is at hand, read as a launcher reads it: one argument, the program itself. Not with a % in the
-    # path, which GLib 2.90 refuses written as the specification says (install.sh says so).
-    if case $prefix in *%*) false ;; esac && python3 -W ignore -c 'import gi; gi.require_version("Gio", "2.0")' 2>/dev/null; then
+    # Where GLib is at hand, read as a launcher reads it: one argument, the program itself, or env and it when the
+    # path has a % (GLib turns %% in an argument back into %).
+    if python3 -W ignore -c 'import gi; gi.require_version("Gio", "2.0")' 2>/dev/null; then
         python3 -I -W ignore - "$file" "$prefix/bin/alcyo" <<'PY' || { echo "$1: GLib reads it otherwise" >&2; fail=1; }
 import sys, gi
 gi.require_version("Gio", "2.0")
@@ -37,7 +37,9 @@ from gi.repository import Gio, GLib
 info = Gio.DesktopAppInfo.new_from_filename(sys.argv[1])
 assert info is not None, "no app info"
 ok, argv = GLib.shell_parse_argv(info.get_commandline())
-assert argv == [sys.argv[2]], argv
+argv = [a.replace("%%", "%") for a in argv]
+want = [sys.argv[2]] if "%" not in sys.argv[2] else ["/usr/bin/env", "--", sys.argv[2]]
+assert argv == want, argv
 PY
     fi
     PREFIX=$prefix sh "$pkg/install.sh" --uninstall >/dev/null
@@ -50,8 +52,10 @@ check 'Alcyo 会议' '"@/Alcyo 会议/bin/alcyo"'
 check 'a"b$c\d`e' '"@/a\\"b\\$c\\\\d\\`e/bin/alcyo"'
 check "it's" "\"@/it's/bin/alcyo\""
 check 'x&y|z' '"@/x&y|z/bin/alcyo"'
-check 'p%f' '@/p%%f/bin/alcyo'
-check '100% (b)' '"@/100%% (b)/bin/alcyo"'
+check 'p%f' '/usr/bin/env -- @/p%%f/bin/alcyo'
+check '100% (b)' '/usr/bin/env -- "@/100%% (b)/bin/alcyo"'
+check 'a%b%c 100%%' '/usr/bin/env -- "@/a%%b%%c 100%%%%/bin/alcyo"'
+check '联调 50%' '/usr/bin/env -- "@/联调 50%%/bin/alcyo"'
 # A line break cannot be put in the key: refused, nothing written.
 if PREFIX="$tmp/line
 break" sh "$pkg/install.sh" >/dev/null 2>&1; then echo "a line break was taken" >&2; fail=1; fi
