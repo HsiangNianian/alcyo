@@ -187,12 +187,6 @@ fn closing_saved<E>(saved: Result<(), E>, refused: bool) -> Closing<E> {
     }
 }
 
-/// Whether showing the meeting `shown` makes sound heard from now on another meeting's than `heard` (the one it was
-/// heard for): not when it is the same meeting shown afresh, as an import into it.
-fn another_meeting_heard(shown: &str, heard: &str) -> bool {
-    shown != heard
-}
-
 /// Whether a sentence heard ends the draft shown: one of this meeting's, for the stretch drafted or a later one.
 fn ends_draft(draft: Option<usize>, sentence: usize, this_meeting: bool) -> bool {
     this_meeting && draft.is_some_and(|d| sentence >= d)
@@ -2370,9 +2364,6 @@ struct Workbench {
     tail_wait: Option<tail_wait::TailWait>,
     /// Switching now was chosen, so leaving does not wait.
     tail_switch_now: bool,
-    /// The meeting the pipeline hears for ([`Pipeline::hear_for_another_meeting`]): told again only when another is
-    /// shown, not for the same one shown afresh (an import into it).
-    heard_id: String,
     /// A command being said over a circle on the iPad, and what became of it (feedback 1204, item 7). It is never a
     /// line: not in `live.lines`, a `Said`, or the model's history.
     lasso: Option<ipad_card::LassoCmd>,
@@ -5584,11 +5575,9 @@ impl Workbench {
         if self.pipeline.listening() {
             self.toggle_mic();
         }
-        // Sound from now on is this meeting's; what came before still the one before's, however late it is heard.
-        if another_meeting_heard(live.id(), &self.heard_id) {
-            self.heard_id = live.id().to_string();
-            self.pipeline.hear_for_another_meeting();
-        }
+        // Another meeting (`show` is only for that: a document added to this one is `reshow`): sound from now on is
+        // its, what came before still the one before's, however late it is heard.
+        self.pipeline.hear_for_another_meeting();
         self.paused = false;
         self.editing_title = false;
         // A saved meeting comes on screen quiet: a stray press just now does not start listening (ipad.rs).
@@ -5626,6 +5615,17 @@ impl Workbench {
         if let Some(store) = &self.store {
             let _ = store.remember_opened(self.live.id());
         }
+    }
+
+    /// The meeting on screen changed in place (a document added to it): the board model, the ink and the page are
+    /// given it again, as when a page is turned, while listening, a pause, who is speaking and what is being said go
+    /// on, and sound is still heard for it.
+    fn reshow(&mut self) {
+        let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        self.session().open(self.live.graph.clone(), history);
+        self.session().set_references(references_of(&self.live.boards()));
+        self.ink.borrow_mut().open(&self.live.graph, &self.live.memory);
+        self.show_page_image();
     }
 
     /// Leave the current meeting only if it is safely saved; otherwise stay and say why.
@@ -6176,12 +6176,10 @@ impl Workbench {
                 cx.notify();
                 return;
             }
-        } else if self.pipeline.listening() {
-            // Into this meeting: listening stops while it is still in place, so its time and the audio kept of it are
-            // noted in it, not in what stands in for it below. Its last sentences still come to it after: the same
-            // meeting, it is still the one heard for.
-            self.toggle_mic();
         }
+        // Into this meeting it is like turning a page: listening, a pause, who is speaking and what is being said go on
+        // (`reshow`, not `show`), and nothing here stops listening while the meeting is taken out below, which would
+        // enter its time and audio in what stands in for it.
         let ImportState::Ready(preview) = std::mem::replace(&mut self.import, ImportState::Idle) else { return };
         let keep = if fresh { Live::new() } else { std::mem::take(&mut self.live) };
         let id = keep.id().to_string();
@@ -6226,7 +6224,12 @@ impl Workbench {
         }
         let added = preview.pages.into_iter().map(|p| p.graph).zip(stored).collect();
         live.add_document(added, &preview.note, Some((doc.as_str(), name.as_str())));
-        self.show(live);
+        if fresh {
+            self.show(live);
+        } else {
+            self.live = live;
+            self.reshow();
+        }
         // Arriving on the new pages, the way back is to the board the card was left on.
         self.trail = carded.then(|| (from, doc.clone()));
         self.live.changes += 1;
@@ -13761,7 +13764,6 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     draft: None,
                     tail_wait: None,
                     tail_switch_now: false,
-                    heard_id: String::new(),
                     lasso: None,
                     lasso_seq: 0,
                     draft_follow: false,
@@ -14199,14 +14201,6 @@ mod tests {
         assert_eq!(closing_saved(Err("disk full"), false), Closing::Stay("disk full"), "said once");
         assert_eq!(closing_saved::<&str>(Ok(()), true), Closing::Go, "saved this time");
         assert_eq!(closing_saved(Err("disk full"), true), Closing::Go, "failing again, it still goes");
-    }
-
-    #[test]
-    fn an_import_into_the_meeting_keeps_its_last_sentences_its_own() {
-        use super::another_meeting_heard;
-        assert!(!another_meeting_heard("m-a", "m-a"), "the same meeting shown afresh: what is still heard is its");
-        assert!(another_meeting_heard("m-b", "m-a"), "another meeting: what is still heard stays the one before's");
-        assert!(another_meeting_heard("m-a", ""), "the first meeting shown");
     }
 
     #[test]
