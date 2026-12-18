@@ -687,6 +687,7 @@ redrawing-section = Ridisegno di «{ $name }»…
 redrawing-board = Ridisegno della lavagna…
 redraw-waits = Tutta la lavagna verrà ridisegnata quando smetti di ascoltare.
 redraw-failed = Impossibile ridisegnare: il testo è corretto, la lavagna non ancora.
+redraw-no-model = Il testo è salvato; la lavagna seguirà quando sarà impostato un modello di lavagna.
 redraw-try-again = Riprova
 board-updated =
     { $items ->

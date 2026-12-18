@@ -686,6 +686,7 @@ redrawing-section = Redesenhando “{ $name }”…
 redrawing-board = Redesenhando o quadro…
 redraw-waits = O quadro inteiro é redesenhado quando parar de ouvir.
 redraw-failed = Não foi possível redesenhar: o texto está corrigido, o quadro ainda não.
+redraw-no-model = O texto está salvo; o quadro acompanha quando houver um modelo de quadro configurado.
 redraw-try-again = Tentar de novo
 board-updated =
     { $items ->

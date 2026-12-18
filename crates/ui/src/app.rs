@@ -7347,7 +7347,7 @@ impl Workbench {
             return;
         }
         // Editing the transcript on the desktop: Escape closes its topmost part, and goes no further.
-        if event.keystroke.key == "escape" && !crate::platform::ipad_layout() && self.escape_edit(cx) {
+        if event.keystroke.key == "escape" && !crate::platform::ipad_layout() && self.escape_edit(window, cx) {
             cx.stop_propagation();
             return;
         }

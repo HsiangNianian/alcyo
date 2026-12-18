@@ -601,6 +601,7 @@ redrawing-section = “{ $name }” 다시 그리는 중…
 redrawing-board = 보드를 다시 그리는 중…
 redraw-waits = 듣기를 멈추면 보드 전체를 다시 그립니다.
 redraw-failed = 다시 그리지 못했습니다. 텍스트는 고쳐졌지만 보드는 아직입니다.
+redraw-no-model = 텍스트는 저장되었습니다. 보드 모델을 설정하면 보드에 반영됩니다.
 redraw-try-again = 다시 시도
 board-updated = 보드 업데이트됨 · { $items }개 항목
 board-redrew-section = “{ $name }” 다시 그림

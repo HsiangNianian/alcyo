@@ -606,6 +606,7 @@ redrawing-section = 正在重畫「{ $name }」…
 redrawing-board = 正在重畫整塊板…
 redraw-waits = 停止收音後再重畫整塊板。
 redraw-failed = 沒能重畫：文字已經改好，板書還沒跟上。
+redraw-no-model = 文字已儲存，板書待同步：還沒有設定板書模型。
 redraw-try-again = 再試一次
 board-updated = 板書已更新 · { $items } 項
 board-redrew-section = 已重畫「{ $name }」

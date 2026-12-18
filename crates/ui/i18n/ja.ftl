@@ -601,6 +601,7 @@ redrawing-section = 「{ $name }」を描き直しています…
 redrawing-board = ボードを描き直しています…
 redraw-waits = 聞き取りを止めたあとでボード全体を描き直します。
 redraw-failed = 描き直せませんでした。テキストは修正済みですが、ボードはまだです。
+redraw-no-model = テキストは保存済みです。ボードはボードモデルを設定すると反映されます。
 redraw-try-again = もう一度
 board-updated = ボードを更新 · { $items } 項目
 board-redrew-section = 「{ $name }」を描き直しました

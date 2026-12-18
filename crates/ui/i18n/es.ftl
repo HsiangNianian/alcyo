@@ -687,6 +687,7 @@ redrawing-section = Redibujando «{ $name }»…
 redrawing-board = Redibujando la pizarra…
 redraw-waits = Toda la pizarra se redibuja cuando deje de escuchar.
 redraw-failed = No se pudo redibujar: el texto está corregido, la pizarra aún no.
+redraw-no-model = El texto está guardado; la pizarra se actualizará cuando haya un modelo de pizarra.
 redraw-try-again = Reintentar
 board-updated =
     { $items ->

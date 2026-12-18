@@ -690,6 +690,7 @@ redrawing-section = „{ $name }“ wird neu gezeichnet…
 redrawing-board = Die Tafel wird neu gezeichnet…
 redraw-waits = Die ganze Tafel wird neu gezeichnet, sobald das Zuhören endet.
 redraw-failed = Neuzeichnen fehlgeschlagen: Der Text ist korrigiert, die Tafel noch nicht.
+redraw-no-model = Der Text ist gespeichert; die Tafel folgt, sobald ein Tafelmodell eingerichtet ist.
 redraw-try-again = Erneut versuchen
 board-updated =
     { $items ->

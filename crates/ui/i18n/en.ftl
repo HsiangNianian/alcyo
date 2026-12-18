@@ -1110,6 +1110,7 @@ redrawing-section = Redrawing “{ $name }”…
 redrawing-board = Redrawing the board…
 redraw-waits = The whole board is redrawn when listening stops.
 redraw-failed = Could not redraw: the text is fixed, the board is not yet.
+redraw-no-model = The text is saved; the board follows once a board model is set up.
 redraw-try-again = Try Again
 board-updated =
     { $items ->

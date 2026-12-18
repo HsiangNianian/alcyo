@@ -687,6 +687,7 @@ redrawing-section = Redessin de « { $name } »…
 redrawing-board = Redessin du tableau…
 redraw-waits = Tout le tableau sera redessiné à l’arrêt de l’écoute.
 redraw-failed = Redessin impossible : le texte est corrigé, pas encore le tableau.
+redraw-no-model = Le texte est enregistré ; le tableau suivra une fois un modèle de tableau configuré.
 redraw-try-again = Réessayer
 board-updated =
     { $items ->
