@@ -19,6 +19,12 @@ pub(crate) struct Joining {
 /// The most of the outline shown: the rest is said as a count.
 const OUTLINE_ROWS: usize = 12;
 
+/// Whether the alert opens with its name field typing: not when a request already gave the name, so the keyboard does
+/// not cover the outline to check; tapping the field still edits it.
+pub(crate) fn types_name_first(given: Option<&str>) -> bool {
+    !given.is_some_and(|title| !title.trim().is_empty())
+}
+
 /// What is said when it cannot be made, as the key of the words.
 pub(crate) fn refused_key(why: &JoinRefused) -> &'static str {
     match why {
@@ -38,10 +44,18 @@ impl Workbench {
         }
         // One thing of its own circled (a title with what is under it) is renamed: its name is there to change.
         let one = self.live.graph.own_roots(&ids).ok().filter(|r| r.len() == 1).and_then(|r| self.live.graph.nodes.iter().find(|n| n.id == r[0]).map(|n| n.label.clone()));
+        let typing = types_name_first(title.as_deref());
         self.join_title.update(cx, |state, cx| {
             state.set_value(title.or(one).unwrap_or_default(), window, cx);
-            state.focus(window, cx);
+            if typing {
+                state.focus(window, cx);
+            }
         });
+        // Named already: the keyboard goes and the board's focus holds the keys, which under the alert reach nothing
+        // but Escape (Workbench::ipad_card_up), so a Return or a space just after does not make it.
+        if !typing {
+            window.focus(&self.focus, cx);
+        }
         // Naming the topic, speech is the meeting's again.
         self.circle_voice = None;
         self.join = Some(Joining { ids, meeting: self.session().meeting(), page: self.live.page(), before: self.live.graph.clone() });
@@ -213,7 +227,7 @@ fn shade(a: f32) -> gpui_kit::Hsla {
 
 #[cfg(test)]
 mod tests {
-    use super::refused_key;
+    use super::{refused_key, types_name_first};
     use alcyo_board::graph::JoinRefused;
 
     /// Every reason it cannot be made is said, in words of its own.
@@ -226,5 +240,14 @@ mod tests {
         for key in ["join-title", "join-message", "join-apply", "join-placeholder", "join-changed", "ipad-join", "join-rename-title", "join-rename-message", "join-rename-apply"] {
             assert_ne!(crate::i18n::t(key), key);
         }
+    }
+
+    /// Found on an iPad mini 6 in landscape: a request that named the topic opened the alert typing, and the
+    /// keyboard left one row of its outline in view.
+    #[test]
+    fn a_name_given_is_checked_not_typed() {
+        assert!(!types_name_first(Some("出门准备")), "named by the request: the outline, no keyboard");
+        assert!(types_name_first(None), "the card's button, a spoken merge, a rename: the name typed at once");
+        assert!(types_name_first(Some("  ")), "a name of nothing is no name");
     }
 }
