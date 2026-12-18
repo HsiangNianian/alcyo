@@ -42,6 +42,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         if (kind.needs_sound() || kind == Kind::ReplayPage) && !files.is_empty() {
             let (mut samples, pieces) = alcyo_keep::read_pieces(&files);
             alcyo_keep::hush(&mut samples, &pieces, &live.hushed());
+            // To stderr only: stdout stays one line of JSON per file.
+            if live.sound_may_hold_commands() {
+                eprintln!("warning: {out}: this meeting used spoken circle commands; older recordings may still contain them. Listen before sharing a file with sound.");
+            }
             let encoded = alcyo_keep::encode(&samples)?;
             frozen.sound = Some(Sound { pieces, head: encoded.head, pre_skip: encoded.pre_skip, packet_ms: alcyo_keep::PACKET_MS, packets: encoded.packets, samples });
         }

@@ -142,6 +142,7 @@ no-usable-font-was-found = 没有找到可用的字体，这份 PDF 里没有摘
 show-in-folder = 在文件夹中显示
 could-not-export = 导出失败：{ $error }
 free-edit-content-is-not = 自由编辑内容不会导出。
+export-circle-voice-warning = 这场会议用过语音圈选。旧录音可能仍含口令，分享带声音的文件前请先试听。
 putting-it-together = 合成摘要…
 writing = 整理中…
 ipad-summary-writing = 正在写摘要

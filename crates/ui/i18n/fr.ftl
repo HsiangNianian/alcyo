@@ -139,6 +139,7 @@ no-usable-font-was-found = Aucune police utilisable n’a été trouvée : le r�
 show-in-folder = Afficher dans le dossier
 could-not-export = Impossible d’exporter : { $error }
 free-edit-content-is-not = Le contenu en édition libre n’est pas inclus.
+export-circle-voice-warning = Cette réunion a utilisé des commandes vocales sur une sélection. Les anciens enregistrements peuvent encore les contenir : écoutez avant de partager un fichier avec le son.
 putting-it-together = Assemblage…
 writing = Rédaction…
 the-meeting-has-moved-on = La réunion a progressé
