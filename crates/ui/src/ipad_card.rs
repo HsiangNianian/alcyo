@@ -1181,7 +1181,8 @@ mod tests {
         // However "不要把这项删除" is read, it removes nothing: taken for Remove, refused; not taken for a command (as it
         // ought to be), nothing to do or the model's reading, whose removals are refused above.
         if let Some(c) = alcyo_agent::lasso::command("不要把这项删除", &["n1".into()]) {
-            assert!(c.verb != Verb::Remove || spoken_removes(&c.verb, None));
+            let ops = c.ops(&["n1".into()], "G", "N");
+            assert!(!spoken_removes(&Verb::Note(None), Some(&ops)) || spoken_removes(&c.verb, None), "{:?} would remove, unrefused", c.verb);
         }
     }
 
