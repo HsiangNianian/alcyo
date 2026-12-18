@@ -1464,6 +1464,7 @@ lasso-not-understood = 没听出要做什么
 lasso-remove-tap = 未删除。要删除，请确认圈选范围后点『删除』。
 lasso-try = 可以说“高亮”“分组”“合为一个主题”“备注”“新白板”，或直接点按钮；删除只能点按钮。
 lasso-to-transcript = 加入转写
+lasso-written-late = 已按原时间补入转写，白板保持不变。
 lasso-undo-later-change = 未撤销：口令之后白板又有改动。请用白板的撤销来撤回。
 export-minutes-recorded = 录了 { $n } 分钟
 exp-pdf-short = 每张板，加摘要和转写

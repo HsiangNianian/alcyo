@@ -8538,6 +8538,15 @@ impl Workbench {
             Some((h, i)) => {
                 id = h.id.clone();
                 self.line_arrived_at(i, true);
+                // Something was said after it meanwhile: written as said then, heard by the model in its place, and no
+                // new turn for the board, which a decision since may have overtaken. Said so, after what undo said.
+                if self.live.written_late(i) {
+                    self.sync_history();
+                    let late = t("lasso-written-late").to_string();
+                    self.notice = Some(self.notice.take().map_or_else(|| late.clone(), |undo| format!("{undo} {late}")));
+                    cx.notify();
+                    return;
+                }
             }
             None => {
                 self.line_arrived(true);

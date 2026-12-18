@@ -557,6 +557,22 @@ impl Live {
         Some(i)
     }
 
+    /// A line put back in its place ([`Live::into_held`]) at `i`, when something was said after it meanwhile: it is
+    /// written as said then, and is no new turn for the board. The model's history is read again from the lines, as
+    /// after an edit of the transcript, so it hears it before what came after, not as the latest word (a Friday it
+    /// said, corrected to Monday by the next line, must not read as the last decision); nothing is drawn for it, no
+    /// step taken, and it waits for nothing and has not failed. Whether there was anything after it: if not, nothing
+    /// is changed, and it goes to the board as any new line.
+    pub fn written_late(&mut self, i: usize) -> bool {
+        let after = shown(&self.lines).any(|(j, l)| j > i && !l["manual"].as_bool().unwrap_or(false));
+        let Some(line) = self.lines.get_mut(i).filter(|_| after) else { return false };
+        line["ms"] = json!(0);
+        line["ops"] = json!("");
+        self.history = history_of(&self.lines);
+        self.touch();
+        true
+    }
+
     /// Where the line with this id is now.
     pub fn line_index(&self, id: &str) -> Option<usize> {
         self.lines.iter().position(|l| l["id"] == id)
@@ -2756,6 +2772,49 @@ mod tests {
         live.add_line(None, "第四句", None);
         assert_eq!(live.into_held(&held, 0), None);
         assert_eq!(said(&live), ["第一句", "第二句", "第三句", "第四句"]);
+    }
+
+    /// The second sentence put back between the first and the third after the third was drawn: the model's answer
+    /// for it, remembered as answers are, would put it last in what the model has heard, 1, 3, 2, now and when the
+    /// meeting is opened again ("周五" said, then "改到周一": the Friday would read as the last word). Written late
+    /// instead, the history is read from the lines, 1, 2, 3, and the board is left as it is.
+    #[test]
+    fn a_sentence_put_back_after_later_ones_is_heard_in_its_place_not_as_the_latest() {
+        let setup = || {
+            let mut live = drawn(&[("A", "接口周五上线")]);
+            let held = live.hold_line().unwrap();
+            let third = live.add_line(Some("A"), "改到周一上线", Some(10));
+            let mut g = live.graph.clone();
+            g.apply(&parse_ops("N 「周一上线」"));
+            live.model_drew(&[Spoken { id: Some(third), speaker: Some("A".into()), text: "改到周一上线".into() }], g, Value::Null, "N", 5);
+            live.add_line(Some("B"), "周五要发布说明", Some(12));
+            let i = live.into_held(&held, 0).unwrap();
+            (live, held, i)
+        };
+        let words = |live: &Live| live.history.iter().map(|h| h["text"].as_str().unwrap_or_default().to_string()).collect::<Vec<_>>();
+        // As a new line, the model's answer remembers it last.
+        let (mut live, held, _) = setup();
+        let mut g = live.graph.clone();
+        g.apply(&parse_ops("N 「发布说明」"));
+        live.model_drew(&[Spoken { id: Some(held), speaker: Some("B".into()), text: "周五要发布说明".into() }], g, Value::Null, "N", 5);
+        assert_eq!(said(&live), ["接口周五上线", "周五要发布说明", "改到周一上线"]);
+        assert_eq!(words(&live), ["接口周五上线", "改到周一上线", "周五要发布说明"], "the risk: heard as the latest");
+        // Written late: heard in its place; the board, its steps and undo as they were; drawn, not failed or waiting.
+        let (mut live, _, i) = setup();
+        let (graph, steps, mark) = (live.graph.clone(), live.steps.clone(), live.undo_mark());
+        assert!(live.written_late(i));
+        assert_eq!(words(&live), ["接口周五上线", "周五要发布说明", "改到周一上线"]);
+        assert_eq!((&live.graph, &live.steps, live.undo_mark()), (&graph, &steps, mark));
+        let line = &live.lines[i];
+        assert!(edit::is_drawn(line) && line["failed"].is_null() && line["text"] == "周五要发布说明" && line["speaker"] == "B");
+        assert_eq!(history_of(&live.lines), live.history, "as the meeting is opened again");
+        // Nothing after it: a new line as any, left to the board.
+        let mut live = drawn(&[("A", "第一句")]);
+        let held = live.hold_line().unwrap();
+        live.add_line(Some("A"), "第二句", None);
+        let i = live.into_held(&held, 0).unwrap();
+        assert!(!live.written_late(i));
+        assert!(live.lines[i]["ms"].is_null());
     }
 
     /// Nothing heard after it: added back, it is where it would have been anyway, the last.
