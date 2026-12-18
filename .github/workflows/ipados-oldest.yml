@@ -12,7 +12,8 @@ name: iPadOS 17 launch
 # already has (17.4, fetched as below, when it has none), the app's interface in Simplified Chinese by its own
 # setting, no hardware keyboard, made-up data, the first run skipped. The app's own check
 # (crates/ui/src/qa_keyboard.rs, simulator builds only) prints, at each step, the window, ime.bottom and the field
-# with focus as measured, and the screenshot taken then.
+# with focus as measured, and the screenshot taken then. What it types, Return included, goes to UIKit's first
+# responder through UITextInput (marked text, then the text), never set in a field by the app itself.
 #   gh workflow run ipados-oldest.yml --ref qa/ipad-ime-rc -f keyboard=true
 on:
   workflow_dispatch:

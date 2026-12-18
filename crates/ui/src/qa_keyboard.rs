@@ -1,15 +1,18 @@
 //! A one-off check on the iOS simulator only, never in an app anyone installs: with `ALCYO_QA_KEYBOARD=1` set (the
 //! ipados-oldest workflow's keyboard run), the window is asked to turn to landscape, and, through the app's own
-//! paths, the Rename alert of the second of two made-up speakers is opened, Return given in it with the first's name
-//! (no merge) and then with a new one (a rename, the board given the keys back); then five made-up notes (`K`, the blue ↳ notes) under one
-//! made-up topic are put on the board, those five alone circled, the circle's request
-//! field is opened and given "合为一个主题「出门准备」", Return reads it here (no model) into the one-topic alert, that
-//! is made as its button makes it (the board given the keys back), and one undo is taken. Each look, at least three seconds after its step and before the next, prints the
+//! paths, the Rename alert of the second of two made-up speakers is opened, the first's name typed in it with Return
+//! (no merge) and then a new one (a rename, the board given the keys back); then five made-up notes (`K`, the blue ↳
+//! notes) under one made-up topic are put on the board, those five alone circled, the circle's request field is
+//! opened, "合为一个主题「出门准备」" typed in it, and Return reads it (no model) into the one-topic alert, that is made
+//! as its button makes it (the board given the keys back), and one undo is taken. Everything typed, Return included,
+//! goes in as the software keyboard's Chinese input gives it: to UIKit's first responder, through its UITextInput,
+//! marked text (`setMarkedText:selectedRange:`) and then the text (`insertText:`), and Return as `insertText:` of a
+//! line break, each on a later turn of the main run loop, never inside a frame ([`type_keys`]). Nothing is set in a
+//! field, nor Return called, by the app's own functions. Each look, at least three seconds after its step and before the next, prints the
 //! window, what the system says the keyboard covers (`ime.bottom`) and which field has focus, with the name of the
 //! screenshot taken of it; what the board holds is read from the meeting itself. Nothing about the keyboard or the
 //! layout is changed or made up here.
 
-use super::ipad_circle_edit::Press;
 use super::ipad_speakers::SpeakerAlert;
 use super::*;
 use std::sync::Mutex;
@@ -44,8 +47,9 @@ const SHOT_WAIT: Duration = Duration::from_secs(210);
 const KEYBOARD_WAIT: Duration = Duration::from_secs(15);
 /// The looks, each with its screenshot, in order: the workflow and the summary count them.
 const SHOTS: usize = 9;
-/// The checks besides the screenshots: the ten of the circle made one topic and undone, and four of the rename.
-const CHECKS: usize = 14;
+/// The checks besides the screenshots: the ten of the circle made one topic and undone, four of the rename, and four of
+/// the typing through UIKit (02, 03, 05, 06).
+const CHECKS: usize = 18;
 
 /// Whether the workflow has taken `shot`: it leaves `shot-<name>` in the check's data folder once the picture is
 /// saved. Without the folder (not the workflow), only the wait.
@@ -56,9 +60,10 @@ fn shot_taken(shot: &str) -> Option<bool> {
 
 static CHECK: Mutex<Option<Check>> = Mutex::new(None);
 
-/// Made-up names, nobody's: A stays as it is; B is renamed, first to A's name, then to `RENAMED`.
-const SPEAKERS: [&str; 2] = ["Sample Speaker A", "Sample Speaker B"];
-const RENAMED: &str = "Sample Speaker C";
+/// Made-up names, nobody's: A stays as it is; B is renamed, first to A's name, then to `RENAMED`. Chinese, so typing
+/// them goes through a composition as the Chinese keyboard's does.
+const SPEAKERS: [&str; 2] = ["示例甲", "示例乙"];
+const RENAMED: &str = "示例丙";
 /// A made-up topic, and made-up notes on it, nothing anyone said.
 const PARENT: &str = "周末出游";
 const NOTES: [&str; 5] = ["带钥匙", "关窗", "带雨伞", "关灯", "带水杯"];
@@ -120,6 +125,202 @@ fn speech_permission() -> String {
         3 => "authorized".into(),
         other => format!("unknown ({other})"),
     }
+}
+
+/// One key of the software keyboard, as UIKit gives it to the text input it has focused.
+#[derive(Clone, Debug)]
+enum Key {
+    /// All of the field's text selected (`setSelectedTextRange:` of the document), so what is typed replaces it.
+    SelectAll,
+    /// A composition under way, as pinyin being typed shows (`setMarkedText:selectedRange:`).
+    Mark(&'static str),
+    /// Text committed (`insertText:`); a line break is the Return key.
+    Insert(&'static str),
+}
+
+/// What the keys asked for last did, from the main run loop's later turns, for the look after to check.
+#[derive(Default)]
+struct Typing {
+    asked: usize,
+    done: usize,
+    /// The first responder's class, and whether it adopts UITextInput, as each key found it.
+    responders: Vec<(String, bool)>,
+    /// Whether marked text was there after a Mark, and gone after the Insert that followed it.
+    marked: Option<bool>,
+    unmarked: Option<bool>,
+    error: Option<String>,
+}
+
+static TYPING: Mutex<Option<Typing>> = Mutex::new(None);
+
+impl Typing {
+    /// Every key given to a UITextInput first responder, any composition shown and then committed.
+    fn verified(&self) -> bool {
+        self.error.is_none() && self.done == self.asked && !self.responders.is_empty() && self.responders.iter().all(|(_, input)| *input) && self.marked != Some(false) && self.unmarked != Some(false)
+    }
+
+    fn said(&self) -> serde_json::Value {
+        serde_json::json!({ "asked": self.asked, "done": self.done, "responders": self.responders.iter().map(|(c, i)| format!("{c}{}", if *i { " (UITextInput)" } else { "" })).collect::<Vec<_>>(), "marked_shown": self.marked, "marked_committed": self.unmarked, "error": self.error })
+    }
+}
+
+/// An NSRange, as `setMarkedText:selectedRange:` takes it: in UTF-16 units.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Utf16Range {
+    location: usize,
+    length: usize,
+}
+
+// SAFETY: laid out as Foundation's NSRange, two NSUIntegers.
+unsafe impl objc2::encode::Encode for Utf16Range {
+    const ENCODING: objc2::encode::Encoding = objc2::encode::Encoding::Struct("_NSRange", &[usize::ENCODING, usize::ENCODING]);
+}
+
+/// Give `keys` to whatever text input UIKit has as first responder, one on each later turn of the main run loop: queued
+/// on the main operation queue, so none runs inside this frame, with the window and the Workbench in use. A key that
+/// finds no first responder taking text stops the rest and says so: nothing is typed any other way.
+fn type_keys(keys: Vec<Key>) {
+    *TYPING.lock().expect("typing lock") = Some(Typing { asked: keys.len(), ..Typing::default() });
+    queue_keys(keys.into());
+}
+
+fn queue_keys(mut keys: std::collections::VecDeque<Key>) {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    let Some(key) = keys.pop_front() else { return };
+    let Some(queue) = AnyClass::get(c"NSOperationQueue") else {
+        note_typing(|t| t.error = Some("no NSOperationQueue".into()));
+        return;
+    };
+    let rest = std::cell::Cell::new(Some(keys));
+    let key = std::cell::Cell::new(Some(key));
+    let block = block2::RcBlock::new(move || {
+        let (Some(key), Some(rest)) = (key.take(), rest.take()) else { return };
+        // SAFETY: on the main queue, so the main thread, outside any frame; UIKit calls on the views it has.
+        if unsafe { press(&key) } {
+            queue_keys(rest);
+        }
+    });
+    // SAFETY: the main queue runs the block on the main thread, on a later turn of its run loop.
+    unsafe {
+        let main: *mut AnyObject = msg_send![queue, mainQueue];
+        let _: () = msg_send![main, addOperationWithBlock: &*block];
+    }
+}
+
+fn note_typing(change: impl FnOnce(&mut Typing)) {
+    if let Some(typing) = TYPING.lock().expect("typing lock").as_mut() {
+        change(typing);
+    }
+}
+
+/// A string UIKit takes, autoreleased.
+unsafe fn ns_string(text: &str) -> *mut objc2::runtime::AnyObject {
+    use objc2::msg_send;
+    let text = std::ffi::CString::new(text).expect("no NUL in what is typed");
+    let class = objc2::runtime::AnyClass::get(c"NSString").expect("Foundation");
+    msg_send![class, stringWithUTF8String: text.as_ptr()]
+}
+
+/// The view UIKit has as first responder, in any window of the app's scenes: found by asking each view, as UIKit has
+/// no public call for it.
+unsafe fn first_responder() -> Option<*mut objc2::runtime::AnyObject> {
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2::{msg_send, sel};
+    unsafe fn within(view: *mut AnyObject) -> Option<*mut AnyObject> {
+        if view.is_null() {
+            return None;
+        }
+        let first: bool = msg_send![view, isFirstResponder];
+        if first {
+            return Some(view);
+        }
+        let subviews: *mut AnyObject = msg_send![view, subviews];
+        let count: usize = msg_send![subviews, count];
+        (0..count).find_map(|i| {
+            let sub: *mut AnyObject = msg_send![subviews, objectAtIndex: i];
+            within(sub)
+        })
+    }
+    let application = AnyClass::get(c"UIApplication")?;
+    let app: *mut AnyObject = msg_send![application, sharedApplication];
+    let scenes: *mut AnyObject = msg_send![app, connectedScenes];
+    let scenes: *mut AnyObject = msg_send![scenes, allObjects];
+    let count: usize = msg_send![scenes, count];
+    for i in 0..count {
+        let scene: *mut AnyObject = msg_send![scenes, objectAtIndex: i];
+        let has_windows: bool = msg_send![scene, respondsToSelector: sel!(windows)];
+        if !has_windows {
+            continue;
+        }
+        let windows: *mut AnyObject = msg_send![scene, windows];
+        let n: usize = msg_send![windows, count];
+        for j in 0..n {
+            let window: *mut AnyObject = msg_send![windows, objectAtIndex: j];
+            if let Some(found) = within(window) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+/// Press one key on the first responder, as the keyboard would; whether the next may follow.
+unsafe fn press(key: &Key) -> bool {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyObject, AnyProtocol};
+    let Some(responder) = first_responder() else {
+        note_typing(|t| t.error = Some(format!("no first responder for {key:?}")));
+        return false;
+    };
+    let class = (*responder).class().name().to_string_lossy().into_owned();
+    let input = AnyProtocol::get(c"UITextInput").is_some_and(|protocol| {
+        let adopts: bool = msg_send![responder, conformsToProtocol: protocol];
+        adopts
+    });
+    note_typing(|t| t.responders.push((class.clone(), input)));
+    if !input {
+        note_typing(|t| t.error = Some(format!("the first responder ({class}) takes no UITextInput")));
+        return false;
+    }
+    let marked = |responder: *mut AnyObject| {
+        let range: *mut AnyObject = msg_send![responder, markedTextRange];
+        !range.is_null()
+    };
+    match key {
+        Key::SelectAll => {
+            let start: *mut AnyObject = msg_send![responder, beginningOfDocument];
+            let end: *mut AnyObject = msg_send![responder, endOfDocument];
+            let all: *mut AnyObject = msg_send![responder, textRangeFromPosition: start, toPosition: end];
+            let _: () = msg_send![responder, setSelectedTextRange: all];
+        }
+        Key::Mark(text) => {
+            let length = text.encode_utf16().count();
+            let _: () = msg_send![responder, setMarkedText: ns_string(text), selectedRange: Utf16Range { location: length, length: 0 }];
+            let shown = marked(responder);
+            note_typing(|t| t.marked = Some(shown));
+        }
+        Key::Insert(text) => {
+            let composing = marked(responder);
+            let _: () = msg_send![responder, insertText: ns_string(text)];
+            if composing {
+                let still = marked(responder);
+                note_typing(|t| t.unmarked = Some(!still));
+            }
+        }
+    }
+    println!("{}", serde_json::json!({ "qa_keyboard": "key", "key": format!("{key:?}"), "responder": class }));
+    note_typing(|t| t.done += 1);
+    true
+}
+
+/// What the keys last given did, said, and whether all were given as the keyboard gives them.
+fn typed(what: &str) -> bool {
+    let typing = TYPING.lock().expect("typing lock");
+    let Some(typing) = typing.as_ref() else { return false };
+    println!("{}", serde_json::json!({ "qa_keyboard": "typed", "what": what, "typing": typing.said() }));
+    typing.verified()
 }
 
 impl Workbench {
@@ -227,23 +428,19 @@ impl Workbench {
                 look(check, "rename alert", "01-rename");
                 ok(check, "rename field focused with keyboard", self.speaker_alert.is_some() && focused == "rename" && ime > 0.0);
             }
-            // A's name typed, and Return, as the keyboard gives it (speaker_alert_return): a merge, which only Merge,
+            // A's name typed over B's, and Return, as the Chinese keyboard gives them: a merge, which only Merge,
             // tapped, makes.
-            4 => {
-                self.speaker_name.update(cx, |state, cx| state.set_value(SPEAKERS[0], window, cx));
-                self.speaker_alert_return(window, cx);
-            }
+            4 => type_keys(vec![Key::SelectAll, Key::Mark("shili"), Key::Insert(SPEAKERS[0]), Key::Insert("\n")]),
             5 => {
                 look(check, "rename to a name someone has, Return", "02-rename-taken");
+                ok(check, "02 typed through UIKit: A's name composed and committed, then Return", typed("02"));
                 ok(check, "Return with A's name merges nothing: A and B both there, B's alert still up", has_speaker(SPEAKERS[0]) && has_speaker(SPEAKERS[1]) && self.speaker_alert == Some(SpeakerAlert::Rename(SPEAKERS[1].to_string())));
             }
-            // A new name, and Return: B renamed, the alert closed.
-            6 => {
-                self.speaker_name.update(cx, |state, cx| state.set_value(RENAMED, window, cx));
-                self.speaker_alert_return(window, cx);
-            }
+            // A new name typed, and Return: B renamed, the alert closed.
+            6 => type_keys(vec![Key::SelectAll, Key::Mark("shili"), Key::Insert(RENAMED), Key::Insert("\n")]),
             7 => {
                 look(check, "renamed by Return", "03-renamed");
+                ok(check, "03 typed through UIKit: the new name composed and committed, then Return", typed("03"));
                 ok(check, "Return renames B alone: B now C, A as it was", has_speaker(SPEAKERS[0]) && !has_speaker(SPEAKERS[1]) && has_speaker(RENAMED));
                 ok(check, "the Rename alert closed, the board has the keys", self.speaker_alert.is_none() && focused == "board");
             }
@@ -271,15 +468,19 @@ impl Workbench {
                 ok(check, "the five notes alone circled, not their topic", pointed == notes && notes.len() == NOTES.len() && parent.is_some_and(|p| !pointed.contains(&p)));
                 ok(check, "circle request field focused with keyboard", self.circle_edit.is_some() && focused == "circle request" && ime > 0.0);
             }
-            10 => self.circle_request.update(cx, |state, cx| state.set_value(REQUEST, window, cx)),
+            // The request typed as the Chinese keyboard gives it: pinyin marked, then the text committed.
+            10 => type_keys(vec![Key::SelectAll, Key::Mark("heweiyigezhuti"), Key::Insert(REQUEST)]),
             11 => {
                 look(check, "request typed", "05-typed");
+                ok(check, "05 typed through UIKit: the request composed and committed", typed("05"));
                 ok(check, "the request in the field, the keyboard still up", self.circle_request.read(cx).value().to_string() == REQUEST && focused == "circle request" && ime > 0.0);
             }
-            // Return, as the keyboard gives it: read here, so the one-topic alert opens with the name.
-            12 => self.send_circle_edit(Press::Key, window, cx),
+            // Return, as the keyboard gives it: a line break to the first responder, read as the Return key, so the
+            // one-topic alert opens with the name.
+            12 => type_keys(vec![Key::Insert("\n")]),
             13 => {
                 look(check, "one-topic alert", "06-join");
+                ok(check, "06 Return given through UIKit", typed("06"));
                 let name = self.join_title.read(cx).value().to_string();
                 ok(check, "one-topic alert open with the name, by Return, asking no model", self.join.is_some() && self.circle_edit.is_none() && name == TOPIC && self.lasso_seq == check.asked_before);
                 ok(check, "topic name field focused with keyboard", focused == "topic name" && ime > 0.0);
