@@ -85,22 +85,24 @@ aside p{margin:2px 0}
     return node
   }
 
-  /* A piece: colour, opacity, under, strokes of [outline, centre line, length, width], and for a clip's
-     frame the clip's picture, which goes under everything drawn on it. */
+  /* A piece: colour, opacity, under, its drawing and where it goes, and for a clip's frame the clip's picture,
+     which goes under everything drawn on it. A drawing is strokes of [outline, centre line, length, width],
+     kept once in its own coordinates however many pieces put it down. */
+  const strokesOf = (piece) => board().shapes[piece[3]]
   function drawPiece(index, timing) {
-    const piece = board().pieces[index], box = board().box
-    const group = el('g', { fill: piece[0], opacity: piece[1] })
-    if (piece[4]) {
-      const p = piece[4], picture = el('image', { href: p.href, x: p.x, y: p.y, width: p.w, height: p.h, preserveAspectRatio: 'none' })
+    const piece = board().pieces[index], box = board().box, x = piece[4], y = piece[5]
+    const group = el('g', { fill: piece[0], opacity: piece[1], transform: 'translate(' + x + ' ' + y + ')' })
+    if (piece[6]) {
+      const p = piece[6], picture = el('image', { href: board().images[p.i], x: p.x, y: p.y, width: p.w, height: p.h, preserveAspectRatio: 'none' })
       underLayer.prepend(picture)
       pictures.set(index, picture)
     }
-    for (const [i, stroke] of piece[3].entries()) {
+    for (const [i, stroke] of strokesOf(piece).entries()) {
       const shape = el('path', { d: stroke[0] })
       const when = timing && timing[i]
       if (when && !piece[2]) {
         const id = 'm' + mask++, length = (stroke[2] + 1).toFixed(1)
-        const clip = el('mask', { id, maskUnits: 'userSpaceOnUse', x: box[0], y: box[1], width: box[2], height: box[3] })
+        const clip = el('mask', { id, maskUnits: 'userSpaceOnUse', x: box[0] - x, y: box[1] - y, width: box[2], height: box[3] })
         const line = el('path', { class: 'w', d: stroke[1], 'stroke-width': Math.max(26, stroke[3] * 3), 'stroke-dasharray': length })
         line.style.setProperty('--length', length)
         line.style.animationDuration = when[1] + 'ms'
@@ -118,14 +120,14 @@ aside p{margin:2px 0}
   /* Written at the board's pen speed, sped up to finish before the next step is due. */
   function writeNew(added, room) {
     const time = (length) => Math.max(45, length / 0.9) + 35
-    const strokes = added.flatMap((i) => (board().pieces[i][2] ? [] : board().pieces[i][3]))
+    const strokes = added.flatMap((i) => (board().pieces[i][2] ? [] : strokesOf(board().pieces[i])))
     const natural = strokes.reduce((sum, s) => sum + time(s[2]), 0)
     const k = natural > room ? room / natural : 1
     let start = 0
     for (const index of added) {
       const piece = board().pieces[index]
       if (piece[2]) { drawPiece(index); continue }
-      drawPiece(index, piece[3].map((s) => {
+      drawPiece(index, strokesOf(piece).map((s) => {
         const when = [Math.round(start), Math.max(1, Math.round((time(s[2]) - 35) * k))]
         start += time(s[2]) * k
         return when
