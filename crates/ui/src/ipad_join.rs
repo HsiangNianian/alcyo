@@ -14,10 +14,20 @@ pub(crate) struct Joining {
     meeting: u64,
     page: usize,
     before: Graph,
+    /// How many rows of the outline are shown, a page more each time the rest is tapped.
+    shown: usize,
 }
 
-/// The most of the outline shown: the rest is said as a count.
-const OUTLINE_ROWS: usize = 12;
+/// The rows of the outline shown at first, and each time the rest is tapped: all of any outline seen yet (17 at most
+/// on 34 boards of the Eval), in the alert's own scroll, its buttons below it; only a far bigger one is shown in
+/// pages, so as not to lay out thousands of rows at once.
+const OUTLINE_PAGE: usize = 200;
+
+/// Of an outline of `total` rows with `shown` asked for, how many are laid out, and how many are left to tap for.
+pub(crate) fn outline_cut(total: usize, shown: usize) -> (usize, usize) {
+    let laid = total.min(shown);
+    (laid, total - laid)
+}
 
 /// Whether the alert opens with its name field typing: not when a request already gave the name, so the keyboard does
 /// not cover the outline to check; tapping the field still edits it.
@@ -58,7 +68,7 @@ impl Workbench {
         }
         // Naming the topic, speech is the meeting's again.
         self.circle_voice = None;
-        self.join = Some(Joining { ids, meeting: self.session().meeting(), page: self.live.page(), before: self.live.graph.clone() });
+        self.join = Some(Joining { ids, meeting: self.session().meeting(), page: self.live.page(), before: self.live.graph.clone(), shown: OUTLINE_PAGE });
         cx.notify();
     }
 
@@ -129,8 +139,8 @@ impl Workbench {
         let count = roots.as_ref().map_or(0, Vec::len);
         let enabled = why.is_none();
         let rows = outline.unwrap_or_default();
-        let more = rows.len().saturating_sub(OUTLINE_ROWS);
-        let shown = rows.into_iter().take(OUTLINE_ROWS).map(|(depth, label)| {
+        let (laid, more) = outline_cut(rows.len(), joining.shown);
+        let shown = rows.into_iter().take(laid).map(|(depth, label)| {
             div()
                 .pl(px(depth as f32 * 14.0))
                 .overflow_hidden()
@@ -177,7 +187,15 @@ impl Workbench {
                     .child(div().text_center().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(t(if rename { "join-rename-title" } else { "join-title" })))
                     .child(div().text_center().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(p.muted)).child(format!("{} {}", ta!("join-count", n = count), t(if rename { "join-rename-message" } else { "join-message" }))))
                     .child(div().w_full().h(px(34.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().child(crate::scribble::field(&self.join_title, Input::new(&self.join_title).appearance(false)))))
-                    .child(div().flex().flex_col().gap(px(3.)).pt(px(4.)).children(shown).when(more > 0, |d| d.child(div().text_size(px(12.)).text_color(rgb(p.faint)).child(ta!("join-more", n = more)))))
+                    .child(div().flex().flex_col().gap(px(3.)).pt(px(4.)).children(shown).when(more > 0, |d| {
+                        // The rest, a page at a time, in the same scroll.
+                        d.child(div().id("join-more").py(px(6.)).text_size(px(13.)).text_color(rgb(p.accent)).cursor_pointer().child(ta!("join-more", n = more)).on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(joining) = this.join.as_mut() {
+                                joining.shown += OUTLINE_PAGE;
+                            }
+                            cx.notify();
+                        })))
+                    }))
                     .when_some(why, |d, why| d.child(div().text_size(px(13.)).text_color(rgb(p.warning)).child(why))),
             )
             .child(
@@ -227,7 +245,7 @@ fn shade(a: f32) -> gpui_kit::Hsla {
 
 #[cfg(test)]
 mod tests {
-    use super::{refused_key, types_name_first};
+    use super::{outline_cut, refused_key, types_name_first, OUTLINE_PAGE};
     use alcyo_board::graph::JoinRefused;
 
     /// Every reason it cannot be made is said, in words of its own.
@@ -249,5 +267,22 @@ mod tests {
         assert!(!types_name_first(Some("出门准备")), "named by the request: the outline, no keyboard");
         assert!(types_name_first(None), "the card's button, a spoken merge, a rename: the name typed at once");
         assert!(types_name_first(Some("  ")), "a name of nothing is no name");
+    }
+
+    /// Found on 34 boards of the Eval: a 17-row outline cut at 12 hid the second topic (row 15) and the note to check
+    /// (row 17) behind "5 more". Now every row of such an outline is laid out; only past a page is the rest tapped for,
+    /// until none is left.
+    #[test]
+    fn an_outline_is_shown_whole_or_a_page_at_a_time() {
+        assert_eq!(outline_cut(17, OUTLINE_PAGE), (17, 0), "the Eval's 17 rows, all of them");
+        assert_eq!(outline_cut(0, OUTLINE_PAGE), (0, 0));
+        let total = 2 * OUTLINE_PAGE + 5;
+        let mut shown = OUTLINE_PAGE;
+        let mut seen = vec![outline_cut(total, shown)];
+        while seen.last().unwrap().1 > 0 {
+            shown += OUTLINE_PAGE;
+            seen.push(outline_cut(total, shown));
+        }
+        assert_eq!(seen, [(OUTLINE_PAGE, OUTLINE_PAGE + 5), (2 * OUTLINE_PAGE, 5), (total, 0)], "tapped for twice, all of it");
     }
 }
