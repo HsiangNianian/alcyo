@@ -187,6 +187,39 @@ fn closing_saved<E>(saved: Result<(), E>, refused: bool) -> Closing<E> {
     }
 }
 
+/// The main window's usual size, and the least it may be: under that, the board and the transcript beside it have no
+/// room left to be read.
+const MAIN_SIZE: (f32, f32) = (1360.0, 860.0);
+const MAIN_MIN: (f32, f32) = (720.0, 480.0);
+/// On Windows the bounds a window is given are what it draws; its resize border lies outside them, unseen but still
+/// what is grabbed to resize it: 8 px at the left, 4 above, 8 at the right and 8 below (GetWindowRect of a window drawn
+/// from 0, 0 began at -8, -4). Left, top, right, bottom.
+const WINDOWS_FRAME: [f32; 4] = [8.0, 4.0, 8.0, 8.0];
+
+/// Where the main window opens, from what the primary display leaves clear of the taskbar or the Dock (`visible`: x,
+/// y, width, height), and whether maximized. With room, as it always has: the usual size, at the corner. Without, the
+/// size is what the room holds (never under the least), in the middle of it; on Windows it opens maximized instead,
+/// as its own maximize button does, and that is the size it is restored to, its border too inside the room, so
+/// restoring stays clear of the taskbar and can be resized from every edge. Not known (none, or empty), as it always
+/// has.
+///
+/// On Windows the place is counted from the corner of the room, not of the screen: the toolkit gives it to the
+/// system as the window's placement (SetWindowPlacement), which reads it so, and a taskbar at the left or the top is
+/// already kept clear of. Elsewhere it is on the screen, and a Mac keeps a window off its menu bar itself.
+fn main_window_place(visible: Option<[f32; 4]>, windows: bool) -> ([f32; 4], bool) {
+    let usual = [0.0, 0.0, MAIN_SIZE.0, MAIN_SIZE.1];
+    let Some([x, y, w, h]) = visible.filter(|v| v[2] > 0.0 && v[3] > 0.0) else { return (usual, false) };
+    let ([left, top, right, bottom], corner) = if windows { (WINDOWS_FRAME, [0.0, 0.0]) } else { ([0.0; 4], [x, y]) };
+    // At the corner, as always: the border left of and above it was always off the room; the rest must be in it.
+    if MAIN_SIZE.0 + right <= w && MAIN_SIZE.1 + bottom <= h {
+        return (usual, false);
+    }
+    let (room_w, room_h) = (w - left - right, h - top - bottom);
+    let width = room_w.min(MAIN_SIZE.0).max(MAIN_MIN.0);
+    let height = room_h.min(MAIN_SIZE.1).max(MAIN_MIN.1);
+    ([corner[0] + left + ((room_w - width) / 2.0).max(0.0), corner[1] + top + ((room_h - height) / 2.0).max(0.0), width, height], windows)
+}
+
 /// Whether a sentence heard ends the draft shown: one of this meeting's, for the stretch drafted or a later one.
 fn ends_draft(draft: Option<usize>, sentence: usize, this_meeting: bool) -> bool {
     this_meeting && draft.is_some_and(|d| sentence >= d)
@@ -13515,10 +13548,19 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         .detach();
         theme::load_fonts(cx);
         theme::apply(cx);
+        // The usual size where the screen has room for it; on a smaller one (a 1280 × 800 laptop, its taskbar over the
+        // window's foot), what the screen leaves clear of the taskbar or the Dock: maximized on Windows, as its own
+        // maximize does, the size it is restored to fitting there too.
+        let visible = cx.primary_display().map(|display| {
+            let b = display.visible_bounds();
+            [f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height)]
+        });
+        let ([x, y, w, h], maximized) = if cfg!(target_os = "ios") { main_window_place(None, false) } else { main_window_place(visible, cfg!(target_os = "windows")) };
+        let main_bounds = Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(1360.), px(860.))))),
+            window_bounds: Some(if maximized { WindowBounds::Maximized(main_bounds) } else { WindowBounds::Windowed(main_bounds) }),
             // Under this, the board and the transcript beside it have no room left to be read.
-            window_min_size: Some(size(px(720.), px(480.))),
+            window_min_size: Some(size(px(MAIN_MIN.0), px(MAIN_MIN.1))),
             app_id: Some("app.alcyo.board".into()),
             // On a Mac and on Windows the system bar goes, and ours takes its place with the window buttons in it:
             // the toolkit draws Windows' buttons itself, so keeping the system bar there showed both. Linux keeps
@@ -14201,6 +14243,43 @@ mod tests {
         assert_eq!(closing_saved(Err("disk full"), false), Closing::Stay("disk full"), "said once");
         assert_eq!(closing_saved::<&str>(Ok(()), true), Closing::Go, "saved this time");
         assert_eq!(closing_saved(Err("disk full"), true), Closing::Go, "failing again, it still goes");
+    }
+
+    #[test]
+    fn the_main_window_fits_the_room_the_taskbar_leaves() {
+        use super::{main_window_place, MAIN_MIN, WINDOWS_FRAME};
+        let [left, top, right, bottom] = WINDOWS_FRAME;
+        // Windows, 1280 × 800 with its taskbar below (760 clear): maximized, restored to what the room holds with the
+        // border in it too, counted from the room's corner: the whole window, border and all, is the room.
+        let (b, maximized) = main_window_place(Some([0.0, 0.0, 1280.0, 760.0]), true);
+        assert!(maximized);
+        assert_eq!(b, [8.0, 4.0, 1264.0, 748.0]);
+        assert_eq!([b[0] - left, b[1] - top, b[0] + b[2] + right, b[1] + b[3] + bottom], [0.0, 0.0, 1280.0, 760.0]);
+        // The taskbar at the left of that screen: the same, counted from the room's corner, which the system puts
+        // right of the taskbar; the room narrower.
+        let (b, maximized) = main_window_place(Some([62.0, 0.0, 1218.0, 800.0]), true);
+        assert!(maximized);
+        assert_eq!(b, [8.0, 4.0, 1202.0, 788.0]);
+        assert_eq!([b[0] - left, b[1] - top, b[0] + b[2] + right, b[1] + b[3] + bottom], [0.0, 0.0, 1218.0, 800.0]);
+        // At the top.
+        assert_eq!(main_window_place(Some([0.0, 48.0, 1280.0, 752.0]), true), ([8.0, 4.0, 1264.0, 740.0], true));
+        // A big screen, the taskbar anywhere: the usual size at the room's corner, as it always was.
+        assert_eq!(main_window_place(Some([0.0, 0.0, 2560.0, 1400.0]), true), ([0.0, 0.0, 1360.0, 860.0], false));
+        assert_eq!(main_window_place(Some([62.0, 0.0, 2498.0, 1440.0]), true), ([0.0, 0.0, 1360.0, 860.0], false));
+        // Just room: the border right of and below it inside, as the corner leaves it; one pixel less is not room.
+        assert_eq!(main_window_place(Some([0.0, 0.0, 1368.0, 868.0]), true).1, false);
+        assert!(main_window_place(Some([0.0, 0.0, 1367.0, 868.0]), true).1);
+        // A Mac as it always was, its menu bar left to the system.
+        assert_eq!(main_window_place(Some([0.0, 25.0, 1512.0, 920.0]), false), ([0.0, 0.0, 1360.0, 860.0], false));
+        // A Mac or Linux screen too small: windowed, on the screen, in the middle of the room, nothing maximized.
+        assert_eq!(main_window_place(Some([0.0, 25.0, 1280.0, 775.0]), false), ([0.0, 25.0, 1280.0, 775.0], false));
+        assert_eq!(main_window_place(Some([100.0, 25.0, 1300.0, 800.0]), false), ([100.0, 25.0, 1300.0, 800.0], false));
+        // Never under the least the window may be.
+        let (b, _) = main_window_place(Some([0.0, 0.0, 640.0, 400.0]), true);
+        assert_eq!((b[2], b[3]), MAIN_MIN);
+        // Not known: as it always was.
+        assert_eq!(main_window_place(None, true), ([0.0, 0.0, 1360.0, 860.0], false));
+        assert_eq!(main_window_place(Some([0.0, 0.0, 0.0, 0.0]), true), ([0.0, 0.0, 1360.0, 860.0], false));
     }
 
     #[test]
