@@ -2420,6 +2420,12 @@ fn transcript_follows(follow: bool, items: usize, scrolled: bool, gap: Option<Pi
     }
 }
 
+/// Whether the transcript offers the way back to its newest line: only when it stopped following and something came
+/// at the end since, and not while a line is being edited or a replay plays (each moves the list on its own).
+fn transcript_offers_latest(follow: bool, unseen: bool, editing: bool, replaying: bool) -> bool {
+    !follow && unseen && !editing && !replaying
+}
+
 /// One frame of easing the transcript to its end ([`Workbench::follow_transcript`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum FollowStep {
@@ -2639,6 +2645,8 @@ struct Workbench {
     transcript_focus_row: Option<usize>,
     /// Whether new transcript lines should keep the list at the tail, preserved while the list is hidden.
     transcript_follow: bool,
+    /// Something came at the transcript's end while it was not following: the way back to it is offered.
+    transcript_unseen: bool,
     /// The line just jumped to, shown for a moment.
     jumped_line: Option<(usize, Instant)>,
     /// The Tidy button's model pass, while it runs.
@@ -3464,6 +3472,16 @@ impl Workbench {
                 frame
             }
         }
+    }
+
+    /// Back to the transcript's newest line, following it again: what the offer and Ctrl+End do.
+    fn transcript_to_latest(&mut self, cx: &mut Context<Self>) {
+        self.transcript_follow = true;
+        self.transcript_unseen = false;
+        self.transcript_scrolled.set(false);
+        self.transcript_grew();
+        self.transcript_scroll.scroll_to_end();
+        cx.notify();
     }
 
     /// New content to follow (a line, a draft that changed): the easing may start again.
@@ -6004,6 +6022,7 @@ impl Workbench {
         self.transcript_scroll.reset(0);
         self.transcript_focus_row = None;
         self.transcript_follow = true;
+        self.transcript_unseen = false;
         self.transcript_scrolled.set(false);
         // Redraws on their way, failed or put off belong to the meeting left: none shows against this one's lines,
         // whose own boards still behind are kept with them ([`alcyo_meetings::edit::behind`]).
@@ -7298,6 +7317,12 @@ impl Workbench {
         }
         // Text fields keep their own undo.
         if !self.focus.is_focused(window) {
+            return;
+        }
+        // Ctrl+End (⌘↓ on a Mac): the transcript back to its newest line, as its offer does.
+        if ((keys.key == "end" && keys.modifiers.control) || (keys.key == "down" && keys.modifiers.platform)) && self.transcript_shown() && transcript_offers_latest(self.transcript_follow, true, self.edit.editing.is_some(), self.replay.is_some()) {
+            self.transcript_to_latest(cx);
+            cx.stop_propagation();
             return;
         }
         // A replay keeps its own keys, which cannot be changed: Escape, Space and the arrows.
@@ -11714,6 +11739,14 @@ impl Workbench {
         let follow = self.near_transcript_tail();
         let item_count = shown_lines + 1;
         let old_count = self.transcript_scroll.item_count();
+        // Lines, or someone speaking, at the end while the reader is elsewhere: noted, so the way back is offered.
+        // Following again, by scrolling there or by the offer, there is nothing unseen.
+        if follow {
+            self.transcript_unseen = false;
+        } else if self.replay.is_none() && ((item_count > old_count && old_count > 0) || self.draft.is_some()) {
+            self.transcript_unseen = true;
+        }
+        let offers_latest = transcript_offers_latest(follow, self.transcript_unseen, self.edit.editing.is_some(), self.replay.is_some());
         if old_count != item_count {
             let first_changed = old_count.min(item_count).saturating_sub(1);
             self.transcript_scroll.splice(first_changed..old_count, item_count - first_changed);
@@ -11905,7 +11938,29 @@ impl Workbench {
         // On the desktop, what the iPad's card bar and select bar show while a line is edited or lines are picked.
         let edit_header = if ipad { None } else { self.ipad_edit_header(cx) };
         let select_bar = if ipad { None } else { self.ipad_select_bar(cx) };
-        let transcript = div().id("transcript").relative().flex().flex_col().flex_1().min_h_0().when_some(edit_header, |d, header| d.child(header)).child(rows).when_some(select_bar, |d, bar| d.child(div().flex_none().flex().justify_center().p_2().child(bar)))
+        // The way back to the newest line, in a row of its own under the list: over no line and no field.
+        let latest = offers_latest.then(|| {
+            div().flex_none().flex().justify_center().pt_1().pb_2().child(
+                div()
+                    .id("transcript-latest")
+                    .h(px(if ipad { 32. } else { 28. }))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(rgb(pal().line))
+                    .bg(rgb(pal().surface))
+                    .cursor_pointer()
+                    .text_small()
+                    .whitespace_nowrap()
+                    .text_color(rgb(pal().accent))
+                    .hover(|d| d.border_color(rgb(pal().accent)))
+                    .child(t("back-to-latest"))
+                    .on_click(cx.listener(|this, _, _, cx| this.transcript_to_latest(cx))),
+            )
+        });
+        let transcript = div().id("transcript").relative().flex().flex_col().flex_1().min_h_0().when_some(edit_header, |d, header| d.child(header)).child(rows).when_some(latest, |d, latest| d.child(latest)).when_some(select_bar, |d, bar| d.child(div().flex_none().flex().justify_center().p_2().child(bar)))
             .when(shown_lines == 0 && self.draft.is_none(), |d| {
                 d.child(
                     div()
@@ -14289,6 +14344,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     transcript_end_gap: None,
                     transcript_focus_row: None,
                     transcript_follow: true,
+                    transcript_unseen: false,
                     jumped_line: None,
                     tidying: None,
                     tidied_by_rule: None,
@@ -14748,6 +14804,19 @@ mod tests {
     /// A long meeting heard from a file stopped following at L73 while the file went on to L196, nobody touching it
     /// (2026-12-18): lines typed in and coming fast made the gap to the end grow, which was taken for the reader
     /// scrolling back. Only the reader's own scrolling decides now.
+    /// The way back to the newest line is offered only when the transcript stopped following and something came at
+    /// its end; not while a line is edited or a replay plays, which move the list themselves.
+    #[test]
+    fn the_way_back_to_the_latest_line_is_offered_only_when_needed() {
+        use super::transcript_offers_latest as offers;
+        assert!(offers(false, true, false, false));
+        assert!(!offers(true, true, false, false), "following");
+        assert!(!offers(false, false, false, false), "nothing new at the end");
+        assert!(!offers(false, true, true, false), "a line being edited");
+        assert!(!offers(false, true, false, true), "a replay");
+        assert_ne!(crate::i18n::t("back-to-latest"), "back-to-latest");
+    }
+
     #[test]
     fn only_the_reader_scrolling_stops_the_transcript_following() {
         use super::transcript_follows;
