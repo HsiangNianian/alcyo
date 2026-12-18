@@ -239,12 +239,9 @@ impl Workbench {
 
     /// The Pencil's double tap or squeeze set to the eraser: the eraser, or back to what was in hand before it.
     pub(super) fn rail_toggle_eraser(&mut self) {
-        if self.rail_tool() == Some(Tool::Eraser) {
-            let back = self.ipad.rail.before_eraser.take().filter(|t| *t != Tool::Eraser).unwrap_or(self.ipad.pens.last_ink);
-            self.rail_take(back);
-        } else {
-            self.rail_take(Tool::Eraser);
-        }
+        let now = self.rail_tool();
+        let before = if now == Some(Tool::Eraser) { self.ipad.rail.before_eraser.take() } else { None };
+        self.rail_take(rail::eraser_toggled(now, before, self.ipad.pens.last_ink));
     }
 
     /// Set the current ink tool's colour (taking it up again if the eraser or lasso was in hand).
@@ -1358,7 +1355,7 @@ impl Workbench {
                 )
                 .when_some(trailing, |d, el| d.child(el))
         };
-        let double = match saved.pencil_double_tap.as_str() {
+        let double = match saved.double_tap() {
             "undo" => t("ipad-pencil-undo"),
             "eraser" => t("ipad-pencil-eraser"),
             "tools" => t("ipad-pencil-tools"),
@@ -1394,8 +1391,8 @@ impl Workbench {
             })))
             .child(row("ipad-rail-double", "double-tap", t("ipad-double-tap"), None, Some(value)).on_click(cx.listener(move |this, _, _, cx| {
                 const ORDER: [&str; 4] = ["undo", "eraser", "tools", "off"];
-                let at = ORDER.iter().position(|a| *a == this.form.saved.pencil_double_tap).unwrap_or(0);
-                this.form.saved.pencil_double_tap = ORDER[(at + 1) % ORDER.len()].to_string();
+                let at = ORDER.iter().position(|a| *a == this.form.saved.double_tap()).unwrap_or(0);
+                this.form.saved.choose_double_tap(ORDER[(at + 1) % ORDER.len()]);
                 save(this, cx);
             })))
             .child(row("ipad-rail-compact", "colours", t("pen-compact"), Some(t("pen-compact-hint")), Some(toggle(pens.compact).into_any_element())).on_click(cx.listener(|this, _, _, cx| {
