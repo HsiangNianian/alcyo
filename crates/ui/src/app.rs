@@ -11590,7 +11590,7 @@ impl Workbench {
                 self.transcript_scroll.scroll_to_end();
             }
         }
-        let focus_row = self.edit.editing.as_ref().filter(|(i, _)| ipad && editable && *i < shown_lines);
+        let focus_row = self.edit.editing.as_ref().filter(|(i, _)| editable && *i < shown_lines);
         let focused_index = focus_row.map(|(i, _)| *i);
         if self.transcript_focus_row != focused_index {
             if let Some(i) = self.transcript_focus_row.filter(|&i| i < shown_lines) {
@@ -11655,7 +11655,8 @@ impl Workbench {
                 let before = this.live.lines[..i].iter().rposition(|p| !alcyo_meetings::is_gone(p));
                 let same_as_before = speaker.is_some() && before.is_some_and(|b| this.live.lines[b]["speaker"].as_str() == speaker) && !l["manual"].as_bool().unwrap_or(false);
                 // Editing the transcript on the iPad (transcript_edit.rs): held for a menu, edited in place, picked.
-                let edits = ipad && editable;
+                // Editing the transcript, as on the iPad (#362), on the desktop too (v0.38): a line's menu by its right button.
+                let edits = editable;
                 let picked = edits && this.edit.picked.contains(&i);
                 let field = if edits { this.line_field(i) } else { None };
                 let row = div()
@@ -11702,13 +11703,18 @@ impl Workbench {
                     // Grey while it is being written out, then settling to ink once it is all there.
                     .child({
                         let line = div().id(("line-text", i)).text_body().when(ipad, |d| d.text_size(px(15.))).line_height(gpui_kit::relative(1.5)).when(speaker.is_some() || imported_from.is_some() || !manual, |d| d.pl(column)).when(manual, |d| d.text_color(rgb(pal().faint))).child(Self::names_marked(l, text)).when_some(line_timing(l), |d, tip| d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)));
+                        // A press held opens the menu on the iPad; with a mouse the right button does, and a click picks a
+                        // line only while picking, so it never takes a click meant for anything else.
+                        let selecting = this.edit.selecting;
                         let line = line.when(edits && !manual, |d| {
-                            d.on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, _| this.line_pressed(i, event.position)))
-                                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, _| this.line_moved(event.position)))
-                                .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.line_released()))
-                                .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.line_released()))
-                                .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| this.open_line_menu(i, cx)))
-                                .on_click(cx.listener(move |this, _, _, cx| this.line_tapped(i, cx)))
+                            d.when(ipad, |d| {
+                                d.on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, _| this.line_pressed(i, event.position)))
+                                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, _| this.line_moved(event.position)))
+                                    .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.line_released()))
+                                    .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.line_released()))
+                            })
+                            .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| this.open_line_menu(i, cx)))
+                            .when(ipad || selecting, |d| d.on_click(cx.listener(move |this, _, _, cx| this.line_tapped(i, cx))))
                         });
                         if let Some(field) = field {
                             field
@@ -11758,7 +11764,10 @@ impl Workbench {
         .min_h_0()
         .flex_1()
         .map(|d| if ipad { d.px(px(18.)).pt(px(6.)).pb(px(12.)) } else { d.p_4() });
-        let transcript = div().id("transcript").relative().flex().flex_col().flex_1().min_h_0().child(rows)
+        // On the desktop, what the iPad's card bar and select bar show while a line is edited or lines are picked.
+        let edit_header = if ipad { None } else { self.ipad_edit_header(cx) };
+        let select_bar = if ipad { None } else { self.ipad_select_bar(cx) };
+        let transcript = div().id("transcript").relative().flex().flex_col().flex_1().min_h_0().when_some(edit_header, |d, header| d.child(header)).child(rows).when_some(select_bar, |d, bar| d.child(div().flex_none().flex().justify_center().p_2().child(bar)))
             .when(shown_lines == 0 && self.draft.is_none(), |d| {
                 d.child(
                     div()
@@ -13306,6 +13315,9 @@ impl Workbench {
                 )
             })
             .when_some(notices, |d, notices| d.child(notices))
+            // After an edit of the transcript: what the board did, with Undo, over the tools; and a question asked first.
+            .when_some(self.ipad_edit_toast(TOOLS_GAP + TOOLS_H + 12.0, (0.0, 0.0), cx), |d, toast| d.child(toast))
+            .when_some(self.ipad_edit_dialog(cx), |d, card| d.child(div().absolute().size_full().occlude().flex().items_center().justify_center().bg(gpui_kit::hsla(0., 0., 0., 0.18)).child(card)))
             // A recording being imported: its card, its pill, and its replay bar in place of the tools (round 8).
             // The import's progress shows beside the title (round 8, desktop); what it says goes at the top.
             .when_some(self.import_card(cx), |d, card| d.child(div().absolute().top(px(150.)).left_0().right_0().flex().justify_center().child(card)))
