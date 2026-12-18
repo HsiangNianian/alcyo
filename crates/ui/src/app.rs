@@ -2033,6 +2033,15 @@ impl ModelStatus {
         }
     }
 
+    /// Retry was asked for: a model that did not start is starting again, not in use, until the agent says.
+    fn retried(self) -> ModelStatus {
+        if self == ModelStatus::Failed {
+            ModelStatus::Starting
+        } else {
+            self
+        }
+    }
+
     /// Where the status goes on word from the agent. A start that failed stops it saying the model is loading,
     /// which it otherwise said until the next line was drawn.
     fn after(self, update: &Update) -> ModelStatus {
@@ -6006,14 +6015,12 @@ impl Workbench {
         }
     }
 
-    /// Retry a board model that did not start: it is started again for the next line that needs it, at once rather
-    /// than after the pause a failed start otherwise keeps. Nothing of its file is touched.
+    /// Retry a board model that did not start: it is started again now, by the session, which says Loading and then
+    /// that it is up or did not start. Until then it is starting, not in use. Nothing of its file or the settings is
+    /// touched.
     fn start_model_again(&mut self, cx: &mut Context<Self>) {
         self.session().start_again();
-        if self.status == ModelStatus::Failed {
-            self.status = ModelStatus::Quiet;
-        }
-        self.form.note = Some(t("model-starts-again").to_string());
+        self.status = self.status.retried();
         cx.notify();
     }
 
@@ -12302,6 +12309,8 @@ impl Workbench {
             let installed = alcyo_models::installed(&model, &self.models);
             let active = !using_remote && current_model.as_ref().is_some_and(|p| p.ends_with(&model.file));
             let start_failed = self.status == ModelStatus::Failed;
+            // Starting or loading is said as such: In use only once it came up.
+            let starting = matches!(self.status, ModelStatus::Starting | ModelStatus::Loading);
             let busy = self.download.is_some();
             let name = model.label.to_string();
             let size = gigabytes(model.size);
@@ -12332,7 +12341,8 @@ impl Workbench {
                         .when(active && start_failed, |d| d.child(div().text_small().text_color(rgb(pal().muted)).child(t("model-did-not-start-hint")))),
                 )
                 // In use only once it came up: one that did not start says so, with Retry and the way to its file.
-                .when(active && !start_failed, |d| d.child(div().flex().items_center().gap(px(theme::space::S)).text_small().text_color(rgb(pal().muted)).child(div().size(px(7.)).rounded_full().bg(rgb(pal().accent))).child(t("in-use"))))
+                .when(active && starting, |d| d.child(div().text_small().text_color(rgb(pal().muted)).child(t("starting"))))
+                .when(active && !start_failed && !starting, |d| d.child(div().flex().items_center().gap(px(theme::space::S)).text_small().text_color(rgb(pal().muted)).child(div().size(px(7.)).rounded_full().bg(rgb(pal().accent))).child(t("in-use"))))
                 .when(active && start_failed, |d| {
                     d.child(
                         div()
@@ -15545,6 +15555,11 @@ mod tests {
         let walk = |from: ModelStatus, updates: &[Update]| updates.iter().fold(from, |status, u| status.after(u));
         // The first start fails, at launch (the session says why as Broken) or for a line (the line fails).
         assert_eq!(walk(Starting, &[Update::Loading, Update::StartFailed("exited".into()), Update::Broken("exited".into())]), Failed);
+        // Retry: starting, not in use, until the agent says it came up, or did not again.
+        assert_eq!(Failed.retried(), Starting);
+        assert_eq!(walk(Failed.retried(), &[Update::Loading, Update::StartFailed("exited".into())]), Failed);
+        assert_eq!(walk(Failed.retried(), &[Update::Loading, Update::Ready]), Quiet);
+        assert_eq!(Quiet.retried(), Quiet);
         assert_eq!(walk(Quiet, &[Update::Loading, Update::StartFailed("exited".into()), failed("exited")]), Failed);
         assert_eq!(Failed.text(), Some(super::t("board-model-did-not-start")));
         // Tried again: loading, then up.
