@@ -18,8 +18,8 @@ pub(super) enum Next {
     Open(String),
     /// Closing the window, or quitting from the tray, the menu or the Dock: the app quits, saved.
     Quit,
-    /// What was read for import, as a new meeting.
-    Import,
+    /// What was read for import, as a new meeting: the pages chosen of it.
+    Import(super::ImportChoice),
 }
 
 pub(super) struct TailWait {
@@ -33,6 +33,11 @@ pub(super) struct TailWait {
 
 /// After this, the wait says it is taking long, and goes on waiting.
 const LONG: Duration = Duration::from_secs(30);
+
+/// What a wait put away and brings back if it is cancelled: the Import panel, for an import waiting.
+fn back_to(next: Option<&Next>) -> Option<Panel> {
+    matches!(next, Some(Next::Import(_))).then_some(Panel::Import)
+}
 
 /// Whether leaving waits: for sound still being heard, unless switching now was chosen.
 fn must_wait(hearing: bool, switch_now: bool) -> bool {
@@ -101,7 +106,7 @@ impl Workbench {
             Some(Next::NewFrom(topics)) => self.new_meeting_from(topics, cx),
             Some(Next::Open(id)) => self.open_meeting(&id, cx),
             Some(Next::Quit) => self.quit_app(cx),
-            Some(Next::Import) => self.place_read_import(true, cx),
+            Some(Next::Import(choice)) => self.place_read_import(true, choice, cx),
             None => {}
         }
     }
@@ -130,8 +135,13 @@ impl Workbench {
     }
 
     fn tail_cancel(&mut self, cx: &mut Context<Self>) {
-        // Staying on this meeting: its last sentences still come to it, and nothing switches later.
-        self.tail_wait = None;
+        // Staying on this meeting: its last sentences still come to it, and nothing switches later. What was put away
+        // for the wait comes back: an import's preview, its pages as chosen.
+        if let Some(panel) = self.tail_wait.take().and_then(|w| back_to(w.next.as_ref())) {
+            if matches!(self.import, ImportState::Ready(_)) {
+                self.panel = panel;
+            }
+        }
         cx.notify();
     }
 
@@ -278,7 +288,15 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::must_wait;
+    use super::{back_to, must_wait, Next, Panel};
+
+    #[test]
+    fn cancelling_an_import_waiting_brings_its_preview_back_and_nothing_else() {
+        assert_eq!(back_to(Some(&Next::Import(super::super::ImportChoice { file: "a.pdf".into(), pages: vec![2, 4] }))), Some(Panel::Import));
+        assert_eq!(back_to(Some(&Next::NewMeeting)), None);
+        assert_eq!(back_to(Some(&Next::Quit)), None);
+        assert_eq!(back_to(None), None);
+    }
 
     #[test]
     fn leaving_waits_only_for_sound_still_heard_and_not_when_told_to_go() {
