@@ -24,6 +24,7 @@ pub mod sound;
 pub mod summary;
 pub mod remote;
 pub mod tools;
+pub mod unsaid;
 pub mod vision;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -1114,7 +1115,7 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
     if guidance.harness != tools::Harness::Commands {
         // Calls are not asked for again; words foreign to the meeting are only dropped.
         let mut reply = propose_tools(provider, graph, asked(budget), guidance.harness, english)?;
-        reply.ops = script::drop_stray(&reply.ops, english, &ground);
+        reply.ops = unsaid::drop_unsaid(&script::drop_stray(&reply.ops, english, &ground), graph, &ground);
         return Ok(reply);
     }
     let keep = if english { script::kept_words(&ground, true) } else { vec![] };
@@ -1149,6 +1150,8 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
         }
         ops = script::drop_stray(&ops, english, &ground);
     }
+    // Nor is text nobody said, as a number run on and on (unsaid.rs), whichever model wrote it.
+    ops = unsaid::drop_unsaid(&ops, graph, &ground);
     // And a point already there, or past the most one reply adds, is not written.
     if let Some(s) = semantic {
         ops = s.guard(graph, &ops);
