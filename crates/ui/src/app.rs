@@ -14596,7 +14596,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 })
                 .detach();
                 cx.subscribe_in(&circle_request, window, |this: &mut Workbench, _, event, window, cx| match event {
-                    InputEvent::PressEnter { .. } => this.send_circle_edit(window, cx),
+                    InputEvent::PressEnter { .. } => this.send_circle_edit(ipad_circle_edit::Press::Key, window, cx),
                     // A preview is of what was sent: typing again asks again.
                     InputEvent::Change => this.circle_request_changed(cx),
                     _ => {}
