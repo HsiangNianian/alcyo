@@ -34,6 +34,8 @@ jobs:
 
       - name: Download, check, staple, check again
         run: |
+          # The runner's bash already stops at a failed command (-e, -o pipefail), as wanted for the folders and the
+          # download; every check whose failure is a result to say, and the next zip still to try, is a condition.
           set -uo pipefail
           root="$RUNNER_TEMP/zip staple qa"
           rm -rf "$root" && mkdir -p "$root"
@@ -60,7 +62,7 @@ jobs:
             line="$line sha256=ok"
             # The published app's code directory hash, from a copy unpacked apart.
             published=""
-            ditto -x -k "$zip" "$dir/published app" && published=$(cdhash "$dir/published app/Alcyo.app")
+            if ditto -x -k "$zip" "$dir/published app"; then published=$(cdhash "$dir/published app/Alcyo.app") || published=""; fi
             [ -n "$published" ] || { say "published_cdhash=UNREADABLE"; failed=1; continue; }
             # The release's own function, sourced as notarize-wait.sh sources it, in plain sh: a ticket not to be
             # had yet is tried again, three times half a minute apart, as the release does.
@@ -81,10 +83,9 @@ jobs:
             if xcrun stapler validate "$app" > /dev/null 2>&1; then line="$line stapled=yes"; else line="$line stapled=NO"; failed=1; fi
             if [ "$(cdhash "$app")" = "$published" ]; then line="$line cdhash=same"; else line="$line cdhash=DIFFERS"; failed=1; fi
             start=$(date +%s)
-            bounded 180 spctl --assess --type execute --verbose=4 "$app" > "$dir/assess.txt" 2>&1
-            code=$?
+            if bounded 180 spctl --assess --type execute --verbose=4 "$app" > "$dir/assess.txt" 2>&1; then code=0; else code=$?; fi
             # What Gatekeeper judged by, and nothing else of what it printed: no path.
-            source=$(sed -n 's/^source=//p' "$dir/assess.txt" | head -n 1 | tr -cd '[:alnum:] ._()-' | cut -c1-60)
+            source=$(sed -n 's/^source=//p' "$dir/assess.txt" | head -n 1 | tr -cd '[:alnum:] ._()-' | cut -c1-60) || source=unreadable
             if [ "$code" = 0 ]; then line="$line gatekeeper=accepted"; else line="$line gatekeeper=REJECTED(exit:$code)"; failed=1; fi
             say "source:$source secs:$(($(date +%s) - start))"
           done
