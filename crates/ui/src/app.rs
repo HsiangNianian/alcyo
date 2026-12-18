@@ -86,6 +86,8 @@ mod ipad_float;
 mod ipad_speakers;
 #[path = "transcript_edit.rs"]
 mod transcript_edit;
+#[path = "tail_wait.rs"]
+mod tail_wait;
 // Settings › Storage, on the iPad and the desktop.
 #[path = "storage_page.rs"]
 mod storage_page;
@@ -169,6 +171,11 @@ enum Mic {
 }
 
 /// Where sound comes from, named in a word or two.
+/// Whether a sentence heard ends the draft shown: one of this meeting's, for the stretch drafted or a later one.
+fn ends_draft(draft: Option<usize>, sentence: usize, this_meeting: bool) -> bool {
+    this_meeting && draft.is_some_and(|d| sentence >= d)
+}
+
 fn listen_name(listen: Listen) -> &'static str {
     match listen {
         Listen::Microphone => t("microphone-2"),
@@ -2337,6 +2344,10 @@ struct Workbench {
     speaker: Option<String>,
     /// What is being said now, shown faint under the transcript until its sentence arrives (#291).
     draft: Option<alcyo_audio::Draft>,
+    /// Leaving this meeting, waiting for the last of its kept sound to be heard (tail_wait.rs).
+    tail_wait: Option<tail_wait::TailWait>,
+    /// Switching now was chosen, so leaving does not wait.
+    tail_switch_now: bool,
     /// A command being said over a circle on the iPad, and what became of it (feedback 1204, item 7). It is never a
     /// line: not in `live.lines`, a `Said`, or the model's history.
     lasso: Option<ipad_card::LassoCmd>,
@@ -3188,6 +3199,9 @@ impl Workbench {
             return;
         }
         self.draft = None;
+        if !was_listening {
+            self.tail_stays();
+        }
         let path = if was_listening { None } else { self.keep_for_listening() };
         self.pipeline.toggle_mic(self.sources(), path);
         self.paused = false;
@@ -3768,7 +3782,8 @@ impl Workbench {
                     }
                 }
                 Event::Spoken { meeting, sentence } => {
-                    if self.draft.as_ref().is_some_and(|d| sentence.utterance >= d.utterance) {
+                    // A sentence another meeting's sound gave, coming late, leaves this one's draft be.
+                    if ends_draft(self.draft.as_ref().map(|d| d.utterance), sentence.utterance, meeting == self.session().meeting()) {
                         self.draft = None;
                     }
                     if meeting == self.session().meeting() {
@@ -3888,6 +3903,7 @@ impl Workbench {
                 }
                 Event::Session(event) => self.session_changed(event),
                 Event::ResumeFailed { attempt, error } => self.resume_failed(attempt, error),
+                Event::HeardToEnd => self.tail_heard(cx),
                 Event::Done => {
                     if self.session().wrap_up_now() {
                         self.script_waiting_for_board = Some(self.session().meeting());
@@ -5576,9 +5592,18 @@ impl Workbench {
 
     /// Leave the current meeting only if it is safely saved; otherwise stay and say why.
     fn leave(&mut self) -> bool {
+        self.leave_for(None)
+    }
+
+    /// Leaving, for `next`, which is done by itself if the meeting's kept sound must be heard to its end first.
+    fn leave_for(&mut self, next: Option<tail_wait::Next>) -> bool {
         // Listening stops before the meeting is saved, so audio kept of it is noted in it.
         if self.pipeline.listening() && self.keeping.is_some() {
             self.toggle_mic();
+        }
+        // Its last sentences, still being heard, are this meeting's: the window stays for them (tail_wait.rs).
+        if self.tail_holds(next) {
+            return false;
         }
         self.count_listening();
         match self.flush() {
@@ -5591,7 +5616,7 @@ impl Workbench {
     }
 
     fn new_meeting(&mut self, cx: &mut Context<Self>) {
-        if self.leave() {
+        if self.leave_for(Some(tail_wait::Next::NewMeeting)) {
             self.show(Live::new());
             self.panel = Panel::Transcript;
             self.rail_on_open(true);
@@ -5626,7 +5651,7 @@ impl Workbench {
 
     /// A new meeting with a template's topics already on the board, for the model to fill.
     fn new_meeting_from(&mut self, topics: Vec<String>, cx: &mut Context<Self>) {
-        if self.leave() {
+        if self.leave_for(Some(tail_wait::Next::NewFrom(topics.clone()))) {
             let mut live = Live::new();
             let ops: String = topics.iter().map(|t| format!("T 「{t}」\n")).collect();
             let mut graph = Graph::default();
@@ -5649,7 +5674,7 @@ impl Workbench {
                 self.panel = Panel::Transcript;
                 self.start_side();
             }
-        } else if self.leave() {
+        } else if self.leave_for(Some(tail_wait::Next::Open(id.to_string()))) {
             match store.load(id) {
                 Ok(Some(loaded)) => {
                     self.show(Live::from_loaded(loaded));
@@ -12451,7 +12476,8 @@ impl Workbench {
         let info = self.info.clone();
         // On the desktop the tidy's details open under the title bar, as information (the iPad's under its pill).
         let tidied_more = (!crate::platform::ipad_layout() && self.tidying.is_none() && self.tidied_by_rule == Some(true)).then(|| self.tidy_said.details());
-        let away_notices = self.away_notices(float, cx);
+        let mut away_notices = self.away_notices(&float, cx);
+        away_notices.extend(self.tail_notice(&float, cx));
         let notices = (view_only.is_some() || banner.is_some() || info.is_some() || tidied_more.is_some() || !away_notices.is_empty()).then(|| {
             div()
                 .absolute()
@@ -13674,6 +13700,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     speaker: None,
                     slots: HashMap::new(),
                     draft: None,
+                    tail_wait: None,
+                    tail_switch_now: false,
                     lasso: None,
                     lasso_seq: 0,
                     draft_follow: false,
@@ -14104,6 +14132,16 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_late_sentence_of_another_meeting_leaves_the_draft_be() {
+        use super::ends_draft;
+        assert!(ends_draft(Some(3), 3, true), "its own sentence ends it");
+        assert!(ends_draft(Some(3), 4, true));
+        assert!(!ends_draft(Some(3), 2, true), "an earlier stretch's");
+        assert!(!ends_draft(Some(3), 5, false), "the meeting left, its last sentence coming late");
+        assert!(!ends_draft(None, 5, true));
+    }
+
     /// Undoing or redoing a stroke, or a rub, changes only the hand's ink: the view is kept for it. A change to what
     /// is written is not one, and the board follows as ever.
     #[test]

@@ -1699,3 +1699,7 @@ quick-action-listen = Start listening
 quick-action-new-meeting = New meeting
 quick-action-import = Import a recording or file
 quick-action-untitled = Untitled meeting
+tail-wait = This meeting's last words are still being transcribed and its recording saved. The next one opens when that's done.
+tail-wait-again = This meeting's last words are still being transcribed and its recording saved. Try again once that's done.
+tail-wait-long = It's taking longer than usual. You can keep waiting, or switch now.
+tail-switch-now = Switch now (unfinished transcription won't be saved)
