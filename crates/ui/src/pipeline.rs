@@ -204,9 +204,11 @@ impl Pipeline {
             };
             // Made when there is sound to hear ([`EarWanted`]), never as the window opens.
             let mut wanted = EarWanted::new(speech);
-            let mut ear = None;
+            let mut ear: Option<Ear> = None;
+            // The meeting what queued while the ear loaded was heard in: said with it, not with one begun meanwhile.
+            let pin: std::cell::Cell<Option<u64>> = std::cell::Cell::new(None);
             let mut heard = |sentence: Sentence| {
-                let _ = tx.send(Event::Spoken { meeting: stamp.load(Ordering::SeqCst), sentence });
+                let _ = tx.send(Event::Spoken { meeting: pin.get().unwrap_or_else(|| stamp.load(Ordering::SeqCst)), sentence });
             };
             loop {
                 // A new choice replaces the ear; what the old one was hearing is finished first.
@@ -222,11 +224,19 @@ impl Pipeline {
                     Ok(chunk) => {
                         let level = chunk.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
                         let _ = tx.send(Event::Level(level));
-                        // The first sound makes the ear; what comes while it loads waits in the queue, so none is lost.
+                        // The first sound makes the ear; what comes while it loads waits in the queue, so none is lost,
+                        // and is heard at once after, for the meeting it came in.
                         if let Some(speech) = wanted.for_sound(ear.is_some()) {
+                            pin.set(Some(stamp.load(Ordering::SeqCst)));
                             ear = load(&speech);
-                        }
-                        if let Some(ear) = ear.as_mut() {
+                            if let Some(ear) = ear.as_mut() {
+                                ear.feed(&chunk, &mut heard);
+                                while let Ok(more) = samples_rx.try_recv() {
+                                    ear.feed(&more, &mut heard);
+                                }
+                            }
+                            pin.set(None);
+                        } else if let Some(ear) = ear.as_mut() {
                             ear.feed(&chunk, &mut heard);
                         }
                     }
@@ -239,6 +249,7 @@ impl Pipeline {
                     // ear, if none was yet), or the last sentence would wait for a finish that already went by.
                     while let Ok(chunk) = samples_rx.try_recv() {
                         if let Some(speech) = wanted.for_sound(ear.is_some()) {
+                            pin.set(Some(stamp.load(Ordering::SeqCst)));
                             ear = load(&speech);
                         }
                         if let Some(ear) = ear.as_mut() {
@@ -248,6 +259,7 @@ impl Pipeline {
                     if let Some(ear) = ear.as_mut() {
                         ear.finish(&mut heard);
                     }
+                    pin.set(None);
                     wanted.ended(ear.is_some());
                 }
             }
