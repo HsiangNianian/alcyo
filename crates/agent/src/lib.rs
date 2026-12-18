@@ -1115,7 +1115,8 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
     if guidance.harness != tools::Harness::Commands {
         // Calls are not asked for again; words foreign to the meeting are only dropped.
         let mut reply = propose_tools(provider, graph, asked(budget), guidance.harness, english)?;
-        reply.ops = unsaid::drop_unsaid(&script::drop_stray(&reply.ops, english, &ground), graph, &ground);
+        let stray_dropped = script::drop_stray(&reply.ops, english, &ground);
+        reply.ops = alcyo_board::identity::keep_apart(&unsaid::drop_unsaid(&stray_dropped, graph, &ground), graph, &next.text);
         return Ok(reply);
     }
     let keep = if english { script::kept_words(&ground, true) } else { vec![] };
@@ -1152,6 +1153,8 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
     }
     // Nor is text nobody said, as a number run on and on (unsaid.rs), whichever model wrote it.
     ops = unsaid::drop_unsaid(&ops, graph, &ground);
+    // Nor are people or things numbered or lettered apart made one by another name or a new name (identity.rs).
+    ops = alcyo_board::identity::keep_apart(&ops, graph, &next.text);
     // And a point already there, or past the most one reply adds, is not written.
     if let Some(s) = semantic {
         ops = s.guard(graph, &ops);

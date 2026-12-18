@@ -8,6 +8,7 @@ pub mod follow;
 pub mod glyphs;
 pub mod graph;
 pub mod hand;
+pub mod identity;
 pub mod icons;
 pub mod names;
 pub mod pen;
