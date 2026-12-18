@@ -133,13 +133,15 @@ jobs:
             xcrun simctl launch --console-pty "$udid" app.alcyo.board --synthetic 40 --panel speakers > keyboard.log 2>&1 &
           # Up once the app prints its check, or the console gives its pid (which --console-pty need not print).
           for _ in $(seq 60); do grep -qE '"qa_keyboard"|app\.alcyo\.board: [0-9]' keyboard.log && break; sleep 5; done
-          # The check runs from the app's first frame, a step every 3 to 4 s, done by about 36 s. Each step it prints
-          # names a screenshot ("shot"), taken here as soon as the line is seen (within a second; each step holds for
-          # three), so a picture and the measurement beside it are of the same moment. Two minutes at most.
-          for _ in $(seq 120); do
+          # The check runs from the app's first frame. Each look it prints names a screenshot ("shot"), taken here as soon
+          # as the line is seen; once the picture is saved, "shot-<name>" is left in the app's data folder, and only
+          # then (and at least three seconds after the look, by the app's own clock) does the app take its next step,
+          # so a picture is of what was measured, never of the step after. Three minutes at most.
+          for _ in $(seq 180); do
             sleep 1
             for shot in $(grep -o '"shot":"[^"]*"' keyboard.log | cut -d'"' -f4); do
-              [ -f "keyboard-$shot.png" ] || xcrun simctl io "$udid" screenshot "keyboard-$shot.png" > /dev/null 2>&1 || true
+              [ -f "keyboard-$shot.png" ] && continue
+              xcrun simctl io "$udid" screenshot "keyboard-$shot.png" > /dev/null 2>&1 && [ -s "keyboard-$shot.png" ] && touch "$data/shot-$shot" || rm -f "keyboard-$shot.png"
             done
             grep -q '"qa_keyboard":"done"' keyboard.log && break
           done
@@ -147,8 +149,10 @@ jobs:
           echo "--- measured at each step (window, ime.bottom in points, focus; 1133×744 expected in landscape) ---"
           grep '"qa_keyboard"' keyboard.log || true
           grep '"geometry request refused"' keyboard.log && echo "::warning::the landscape request was refused (above)"
+          # Any of these fails the step, after all is printed; the log and the pictures are uploaded either way.
+          failed=0
           for shot in $(grep -o '"shot":"[^"]*"' keyboard.log | cut -d'"' -f4); do
-            [ -f "keyboard-$shot.png" ] || echo "::warning::NOT VERIFIED: no screenshot for step $shot"
+            [ -s "keyboard-$shot.png" ] || { echo "::error::NOT VERIFIED: no screenshot for step $shot"; failed=1; }
           done
           # Whether anything asked for speech recognition while the meeting was only opened and edited.
           xcrun simctl spawn "$udid" log show --last 10m --style compact --predicate 'subsystem == "com.apple.TCC"' > tcc.log 2>&1 || true
@@ -160,10 +164,13 @@ jobs:
           fi
           echo "speech recognition: not asked (TCC log), $(grep -o '"speech_permission":"[^"]*"' keyboard.log | tail -1)"
           if ! grep -q '"qa_keyboard":"done"' keyboard.log; then
-            echo "::warning::NOT VERIFIED: the check did not finish; see keyboard.log and the screenshots"
-          elif grep '"qa_keyboard":"done"' keyboard.log | grep -q 'NOT VERIFIED'; then
-            echo "::warning::$(grep '"qa_keyboard":"done"' keyboard.log)"
+            echo "::error::NOT VERIFIED: the check did not finish; see keyboard.log and the screenshots"
+            failed=1
+          elif ! grep '"qa_keyboard":"done"' keyboard.log | grep -q '"all":"verified"'; then
+            echo "::error::$(grep '"qa_keyboard":"done"' keyboard.log)"
+            failed=1
           fi
+          exit $failed
       - uses: actions/upload-artifact@v4
         if: always()
         with:
