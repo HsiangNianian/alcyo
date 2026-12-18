@@ -37,8 +37,10 @@ jobs:
   same-runner:
     name: agent-eval of four versions, one runner
     runs-on: ubuntu-24.04
-    # Under GitHub's 360: some 15 minutes to set up, then at most 80 for each version (its own step's limit), and the
-    # uploads. A version that runs out of its 80 fails alone; the next ones still run.
+    # Under GitHub's 360: some 15 minutes to set up, then at most 105 for each version (its own step's limit: about 72
+    # of agent-eval alone on one runner, with building and room to spare), and the uploads. Four at their limit would
+    # be more than 350: the job's limit then ends the last one, as a version that runs out of its 105 fails alone; the
+    # next ones still run, and each one done is already uploaded.
     timeout-minutes: 350
     steps:
       - uses: actions/checkout@v5
@@ -203,7 +205,7 @@ jobs:
       # Each version in turn, each uploaded as soon as it is done (or has failed, then without "complete").
       - name: v1 8a56295 (0.36.4)
         if: ${{ !cancelled() }}
-        timeout-minutes: 80
+        timeout-minutes: 105
         run: bash "$RUNNER_TEMP/eval-one.sh" v1
       - name: v1 results
         uses: actions/upload-artifact@v6
@@ -218,7 +220,7 @@ jobs:
 
       - name: v2 ae79cfc
         if: ${{ !cancelled() }}
-        timeout-minutes: 80
+        timeout-minutes: 105
         run: bash "$RUNNER_TEMP/eval-one.sh" v2
       - name: v2 results
         uses: actions/upload-artifact@v6
@@ -233,7 +235,7 @@ jobs:
 
       - name: v3 cc634d2
         if: ${{ !cancelled() }}
-        timeout-minutes: 80
+        timeout-minutes: 105
         run: bash "$RUNNER_TEMP/eval-one.sh" v3
       - name: v3 results
         uses: actions/upload-artifact@v6
@@ -248,7 +250,7 @@ jobs:
 
       - name: v4 1db50d9 (0.39.0)
         if: ${{ !cancelled() }}
-        timeout-minutes: 80
+        timeout-minutes: 105
         run: bash "$RUNNER_TEMP/eval-one.sh" v4
       - name: v4 results
         uses: actions/upload-artifact@v6
