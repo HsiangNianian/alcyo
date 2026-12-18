@@ -28,6 +28,8 @@ struct Check {
     /// Model requests asked for before the circle: none should be asked while it runs.
     asked_before: u64,
     results: Vec<(String, bool)>,
+    /// What a look that wants the keyboard read for it when it first could ([`KEYBOARD_WAIT`]).
+    first_ime: Option<f32>,
 }
 
 /// How long a step's result is left on screen before it is looked at, and a look before the next step: at least this,
@@ -36,6 +38,10 @@ const SETTLE: Duration = Duration::from_secs(3);
 /// How long a look waits for its screenshot before it is counted as missing and the check goes on, by the monotonic
 /// clock (`Instant`): a macOS runner was seen taking 14 to 32 seconds for one, and once 104 (iPadOS 17, 08-undo).
 const SHOT_WAIT: Duration = Duration::from_secs(210);
+/// How long, from its step, a look that wants the keyboard (01, 04) waits for it to be up: it looks as soon as it is,
+/// and never before `SETTLE`. A simulator was seen with none at 3.6 s and the keyboard in the screenshot at 7 s (run
+/// 50336887296). Past this it looks anyway and the check fails as it reads: waiting is never counted as passing.
+const KEYBOARD_WAIT: Duration = Duration::from_secs(15);
 /// The looks, each with its screenshot, in order: the workflow and the summary count them.
 const SHOTS: usize = 9;
 /// The checks besides the screenshots: the ten of the circle made one topic and undone, and four of the rename.
@@ -159,7 +165,7 @@ impl Workbench {
         }
         let mut check = CHECK.lock().expect("qa lock");
         let now = Instant::now();
-        let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![] });
+        let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None });
         if check.step >= 19 {
             return;
         }
@@ -185,6 +191,20 @@ impl Workbench {
         let size = window.viewport_size();
         let (w, h, ime) = (f32::from(size.width), f32::from(size.height), f32::from(window.insets().ime.bottom));
         let focused = self.qa_focused(window, cx);
+        // The two looks the keyboard is asked for at: wait for it, up to KEYBOARD_WAIT from the step, and say how long
+        // it took past SETTLE, and what was read first, when it was not up at once.
+        if matches!(check.step, 3 | 9) {
+            let first = *check.first_ime.get_or_insert(ime);
+            let waited = now - check.last;
+            if ime <= 0.0 && waited < KEYBOARD_WAIT {
+                return;
+            }
+            if first <= 0.0 {
+                let r = |x: f32| (x * 10.0).round() / 10.0;
+                println!("{}", serde_json::json!({ "qa_keyboard": "keyboard wait", "step": check.step, "first_ime_bottom": first, "ime_bottom": ime, "focused": focused, "waited_s": r(waited.as_secs_f32()), "limit_s": KEYBOARD_WAIT.as_secs(), "timed_out": ime <= 0.0 }));
+            }
+            check.first_ime = None;
+        }
         // Every look has the window, the keyboard and the focus as they are, and names the screenshot to take of it.
         let look = |check: &mut Check, what: &str, shot: &'static str| {
             println!("{}", serde_json::json!({ "qa_keyboard": what, "shot": shot, "at_s": (at * 10.0).round() / 10.0, "window_w": w, "window_h": h, "ime_bottom": ime, "focused": focused, "language": crate::i18n::code() }));
