@@ -1,339 +1,179 @@
+# QA only (qa/eval-same-runner, never merged): not the project's workflow. One run by hand:
+#   gh workflow run rust.yml --ref qa/eval-same-runner
+#
+# The board evaluation (alcyo-tools agent-eval --turns, sets dev and pointing) of two fixed commits, one after the
+# other on the same Ubuntu runner, against the same local model file and the same llama-server build and flags, so
+# what differs between them is the code. Each of the four runs gets a llama-server started for it alone (nothing
+# cached from the run before), its pid checked alive and its /health ready. No secret, no remote model, nothing
+# written back: the four full results, the CPU reports, logs, commits, the model's hash, the CPU and the command
+# lines go into one artifact. Each run must answer every case (34 dev, 18 pointing) with no failed request.
 name: Rust
 
 on:
-  push:
-    branches: [main]
-    paths: &paths
-      - 'crates/**'
-      - 'assets/**'
-      # The cases the crates' tests read.
-      - 'eval/follow-cases.json'
-      - 'eval/phonetic-cases.json'
-      - 'eval/summary-cases.json'
-      - 'packaging/**'
-      - 'scripts/build-apple-speech.sh'
-      - 'scripts/ios-check.sh'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      # Which prebuilt libraries are linked, and their checksums.
-      - '.cargo/**'
-      - 'LICENSE'
-      - '.github/workflows/rust.yml'
-      # The website and the web demo, and documents, have their own workflow or none.
-      - '!crates/site/**'
-      - '!crates/site-gen/**'
-      - '!crates/demo/**'
-      - '!crates/asr-eval/**'
-      - '!**/README.md'
-  pull_request:
-    paths: *paths
-  # Run by hand to build the Mac packages as a release would, notarized too, without publishing anything.
   workflow_dispatch:
 
-# A pull request pushed again stops the run for what it replaced; runs on main all finish.
-concurrency:
-  group: rust-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+
+env:
+  BEFORE: 0faffe30f94bcc579b31beaa5fdab7d81b350721
+  AFTER: 8a56295c0f214b36eb29f2f2300730142e70183e
+  LLAMA_BUILD: b11985
+  MODEL_URL: https://models.alcyo.app/board/3605803b982cb64a/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+  MODEL_FALLBACK: https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+  MODEL_SHA256: 3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597
+  LABEL: qwen3-4b-2507-q4km-cpu
+  # The desktop app's own flags, as eval.yml runs it (alcyo_agent: -c 6144 -np 1 --jinja --cache-ram 1024).
+  SERVER_FLAGS: --host 127.0.0.1 --port 8080 -c 6144 --jinja -np 1 --cache-ram 1024
+  # No key reaches the evaluation, whatever the repository has.
+  DEEPSEEK_API_KEY: ''
+  ALCYO_API_KEY: ''
 
 jobs:
-  # Which jobs what changed concerns: the crates' tests for the crates, and each platform's package for
-  # the app and that platform's packaging. The workflow's own paths leave out what concerns none.
-  changes:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      core: ${{ steps.filter.outputs.core }}
-      linux: ${{ steps.filter.outputs.linux }}
-      macos: ${{ steps.filter.outputs.macos }}
-      ios: ${{ steps.filter.outputs.ios }}
-      windows: ${{ steps.filter.outputs.windows }}
+  same-runner:
+    name: agent-eval before and after, one runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 160
     steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        id: filter
+      - uses: actions/checkout@v5
         with:
-          predicate-quantifier: some-with-excludes
-          filters: |
-            # What the app is built from. The evaluation crate and the website's are not part of it.
-            app: &app
-              - 'crates/**'
-              - 'assets/**'
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - '.cargo/**'
-              - '.github/workflows/rust.yml'
-              - '!crates/site/**'
-              - '!crates/site-gen/**'
-              - '!crates/demo/**'
-              - '!crates/asr-eval/**'
-              - '!**/README.md'
-            # The crates the core job tests, and the cases their tests read; not the window or audio.
-            core:
-              - *app
-              - 'eval/follow-cases.json'
-              - 'eval/phonetic-cases.json'
-              - 'eval/summary-cases.json'
-              - '!crates/ui/**'
-              - '!crates/audio/**'
-            linux:
-              - *app
-              - 'LICENSE'
-              - 'packaging/models.sh'
-              - 'packaging/icons/**'
-              - 'packaging/linux/**'
-            macos:
-              - *app
-              - 'LICENSE'
-              - 'packaging/models.sh'
-              - 'packaging/icons/**'
-              - 'packaging/macos/**'
-              - 'scripts/build-apple-speech.sh'
-            ios:
-              - *app
-              - 'LICENSE'
-              - 'packaging/models.sh'
-              - 'packaging/icons/**'
-              - 'packaging/ios/**'
-              - 'scripts/ios-check.sh'
-            windows:
-              - *app
-              - 'LICENSE'
-              - 'packaging/models.sh'
-              - 'packaging/icons/**'
-              - 'packaging/windows/**'
-
-  core:
-    name: core crates
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+          ref: ${{ env.BEFORE }}
+          path: before
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.AFTER }}
+          path: after
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      # The window and audio crates need system libraries and native downloads, and have no tests yet.
-      - run: cargo run -q -p alcyo-tools -- fetch pdfium
-      - run: cargo test -p alcyo-board -p alcyo-agent -p alcyo-meetings -p alcyo-models -p alcyo-export -p alcyo-import -p alcyo-update -p alcyo-tools -p alcyo-keep
-      - name: Check the recorded boards for layout defects
-        run: cargo run --release -p alcyo-tools -- check . --all-demos --tidy
 
-  package:
-    name: linux package
-    needs: changes
-    if: needs.changes.outputs.linux == 'true'
-    # An older base than developers use, so the package runs on more distributions.
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
-            libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libasound2-dev libssl-dev libzstd-dev libfontconfig-dev libfreetype-dev
-      - name: Cache voice models
-        uses: actions/cache@v4
-        with:
-          path: resources/voice
-          key: voice-${{ hashFiles('crates/models/src/voice/catalogue.rs') }}
-      - name: Cache the meeting search model
-        uses: actions/cache@v4
-        with:
-          path: resources/search
-          key: search-${{ hashFiles('crates/models/src/lib.rs') }}
-      # The script ends by running the packaged app's self-check.
-      - run: sh packaging/linux/package.sh
-      # The package carries only the voice detector; the tests below hear with every model.
-      - run: target/release/alcyo-tools fetch voice
-      # Its own target folder: the cache keeps compiled crates but not the speech library they were
-      # built against, so rebuilding that crate in the restored folder cannot find it.
-      - name: How speech is heard, with every voice pack
-        run: cargo test -p alcyo-audio
-        env:
-          ALCYO_VOICE_DIR: ${{ github.workspace }}/resources/voice
-          CARGO_TARGET_DIR: ${{ runner.temp }}/audio-tests
-      - name: Install from the package and check again
+      - name: The commits, the CPU and where results go
         run: |
-          mkdir unpacked
-          tar -xzf target/package/alcyo-*-linux.tar.gz -C unpacked
-          PREFIX="$PWD/prefix" sh unpacked/*/install.sh
-          rm -rf unpacked
-          prefix/bin/alcyo --self-check
-      - uses: actions/upload-artifact@v4
-        with:
-          name: alcyo-linux
-          path: target/package/*.tar.gz
-          retention-days: 14
+          set -euo pipefail
+          out="$RUNNER_TEMP/eval-same-runner"
+          mkdir -p "$out/before" "$out/after" "$RUNNER_TEMP/bin"
+          echo "OUT=$out" >> "$GITHUB_ENV"
+          for side in before after; do
+            want=$([ "$side" = before ] && echo "$BEFORE" || echo "$AFTER")
+            got=$(git -C "$side" rev-parse HEAD)
+            [ "$got" = "$want" ] || { echo "::error::$side is $got, not $want"; exit 1; }
+            echo "$got" > "$out/$side/commit.txt"
+          done
+          { echo "image: ${ImageOS:-} ${ImageVersion:-}"; lscpu | grep -E '^(Model name|Architecture|CPU\(s\)|Thread|Core|Socket|Flags)'; echo "nproc: $(nproc)"; free -m; } > "$out/cpu.txt"
+          cat "$out/cpu.txt"
 
-  macos:
-    name: macos package (${{ matrix.runner }})
-    needs: changes
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.macos == 'true'
-    # No Mac is at hand during development, so this is what tells whether it builds and starts at all.
-    strategy:
-      fail-fast: false
-      matrix:
-        # Apple silicon, then Intel.
-        runner: [macos-26, macos-15-intel]
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v4
-      # SpeechAnalyzer needs the macOS 26 SDK, which the Intel image may carry beside an older default.
-      - name: Use the newest Xcode
+      # One target folder for both, so the dependencies are built once and the runner's disk holds one; each
+      # program is checked to be built from its own checkout's crates, and copied out, before the next build.
+      - name: Build alcyo-tools, each from its own checkout
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/target
         run: |
-          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          [ -z "$xcode" ] || sudo xcode-select -s "$xcode"
-          xcrun --show-sdk-version
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Cache voice models
-        uses: actions/cache@v4
-        with:
-          path: resources/voice
-          key: voice-${{ hashFiles('crates/models/src/voice/catalogue.rs') }}
-      - name: Cache the meeting search model
-        uses: actions/cache@v4
-        with:
-          path: resources/search
-          key: search-${{ hashFiles('crates/models/src/lib.rs') }}
-      # The script ends by running each packaged app's self-check, and builds and self-tests the Apple speech helper.
-      # Signed whenever the certificate is there (not for pull requests from forks); notarized only when run by
-      # hand, as that takes minutes per package.
-      - run: sh packaging/macos/package.sh
-        env:
-          NOTARIZE: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
-          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
-          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
-      # The package carries only the voice detector; the tests below hear with every model, fetched after
-      # packaging so none of them goes into the app.
-      - run: target/release/alcyo-tools fetch voice
-      - name: Core crates and speech, with every voice pack
-        run: cargo test -p alcyo-board -p alcyo-agent -p alcyo-meetings -p alcyo-models -p alcyo-audio
-        env:
-          ALCYO_VOICE_DIR: ${{ github.workspace }}/resources/voice
-          CARGO_TARGET_DIR: ${{ runner.temp }}/macos-tests
-      - name: The system's video and sound encoders, for the MP4 video
-        run: cargo test -p alcyo-export apple
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/macos-tests
-      # The disk image holds the same app as the zip, so only one is kept: the image when the build was signed,
-      # the zip when it was not (pull requests from forks have no certificate).
-      - name: Keep one copy of each package
-        run: if ls target/package/*.dmg target/package/notarized/*.dmg 2>/dev/null | grep -q .; then rm -f target/package/*.zip; fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: alcyo-${{ matrix.runner }}
-          path: |
-            target/package/*.zip
-            target/package/*.dmg
-            target/package/notarized/*.dmg
-          retention-days: 14
+          set -euo pipefail
+          for side in before after; do
+            dir="$GITHUB_WORKSPACE/$side"
+            (cd "$dir" && cargo build --locked --release -p alcyo-tools --message-format=json-render-diagnostics) > "$RUNNER_TEMP/build-$side.jsonl"
+            exe=$(python3 -I - "$RUNNER_TEMP/build-$side.jsonl" "$dir/crates/tools/Cargo.toml" <<'PY'
+          import json, sys
+          path, manifest = sys.argv[1:3]
+          found = [m for m in map(json.loads, open(path)) if m.get("reason") == "compiler-artifact" and m.get("target", {}).get("name") == "alcyo-tools" and m.get("executable")]
+          if len(found) != 1 or found[0]["manifest_path"] != manifest:
+              sys.exit("alcyo-tools not built from %s: %s" % (manifest, [m["manifest_path"] for m in found]))
+          print(found[0]["executable"])
+          PY
+            )
+            cp "$exe" "$RUNNER_TEMP/bin/alcyo-tools-$side"
+            sha256sum "$RUNNER_TEMP/bin/alcyo-tools-$side" | cut -d' ' -f1 > "$OUT/$side/alcyo-tools.sha256"
+            # The stroke data the layout check measures with, into this checkout (the program's own root).
+            (cd "$dir" && "$RUNNER_TEMP/bin/alcyo-tools-$side" fetch glyphs)
+            rm -f "$RUNNER_TEMP/build-$side.jsonl"
+          done
+          rm -rf "$RUNNER_TEMP/target"
+          df -h "$RUNNER_TEMP" | tail -1
 
-  # Which crates build for the iPad (#41). Nothing ships for it yet: the table in the run's summary shows what
-  # stands in the way, and MUST keeps the crates that build from breaking.
-  ios:
-    name: ipados check
-    needs: changes
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.ios == 'true'
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v4
-      # The iOS 27 SDK, for the iPad's own sound (ScreenCaptureKit), comes with Xcode 27, which GitHub has on its
-      # own image (the xcode-27 label), not on macos-26. The app still runs from iPadOS 17 (min_os in package.sh).
-      - name: Use Xcode 27
+      - name: llama-server and the model, hash checked
         run: |
-          ls -d /Applications/Xcode*.app
-          xcode=$(ls -d /Applications/Xcode_27.*.app /Applications/Xcode_27.app 2>/dev/null | sort -V | tail -1)
-          [ -z "$xcode" ] || sudo xcode-select -s "$xcode"
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
-          # Newer Xcode images leave the Metal Toolchain out, and gpui's build script needs `metal` before any
-          # later step runs; fetch it here when it cannot run.
-          xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ios-xcode27
-      # The widget extension and the app's App Intents metadata first, as they take a minute where the rest takes many.
-      - name: Build the widget extension
-        run: sh packaging/ios/widgets/build.sh 0.0.0 0
-      - run: sh scripts/ios-check.sh
-        env:
-          # Every crate of the app.
-          MUST: alcyo-board alcyo-models alcyo-fonts alcyo-meetings alcyo-export alcyo-search alcyo-share alcyo-keep alcyo-update alcyo-import alcyo-llama alcyo-agent alcyo-audio alcyo-ui
-      # The Metal shaders the iPad's local model carries as source, compiled for the iPad at the app's deployment
-      # target by this Xcode. iPadOS compiles them itself when the model starts; local-model.yml also tries the
-      # compilers of macOS 15 and the one the app uses at runtime.
-      - name: The local model's Metal shaders, for the iPad
-        run: |
-          sh scripts/check-metal-shaders.sh shipped ios-arm64 metal-src
-          sh scripts/check-metal-shaders.sh compile metal-src ios
-      - name: Cache voice models
-        uses: actions/cache@v4
-        with:
-          path: resources/voice
-          key: voice-${{ hashFiles('crates/models/src/voice/catalogue.rs') }}
-      - name: Cache the meeting search model
-        uses: actions/cache@v4
-        with:
-          path: resources/search
-          key: search-${{ hashFiles('crates/models/src/lib.rs') }}
-      # The whole app, signed when the certificate is there, but never sent to TestFlight from here: App Store
-      # Connect only checks that it would take it (VALIDATE).
-      - name: Build the iPad app
-        run: sh packaging/ios/package.sh
-        env:
-          VALIDATE: 1
-          IOS_CERT_P12: ${{ secrets.IOS_CERT_P12 }}
-          IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
-          IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
-          IOS_WIDGET_PROFILE: ${{ secrets.IOS_WIDGET_PROFILE }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
-      # The bundle's layout, the extension in step with the app, and both signatures with their entitlements.
-      - name: Check the app, its widget extension and their signatures
-        run: sh packaging/ios/check-bundle.sh target/package/*-ipados.ipa
-        env:
-          SIGNED: ${{ secrets.IOS_CERT_P12 != '' && secrets.IOS_PROFILE != '' && '1' || '0' }}
+          set -euo pipefail
+          mkdir -p ~/llama ~/models
+          tarball="llama-${LLAMA_BUILD}-bin-ubuntu-x64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$tarball" "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_BUILD}/$tarball"
+          sha256sum "$RUNNER_TEMP/$tarball" | cut -d' ' -f1 > "$OUT/llama-tarball.sha256"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C ~/llama
+          rm -f "$RUNNER_TEMP/$tarball"
+          curl -fL --retry 3 -o ~/models/model.gguf "$MODEL_URL" || curl -fL --retry 3 -o ~/models/model.gguf "$MODEL_FALLBACK"
+          got=$(sha256sum ~/models/model.gguf | cut -d' ' -f1)
+          echo "$got" > "$OUT/model.sha256"
+          [ "$got" = "$MODEL_SHA256" ] || { echo "::error::the model's SHA-256 is $got, not $MODEL_SHA256"; exit 1; }
+          echo "model sha256 $got; llama.cpp $LLAMA_BUILD, tarball sha256 $(cat "$OUT/llama-tarball.sha256")"
 
-  windows:
-    name: windows package
-    needs: changes
-    if: needs.changes.outputs.windows == 'true'
-    # No Windows machine is at hand either; this is the first sign of whether it builds and starts.
-    runs-on: windows-2022
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Cache voice models
-        uses: actions/cache@v4
+      # Before, then after; dev, then pointing. A llama-server of its own for each run.
+      - name: agent-eval, four runs
+        run: |
+          set -euo pipefail
+          server=$(find ~/llama -type f -name llama-server | head -1)
+          chmod +x "$server"
+          export LD_LIBRARY_PATH="$(dirname "$server"):${LD_LIBRARY_PATH:-}"
+          read -r -a flags <<< "$SERVER_FLAGS"
+          commands="$OUT/commands.txt"
+          echo "llama-server: llama-server -m model.gguf $SERVER_FLAGS" > "$commands"
+          pid=""
+          stop() {
+            [ -n "$pid" ] || return 0
+            kill "$pid" 2>/dev/null || true
+            for _ in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+            kill -9 "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+            pid=""
+          }
+          trap stop EXIT
+          for side in before after; do
+            dir="$GITHUB_WORKSPACE/$side"
+            commit=$(cat "$OUT/$side/commit.txt")
+            for set in dev pointing; do
+              want=$([ "$set" = dev ] && echo 34 || echo 18)
+              # Nothing left on the port from the run before: a new server, its cache empty.
+              if curl -sf http://127.0.0.1:8080/health > /dev/null; then echo "::error::port 8080 still answers before $side $set"; exit 1; fi
+              nohup "$server" -m ~/models/model.gguf "${flags[@]}" > "$OUT/$side/llama-server-$set.log" 2>&1 &
+              pid=$!
+              ready=0
+              for _ in $(seq 120); do
+                kill -0 "$pid" 2>/dev/null || { echo "::error::llama-server for $side $set exited"; tail -20 "$OUT/$side/llama-server-$set.log"; exit 1; }
+                if curl -sf http://127.0.0.1:8080/health > /dev/null; then ready=1; break; fi
+                sleep 2
+              done
+              [ "$ready" = 1 ] || { echo "::error::llama-server for $side $set never ready"; exit 1; }
+              echo "$side $set: llama-server pid $pid ready"
+              cmd=("$RUNNER_TEMP/bin/alcyo-tools-$side" agent-eval . "$OUT/$side/board-$set.json" --llm http://127.0.0.1:8080 --set "$set" --turns --label "$LABEL")
+              echo "$side $set (in the $side checkout, GITHUB_SHA=$commit): alcyo-tools-$side ${cmd[*]:1}" >> "$commands"
+              started=$(date +%s)
+              # The CPU report's commit is the commit evaluated, not this branch's.
+              (cd "$dir" && GITHUB_SHA="$commit" "${cmd[@]}") 2>&1 | tee "$OUT/$side/agent-eval-$set.log"
+              echo "$side $set: $(( $(date +%s) - started )) s" | tee -a "$commands"
+              kill -0 "$pid" 2>/dev/null || { echo "::error::llama-server for $side $set died during the run"; exit 1; }
+              stop
+              # Every case answered, no request failed: the full result and the CPU report both say so.
+              mkdir -p "$OUT/$side/reports"
+              mv "$dir"/eval/reports/"$LABEL-$set-"*.json "$dir"/eval/reports/"$LABEL-$set-"*.md "$OUT/$side/reports/"
+              python3 -I - "$OUT/$side/board-$set.json" "$OUT/$side/reports" "$set" "$want" "$commit" <<'PY'
+          import glob, json, os, sys
+          full, reports, name, want, commit = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
+          rows = json.load(open(full, encoding="utf-8"))
+          summaries = [json.load(open(p, encoding="utf-8")) for p in glob.glob(os.path.join(reports, "*-%s-*.json" % name))]
+          if len(rows) != want:
+              sys.exit("::error::%s: %d cases in the result, not %d" % (name, len(rows), want))
+          if len(summaries) != 1:
+              sys.exit("::error::%s: %d CPU reports, not 1" % (name, len(summaries)))
+          s = summaries[0]
+          if s.get("failed_requests") != 0 or len(s.get("cases", [])) != want or s.get("unit") != "turn" or s.get("commit") != commit:
+              sys.exit("::error::%s: failed requests %s, %d cases, unit %s, commit %s" % (name, s.get("failed_requests"), len(s.get("cases", [])), s.get("unit"), s.get("commit")))
+          print("%s: %d cases, no failed request" % (name, want))
+          PY
+            done
+          done
+
+      - uses: actions/upload-artifact@v6
+        if: always()
         with:
-          path: resources/voice
-          key: voice-${{ hashFiles('crates/models/src/voice/catalogue.rs') }}
-      - name: Cache the meeting search model
-        uses: actions/cache@v4
-        with:
-          path: resources/search
-          key: search-${{ hashFiles('crates/models/src/lib.rs') }}
-      - run: sh packaging/windows/package.sh
-      # Media Foundation's encoders make a short clip, which Media Foundation then plays back, and ffprobe reads when
-      # the image has it.
-      - name: The system's video and sound encoders, for the MP4 video
-        run: cargo test -p alcyo-export media_foundation -- --nocapture
-      - uses: actions/upload-artifact@v4
-        with:
-          name: alcyo-windows
-          path: target/package/*.zip
-          retention-days: 14
+          name: eval-same-runner
+          path: ${{ env.OUT }}
+          if-no-files-found: error
+          retention-days: 30
