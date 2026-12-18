@@ -1,8 +1,12 @@
 //! The Tidy button on finished boards, as the app runs it with a local model: the rule pass
-//! (`alcyo_board::tidy::clean`), then the local model's arrangement of the notes already on the board
-//! (`alcyo_agent::arrange::arrange_board`), with the whole meeting heard.
+//! (`alcyo_board::tidy::clean`), then the local model's arrangement of the notes already on the board and its sorting
+//! of them into the scene's strip (`alcyo_agent::strip::tidy_local`), with the whole meeting heard.
 //!
-//!   tidy-eval <run.json> <cases.json> <out.json> [--llm <url>] [--embed-tidy <pair cosine> <orphan cosine>]
+//!   tidy-eval <run.json> <cases.json> <out.json> [--llm <url>] [--scene general|edu|eng|team] [--arrange-only]
+//!             [--embed-tidy <pair cosine> <orphan cosine>]
+//!
+//! `--scene`: the meeting's scene, which the strip's columns follow (General when not given). `--arrange-only`: the
+//! arrangement alone, as the Tidy button was before the strip (#387), to compare with.
 //!
 //! `--embed-tidy`: after the rule pass, the tidy of `alcyo_agent::embed_tidy` instead of the model's arrangement: an
 //! embedding model (`ALCYO_BOARD_EMBED`, see `alcyo_agent::semantic`) proposes near duplicates and the nearest topic
@@ -14,7 +18,8 @@
 //! long the model's pass took, in how many parts, and why it failed if it did. A failed arrangement leaves the
 //! board as the rule pass left it, as in the app.
 
-use alcyo_agent::{arrange, consolidate, embed_tidy, Provider, CONTEXT_LINES};
+use alcyo_agent::scene::Scene;
+use alcyo_agent::{arrange, consolidate, embed_tidy, strip, Provider, CONTEXT_LINES};
 use alcyo_board::graph::{board_is_english, is_english, Graph, Utterance};
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
@@ -22,15 +27,19 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
-    const USAGE: &str = "tidy-eval <run.json> <cases.json> <out.json> [--llm <url>] [--embed-tidy <pair cosine> <orphan cosine>]";
+    const USAGE: &str = "tidy-eval <run.json> <cases.json> <out.json> [--llm <url>] [--scene general|edu|eng|team] [--arrange-only] [--embed-tidy <pair cosine> <orphan cosine>]";
     let run = PathBuf::from(args.next().context(USAGE)?);
     let cases = PathBuf::from(args.next().context(USAGE)?);
     let out = PathBuf::from(args.next().context(USAGE)?);
     let mut base = "http://127.0.0.1:18765".to_string();
     let mut embed: Option<embed_tidy::Options> = None;
+    let mut scene = Scene::General;
+    let mut arrange_only = false;
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--llm" => base = args.next().context("--llm <url>")?,
+            "--scene" => scene = Scene::from_id(&args.next().context("--scene general|edu|eng|team")?),
+            "--arrange-only" => arrange_only = true,
             "--embed-tidy" => {
                 let pair_min = args.next().context("--embed-tidy <pair cosine> <orphan cosine>")?.parse()?;
                 let orphan_min = args.next().context("--embed-tidy <pair cosine> <orphan cosine>")?.parse()?;
@@ -65,14 +74,22 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         let started = Instant::now();
         let mut parts_seen = 0;
         let mut asked = Value::Null;
+        let mut sorted = Value::Null;
         let result = if let Some(options) = &embed {
             let sem = alcyo_agent::semantic::active().context("--embed-tidy needs ALCYO_BOARD_EMBED")?;
             embed_tidy::tidy(&provider, sem, &cleaned, english, options).map(|t| {
                 asked = json!({ "asked": t.asked, "merged": t.merged, "attached": t.attached, "embed_ms": t.embed_ms });
                 Some(arrange::Arranged { graph: t.graph, outline: String::new(), parts: 1 })
             })
-        } else if applies {
+        } else if applies && arrange_only {
             arrange::arrange_board(&provider, &cleaned, &heard, english, &|| false, &mut |_, total| parts_seen = total)
+        } else if applies {
+            strip::tidy_local(&provider, &cleaned, &heard, scene, english, &|| false, &mut |_, total| parts_seen = total).map(|t| {
+                t.map(|t| {
+                    sorted = json!({ "columns": t.built.columns, "moved": t.built.moved, "dropped": t.built.dropped, "merged": t.built.merged, "arrange_error": t.arrange_error });
+                    arrange::Arranged { graph: t.graph, outline: String::new(), parts: t.parts }
+                })
+            })
         } else {
             Ok(None)
         };
@@ -106,6 +123,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             "outline": outline,
             "error": error,
             "embed_tidy": asked,
+            "scene": scene.id(),
+            "strip": sorted,
         }));
     }
     std::fs::write(&out, serde_json::to_vec(&done)?)?;
