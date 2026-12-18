@@ -31,6 +31,23 @@ pub(crate) struct CircleEdit {
     told: Option<(String, String)>,
 }
 
+/// A small card over the iPad's board that takes the keys: the speaker's alert (renaming), naming one topic, or the
+/// circle's request, in the order the dialog layer puts them, topmost first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Card {
+    Speaker,
+    Join,
+    Circle,
+}
+
+/// The topmost of the cards up, as the dialog layer shows them: none while something above them is (`covered`).
+pub(crate) fn top_card(covered: bool, speaker: bool, join: bool, circle: bool) -> Option<Card> {
+    if covered {
+        return None;
+    }
+    [(speaker, Card::Speaker), (join, Card::Join), (circle, Card::Circle)].into_iter().find(|(up, _)| *up).map(|(_, card)| card)
+}
+
 /// How a request was given: Return in its field, or the card's button tapped.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Press {
@@ -307,6 +324,24 @@ impl Workbench {
         let mut ink = self.ink.borrow_mut();
         ink.clear_circles();
         ink.circling = true;
+    }
+
+    /// The card over the board that has the keys, if any: under the wait for the last sentence or a dialog page, none.
+    pub(super) fn ipad_card_up(&self) -> Option<Card> {
+        let covered = self.tail_alert_up() || matches!(self.panel, Panel::Export | Panel::Import | Panel::Share | Panel::Diagnostics);
+        top_card(covered, self.speaker_alert.is_some(), self.join.is_some(), self.circle_edit.is_some())
+    }
+
+    /// Escape on a card: it goes as its Cancel takes it, and only it: what is circled stays, to try again, and an
+    /// answer still on its way is no one's. The board has the keys again.
+    pub(super) fn escape_ipad_card(&mut self, card: Card, window: &mut Window, cx: &mut Context<Self>) {
+        match card {
+            Card::Speaker => self.speaker_alert = None,
+            Card::Join => self.join = None,
+            Card::Circle => self.close_circle_edit(window, cx),
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
     }
 
     /// Put the request away; what was typed goes with it.
@@ -603,6 +638,19 @@ mod tests {
         assert!(key_acts(&EditPhase::Failed("circle-edit-no-model")));
         assert!(!key_acts(&EditPhase::Asking));
         assert!(!key_acts(&EditPhase::Preview { ops: vec![], changes: vec![] }));
+    }
+
+    /// Seen: Escape on the circle's card gave the board the keys and left the card up; again, it cleared the circle
+    /// under it. The topmost card is the one Escape closes, and none while the wait for the last sentence or a dialog
+    /// page is over them.
+    #[test]
+    fn escape_closes_the_topmost_card_and_nothing_under_a_cover() {
+        use super::{top_card, Card};
+        assert_eq!(top_card(false, false, false, true), Some(Card::Circle));
+        assert_eq!(top_card(false, false, true, true), Some(Card::Join), "naming one topic is over the request");
+        assert_eq!(top_card(false, true, true, true), Some(Card::Speaker));
+        assert_eq!(top_card(true, false, false, true), None, "under the wait or a dialog page");
+        assert_eq!(top_card(false, false, false, false), None, "no card: the board's own Escape");
     }
 
     #[test]
