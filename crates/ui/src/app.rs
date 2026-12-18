@@ -2061,6 +2061,15 @@ impl ModelStatus {
         }
     }
 
+    /// Retry was asked for: a model that did not start is starting again, not in use, until the agent says.
+    fn retried(self) -> ModelStatus {
+        if self == ModelStatus::Failed {
+            ModelStatus::Starting
+        } else {
+            self
+        }
+    }
+
     /// Where the status goes on word from the agent. A start that failed stops it saying the model is loading,
     /// which it otherwise said until the next line was drawn.
     fn after(self, update: &Update) -> ModelStatus {
@@ -2717,6 +2726,8 @@ struct Workbench {
     lasso: Option<ipad_card::LassoCmd>,
     /// Counts commands, so an answer for one that was put away is dropped.
     lasso_seq: u64,
+    /// Where the last command said over a circle ended, for the next slice of its sentence (ipad_card::circle_gap).
+    circle_tail: Option<ipad_card::CircleTail>,
     /// The reader was at the newest line when the draft came, so the list keeps it in view.
     draft_follow: bool,
     /// When the draft last changed: one that heard only noise gets no sentence, so it goes after a while.
@@ -2740,6 +2751,8 @@ struct Workbench {
     join_asked: Option<Vec<String>>,
     /// The circle speech was asked to be a command for, by its ids; none, and what is said is the meeting's.
     circle_voice: Option<ipad_circle_edit::CircleKey>,
+    /// What Voice takes for it: the next stretch of speech begun after it was tapped, and no more.
+    voice_take: ipad_circle_edit::VoiceTake,
     speaker_name: Entity<InputState>,
     /// Editing the transcript: a line's menu, the line edited in place, Select mode, redraws on their way (#362).
     edit: transcript_edit::EditState,
@@ -4322,7 +4335,7 @@ impl Workbench {
                         self.line_arrived(true);
                     }
                 }
-                Event::Draft { meeting, draft } => {
+                Event::Draft { meeting, draft, said_from } => {
                     // A draft of a meeting left, coming late, is neither shown nor noted as this one's. The meeting is
                     // the one sound is heard for, which a page turned while listening does not change.
                     if meeting != self.pipeline.meeting_heard() {
@@ -4332,8 +4345,8 @@ impl Workbench {
                         self.diag.drafted = Some(draft.utterance);
                         alcyo_diag::event("speech.draft", serde_json::json!({ "utterance": draft.utterance }));
                     }
-                    if self.circle_hears() {
-                        // Said while something is circled on the iPad: the command's words, never the draft line.
+                    if self.circle_hears() && ipad_circle_edit::voice_hears_draft(self.voice_take, draft.utterance, said_from) {
+                        // Said over a circle on the iPad after Voice: the command's words, never the draft line.
                         self.lasso_draft(draft);
                     } else if self.editable() {
                         self.draft_follow = self.near_transcript_tail();
@@ -4344,7 +4357,7 @@ impl Workbench {
                         self.session().heard_speech();
                     }
                 }
-                Event::Spoken { meeting, sentence, said } => {
+                Event::Spoken { meeting, sentence, said, speech } => {
                     // A sentence another meeting's sound gave, coming late, leaves this one's draft be.
                     let ours = meeting == self.pipeline.meeting_heard();
                     if ends_draft(self.draft.as_ref().map(|d| d.utterance), sentence.utterance, ours) {
@@ -4353,10 +4366,21 @@ impl Workbench {
                     if ours {
                         // To the board as it is now, on whatever page.
                         let meeting = self.session().meeting();
-                        // Said while something is circled on the iPad: a command for it, never a line (item 7).
-                        if self.circle_hears() {
-                            self.lasso_heard(meeting, sentence, said, cx);
+                        // Said over a circle on the iPad after Voice was tapped: a command for it, never a line (item 7). Only
+                        // the next stretch of speech begun since, by its samples, with its other slices (voice_takes).
+                        let takes = self.circle_hears() && {
+                            let (takes, after) = ipad_circle_edit::voice_takes(self.voice_take, meeting, speech, sentence.utterance, said);
+                            self.voice_take = after;
+                            takes
+                        };
+                        if takes {
+                            self.lasso_heard(meeting, sentence, said, speech, cx);
                         } else {
+                            // Words a draft showed as the command, after all the meeting's: they go, the card of a
+                            // command heard before (and its Add to transcript) staying.
+                            if self.lasso.as_ref().is_some_and(|l| l.drafted_only()) {
+                                self.lasso = None;
+                            }
                             self.hear_sentence(meeting, sentence, said, cx);
                         }
                     }
@@ -6079,14 +6103,12 @@ impl Workbench {
         }
     }
 
-    /// Retry a board model that did not start: it is started again for the next line that needs it, at once rather
-    /// than after the pause a failed start otherwise keeps. Nothing of its file is touched.
+    /// Retry a board model that did not start: it is started again now, by the session, which says Loading and then
+    /// that it is up or did not start. Until then it is starting, not in use. Nothing of its file or the settings is
+    /// touched.
     fn start_model_again(&mut self, cx: &mut Context<Self>) {
         self.session().start_again();
-        if self.status == ModelStatus::Failed {
-            self.status = ModelStatus::Quiet;
-        }
-        self.form.note = Some(t("model-starts-again").to_string());
+        self.status = self.status.retried();
         cx.notify();
     }
 
@@ -6243,6 +6265,7 @@ impl Workbench {
         // Another meeting (`show` is only for that: a document added to this one is `reshow`): sound from now on is
         // its, what came before still the one before's, however late it is heard.
         self.pipeline.hear_for_another_meeting();
+        self.circle_tail = None;
         self.paused = false;
         self.editing_title = false;
         // A saved meeting comes on screen quiet: a stray press just now does not start listening (ipad.rs).
@@ -6263,6 +6286,7 @@ impl Workbench {
         self.circle_edit = None;
         self.join = None;
         self.circle_voice = None;
+        self.voice_take = Default::default();
         self.join_asked = None;
         self.jumped_line = None;
         self.typing.clear();
@@ -7602,6 +7626,18 @@ impl Workbench {
             self.finish_label(false, window, cx);
             return;
         }
+        // A card over the iPad's board (the circle's request, naming one topic, renaming a speaker) has the keys: Escape
+        // closes it, as its Cancel does, the circle kept; the board's own keys (Undo, Delete, Space to listen, Escape
+        // clearing the circle) are not reached under it, whether its field has the keys or not. The field's own keys,
+        // the input method's and Return, are the field's.
+        if let Some(card) = self.ipad_card_up() {
+            let keys = &event.keystroke.modifiers;
+            if event.keystroke.key == "escape" && !(keys.control || keys.platform || keys.alt || keys.shift) {
+                self.escape_ipad_card(card, window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
         // Editing the transcript on the desktop: Escape closes its topmost part, and goes no further.
         if event.keystroke.key == "escape" && !crate::platform::ipad_layout() && self.escape_edit(window, cx) {
             cx.stop_propagation();
@@ -8463,6 +8499,8 @@ impl Workbench {
 
     /// A sentence heard for the meeting: a line of the transcript, and what the board model hears next.
     pub(super) fn hear_sentence(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, said: Option<[u64; 2]>, cx: &mut Context<Self>) {
+        // A line between: the next command is no slice of the last one's sentence.
+        self.circle_tail = None;
         let speaker = self.who_spoke(sentence.voiceprint.as_deref(), sentence.seconds, sentence.slot);
         let also = self.also_speaking(&sentence.also, speaker.as_deref());
         let mut sentence = sentence;
@@ -9656,6 +9694,11 @@ impl Workbench {
             .flex()
             .flex_col()
             .gap_2()
+            // Sound kept with a command said over a circle marked in it: before any format, as an older version may have
+            // left the command in it.
+            .when(self.live.sound_may_hold_commands(), |d| {
+                d.child(div().id("export-circle-voice").px_3().py_2().rounded(px(4.)).border_1().border_color(rgb(pal().warning)).text_small().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(rgb(pal().warning)).child(t("export-circle-voice-warning")))
+            })
             .when(self.live.read_only == Some(ViewOnly::ImportedContent), |d| {
                 d.child(div().text_small().text_color(rgb(pal().warning)).child(t("free-edit-content-is-not")))
             })
@@ -12473,6 +12516,8 @@ impl Workbench {
             let installed = alcyo_models::installed(&model, &self.models);
             let active = !using_remote && current_model.as_ref().is_some_and(|p| p.ends_with(&model.file));
             let start_failed = self.status == ModelStatus::Failed;
+            // Starting or loading is said as such: In use only once it came up.
+            let starting = matches!(self.status, ModelStatus::Starting | ModelStatus::Loading);
             let busy = self.download.is_some();
             let name = model.label.to_string();
             let size = gigabytes(model.size);
@@ -12503,7 +12548,8 @@ impl Workbench {
                         .when(active && start_failed, |d| d.child(div().text_small().text_color(rgb(pal().muted)).child(t("model-did-not-start-hint")))),
                 )
                 // In use only once it came up: one that did not start says so, with Retry and the way to its file.
-                .when(active && !start_failed, |d| d.child(div().flex().items_center().gap(px(theme::space::S)).text_small().text_color(rgb(pal().muted)).child(div().size(px(7.)).rounded_full().bg(rgb(pal().accent))).child(t("in-use"))))
+                .when(active && starting, |d| d.child(div().text_small().text_color(rgb(pal().muted)).child(t("starting"))))
+                .when(active && !start_failed && !starting, |d| d.child(div().flex().items_center().gap(px(theme::space::S)).text_small().text_color(rgb(pal().muted)).child(div().size(px(7.)).rounded_full().bg(rgb(pal().accent))).child(t("in-use"))))
                 .when(active && start_failed, |d| {
                     d.child(
                         div()
@@ -13179,11 +13225,14 @@ impl Workbench {
                     .flex_col()
                     .pt_8()
                     .child(div().px_10().pb_3().text_page().font_weight(gpui_kit::FontWeight::MEDIUM).child(t("settings")))
-                    .child(div().mx_10().flex().items_center().gap_1().h(px(40.)).flex_none().border_b_1().border_color(rgb(pal().line)).children(tabs.into_iter().map(|(t, glyph, label)| {
+                    // The tabs wrap onto another row where the window is too narrow for them, so each can be reached.
+                    .child(div().mx_10().flex().flex_wrap().items_center().gap_x_1().flex_none().border_b_1().border_color(rgb(pal().line)).children(tabs.into_iter().map(|(t, glyph, label)| {
                         let on = t == tab;
                         div()
                             .id(label)
-                            .h_full()
+                            .h(px(40.))
+                            .flex_none()
+                            .whitespace_nowrap()
                             .flex()
                             .items_center()
                             .gap(px(theme::space::S))
@@ -13488,6 +13537,10 @@ impl Workbench {
         let scene = self.meeting_scene();
         // Said before the listen button is pressed rather than after, when listening would only be refused.
         let needs_pack = self.packs_missing();
+        // The board's own width, the window less the panes beside it: on a board too narrow for the welcome's words
+        // (720 x 480 with both panes, tinyfix37-meeting-720.png) the line saying why is left out, its link kept.
+        let board_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if side_shown { SIDE_W } else { 0. };
+        let pack_words = ipad || (board_w * 0.92).min(WELCOME_W) >= 220.;
         let welcome = (blank && self.open_import().is_none()).then(|| {
             let starts: Vec<(String, Vec<String>)> = if scene == alcyo_agent::scene::Scene::General {
                 templates().into_iter().map(|(name, topics)| (name.to_string(), topics)).chain(self.form.saved.templates.iter().cloned()).take(6).collect()
@@ -13548,23 +13601,28 @@ impl Workbench {
                             .when_some(hint(self.keys.label(Action::Shortcuts), t("all-shortcuts")), |d, h| d.child(h)),
                     )
                     .when(needs_pack, |d| {
+                        // As wide as the welcome and no wider, one above the other: as a row its width was its words' on
+                        // one line, which the centring cut at both ends on a narrow board (1024 x 700 down to 720 x 480
+                        // with both panes, tinyfix37-meeting1024.png), whatever its words' own bounds.
                         d.child(
                             div()
                                 .id("welcome-needs-pack")
                                 .mt(px(theme::space::M))
+                                .w_full()
                                 .flex()
-                                .flex_wrap()
-                                .justify_center()
+                                .flex_col()
                                 .items_center()
                                 .gap(px(theme::space::S))
                                 .text_small()
                                 .text_color(rgb(pal().muted))
                                 .child(icon("download").size(px(12.)))
-                                .child(t("vp-listen-needs-pack"))
+                                .when(pack_words, |d| d.child(div().w_full().text_center().child(t("vp-listen-needs-pack"))))
                                 .child(
                                     div()
                                         .id("welcome-choose-packs")
                                         .occlude()
+                                        .max_w_full()
+                                        .text_center()
                                         .cursor_pointer()
                                         .text_color(rgb(pal().accent))
                                         .hover(|d| d.underline())
@@ -14730,6 +14788,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     clear_import_pages: false,
                     lasso: None,
                     lasso_seq: 0,
+                    circle_tail: None,
                     draft_follow: false,
                     draft_at: Instant::now(),
                     speaker_chosen: None,
@@ -14740,6 +14799,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     circle_edit: None,
                     circle_request,
                     circle_voice: None,
+                    voice_take: Default::default(),
                     join_asked: None,
                     speaker_name,
                     edit: Default::default(),
@@ -15775,6 +15835,11 @@ mod tests {
         let walk = |from: ModelStatus, updates: &[Update]| updates.iter().fold(from, |status, u| status.after(u));
         // The first start fails, at launch (the session says why as Broken) or for a line (the line fails).
         assert_eq!(walk(Starting, &[Update::Loading, Update::StartFailed("exited".into()), Update::Broken("exited".into())]), Failed);
+        // Retry: starting, not in use, until the agent says it came up, or did not again.
+        assert_eq!(Failed.retried(), Starting);
+        assert_eq!(walk(Failed.retried(), &[Update::Loading, Update::StartFailed("exited".into())]), Failed);
+        assert_eq!(walk(Failed.retried(), &[Update::Loading, Update::Ready]), Quiet);
+        assert_eq!(Quiet.retried(), Quiet);
         assert_eq!(walk(Quiet, &[Update::Loading, Update::StartFailed("exited".into()), failed("exited")]), Failed);
         assert_eq!(Failed.text(), Some(super::t("board-model-did-not-start")));
         // Tried again: loading, then up.

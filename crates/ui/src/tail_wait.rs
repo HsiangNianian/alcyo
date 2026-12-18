@@ -113,6 +113,11 @@ impl Workbench {
 
     /// What the wait says, and the reminder that it is taking long, set to come once: its words, the words added once
     /// it is long, and the answer that goes on now (none when there is nothing to go on to).
+    /// Whether the wait for this meeting's last sentence is said over everything (its alert on the iPad).
+    pub(super) fn tail_alert_up(&self) -> bool {
+        self.tail_wait.as_ref().is_some_and(|w| w.meeting == self.live.id())
+    }
+
     fn tail_words(&mut self, cx: &mut Context<Self>) -> Option<(SharedString, Option<SharedString>, Option<SharedString>)> {
         let live = self.live.id().to_string();
         let wait = self.tail_wait.as_mut().filter(|w| w.meeting == live)?;

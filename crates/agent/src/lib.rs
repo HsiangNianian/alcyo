@@ -1659,7 +1659,14 @@ pub struct Model {
     starter: Arc<Mutex<Option<thread::ThreadId>>>,
     /// The local model that last failed to come up, if it did a moment ago ([`START_AGAIN_AFTER`]).
     failed: Arc<Mutex<StartFailure>>,
+    /// Retry was asked for: the session's thread starts the model now ([`Model::start_if_asked`]), not at the next line.
+    start_asked: Arc<std::sync::atomic::AtomicBool>,
+    /// The local model's last start failed and none has come up since: only then is there a Retry to look for.
+    start_failed: Arc<std::sync::atomic::AtomicBool>,
 }
+
+/// How often the session's thread, waiting for a line after a start failed, looks whether Retry was asked for.
+const START_ASKED_POLL: Duration = Duration::from_millis(250);
 
 /// How long a local model that failed to come up is not started again: each start loads the whole model and
 /// compiles its shaders, and every line asked meanwhile would start it anew. An import draws a line a second, so a
@@ -1707,6 +1714,26 @@ impl Model {
     /// than after [`START_AGAIN_AFTER`]: asked for by hand (Retry).
     fn forget_start_failure(&self) {
         *self.failed.lock().expect("failed lock") = None;
+    }
+
+    /// Retry was asked for: start the model now, if this is the thread that may (the session's), and say how it went,
+    /// so the window says Starting, then in use or not started, and never in use for a model that is not up.
+    fn start_if_asked(&self) {
+        if !self.may_start_here() || !self.start_asked.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        match self.provider() {
+            Ok(_) => {
+                let _ = self.updates.send(Update::Ready);
+            }
+            Err(e) if e.to_string() == NO_MODEL => {
+                let _ = self.updates.send(Update::NoModel);
+            }
+            // Whatever stopped it, the window stops saying it is starting.
+            Err(e) => {
+                let _ = self.updates.send(Update::StartFailed(format!("{e:#}")));
+            }
+        }
     }
 
     /// Mark the model busy until the guard goes: a memory warning does not stop it meanwhile.
@@ -1774,6 +1801,7 @@ impl Model {
                         let (running, base) = match start_llama(&local) {
                             Ok(up) => up,
                             Err(e) => {
+                                self.start_failed.store(true, Ordering::SeqCst);
                                 alcyo_diag::event("model.start_failed", json!({ "model": name, "ms": started.elapsed().as_millis() as u64, "error": format!("{e:#}") }));
                                 // Loading was said above: the window stops saying it, whichever line asked.
                                 let _ = self.updates.send(Update::StartFailed(format!("{e:#}")));
@@ -1786,6 +1814,7 @@ impl Model {
                             }
                         };
                         *self.failed.lock().expect("failed lock") = None;
+                        self.start_failed.store(false, Ordering::SeqCst);
                         let loaded = started.elapsed();
                         alcyo_diag::event("model.loaded", json!({ "model": name, "ms": loaded.as_millis() as u64 }));
                         prepare_prompt(&base, &self.updates);
@@ -2349,6 +2378,8 @@ impl Session {
             updates: updates.clone(),
             starter: Arc::new(Mutex::new(None)),
             failed: Arc::new(Mutex::new(None)),
+            start_asked: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            start_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let session = Self {
             graph: Arc::new(Mutex::new(Graph::default())),
@@ -2408,7 +2439,18 @@ impl Session {
                 let last_sound = heard.map_or(last_line, |h| h.max(last_line));
                 let held_too_long = held_since.is_some_and(|t| t.elapsed() >= MAX_HOLD);
                 let got = if !assembler.holding() {
-                    said.recv().map_err(|_| std::sync::mpsc::RecvTimeoutError::Disconnected)
+                    // Waiting for a line. Only while the local model's start has failed (on this thread, the one its
+                    // server is tied to, before it came back to wait) is Retry looked for, and the model started here;
+                    // else, and once it is up, the wait is as it was. Nothing else changes for it.
+                    loop {
+                        if !model.start_failed.load(Ordering::SeqCst) {
+                            break said.recv().map_err(|_| std::sync::mpsc::RecvTimeoutError::Disconnected);
+                        }
+                        match said.recv_timeout(START_ASKED_POLL) {
+                            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => model.start_if_asked(),
+                            got => break got,
+                        }
+                    }
                 } else if held_too_long {
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout)
                 } else {
@@ -3001,9 +3043,17 @@ impl Session {
 
     /// Choose what draws the board from the next line on. A local server the new choice does not want is stopped now,
     /// on a thread of its own, rather than on the next line: a server still starting is waited for first.
-    /// The local model that failed to come up is started again for the next line that needs it (Retry).
+    /// Retry a local model that failed to come up: started again now, on the session's thread, which says Loading
+    /// and then Ready or StartFailed; and for the next line that needs it, if that comes first.
     pub fn start_again(&self) {
         self.model.forget_start_failure();
+        self.model.start_asked.store(true, Ordering::SeqCst);
+        // A server inside the app (the iPad) may be started from any thread, and may have failed on another than the
+        // session's, which then is not looking: started on a thread of its own. Asked once, it is started once.
+        if cfg!(any(target_os = "ios", feature = "embedded")) {
+            let model = self.model.clone();
+            thread::spawn(move || model.start_if_asked());
+        }
     }
 
     pub fn set_backend(&self, backend: Backend) {
@@ -3274,6 +3324,8 @@ mod tests {
             updates,
             starter: Arc::new(Mutex::new(Some(thread::current().id()))),
             failed: Arc::new(Mutex::new(None)),
+            start_asked: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            start_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         (model, heard)
     }
@@ -3516,6 +3568,32 @@ exit 1
         let loading = heard.iter().position(|u| matches!(u, Update::Loading)).expect("the start was tried again");
         // The window is told it failed, so it does not go on saying the model is loading.
         assert!(heard[loading..].iter().any(|u| matches!(u, Update::StartFailed(_))), "the failed start is said");
+    }
+
+    /// Seen at 3a00047: Retry on a model that did not start only forgot the failure; nothing started until a line,
+    /// and the window said In use. Now it is started at once, on the session's thread alone, and how it went is said.
+    #[test]
+    fn retry_starts_the_model_now_on_the_sessions_thread_and_says_how_it_went() {
+        let (model, heard) = model_with(None, local("a.gguf"));
+        *model.failed.lock().unwrap() = Some((PathBuf::from("a.gguf"), Instant::now(), "llama-server exited during startup".into()));
+        model.start_if_asked();
+        assert!(heard.try_iter().next().is_none(), "not asked: nothing is started");
+        model.forget_start_failure();
+        model.start_asked.store(true, Ordering::SeqCst);
+        // Another thread does not start it (the desktop's server dies with the thread that started it), nor take the ask.
+        let other = model.clone();
+        thread::spawn(move || other.start_if_asked()).join().unwrap();
+        assert!(heard.try_iter().next().is_none());
+        assert!(model.start_asked.load(Ordering::SeqCst));
+        // The session's thread does, once: Loading, and (no server program here) that it did not start.
+        model.start_if_asked();
+        let said: Vec<Update> = heard.try_iter().collect();
+        let loading = said.iter().position(|u| matches!(u, Update::Loading)).expect("started again");
+        assert!(said[loading..].iter().any(|u| matches!(u, Update::StartFailed(_))), "the failed start is said");
+        assert!(!said.iter().any(|u| matches!(u, Update::Ready)), "not said to be up");
+        assert!(model.start_failed.load(Ordering::SeqCst), "the session's thread then looks for Retry while it waits");
+        model.start_if_asked();
+        assert!(heard.try_iter().next().is_none(), "asked once, started once");
     }
 
     #[test]

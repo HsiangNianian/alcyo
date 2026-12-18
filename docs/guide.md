@@ -74,7 +74,7 @@ Tap **Preview** to see what “This will:” lists, then **Apply**. The buttons 
 
 **Cancel and undo.** The × at the card's corner puts the circle away and keeps the lasso in hand. Close a preview any time before you apply it. Anything applied comes back with one **Undo**: the undo button at the bottom, or a Pencil double tap set to Undo (below).
 
-**Say it.** Only after you tap **Voice** on the card is the next sentence a command for that circle, such as “highlight”, “group”, “one topic”, “note”, “new board” or “remove”. That sentence goes into neither the transcript nor the summary; a command the model has to read takes eight at most here too. Without it, speech stays part of the meeting and the circle stays on its card; so does a line typed beside the transcript. A spoken command still waiting is dropped when you circle again, switch to typing or close the card.
+**Say it.** Only after you tap **Voice** on the card is the next sentence a command for that circle, and only that one: speech begun before the tap, even if it is heard later, stays part of the meeting, and once the command is heard **Voice** is off again (also when it fails or is not understood), so tap it again for another. Commands are things like “highlight”, “group”, “one topic”, “note”, “new board” or “remove”. That sentence goes into neither the transcript nor the summary; a command the model has to read takes eight at most here too. Without it, speech stays part of the meeting and the circle stays on its card; so does a line typed beside the transcript. A spoken command still waiting is dropped when you circle again, switch to typing or close the card.
 
 **Pencil double tap.** In **Settings › General › Pencil & touch › Double-tap Pencil**, choose **Undo**, **Eraser**, **Show tools** or **Nothing**. A choice you made before is kept through updates; with none made, a double tap takes up the eraser and the next puts it back. **Only Pencil marks the board** is there too: with it on, fingers pan and zoom.
 
@@ -113,9 +113,11 @@ Added to a meeting that already has a board, a document also leaves a card on th
 | **Video with sound (WebM)** | The same video as WebM (AV1 and Opus), for browsers and web pages. On every platform, when the meeting kept its audio. |
 | **Replay page** | One `.html` file for someone who missed the meeting. Nothing to install. With kept audio it carries the sound, and the board plays beside it. |
 | **Whole meeting PDF** | A page per board, then the summary and transcript, with selectable text. |
-| **Recording (WAV)** | The recording alone, as one WAV file (16-bit PCM, 16 kHz mono), with or without a board: its parts one after another in the order the replay plays them, pauses left out, what was kept out of the meeting silent. Offered once listening has stopped and the recording is saved; when there is none it says why (usually keeping the meeting's sound was off in Settings) and how to turn it on. From the tools: `alcyo-tools export <root> <meeting.json> --kind wav <out>`. |
+| **Recording (WAV)** | The recording alone, as one WAV file (16-bit PCM, 16 kHz mono), with or without a board: its parts one after another in the order the replay plays them, pauses left out, the stretches marked as kept out of the meeting silent (an older recording may not have all of a spoken command marked: see the note below). Offered once listening has stopped and the recording is saved; when there is none it says why (usually keeping the meeting's sound was off in Settings) and how to turn it on. From the tools: `alcyo-tools export <root> <meeting.json> --kind wav <out>`. |
 
 Exports always use marker on white paper, whatever the window's theme.
+
+If commands were spoken over a circle on the iPad in a meeting with kept audio, the export panel says so: an older recording may still contain those commands, so listen to a file with sound before you share it. The recording itself is left as it is.
 
 On iPad an export goes to the share sheet. Chat apps don't take SVG or WebM, so an SVG reaches them as a PNG of the same board and the WebM video as the MP4, made beside it; Save to Files, AirDrop and Mail get the file in the format you chose.
 

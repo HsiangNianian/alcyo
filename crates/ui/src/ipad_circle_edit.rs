@@ -31,6 +31,23 @@ pub(crate) struct CircleEdit {
     told: Option<(String, String)>,
 }
 
+/// A small card over the iPad's board that takes the keys: the speaker's alert (renaming), naming one topic, or the
+/// circle's request, in the order the dialog layer puts them, topmost first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Card {
+    Speaker,
+    Join,
+    Circle,
+}
+
+/// The topmost of the cards up, as the dialog layer shows them: none while something above them is (`covered`).
+pub(crate) fn top_card(covered: bool, speaker: bool, join: bool, circle: bool) -> Option<Card> {
+    if covered {
+        return None;
+    }
+    [(speaker, Card::Speaker), (join, Card::Join), (circle, Card::Circle)].into_iter().find(|(up, _)| *up).map(|(_, card)| card)
+}
+
 /// How a request was given: Return in its field, or the card's button tapped.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Press {
@@ -96,6 +113,60 @@ pub(crate) fn hears_voice(chosen: Option<CircleKey>, now: CircleKey, pointed: &[
     !pointed.is_empty() && chosen == Some(now)
 }
 
+/// How long before Voice was tapped speech may seem to begin and still be the command: the detector's start can lie
+/// a little before the first word.
+pub(crate) const VOICE_LEAD_MS: u64 = 250;
+
+/// What Voice on the circle's card takes: the next whole stretch of speech begun after it was tapped, by its samples,
+/// with its other speakers' slices (`Event::Spoken`'s `speech`, after listening stopped too), and nothing more
+/// (latearm38: tapped once at 7 s, the sentence ended at 3.9 s and the two after were all taken as commands, and nothing
+/// was the meeting's). Then it is off again, as it is after the command fails or is not understood, until tapped again.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum VoiceTake {
+    #[default]
+    Off,
+    /// Tapped at `at`, on the meeting's clock: waiting for speech begun since. `before`: the last stretch of speech
+    /// found begun before it, whose later slices are the meeting's too.
+    Armed { at: u64, before: Option<u64> },
+    /// Took this stretch of speech of this meeting (the ear's `utterance`, for its late drafts).
+    Took { meeting: u64, speech: u64, utterance: usize },
+    /// Done: speech is the meeting's.
+    Done,
+}
+
+impl VoiceTake {
+    /// Whether the card shows Voice as on: waiting for the command.
+    pub(crate) fn armed(self) -> bool {
+        matches!(self, Self::Armed { .. })
+    }
+}
+
+/// Whether a sentence (a slice of the stretch of speech `speech`, `said` on the meeting's clock) is the command, and
+/// what Voice takes after it. Ended by the tap, or begun more than a moment before it, or a slice of such: the meeting's,
+/// still waiting. Once a stretch is taken, only its other slices are the command's; anything else is the meeting's and
+/// ends it. With nothing to place it by (a meeting on its own clock), the first sentence is taken.
+pub(crate) fn voice_takes(take: VoiceTake, meeting: u64, speech: u64, utterance: usize, said: Option<[u64; 2]>) -> (bool, VoiceTake) {
+    match take {
+        VoiceTake::Off | VoiceTake::Done => (false, take),
+        VoiceTake::Armed { at, before } if before == Some(speech) || said.is_some_and(|[from, to]| to <= at || from + VOICE_LEAD_MS < at) => {
+            (false, VoiceTake::Armed { at, before: Some(speech) })
+        }
+        VoiceTake::Armed { .. } => (true, VoiceTake::Took { meeting, speech, utterance }),
+        VoiceTake::Took { meeting: m, speech: s, .. } if m == meeting && s == speech => (true, take),
+        VoiceTake::Took { .. } => (false, VoiceTake::Done),
+    }
+}
+
+/// Whether a draft is the command's words: of speech begun since Voice was tapped, or of the stretch taken, whose late
+/// drafts are kept from the transcript and are no new command (`LassoCmd::finished`).
+pub(crate) fn voice_hears_draft(take: VoiceTake, utterance: usize, said_from: Option<u64>) -> bool {
+    match take {
+        VoiceTake::Armed { at, .. } => !said_from.is_some_and(|from| from + VOICE_LEAD_MS < at),
+        VoiceTake::Took { utterance: u, .. } => u == utterance,
+        VoiceTake::Off | VoiceTake::Done => false,
+    }
+}
+
 impl Workbench {
     /// The circle on screen now ([`CircleKey`]).
     pub(super) fn circle_key(&self) -> CircleKey {
@@ -159,14 +230,18 @@ impl Workbench {
                 self.open_join(pointed, title, window, cx);
                 return;
             }
+            // A name and a note typed as such are written as typed: no one is named from them, as from what was said.
             Some(Typed::Rename(name)) => {
                 match self.live.graph.own_roots(&pointed) {
-                    Ok(roots) if roots.len() == 1 => {
-                        let ops = self.session().name_command(vec![Op::R(Ref::Id(roots[0].clone()), name)], &text);
-                        self.circle_edit_preview(ops, cx);
-                    }
+                    Ok(roots) if roots.len() == 1 => self.circle_edit_preview(vec![Op::R(Ref::Id(roots[0].clone()), name)], cx),
                     _ => self.circle_edit_failed("circle-edit-rename-one", cx),
                 }
+                return;
+            }
+            // Beside the first circled, as the card's Note is.
+            Some(Typed::Note(words)) => {
+                let ops = pointed.first().map(|first| vec![Op::K(Ref::Id(first.clone()), words)]).unwrap_or_default();
+                self.circle_edit_preview(ops, cx);
                 return;
             }
             None => {}
@@ -307,6 +382,24 @@ impl Workbench {
         let mut ink = self.ink.borrow_mut();
         ink.clear_circles();
         ink.circling = true;
+    }
+
+    /// The card over the board that has the keys, if any: under the wait for the last sentence or a dialog page, none.
+    pub(super) fn ipad_card_up(&self) -> Option<Card> {
+        let covered = self.tail_alert_up() || matches!(self.panel, Panel::Export | Panel::Import | Panel::Share | Panel::Diagnostics);
+        top_card(covered, self.speaker_alert.is_some(), self.join.is_some(), self.circle_edit.is_some())
+    }
+
+    /// Escape on a card: it goes as its Cancel takes it, and only it: what is circled stays, to try again, and an
+    /// answer still on its way is no one's. The board has the keys again.
+    pub(super) fn escape_ipad_card(&mut self, card: Card, window: &mut Window, cx: &mut Context<Self>) {
+        match card {
+            Card::Speaker => self.speaker_alert = None,
+            Card::Join => self.join = None,
+            Card::Circle => self.close_circle_edit(window, cx),
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
     }
 
     /// Put the request away; what was typed goes with it.
@@ -482,7 +575,7 @@ pub(crate) fn keep_circled(pointed: &mut Vec<String>, ipad: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{hears_voice, host_of, keep_circled, line_takes_circle, model_may_take, read_here, still_holds};
+    use super::{hears_voice, host_of, keep_circled, line_takes_circle, model_may_take, read_here, still_holds, voice_hears_draft, voice_takes, VoiceTake};
 
     /// A line of the meeting, heard or typed beside the transcript, never takes the iPad's circle: the card keeps it
     /// while someone talks. On the desktop a line still points at what is circled.
@@ -576,6 +669,63 @@ mod tests {
         assert!(!hears_voice(Some((3, 0)), (3, 0), &[]), "nothing circled");
     }
 
+    /// latearm38, on the meeting's clock from 0: said 0 to 3.936 s, Voice tapped at 7 s, then 11.288 to 15.04 s and
+    /// 21.798 to 23.518 s. Only the second is the command; the first, said before, and the third, after it, are the
+    /// meeting's, and Voice is off after it.
+    #[test]
+    fn voice_takes_the_next_stretch_of_speech_after_the_tap_and_no_more() {
+        let armed = VoiceTake::Armed { at: 7_000, before: None };
+        let (first, take) = voice_takes(armed, 1, 10, 0, Some([0, 3_936]));
+        assert!(!first, "said before the tap");
+        assert!(take.armed(), "still waiting");
+        let (second, take) = voice_takes(take, 1, 11, 1, Some([11_288, 15_040]));
+        assert!(second);
+        assert!(!take.armed(), "off once it has its command");
+        let (third, take) = voice_takes(take, 1, 12, 2, Some([21_798, 23_518]));
+        assert!(!third, "the next sentence is the meeting's");
+        assert_eq!(take, VoiceTake::Done);
+        assert!(!voice_takes(take, 1, 13, 3, Some([30_000, 31_000])).0, "and the ones after");
+    }
+
+    /// The command's other speakers' slices are the command's, however late they come (listening stopped between):
+    /// told by their stretch of speech, not by when. Not another stretch or meeting's. Said wholly before the tap, even a
+    /// quarter second just before it, never; nor a slice of a stretch begun before it. Begun a moment before, as the
+    /// detector's start may be, and going on after, it is; with no clock to place it by, the first sentence is; never
+    /// tapped, none.
+    #[test]
+    fn voice_takes_a_commands_slices_and_nothing_said_before() {
+        let armed = VoiceTake::Armed { at: 7_000, before: None };
+        let (_, took) = voice_takes(armed, 1, 20, 4, Some([8_000, 8_310]));
+        let (slice, after) = voice_takes(took, 1, 20, 4, Some([8_520, 12_928]));
+        assert!(slice, "the next speaker's slice, come after listening stopped");
+        assert_eq!(after, took);
+        assert!(!voice_takes(took, 1, 21, 4, Some([8_520, 12_928])).0, "the same utterance's number on another listening or ear");
+        assert!(!voice_takes(took, 2, 20, 4, Some([8_520, 12_928])).0, "another meeting's");
+        assert!(!voice_takes(armed, 1, 30, 0, Some([6_760, 6_990])).0, "a quarter second, ended before the tap");
+        assert!(!voice_takes(armed, 1, 30, 0, Some([2_000, 7_500])).0, "begun before the tap, ending after");
+        let (_, waiting) = voice_takes(armed, 1, 30, 0, Some([6_500, 6_990]));
+        assert!(!voice_takes(waiting, 1, 30, 0, Some([7_300, 9_000])).0, "the later slice of speech begun before the tap");
+        assert!(voice_takes(waiting, 1, 31, 1, Some([7_300, 9_000])).0, "the next stretch is the command");
+        assert!(voice_takes(armed, 1, 30, 0, Some([6_800, 7_800])).0, "begun a moment before, the detector's lead");
+        assert!(voice_takes(armed, 1, 30, 0, None).0, "nothing to place it by");
+        assert!(!voice_takes(VoiceTake::Off, 1, 30, 0, Some([9_000, 10_000])).0, "never tapped");
+    }
+
+    /// A draft is the command's only when its speech began after the tap, or it is the taken stretch's late one: one of
+    /// speech begun before, coming late, is the meeting's draft, not a command starting.
+    #[test]
+    fn a_late_draft_of_speech_before_the_tap_is_no_command() {
+        let armed = VoiceTake::Armed { at: 7_000, before: None };
+        assert!(!voice_hears_draft(armed, 0, Some(0)));
+        assert!(voice_hears_draft(armed, 1, Some(11_288)));
+        assert!(voice_hears_draft(armed, 1, None));
+        let took = VoiceTake::Took { meeting: 1, speech: 11, utterance: 1 };
+        assert!(voice_hears_draft(took, 1, Some(11_288)), "the command's own, kept from the transcript");
+        assert!(!voice_hears_draft(took, 2, Some(21_798)));
+        assert!(!voice_hears_draft(VoiceTake::Done, 2, Some(21_798)));
+        assert!(!voice_hears_draft(VoiceTake::Off, 2, Some(21_798)));
+    }
+
     /// Every phrase the request and its preview use is said.
     /// Seen: where it goes was said, the words changed or it failed, and the card said Preview with no place on it
     /// yet a tap sent it; and Return over a preview asked again. Only Send, tapped, with the place said for these
@@ -603,6 +753,19 @@ mod tests {
         assert!(key_acts(&EditPhase::Failed("circle-edit-no-model")));
         assert!(!key_acts(&EditPhase::Asking));
         assert!(!key_acts(&EditPhase::Preview { ops: vec![], changes: vec![] }));
+    }
+
+    /// Seen: Escape on the circle's card gave the board the keys and left the card up; again, it cleared the circle
+    /// under it. The topmost card is the one Escape closes, and none while the wait for the last sentence or a dialog
+    /// page is over them.
+    #[test]
+    fn escape_closes_the_topmost_card_and_nothing_under_a_cover() {
+        use super::{top_card, Card};
+        assert_eq!(top_card(false, false, false, true), Some(Card::Circle));
+        assert_eq!(top_card(false, false, true, true), Some(Card::Join), "naming one topic is over the request");
+        assert_eq!(top_card(false, true, true, true), Some(Card::Speaker));
+        assert_eq!(top_card(true, false, false, true), None, "under the wait or a dialog page");
+        assert_eq!(top_card(false, false, false, false), None, "no card: the board's own Escape");
     }
 
     #[test]

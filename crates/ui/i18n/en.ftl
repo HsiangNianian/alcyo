@@ -146,6 +146,7 @@ no-usable-font-was-found = No usable font was found, so the summary and transcri
 show-in-folder = Show in folder
 could-not-export = Could not export: { $error }
 free-edit-content-is-not = Free-edit content is not included.
+export-circle-voice-warning = This meeting used spoken circle commands. Older recordings may still contain them: listen before sharing a file with sound.
 putting-it-together = Putting it together…
 writing = Writing…
 ipad-summary-writing = Writing the summary
