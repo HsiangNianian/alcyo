@@ -72,6 +72,20 @@ pub(super) enum Phase {
     Failed(&'static str),
 }
 
+/// What the model may be asked about at once: as many things as a line can point at (`graph::MAX_POINTED`).
+pub(crate) fn model_may_take(circled: usize) -> bool {
+    circled <= alcyo_board::graph::MAX_POINTED
+}
+
+/// What a closed circle keeps of what it took in, in the order taken: on the desktop, where the next line points at
+/// it, the latest eight; on the iPad, where the card acts on it, all of it.
+pub(crate) fn keep_circled(pointed: &mut Vec<String>, ipad: bool) {
+    if !ipad {
+        let over = pointed.len().saturating_sub(alcyo_board::graph::MAX_POINTED);
+        pointed.drain(..over);
+    }
+}
+
 /// Why a spoken command that would remove was refused: only the card's Remove, tapped, removes.
 const SPOKEN_REMOVE: &str = "lasso-remove-tap";
 
@@ -82,6 +96,12 @@ fn spoken_removes(verb: &Verb, ops: Option<&[Op]>) -> bool {
         Some(ops) => ops.iter().any(|op| matches!(op, Op::D(_))),
         None => *verb == Verb::Remove,
     }
+}
+
+/// Whether a spoken command's refusal is short enough to go on one line beside its words on the card: only "not
+/// understood"; any other is given in full, wrapped.
+fn reason_beside_words(why: &str) -> bool {
+    why == "lasso-not-understood"
 }
 
 /// The card's button a command is the same as, by its id.
@@ -593,7 +613,8 @@ impl Workbench {
             }
             ((x0, y0, x1, y1), ink.pointed.clone())
         };
-        let names: Vec<String> = pointed.iter().filter_map(|id| self.live.graph.nodes.iter().find(|n| &n.id == id)).map(|n| n.label.clone()).collect();
+        // The first few names: the line shows no more, however many are circled.
+        let names: Vec<String> = pointed.iter().take(12).filter_map(|id| self.live.graph.nodes.iter().find(|n| &n.id == id)).map(|n| n.label.clone()).collect();
         let w = CIRCLE_CARD_W.min(f.w - 2.0 * f.margin);
         let floor = f.h - f.dock_bottom() - DOCK_H - 12.0;
         let below = bounds.3 + 16.0;
@@ -666,8 +687,9 @@ impl Workbench {
             Some((Phase::Doing(verb), text)) => well.child(wave(false)).child(quote(text, false)).child(busy(doing(verb))),
             Some((Phase::Asking, text)) => well.child(wave(false)).child(quote(text, false)).child(busy(t("lasso-asking"))),
             // Said: the words, and that they were not understood. A button's refusal has no words: why, in full.
-            // A removal said is refused in full words, wrapped: what to tap instead.
-            Some((Phase::Failed(why), text)) if !text.is_empty() && *why != SPOKEN_REMOVE => well
+            // Only the short "not understood" goes on one line beside the words; any longer reason (a removal said,
+            // too many for the model, something not circled under it) is given in full, wrapped, below.
+            Some((Phase::Failed(why), text)) if !text.is_empty() && reason_beside_words(why) => well
                 .child(div().flex_none().child(icon("ipad/warn").size(px(18.))))
                 .child(quote(text, false))
                 .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t(why))),
@@ -873,14 +895,20 @@ impl Workbench {
         let dark = theme::is_dark();
         let failed = matches!(l.phase, Phase::Failed(_));
         let tint = if failed { p.danger } else { p.accent };
-        let foot = |glyph: &'static str, text: String, tint: u32| div().mt(px(5.)).flex().items_center().gap(px(5.)).text_size(px(12.)).text_color(rgb(tint)).child(icon(glyph).size(px(13.))).child(text);
+        // Everything in the row wraps within the panel's width: the words said and why they were not done, however
+        // long, in any language; nothing in it is wider than the panel, so the row never is.
+        let foot = |glyph: &'static str, text: String, tint: u32| {
+            div().mt(px(5.)).flex().items_start().gap(px(5.)).text_size(px(12.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(tint)).child(div().flex_none().pt(px(2.)).child(icon(glyph).size(px(13.)))).child(div().flex_1().min_w_0().child(text))
+        };
         let words = if l.text.is_empty() {
-            div().mt(px(4.)).text_size(px(15.)).text_color(rgb(p.faint)).child(format!("{}▍", t("ipad-say-what-to-do")))
+            div().mt(px(4.)).min_w_0().text_size(px(15.)).text_color(rgb(p.faint)).child(format!("{}▍", t("ipad-say-what-to-do")))
         } else {
-            div().mt(px(4.)).text_size(px(15.)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.text)).child(if matches!(l.phase, Phase::Listening) { format!("{}▍", l.text) } else { l.text.clone() })
+            div().mt(px(4.)).min_w_0().text_size(px(15.)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.text)).child(if matches!(l.phase, Phase::Listening) { format!("{}▍", l.text) } else { l.text.clone() })
         };
         let row = div()
             .id("lasso-line")
+            .min_w_0()
+            .overflow_hidden()
             .ml(px(26.))
             .mt(px(6.))
             .mb(px(2.))
@@ -894,7 +922,7 @@ impl Workbench {
             .bg(alpha(tint, if dark { 0.12 } else { 0.08 }))
             .text_color(rgb(p.accent))
             .child(div().flex().items_center().gap(px(6.)).text_size(px(11.5)).font_weight(FontWeight::SEMIBOLD).child(icon("pen/lasso").size(px(14.))).child(t("lasso-panel-tag")))
-            .child(div().ml(px(20.)).mt(px(1.)).text_size(px(11.5)).opacity(0.8).child(t("lasso-panel-off")))
+            .child(div().ml(px(20.)).mt(px(1.)).min_w_0().text_size(px(11.5)).opacity(0.8).child(t("lasso-panel-off")))
             .child(words)
             .when_some(
                 match &l.phase {
@@ -964,9 +992,17 @@ impl Workbench {
         // A removal said is refused at once, never shown as being done; the circle and the way back to the transcript
         // stay, and the card's Remove can be tapped.
         let refused = command.as_ref().is_some_and(|c| spoken_removes(&c.verb, None));
+        // No verb in it, and more circled than the model may be asked about: said, not sent cut down.
+        let too_many = command.is_none() && !model_may_take(pointed.len());
         self.lasso = Some(LassoCmd {
             text: text.clone(),
-            phase: if refused { Phase::Failed(SPOKEN_REMOVE) } else { command.as_ref().map_or(Phase::Asking, |c| Phase::Doing(c.verb.clone())) },
+            phase: if too_many {
+                Phase::Failed("circle-too-many-for-model")
+            } else if refused {
+                Phase::Failed(SPOKEN_REMOVE)
+            } else {
+                command.as_ref().map_or(Phase::Asking, |c| Phase::Doing(c.verb.clone()))
+            },
             since: Instant::now(),
             pointed: pointed.clone(),
             seq,
@@ -985,6 +1021,7 @@ impl Workbench {
                 })
                 .detach();
             }
+            None if too_many => {}
             None => self.session().command(seq, text, pointed),
         }
         cx.notify();
@@ -1166,6 +1203,33 @@ mod tests {
 
     /// Seen: "不要把这项删除" removed what was circled, unasked. Spoken, no removal is done: not the word for it, not
     /// a removal the model read, alone or with other changes. Everything else said is done as before.
+    /// A topic and ten notes circled at once on the iPad (QA, 3cc2c43): all eleven stay circled for the card, none
+    /// dropped; the model is not asked about them, and nothing is cut to make it fit. On the desktop, where the
+    /// next line points at what is circled, the latest eight as before.
+    #[test]
+    fn a_circle_on_the_ipad_keeps_all_it_took_in() {
+        let eleven: Vec<String> = (1..=11).map(|i| format!("n{i}")).collect();
+        let mut ipad = eleven.clone();
+        keep_circled(&mut ipad, true);
+        assert_eq!(ipad, eleven);
+        assert!(!model_may_take(ipad.len()));
+        let mut desktop = eleven.clone();
+        keep_circled(&mut desktop, false);
+        assert_eq!(desktop, eleven[3..].to_vec());
+        assert!(model_may_take(desktop.len()) && model_may_take(1) && !model_may_take(9));
+        assert_ne!(crate::i18n::t("circle-too-many-for-model"), "circle-too-many-for-model");
+    }
+
+    /// Seen: a removal said, refused, its reason ran past the card and the transcript panel. A long reason is never put
+    /// on one line beside the words.
+    #[test]
+    fn a_long_reason_is_wrapped_not_put_beside_the_words() {
+        assert!(reason_beside_words("lasso-not-understood"));
+        for long in [SPOKEN_REMOVE, "circle-too-many-for-model", "circle-remove-uncircled"] {
+            assert!(!reason_beside_words(long), "{long}");
+        }
+    }
+
     #[test]
     fn a_removal_spoken_is_never_done() {
         let d = |id: &str| Op::D(Ref::Id(id.into()));

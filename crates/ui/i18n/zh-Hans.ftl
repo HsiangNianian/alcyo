@@ -1412,6 +1412,7 @@ lasso-done-remove = 已删除 { $n } 个
 lasso-done-other = 已完成
 lasso-still-in-hand = 套索还在手上，可以接着圈
 lasso-not-understood = 没听出要做什么
+circle-too-many-for-model = 圈中超过 8 项，模型一次最多处理 8 项。卡片上的按钮仍对全部生效；要交给模型，请缩小范围重新圈选。
 circle-remove-uncircled = 还包含未圈中的内容，请一起圈选后再删除。
 lasso-remove-tap = 未删除。要删除，请确认圈选范围后点『删除』。
 lasso-try = 可以说“高亮”“合并”“备注”“新白板”，或直接点按钮；删除只能点按钮。
