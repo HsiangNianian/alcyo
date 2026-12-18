@@ -6,7 +6,8 @@
 # as well as a zip: drag Alcyo to Applications and it opens, with no Control-click. With NOTARIZE=1 and an
 # App Store Connect API key (APPLE_API_KEY_P8 base64, APPLE_API_KEY_ID, APPLE_API_ISSUER_ID), the disk
 # image is sent to Apple's notary service and its ticket stapled to it; the app inside is covered by the
-# same ticket, which Gatekeeper finds online once it is copied out. Without a certificate the app is
+# same ticket, which Gatekeeper finds online once it is copied out. The zip of the same build is published
+# only with that ticket stapled to its app too (staple_zip), so a Mac offline can open it as well. Without a certificate the app is
 # signed ad hoc as before, which Apple silicon requires to run at all.
 
 entitlements="$root/packaging/macos/entitlements.plist"
@@ -101,8 +102,42 @@ notary_submit() {
   printf '%s %s\n' "$submit_id" "$(basename "$submit_dmg")" >> "$notary_list"
 }
 
+# The app's code directory hash, which stapling and zipping must leave as it was.
+cdhash() {
+  codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p' | head -1
+}
+
+# The zip of a build whose disk image Apple accepted, written to $2 with its app's ticket stapled: the app
+# unpacked, stapled (Apple has the ticket for it from the image's submission: nothing is sent again),
+# checked, zipped again as package.sh zips it, and that zip unpacked and checked once more (signature,
+# ticket, the same code), before it is moved into place. Fails, leaving nothing there, when any of it does,
+# as when Apple's ticket is not to be had yet just after the acceptance.
+staple_zip() {
+  zip_in=$1 zip_out=$2
+  zip_work=$(mktemp -d)
+  zip_ok=1
+  ditto -x -k "$zip_in" "$zip_work/in" && [ "$(ls "$zip_work/in")" = Alcyo.app ] || zip_ok=0
+  zip_app="$zip_work/in/Alcyo.app"
+  zip_hash=$(cdhash "$zip_app")
+  [ "$zip_ok" = 1 ] && [ -n "$zip_hash" ] \
+    && xcrun stapler staple "$zip_app" \
+    && xcrun stapler validate "$zip_app" \
+    && codesign --verify --strict --deep "$zip_app" \
+    && ditto -c -k --keepParent "$zip_app" "$zip_work/stapled.zip" \
+    && ditto -x -k "$zip_work/stapled.zip" "$zip_work/again" \
+    && [ "$(ls "$zip_work/again")" = Alcyo.app ] \
+    && codesign --verify --strict --deep "$zip_work/again/Alcyo.app" \
+    && xcrun stapler validate "$zip_work/again/Alcyo.app" \
+    && [ "$(cdhash "$zip_work/again/Alcyo.app")" = "$zip_hash" ] \
+    && mv "$zip_work/stapled.zip" "$zip_out" || zip_ok=0
+  rm -rf "$zip_work"
+  [ "$zip_ok" = 1 ]
+}
+
 # Wait for every noted submission, at most NOTARY_HOURS (default 3), stapling each ticket as it comes and
-# moving that image to target/package/notarized/. A rejection prints Apple's log and fails.
+# moving that image to target/package/notarized/, with its build's zip stapled there too when it is beside
+# it. A ticket not to be had yet is asked for again next time round. A rejection prints Apple's log and
+# fails.
 notary_wait() {
   [ -s "$notary_list" ] || return 0
   hours=${NOTARY_HOURS:-3}
@@ -120,9 +155,18 @@ notary_wait() {
       case "$wait_status" in
         Accepted)
           echo "notarized $wait_dmg"
-          xcrun stapler staple "$wait_dmg"
-          xcrun stapler validate "$wait_dmg"
-          mv "$wait_dmg" "$done_dir/"
+          # The image, then its build's zip; each moved on once done, so a later round does only what is left.
+          wait_zip="${wait_dmg%.dmg}.zip" wait_ok=1
+          if [ -f "$wait_dmg" ]; then
+            if xcrun stapler staple "$wait_dmg" && xcrun stapler validate "$wait_dmg"; then mv "$wait_dmg" "$done_dir/"; else wait_ok=0; fi
+          fi
+          if [ -f "$wait_zip" ]; then
+            if staple_zip "$wait_zip" "$done_dir/$(basename "$wait_zip")"; then rm -f "$wait_zip"; else wait_ok=0; fi
+          fi
+          if [ "$wait_ok" = 0 ]; then
+            echo "the ticket for $wait_dmg could not be stapled yet; asking again" >&2
+            still="$still $entry"
+          fi
           ;;
         Invalid|Rejected)
           notary log "$wait_id" || true
