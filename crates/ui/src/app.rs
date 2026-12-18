@@ -435,6 +435,19 @@ struct View {
     k: f32,
 }
 
+/// Why the recording cannot be exported as a WAV, as the key of what is said, if it cannot: it is still being kept
+/// (`keeping`: listening, or its file not yet finished), or none was (`kept` false). A board, drawn on or not, has
+/// nothing to do with it: the row is offered on a blank board as on any.
+fn wav_blocked_by(keeping: bool, kept: bool) -> Option<&'static str> {
+    if keeping {
+        Some("recording-wav-wait")
+    } else if !kept {
+        Some("recording-wav-none")
+    } else {
+        None
+    }
+}
+
 fn desktop_map_position(
     [width, height]: [f32; 2],
     view: View,
@@ -5082,8 +5095,76 @@ impl Workbench {
     }
 
     /// The meeting is captured on the click, so what goes on while the dialog is open stays out of the file.
+    /// Why the recording cannot be exported as a WAV now: none was kept, or it is still being kept (while listening,
+    /// and for a moment after, until its file is finished).
+    fn wav_blocked(&self) -> Option<&'static str> {
+        wav_blocked_by(self.keeping.is_some() || self.pipeline.writing_sound(), !self.live.audio().is_empty()).map(t)
+    }
+
+    /// Where the save panel opens: where the last export went, else Documents, else home.
+    fn export_directory(&self) -> PathBuf {
+        self.export_dir.clone().unwrap_or_else(|| {
+            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map_or_else(|| self.data.clone(), PathBuf::from);
+            Some(home.join("Documents")).filter(|d| d.is_dir()).unwrap_or(home)
+        })
+    }
+
+    /// The recording alone as a WAV, from its kept files a packet at a time, away from the window: no board is
+    /// frozen, the board goes on as it is meanwhile. On the iPad the share sheet takes it, as any export.
+    fn start_wav_export(&mut self, cx: &mut Context<Self>) {
+        let kind = ExportKind::Wav;
+        if let Some(why) = self.wav_blocked() {
+            self.exported = Some(Exported::Failed(why.to_string()));
+            cx.notify();
+            return;
+        }
+        let (files, hushed) = (self.sound_files(), self.live.hushed());
+        // The meeting's own file, wherever the store keeps it, is never written over.
+        let own = self.store.as_ref().and_then(|s| s.meeting_paths(self.live.id()).ok()).map(|(file, _)| file);
+        let answer = cx.prompt_for_new_path(&self.export_directory(), Some(&alcyo_export::file_name(kind, self.live.title())));
+        self.exporting = Some(kind);
+        self.exported = None;
+        cx.spawn(async move |this, cx| {
+            let chosen = match answer.await {
+                Ok(Ok(chosen)) => chosen,
+                Ok(Err(error)) => {
+                    let _ = this.update(cx, |this, cx| this.finish_export(Some(Exported::Failed(format!("{error:#}"))), cx));
+                    return;
+                }
+                Err(_) => None,
+            };
+            let Some(path) = chosen else {
+                let _ = this.update(cx, |this, cx| this.finish_export(None, cx));
+                return;
+            };
+            let path = alcyo_export::with_extension(path, kind);
+            let target = path.clone();
+            let written = cx.background_executor().spawn(async move { alcyo_audio::keep::wav::write_wav(&files, &hushed, &target, &own.iter().map(PathBuf::as_path).collect::<Vec<_>>()) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let result = match written {
+                    Ok(_) => {
+                        this.export_dir = path.parent().map(PathBuf::from);
+                        crate::platform::share_file(&path);
+                        Exported::Saved { path, text_left_out: false }
+                    }
+                    Err(error) => {
+                        eprintln!("export failed: {error:#}");
+                        Exported::Failed(format!("{error:#}"))
+                    }
+                };
+                this.finish_export(Some(result), cx);
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn start_export(&mut self, kind: ExportKind, cx: &mut Context<Self>) {
         if self.exporting.is_some() {
+            return;
+        }
+        if kind.is_recording() {
+            self.start_wav_export(cx);
             return;
         }
         let images: Vec<Option<alcyo_meetings::PageImage>> = self
@@ -5109,11 +5190,7 @@ impl Workbench {
         // it: a PNG with an SVG, the MP4 with the WebM video (alcyo_export::share).
         let friendly = if crate::platform::SHARE_SHEET { alcyo_export::share::friendly(kind) } else { None };
         let hushed = self.live.hushed();
-        let directory = self.export_dir.clone().unwrap_or_else(|| {
-            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map_or_else(|| self.data.clone(), PathBuf::from);
-            Some(home.join("Documents")).filter(|d| d.is_dir()).unwrap_or(home)
-        });
-        let answer = cx.prompt_for_new_path(&directory, Some(&alcyo_export::file_name(kind, self.live.title())));
+        let answer = cx.prompt_for_new_path(&self.export_directory(), Some(&alcyo_export::file_name(kind, self.live.title())));
         self.exporting = Some(kind);
         self.exported = None;
         cx.spawn(async move |this, cx| {
@@ -9087,6 +9164,8 @@ impl Workbench {
                 content,
             ),
             (ExportKind::Pdf, t("whole-meeting-pdf"), t("a-page-per-board-then"), content),
+            // The recording alone, board or none; why not, when it cannot be had.
+            (ExportKind::Wav, t("recording-wav"), self.wav_blocked().unwrap_or(t("recording-wav-hint")), self.wav_blocked().is_none()),
         ];
         // The whole meeting in real time, with what was said, once there is a recording: as MP4 for chats where the
         // system encodes it (Apple's platforms, Windows), and as WebM for the web everywhere. A Windows without Media
@@ -14529,6 +14608,20 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// The recording is offered whatever the board: on a blank one too, and held back only while it is being kept or
+    /// when there is none, saying which.
+    #[test]
+    fn the_recording_is_offered_on_a_blank_board_and_waits_while_kept() {
+        use super::wav_blocked_by;
+        assert_eq!(wav_blocked_by(false, true), None);
+        assert_eq!(wav_blocked_by(true, true), Some("recording-wav-wait"), "listening, or its file still being finished");
+        assert_eq!(wav_blocked_by(true, false), Some("recording-wav-wait"), "the first recording, still being kept");
+        assert_eq!(wav_blocked_by(false, false), Some("recording-wav-none"));
+        for key in ["recording-wav", "recording-wav-wait", "recording-wav-none", "recording-wav-hint", "exp-wav-short"] {
+            assert_ne!(crate::i18n::t(key), key, "{key} is said");
+        }
+    }
+
     use super::{bar_speakers, dock_plan, encloses, erased, owner_of, page_ranges, zoomed, Mic, View, MAX_ZOOM};
 
     /// The eraser at 250 % (2026-12-18, the iPad): what it rubs out comes off the sharp rendering there, which keeps

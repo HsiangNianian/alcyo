@@ -570,6 +570,9 @@ impl Workbench {
                 .when(done, |d| d.child(div().absolute().top(px(12.)).right(px(12.)).size(px(22.)).rounded_full().bg(rgb(p.accent)).text_color(on_accent).flex().items_center().justify_center().child(icon("ipad/check").size(px(14.)))))
         };
         let replay_line = if heard { t("exp-replay-short") } else { t("exp-replay-short-silent") };
+        // The recording alone, always in sight under the tiles, not among the rest: shared or saved to Files as any
+        // export. Why not, when it cannot be had.
+        let wav_blocked = self.wav_blocked();
         let tiles = div()
             .flex()
             .gap(px(10.))
@@ -683,6 +686,7 @@ impl Workbench {
             .gap(px(16.))
             .when(self.live.read_only == Some(ViewOnly::ImportedContent), |d| d.child(div().text_size(px(13.)).text_color(rgb(p.warning)).child(t("free-edit-content-is-not"))))
             .child(tiles)
+            .child(div().rounded(px(14.)).overflow_hidden().bg(sheet_cell()).child(row(Some(ExportKind::Wav), "ipad/audio", t("recording-wav"), wav_blocked.unwrap_or(t("exp-wav-short")), wav_blocked.is_none(), true, cx)))
             .when_some(result, |d, result| d.child(result))
             .child(more)
             .when(open, |d| {
