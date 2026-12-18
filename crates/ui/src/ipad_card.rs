@@ -72,6 +72,18 @@ pub(super) enum Phase {
     Failed(&'static str),
 }
 
+/// Why a spoken command that would remove was refused: only the card's Remove, tapped, removes.
+const SPOKEN_REMOVE: &str = "lasso-remove-tap";
+
+/// Whether a command spoken over a circle would remove anything: the word for it, or any removal among what the
+/// model read it as, with whatever else. Such a command is not done, none of it.
+fn spoken_removes(verb: &Verb, ops: Option<&[Op]>) -> bool {
+    match ops {
+        Some(ops) => ops.iter().any(|op| matches!(op, Op::D(_))),
+        None => *verb == Verb::Remove,
+    }
+}
+
 /// The card's button a command is the same as, by its id.
 fn button_for(verb: &Verb) -> Option<&'static str> {
     match verb {
@@ -654,7 +666,8 @@ impl Workbench {
             Some((Phase::Doing(verb), text)) => well.child(wave(false)).child(quote(text, false)).child(busy(doing(verb))),
             Some((Phase::Asking, text)) => well.child(wave(false)).child(quote(text, false)).child(busy(t("lasso-asking"))),
             // Said: the words, and that they were not understood. A button's refusal has no words: why, in full.
-            Some((Phase::Failed(why), text)) if !text.is_empty() => well
+            // A removal said is refused in full words, wrapped: what to tap instead.
+            Some((Phase::Failed(why), text)) if !text.is_empty() && *why != SPOKEN_REMOVE => well
                 .child(div().flex_none().child(icon("ipad/warn").size(px(18.))))
                 .child(quote(text, false))
                 .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t(why))),
@@ -948,9 +961,12 @@ impl Workbench {
         }));
         let at = self.lasso.as_ref().map(|l| l.at.get()).unwrap_or_default();
         let utterance = sentence.utterance;
+        // A removal said is refused at once, never shown as being done; the circle and the way back to the transcript
+        // stay, and the card's Remove can be tapped.
+        let refused = command.as_ref().is_some_and(|c| spoken_removes(&c.verb, None));
         self.lasso = Some(LassoCmd {
             text: text.clone(),
-            phase: command.as_ref().map_or(Phase::Asking, |c| Phase::Doing(c.verb.clone())),
+            phase: if refused { Phase::Failed(SPOKEN_REMOVE) } else { command.as_ref().map_or(Phase::Asking, |c| Phase::Doing(c.verb.clone())) },
             since: Instant::now(),
             pointed: pointed.clone(),
             seq,
@@ -960,6 +976,7 @@ impl Workbench {
             at: Cell::new(at),
         });
         match command {
+            Some(_) if refused => {}
             // What it matched shows a moment before it is done, so voice and the buttons read as one.
             Some(command) => {
                 cx.spawn(async move |this, cx| {
@@ -1000,6 +1017,15 @@ impl Workbench {
         // The circle must still be the one it was said over.
         if self.ink.borrow().pointed != pointed || !self.editable() {
             self.lasso = None;
+            cx.notify();
+            return;
+        }
+        // Spoken, a removal is not done, nor anything the model read with it: only the card's Remove removes.
+        if spoken_removes(verb, ops.as_deref()) {
+            if let Some(l) = self.lasso.as_mut() {
+                l.phase = Phase::Failed(SPOKEN_REMOVE);
+                l.since = Instant::now();
+            }
             cx.notify();
             return;
         }
@@ -1137,6 +1163,23 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Seen: "不要把这项删除" removed what was circled, unasked. Spoken, no removal is done: not the word for it, not
+    /// a removal the model read, alone or with other changes. Everything else said is done as before.
+    #[test]
+    fn a_removal_spoken_is_never_done() {
+        let d = |id: &str| Op::D(Ref::Id(id.into()));
+        let mark = Op::M(Ref::Id("n1".into()), "高亮".into(), None);
+        assert!(spoken_removes(&Verb::Remove, None));
+        assert!(spoken_removes(&Verb::Note(None), Some(&[d("n1")])));
+        assert!(spoken_removes(&Verb::Note(None), Some(&[mark.clone(), d("n2")])), "mixed: none of it");
+        assert!(!spoken_removes(&Verb::Note(None), Some(&[mark])));
+        assert!(!spoken_removes(&Verb::Group, None));
+        assert!(!spoken_removes(&Verb::NewBoard, None));
+        assert!(!spoken_removes(&Verb::Mark("高亮"), None));
+        assert_ne!(crate::i18n::t(SPOKEN_REMOVE), SPOKEN_REMOVE);
+        assert_eq!(alcyo_agent::lasso::command("不要把这项删除", &["n1".into()]).map(|c| c.verb), Some(Verb::Remove), "why this is needed");
+    }
 
     fn tail(speech: u64, said_end: u64) -> CircleTail {
         CircleTail { meeting: 1, live: "m".into(), pointed: vec!["a".into(), "b".into()], speech, said_end }
