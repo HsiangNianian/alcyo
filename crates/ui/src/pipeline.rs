@@ -422,10 +422,14 @@ impl Pipeline {
                 // Played as listening is heard: every piece the meeting's it began playing in, then its end.
                 let stream = script_streams.fetch_add(1, Ordering::SeqCst) + 1;
                 let (raw, played) = channel::<Vec<f32>>();
-                let out = feed.clone();
+                let (out, playing_for) = (feed.clone(), script_heard_for.clone());
                 let tag = thread::spawn(move || {
                     let mut began_ms = None;
                     for chunk in played {
+                        // Another meeting shown: the rest is not played, nor heard among that meeting's own sound.
+                        if playing_for.load(Ordering::SeqCst) != meeting {
+                            break;
+                        }
                         let began_ms = *began_ms.get_or_insert_with(|| first_sample_ms(chunk.len()));
                         let _ = out.send(Input::Sound { stream, meeting, began_ms, chunk });
                     }
