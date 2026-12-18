@@ -12781,6 +12781,7 @@ impl Workbench {
                 Panel::Library => overlay.take(),
                 _ => None,
             };
+            let alert_frame = ipad::Frame::of(window);
             let parts = ipad::Parts {
                 board: board.into_any_element(),
                 ground: div().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank), |d, v| d.opacity(v.0.clamp(0., 1.))).into_any_element(),
@@ -12789,7 +12790,7 @@ impl Workbench {
                 offers: offers.into_any_element(),
                 notices: notices.map(IntoElement::into_any_element),
                 page,
-                dialog: overlay.take_if(|_| in_dialog).or_else(|| self.ipad_speaker_alert(cx)).or_else(|| self.ipad_edit_dialog(cx)),
+                dialog: overlay.take_if(|_| in_dialog).or_else(|| self.ipad_speaker_alert(&alert_frame, cx)).or_else(|| self.ipad_edit_dialog(&alert_frame, cx)),
                 preparing: preparing_page.map(IntoElement::into_any_element),
                 replay_bar: replay_bar.map(IntoElement::into_any_element),
                 shortcuts: self.shortcuts_shown.then(|| self.shortcuts_window(cx)),

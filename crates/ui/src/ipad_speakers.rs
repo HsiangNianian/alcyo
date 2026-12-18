@@ -349,8 +349,10 @@ impl Workbench {
 
     /// Rename… and Merge as iOS alerts: a small card over a dimmed screen, the title, what it does, a field for the
     /// new name, and the two answers side by side under a hairline.
-    pub(super) fn ipad_speaker_alert(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn ipad_speaker_alert(&self, f: &super::ipad::Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
         let alert = self.speaker_alert.clone()?;
+        // Kept above the keyboard the field brings up, the field and the answers on screen.
+        let room = f.alert_room(290.0);
         let p = pal();
         let dark = theme::is_dark();
         let names = self.live.speakers();
@@ -390,7 +392,8 @@ impl Workbench {
         let card = div()
             .id("speaker-alert")
             .occlude()
-            .w(px(290.))
+            .w(px(room.width))
+            .max_h(px(room.height))
             .flex()
             .flex_col()
             .rounded(px(16.))
@@ -398,8 +401,13 @@ impl Workbench {
             .bg(if dark { rgb(0x2c_2c_2e).into() } else { gpui_kit::Hsla::from(rgb(p.surface)) })
             .shadow(vec![BoxShadow { color: alpha_of(0, if dark { 0.6 } else { 0.25 }), offset: point(px(0.), px(18.)), blur_radius: px(50.), spread_radius: px(0.), inset: false }])
             .on_click(|_, _, cx| cx.stop_propagation())
+            // The words scroll when a long name leaves too little room; the answers under them always show.
             .child(
                 div()
+                    .id("speaker-alert-words")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .items_center()
@@ -414,6 +422,7 @@ impl Workbench {
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     .border_t_1()
                     .border_color(rgb(p.line))
                     .child(answer("speaker-alert-cancel", t("cancel"), p.accent, false).on_click(close))
@@ -440,6 +449,9 @@ impl Workbench {
                 .top_0()
                 .left_0()
                 .size_full()
+                .pt(px(room.top))
+                .pb(px(room.bottom))
+                .px(px(room.side))
                 .flex()
                 .items_center()
                 .justify_center()

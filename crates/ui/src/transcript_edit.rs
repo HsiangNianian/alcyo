@@ -813,19 +813,24 @@ impl Workbench {
 
     /// The merge sheet, and the questions asked before deleting lines with what they drew or redrawing the whole
     /// board: over a dimmed screen, as the iPad asks.
-    pub(super) fn ipad_edit_dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn ipad_edit_dialog(&self, f: &super::ipad::Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = pal();
         let dark = theme::is_dark();
         let surface: Hsla = if dark { rgb(0x2c_2c_2e).into() } else { rgb(p.surface).into() };
+        // As the rename alert: above the keyboard the merge's field brings up, scrolling when it is short.
+        let room = |w: f32| f.alert_room(w);
+        let veil_room = room(0.0);
         let card = |id: &'static str, w: f32| {
+            let room = room(w);
             div()
                 .id(id)
                 .occlude()
-                .w(px(w))
+                .w(px(room.width))
+                .max_h(px(room.height))
                 .flex()
                 .flex_col()
                 .rounded(px(16.))
-                .overflow_hidden()
+                .overflow_y_scroll()
                 .bg(surface)
                 .shadow(vec![BoxShadow { color: alpha(0, if dark { 0.6 } else { 0.25 }), offset: point(px(0.), px(18.)), blur_radius: px(50.), spread_radius: px(0.), inset: false }])
                 .on_click(|_, _, cx| cx.stop_propagation())
@@ -920,6 +925,9 @@ impl Workbench {
                 .top_0()
                 .left_0()
                 .size_full()
+                .pt(px(veil_room.top))
+                .pb(px(veil_room.bottom))
+                .px(px(veil_room.side))
                 .flex()
                 .items_center()
                 .justify_center()

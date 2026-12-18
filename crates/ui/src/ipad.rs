@@ -308,12 +308,49 @@ impl Frame {
         (f32::from(self.safe.bottom) + if self.big { 6.0 } else { 2.0 }).max(16.0)
     }
 
+    /// Where an alert or sheet over the screen goes: above the keyboard and inside the safe area ([`alert_room`]).
+    pub(super) fn alert_room(&self, wanted_w: f32) -> AlertRoom {
+        let s = &self.safe;
+        alert_room(self.w, self.h, [f32::from(s.top), f32::from(s.right), f32::from(s.bottom), f32::from(s.left)], self.keyboard, wanted_w)
+    }
+
     /// The sheet's detents that fit this screen, the tallest kept below the top bars.
     pub(super) fn detents(&self) -> [f32; 3] {
         let most = (self.h - self.top() - 10.0).min(DETENTS[2]);
         let half = DETENTS[1].min(self.h * 0.45);
         [DETENTS[0], half, most]
     }
+}
+
+/// The room an alert has, its card centred in it: the veil under it still dims the whole screen, but the card keeps
+/// out of the keyboard and the safe area, as narrow and as short as it must, its words scrolling in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct AlertRoom {
+    /// What the veil leaves clear above, below (the keyboard, or the home indicator) and at either side.
+    pub(super) top: f32,
+    pub(super) bottom: f32,
+    pub(super) side: f32,
+    /// The card's width and the most it may be high.
+    pub(super) width: f32,
+    pub(super) height: f32,
+}
+
+/// Space kept between an alert and the edges of its room.
+const ALERT_GAP: f32 = 12.0;
+/// The least an alert is given even when hardly anything is left above the keyboard: a line of its words and its
+/// answers. It then goes on under the keyboard rather than off the top of the screen.
+const ALERT_LEAST: f32 = 120.0;
+
+/// [`AlertRoom`] on a screen `w` × `h` with `safe` insets (top, right, bottom, left) and `keyboard` covering the
+/// bottom (counted from the screen's bottom edge, the home indicator under it), for a card `wanted_w` wide.
+pub(super) fn alert_room(w: f32, h: f32, safe: [f32; 4], keyboard: f32, wanted_w: f32) -> AlertRoom {
+    let [safe_top, safe_right, safe_bottom, safe_left] = safe.map(|v| v.max(0.0));
+    let top = safe_top + ALERT_GAP;
+    let side = safe_left.max(safe_right) + ALERT_GAP;
+    let bottom = keyboard.max(0.0).max(safe_bottom) + ALERT_GAP;
+    let width = wanted_w.min(w - 2.0 * side).max(0.0);
+    let height = (h - top - bottom).max(ALERT_LEAST.min(h - top)).max(0.0);
+    AlertRoom { top, bottom: bottom.min((h - top - height).max(0.0)), side, width, height }
 }
 
 /// A spring for `id` toward `target`, snapping there at once while `snap` (a drag following the finger) or
@@ -2549,8 +2586,28 @@ fn dashes(pb: &mut PathBuilder, points: &[Point<Pixels>]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{LISTEN_SETTLE, listen_press_counts, words_of};
+    use super::{alert_room, AlertRoom, LISTEN_SETTLE, listen_press_counts, words_of};
     use std::time::Duration;
+
+    /// The iPad seen on 2026-12-18: 1133 × 744 pt across, the Chinese keyboard from y = 316. The rename alert keeps
+    /// to the 316 pt above it, its field and answers there; upright with no keyboard it is centred as before; and on
+    /// a screen too short for it the card keeps its top on the screen and is at least a line and its answers high.
+    #[test]
+    fn an_alert_keeps_above_the_keyboard() {
+        let safe = [24.0, 0.0, 20.0, 0.0];
+        let room = alert_room(1133.0, 744.0, safe, 744.0 - 316.0, 290.0);
+        assert_eq!(room, AlertRoom { top: 36.0, bottom: 440.0, side: 12.0, width: 290.0, height: 268.0 });
+        assert!(room.top + room.height <= 316.0, "{room:?}");
+        let upright = alert_room(744.0, 1133.0, safe, 0.0, 290.0);
+        assert_eq!((upright.top, upright.bottom, upright.height), (36.0, 32.0, 1133.0 - 68.0));
+        assert_eq!(upright.top - upright.bottom, safe[0] - safe[2], "centred between the safe insets as before");
+        let narrow = alert_room(250.0, 400.0, [0.0, 10.0, 0.0, 10.0], 0.0, 290.0);
+        assert_eq!(narrow.width, 250.0 - 44.0, "narrower than the screen");
+        let tiny = alert_room(320.0, 180.0, [10.0, 0.0, 0.0, 0.0], 150.0, 290.0);
+        assert_eq!((tiny.top, tiny.height, tiny.bottom), (22.0, 120.0, 38.0));
+        let none = alert_room(320.0, 20.0, [30.0, 0.0, 0.0, 0.0], 300.0, 290.0);
+        assert!(none.height >= 0.0 && none.bottom >= 0.0, "{none:?}");
+    }
 
     /// Every meeting put on screen (new, opened, imported, switched to) lays the panel out afresh: what it was moved,
     /// resized or folded to for the last one is forgotten, and a narrow window's sheet is back at its middle height.
