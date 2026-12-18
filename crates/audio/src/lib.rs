@@ -104,6 +104,18 @@ pub const SAMPLE_RATE: i32 = alcyo_keep::SAMPLE_RATE;
 /// What an ear says when there is nothing to recognize speech with.
 pub const NO_RECOGNIZER: &str = "no speech recognizer: neither a speech model nor the system's recognizer is there";
 const VAD_WINDOW: usize = 512;
+
+/// Where the diarization model is given audio from, the ear having had `fed` samples and keeping those from
+/// `kept_from`: after what it last heard (`heard_until`), and, in speech (`onset`, where it began), from its start if
+/// the model has not heard that yet; otherwise from the last window.
+fn turns_from(heard_until: Option<usize>, fed: usize, kept_from: usize, onset: Option<usize>) -> usize {
+    let heard = heard_until.unwrap_or(0);
+    let from = heard.max(fed - VAD_WINDOW).max(kept_from);
+    match onset {
+        Some(onset) => heard.max(onset).max(kept_from).min(from),
+        None => from,
+    }
+}
 /// Same pause as the desktop app: this long a silence ends a sentence.
 const MIN_SILENCE: f32 = 0.45;
 const MAX_SPEECH: f32 = 10.0;
@@ -1028,12 +1040,9 @@ impl Ear {
             return;
         }
         let kept_from = self.fed - self.audio.len();
-        let mut from = turns.heard_until().unwrap_or(0).max(self.fed - VAD_WINDOW).max(kept_from);
-        if self.in_speech {
-            // The audio before the detector heard speech, from its first loud window.
-            let onset = self.speech_start + quiet_lead(&self.loudness) * VAD_WINDOW;
-            from = turns.heard_until().unwrap_or(0).max(onset).max(kept_from).min(from);
-        }
+        // The audio before the detector heard speech, from its first loud window.
+        let onset = self.in_speech.then(|| self.speech_start + quiet_lead(&self.loudness) * VAD_WINDOW);
+        let from = turns_from(turns.heard_until(), self.fed, kept_from, onset);
         if from >= self.fed {
             return;
         }

@@ -344,6 +344,11 @@ pub(crate) struct Turns {
     width: usize,
     /// Audio heard and time taken lately, to tell whether this machine keeps up.
     pacing: Pacing,
+    /// Samples sent before the last catch-up: dropped, so not waiting, however late their answers come.
+    dropped: usize,
+    /// Where a stream begun to catch up goes on from, in the ear's samples, until it is given audio: where the one
+    /// given up on had got to, so the ear does not feed it the same sentence again from its start.
+    caught_up_at: Option<usize>,
 }
 
 impl Turns {
@@ -365,13 +370,19 @@ impl Turns {
         let stop = Arc::new(AtomicBool::new(false));
         let skip_to = Arc::new(AtomicUsize::new(0));
         let (ask, answers, worker) = spawn(model, stop.clone(), skip_to.clone())?;
-        Some(Self { ask, answers, stop, worker: Some(worker), skip_to, sent: 0, answered_samples: 0, rate, stalled: false, asked: 0, answered: 0, timeline: Timeline::default(), frames: VecDeque::new(), first: 0, shift: shift.max(1), generation: 0, width, pacing: Pacing::default() })
+        Some(Self { ask, answers, stop, worker: Some(worker), skip_to, sent: 0, answered_samples: 0, rate, stalled: false, asked: 0, answered: 0, timeline: Timeline::default(), frames: VecDeque::new(), first: 0, shift: shift.max(1), generation: 0, width, pacing: Pacing::default(), dropped: 0, caught_up_at: None })
     }
 
     fn send(&mut self, ask: Ask) {
         if self.ask.send(ask).is_ok() {
             self.asked += 1;
         }
+    }
+
+    /// Turns with no model behind them: the test answers the asks itself, as the model's thread would.
+    #[cfg(test)]
+    fn answered_by_hand(ask: Sender<Ask>, answers: Receiver<Answer>, skip_to: Arc<AtomicUsize>, rate: f64) -> Self {
+        Self { ask, answers, stop: Arc::default(), worker: None, skip_to, sent: 0, answered_samples: 0, rate, stalled: false, asked: 0, answered: 0, timeline: Timeline::default(), frames: VecDeque::new(), first: 0, shift: 160, generation: 0, width: 4, pacing: Pacing::default(), dropped: 0, caught_up_at: None }
     }
 
     /// Hear `samples`, which begin at the ear's sample `at`.
@@ -381,9 +392,9 @@ impl Turns {
         self.send(Ask::Hear(samples.to_vec()));
     }
 
-    /// The ear's sample after the last one heard.
+    /// The ear's sample after the last one heard; just after catching up, after the last one given up on.
     pub(crate) fn heard_until(&self) -> Option<usize> {
-        self.timeline.end()
+        self.timeline.end().or(self.caught_up_at)
     }
 
     /// The input ended: the frames still held back come out, and this waits for them.
@@ -395,6 +406,7 @@ impl Turns {
     /// Begin a new stream, once everything heard so far was given out.
     pub(crate) fn restart(&mut self) {
         self.send(Ask::Reset);
+        self.caught_up_at = None;
         self.timeline = Timeline::default();
         self.frames.clear();
         self.first = 0;
@@ -405,8 +417,19 @@ impl Turns {
     /// queued for the model and begin a new stream, rather than stop telling speakers apart for the rest of the
     /// meeting. The new stream's slots are numbered on from the old ones', and named again as their voices are known.
     pub(crate) fn catch_up(&mut self) {
+        // Everything sent so far is dropped: the model's thread answers it unheard, and it no longer counts as waiting.
+        // The new stream goes on from where the ear is, not from the start of the sentence it is in.
+        let at = self.heard_until();
+        self.dropped = self.sent;
         self.skip_to.store(self.generation + 1, Ordering::Relaxed);
         self.restart();
+        self.caught_up_at = at;
+    }
+
+    /// Audio sent and not yet answered for, in samples, less what was dropped to catch up: answers come in the order
+    /// asked, so all those of the audio dropped come before any of what was sent since, which alone waits.
+    fn queued(&self) -> usize {
+        self.sent.saturating_sub(self.answered_samples.max(self.dropped))
     }
 
     /// Take the frames the model has given back; with `wait`, until it has heard everything asked.
@@ -457,7 +480,7 @@ impl Turns {
     /// pace is judged over (s), the time taken as a share of that, and whether it is being judged again.
     pub(crate) fn pace_seen(&self) -> (f64, f64, f64, bool) {
         let p = &self.pacing;
-        let queued = self.sent.saturating_sub(self.answered_samples) as f64 / self.rate;
+        let queued = self.queued() as f64 / self.rate;
         let r = |x: f64| (x * 1000.0).round() / 1000.0;
         (r(queued), r(p.heard), r(if p.heard > 0.0 { p.took / p.heard } else { 0.0 }), p.judged_again)
     }
@@ -465,7 +488,7 @@ impl Turns {
     /// Whether too much audio waits for the model, as when something else took the processor for a while: it catches
     /// up ([`Turns::catch_up`]) rather than let the queue grow.
     pub(crate) fn behind(&self) -> bool {
-        self.sent.saturating_sub(self.answered_samples) as f64 / self.rate > BACKLOG
+        self.queued() as f64 / self.rate > BACKLOG
     }
 
     /// Whether the model stopped answering while waited for.
@@ -659,6 +682,61 @@ mod tests {
         let mut q = Pacing::default();
         answers(&mut q, 0, 0.1, 100);
         assert_eq!(q.verdict(true), Pace::Behind, "behind alone catches up as before");
+    }
+
+    /// One sentence 270 s long, the model hearing at half the speed the audio comes, as on 04e880f under a load of
+    /// 1.35 cores: 10 s waited at 30.5 s, then "behind, catching up" at every 32 ms window (136 times), and 231.6 s
+    /// waited by 142.8 s. Each window is fed as the ear feeds it ([`crate::turns_from`]) and the asks are answered as
+    /// the model's thread answers them, those of a stream given up on at once, unheard. Caught up on, the stream
+    /// must go on from where the ear is, not from the sentence's start again, and the audio dropped, answered late,
+    /// must not be counted as waiting: nothing is sent twice, and it is not caught up on two windows running.
+    #[test]
+    fn catching_up_sends_nothing_twice_nor_counts_what_it_dropped() {
+        let rate = 16_000.0;
+        let (ask, asked) = channel::<Ask>();
+        let (answer, answers) = channel::<Answer>();
+        let skip_to = Arc::new(AtomicUsize::new(0));
+        let mut turns = Turns::answered_by_hand(ask, answers, skip_to.clone(), rate);
+        let window = crate::VAD_WINDOW;
+        let reply = |generation: usize, heard: f64, took: f64, skipped: bool| Answer { generation, first_frame: 0, probs: vec![], heard, took, skipped };
+        let (mut fed, mut generation, mut catch_ups, mut caught_at) = (0, 0, 0, None);
+        let mut queue: VecDeque<Ask> = VecDeque::new();
+        for w in 1..=270 * 16_000 / window {
+            fed += window;
+            let from = crate::turns_from(turns.heard_until(), fed, 0, Some(0));
+            if from < fed {
+                turns.accept(from, &vec![0.0; fed - from]);
+            }
+            queue.extend(asked.try_iter());
+            // A reset, and audio of a stream given up on, are answered at once; audio heard, one ask every other window.
+            let mut heard_one = false;
+            while let Some(next) = queue.pop_front() {
+                match next {
+                    Ask::Reset => {
+                        generation += 1;
+                        answer.send(reply(generation, 0.0, 0.0, false)).unwrap();
+                    }
+                    Ask::Hear(s) if generation < skip_to.load(Ordering::Relaxed) => answer.send(reply(generation, s.len() as f64 / rate, 0.0, true)).unwrap(),
+                    Ask::Hear(s) if w % 2 == 0 && !heard_one => {
+                        heard_one = true;
+                        answer.send(reply(generation, s.len() as f64 / rate, 2.0 * s.len() as f64 / rate, false)).unwrap();
+                    }
+                    other => {
+                        queue.push_front(other);
+                        break;
+                    }
+                }
+            }
+            turns.take(false);
+            assert!(turns.sent <= fed, "{} s sent to the model of {} s heard, at {} s", turns.sent as f64 / rate, fed as f64 / rate, fed as f64 / rate);
+            if turns.behind() {
+                assert_ne!(caught_at, Some(w - 1), "caught up on at two windows running, at {} s", fed as f64 / rate);
+                turns.catch_up();
+                catch_ups += 1;
+                caught_at = Some(w);
+            }
+        }
+        assert!(catch_ups > 0, "half the speed falls behind");
     }
 
     #[test]
