@@ -2135,6 +2135,61 @@ pub(super) fn row_key<T: std::hash::Hash>(value: &T) -> u64 {
     hasher.finish()
 }
 
+/// The transcript's list, noting in `scrolled` each time the reader scrolls it ([`Workbench::transcript_scrolled`]).
+fn transcript_list(scrolled: &Rc<Cell<bool>>) -> gpui_kit::ListState {
+    let list = gpui_kit::ListState::new(0, gpui_kit::ListAlignment::Top, px(240.));
+    let scrolled = scrolled.clone();
+    list.set_scroll_handler(move |_, _, _| scrolled.set(true));
+    list
+}
+
+/// Whether the transcript follows its newest line, from whether it did (`follow`), its rows, whether the reader has
+/// scrolled it since (`scrolled`) and, if so, how far it then sits from its end (`gap`, none until laid out); and
+/// whether that scroll was taken into account. Nothing but the reader's own scrolling changes it.
+fn transcript_follows(follow: bool, items: usize, scrolled: bool, gap: Option<Pixels>) -> (bool, bool) {
+    if items <= 1 {
+        return (true, scrolled);
+    }
+    match (scrolled, gap) {
+        (true, Some(gap)) => (gap <= px(24.), true),
+        _ => (follow, false),
+    }
+}
+
+/// One frame of easing the transcript to its end ([`Workbench::follow_transcript`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum FollowStep {
+    /// At the end, or nothing to follow: no frame wanted.
+    Still,
+    /// Move by this much and look again next frame.
+    Ease(Pixels),
+    /// Jump to the end; with `frame`, one more frame to show it, else none.
+    Snap { frame: bool },
+}
+
+/// Frames the transcript eases for before it jumps to its end.
+const FOLLOW_FRAMES: u8 = 30;
+/// [`FollowEasing`] frames once it has jumped: no more frames until new content starts another.
+const FOLLOW_SNAPPED: u8 = u8::MAX;
+
+/// How the transcript follows to its end this frame, from the gap left (`gap`, none while the list is not laid out
+/// or not shown) and how the easing went so far (`last`: the gap seen and frames taken, since the newest content).
+/// Bounded whatever the gap does: it eases only while the gap shrinks, at most [`FOLLOW_FRAMES`] frames, then jumps once
+/// and asks for nothing more. A gap that never closes (bounds measured before a line grew) kept a frame wanted every
+/// tick, the whole board drawn over and over, and the window stopped answering for seconds (2026-12-18, L355).
+fn follow_step(gap: Option<Pixels>, last: Option<(Pixels, u8)>, reduce_motion: bool) -> (FollowStep, Option<(Pixels, u8)>) {
+    let Some(gap) = gap else { return (FollowStep::Snap { frame: false }, last) };
+    if gap <= px(1.) {
+        return (FollowStep::Still, None);
+    }
+    match last {
+        Some((_, FOLLOW_SNAPPED)) => (FollowStep::Snap { frame: false }, last),
+        Some((before, frames)) if reduce_motion || frames >= FOLLOW_FRAMES || gap > before - px(0.5) => (FollowStep::Snap { frame: true }, Some((gap, FOLLOW_SNAPPED))),
+        None if reduce_motion => (FollowStep::Snap { frame: true }, Some((gap, FOLLOW_SNAPPED))),
+        _ => (FollowStep::Ease(gap * 0.45), Some((gap, last.map_or(1, |(_, frames)| frames + 1)))),
+    }
+}
+
 fn scroll_list() -> gpui_kit::ListState {
     gpui_kit::ListState::new(0, gpui_kit::ListAlignment::Top, px(240.))
 }
@@ -2296,6 +2351,16 @@ struct Workbench {
     /// The speaker under the pointer, whose contributions stand out on the board.
     speaker_hovered: Option<String>,
     transcript_scroll: gpui_kit::ListState,
+    /// The reader scrolled the transcript themselves (a wheel, a touch or a drag: the list's own scroll events) since
+    /// whether it follows was last decided. Only that moves it off the newest line: a line typed in, a draft growing or
+    /// lines coming faster than the list is laid out make the gap to the end grow too, and once taken for the reader
+    /// scrolling back, the transcript stopped following for good with nobody touching it (a long meeting heard from a
+    /// file, 2026-12-18: the file at L196, the screen at L73 for six minutes).
+    transcript_scrolled: Rc<Cell<bool>>,
+    /// How easing the transcript to its end went since the newest content ([`follow_step`]).
+    transcript_easing: Cell<Option<(Pixels, u8)>>,
+    /// The gap to the end the transcript was last sent to its end for, so a gap that stays is not chased every frame.
+    transcript_end_gap: Option<Pixels>,
     transcript_focus_row: Option<usize>,
     /// Whether new transcript lines should keep the list at the tail, preserved while the list is hidden.
     transcript_follow: bool,
@@ -2960,6 +3025,7 @@ impl Workbench {
     /// A line was just added: type it in if it was heard, and keep the newest line in view unless the reader
     /// has scrolled back through the meeting.
     fn line_arrived(&mut self, animate: bool) {
+        self.transcript_grew();
         let follow = self.near_transcript_tail();
         let line = self.live.lines.len().saturating_sub(1);
         self.typing.retain(|t| t.line != line);
@@ -2974,35 +3040,51 @@ impl Workbench {
         Some((footer.bottom() + padding - list.viewport_bounds().bottom()).max(px(0.)))
     }
 
+    /// Whether the transcript keeps its newest line in view: decided anew from where it sits only when the reader has
+    /// scrolled it since ([`Workbench::transcript_scrolled`]), so they are never pulled back from reading, and follow
+    /// again once they scroll to the end themselves.
     fn near_transcript_tail(&mut self) -> bool {
-        if self.transcript_scroll.item_count() <= 1 {
-            self.transcript_follow = true;
-        } else if let Some(gap) = self.transcript_tail_gap() {
-            self.transcript_follow = gap <= px(24.);
+        let scrolled = self.transcript_scrolled.get();
+        let (follow, decided) = transcript_follows(self.transcript_follow, self.transcript_scroll.item_count(), scrolled, if scrolled { self.transcript_tail_gap() } else { None });
+        self.transcript_follow = follow;
+        if decided {
+            self.transcript_scrolled.set(false);
         }
-        self.transcript_follow
+        follow
     }
 
+    /// Ease the transcript a step to its end; whether another frame is wanted. Bounded ([`follow_step`]); not while the
+    /// transcript is not shown, when the scroll is only queued for its next layout.
     fn follow_transcript(&self, reduce_motion: bool) -> bool {
-        match self.transcript_tail_gap() {
-            Some(gap) if gap <= px(1.) => false,
-            Some(gap) if !reduce_motion => {
-                self.transcript_scroll.scroll_by(gap * 0.45);
+        let gap = if self.transcript_shown() { self.transcript_tail_gap() } else { None };
+        let (step, easing) = follow_step(gap, self.transcript_easing.get(), reduce_motion);
+        self.transcript_easing.set(easing);
+        match step {
+            FollowStep::Still => false,
+            FollowStep::Ease(by) => {
+                self.transcript_scroll.scroll_by(by);
                 true
             }
-            Some(_) => {
+            FollowStep::Snap { frame } => {
                 self.transcript_scroll.scroll_to_end();
-                true
-            }
-            None => {
-                // Queue the scroll for the next layout without requesting a frame.
-                self.transcript_scroll.scroll_to_end();
-                false
+                frame
             }
         }
     }
 
-    fn reveal_transcript_line(&self, line: usize) {
+    /// New content to follow (a line, a draft that changed): the easing may start again.
+    fn transcript_grew(&mut self) {
+        self.transcript_easing.set(None);
+        self.transcript_end_gap = None;
+    }
+
+    /// Whether the transcript is on screen: the side panel out and showing it.
+    fn transcript_shown(&self) -> bool {
+        let panel = if self.panel.beside_board() { self.panel } else { Panel::Transcript };
+        self.side_shown() && panel == Panel::Transcript
+    }
+
+    fn reveal_transcript_line(&mut self, line: usize) {
         if line < self.transcript_scroll.item_count()
             && !self.transcript_scroll.bounds_for_item(line).is_some_and(|bounds| {
                 let viewport = self.transcript_scroll.viewport_bounds();
@@ -3011,6 +3093,8 @@ impl Workbench {
         {
             // The target can be outside the measured part of the list.
             self.transcript_scroll.scroll_to(gpui_kit::ListOffset { item_ix: line, offset_in_item: px(0.) });
+            // Taken there to read an earlier line: the next lines do not take the reader away from it.
+            self.transcript_follow = line + 2 >= self.transcript_scroll.item_count();
         }
     }
 
@@ -3615,6 +3699,7 @@ impl Workbench {
                         self.lasso_draft(draft);
                     } else if meeting == self.session().meeting() && self.editable() {
                         self.draft_follow = self.near_transcript_tail();
+                        self.transcript_grew();
                         self.draft = Some(draft);
                         self.draft_at = Instant::now();
                         // Someone is still talking: a turn held for the board waits for them to finish.
@@ -3767,6 +3852,11 @@ impl Workbench {
             changed = true;
         }
         changed |= self.lasso_tick();
+        // The reader scrolled back while a line was being typed in or a draft grew: neither pulls them down again.
+        if !self.near_transcript_tail() {
+            self.draft_follow = false;
+            self.typing.iter_mut().for_each(|t| t.follow = false);
+        }
         if self.draft.is_some() && self.draft_follow && self.typing.is_empty() {
             changed |= self.follow_transcript(cx.reduce_motion());
         }
@@ -5405,6 +5495,7 @@ impl Workbench {
         self.transcript_scroll.reset(0);
         self.transcript_focus_row = None;
         self.transcript_follow = true;
+        self.transcript_scrolled.set(false);
         self.live = live;
         self.live.adopt_summary_source(&fingerprint_of(&self.live));
         self.show_page_image();
@@ -11087,6 +11178,13 @@ impl Workbench {
             if follow && self.typing.is_empty() {
                 self.transcript_scroll.scroll_to_end();
             }
+        } else if let Some(gap) = self.transcript_tail_gap().filter(|gap| follow && self.typing.is_empty() && self.draft.is_none() && *gap > px(1.)) {
+            // Following, and a line grew below the fold (its drawing note, its timing) or the panel came back: to the end,
+            // once for each gap, not every frame for one that stays (bounds measured before the line grew).
+            if self.transcript_end_gap.is_none_or(|before| (gap - before).abs() > px(0.5)) {
+                self.transcript_end_gap = Some(gap);
+                self.transcript_scroll.scroll_to_end();
+            }
         }
         let focus_row = self.edit.editing.as_ref().filter(|(i, _)| ipad && editable && *i < shown_lines);
         let focused_index = focus_row.map(|(i, _)| *i);
@@ -13452,6 +13550,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 if let Some(store) = &store {
                     let _ = store.remember_opened(live.id());
                 }
+                let transcript_scrolled = Rc::new(Cell::new(false));
                 let mut workbench = Workbench {
                     people,
                     scenes,
@@ -13540,7 +13639,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     map_moved: false,
                     speaker_hovered: None,
                     library_scroll: VirtualList::new(),
-                    transcript_scroll: gpui_kit::ListState::new(0, gpui_kit::ListAlignment::Top, px(240.)),
+                    transcript_scroll: transcript_list(&transcript_scrolled),
+                    transcript_scrolled,
+                    transcript_easing: Cell::new(None),
+                    transcript_end_gap: None,
                     transcript_focus_row: None,
                     transcript_follow: true,
                     jumped_line: None,
@@ -13932,6 +14034,75 @@ mod switch_tests {
 #[cfg(test)]
 mod tests {
     use super::{bar_speakers, dock_plan, encloses, erased, owner_of, page_ranges, zoomed, Mic, View, MAX_ZOOM};
+
+    /// A long meeting heard from a file stopped following at L73 while the file went on to L196, nobody touching it
+    /// (2026-12-18): lines typed in and coming fast made the gap to the end grow, which was taken for the reader
+    /// scrolling back. Only the reader's own scrolling decides now.
+    #[test]
+    fn only_the_reader_scrolling_stops_the_transcript_following() {
+        use super::transcript_follows;
+        use gpui_kit::px;
+        // Lines arriving fast, typed in, the list not yet laid out or far behind: it keeps following.
+        let mut follow = true;
+        for gap in [None, Some(px(300.)), Some(px(2000.)), Some(px(0.))] {
+            let (now, decided) = transcript_follows(follow, 120, false, gap);
+            assert!(now && !decided, "{gap:?}");
+            follow = now;
+        }
+        // The reader scrolls up: it stops, and stays put however much comes after.
+        let (follow, decided) = transcript_follows(follow, 120, true, Some(px(800.)));
+        assert!(!follow && decided);
+        for gap in [Some(px(900.)), None, Some(px(10.))] {
+            assert_eq!(transcript_follows(follow, 140, false, gap), (false, false), "{gap:?}");
+        }
+        // Their scroll counts once the list is laid out (a hidden panel has no gap yet).
+        assert_eq!(transcript_follows(false, 140, true, None), (false, false));
+        // Scrolled back to the end themselves: it follows again.
+        assert_eq!(transcript_follows(false, 140, true, Some(px(12.))), (true, true));
+        // A new or reopened meeting, with a line or none: it follows.
+        assert_eq!(transcript_follows(false, 1, false, None), (true, false));
+    }
+
+    /// Following to the end stops whatever the gap does: one that never closes, one that grows, one not laid out.
+    #[test]
+    fn following_to_the_end_never_wants_frames_for_ever() {
+        use super::{follow_step, FollowStep, FOLLOW_FRAMES};
+        use gpui_kit::px;
+        let frames = |gaps: &mut dyn Iterator<Item = Option<gpui_kit::Pixels>>, reduce: bool| {
+            let mut last = None;
+            let mut wanted = 0;
+            for gap in gaps.take(10_000) {
+                let (step, next) = follow_step(gap, last, reduce);
+                last = next;
+                wanted += usize::from(matches!(step, FollowStep::Ease(_) | FollowStep::Snap { frame: true }));
+            }
+            wanted
+        };
+        // A gap that stays (bounds measured before the line grew): one ease, one jump, then nothing.
+        assert_eq!(frames(&mut std::iter::repeat(Some(px(40.))), false), 2);
+        // One that grows, one that bounces: bounded too.
+        assert!(frames(&mut (0..).map(|i| Some(px(40. + i as f32))), false) <= 2);
+        assert!(frames(&mut (0..).map(|i| Some(px(if i % 2 == 0 { 40. } else { 60. }))), false) <= usize::from(FOLLOW_FRAMES) + 1);
+        // Not laid out, or not shown: queued for the next layout, no frame wanted.
+        assert_eq!(frames(&mut std::iter::repeat(None), false), 0);
+        // Reduced motion: one jump.
+        assert_eq!(frames(&mut std::iter::repeat(Some(px(40.))), true), 1);
+        // A gap that closes as it should eases all the way, then is still.
+        let mut gap = 400.0_f32;
+        let mut last = None;
+        let mut steps = 0;
+        loop {
+            let (step, next) = follow_step(Some(px(gap)), last, false);
+            last = next;
+            match step {
+                FollowStep::Ease(by) => gap -= f32::from(by),
+                FollowStep::Still => break,
+                FollowStep::Snap { .. } => gap = 0.,
+            }
+            steps += 1;
+            assert!(steps <= usize::from(FOLLOW_FRAMES) + 1);
+        }
+    }
 
     #[test]
     fn desktop_map_avoids_writing_in_the_zoomed_view() {
