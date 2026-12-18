@@ -859,4 +859,5 @@ circle-edit-apply = 適用
 circle-change-removed = 「{ $label }」を削除
 circle-edit-goes-remote = 「送信」をタップすると、この依頼と、囲んだ各項目の ID と文字（各 80 文字まで）が { $host } に送られます。
 circle-edit-goes-local = この依頼はこの端末のボードモデルが処理し、外部のサービスには送りません。
-lasso-remove-tap = 削除していません。削除するには、囲んだ範囲を確認して「Remove」をタップしてください。
+lasso-remove-tap = 削除していません。削除するには、囲んだ範囲を確認して「削除」をタップしてください。
+ipad-remove = 削除

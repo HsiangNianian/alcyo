@@ -959,4 +959,5 @@ circle-edit-apply = Aplicar
 circle-change-removed = Remover “{ $label }”
 circle-edit-goes-remote = Ao tocar em “Enviar”, este pedido e o ID e o texto de cada item circulado (até 80 caracteres cada) vão para { $host }.
 circle-edit-goes-local = Este pedido é processado pelo modelo do quadro neste dispositivo e não é enviado a serviços externos.
-lasso-remove-tap = Nada foi removido. Para remover, confira o que está circulado e toque em “Remove”.
+lasso-remove-tap = Nada foi removido. Para remover, confira o que está circulado e toque em “Remover”.
+ipad-remove = Remover

@@ -859,4 +859,5 @@ circle-edit-apply = 적용
 circle-change-removed = “{ $label }” 삭제
 circle-edit-goes-remote = “보내기”를 누르면 이 요청과 동그라미 친 각 항목의 ID와 글자(항목당 최대 80자)가 { $host }(으)로 전달됩니다.
 circle-edit-goes-local = 이 요청은 이 기기의 보드 모델이 처리하며 외부 서비스로 보내지 않습니다.
-lasso-remove-tap = 삭제하지 않았습니다. 삭제하려면 동그라미 친 범위를 확인한 뒤 “Remove”를 누르세요.
+lasso-remove-tap = 삭제하지 않았습니다. 삭제하려면 동그라미 친 범위를 확인한 뒤 “삭제”를 누르세요.
+ipad-remove = 삭제

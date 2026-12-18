@@ -960,4 +960,5 @@ circle-edit-apply = Appliquer
 circle-change-removed = Supprimer « { $label } »
 circle-edit-goes-remote = Toucher « Envoyer » transmet à { $host } cette demande, ainsi que l’identifiant et le texte de chaque élément entouré (80 caractères au plus chacun).
 circle-edit-goes-local = Cette demande est traitée par le modèle de tableau de cet appareil et n’est envoyée à aucun service extérieur.
-lasso-remove-tap = Rien n’a été supprimé. Pour supprimer, vérifiez ce qui est entouré, puis touchez « Remove ».
+lasso-remove-tap = Rien n’a été supprimé. Pour supprimer, vérifiez ce qui est entouré, puis touchez « Supprimer ».
+ipad-remove = Supprimer

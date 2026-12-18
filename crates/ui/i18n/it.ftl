@@ -960,4 +960,5 @@ circle-edit-apply = Applica
 circle-change-removed = Rimuovi «{ $label }»
 circle-edit-goes-remote = Toccando «Invia», questa richiesta e l’ID e il testo di ogni elemento cerchiato (fino a 80 caratteri ciascuno) vanno a { $host }.
 circle-edit-goes-local = Questa richiesta è elaborata dal modello della lavagna su questo dispositivo e non va a servizi esterni.
-lasso-remove-tap = Non rimosso. Per rimuovere, controlla cosa è cerchiato e tocca «Remove».
+lasso-remove-tap = Non rimosso. Per rimuovere, controlla cosa è cerchiato e tocca «Rimuovi».
+ipad-remove = Rimuovi
