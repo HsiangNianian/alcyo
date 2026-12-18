@@ -14,8 +14,18 @@
 //! A line that says a rename or another name in words (改名, 又称, renamed, also called…) is taken at its word. An other
 //! name or new name found to name another entity becomes a node of its own, where the node is (its group, its topic),
 //! not a name of this one. Plain renames, versions, times, dates, numbers and amounts are left as they are.
+//!
+//! Two more, with who said what ([`keep_apart_from`]), from the same meeting heard as it was (2026-12-18): after
+//! "002小区业主A。" from B, A's "物业主管。" (its own number lost) made B's entry "002小区业主A（物业主管）", and a later
+//! "005小区业主C" was put under 002. Taken from nobody's words:
+//! - words added to an entry with a code, raised by someone else than who speaks now, by a line that neither names
+//!   it (its code, letter, name or kind of thing) nor says a rename or that they are one: the words are not added, and
+//!   nothing is guessed in their place;
+//! - one lettered or numbered entry put under another of the same kind, by a line that does not name the one above:
+//!   put beside it instead, as [`keep_apart`] does.
 
-use crate::graph::{parse_ops, Graph, Op, Ref};
+use crate::graph::{parse_ops, Graph, Node, Op, Ref};
+use crate::speakers::by_of_node;
 
 /// What tells a label's entity apart: its codes and letters, as above, and the rest of it, without them.
 #[derive(Debug, Default, PartialEq)]
@@ -69,10 +79,30 @@ pub fn tags(label: &str) -> Tags {
 }
 
 /// Words that say a rename or another name outright: such a line is taken at its word.
-const SAID_SO: [&str; 22] = [
-    "改名", "更名", "改叫", "改成", "改为", "换成", "换编号", "改编号", "编号改", "又称", "也叫", "也称", "别名", "简称", "renamed", "rename",
-    "now called", "also called", "also known", "aka", "a.k.a", "same as",
+const SAID_SO: [&str; 30] = [
+    "改名", "更名", "改叫", "改成", "改为", "换成", "换编号", "改编号", "编号改", "又称", "也叫", "也称", "别名", "简称", "兼任", "兼职", "同一个人", "同一人",
+    "renamed", "rename", "now called", "also called", "also known", "aka", "a.k.a", "same as", "same person", "doubles as", "also serves", "is also",
 ];
+
+fn says_so(said: &str) -> bool {
+    let lower = said.to_lowercase();
+    SAID_SO.iter().any(|w| lower.contains(w))
+}
+
+/// Whether the line said names an entry called by `names`: one of them as written, its code or letter, or, with
+/// `kind`, the kind of thing it is (its words without them, two characters and more).
+fn names_it(names: &[&str], said: &str, kind: bool) -> bool {
+    let heard = tags(said);
+    let plain: String = said.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+    names.iter().any(|n| {
+        let t = tags(n);
+        said.contains(n) || t.codes.iter().any(|c| heard.codes.contains(c)) || t.letters.iter().any(|l| heard.letters.contains(l)) || (kind && t.rest.chars().count() >= 2 && plain.contains(&t.rest))
+    })
+}
+
+fn names_of(node: &Node) -> Vec<&str> {
+    std::iter::once(node.label.as_str()).chain(node.aliases.iter().map(String::as_str)).collect()
+}
 
 /// Whether `name` names another entity than one called by `names`, the line said being `said`: see the module.
 pub fn another(names: &[&str], name: &str, said: &str) -> bool {
@@ -80,8 +110,7 @@ pub fn another(names: &[&str], name: &str, said: &str) -> bool {
     if !new.any() {
         return false;
     }
-    let lower = said.to_lowercase();
-    if SAID_SO.iter().any(|w| lower.contains(w)) {
+    if says_so(said) {
         return false;
     }
     let had: Vec<Tags> = names.iter().map(|n| tags(n)).filter(Tags::any).collect();
@@ -102,7 +131,13 @@ pub fn another(names: &[&str], name: &str, said: &str) -> bool {
 /// under that name is only dropped. The rest of the reply is kept as it was, in order. A reply giving no names, as
 /// most do, is returned as it is, the board not copied.
 pub fn keep_apart(ops: &str, graph: &Graph, said: &str) -> String {
-    let names = |line: &str| matches!(line.trim_start().split_whitespace().next(), Some("A" | "R"));
+    keep_apart_from(ops, graph, said, None)
+}
+
+/// [`keep_apart`], knowing who said the line (`speaker`, as the transcript names them): see the module. With no
+/// speaker, or none on the board's entries (`by`), only [`keep_apart`]'s cases apply.
+pub fn keep_apart_from(ops: &str, graph: &Graph, said: &str, speaker: Option<&str>) -> String {
+    let names = |line: &str| matches!(line.trim_start().split_whitespace().next(), Some("A" | "R" | "L"));
     if !ops.lines().any(names) {
         return ops.to_string();
     }
@@ -111,7 +146,9 @@ pub fn keep_apart(ops: &str, graph: &Graph, said: &str) -> String {
     for line in ops.lines() {
         let parsed = parse_ops(line);
         let changed = match parsed.as_slice() {
-            [Op::A(target, name) | Op::R(target, name)] => apart(&board, target, name, said),
+            [Op::R(target, name)] => apart(&board, target, name, said).or_else(|| unclaimed(&board, target, name, said, speaker)),
+            [Op::A(target, name)] => apart(&board, target, name, said),
+            [Op::L(parent, name)] => nested(&board, parent, name, said),
             _ => None,
         };
         match changed {
@@ -137,6 +174,36 @@ fn apart(board: &Graph, target: &Ref, name: &str, said: &str) -> Option<Option<S
     if !another(&names, name, said) {
         return None;
     }
+    beside(board, node, name)
+}
+
+/// Words added to an entry with a code that the line gives no ground for (see the module): not added.
+fn unclaimed(board: &Graph, target: &Ref, name: &str, said: &str, speaker: Option<&str>) -> Option<Option<String>> {
+    let id = board.peek(target)?;
+    let node = board.nodes.iter().find(|n| n.id == id)?;
+    let (by, speaker) = (by_of_node(node)?, speaker?);
+    let added = name != node.label && name.contains(node.label.as_str());
+    let ours = by == speaker || tags(&node.label).codes.is_empty() || says_so(said) || names_it(&names_of(node), said, true);
+    (added && !ours).then_some(None)
+}
+
+/// One lettered or numbered entry put under another of the same kind, the line not naming the one above (see the
+/// module): beside it instead.
+fn nested(board: &Graph, parent: &Ref, name: &str, said: &str) -> Option<Option<String>> {
+    let id = board.peek(parent)?;
+    let node = board.nodes.iter().find(|n| n.id == id)?;
+    let names = names_of(node);
+    let same_kind = tags(&node.label).rest == tags(name).rest;
+    // Of the same kind, the kind named is the new one's as much: only the one above named as itself counts.
+    if !same_kind || !another(&names, name, said) || names_it(&names, said, false) {
+        return None;
+    }
+    beside(board, node, name)
+}
+
+/// `name`, found to be another entity than `node`, where `node` is: in its group, under its topic, or on its own; or
+/// nothing, when it is on the board already.
+fn beside(board: &Graph, node: &Node, name: &str) -> Option<Option<String>> {
     if board.peek(&Ref::Name(name.to_string())).is_some() {
         return Some(None);
     }
@@ -246,4 +313,75 @@ mod tests {
         let plain = "T 「安保」\nL 「安保」 「门禁」";
         assert_eq!(keep_apart(plain, &board("G 「业主」 「002小区业主A」"), ""), plain);
     }
+
+    fn raised(mut g: Graph, by: &[&str]) -> Graph {
+        for (node, who) in g.nodes.iter_mut().zip(by) {
+            node.extra.insert("by".into(), serde_json::Value::from(*who));
+        }
+        g
+    }
+
+    /// The meeting's first ten lines as heard live (2026-12-18), with what the model wrote for each; an empty reply
+    /// holds its line for the next, as the app batches them, and who raised each entry is found as the app finds it.
+    #[test]
+    fn a_line_naming_nobody_neither_adds_to_nor_nests_under_another_s_entry() {
+        use crate::graph::Utterance;
+        use crate::speakers::attribute;
+        let heard = [
+            ("A", "001物业经理。", "A 「001」 「物业经理」"),
+            ("B", "002小区业主A。", ""),
+            ("A", "はい", "G 「业主」 「002小区业主A」"),
+            ("A", "物业主管。", "R n1 「002小区业主A（物业主管）」"),
+            ("C", "004小区业主B。", "G 「业主」 「004小区业主B」"),
+            ("D", "005小区业主C。", ""),
+            ("D", "啊，我们。", ""),
+            ("A", "今天呢我们。", ""),
+            ("D", "物业把这个。", ""),
+            ("A", "はい", "L n1 「005小区业主C」"),
+        ];
+        let (mut g, mut turn) = (Graph::default(), vec![]);
+        for (who, text, ops) in heard {
+            turn.push(Utterance { speaker: Some(who.into()), text: text.into(), pointing: vec![] });
+            if ops.is_empty() {
+                continue;
+            }
+            let before = g.clone();
+            g.apply(&parse_ops(&keep_apart_from(ops, &g, text, Some(who))));
+            attribute(&before, &mut g, &turn);
+            turn.clear();
+        }
+        let owners: Vec<(&str, Option<&str>, Option<&str>, Option<&str>)> =
+            g.nodes.iter().filter(|n| n.label.contains("业主")).map(|n| (n.label.as_str(), n.group.as_deref(), n.parent.as_deref(), by_of_node(n))).collect();
+        assert_eq!(owners, [("002小区业主A", Some("g1"), None, Some("B")), ("004小区业主B", Some("g1"), None, Some("C")), ("005小区业主C", Some("g1"), None, Some("D"))]);
+        assert!(g.nodes.iter().filter(|n| n.label.contains("业主")).all(|n| n.aliases.is_empty()), "no one made another's other name");
+    }
+
+    /// What a line does give ground for still goes on: said by who raised it, naming it (its code, letter or kind), a
+    /// role or one person said outright; and not knowing who speaks, or who raised it, changes nothing.
+    #[test]
+    fn words_with_ground_still_go_on_an_entry() {
+        let owners = raised(board("G 「业主」 「002小区业主A」\nG 「业主」 「004小区业主B」"), &["B", "C"]);
+        let role = "R n1 「002小区业主A（物业主管）」";
+        for (who, said) in [("B", "物业主管。"), ("A", "002也是物业主管。"), ("A", "业主A是物业主管。"), ("A", "小区业主那位是物业主管。"), ("A", "他兼任物业主管。"), ("A", "他俩是同一个人。")] {
+            assert_eq!(keep_apart_from(role, &owners, said, Some(who)), role, "{who}: {said}");
+        }
+        assert_eq!(keep_apart_from(role, &owners, "物业主管。", None), role);
+        assert_eq!(keep_apart_from(role, &board("G 「业主」 「002小区业主A」"), "物业主管。", Some("A")), role, "no one known to have raised it");
+        assert_eq!(keep_apart(role, &owners, "物业主管。"), role);
+        // No code: a lettered plan recommended by someone else. A room renumbered, its words not added to.
+        let plan = "R n1 「方案A（推荐）」";
+        assert_eq!(keep_apart_from(plan, &raised(board("N 「方案A」"), &["B"]), "推荐。", Some("C")), plan);
+        let room = raised(board("N 「002会议室」"), &["B"]);
+        assert_eq!(keep_apart_from("R n1 「003会议室」", &room, "会议室是003。", Some("C")), "R n1 「003会议室」");
+        // Put under an entry the line names, of another kind, or numbered alike with no letter: stands.
+        let under = "L n1 「005小区业主C」";
+        assert_eq!(keep_apart_from(under, &owners, "005是002的家属。", Some("A")), under);
+        assert_eq!(keep_apart_from("L n1 「003会议室」", &room, "下面还有003会议室。", Some("A")), "L n1 「003会议室」");
+        assert_eq!(keep_apart_from("L n1 「Step B」", &board("N 「Plan A」"), "Step B.", Some("A")), "L n1 「Step B」");
+        // Naming only the new one, of the same kind, is not naming the one above: beside it.
+        assert_eq!(keep_apart_from(under, &owners, "005小区业主C。", Some("D")), "G 「业主」 「005小区业主C」");
+        // Words added with no ground: not added, and nothing guessed in their place.
+        assert_eq!(keep_apart_from(&format!("T 「安保」\n{role}"), &owners, "物业主管。", Some("A")), "T 「安保」");
+    }
 }
+
