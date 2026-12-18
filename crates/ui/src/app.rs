@@ -2418,6 +2418,32 @@ fn transcript_follows(follow: bool, items: usize, scrolled: bool, gap: Option<Pi
     }
 }
 
+/// How two boards differ, for whether an undo keeps the view ([`board_difference`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Difference {
+    /// Not at all.
+    Nothing,
+    /// Only in what was drawn or rubbed out by hand.
+    HandInk,
+    /// In what is written, linked, grouped or kept beside.
+    More,
+}
+
+/// How `a` differs from `b`, compared where they lie: nothing copied or written out. Nodes, links and groups in
+/// order, the counts, and every other key kept beside the board by its name, whatever order it was kept in; the
+/// strokes (`annotations`) only to tell no difference from the hand's.
+fn board_difference(a: &Graph, b: &Graph) -> Difference {
+    let rest = |g: &Graph| g.extra.iter().filter(|(k, _)| k.as_str() != "annotations").count();
+    let same_rest = rest(a) == rest(b) && a.extra.iter().filter(|(k, _)| k.as_str() != "annotations").all(|(k, v)| b.extra.get(k) == Some(v));
+    if a.nodes != b.nodes || a.edges != b.edges || a.groups != b.groups || a.next_node != b.next_node || a.next_group != b.next_group || !same_rest {
+        Difference::More
+    } else if a.extra.get("annotations") == b.extra.get("annotations") {
+        Difference::Nothing
+    } else {
+        Difference::HandInk
+    }
+}
+
 /// One frame of easing the transcript to its end ([`Workbench::follow_transcript`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum FollowStep {
@@ -7075,6 +7101,10 @@ impl Workbench {
             self.session().set_graph(snap.graph.clone());
             self.next_batch += 1;
             let mut ink = self.ink.borrow_mut();
+            // A stroke or a rub undone or done again is a hand on the board in view, as it was when made: the view
+            // stays where it is, zoomed as it was, and the board is not packed anew. Anything else steps as before.
+            let by_hand = snap.lines.is_empty() && snap.pages.is_empty() && ink.graph.as_ref().is_some_and(|shown| board_difference(shown, &snap.graph) == Difference::HandInk);
+            ink.by_hand |= by_hand;
             ink.board.restore(&snap.memory);
             ink.update(&snap.graph, self.next_batch);
             drop(ink);
@@ -14620,6 +14650,39 @@ mod tests {
         for key in ["recording-wav", "recording-wav-wait", "recording-wav-none", "recording-wav-hint", "exp-wav-short"] {
             assert_ne!(crate::i18n::t(key), key, "{key} is said");
         }
+    }
+
+    /// Undoing or redoing a stroke, or a rub, changes only the hand's ink: the view is kept for it. A change to what
+    /// is written is not one, and the board follows as ever.
+    #[test]
+    fn a_stroke_undone_is_only_the_hands_ink() {
+        use super::{board_difference as diff, Difference::*};
+        use alcyo_board::graph::{parse_ops, Annotation, Graph};
+        let mut before = Graph::default();
+        before.apply(&parse_ops("T 「发布」\nL 「发布」 「登录页」"));
+        let mut drawn = before.clone();
+        drawn.annotate(Annotation { tool: "pen-black".into(), points: vec![[10.0, 10.0], [40.0, 30.0]], ..Default::default() });
+        assert_eq!(diff(&drawn, &before), HandInk, "the stroke undone");
+        assert_eq!(diff(&before, &drawn), HandInk, "and done again");
+        assert_eq!(diff(&before, &before.clone()), Nothing);
+        let mut written = drawn.clone();
+        written.apply(&parse_ops("L 「发布」 「注册页」"));
+        assert_eq!(diff(&drawn, &written), More, "a line added is not the hand's");
+        let mut renamed = before.clone();
+        renamed.apply(&parse_ops("R n2 「登录」"));
+        assert_eq!(diff(&before, &renamed), More);
+        // Something else kept beside the board, unknown here: by its name and value, in whatever order it was kept.
+        let mut kept = drawn.clone();
+        kept.extra.insert("theme".into(), serde_json::json!({ "a": 1, "b": 2 }));
+        kept.extra.insert("pageSrc".into(), serde_json::json!("p1"));
+        let mut reordered = before.clone();
+        reordered.extra.insert("pageSrc".into(), serde_json::json!("p1"));
+        reordered.extra.insert("theme".into(), serde_json::json!({ "b": 2, "a": 1 }));
+        assert_eq!(diff(&kept, &reordered), HandInk, "the same keys, kept in another order");
+        reordered.extra.insert("theme".into(), serde_json::json!({ "a": 1, "b": 3 }));
+        assert_eq!(diff(&kept, &reordered), More, "a value changed");
+        reordered.extra.remove("theme");
+        assert_eq!(diff(&kept, &reordered), More, "a key gone");
     }
 
     use super::{bar_speakers, dock_plan, encloses, erased, owner_of, page_ranges, zoomed, Mic, View, MAX_ZOOM};
