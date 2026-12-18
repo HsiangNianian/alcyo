@@ -1439,7 +1439,9 @@ pub(super) fn lasso_still_holds(said_over: &[String], said_in: super::ipad_circl
 
 #[cfg(test)]
 mod tests {
-    use super::{circle_button_rows, circle_card_h, circle_escape, circle_card_place, circle_gap, group_is_plain, lasso_still_holds, last_line_gives_way, CircleTail, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H};
+    use super::{circle_button_rows, circle_card_h, circle_escape, circle_card_place, circle_gap, group_is_plain, lasso_still_holds, last_line_gives_way, reason_beside_words, spoken_removes, CircleTail, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H, SPOKEN_REMOVE};
+    use alcyo_agent::lasso::Verb;
+    use alcyo_board::graph::{Op, Ref};
 
     /// Five lines of plain text circled (tiny3): Group would show nothing, so it is not offered and not made when
     /// said or typed; with a topic among them, it is as before.
@@ -1537,8 +1539,8 @@ mod tests {
         assert_eq!((placed.0, placed.2), (70.0, 230.0));
     }
 
-    /// Seen: "不要把这项删除" removed what was circled, unasked. Spoken, no removal is done: not the word for it, not
-    /// a removal the model read, alone or with other changes. Everything else said is done as before.
+    /// Seen: a removal said, refused, its reason ran past the card and the transcript panel. A long reason is never put
+    /// on one line beside the words.
     #[test]
     fn a_long_reason_is_wrapped_not_put_beside_the_words() {
         assert!(reason_beside_words("lasso-not-understood"));
@@ -1547,6 +1549,8 @@ mod tests {
         }
     }
 
+    /// Seen: "不要把这项删除" removed what was circled, unasked. Spoken, no removal is done: not the word for it, not
+    /// a removal the model read, alone or with other changes. Everything else said is done as before.
     #[test]
     fn a_removal_spoken_is_never_done() {
         let d = |id: &str| Op::D(Ref::Id(id.into()));
