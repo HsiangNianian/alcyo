@@ -220,6 +220,13 @@ fn main_window_place(visible: Option<[f32; 4]>, windows: bool) -> ([f32; 4], boo
     ([corner[0] + left + ((room_w - width) / 2.0).max(0.0), corner[1] + top + ((room_h - height) / 2.0).max(0.0), width, height], windows)
 }
 
+/// Whether placing an import waits for the board model to draw the lines still waiting: only into this meeting,
+/// whose board the document's card goes on. As a new meeting it leaves this one as a new meeting does, its lines
+/// kept as they are: the last sentence, come while the import waited for it, still being drawn must not stop it.
+fn import_waits_for_drawing(fresh: bool, lines: &[serde_json::Value]) -> bool {
+    !fresh && lines.iter().any(|l| l["ms"].is_null() && !l["manual"].as_bool().unwrap_or(false))
+}
+
 /// Whether a sentence heard ends the draft shown: one of this meeting's, for the stretch drafted or a later one.
 fn ends_draft(draft: Option<usize>, sentence: usize, this_meeting: bool) -> bool {
     this_meeting && draft.is_some_and(|d| sentence >= d)
@@ -6192,7 +6199,7 @@ impl Workbench {
 
     fn place_read_import(&mut self, fresh: bool, cx: &mut Context<Self>) {
         self.exit_replay(cx);
-        if self.live.lines.iter().any(|l| l["ms"].is_null() && !l["manual"].as_bool().unwrap_or(false)) {
+        if import_waits_for_drawing(fresh, &self.live.lines) {
             self.notice = Some(t("the-model-is-still-drawing").into());
             cx.notify();
             return;
@@ -6225,7 +6232,9 @@ impl Workbench {
                     if !fresh {
                         self.live = keep;
                     }
+                    // The preview back on screen, its pages as chosen, to try again (after a wait it was put away).
                     self.import = ImportState::Ready(preview);
+                    self.panel = Panel::Import;
                     cx.notify();
                     return;
                 }
@@ -14280,6 +14289,18 @@ mod tests {
         // Not known: as it always was.
         assert_eq!(main_window_place(None, true), ([0.0, 0.0, 1360.0, 860.0], false));
         assert_eq!(main_window_place(Some([0.0, 0.0, 0.0, 0.0]), true), ([0.0, 0.0, 1360.0, 860.0], false));
+    }
+
+    /// Seen: importing as a new meeting while listening waited for the last sentence, which came and was still being
+    /// drawn, and then the import stopped on that, the panel gone and nothing made.
+    #[test]
+    fn an_import_as_a_new_meeting_does_not_wait_for_this_ones_drawing() {
+        use super::import_waits_for_drawing;
+        let drawing = [serde_json::json!({ "text": "末句", "ms": null })];
+        let drawn = [serde_json::json!({ "text": "末句", "ms": 1200 }), serde_json::json!({ "text": "typed", "ms": null, "manual": true })];
+        assert!(!import_waits_for_drawing(true, &drawing), "a new meeting: this one's last line is kept as it is");
+        assert!(import_waits_for_drawing(false, &drawing), "into this meeting: its board is still being drawn");
+        assert!(!import_waits_for_drawing(false, &drawn));
     }
 
     #[test]
