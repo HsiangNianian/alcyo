@@ -10769,7 +10769,10 @@ impl Workbench {
             );
         let speakers = self.live.speakers();
         self.ink.borrow_mut().trace = self.traced_speaker().map(|who| (who.clone(), speaker_marker(&speakers, who)));
-        self.ink.borrow_mut().glow = if crate::platform::ipad_layout() { self.edit_glow() } else { None };
+        // What a line's menu, its editing or the lines picked drew, and what is being redrawn, glows on the board, on the
+        // desktop as on the iPad; folded away, the row that opens its list does (Ink::node_areas). None with nothing
+        // open, so the board is not searched then.
+        self.ink.borrow_mut().glow = self.edit_glow();
         let toolbar = {
             let ink = self.ink.borrow();
             ink.toolbar_at().zip(ink.selected.clone())
