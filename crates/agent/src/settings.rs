@@ -79,7 +79,8 @@ pub struct Settings {
     pub pencil_only: bool,
     /// On the iPad: the board floats over other apps (Picture in Picture) when Alcyo is left while listening.
     pub float_on_leave: bool,
-    /// On the iPad: what a double tap on the Pencil does: "undo", "eraser", "tools" or "off".
+    /// On the iPad: what a double tap on the Pencil does: "undo", "eraser", "tools" or "off". The eraser and back
+    /// unless set otherwise, as in Apple's own apps; whatever is saved is kept, "undo" too.
     pub pencil_double_tap: String,
     /// On the iPad: what squeezing a Pencil Pro does: "tools", "undo", "eraser" or "off".
     pub pencil_squeeze: String,
@@ -100,7 +101,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { base_url: String::new(), api_key: String::new(), model: String::new(), api: String::new(), enabled: false, diarize: true, recognise_people: true, turn_pages: false, glossary: String::new(), templates: vec![], system_speech: false, speech_language: "auto".into(), interface_language: "en".into(), appearance: "auto".into(), listen: "microphone".into(), input: String::new(), computer: String::new(), meeting_search: true, messy: 0.0, sidebar_hidden: false, minimap_hidden: false, minimap_at: None, folded_groups: vec![], shortcuts: vec![], proxy: "system".into(), proxy_url: String::new(), proxy_user: String::new(), proxy_password: String::new(), keep_audio: true, reduce_motion: false, fade_tools: true, keep_screen_on: true, pencil_only: true, float_on_leave: false, pencil_double_tap: "undo".into(), pencil_squeeze: "tools".into(), onboarded: false, replay_muted: false, pen: Value::Null, panels: Value::Null, scenes: Value::Null }
+        Self { base_url: String::new(), api_key: String::new(), model: String::new(), api: String::new(), enabled: false, diarize: true, recognise_people: true, turn_pages: false, glossary: String::new(), templates: vec![], system_speech: false, speech_language: "auto".into(), interface_language: "en".into(), appearance: "auto".into(), listen: "microphone".into(), input: String::new(), computer: String::new(), meeting_search: true, messy: 0.0, sidebar_hidden: false, minimap_hidden: false, minimap_at: None, folded_groups: vec![], shortcuts: vec![], proxy: "system".into(), proxy_url: String::new(), proxy_user: String::new(), proxy_password: String::new(), keep_audio: true, reduce_motion: false, fade_tools: true, keep_screen_on: true, pencil_only: true, float_on_leave: false, pencil_double_tap: "eraser".into(), pencil_squeeze: "tools".into(), onboarded: false, replay_muted: false, pen: Value::Null, panels: Value::Null, scenes: Value::Null }
     }
 }
 
@@ -223,7 +224,7 @@ impl Settings {
             keep_screen_on: v["keepScreenOn"].as_bool().unwrap_or(true),
             pencil_only: v["pencilOnly"].as_bool().unwrap_or(true),
             float_on_leave: v["floatOnLeave"].as_bool().unwrap_or(false),
-            pencil_double_tap: v["pencilDoubleTap"].as_str().filter(|a| PENCIL_ACTIONS.contains(a)).unwrap_or("undo").to_string(),
+            pencil_double_tap: v["pencilDoubleTap"].as_str().filter(|a| PENCIL_ACTIONS.contains(a)).unwrap_or("eraser").to_string(),
             pencil_squeeze: v["pencilSqueeze"].as_str().filter(|a| PENCIL_ACTIONS.contains(a)).unwrap_or("tools").to_string(),
             onboarded: v["onboarded"].as_bool().unwrap_or(false),
             replay_muted: v["replayMuted"].as_bool().unwrap_or(false),
@@ -326,13 +327,24 @@ mod tests {
     fn the_ipads_settings_start_as_the_design_has_them() {
         let s = Settings::parse("{}");
         assert!(s.fade_tools && s.keep_screen_on && s.pencil_only && !s.onboarded && !s.float_on_leave);
-        assert_eq!((s.pencil_double_tap.as_str(), s.pencil_squeeze.as_str()), ("undo", "tools"));
+        assert_eq!((s.pencil_double_tap.as_str(), s.pencil_squeeze.as_str()), ("eraser", "tools"));
         assert_eq!(s, Settings::default());
         let s = Settings::parse(r#"{"fadeTools":false,"keepScreenOn":false,"pencilOnly":false,"pencilDoubleTap":"eraser","pencilSqueeze":"off","onboarded":true}"#);
         assert!(!s.fade_tools && !s.keep_screen_on && !s.pencil_only && s.onboarded);
         assert_eq!((s.pencil_double_tap.as_str(), s.pencil_squeeze.as_str()), ("eraser", "off"));
         // Something unknown is taken as the default rather than kept.
-        assert_eq!(Settings::parse(r#"{"pencilDoubleTap":"dance"}"#).pencil_double_tap, "undo");
+        assert_eq!(Settings::parse(r#"{"pencilDoubleTap":"dance"}"#).pencil_double_tap, "eraser");
+    }
+
+    /// The double tap takes up the eraser and puts it down when nothing is saved for it; whatever is saved is kept,
+    /// undo included, as an old file cannot say whether undo was picked. The squeeze is its own.
+    #[test]
+    fn a_double_tap_takes_the_eraser_unless_something_is_saved() {
+        for saved in ["undo", "tools", "off", "eraser"] {
+            assert_eq!(Settings::parse(&format!(r#"{{"pencilDoubleTap":"{saved}"}}"#)).pencil_double_tap, saved);
+        }
+        let s = Settings::parse(r#"{"pencilSqueeze":"undo"}"#);
+        assert_eq!((s.pencil_double_tap.as_str(), s.pencil_squeeze.as_str()), ("eraser", "undo"));
     }
 
     #[test]
@@ -349,7 +361,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("alcyo-settings-{}", std::process::id()));
         std::env::set_var("ALCYO_CONFIG", &dir);
-        let s = Settings { base_url: "https://x".into(), api_key: "sk-secret".into(), model: "m".into(), api: "anthropic".into(), enabled: true, diarize: false, recognise_people: false, turn_pages: true, glossary: "鉴权; API = A P I".into(), templates: vec![("Sprint review".into(), vec!["Done".into(), "Next".into()])], system_speech: true, speech_language: "ja-JP".into(), interface_language: "zh".into(), appearance: "dark".into(), listen: "both".into(), input: "pulse:mic".into(), computer: "pulse:sink.monitor".into(), meeting_search: false, messy: 0.25, sidebar_hidden: true, minimap_hidden: true, minimap_at: Some((false, true, 24.0, 80.5)), folded_groups: vec!["earlier".into(), "pinned".into()], shortcuts: vec![("map".into(), "mod-shift-m".into()), ("tidy".into(), "mod-t".into())], proxy: "custom".into(), proxy_url: "socks5://127.0.0.1:7891".into(), proxy_user: "me".into(), proxy_password: "p@ss".into(), keep_audio: false, reduce_motion: true, fade_tools: false, keep_screen_on: false, pencil_only: false, float_on_leave: true, pencil_double_tap: "eraser".into(), pencil_squeeze: "off".into(), onboarded: true, replay_muted: true, pen: json!({ "compact": true }), panels: json!({ "autoHide": true }), scenes: json!({ "default": "edu", "packs": { "edu": { "off": ["教研"], "own": ["韦达定理"], "people": 5 } } }) };
+        let s = Settings { base_url: "https://x".into(), api_key: "sk-secret".into(), model: "m".into(), api: "anthropic".into(), enabled: true, diarize: false, recognise_people: false, turn_pages: true, glossary: "鉴权; API = A P I".into(), templates: vec![("Sprint review".into(), vec!["Done".into(), "Next".into()])], system_speech: true, speech_language: "ja-JP".into(), interface_language: "zh".into(), appearance: "dark".into(), listen: "both".into(), input: "pulse:mic".into(), computer: "pulse:sink.monitor".into(), meeting_search: false, messy: 0.25, sidebar_hidden: true, minimap_hidden: true, minimap_at: Some((false, true, 24.0, 80.5)), folded_groups: vec!["earlier".into(), "pinned".into()], shortcuts: vec![("map".into(), "mod-shift-m".into()), ("tidy".into(), "mod-t".into())], proxy: "custom".into(), proxy_url: "socks5://127.0.0.1:7891".into(), proxy_user: "me".into(), proxy_password: "p@ss".into(), keep_audio: false, reduce_motion: true, fade_tools: false, keep_screen_on: false, pencil_only: false, float_on_leave: true, pencil_double_tap: "undo".into(), pencil_squeeze: "off".into(), onboarded: true, replay_muted: true, pen: json!({ "compact": true }), panels: json!({ "autoHide": true }), scenes: json!({ "default": "edu", "packs": { "edu": { "off": ["教研"], "own": ["韦达定理"], "people": 5 } } }) };
         s.save().unwrap();
         assert_eq!(Settings::load(), s);
         assert_eq!(fs::metadata(dir.join("remote.json")).unwrap().permissions().mode() & 0o777, 0o600);

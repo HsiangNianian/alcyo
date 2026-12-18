@@ -239,12 +239,9 @@ impl Workbench {
 
     /// The Pencil's double tap or squeeze set to the eraser: the eraser, or back to what was in hand before it.
     pub(super) fn rail_toggle_eraser(&mut self) {
-        if self.rail_tool() == Some(Tool::Eraser) {
-            let back = self.ipad.rail.before_eraser.take().filter(|t| *t != Tool::Eraser).unwrap_or(self.ipad.pens.last_ink);
-            self.rail_take(back);
-        } else {
-            self.rail_take(Tool::Eraser);
-        }
+        let now = self.rail_tool();
+        let before = if now == Some(Tool::Eraser) { self.ipad.rail.before_eraser.take() } else { None };
+        self.rail_take(rail::eraser_toggled(now, before, self.ipad.pens.last_ink));
     }
 
     /// Set the current ink tool's colour (taking it up again if the eraser or lasso was in hand).

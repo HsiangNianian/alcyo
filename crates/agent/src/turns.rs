@@ -32,6 +32,10 @@ pub trait Piece {
     fn span(&self) -> Option<(f64, f64)>;
     /// To be drawn at once: typed, or pointing at the board.
     fn urgent(&self) -> bool;
+    /// The meeting it was said in: pieces of two meetings are never one turn. One meeting, unless told.
+    fn meeting(&self) -> u64 {
+        0
+    }
 }
 
 /// What the board is asked about next: a turn to draw, with every piece that went into it or was said
@@ -82,6 +86,10 @@ impl<P: Piece> Assembler<P> {
     /// Take a piece. What is ready to draw comes back, oldest first; a piece that may be continued is held.
     pub fn push(&mut self, piece: P) -> Vec<Ready<P>> {
         let mut out = vec![];
+        // Another meeting's piece: what is held is handed on first, on its own, whoever speaks.
+        if self.pending.first().is_some_and(|held| held.meeting() != piece.meeting()) {
+            out.extend(self.flush());
+        }
         let text = piece.utterance().text.clone();
         let speaker = piece.utterance().speaker.clone();
         if piece.urgent() {
