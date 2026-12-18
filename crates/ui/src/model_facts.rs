@@ -40,7 +40,8 @@ impl Workbench {
     pub(super) fn model_facts(&self, id: &'static str, facts: Vec<Facts>, cx: &mut Context<Self>) -> AnyElement {
         let p = pal();
         let open = self.model_facts_open == Some(id);
-        // Fingers on the iPad: rows and links tall enough to tap.
+        // Fingers on the iPad: rows and links tall enough to tap (44 pt), each link a row of its own, so none covers
+        // another.
         let touch = crate::platform::ipad_layout();
         let size = if touch { 13.5 } else { 12.5 };
         let toggle = div()
@@ -63,7 +64,7 @@ impl Workbench {
                 .id(ElementId::Name(key.into()))
                 .flex()
                 .items_center()
-                .min_h(px(if touch { 36. } else { 20. }))
+                .min_h(px(if touch { 44. } else { 20. }))
                 .cursor_pointer()
                 .text_color(rgb(p.accent))
                 .child(format!("{label} ↗"))
@@ -92,7 +93,7 @@ impl Workbench {
                         .child(link(format!("{id}-{i}-page"), t("model-facts-page").to_string(), about.page, cx))
                         .when_some(about.conversion, |d, c| {
                             d.child(link(format!("{id}-{i}-conversion"), t("model-facts-converted").to_string(), c.url, cx))
-                                .when_some(c.terms, |d, (name, _)| d.child(div().text_color(rgb(p.faint)).child(ta!("model-facts-converted-terms", terms = name))))
+                                .when_some(c.terms, |d, (name, url)| d.child(link(format!("{id}-{i}-conversion-terms"), ta!("model-facts-converted-terms", terms = name), url, cx)))
                         })
                         .into_any_element()
                 })

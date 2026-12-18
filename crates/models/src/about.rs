@@ -97,7 +97,7 @@ pub static CAMPPLUS: About = About {
 pub static NEMOTRON_DIARIZATION: About = About {
     name: "Nemotron-3-Diarization · int8",
     page: "https://huggingface.co/nvidia/Nemotron-3-Diarization",
-    terms: Terms::Stated { name: "OpenMDW-1.1", url: "https://huggingface.co/nvidia/Nemotron-3-Diarization" },
+    terms: Terms::Stated { name: "OpenMDW-1.1", url: "https://openmdw.ai/license/1-1/" },
     conversion: Some(Conversion { url: "https://github.com/HsiangNianian/sherpa-onnx/releases/tag/alcyo-2.0.1-4", terms: None }),
 };
 pub static SILERO_VAD: About = About {
