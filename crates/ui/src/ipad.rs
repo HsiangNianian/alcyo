@@ -1457,8 +1457,9 @@ impl Workbench {
             .when_some(notices, |d, notices| d.child(div().absolute().top(px(notices_top)).left(px(offers_left)).right(px(offers_right)).child(notices)))
             .when_some(compact_bars, |d, bars| d.child(fade("ipad-fade-compact", bars)))
             .when_some(palette, |d, palette| d.child(fade("ipad-fade-palette", div().absolute().inset_0().child(palette))))
-            .when_some(circle_card, |d, card| d.child(card))
             .when_some(card, |d, card| d.child(card))
+            // Over the transcript, which it keeps clear of where it can: never hidden by it when it cannot.
+            .when_some(circle_card, |d, card| d.child(card))
             .when_some(import_card, |d, card| d.child(div().absolute().top(px(f.top() + 190.0)).left(px(left_room)).right(px(right_room)).flex().justify_center().child(card)))
             // Centred on the meeting's card, as the status pill is.
             .when_some(import_pill, |d, pill| d.child(div().absolute().top(px(f.top() + 10.0 + (CARD_H - 38.0) / 2.0)).left(px(left_room)).right(px(right_room)).flex().justify_center().child(pill)))

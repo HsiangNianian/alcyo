@@ -848,6 +848,7 @@ line-already-on-the-board = 板上已有
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = 收音前需要先下載語音包：語音包負責聽寫，板書模型負責上板。
 vp-board-model-apart = 板書模型另需下載，約 { $size }，在 設定 › 板書模型 中選擇。
+ipad-group = 分組
 ipad-join = 合為一個主題
 join-title = 合為一個主題
 join-message = 會在它們上面加一個新主題，各自下面的內容、標記和連線都保留。撤銷一次即可還原。
