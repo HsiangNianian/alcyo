@@ -1000,6 +1000,7 @@ circle-remove-uncircled = Esto también contiene cosas sin rodear. Rodéalas tam
 circle-edit-rename-one = Renombrar es para un solo elemento. Rodea solo el que quieras renombrar.
 circle-change-renamed = Renombrar «{ $from }» como «{ $to }»
 circle-change-added = Añadir «{ $label }»
+circle-change-added-under = Añadir «{ $label }» bajo «{ $under }»
 circle-change-marked = Marcar «{ $label }»: { $mark }
 circle-change-unmarked = Quitar la marca de «{ $label }»: { $mark }
 circle-change-grouped = Poner «{ $label }» en «{ $group }»

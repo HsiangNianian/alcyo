@@ -999,6 +999,7 @@ circle-remove-uncircled = Isto também contém itens não circulados. Circule-os
 circle-edit-rename-one = Renomear vale para um item só. Circule apenas o que quer renomear.
 circle-change-renamed = Renomear “{ $from }” para “{ $to }”
 circle-change-added = Adicionar “{ $label }”
+circle-change-added-under = Adicionar “{ $label }” sob “{ $under }”
 circle-change-marked = Marcar “{ $label }”: { $mark }
 circle-change-unmarked = Desmarcar “{ $label }”: { $mark }
 circle-change-grouped = Colocar “{ $label }” em “{ $group }”

@@ -462,7 +462,9 @@ impl Workbench {
     fn change_said(change: &Change) -> String {
         match change {
             Change::Renamed { from, to } => ta!("circle-change-renamed", from = from.clone(), to = to.clone()),
-            Change::Added { label, .. } => ta!("circle-change-added", label = label.clone()),
+            // Where it goes, when it goes under something: a note asked for over several goes under the first of them.
+            Change::Added { label, under: Some(under), .. } => ta!("circle-change-added-under", label = label.clone(), under = under.clone()),
+            Change::Added { label, under: None, .. } => ta!("circle-change-added", label = label.clone()),
             Change::Removed { label } => ta!("circle-change-removed", label = label.clone()),
             Change::Marked { label, mark } => ta!("circle-change-marked", label = label.clone(), mark = mark.clone()),
             Change::Unmarked { label, mark } => ta!("circle-change-unmarked", label = label.clone(), mark = mark.clone()),
@@ -631,6 +633,23 @@ pub(crate) fn keep_circled(pointed: &mut Vec<String>, ipad: bool) {
 #[cfg(test)]
 mod tests {
     use super::{hears_voice, host_of, keep_circled, line_takes_circle, model_may_take, read_here, still_holds, voice_hears_draft, voice_may_change, voice_takes, VoiceTake};
+
+    /// A note asked for over five circled goes under the first of them (pointed.first()); the preview says under
+    /// which, with what it says, however long. Something added under nothing reads as before.
+    #[test]
+    fn a_preview_says_where_an_addition_goes() {
+        use alcyo_board::graph::{Change, Kind};
+        let said = |change: &Change| super::Workbench::change_said(change);
+        let under = said(&Change::Added { kind: Kind::Note, label: "周五前完成".into(), under: Some("登录与注册".into()) });
+        assert!(under.contains("周五前完成") && under.contains("登录与注册"), "{under}");
+        let plain = said(&Change::Added { kind: Kind::Note, label: "周五前完成".into(), under: None });
+        assert_eq!(plain, crate::ta!("circle-change-added", label = "周五前完成".to_string()), "no under: as before");
+        assert_ne!(under, plain);
+        // Long words are said whole: the preview's list scrolls (circle-edit-words), nothing is cut here.
+        let long = "很长的备注".repeat(60);
+        let line = said(&Change::Added { kind: Kind::Note, label: long.clone(), under: Some("登录与注册".into()) });
+        assert!(line.contains(&long) && line.contains("登录与注册"));
+    }
 
     /// A request whose words were said never shows or makes a removal, alone or with anything else; typed, it may.
     #[test]

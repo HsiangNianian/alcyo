@@ -1000,6 +1000,7 @@ circle-remove-uncircled = Ceci contient aussi des éléments non entourés. Ento
 circle-edit-rename-one = Le renommage porte sur un seul élément. Entourez seulement celui à renommer.
 circle-change-renamed = Renommer « { $from } » en « { $to } »
 circle-change-added = Ajouter « { $label } »
+circle-change-added-under = Ajouter « { $label } » sous « { $under } »
 circle-change-marked = Marquer « { $label } » : { $mark }
 circle-change-unmarked = Retirer la marque de « { $label } » : { $mark }
 circle-change-grouped = Placer « { $label } » dans « { $group } »

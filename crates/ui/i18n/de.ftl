@@ -1003,6 +1003,7 @@ circle-remove-uncircled = Darin steckt auch nicht Eingekreistes. Auch das einkre
 circle-edit-rename-one = Umbenennen geht nur für ein Ding. Nur dieses eine einkreisen.
 circle-change-renamed = „{ $from }“ in „{ $to }“ umbenennen
 circle-change-added = „{ $label }“ hinzufügen
+circle-change-added-under = „{ $label }“ unter „{ $under }“ hinzufügen
 circle-change-marked = „{ $label }“ markieren: { $mark }
 circle-change-unmarked = Markierung von „{ $label }“ entfernen: { $mark }
 circle-change-grouped = „{ $label }“ in „{ $group }“ einordnen

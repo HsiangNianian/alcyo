@@ -895,6 +895,7 @@ circle-remove-uncircled = 囲んでいないものも含まれています。そ
 circle-edit-rename-one = 名前の変更は1つずつです。変更したいものだけを囲んでください。
 circle-change-renamed = 「{ $from }」を「{ $to }」に名前変更
 circle-change-added = 「{ $label }」を追加
+circle-change-added-under = 「{ $under }」の下に「{ $label }」を追加
 circle-change-marked = 「{ $label }」に印を付ける：{ $mark }
 circle-change-unmarked = 「{ $label }」の印を外す：{ $mark }
 circle-change-grouped = 「{ $label }」を「{ $group }」に入れる

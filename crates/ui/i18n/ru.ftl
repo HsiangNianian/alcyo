@@ -994,6 +994,7 @@ circle-remove-uncircled = Здесь есть и необведённое. Об�
 circle-edit-rename-one = Переименовать можно только один элемент. Обведите только его.
 circle-change-renamed = Переименовать «{ $from }» в «{ $to }»
 circle-change-added = Добавить «{ $label }»
+circle-change-added-under = Добавить «{ $label }» под «{ $under }»
 circle-change-marked = Отметить «{ $label }»: { $mark }
 circle-change-unmarked = Снять отметку с «{ $label }»: { $mark }
 circle-change-grouped = Поместить «{ $label }» в «{ $group }»
