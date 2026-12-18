@@ -709,6 +709,7 @@ circle-remove-uncircled = 还包含未圈中的内容，请一起圈选后再删
 circle-edit-rename-one = 改名一次只能改一项，请只圈要改名的那一项。
 circle-change-renamed = 把「{ $from }」改名为「{ $to }」
 circle-change-added = 添加「{ $label }」
+circle-change-added-under = 在「{ $under }」下添加「{ $label }」
 circle-change-removed = 删除「{ $label }」
 circle-change-marked = 给「{ $label }」加上{ $mark }
 circle-change-unmarked = 去掉「{ $label }」的{ $mark }

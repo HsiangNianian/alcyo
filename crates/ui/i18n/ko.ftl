@@ -895,6 +895,7 @@ circle-remove-uncircled = 감싸지 않은 항목도 들어 있습니다. 그것
 circle-edit-rename-one = 이름 변경은 한 항목만 됩니다. 바꿀 항목 하나만 감싸세요.
 circle-change-renamed = “{ $from }” 이름을 “{ $to }”(으)로 변경
 circle-change-added = “{ $label }” 추가
+circle-change-added-under = “{ $under }” 아래에 “{ $label }” 추가
 circle-change-marked = “{ $label }” 표시: { $mark }
 circle-change-unmarked = “{ $label }” 표시 해제: { $mark }
 circle-change-grouped = “{ $label }”을(를) “{ $group }”에 넣기

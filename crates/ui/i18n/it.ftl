@@ -1000,6 +1000,7 @@ circle-remove-uncircled = Qui dentro c’è anche altro non cerchiato. Cerchia a
 circle-edit-rename-one = Si rinomina un elemento alla volta. Cerchia solo quello da rinominare.
 circle-change-renamed = Rinomina «{ $from }» in «{ $to }»
 circle-change-added = Aggiungi «{ $label }»
+circle-change-added-under = Aggiungi «{ $label }» sotto «{ $under }»
 circle-change-marked = Segna «{ $label }»: { $mark }
 circle-change-unmarked = Togli il segno da «{ $label }»: { $mark }
 circle-change-grouped = Metti «{ $label }» in «{ $group }»
