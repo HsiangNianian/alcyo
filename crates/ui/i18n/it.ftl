@@ -139,6 +139,7 @@ no-usable-font-was-found = Non è stato trovato un font utilizzabile, quindi rie
 show-in-folder = Mostra nella cartella
 could-not-export = Impossibile esportare: { $error }
 free-edit-content-is-not = I contenuti a modifica libera non sono inclusi.
+export-circle-voice-warning = Questa riunione ha usato comandi vocali su una selezione. Le registrazioni precedenti potrebbero contenerli ancora: ascolta prima di condividere un file con l’audio.
 putting-it-together = Composizione…
 writing = Stesura…
 the-meeting-has-moved-on = La riunione è andata avanti

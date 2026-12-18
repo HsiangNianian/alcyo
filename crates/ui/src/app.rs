@@ -9712,6 +9712,11 @@ impl Workbench {
             .flex()
             .flex_col()
             .gap_2()
+            // Sound kept with a command said over a circle marked in it: before any format, as an older version may have
+            // left the command in it.
+            .when(self.live.sound_may_hold_commands(), |d| {
+                d.child(div().id("export-circle-voice").px_3().py_2().rounded(px(4.)).border_1().border_color(rgb(pal().warning)).text_small().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(rgb(pal().warning)).child(t("export-circle-voice-warning")))
+            })
             .when(self.live.read_only == Some(ViewOnly::ImportedContent), |d| {
                 d.child(div().text_small().text_color(rgb(pal().warning)).child(t("free-edit-content-is-not")))
             })

@@ -139,6 +139,7 @@ no-usable-font-was-found = 사용할 수 있는 글꼴이 없어 이 PDF에는 �
 show-in-folder = 폴더에서 보기
 could-not-export = 내보내지 못했습니다: { $error }
 free-edit-content-is-not = 자유 편집 내용은 포함되지 않습니다.
+export-circle-voice-warning = 이 회의에서는 음성 동그라미 선택을 사용했습니다. 이전 녹음에 명령이 남아 있을 수 있으니 소리가 있는 파일을 공유하기 전에 먼저 들어 보세요.
 putting-it-together = 종합하는 중…
 writing = 작성하는 중…
 the-meeting-has-moved-on = 회의에 새 내용이 생겼습니다

@@ -28,6 +28,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             let dir = meeting.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
             let files = live.audio().into_iter().map(|(name, start, ms)| Ok((Some(alcyo_meetings::audio_path_in(dir, &id, &name)?), start, ms))).collect::<Result<Vec<_>>>()?;
             let written = alcyo_keep::wav::write_wav(&files, &live.hushed(), path, &[meeting.as_path()])?;
+            // To stderr only, as for the other files with sound: stdout stays one line of JSON per file.
+            if live.sound_may_hold_commands() {
+                eprintln!("warning: {out}: this meeting used spoken circle commands; older recordings may still contain them. Listen before sharing a file with sound.");
+            }
             println!("{{\"file\":{},\"samples\":{},\"ms\":{}}}", serde_json::Value::from(out.as_str()), written.samples, written.ms.round());
             continue;
         }
@@ -42,6 +46,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         if (kind.needs_sound() || kind == Kind::ReplayPage) && !files.is_empty() {
             let (mut samples, pieces) = alcyo_keep::read_pieces(&files);
             alcyo_keep::hush(&mut samples, &pieces, &live.hushed());
+            // To stderr only: stdout stays one line of JSON per file.
+            if live.sound_may_hold_commands() {
+                eprintln!("warning: {out}: this meeting used spoken circle commands; older recordings may still contain them. Listen before sharing a file with sound.");
+            }
             let encoded = alcyo_keep::encode(&samples)?;
             frozen.sound = Some(Sound { pieces, head: encoded.head, pre_skip: encoded.pre_skip, packet_ms: alcyo_keep::PACKET_MS, packets: encoded.packets, samples });
         }
