@@ -8537,11 +8537,6 @@ impl Workbench {
             return vec![];
         }
         let mut ink = self.ink.borrow_mut();
-        // More circled on the iPad than a line can point at: the line goes as a line, pointing at nothing, and the
-        // circle stays for the card, rather than send the model part of it.
-        if crate::platform::ipad_layout() && !ipad_circle_edit::model_may_take(ink.pointed.len()) {
-            return vec![];
-        }
         let pointed = std::mem::take(&mut ink.pointed);
         ink.clear_circles();
         pointed
