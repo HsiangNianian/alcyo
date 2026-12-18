@@ -4809,7 +4809,10 @@ impl Workbench {
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, updates) = channel();
         let stop = cancel.clone();
+        // Every try is this meeting's however late it ends, and owned only while it is the one shown.
+        let owner = alcyo_diag::Owner::of(self.live.id());
         std::thread::spawn(move || {
+            let _owner = owner.enter();
             let _busy = model.busy();
             let (_, result) = model.ask(
                 || !stop.load(Ordering::Relaxed),
@@ -5505,6 +5508,7 @@ impl Workbench {
         self.replay = None;
         self.live.fork_page(at, memory, &note);
         let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        alcyo_diag::set_meeting(Some(self.live.id()));
         self.session().open(self.live.graph.clone(), history);
         self.ink.borrow_mut().open(&self.live.graph, &self.live.memory);
         self.show_page_image();
@@ -6394,6 +6398,8 @@ impl Workbench {
         // A saved meeting comes on screen quiet: a stray press just now does not start listening (ipad.rs).
         self.ipad.shown_at = live.has_content().then(Instant::now);
         let history: Vec<Utterance> = live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        // The work asked from now on is the meeting shown's in the diagnostic events, before the next frame says so.
+        alcyo_diag::set_meeting(Some(live.id()));
         self.session().open(live.graph.clone(), history);
         self.session().set_references(references_of(&live.boards()));
         self.ink.borrow_mut().open(&live.graph, &live.memory);
@@ -6444,6 +6450,7 @@ impl Workbench {
     /// on, and sound is still heard for it.
     fn reshow(&mut self) {
         let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        alcyo_diag::set_meeting(Some(self.live.id()));
         self.session().open(self.live.graph.clone(), history);
         self.session().set_references(references_of(&self.live.boards()));
         self.ink.borrow_mut().open(&self.live.graph, &self.live.memory);
@@ -6596,6 +6603,7 @@ impl Workbench {
         self.topic_hint = None;
         self.page_quiet = QUIET_AFTER_TURNING;
         let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        alcyo_diag::set_meeting(Some(self.live.id()));
         self.session().open(self.live.graph.clone(), history);
         self.ink.borrow_mut().open(&self.live.graph, &self.live.memory);
         self.show_page_image();
@@ -6616,6 +6624,7 @@ impl Workbench {
         self.page_hint = None;
         self.page_quiet = QUIET_AFTER_TURNING;
         let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        alcyo_diag::set_meeting(Some(self.live.id()));
         self.session().open(self.live.graph.clone(), history);
         self.ink.borrow_mut().open(&self.live.graph, &self.live.memory);
         self.show_page_image();
@@ -6666,6 +6675,7 @@ impl Workbench {
         self.page_hint = None;
         self.topic_hint = None;
         let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        alcyo_diag::set_meeting(Some(self.live.id()));
         self.session().open(self.live.graph.clone(), history);
         self.ink.borrow_mut().open(&self.live.graph, &self.live.memory);
         self.show_page_image();
@@ -14707,6 +14717,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             let Prepared { mut state, live, library, pinned, .. } = prepared;
             state.set_map(!settings.minimap_hidden);
             let history: Vec<Utterance> = live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+            alcyo_diag::set_meeting(Some(live.id()));
             pipeline.session().open(live.graph.clone(), history);
             pipeline.start_script();
             let ink = Rc::new(RefCell::new(state));

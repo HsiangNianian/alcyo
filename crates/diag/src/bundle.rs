@@ -13,13 +13,19 @@
 //! board/consolidations.jsonl    each rewrite of the board: before, after, how long
 //! board/redraws.jsonl           each redraw after an edit of the transcript: scope, request, before, after
 //! events/events.jsonl           the events of the meeting's time, filtered to it ([`crate::event`])
-//! logs/app.log                  the app log of the meeting's time
+//! logs/app.log                  when each line of the app log was written in the meeting's time, and how long
 //! config/…                      every settings file, secrets masked ([`crate::redact`])
 //! audio/audio-….opus            the meeting's sound, when it was kept and is asked for
 //! ```
 //!
 //! A meeting's time runs from when it began (or its first line) to its last change, or to now while it is open, a
 //! minute either side; "the last N minutes" keeps only the end of it. Events put down to another meeting are left out.
+//!
+//! What the model was told and said, a board before and after, and the error of a model's work go in only from events
+//! known to be this meeting's ([`crate::Owner`]): an event of no meeting, one written before owners were (whose
+//! meeting was the one open when it ended), or one whose meeting was left before it ended keeps its sizes and times
+//! alone. The app log says no meeting, so none of its words goes in: only when each line was written and how long
+//! it was, as its first line says. The logs themselves stay as they are.
 
 use crate::device::ModelFile;
 use crate::redact;
@@ -85,6 +91,8 @@ pub struct Input {
 const MARGIN_MS: u64 = 60_000;
 /// Fields of an event left out unless prompts are asked for: what was said to the model and by it.
 const PRIVATE: [&str; 5] = ["prompt", "response", "thinking", "outline", "error_reply"];
+/// What the bundle's app log says first.
+const LOG_NOTE: &str = "# For privacy, the app log's words are left out: it says no meeting, and an error may quote what the model was told or said. Each line: when it was written, and how long it was.";
 /// The largest settings file carried.
 const CONFIG_LIMIT: u64 = 1 << 20;
 
@@ -199,13 +207,31 @@ fn events(input: &Input, id: &str, from: u64, to: u64, prompts: bool) -> Vec<Val
             if event["meeting"].as_str().is_some_and(|m| m != id) {
                 continue;
             }
-            if !prompts {
-                if let Some(map) = event.as_object_mut() {
+            let sure = event["meeting"] == id && event[crate::OWNED] == true;
+            let kind = event["kind"].as_str().unwrap_or_default();
+            let boards = kind == "board.consolidate" || kind == "board.redraw";
+            // The model's work, whose error may say anything it was told or said.
+            let work = ["model.", "board.", "lasso.", "summary."].iter().any(|k| kind.starts_with(k));
+            if let Some(map) = event.as_object_mut() {
+                let mut left_out = false;
+                if !sure || !prompts {
                     let before = map.len();
                     map.retain(|k, _| !PRIVATE.contains(&k.as_str()));
-                    if map.len() != before {
-                        map.insert("text_left_out".into(), json!(true));
+                    left_out |= map.len() != before;
+                    if work && map.remove("error").is_some() {
+                        left_out = true;
                     }
+                }
+                if !sure && boards {
+                    for side in ["before", "after"] {
+                        if let Some(board) = map.remove(side) {
+                            map.insert(format!("{side}_nodes"), json!(board["nodes"].as_array().map(Vec::len)));
+                            left_out = true;
+                        }
+                    }
+                }
+                if left_out {
+                    map.insert("text_left_out".into(), json!(true));
                 }
             }
             redact::json(&mut event);
@@ -216,19 +242,20 @@ fn events(input: &Input, id: &str, from: u64, to: u64, prompts: bool) -> Vec<Val
     out
 }
 
-/// The app log of the meeting's time.
+/// The app log of the meeting's time, without its words ([`LOG_NOTE`]).
 fn log(input: &Input, from: u64, to: u64) -> String {
-    let mut out = String::new();
+    let mut out = format!("{LOG_NOTE}\n");
     for path in files_for(&input.logs, "app-", from, to) {
         let Ok(file) = std::fs::File::open(&path) else { continue };
         let mut inside = false;
         for line in BufReader::new(file).lines().map_while(std::result::Result::ok) {
-            if let Some(t) = log_time(&line) {
+            let stamp = log_time(&line).map(|t| (t, line.split(' ').next().unwrap_or_default()));
+            if let Some((t, _)) = stamp {
                 inside = (from..=to).contains(&t);
             }
             if inside {
-                out.push_str(&line);
-                out.push('\n');
+                let (when, words) = stamp.map_or(("  goes on", line.as_str()), |(_, when)| (when, &line[when.len()..]));
+                out.push_str(&format!("{when} ({} characters)\n", words.trim_start_matches(' ').chars().count()));
             }
         }
     }
@@ -543,13 +570,13 @@ mod tests {
         let mut app = String::new();
         for i in 0..20 {
             let t = t0 + i * minute;
-            events += &crate::record("model.request", json!({ "model": "local", "ms": 900 + i, "prompt": format!("prompt {i} with {KEY}"), "response": "N 「x」" }), Some("m-1"), t, i as f64 * 60.0);
+            events += &crate::record("model.request", json!({ "model": "local", "ms": 900 + i, "prompt": format!("prompt {i} with {KEY}"), "response": "N 「x」", "owned": true }), Some("m-1"), t, i as f64 * 60.0);
             events.push('\n');
             events += &crate::record("model.request", json!({ "model": "other" }), Some("m-2"), t + 1, 0.0);
             events.push('\n');
             app += &format!("{} line {i}\n  goes on {i}\n", iso(t));
         }
-        events += &crate::record("board.consolidate", json!({ "before": { "nodes": [1, 2, 3] }, "after": { "nodes": [1] }, "ms": 5000 }), Some("m-1"), t0 + 19 * minute + 5, 0.0);
+        events += &crate::record("board.consolidate", json!({ "before": { "nodes": [1, 2, 3] }, "after": { "nodes": [1] }, "ms": 5000, "owned": true }), Some("m-1"), t0 + 19 * minute + 5, 0.0);
         events.push('\n');
         // Long before: another day's events stay out.
         events += &crate::record("app.start", json!({}), None, t0 - 3 * 3_600_000, 0.0);
@@ -630,7 +657,9 @@ mod tests {
         assert!(text_of(&files, "board/consolidations.jsonl").contains("\"before\":{\"nodes\":[1,2,3]}"));
         assert!(events.contains("prompt 0"), "prompts go in by default");
         assert_eq!(text_of(&files, "transcript/transcript.jsonl").lines().count(), 20);
-        assert!(text_of(&files, "logs/app.log").contains("  goes on 3"), "a line that goes on stays with its first");
+        let log = text_of(&files, "logs/app.log");
+        assert!(log.starts_with(LOG_NOTE) && log.contains(&format!("{} (6 characters)\n  goes on (9 characters)\n", iso(t0 + 3 * 60_000))), "{log}");
+        assert!(!log.contains("line 3") && !log.contains("goes on 3"), "times and sizes, not words");
         let steps = text_of(&files, "board/page-1/steps.jsonl");
         let first: Value = serde_json::from_str(steps.lines().next().unwrap()).unwrap();
         assert_eq!((first["after_line"].as_u64(), first["ops"].as_str()), (Some(0), Some("N 「n0」")));
@@ -680,6 +709,68 @@ mod tests {
         assert!(!files.iter().any(|(n, _)| n.starts_with("audio/")));
         assert!(!text_of(&files, "logs/app.log").contains("line 3\n"));
         assert_eq!(text_of(&files, "board/page-1/steps.jsonl").lines().count(), 20, "the board's whole record stays, to replay it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The block found in 0.36.4: a summary asked in m-2, m-1 opened 70 ms after, the reply 4.7 s later, put down to
+    /// m-1 with m-2's prompt and reply. As this version writes it, as earlier ones did, and as an event of no meeting:
+    /// none of the other meeting's words goes into m-1's bundle, nor into m-2's from where it is not sure, by default
+    /// or not; their sizes and times do, and m-1's own requests keep theirs.
+    #[test]
+    fn only_words_known_to_be_the_meetings_go_in() {
+        let dir = scratch("owner");
+        let (mut input, t0) = sample(&dir);
+        let stamp = day(t0).unwrap().format("%Y%m%d").to_string();
+        let (t, words) = (t0 + 10 * 60_000, "WORDS OF ANOTHER MEETING");
+        let late = [
+            // This version: m-2's, no longer owned once m-1 opened.
+            crate::record("model.request", json!({ "purpose": "summary", "ms": 4700, "prompt": words, "response": words }), Some("m-2"), t, 0.0),
+            // An earlier one: put down to the meeting open when it ended, a retry's error quoting the reply.
+            crate::record("model.request", json!({ "purpose": "summary", "attempt": 2, "ms": 4701, "prompt": words, "response": words, "error": format!("the model's reply is not JSON (x): y; it began: {words}") }), Some("m-1"), t + 1, 0.0),
+            crate::record("model.request", json!({ "ms": 4702, "prompt": words, "thinking": words }), None, t + 2, 0.0),
+            crate::record("board.consolidate", json!({ "ok": false, "ms": 4703, "before": { "nodes": [1, 2] }, "outline": words, "error": format!("bad; the reply began: {words}") }), Some("m-1"), t + 3, 0.0),
+        ];
+        let events = input.logs.join(format!("events-{stamp}.jsonl"));
+        let mut kept = std::fs::read_to_string(&events).unwrap();
+        kept += &(late.join("\n") + "\n");
+        std::fs::write(&events, &kept).unwrap();
+        let app = input.logs.join(format!("app-{stamp}.log"));
+        let mut log = std::fs::read_to_string(&app).unwrap();
+        // A reply quoted over 40 short lines, each stamped as the app log stamps them, and the rest of one cut off
+        // where the day's log ended: no words of either go in, however they are laid out.
+        log += &format!("{} summary failed: model answered: {{\"error\":\n", iso(t + 4));
+        for _ in 0..40 {
+            log += &format!("{} {}\n", iso(t + 4), &words[..4]);
+        }
+        log += &format!("{words}\n{} {words}}}\n", iso(t + 5));
+        std::fs::write(&app, log).unwrap();
+        for options in [Options::default(), Options { audio: false, prompts: false, last_minutes: None }] {
+            for meeting in ["m-1", "m-2"] {
+                input.meeting["id"] = json!(meeting);
+                let out = dir.join("out.zip");
+                write(&input, &options, &out).unwrap();
+                let files = read_all(&out);
+                for (name, bytes) in &files {
+                    assert!(!String::from_utf8_lossy(bytes).contains(words), "{meeting}: another meeting's words in {name}");
+                }
+                let events: Vec<Value> = text_of(&files, "events/events.jsonl").lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+                let at = |ms: u64| events.iter().find(|e| e["ms"] == ms);
+                assert!(at(4702).is_some_and(|e| e["text_left_out"] == true), "an event of no meeting keeps its times");
+                let log = text_of(&files, "logs/app.log");
+                assert!(log.starts_with(LOG_NOTE) && !log.contains(&words[..4]) && log.contains(&format!("{} (4 characters)\n", iso(t + 4))), "{log}");
+                if meeting == "m-2" {
+                    assert!(at(4700).is_some_and(|e| e["text_left_out"] == true && e["purpose"] == "summary"), "the late request, as a request");
+                    continue;
+                }
+                assert!(at(4700).is_none(), "the other meeting's own events stay out");
+                let retry = at(4701).expect("its stats stay");
+                assert!(retry.get("error").is_none() && retry["text_left_out"] == true && retry["attempt"] == 2);
+                assert!(at(4703).is_some_and(|e| e["before_nodes"] == 2 && e.get("error").is_none() && e["ok"] == false));
+                let consolidations = text_of(&files, "board/consolidations.jsonl");
+                assert!(consolidations.contains("\"before_nodes\":2") && consolidations.contains("\"before\":{\"nodes\":[1,2,3]}"), "{consolidations}");
+                assert_eq!(text_of(&files, "events/events.jsonl").contains("prompt 3"), options.prompts, "this meeting's own requests keep their words when asked for");
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
