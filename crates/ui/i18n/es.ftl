@@ -1217,3 +1217,29 @@ ipad-pencil-only = Solo el Pencil marca la pizarra
 ipad-pencil-only-hint = Los dedos desplazan y amplían. Desactívalo para marcar con el dedo.
 ipad-squeeze = Apretar el Pencil Pro
 ipad-pencil-touch = Pencil y toque
+
+# RC flows: voice packs coming back, the download sheet, Storage
+vp-zh-name = 中文
+vp-en-name = English
+vp-ja-name = 日本語
+vp-back-title = Recuperando tus paquetes de voz
+vp-back-why = Esta versión descarga los modelos de voz por separado, así que los que usabas vuelven ahora: { $packs } ({ $size }).
+vp-back-row = Recuperando paquetes de voz
+vp-back-done = Tus paquetes de voz han vuelto
+vp-back-done-row = Paquetes de voz recuperados
+vp-back-failed = No se pudieron recuperar tus paquetes de voz
+vp-back-apple = Hasta entonces, escucha el reconocimiento de Apple.
+vp-back-percent = Esta versión los descarga por separado · { $percent }%
+vp-row-stopped = Paquetes de voz detenidos
+vp-speech-settings = Ajustes de voz…
+vp-source = Origen
+vp-faster-auto = Se usa cuando es más rápido
+vp-cancel-download = Cancelar descarga
+vp-kept-note = Lo descargado se conserva y un nuevo intento sigue desde ahí.
+vp-n-packs = { $n ->
+        [one] 1 paquete
+       *[other] { $n } paquetes
+    }
+vp-starts-when-ready = Empieza cuando esté listo
+vp-storage-name = Paquete de voz · { $name }
+vp-storage-downloaded = Descargado

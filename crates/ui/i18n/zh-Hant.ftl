@@ -1115,3 +1115,26 @@ ipad-pencil-only = 只有 Pencil 能在板書上標記
 ipad-pencil-only-hint = 手指用來平移和縮放。關閉後可以用手指標記。
 ipad-squeeze = 握壓 Pencil Pro
 ipad-pencil-touch = Pencil 與觸控
+
+# RC flows: voice packs coming back, the download sheet, Storage
+vp-zh-name = 中文
+vp-en-name = English
+vp-ja-name = 日本語
+vp-back-title = 正在取回語音包
+vp-back-why = 這個版本的語音模型單獨下載，之前用的現在重新下載：{ $packs }（{ $size }）。
+vp-back-row = 正在取回語音包
+vp-back-done = 語音包已取回
+vp-back-done-row = 語音包已取回
+vp-back-failed = 沒能取回語音包
+vp-back-apple = 在此之前由 Apple 語音辨識收聽。
+vp-back-percent = 這個版本單獨下載語音包 · { $percent }%
+vp-row-stopped = 語音包下載中斷
+vp-speech-settings = 語音設定…
+vp-source = 下載來源
+vp-faster-auto = 較快時使用
+vp-cancel-download = 取消下載
+vp-kept-note = 已下載的部分會保留，重試時接著下。
+vp-n-packs = { $n } 個語音包
+vp-starts-when-ready = 下載好後開始
+vp-storage-name = 語音包 · { $name }
+vp-storage-downloaded = 已下載

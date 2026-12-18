@@ -1211,3 +1211,31 @@ ipad-pencil-only = Отметки на доске только Pencil
 ipad-pencil-only-hint = Пальцы перемещают и масштабируют. Выключите, чтобы отмечать пальцем.
 ipad-squeeze = Сжатие Pencil Pro
 ipad-pencil-touch = Pencil и касания
+
+# RC flows: voice packs coming back, the download sheet, Storage
+vp-zh-name = 中文
+vp-en-name = English
+vp-ja-name = 日本語
+vp-back-title = Возвращаем ваши голосовые пакеты
+vp-back-why = Эта версия загружает речевые модели отдельно, поэтому ваши прежние возвращаются сейчас: { $packs } ({ $size }).
+vp-back-row = Возвращаем голосовые пакеты
+vp-back-done = Ваши голосовые пакеты вернулись
+vp-back-done-row = Голосовые пакеты возвращены
+vp-back-failed = Не удалось вернуть голосовые пакеты
+vp-back-apple = До тех пор слушает распознавание Apple.
+vp-back-percent = Эта версия загружает их отдельно · { $percent }%
+vp-row-stopped = Голосовые пакеты остановлены
+vp-speech-settings = Настройки речи…
+vp-source = Источник
+vp-faster-auto = Используется, когда быстрее
+vp-cancel-download = Отменить загрузку
+vp-kept-note = Загруженное сохраняется, повторная попытка продолжит с этого места.
+vp-n-packs = { $n ->
+        [one] { $n } пакет
+        [few] { $n } пакета
+        [many] { $n } пакетов
+       *[other] { $n } пакета
+    }
+vp-starts-when-ready = Начнётся, когда будет готово
+vp-storage-name = Голосовой пакет · { $name }
+vp-storage-downloaded = Загружено

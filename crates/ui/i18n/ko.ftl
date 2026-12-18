@@ -1112,3 +1112,26 @@ ipad-pencil-only = 보드에는 Pencil로만 표시
 ipad-pencil-only-hint = 손가락은 이동과 확대에 씁니다. 끄면 손가락으로 표시할 수 있습니다.
 ipad-squeeze = Pencil Pro 쥐기
 ipad-pencil-touch = Pencil 및 터치
+
+# RC flows: voice packs coming back, the download sheet, Storage
+vp-zh-name = 中文
+vp-en-name = English
+vp-ja-name = 日本語
+vp-back-title = 음성 팩을 다시 받는 중
+vp-back-why = 이 버전은 음성 모델을 따로 다운로드하므로, 쓰던 것을 지금 다시 받습니다: { $packs }({ $size }).
+vp-back-row = 음성 팩 다시 받는 중
+vp-back-done = 음성 팩을 다시 받았습니다
+vp-back-done-row = 음성 팩 다시 받음
+vp-back-failed = 음성 팩을 다시 받지 못했습니다
+vp-back-apple = 그때까지는 Apple 인식기가 듣습니다.
+vp-back-percent = 이 버전은 따로 다운로드합니다 · { $percent }%
+vp-row-stopped = 음성 팩 다운로드 중단됨
+vp-speech-settings = 음성 설정…
+vp-source = 다운로드 출처
+vp-faster-auto = 더 빠를 때 사용
+vp-cancel-download = 다운로드 취소
+vp-kept-note = 이미 받은 부분은 남고, 다시 시도하면 거기서 이어집니다.
+vp-n-packs = 음성 팩 { $n }개
+vp-starts-when-ready = 준비되면 시작
+vp-storage-name = 음성 팩 · { $name }
+vp-storage-downloaded = 다운로드됨

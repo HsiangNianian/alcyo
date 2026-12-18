@@ -1220,3 +1220,29 @@ ipad-pencil-only = Nur der Pencil markiert die Tafel
 ipad-pencil-only-hint = Finger verschieben und zoomen. Ausschalten, um mit dem Finger zu markieren.
 ipad-squeeze = Pencil Pro drücken
 ipad-pencil-touch = Pencil und Berührung
+
+# RC flows: voice packs coming back, the download sheet, Storage
+vp-zh-name = 中文
+vp-en-name = English
+vp-ja-name = 日本語
+vp-back-title = Ihre Sprachpakete werden zurückgeholt
+vp-back-why = Diese Version lädt Sprachmodelle separat, daher kommen Ihre bisherigen jetzt zurück: { $packs } ({ $size }).
+vp-back-row = Sprachpakete werden zurückgeholt
+vp-back-done = Ihre Sprachpakete sind zurück
+vp-back-done-row = Sprachpakete sind zurück
+vp-back-failed = Ihre Sprachpakete konnten nicht zurückgeholt werden
+vp-back-apple = Bis dahin hört die Apple-Erkennung zu.
+vp-back-percent = Diese Version lädt sie separat · { $percent }%
+vp-row-stopped = Sprachpakete angehalten
+vp-speech-settings = Spracheinstellungen…
+vp-source = Quelle
+vp-faster-auto = Genutzt, wenn schneller
+vp-cancel-download = Download abbrechen
+vp-kept-note = Was schon geladen ist, bleibt erhalten; ein neuer Versuch macht dort weiter.
+vp-n-packs = { $n ->
+        [one] 1 Paket
+       *[other] { $n } Pakete
+    }
+vp-starts-when-ready = Startet, sobald bereit
+vp-storage-name = Sprachpaket · { $name }
+vp-storage-downloaded = Geladen
