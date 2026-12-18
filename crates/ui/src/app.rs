@@ -84,6 +84,10 @@ mod ipad_float;
 // The Speakers tab on the iPad: one list, a menu on each row.
 #[path = "ipad_speakers.rs"]
 mod ipad_speakers;
+// A keyboard check on the iOS simulator only, behind ALCYO_QA_KEYBOARD (qa/ipad-keyboard-0364, never merged).
+#[cfg(all(target_os = "ios", target_abi = "sim"))]
+#[path = "qa_keyboard.rs"]
+mod qa_keyboard;
 #[path = "transcript_edit.rs"]
 mod transcript_edit;
 // Settings › Storage, on the iPad and the desktop.
@@ -9490,6 +9494,8 @@ impl Render for Workbench {
         self.sync_people_fields(window, cx);
         // Pencil handwriting in the text fields, on the iPad.
         crate::scribble::install(window, cx);
+        #[cfg(all(target_os = "ios", target_abi = "sim"))]
+        self.qa_keyboard(window, cx);
         let main = self.render_main(window, cx);
         // People and imports lay their dialogs, sheets and toasts over everything (round 8).
         let mut over = self.people_overlays(cx);

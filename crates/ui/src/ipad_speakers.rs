@@ -118,7 +118,7 @@ impl Workbench {
         }
     }
 
-    fn open_speaker_alert(&mut self, alert: SpeakerAlert, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_speaker_alert(&mut self, alert: SpeakerAlert, window: &mut Window, cx: &mut Context<Self>) {
         if let SpeakerAlert::Rename(from) = &alert {
             let from = from.clone();
             self.speaker_name.update(cx, |state, cx| {
