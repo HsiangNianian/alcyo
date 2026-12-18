@@ -18,9 +18,10 @@ pub(crate) struct Joining {
     shown: usize,
 }
 
-/// The rows of the outline shown at first, and each time the rest is tapped: all of any outline seen yet (17 at most
-/// on 34 boards of the Eval), in the alert's own scroll, its buttons below it; only a far bigger one is shown in
-/// pages, so as not to lay out thousands of rows at once.
+/// The rows of the outline shown at first, and each time the rest is tapped. Every row is there to be scrolled to in
+/// the alert's own words, its buttons below them and always in reach, so a second topic or the last note can be
+/// checked before the change is made; only an outline longer than this is laid out a page at a time, so a vast board
+/// does not lay out all its rows at once, and is read to its end by tapping for the rest.
 const OUTLINE_PAGE: usize = 200;
 
 /// Of an outline of `total` rows with `shown` asked for, how many are laid out, and how many are left to tap for.
@@ -142,6 +143,8 @@ impl Workbench {
         let (laid, more) = outline_cut(rows.len(), joining.shown);
         let shown = rows.into_iter().take(laid).map(|(depth, label)| {
             div()
+                // Its own height in the scroll, never squeezed to fit (its overflow would let it).
+                .flex_none()
                 .pl(px(depth as f32 * 14.0))
                 .overflow_hidden()
                 .whitespace_nowrap()
@@ -187,9 +190,9 @@ impl Workbench {
                     .child(div().text_center().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(t(if rename { "join-rename-title" } else { "join-title" })))
                     .child(div().text_center().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(p.muted)).child(format!("{} {}", ta!("join-count", n = count), t(if rename { "join-rename-message" } else { "join-message" }))))
                     .child(div().w_full().h(px(34.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().child(crate::scribble::field(&self.join_title, Input::new(&self.join_title).appearance(false)))))
-                    .child(div().flex().flex_col().gap(px(3.)).pt(px(4.)).children(shown).when(more > 0, |d| {
+                    .child(div().flex_none().flex().flex_col().gap(px(3.)).pt(px(4.)).children(shown).when(more > 0, |d| {
                         // The rest, a page at a time, in the same scroll.
-                        d.child(div().id("join-more").py(px(6.)).text_size(px(13.)).text_color(rgb(p.accent)).cursor_pointer().child(ta!("join-more", n = more)).on_click(cx.listener(|this, _, _, cx| {
+                        d.child(div().id("join-more").flex_none().min_h(px(44.)).flex().items_center().text_size(px(13.)).text_color(rgb(p.accent)).cursor_pointer().child(ta!("join-more", n = more)).on_click(cx.listener(|this, _, _, cx| {
                             if let Some(joining) = this.join.as_mut() {
                                 joining.shown += OUTLINE_PAGE;
                             }
