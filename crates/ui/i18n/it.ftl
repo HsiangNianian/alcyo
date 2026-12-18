@@ -1125,3 +1125,7 @@ vp-low-space-ipad = Spazio insufficiente. Togli la spunta a un pacchetto o liber
 vp-apple-skip = Salta e usa il riconoscimento vocale Apple
 vp-getting = Download dei tuoi pacchetti vocali
 vp-next = Avanti
+
+# RC flows: keeping the meeting's sound
+ipad-keep-sound = Conserva l’audio con la riunione
+ipad-keep-sound-hint = Circa 10 MB all’ora, per riascolto ed esportazione. Mai caricato.

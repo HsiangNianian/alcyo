@@ -1020,3 +1020,7 @@ vp-low-space-ipad = 空き容量が足りません。パックのチェックを
 vp-apple-skip = スキップして Apple の音声認識を使う
 vp-getting = 音声パックをダウンロード中
 vp-next = 次へ
+
+# RC flows: keeping the meeting's sound
+ipad-keep-sound = 会議と一緒に音声を保存
+ipad-keep-sound-hint = 1 時間あたり約 10 MB。再生と書き出しに使い、アップロードはしません。

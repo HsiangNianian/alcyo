@@ -1128,3 +1128,7 @@ vp-low-space-ipad = Nicht genug Platz. Ein Paket abwählen oder unter Einstellun
 vp-apple-skip = Überspringen, Apple-Spracherkennung nutzen
 vp-getting = Ihre Sprachpakete werden geladen
 vp-next = Weiter
+
+# RC flows: keeping the meeting's sound
+ipad-keep-sound = Ton mit der Besprechung behalten
+ipad-keep-sound-hint = Etwa 10 MB pro Stunde, für Wiedergabe und Export. Wird nie hochgeladen.

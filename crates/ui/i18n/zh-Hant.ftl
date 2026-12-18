@@ -1024,3 +1024,7 @@ vp-low-space-ipad = 空間不夠。取消勾選一個語音包，或在 設定 �
 vp-apple-skip = 略過，使用 Apple 語音辨識
 vp-getting = 正在下載語音包
 vp-next = 下一步
+
+# RC flows: keeping the meeting's sound
+ipad-keep-sound = 隨會議保存聲音
+ipad-keep-sound-hint = 每小時約 10 MB，用於回放和匯出。從不上傳。

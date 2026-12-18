@@ -1020,3 +1020,7 @@ vp-low-space-ipad = 공간이 부족합니다. 팩 하나를 해제하거나 설
 vp-apple-skip = 건너뛰고 Apple 음성 인식 사용
 vp-getting = 음성 팩을 받는 중
 vp-next = 다음
+
+# RC flows: keeping the meeting's sound
+ipad-keep-sound = 회의와 함께 소리 보관
+ipad-keep-sound-hint = 시간당 약 10MB, 다시 보기와 내보내기에 씁니다. 업로드하지 않습니다.

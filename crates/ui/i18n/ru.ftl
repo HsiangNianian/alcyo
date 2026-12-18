@@ -1119,3 +1119,7 @@ vp-low-space-ipad = Недостаточно места. Снимите отме
 vp-apple-skip = Пропустить и использовать распознавание Apple
 vp-getting = Загружаем ваши голосовые пакеты
 vp-next = Далее
+
+# RC flows: keeping the meeting's sound
+ipad-keep-sound = Сохранять звук вместе со встречей
+ipad-keep-sound-hint = Около 10 МБ в час, для повтора и экспорта. Никуда не загружается.
