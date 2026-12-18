@@ -7,7 +7,9 @@
 //!   (Alex, 老李, PM) heading a label may be saying whose it is, and is left;
 //! - the new label, of this turn's reply only, starts with that speaker's head, a colon and then a space, or a
 //!   full-width colon ("C: ", "C：", "Speaker C: "): never "C:\", "C:/" or "A:B";
-//! - the line itself never says that letter with a colon ("选项 A: 先上线", "A:B 是 3:2", or the head said aloud);
+//! - the line itself never names that letter on its own ([`names_letter`]): an option, a plan, a group, a drive, a
+//!   product, a ratio, the head said aloud ("Plan A", "方案 B", "C 组", "D drive", "A:B", "C：清点库存"), when the
+//!   label may mean what the line meant by it;
 //! - what is left is what the line said ([`crate::spoken::names`]), and has a letter or a digit;
 //! - it is a topic, an item, a note, a question or a rename (T, N, L, K, Q, R), quoted, last on its line: not a
 //!   formula, an edge's words, a clip, a mark, nor a label already on the board.
@@ -44,10 +46,32 @@ fn without_head(label: &str, letter: char) -> Option<&str> {
     None
 }
 
-/// Whether the line itself has the letter with a colon anywhere: then a label so headed may be its own words.
-fn said_with_colon(said: &str, letter: char) -> bool {
-    let chars: Vec<char> = said.chars().collect();
-    chars.windows(2).any(|w| w[0] == letter && matches!(w[1], ':' | '：'))
+/// A letter of a Latin word or a number, which a letter beside it is part of; Chinese characters, spaces and marks
+/// are not, so the C of "C组" stands on its own.
+fn in_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || (c.is_alphanumeric() && (c as u32) < 0x2E80)
+}
+
+/// Whether `said` names `letter` on its own, in either case, full-width too ("Plan A", "方案Ｂ", "C组", "a、b、c",
+/// "A:B"): then a label headed by it may be the line's own words. Not inside a word ("CA", "B2B"), and not a small
+/// letter between two words of running text, which is a word itself ("keep a copy").
+fn names_letter(said: &str, letter: char) -> bool {
+    // Full-width letters as their ASCII ones.
+    let chars: Vec<char> = said.chars().map(|c| if ('\u{FF21}'..='\u{FF5A}').contains(&c) { char::from_u32(c as u32 - 0xFEE0).unwrap_or(c) } else { c }).collect();
+    let near = |from: usize, step: isize| {
+        let mut i = from as isize + step;
+        while i >= 0 && (i as usize) < chars.len() && chars[i as usize].is_whitespace() {
+            i += step;
+        }
+        (i >= 0 && (i as usize) < chars.len()).then(|| chars[i as usize])
+    };
+    (0..chars.len()).any(|i| {
+        let c = chars[i];
+        let alone = !(i > 0 && in_word(chars[i - 1])) && !chars.get(i + 1).is_some_and(|n| in_word(*n));
+        let latin = |c: Option<char>| c.is_some_and(|c| c.is_alphabetic() && (c as u32) < 0x2E80);
+        let between_words = latin(near(i, -1)) && latin(near(i, 1));
+        alone && (c == letter || (c == letter.to_ascii_lowercase() && !between_words))
+    })
 }
 
 /// The new words an op writes, when it is one whose words may carry a head (see the module).
@@ -62,7 +86,7 @@ fn new_words(op: &Op) -> Option<&str> {
 /// the module says; every other line as it was, in order. A reply with nothing to take off is returned as it is.
 pub fn drop_speaker_heads(ops: &str, graph: &Graph, next: &Utterance) -> String {
     let Some(letter) = next.speaker.as_deref().and_then(letter) else { return ops.to_string() };
-    if !ops.contains([':', '：']) || said_with_colon(&next.text, letter) {
+    if !ops.contains([':', '：']) || names_letter(&next.text, letter) {
         return ops.to_string();
     }
     let mut kept: Vec<String> = vec![];
@@ -118,6 +142,29 @@ mod tests {
         // The other lines of the reply as they were, in order.
         let ops = "T 「Dates」\nL 「Dates」 「C: move the deadline」\nE n1 n2";
         assert_eq!(drop_speaker_heads(ops, &g, &said("C", "Move the deadline.")), "T 「Dates」\nL 「Dates」 「move the deadline」\nE n1 n2");
+    }
+
+    /// The line names the letter itself, as an option, a plan, a group, a drive, in any case or width, next to Chinese
+    /// or not: a label headed by it may say which, and is kept (1e76113 took these off, prefix-differences).
+    #[test]
+    fn a_letter_the_line_names_keeps_its_label() {
+        let g = board("T 「Plan」\nL n1 「x」");
+        for (who, line, ops) in [
+            ("A", "Plan A is to use the local service, plan B is the cloud.", "T 「A: local service」"),
+            ("B", "方案 B 走自建，A 方案对接服务商。", "L n1 「B：自建」"),
+            ("A", "Choose option A for safety reasons.", "K n2 「A: safety reasons」"),
+            ("D", "The D drive is for backups.", "L n1 「D: backups」"),
+            ("B", "小组 B 负责接口联调。", "L n1 「B：接口联调」"),
+            ("C", "A、B、C 三个组，C 组做验收方案，B 做成本测算。", "L n1 「C：验收方案」"),
+            ("C", "C组做验收方案。", "L n1 「C：验收方案」"),
+            ("B", "方案Ｂ走自建。", "L n1 「B：自建」"),
+            ("C", "选 c 组做验收方案。", "L n1 「C：验收方案」"),
+        ] {
+            assert_eq!(drop_speaker_heads(ops, &g, &said(who, line)), ops, "{line}");
+        }
+        // A small a between words is the word, not the letter; a letter inside a word is not it either.
+        assert_eq!(drop_speaker_heads("L n1 「A: keep a copy」", &g, &said("A", "Keep a copy of the contract.")), "L n1 「keep a copy」");
+        assert_eq!(drop_speaker_heads("L n1 「C: CAD review」", &g, &said("C", "The CAD review is Friday.")), "L n1 「CAD review」");
     }
 
     /// What a letter and a colon start because they are the board's own words, or may be, is kept as written.
