@@ -636,6 +636,8 @@ line-drew =
        *[other] Эта строка нарисовала на доске { $items } элемента
     }
 line-edit-text = Изменить текст
+line-menu-hint = Исправить строку (или щелчок правой кнопкой)
+edit-board-unrecorded = У этой доски нет построчной записи, поэтому изменена только расшифровка.
 line-change-speaker = Сменить говорящего
 line-select-lines = Выбрать строки
 line-delete = Удалить строку

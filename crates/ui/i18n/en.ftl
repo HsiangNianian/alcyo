@@ -1044,6 +1044,8 @@ line-drew =
        *[other] This line drew { $items } items on the board
     }
 line-edit-text = Edit Text
+line-menu-hint = Correct this line (or right-click it)
+edit-board-unrecorded = This board has no line-by-line record, so only the transcript was changed.
 line-change-speaker = Change Speaker
 line-select-lines = Select Lines
 line-delete = Delete Line

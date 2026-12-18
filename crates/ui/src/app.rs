@@ -7342,6 +7342,11 @@ impl Workbench {
             self.finish_label(false, window, cx);
             return;
         }
+        // Editing the transcript on the desktop: Escape closes its topmost part, and goes no further.
+        if event.keystroke.key == "escape" && !crate::platform::ipad_layout() && self.escape_edit(cx) {
+            cx.stop_propagation();
+            return;
+        }
         let keys = &event.keystroke;
         // Escape in a text field, such as a setting or the line being typed, leaves it: a page or a dialog
         // closes, and the board has the keys again.
@@ -7684,6 +7689,9 @@ impl Workbench {
             self.transcript_open = false;
             if self.panel.beside_board() {
                 self.panel = Panel::Transcript;
+            }
+            if !crate::platform::ipad_layout() {
+                self.transcript_put_away();
             }
         } else {
             self.transcript_open = true;
@@ -10971,7 +10979,11 @@ impl Workbench {
             );
         let speakers = self.live.speakers();
         self.ink.borrow_mut().trace = self.traced_speaker().map(|who| (who.clone(), speaker_marker(&speakers, who)));
-        self.ink.borrow_mut().glow = if crate::platform::ipad_layout() { self.edit_glow() } else { None };
+        // What a line's menu, its editing or the lines picked drew, and what is being redrawn, glows on the board, on the
+        // desktop as on the iPad; folded away, the row that opens its list does (Ink::node_areas). None with nothing
+        // open, so the board is not searched then.
+        // With the transcript put away on the desktop, nothing glows for it.
+        self.ink.borrow_mut().glow = if crate::platform::ipad_layout() || self.transcript_shown() { self.edit_glow() } else { None };
         let toolbar = {
             let ink = self.ink.borrow();
             ink.toolbar_at().zip(ink.selected.clone())
@@ -11868,6 +11880,8 @@ impl Workbench {
                 // Editing the transcript, as on the iPad (#362), on the desktop too (v0.38): a line's menu by its right button.
                 let edits = editable;
                 let picked = edits && this.edit.picked.contains(&i);
+                // The desktop's menu button for this line (below): only where it can be corrected and nothing else is open.
+                let more = !ipad && edits && !manual && !this.edit.selecting && this.edit.menu.is_none() && this.edit.editing.is_none() && this.line_editable(i);
                 let field = if edits { this.line_field(i) } else { None };
                 let row = div()
                     .flex()
@@ -11913,6 +11927,31 @@ impl Workbench {
                     // Grey while it is being written out, then settling to ink once it is all there.
                     .child({
                         let line = div().id(("line-text", i)).text_body().when(ipad, |d| d.text_size(px(15.))).line_height(gpui_kit::relative(1.5)).when(speaker.is_some() || imported_from.is_some() || !manual, |d| d.pl(column)).when(manual, |d| d.text_color(rgb(pal().faint))).child(Self::names_marked(l, text)).when_some(line_timing(l), |d, tip| d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)));
+                        // On the desktop, a way in that shows: a small menu button in the empty column left of the words, seen
+                        // while the pointer is over the line; laid over that column, so no word is covered or moved and the
+                        // list keeps its heights. Its tip says right-click works too.
+                        let line = line.when(more, |d| {
+                            d.relative().child(
+                                div()
+                                    .id(("line-more", i))
+                                    .absolute()
+                                    .left(px(3.))
+                                    .top(px(1.))
+                                    .size(px(20.))
+                                    .rounded(px(6.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .opacity(0.)
+                                    .group_hover("line-row", |s| s.opacity(1.))
+                                    .hover(|s| s.bg(rgb(pal().selected)))
+                                    .child(icon("ipad/more").size(px(14.)).text_color(rgb(pal().muted)))
+                                    .tooltip(|window, cx| Tooltip::new(t("line-menu-hint")).build(window, cx))
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                    .on_click(cx.listener(move |this, _, _, cx| this.open_line_menu(i, cx))),
+                            )
+                        });
                         // A press held opens the menu on the iPad; with a mouse the right button does, and a click picks a
                         // line only while picking, so it never takes a click meant for anything else.
                         let selecting = this.edit.selecting;
@@ -11949,6 +11988,7 @@ impl Workbench {
                     .when_some(editable.then(|| this.heard_note(i, cx)).flatten(), |d, note| d.child(note))
                     .when_some(edits.then(|| this.line_status(i, cx)).flatten(), |d, status| d.child(status))
                     .when_some(edits.then(|| this.line_menu(i, cx)).flatten(), |d, menu| d.child(menu))
+                    .when(more, |d| d.group("line-row"))
                     // Someone heard under this line: their words are lost, but not that they spoke (#295).
                     .when_some(also_note(l).filter(|_| !manual), |d, also| d.child(div().pl(px(28.)).text_small().text_color(rgb(pal().faint)).child(also)))
                     .when(!note.is_empty() && !manual, |d| {

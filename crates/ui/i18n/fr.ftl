@@ -621,6 +621,8 @@ line-drew =
        *[other] Cette ligne a dessiné { $items } éléments au tableau
     }
 line-edit-text = Modifier le texte
+line-menu-hint = Corriger cette ligne (ou clic droit)
+edit-board-unrecorded = Ce tableau n’a pas d’historique ligne par ligne : seule la transcription a été modifiée.
 line-change-speaker = Changer d’intervenant
 line-select-lines = Sélectionner des lignes
 line-delete = Supprimer la ligne

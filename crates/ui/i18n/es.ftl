@@ -621,6 +621,8 @@ line-drew =
        *[other] Esta línea dibujó { $items } elementos en la pizarra
     }
 line-edit-text = Editar texto
+line-menu-hint = Corregir esta línea (o clic derecho)
+edit-board-unrecorded = Esta pizarra no tiene registro línea a línea, así que solo se cambió la transcripción.
 line-change-speaker = Cambiar hablante
 line-select-lines = Seleccionar líneas
 line-delete = Eliminar línea

@@ -620,6 +620,8 @@ line-drew =
        *[other] Esta linha desenhou { $items } itens no quadro
     }
 line-edit-text = Editar texto
+line-menu-hint = Corrigir esta linha (ou clique com o botão direito)
+edit-board-unrecorded = Este quadro não tem registro linha a linha, então só a transcrição foi alterada.
 line-change-speaker = Mudar orador
 line-select-lines = Selecionar linhas
 line-delete = Apagar linha
