@@ -21,8 +21,9 @@ pub(super) struct LassoCmd {
     pub(super) phase: Phase,
     /// When the phase began, or the words last changed.
     pub(super) since: Instant,
-    /// What was circled when it was said.
+    /// What was circled when it was said, and which circle that was: an answer for it does nothing to another.
     pub(super) pointed: Vec<String>,
+    circle: super::ipad_circle_edit::CircleKey,
     pub(super) seq: u64,
     /// The sentence and its meeting, to be a line after all when someone else's speech was taken for a command.
     sentence: Option<(u64, alcyo_audio::Sentence)>,
@@ -600,10 +601,10 @@ impl Workbench {
                 .child(label)
         };
         let ids = pointed.clone();
-        let voice = super::ipad_circle_edit::hears_voice(self.circle_voice.as_ref(), &pointed);
+        let key = self.circle_key();
+        let voice = super::ipad_circle_edit::hears_voice(self.circle_voice, key, &pointed);
         // Speech as the command for this circle is chosen here, and only for it; chosen again, it is the meeting's.
         let voice_chip = |on: bool| {
-            let ids = ids.clone();
             div()
                 .id("ipad-circle-voice")
                 .flex_none()
@@ -620,7 +621,7 @@ impl Workbench {
                 .child(t("ipad-circle-voice"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.circle_voice = if on { None } else { Some(ids.clone()) };
+                    this.circle_voice = if on { None } else { Some(key) };
                     cx.notify();
                 }))
         };
@@ -925,23 +926,25 @@ impl Workbench {
             return false;
         }
         let ink = self.ink.borrow();
-        ink.circling && super::ipad_circle_edit::hears_voice(self.circle_voice.as_ref(), &ink.pointed)
+        let key = (ink.circle_round, self.live.page());
+        ink.circling && super::ipad_circle_edit::hears_voice(self.circle_voice, key, &ink.pointed)
     }
 
     /// The words of a command as they arrive, before its sentence is finished.
     pub(super) fn lasso_draft(&mut self, draft: alcyo_audio::Draft) {
         let pointed = self.ink.borrow().pointed.clone();
+        let circle = self.circle_key();
         match &mut self.lasso {
             // A late draft of a sentence already heard is not a new command.
-            Some(l) if l.finished.is_some_and(|u| draft.utterance <= u) && l.pointed == pointed => {}
-            Some(l) if matches!(l.phase, Phase::Listening) && l.pointed == pointed => {
+            Some(l) if l.finished.is_some_and(|u| draft.utterance <= u) && l.circle == circle => {}
+            Some(l) if matches!(l.phase, Phase::Listening) && l.circle == circle => {
                 l.text = draft.text;
                 l.since = Instant::now();
             }
             _ => {
                 self.lasso_seq += 1;
                 let at = self.lasso.as_ref().map(|l| l.at.get()).unwrap_or_default();
-                self.lasso = Some(LassoCmd { text: draft.text, phase: Phase::Listening, since: Instant::now(), pointed, seq: self.lasso_seq, sentence: None, finished: None, span: None, at: Cell::new(at) });
+                self.lasso = Some(LassoCmd { text: draft.text, phase: Phase::Listening, since: Instant::now(), pointed, circle, seq: self.lasso_seq, sentence: None, finished: None, span: None, at: Cell::new(at) });
             }
         }
     }
@@ -969,6 +972,7 @@ impl Workbench {
             phase: command.as_ref().map_or(Phase::Asking, |c| Phase::Doing(c.verb.clone())),
             since: Instant::now(),
             pointed: pointed.clone(),
+            circle: self.circle_key(),
             seq,
             sentence: Some((meeting, sentence)),
             finished: Some(utterance),
@@ -1012,9 +1016,9 @@ impl Workbench {
     /// Do a command to what is still circled, as the card's buttons do, and leave the lasso in hand. `ops` are the
     /// model's, when it was the model that read it.
     fn lasso_do(&mut self, seq: u64, verb: &Verb, ops: Option<Vec<Op>>, cx: &mut Context<Self>) {
-        let Some(pointed) = self.lasso.as_ref().filter(|l| l.seq == seq).map(|l| l.pointed.clone()) else { return };
-        // The circle must still be the one it was said over.
-        if self.ink.borrow().pointed != pointed || !self.editable() {
+        let Some((pointed, circle)) = self.lasso.as_ref().filter(|l| l.seq == seq).map(|l| (l.pointed.clone(), l.circle)) else { return };
+        // The circle must still be the one it was said over: not another, nor the same things circled again.
+        if self.ink.borrow().pointed != pointed || self.circle_key() != circle || !self.editable() {
             self.lasso = None;
             cx.notify();
             return;

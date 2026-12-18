@@ -645,6 +645,9 @@ struct Ink {
     hand_rub: Option<(Vec<[f32; 2]>, f32)>,
     /// The next update is a hand drawing or rubbing out on the board in view: the view stays where it is.
     by_hand: bool,
+    /// Counts each circle: a new one, one added to, or the circles cleared. What was chosen for one circle (speech as
+    /// its command) is not for the next, even over the same things.
+    circle_round: u64,
     /// The user asked for the whole board (Fit): it is fitted however small, until they move the view.
     overview: bool,
     /// A meeting was just opened and not yet shown: once the canvas has its size, a long board is read where it was
@@ -1091,6 +1094,7 @@ impl Ink {
             if crate::platform::ipad_layout() {
                 self.loops.clear();
                 self.pointed.clear();
+                self.circle_round += 1;
             }
             self.drawing = Some(vec![start]);
         } else {
@@ -1176,6 +1180,7 @@ impl Ink {
         let over = self.pointed.len().saturating_sub(alcyo_board::graph::MAX_POINTED);
         self.pointed.drain(..over);
         self.loops.push(shape);
+        self.circle_round += 1;
         self.closed_at = Some(Instant::now());
     }
 
@@ -1227,6 +1232,7 @@ impl Ink {
     }
 
     fn clear_circles(&mut self) {
+        self.circle_round += 1;
         self.circling = false;
         self.loops.clear();
         self.drawing = None;
@@ -2574,7 +2580,7 @@ struct Workbench {
     circle_edit: Option<ipad_circle_edit::CircleEdit>,
     circle_request: Entity<InputState>,
     /// The circle speech was asked to be a command for, by its ids; none, and what is said is the meeting's.
-    circle_voice: Option<Vec<String>>,
+    circle_voice: Option<ipad_circle_edit::CircleKey>,
     speaker_name: Entity<InputState>,
     /// Editing the transcript: a line's menu, the line edited in place, Select mode, redraws on their way (#362).
     edit: transcript_edit::EditState,
@@ -13985,6 +13991,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 hand_ink: vec![],
                 hand_rub: None,
                 by_hand: false,
+                circle_round: 0,
                 overview: false,
                 opened: false,
                 replaying: false,

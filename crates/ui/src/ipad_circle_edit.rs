@@ -44,19 +44,29 @@ pub(crate) fn still_holds(edit_meeting: u64, edit_page: usize, edit_pointed: &[S
     edit_meeting == meeting && edit_page == page && edit_pointed == pointed && graph.same_for(before, edit_pointed)
 }
 
-/// Whether speech over the circle is a command: only once asked for, for this circle. Without it what anyone in the
-/// room says goes on being the meeting's.
-pub(crate) fn hears_voice(chosen: Option<&Vec<String>>, pointed: &[String]) -> bool {
-    !pointed.is_empty() && chosen.is_some_and(|c| c == pointed)
+/// Which circle it is: its count (`Ink::circle_round`) and the page it is on.
+pub(crate) type CircleKey = (u64, usize);
+
+/// Whether speech over the circle is a command: only once asked for, for this very circle, on this page. Cleared,
+/// drawn again (over the same things too), added to, or another page, and what anyone says is the meeting's again.
+pub(crate) fn hears_voice(chosen: Option<CircleKey>, now: CircleKey, pointed: &[String]) -> bool {
+    !pointed.is_empty() && chosen == Some(now)
 }
 
 impl Workbench {
+    /// The circle on screen now ([`CircleKey`]).
+    pub(super) fn circle_key(&self) -> CircleKey {
+        (self.ink.borrow().circle_round, self.live.page())
+    }
+
     /// Open the request, its field taking the keyboard only now.
     pub(super) fn open_circle_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pointed = self.ink.borrow().pointed.clone();
         if pointed.is_empty() || !self.editable() || self.replay.is_some() {
             return;
         }
+        // Typing, speech is the meeting's again, and stays so.
+        self.circle_voice = None;
         // A new request starts empty: nothing typed over another circle is kept.
         self.circle_request.update(cx, |state, cx| {
             state.set_value("", window, cx);
@@ -353,14 +363,16 @@ mod tests {
         assert!(!holds(1, 0, &circle, &gone), "what was circled went");
     }
 
-    /// Speech over a circle is a command only once asked for, and only for that circle.
+    /// Speech over a circle is a command only once asked for, and only for that very circle: drawn again over the
+    /// same things, or on another page, it is the meeting's again.
     #[test]
-    fn speech_is_a_command_only_when_asked_for() {
+    fn speech_is_a_command_only_for_the_circle_it_was_chosen_for() {
         let circle = vec!["n2".to_string()];
-        assert!(!hears_voice(None, &circle), "by default what is said is the meeting's");
-        assert!(hears_voice(Some(&circle), &circle));
-        assert!(!hears_voice(Some(&circle), &["n3".to_string()]), "another circle");
-        assert!(!hears_voice(Some(&vec![]), &[]));
+        assert!(!hears_voice(None, (3, 0), &circle), "by default what is said is the meeting's");
+        assert!(hears_voice(Some((3, 0)), (3, 0), &circle));
+        assert!(!hears_voice(Some((3, 0)), (4, 0), &circle), "cleared and circled again, the same ids");
+        assert!(!hears_voice(Some((3, 0)), (3, 1), &circle), "another page");
+        assert!(!hears_voice(Some((3, 0)), (3, 0), &[]), "nothing circled");
     }
 
     /// Every phrase the request and its preview use is said.
@@ -368,7 +380,7 @@ mod tests {
     fn every_phrase_is_said() {
         for key in [
             "circle-edit-placeholder", "circle-edit-open", "circle-edit-send", "circle-edit-apply", "circle-edit-asking", "circle-edit-preview", "circle-edit-changed", "circle-edit-use-button",
-            "circle-edit-not-understood", "circle-edit-no-model", "circle-edit-nothing", "circle-edit-outside", "circle-edit-rename-one", "ipad-circle-voice", "ipad-rename",
+            "circle-edit-not-understood", "circle-edit-no-model", "circle-edit-nothing", "circle-edit-outside", "circle-edit-rename-one", "ipad-circle-voice", "ipad-rename", "ipad-circle-things", "join-unsupported",
         ] {
             assert_ne!(crate::i18n::t(key), key, "{key}");
         }

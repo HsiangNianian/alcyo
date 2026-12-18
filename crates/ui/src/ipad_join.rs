@@ -42,6 +42,8 @@ impl Workbench {
             state.set_value(title.or(one).unwrap_or_default(), window, cx);
             state.focus(window, cx);
         });
+        // Naming the topic, speech is the meeting's again.
+        self.circle_voice = None;
         self.join = Some(Joining { ids, meeting: self.session().meeting(), page: self.live.page(), before: self.live.graph.clone() });
         cx.notify();
     }

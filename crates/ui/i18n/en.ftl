@@ -201,9 +201,10 @@ listening = Listening
 # Beside the transcript line being written now.
 now = now
 start-listening = Start listening
-circle-things-on-the-board = Circle things on the board, then say what to do with them
+circle-things-on-the-board = Circle things on the board, then say or type what to do with them
+ipad-circle-things = Circle things on the board, then type what to change. To say it instead, choose Voice on the card.
 draw-around-things-on-the = Draw around things on the board. Esc stops
-now-say-what-to-do = Now say what to do with them. Esc stops
+now-say-what-to-do = Now say or type what to do with them. Esc stops
 circle = Circle
 drag-a-box-over-the = Drag a box over the page. Esc stops
 cut-a-part-of-the = Cut a part of the page out as a card
@@ -738,7 +739,7 @@ join-no-title = Give the new topic a name.
 join-too-few = Circle two or more things of their own: one inside another goes with it.
 join-changed = What was circled has changed. Circle it again.
 join-diagram = A box of a diagram stays in its diagram.
-join-unsupported = A page's block, a clip, a question, a note or a formula cannot go under a topic.
+join-unsupported = A page's block or a clip cannot go under a topic.
 join-more = { $n } more
 join-count = { $n ->
     [one] One thing of its own circled.

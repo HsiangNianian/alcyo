@@ -264,19 +264,37 @@ pub fn typed(text: &str) -> Option<Typed> {
     let t = text.trim();
     // ASCII only, so each byte stays where it was in `t` and a place found in one is a place in the other.
     let lower = t.to_ascii_lowercase();
+    // A note's words are its words, whatever they say ("备注：不要合并成一个主题"): [`command`] writes them.
+    if ["备注", "批注", "注上", "加注", "写上"].iter().any(|w| t.starts_with(w)) || ["note", "write"].iter().any(|w| lower.starts_with(w)) {
+        return None;
+    }
+    // Said not to before what it says ("不要改名为…", "don't make it one topic"): not done here. A name may hold
+    // such words ("改名为不锈钢"): only what comes before counts.
+    let negated = |before: &str| NOT_ZH.iter().any(|c| before.contains(*c)) || before.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric() && c != '\'').any(|w| NOT_EN.contains(&w));
     let quoted = || t.split_once('「').and_then(|(_, rest)| rest.split_once('」')).map(|(q, _)| q.trim().to_string()).filter(|q| !q.is_empty());
-    let one_topic = ["一个主题", "一个话题", "同一个主题", "一个标题下"].iter().any(|w| t.contains(w)) && ["合", "并", "归", "放", "变", "成"].iter().any(|w| t.contains(w));
-    if one_topic || ["one topic", "single topic", "under a topic", "into a topic"].iter().any(|w| lower.contains(w)) {
-        return Some(Typed::OneTopic(quoted()));
+    let topic_at = ["一个主题", "一个话题", "同一个主题", "一个标题下"].iter().filter_map(|w| t.find(w)).min();
+    let joined_at = ["合", "并", "归", "放", "变", "成"].iter().filter_map(|w| t.find(w)).min();
+    let one_topic = match (topic_at, joined_at) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        _ => ["one topic", "single topic", "under a topic", "into a topic"].iter().filter_map(|w| lower.find(w)).min(),
+    };
+    if let Some(at) = one_topic {
+        return (!negated(&t[..at])).then(|| Typed::OneTopic(quoted()));
     }
     for lead in ["改名为", "改名成", "改名叫", "重命名为", "改叫", "名字改成", "名字改为"] {
-        if let Some((_, rest)) = t.split_once(lead) {
+        if let Some((before, rest)) = t.split_once(lead) {
+            if negated(before) {
+                return None;
+            }
             let name = quoted().unwrap_or_else(|| rest.trim().trim_matches(['：', ':', '“', '”', '"', '。']).trim().to_string());
             return (!name.is_empty()).then_some(Typed::Rename(name));
         }
     }
     for lead in ["rename to ", "rename it to ", "call it "] {
         if let Some(at) = lower.find(lead) {
+            if negated(&t[..at]) {
+                return None;
+            }
             let name = t[at + lead.len()..].trim().trim_matches(['"', '.']).trim().to_string();
             return (!name.is_empty()).then_some(Typed::Rename(name));
         }
@@ -365,6 +383,14 @@ mod tests {
         assert_eq!(typed("İ rename to 水壶"), Some(Typed::Rename("水壶".into())));
         assert_eq!(typed("ẞ RENAME TO Ärger"), Some(Typed::Rename("Ärger".into())));
         assert_eq!(typed("备注：周五前完成"), None);
+        // A note's words, and what is said not to be done, are neither renaming nor one topic.
+        assert_eq!(typed("备注：不要合并成一个主题"), None);
+        assert_eq!(typed("备注：改名为登录"), None);
+        assert_eq!(typed("不要改名为登录"), None);
+        assert_eq!(typed("别合成一个主题"), None);
+        assert_eq!(typed("Don't make these one topic"), None);
+        assert_eq!(typed("note: rename to Sign-in later"), None);
+        assert_eq!(typed("改名为不锈钢水壶"), Some(Typed::Rename("不锈钢水壶".into())), "words of the name are not a no");
         assert!(matches!(command("备注：周五前完成", &["n2".into()]).map(|c| c.verb), Some(Verb::Note(Some(_)))));
     }
 
