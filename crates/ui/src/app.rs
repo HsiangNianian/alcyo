@@ -8806,6 +8806,18 @@ impl Workbench {
             .when_some(editing, |d, editing| d.child(editing))
     }
 
+    /// The Enter at the end of the line being typed, clicked: as pressing it (`submit`, which sends nothing empty
+    /// and nothing where the meeting cannot be written to), except while a word is still being composed (IME), whose
+    /// Enter finishes the word and does not send it. The field keeps the keyboard, to type the next line.
+    fn submit_clicked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::EntityInputHandler as _;
+        let composing = self.input.update(cx, |state, cx| state.marked_text_range(window, cx).is_some());
+        if !composing {
+            self.submit(window, cx);
+        }
+        self.input.update(cx, |state, cx| state.focus(window, cx));
+    }
+
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.input.read(cx).value().trim().to_string();
         if text.is_empty() || !self.editable() {
@@ -14061,7 +14073,28 @@ impl Workbench {
                                 )
                             })
                             // Enter is shown as the key it is, beside the hint, rather than spelled out in it.
-                            .child(crate::scribble::field(&self.input, Input::new(&self.input).suffix(div().flex().items_center().h(px(18.)).px(px(5.)).border_1().border_color(rgb(pal().line)).rounded(px(2.)).font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child("Enter")))),
+                            .child(crate::scribble::field(
+                                &self.input,
+                                Input::new(&self.input).suffix(
+                                    div()
+                                        .id("send-line")
+                                        .cursor_pointer()
+                                        .flex()
+                                        .items_center()
+                                        .h(px(18.))
+                                        .px(px(5.))
+                                        .border_1()
+                                        .border_color(rgb(pal().line))
+                                        .rounded(px(2.))
+                                        .font_family(theme::MONO)
+                                        .text_meta()
+                                        .text_color(rgb(pal().faint))
+                                        .child("Enter")
+                                        // Clicked, it is pressed: the field does not take the click to move its caret.
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                        .on_click(cx.listener(|this, _, window, cx| this.submit_clicked(window, cx))),
+                                ),
+                            )),
                     )
                 })
             })
