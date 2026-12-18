@@ -836,6 +836,15 @@ no-board-model-line-kept = 還沒有設定板書模型。這句話已保留：�
 
 # The local board model failed to start (app.rs)
 board-model-did-not-start = 板書模型未能啟動
+board-model-did-not-start-retry = 板書模型沒能啟動。可以在 設定 › 模型 裡重試，或換一個模型。
+board-model-did-not-start-line = 板書模型沒能啟動，這句先保留著。可以在 設定 › 模型 裡重試，或換一個模型。
+model-did-not-start-short = 未能啟動
+model-did-not-start-hint = 模型檔案可能不完整，或這台裝置載入不了它。可以重試、換用其他模型，或到「儲存空間」查看。
+model-starts-again = 下一句需要板書時會重新啟動它。
+model-download-offline = 沒能連上下載伺服器，可能是斷網或網路受限。已下載的部分會保留，連網後點「重試」接著下。
+model-download-no-space = 磁碟空間不夠放下這個模型。請到「儲存空間」騰出空間後點「重試」，已下載的部分會保留。
+model-download-check-failed = 下載的檔案沒通過校驗，已丟棄。點「重試」重新下載。
+model-download-failed = 下載沒能完成。已下載的部分會保留，點「重試」接著下，或稍後再試。
 open-board-model-settings = 板書模型設定
 
 # A line asked for by hand that put nothing new on the board (app.rs)
@@ -845,3 +854,4 @@ line-already-on-the-board = 板上已有
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = 收音前需要先下載語音包：語音包負責聽寫，板書模型負責上板。
 vp-board-model-apart = 板書模型另需下載，約 { $size }，在 設定 › 板書模型 中選擇。
+storage = 儲存空間
