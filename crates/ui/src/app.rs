@@ -975,14 +975,22 @@ fn focus(changed: &Changed, free: [f32; 4]) -> Option<(Area, bool)> {
     })
 }
 
-/// Where "back to the latest" goes: on a long board read live ([`Ink::auto_reads`], fitting whole below
-/// [`READABLE_ZOOM`]) what was last written, at [`READING_ZOOM`]; else the whole board (None).
+/// Where "back to the latest" goes: on a long board (fitting whole below [`READABLE_ZOOM`]) that may be read there
+/// (`auto_reads`: by itself, [`Ink::auto_reads`]; or asked, [`Ink::reads_by_hand`]) what was last written, at
+/// [`READING_ZOOM`]; else the whole board (None).
 fn latest_view(auto_reads: bool, fit_k: f32, changed: Option<&Changed>, free: [f32; 4]) -> Option<View> {
     if !auto_reads || fit_k >= READABLE_ZOOM {
         return None;
     }
     let (area, end) = focus(changed?, free)?;
     Some(reading_view(area, free, READING_ZOOM, end))
+}
+
+/// Whether the board offers its way back to the latest: when the view was moved off the board's ink (`away`), or when
+/// a long board (whole below [`READABLE_ZOOM`]) is shown whole, too small to read, where the latest can be read by
+/// hand (`by_hand`: not a replay nor an imported page). A board readable whole, or one with nothing on it, offers none.
+fn offers_back(away: bool, whole: bool, fit_k: f32, by_hand: bool, has_ink: bool) -> bool {
+    away || (whole && by_hand && has_ink && fit_k < READABLE_ZOOM)
 }
 
 /// Whether a closed shape holds a point, by counting crossings.
@@ -1659,6 +1667,34 @@ impl Ink {
         }
         let [x0, y0, x1, y1] = self.visible();
         !(e.x0 as f32 >= x0 && e.y0 as f32 >= y0 && e.x1 as f32 <= x1 && e.y1 as f32 <= y1)
+    }
+
+    /// Whether the latest can be read by hand here: on the desktop and the iPad alike, not in a replay nor on an imported
+    /// page, which are shown whole.
+    fn reads_by_hand(&self) -> bool {
+        !self.replaying && self.page.is_none()
+    }
+
+    /// A long board shown whole, too small to read, where the latest could be read by hand ([`offers_back`]).
+    fn long_shown_whole(&self) -> bool {
+        let e = &self.extent;
+        let whole = self.view.is_none() && !self.reading && e.x1 > e.x0 && e.y1 > e.y0;
+        offers_back(false, whole, self.fit().k, self.reads_by_hand(), self.has_ink())
+    }
+
+    /// "Back to the latest", tapped: what was last written, readably, on a long board, on the desktop and the iPad, even
+    /// when shown whole by Fit (0.37: 683 lines, 19%, and no way back but zooming in first); the whole board where that
+    /// reads. What was last written is this update's, or, with none (a reply that changed nothing, a tidy, a page turned),
+    /// the newest few nodes, found only now. Only asked for: following the talk goes on as it always did, and the iPad
+    /// is not zoomed by itself.
+    fn back_to_latest(&mut self) {
+        let newest = if self.changed.is_none() { self.graph.as_ref().and_then(|g| newest_area(g, &self.targets)) } else { None };
+        let latest = self.changed.as_ref().or(newest.as_ref());
+        self.glide_from_here();
+        self.reading = false;
+        self.overview = false;
+        self.view = latest_view(self.reads_by_hand(), self.fit().k, latest, self.free());
+        self.zoomed_at = Instant::now();
     }
 
     /// Back to the latest: the whole board, or on a long one drawn live, what was last written, readably, at once rather
@@ -10795,7 +10831,7 @@ impl Workbench {
         }
         let (away, zoom) = {
             let ink = self.ink.borrow();
-            (ink.away_from_latest(), ink.shown().k)
+            (ink.away_from_latest() || ink.long_shown_whole(), ink.shown().k)
         };
         let ink = self.ink.clone();
         let (touch_ink, touch_this) = (self.ink.clone(), cx.entity().downgrade());
@@ -12133,7 +12169,7 @@ impl Workbench {
             .when(offers_latest, |d| {
                 let back = self.ink.clone();
                 d.child(offer("latest", pal().text).child(t("back-to-latest")).on_click(cx.listener(move |_, _, _, cx| {
-                    back.borrow_mut().show_latest();
+                    back.borrow_mut().back_to_latest();
                     cx.notify();
                 })))
             })
@@ -15732,8 +15768,33 @@ mod tests {
         assert_eq!(v.k, READING_ZOOM);
         assert!(shows(v, free, last.added.unwrap()));
         assert_eq!(latest_view(true, 0.8, Some(&last), free), None, "readable whole");
-        assert_eq!(latest_view(false, 0.12, Some(&last), free), None, "Fit, a replay, an imported page or the iPad");
+        assert_eq!(latest_view(false, 0.12, Some(&last), free), None, "following by itself, after Fit or on the iPad; a replay; an imported page");
         assert_eq!(latest_view(true, 0.12, None, free), None, "nothing written yet, or just tidied");
+    }
+
+    /// A long board shown whole (0.37: 683 lines at 19% after Fit; the iPad's whole board) offers the way back, which
+    /// reads what was last written there, by hand, on the desktop and the iPad alike; or, after a reply that changed
+    /// nothing or a tidy, the newest nodes. A board readable whole, an empty one, a replay or an imported page offers
+    /// nothing while shown whole; a view moved off the ink always does.
+    #[test]
+    fn a_long_board_shown_whole_offers_the_way_back_to_reading() {
+        use super::{latest_view, newest_area, offers_back, shows, Rect, READING_ZOOM};
+        use alcyo_board::graph::{parse_ops, Graph};
+        assert!(offers_back(false, true, 0.19, true, true), "long, whole, by hand");
+        assert!(!offers_back(false, true, 0.8, true, true), "readable whole: no jump for nothing");
+        assert!(!offers_back(false, false, 0.19, true, true), "already read where it was written");
+        assert!(!offers_back(false, true, 0.19, false, true), "a replay or an imported page stays whole");
+        assert!(!offers_back(false, true, 0.19, true, false), "nothing on it");
+        assert!(offers_back(true, false, 0.8, false, true), "moved off the ink, as before");
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「A」\nL n1 「a1」\nL n1 「a2」"));
+        let rect = |id: &str, y: f64| Rect { id: id.into(), x: 0.0, y, w: 200.0, h: 24.0 };
+        let targets = [rect("n1", 0.0), rect("n2", 4000.0), rect("n3", 4040.0)];
+        // No `changed` (a reply that changed nothing, a tidy): the newest nodes are read.
+        let free = [0.0, 0.0, 780.0, 760.0];
+        let v = latest_view(true, 0.19, newest_area(&g, &targets).as_ref(), free).unwrap();
+        assert_eq!(v.k, READING_ZOOM);
+        assert!(shows(v, free, [0.0, 4040.0, 200.0, 4064.0]), "{v:?}");
     }
 
     /// The tester's 12-minute meeting (79 nodes): opened whole, then a middle node reworded and, separately, the first
