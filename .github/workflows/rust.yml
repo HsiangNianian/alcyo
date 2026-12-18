@@ -252,6 +252,9 @@ jobs:
           [ -z "$xcode" ] || sudo xcode-select -s "$xcode"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+          # Newer Xcode images leave the Metal Toolchain out, and gpui's build script needs `metal` before any
+          # later step runs; fetch it here when it cannot run.
+          xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
@@ -270,8 +273,6 @@ jobs:
       # compilers of macOS 15 and the one the app uses at runtime.
       - name: The local model's Metal shaders, for the iPad
         run: |
-          # Newer Xcode images leave the Metal Toolchain out; fetch it when `metal` cannot run.
-          xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
           sh scripts/check-metal-shaders.sh shipped ios-arm64 metal-src
           sh scripts/check-metal-shaders.sh compile metal-src ios
       - name: Cache voice models
