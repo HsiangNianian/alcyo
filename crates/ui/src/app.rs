@@ -14646,8 +14646,11 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     })
                     .detach();
                 }
-                cx.subscribe_in(&join_title, window, |this: &mut Workbench, _, event, _, cx| match event {
-                    InputEvent::PressEnter { .. } => this.apply_join(cx),
+                cx.subscribe_in(&join_title, window, |this: &mut Workbench, _, event, window, cx| match event {
+                    InputEvent::PressEnter { .. } => {
+                        this.apply_join(cx);
+                        this.ipad_card_closed(window, cx);
+                    }
                     // The outline below the field follows what is typed.
                     InputEvent::Change => cx.notify(),
                     _ => {}

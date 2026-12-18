@@ -356,8 +356,9 @@ impl Workbench {
         let p = pal();
         let dark = theme::is_dark();
         let names = self.live.speakers();
-        let close = cx.listener(|this, _, _, cx| {
+        let close = cx.listener(|this, _, window, cx| {
             this.speaker_alert = None;
+            this.ipad_card_closed(window, cx);
             cx.notify();
         });
         let (title, message, field, action, danger, enabled): (String, String, bool, &'static str, bool, bool) = match &alert {
@@ -439,6 +440,7 @@ impl Workbench {
                                 }
                                 SpeakerAlert::Merge(from, to) => this.rename_speaker_to(from, to, window, cx),
                             }
+                            this.ipad_card_closed(window, cx);
                             cx.notify();
                         }))
                     })),
@@ -458,8 +460,9 @@ impl Workbench {
                 .items_center()
                 .justify_center()
                 .bg(alpha_of(0, if dark { 0.45 } else { 0.2 }))
-                .on_click(cx.listener(|this, _, _, cx| {
+                .on_click(cx.listener(|this, _, window, cx| {
                     this.speaker_alert = None;
+                    this.ipad_card_closed(window, cx);
                     cx.notify();
                 }))
                 .child(card)
