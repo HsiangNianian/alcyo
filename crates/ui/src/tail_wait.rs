@@ -47,7 +47,22 @@ impl Workbench {
         let meeting = self.live.id().to_string();
         let since = self.tail_wait.as_ref().filter(|w| w.meeting == meeting).map_or_else(Instant::now, |w| w.since);
         self.tail_wait = Some(TailWait { meeting, next, since, reminder_set: false });
+        self.clear_the_way();
         true
+    }
+
+    /// Waiting, the notice is over the board: the meetings' list floating over it on the iPad (or in a narrow window),
+    /// a menu out from the rail, a page in place of the board, are put away so it is seen whole and its buttons reached.
+    fn clear_the_way(&mut self) {
+        if self.ipad_sidebar_shown() {
+            self.ipad_toggle_sidebar();
+        }
+        self.ipad.rail.pop = None;
+        self.sidebar_narrow = false;
+        if !self.panel.beside_board() {
+            self.panel = Panel::Transcript;
+            self.start_side();
+        }
     }
 
     /// `stream` is heard to its end, its sentences taken in before this: on to what leaving was for, if nothing
@@ -60,12 +75,20 @@ impl Workbench {
         if wait.meeting != self.live.id() {
             return;
         }
-        self.go_on(wait.next, cx);
+        self.switch_to(wait.next, cx);
     }
 
     /// Listening again here: the meeting is not being left.
     pub(super) fn tail_stays(&mut self) {
         self.tail_wait = None;
+    }
+
+    /// What this meeting still had to say (its board model's failure, say) is not carried to the next one.
+    fn switch_to(&mut self, next: Option<Next>, cx: &mut Context<Self>) {
+        if next.is_some() {
+            self.notice = None;
+        }
+        self.go_on(next, cx);
     }
 
     fn go_on(&mut self, next: Option<Next>, cx: &mut Context<Self>) {
@@ -93,40 +116,48 @@ impl Workbench {
         }
         let goes_on = wait.next.is_some();
         let text = if goes_on { t("tail-wait") } else { t("tail-wait-again") };
+        // Two rows, so a long translation wraps and both buttons stay whole and within reach on a narrow window.
         Some(
             float()
                 .id("tail-notice")
+                .w_full()
                 .max_w(px(560.))
-                .pl_3()
-                .pr_1()
-                .py(px(4.))
+                .px_3()
+                .py(px(theme::space::S))
+                .flex_col()
                 .gap_2()
                 .text_ui()
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
-                        .py(px(2.))
                         .flex()
-                        .flex_col()
-                        .child(div().flex().items_center().gap_2().child(div().size(px(8.)).flex_none().rounded_full().bg(rgb(pal().recording))).child(text))
-                        .when(long, |d| d.child(div().text_small().text_color(rgb(pal().muted)).child(t("tail-wait-long")))),
+                        .items_start()
+                        .gap_2()
+                        .child(div().mt(px(6.)).size(px(8.)).flex_none().rounded_full().bg(rgb(pal().recording)))
+                        .child(div().flex_1().min_w_0().flex().flex_col().child(text).when(long, |d| d.child(div().text_small().text_color(rgb(pal().muted)).child(t("tail-wait-long"))))),
                 )
-                .when(goes_on, |d| {
-                    d.child(button("tail-switch-now", t("tail-switch-now")).on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(wait) = this.tail_wait.take() {
-                            alcyo_diag::event("speech.tail_skipped", serde_json::json!({ "waited_ms": wait.since.elapsed().as_millis() as u64 }));
-                            this.tail_switch_now = true;
-                            this.go_on(wait.next, cx);
-                            this.tail_switch_now = false;
-                        }
-                        cx.notify();
-                    })))
-                })
-                .child(button("tail-stay", t("cancel")).on_click(cx.listener(|this, _, _, cx| {
-                    this.tail_wait = None;
-                    cx.notify();
-                })))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .justify_end()
+                        .gap_2()
+                        .child(button("tail-stay", t("cancel")).on_click(cx.listener(|this, _, _, cx| {
+                            // Staying on this meeting: its last sentences still come to it, and nothing switches later.
+                            this.tail_wait = None;
+                            cx.notify();
+                        })))
+                        .when(goes_on, |d| {
+                            d.child(button("tail-switch-now", t("tail-switch-now")).on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(wait) = this.tail_wait.take() {
+                                    alcyo_diag::event("speech.tail_skipped", serde_json::json!({ "waited_ms": wait.since.elapsed().as_millis() as u64 }));
+                                    this.tail_switch_now = true;
+                                    this.switch_to(wait.next, cx);
+                                    this.tail_switch_now = false;
+                                }
+                                cx.notify();
+                            })))
+                        }),
+                )
                 .into_any_element(),
         )
     }
