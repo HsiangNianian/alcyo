@@ -38,7 +38,7 @@ pub(crate) enum Press {
     Button,
 }
 
-/// What a request the model would read does now.
+/// What a request the model would read does now, where it has somewhere to go.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ModelStep {
     /// Say where it goes; nothing is sent.
@@ -49,14 +49,13 @@ pub(crate) enum ModelStep {
     Hold,
 }
 
-/// What a request for the model does, given how it was given, whether where it goes (`goes`, none when nothing
-/// would leave: no model set up) was said for these words (`told`). Return never sends to a model.
-pub(crate) fn model_step(press: Press, told: bool, goes: bool) -> ModelStep {
-    match (goes, told, press) {
-        (false, _, _) => ModelStep::Send,
-        (true, false, _) => ModelStep::Tell,
-        (true, true, Press::Button) => ModelStep::Send,
-        (true, true, Press::Key) => ModelStep::Hold,
+/// What a request for the model does, given how it was given and whether where it goes was said for these words
+/// (`told`). Return never sends to a model.
+pub(crate) fn model_step(press: Press, told: bool) -> ModelStep {
+    match (told, press) {
+        (false, _) => ModelStep::Tell,
+        (true, Press::Button) => ModelStep::Send,
+        (true, Press::Key) => ModelStep::Hold,
     }
 }
 
@@ -194,12 +193,17 @@ impl Workbench {
             // More than the model may be asked about at once: said, not cut down to what fits.
             None if !model_may_take(pointed.len()) => self.circle_edit_failed("circle-too-many-for-model", cx),
             // Where it goes is said first, and nothing is sent; then only Send, tapped, sends these words there.
+            // Nowhere known to send it (no model set up, as far as this view knows): said, and nothing is asked of the
+            // session, which would start a model.
             None => {
-                let goes = self.circle_edit_goes(cx);
-                match model_step(press, self.circle_edit_told(cx), goes.is_some()) {
+                let Some(goes) = self.circle_edit_goes(cx) else {
+                    self.circle_edit_failed("circle-edit-no-model", cx);
+                    return;
+                };
+                match model_step(press, self.circle_edit_told(cx)) {
                     ModelStep::Tell => {
                         if let Some(edit) = self.circle_edit.as_mut() {
-                            edit.told = goes.map(|goes| (text.clone(), goes));
+                            edit.told = Some((text.clone(), goes));
                             edit.phase = EditPhase::Typing;
                         }
                         cx.notify();
@@ -579,13 +583,12 @@ mod tests {
     #[test]
     fn only_send_tapped_after_its_place_was_said_for_these_words_asks_the_model() {
         use super::{key_acts, model_step, told_for, EditPhase, ModelStep, Press};
-        // Somewhere to go: said first, by either; then Send sends, Return holds, pressed as often as it is.
-        assert_eq!(model_step(Press::Key, false, true), ModelStep::Tell);
-        assert_eq!(model_step(Press::Button, false, true), ModelStep::Tell);
-        assert_eq!(model_step(Press::Key, true, true), ModelStep::Hold);
-        assert_eq!(model_step(Press::Button, true, true), ModelStep::Send);
-        // No model set up: nothing leaves, and it goes on as it did (to say it was not reached).
-        assert_eq!(model_step(Press::Key, false, false), ModelStep::Send);
+        // Where it goes is said first, by either; then Send sends, Return holds, pressed as often as it is. (Nowhere
+        // known to go is said to be so before this, and nothing is asked: `send_circle_edit`.)
+        assert_eq!(model_step(Press::Key, false), ModelStep::Tell);
+        assert_eq!(model_step(Press::Button, false), ModelStep::Tell);
+        assert_eq!(model_step(Press::Key, true), ModelStep::Hold);
+        assert_eq!(model_step(Press::Button, true), ModelStep::Send);
         // Told is for the words and the place it was said for.
         let told = ("把这些连起来".to_string(), "llm.example".to_string());
         assert!(told_for(Some(&told), "把这些连起来", Some("llm.example")));
@@ -593,6 +596,8 @@ mod tests {
         assert!(!told_for(Some(&told), "把这些连起来", Some("other.example")), "the place changed");
         assert!(!told_for(Some(&told), "把这些连起来", None));
         assert!(!told_for(None, "把这些连起来", Some("llm.example")), "after a failure, asked again");
+        // The model failed: the card's button says where it goes again before anything is sent.
+        assert_eq!(model_step(Press::Button, told_for(None, "把这些连起来", Some("llm.example"))), ModelStep::Tell);
         // Return: a preview is applied only by Apply, and a question asked is waited for.
         assert!(key_acts(&EditPhase::Typing));
         assert!(key_acts(&EditPhase::Failed("circle-edit-no-model")));
