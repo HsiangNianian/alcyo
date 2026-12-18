@@ -335,6 +335,13 @@ const GLIDE: Duration = Duration::from_millis(450);
 const SLIDE: Duration = Duration::from_millis(220);
 /// How long after the user last moved the view new ink waits before taking the view back to it.
 const READ_HOLD: Duration = Duration::from_secs(5);
+/// Below this the whole board is too small to read: a 300-second meeting fit at 48% on a 1360×860 window, its notes
+/// specks (2026-12-18). The automatic view then follows what was just drawn instead, at [`READING_ZOOM`].
+const READABLE_ZOOM: f32 = 0.75;
+/// The scale the automatic view reads a long board at.
+const READING_ZOOM: f32 = 0.9;
+/// Room left around what the automatic view follows, in screen points.
+const READING_MARGIN: f32 = 24.0;
 /// Writing speed in board units, as on the website's demo: a hand that knows what it is writing.
 const PEN_PX_PER_SECOND: f32 = 1400.0;
 /// A backlog is written faster, so what is waiting never takes longer than this to appear.
@@ -603,6 +610,12 @@ struct Ink {
     hand_rub: Option<(Vec<[f32; 2]>, f32)>,
     /// The next update is a hand drawing or rubbing out on the board in view: the view stays where it is.
     by_hand: bool,
+    /// The user asked for the whole board (Fit): it is fitted however small, until they move the view.
+    overview: bool,
+    /// A replay is playing: it keeps the view it was given, and new ink never takes it elsewhere.
+    replaying: bool,
+    /// Where on the board the last update added or changed something, for the automatic view to follow.
+    changed: Option<Changed>,
     /// The name the page under the board is stored under, to show where a clip of it came from.
     page_src: Option<String>,
     zoom_test: Option<ZoomTest>,
@@ -654,6 +667,106 @@ fn zoomed(v: View, at: [f32; 2], factor: f32) -> View {
     View { k, x: mx - at[0] / k, y: my - at[1] / k }
 }
 
+/// What an update put on the board: the boxes of the nodes it added, and of those it reworded, each as one area.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Changed {
+    added: Option<Area>,
+    reworded: Option<Area>,
+}
+
+fn grow(area: Option<Area>, r: &Rect) -> Option<Area> {
+    let (x0, y0, x1, y1) = (r.x as f32, r.y as f32, (r.x + r.w) as f32, (r.y + r.h) as f32);
+    Some(area.map_or([x0, y0, x1, y1], |a| [a[0].min(x0), a[1].min(y0), a[2].max(x1), a[3].max(y1)]))
+}
+
+fn union(a: Option<Area>, b: Option<Area>) -> Option<Area> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some([a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]),
+        (a, b) => a.or(b),
+    }
+}
+
+/// What an update added or reworded since `before`, by the clickable boxes the layout gave (`targets`). None when
+/// nothing was, or when there was no board before (one just opened). One pass over each board and the boxes.
+fn changed_area(before: Option<&Graph>, after: &Graph, targets: &[Rect]) -> Option<Changed> {
+    let before: HashMap<&str, &str> = before?.nodes.iter().map(|n| (n.id.as_str(), n.label.as_str())).collect();
+    let how: HashMap<&str, bool> = after
+        .nodes
+        .iter()
+        .filter_map(|n| match before.get(n.id.as_str()) {
+            None => Some((n.id.as_str(), true)),
+            Some(was) if *was != n.label => Some((n.id.as_str(), false)),
+            Some(_) => None,
+        })
+        .collect();
+    if how.is_empty() {
+        return None;
+    }
+    let mut out = Changed::default();
+    for r in targets {
+        match how.get(r.id.as_str()) {
+            Some(true) => out.added = grow(out.added, r),
+            Some(false) => out.reworded = grow(out.reworded, r),
+            None => {}
+        }
+    }
+    (out != Changed::default()).then_some(out)
+}
+
+/// Whether `area` of the board is all in view in `v`, within the free part of the canvas (`free`: left, top, width,
+/// height in screen points).
+fn shows(v: View, free: [f32; 4], area: Area) -> bool {
+    let [left, top, w, h] = free;
+    area[0] >= v.x + left / v.k && area[1] >= v.y + top / v.k && area[2] <= v.x + (left + w) / v.k && area[3] <= v.y + (top + h) / v.k
+}
+
+/// Whether `area` fits in the free part of the canvas at scale `k`, with the margin around it.
+fn fits(area: Area, free: [f32; 4], k: f32) -> bool {
+    (area[2] - area[0]) * k + 2.0 * READING_MARGIN <= free[2] && (area[3] - area[1]) * k + 2.0 * READING_MARGIN <= free[3]
+}
+
+/// A view at scale `k` showing `area` in the free part of the canvas: centred if it fits; else from its start (top
+/// left), or from its end when `end`, for what was just written at the bottom.
+fn reading_view(area: Area, free: [f32; 4], k: f32, end: bool) -> View {
+    let [left, top, w, h] = free;
+    let margin = READING_MARGIN / k;
+    let along = |a0: f32, a1: f32, start: f32, room: f32, end: bool| {
+        if (a1 - a0) * k + 2.0 * READING_MARGIN <= room {
+            (a0 + a1) / 2.0 - (start + room / 2.0) / k
+        } else if end {
+            a1 + margin - (start + room) / k
+        } else {
+            a0 - margin - start / k
+        }
+    };
+    View { k, x: along(area[0], area[2], left, w, false), y: along(area[1], area[3], top, h, end) }
+}
+
+/// Where the automatic view goes when it may read a long board (desktop, drawing live; [`Ink::auto_reads`]). `cur`
+/// is where it is going now, `inside` whether the whole board's new bounds are in it, `fit_k` the scale the whole board
+/// fits at. A board readable whole is fitted as before. Otherwise what this update wrote is read: all of it if it fits at
+/// [`READING_ZOOM`], else what was added, from its end, as the newest is at the end; else what was reworded. A view
+/// that already shows it readably stays. With nothing written (a tidy, a page turned) a readable view stays.
+fn auto_view(cur: View, inside: bool, fit_k: f32, changed: Option<&Changed>, free: [f32; 4]) -> Option<View> {
+    let readable = cur.k >= READABLE_ZOOM;
+    if fit_k >= READABLE_ZOOM {
+        return inside.then_some(cur);
+    }
+    let Some(changed) = changed else { return (inside || readable).then_some(cur) };
+    let all = union(changed.added, changed.reworded)?;
+    let (area, end) = if fits(all, free, READING_ZOOM) {
+        (all, false)
+    } else if let Some(added) = changed.added {
+        (added, true)
+    } else {
+        (all, false)
+    };
+    if readable && shows(cur, free, area) {
+        return Some(cur);
+    }
+    Some(reading_view(area, free, READING_ZOOM, end))
+}
+
 /// Whether a closed shape holds a point, by counting crossings.
 fn encloses(shape: &[[f32; 2]], p: [f32; 2]) -> bool {
     let mut inside = false;
@@ -687,7 +800,7 @@ impl Ink {
 
     /// Take a new board: keep ink whose piece survives, redraw the rest stroke by stroke.
     fn update(&mut self, graph: &Graph, batch: u64) -> usize {
-        self.graph = Some(graph.clone());
+        let before = self.graph.replace(graph.clone());
         let mut layout = self.board.layout(graph, &mut first_diagram);
         if !self.reading && !self.by_hand {
             let [left, top, right, bottom] = self.insets;
@@ -717,6 +830,7 @@ impl Ink {
                 self.selected = None;
             }
         }
+        self.changed = changed_area(before.as_ref(), graph, &self.targets);
         self.follow(&layout.bounds);
         self.extent = layout.bounds;
         self.keep_mini();
@@ -1096,9 +1210,12 @@ impl Ink {
         self.hints = None;
         self.view = None;
         self.reading = false;
+        self.overview = false;
         self.glide = None;
         self.drag = None;
         self.extent = BoardBounds::default();
+        // An opened board is shown whole: nothing on it is new.
+        self.graph = None;
         self.generation += 1;
         self.rebuilding = None;
         self.board = StableLayout::default();
@@ -1150,11 +1267,13 @@ impl Ink {
     /// The controls float somewhere new: unless the user chose the view, fit the board between them.
     fn set_insets(&mut self, insets: [f32; 4]) {
         if self.insets != insets {
-            if !self.reading {
+            self.insets = insets;
+            // A long board read where the talk is stays there; otherwise the board is fitted between the controls again.
+            let reading_long = self.view.is_some_and(|v| v.k >= READABLE_ZOOM) && self.auto_reads() && self.fit().k < READABLE_ZOOM;
+            if !self.reading && !reading_long {
                 self.glide_from_here();
                 self.view = None;
             }
-            self.insets = insets;
         }
     }
 
@@ -1211,12 +1330,14 @@ impl Ink {
         // Someone looking around keeps their view while what is new shows in it, or while they are still
         // moving about; after that, new ink out of sight brings the view back to follow the talk.
         if self.reading {
+            // Having moved the view, they no longer ask for the whole board.
+            self.overview = false;
             if inside || self.touched.elapsed() < READ_HOLD {
                 return;
             }
             self.reading = false;
         }
-        let view = inside.then_some(cur);
+        let view = if self.auto_reads() { auto_view(cur, inside, self.fit().k, self.changed.as_ref(), self.free()) } else { inside.then_some(cur) };
         if view.map(|v| v.k) != self.view.map(|v| v.k) {
             self.zoomed_at = Instant::now();
         }
@@ -1224,6 +1345,19 @@ impl Ink {
             self.glide_from_here();
         }
         self.view = view;
+    }
+
+    /// Whether the automatic view may read a long board where the talk is rather than fit all of it: on the desktop,
+    /// drawing live. Not when the user asked for the whole board, in a replay, on an imported page, or on the iPad.
+    fn auto_reads(&self) -> bool {
+        !self.overview && !self.replaying && self.page.is_none() && !crate::platform::ipad_layout()
+    }
+
+    /// The part of the canvas the controls leave free: left, top, width and height in screen points.
+    fn free(&self) -> [f32; 4] {
+        let [left, top, right, bottom] = self.insets;
+        let (w, h) = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
+        [left, top, (w - left - right).max(1.0), (h - top - bottom).max(1.0)]
     }
 
     /// Zoom around a point on the canvas, as the current app does.
@@ -4429,6 +4563,7 @@ impl Workbench {
         let tools = Tools { marking: ink.marking, mark_tool: ink.mark_tool, circling: ink.circling, cropping: ink.cropping };
         ink.put_tools_down();
         ink.pace = self.replay_speed as f32;
+        ink.replaying = true;
         if total == 0 {
             // No step to grow it from: the board stays as it is.
             ink.open(&self.live.graph, &memory);
@@ -4667,6 +4802,7 @@ impl Workbench {
         ink.open(&self.live.graph, &replay.memory);
         (ink.view, ink.reading) = replay.view;
         ink.pace = 1.0;
+        ink.replaying = false;
         // The tool in hand before the replay is taken up again.
         let Tools { marking, mark_tool, circling, cropping } = replay.tools;
         (ink.marking, ink.mark_tool, ink.circling, ink.cropping) = (marking, mark_tool, circling, cropping);
@@ -7015,7 +7151,10 @@ impl Workbench {
     }
 
     fn fit_board(&mut self, cx: &mut Context<Self>) {
-        self.ink.borrow_mut().show_latest();
+        let mut ink = self.ink.borrow_mut();
+        ink.show_latest();
+        ink.overview = true;
+        drop(ink);
         cx.notify();
     }
 
@@ -13311,6 +13450,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 hand_ink: vec![],
                 hand_rub: None,
                 by_hand: false,
+                overview: false,
+                replaying: false,
+                changed: None,
                 clips: vec![],
                 clip_images: HashMap::new(),
                 page_src: None,
@@ -14104,6 +14246,92 @@ mod tests {
             steps += 1;
             assert!(steps <= usize::from(FOLLOW_FRAMES) + 1);
         }
+    }
+
+    /// A long meeting's board read live (2026-12-18: 38 nodes at 300 s fit at 48% on 1360×860, 29% at 11 minutes):
+    /// the view goes to what was just written, at a reading scale, rather than shrinking the whole board out of reading.
+    #[test]
+    fn a_long_board_is_read_where_it_was_just_written() {
+        use super::{auto_view, changed_area, reading_view, shows, Changed, Rect, READABLE_ZOOM, READING_ZOOM};
+        use alcyo_board::graph::{parse_ops, Graph};
+        let mut before = Graph::default();
+        before.apply(&parse_ops("T 「Hygiene」\nL 「Hygiene」 「Corners missed」\nT 「Security」"));
+        let mut after = before.clone();
+        after.apply(&parse_ops("L 「Security」 「Badges not checked」\nR 「Corners missed」 「Some corners missed」"));
+        let id = |label: &str| after.nodes.iter().find(|n| n.label == label).unwrap().id.clone();
+        let rect = |label: &str, y: f64| Rect { id: id(label), x: 0.0, y, w: 200.0, h: 24.0 };
+        let targets = [rect("Hygiene", 0.0), rect("Some corners missed", 40.0), rect("Security", 2000.0), rect("Badges not checked", 2040.0)];
+        let both = changed_area(Some(&before), &after, &targets).unwrap();
+        assert_eq!(both, Changed { added: Some([0.0, 2040.0, 200.0, 2064.0]), reworded: Some([0.0, 40.0, 200.0, 64.0]) });
+        assert_eq!(changed_area(Some(&after), &after, &targets), None, "nothing new");
+        assert_eq!(changed_area(None, &after, &targets), None, "a board just opened is shown whole");
+
+        let free = [0.0, 0.0, 780.0, 760.0];
+        let whole = View { k: 0.29, x: -300.0, y: -100.0 };
+        // An old node reworded far up and a new one at the end: the new one is shown, not only the old.
+        let v = auto_view(whole, false, 0.29, Some(&both), free).unwrap();
+        assert_eq!(v.k, READING_ZOOM);
+        assert!(shows(v, free, both.added.unwrap()), "{v:?}");
+        // Only a middle node reworded, the board's bounds not grown (all of it was in view): still read, not left at 29%.
+        let middle = Changed { added: None, reworded: Some([0.0, 1000.0, 200.0, 1024.0]) };
+        let v = auto_view(whole, true, 0.29, Some(&middle), free).unwrap();
+        assert!(v.k >= READABLE_ZOOM && shows(v, free, middle.reworded.unwrap()), "{v:?}");
+        // Shown already, readably: the view stays.
+        assert_eq!(auto_view(v, true, 0.29, Some(&middle), free), Some(v));
+        // Nothing written: a readable view stays, the whole board stays whole, and one out of view is fitted.
+        assert_eq!(auto_view(v, false, 0.29, None, free), Some(v));
+        assert_eq!(auto_view(whole, true, 0.29, None, free), Some(whole));
+        assert_eq!(auto_view(whole, false, 0.29, None, free), None);
+        // A board readable whole is fitted as before.
+        assert_eq!(auto_view(whole, false, 0.8, Some(&both), free), None);
+
+        // Centred when it fits; when taller than the room, from its start, or its end for what was added.
+        let tall = [0.0, 0.0, 200.0, 3000.0];
+        let start = reading_view(tall, free, READING_ZOOM, false);
+        assert!(start.y < 0.0 && start.y > -50.0, "{start:?}");
+        let end = reading_view(tall, free, READING_ZOOM, true);
+        assert!((end.y + 760.0 / READING_ZOOM - 3000.0) > 0.0 && (end.y + 760.0 / READING_ZOOM - 3000.0) < 50.0, "{end:?}");
+    }
+
+    /// The tester's 12-minute meeting (79 nodes): opened whole, then a middle node reworded and, separately, the first
+    /// reworded with one added at the end, on a 1360×860 window's board. A copy of the snapshot, named by
+    ///   ALCYO_LONG_MEETING=<meetings/v2/….json> cargo test -p alcyo-ui -- --ignored a_real_long_board
+    #[test]
+    #[ignore = "needs a long meeting's file"]
+    fn a_real_long_board_is_read_where_it_was_just_written() {
+        use super::{auto_view, changed_area, shows, READABLE_ZOOM};
+        use alcyo_board::board_layout::StableLayout;
+        use alcyo_board::graph::{parse_ops, Graph};
+        use alcyo_board::sugiyama::first_diagram;
+        let file: serde_json::Value = serde_json::from_slice(&std::fs::read(std::env::var("ALCYO_LONG_MEETING").unwrap()).unwrap()).unwrap();
+        let graph: Graph = serde_json::from_value(file["graph"].clone()).unwrap();
+        let mut board = StableLayout::default();
+        board.restore(&file["layout"]);
+        let layout = board.layout(&graph, &mut first_diagram);
+        let b = &layout.bounds;
+        // The board's part of a 1360×860 window: the sidebar and the side panel out, the toolbar below.
+        let free = [0.0, 0.0, 785.0, 760.0];
+        let fit_k = (free[2] / ((b.x1 - b.x0) as f32 + 120.0)).min(free[3] / ((b.y1 - b.y0) as f32 + 120.0)).min(1.0);
+        assert!(fit_k < READABLE_ZOOM, "fits whole at {fit_k}");
+        let whole = View { k: fit_k, x: b.x0 as f32 - 60.0, y: b.y0 as f32 - 60.0 };
+        let labelled: Vec<&alcyo_board::graph::Node> = graph.nodes.iter().filter(|n| !n.label.is_empty()).collect();
+        let (first, middle) = (labelled[1], labelled[labelled.len() / 2]);
+
+        let mut reworded = graph.clone();
+        reworded.apply(&parse_ops(&format!("R {} 「{}（更正）」", middle.id, middle.label)));
+        let targets = board.layout(&reworded, &mut first_diagram).targets();
+        let changed = changed_area(Some(&graph), &reworded, &targets).unwrap();
+        let v = auto_view(whole, true, fit_k, Some(&changed), free).unwrap();
+        assert!(v.k >= READABLE_ZOOM && shows(v, free, changed.reworded.unwrap()), "{v:?} {changed:?}");
+
+        let mut both = graph.clone();
+        let topic = graph.nodes.iter().rev().find(|n| n.parent.is_none() && !n.label.is_empty()).unwrap();
+        both.apply(&parse_ops(&format!("R {} 「{}（更正）」\nL {} 「末尾新增一条」", first.id, first.label, topic.id)));
+        let targets = board.layout(&both, &mut first_diagram).targets();
+        let changed = changed_area(Some(&graph), &both, &targets).unwrap();
+        let v = auto_view(whole, false, fit_k, Some(&changed), free).unwrap();
+        eprintln!("fit {fit_k:.2}; reading at {:.2}; changed {changed:?}", v.k);
+        assert!(v.k >= READABLE_ZOOM && shows(v, free, changed.added.unwrap()), "{v:?} {changed:?}");
     }
 
     #[test]
