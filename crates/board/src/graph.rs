@@ -2092,7 +2092,7 @@ mod tests {
         let mut mixed = g.clone();
         let id = mixed.join_topic("全栈", &[note_f.clone(), front.clone(), back.clone(), note_b.clone()]).unwrap();
         assert_eq!((node(&mixed, &front).parent.as_deref(), node(&mixed, &back).parent.as_deref()), (Some(id.as_str()), Some(id.as_str())));
-        assert_eq!((node(&mixed, &note_f).parent, node(&mixed, &note_b).parent), (before.nodes.iter().find(|n| n.id == note_f).unwrap().parent.clone(), before.nodes.iter().find(|n| n.id == note_b).unwrap().parent.clone()), "under their own still");
+        assert_eq!((node(&mixed, &note_f).parent.clone(), node(&mixed, &note_b).parent.clone()), (before.nodes.iter().find(|n| n.id == note_f).unwrap().parent.clone(), before.nodes.iter().find(|n| n.id == note_b).unwrap().parent.clone()), "under their own still");
         assert_eq!(mixed.nodes.len(), before.nodes.len() + 1);
         // A note and a question of the same point make a point under it, keeping their kinds.
         let mut same = g.clone();
