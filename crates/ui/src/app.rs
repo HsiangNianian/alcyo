@@ -13183,11 +13183,14 @@ impl Workbench {
                     .flex_col()
                     .pt_8()
                     .child(div().px_10().pb_3().text_page().font_weight(gpui_kit::FontWeight::MEDIUM).child(t("settings")))
-                    .child(div().mx_10().flex().items_center().gap_1().h(px(40.)).flex_none().border_b_1().border_color(rgb(pal().line)).children(tabs.into_iter().map(|(t, glyph, label)| {
+                    // The tabs wrap onto another row where the window is too narrow for them, so each can be reached.
+                    .child(div().mx_10().flex().flex_wrap().items_center().gap_x_1().flex_none().border_b_1().border_color(rgb(pal().line)).children(tabs.into_iter().map(|(t, glyph, label)| {
                         let on = t == tab;
                         div()
                             .id(label)
-                            .h_full()
+                            .h(px(40.))
+                            .flex_none()
+                            .whitespace_nowrap()
                             .flex()
                             .items_center()
                             .gap(px(theme::space::S))
@@ -13564,7 +13567,8 @@ impl Workbench {
                                 .text_small()
                                 .text_color(rgb(pal().muted))
                                 .child(icon("download").size(px(12.)))
-                                .child(t("vp-listen-needs-pack"))
+                                // Its own box, which may narrow and wrap, so a narrow board shows all of it.
+                                .child(div().min_w_0().max_w_full().text_center().child(t("vp-listen-needs-pack")))
                                 .child(
                                     div()
                                         .id("welcome-choose-packs")
