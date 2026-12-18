@@ -24,22 +24,22 @@ pub(crate) fn refused_key(why: &JoinRefused) -> &'static str {
     match why {
         JoinRefused::NoTitle => "join-no-title",
         JoinRefused::TooFew => "join-too-few",
-        JoinRefused::Gone(_) => "join-changed",
+        JoinRefused::Gone(_) | JoinRefused::Changed => "join-changed",
         JoinRefused::Diagram(_) => "join-diagram",
         JoinRefused::Unsupported(_) => "join-unsupported",
     }
 }
 
 impl Workbench {
-    /// Ask for the name of the topic the circled `ids` go under.
-    pub(super) fn open_join(&mut self, ids: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+    /// Ask for the name of the topic the circled `ids` go under: `title` if a typed request gave one.
+    pub(super) fn open_join(&mut self, ids: Vec<String>, title: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.editable() || self.replay.is_some() {
             return;
         }
         // One thing of its own circled (a title with what is under it) is renamed: its name is there to change.
         let one = self.live.graph.own_roots(&ids).ok().filter(|r| r.len() == 1).and_then(|r| self.live.graph.nodes.iter().find(|n| n.id == r[0]).map(|n| n.label.clone()));
         self.join_title.update(cx, |state, cx| {
-            state.set_value(one.unwrap_or_default(), window, cx);
+            state.set_value(title.or(one).unwrap_or_default(), window, cx);
             state.focus(window, cx);
         });
         self.join = Some(Joining { ids, meeting: self.session().meeting(), page: self.live.page(), before: self.live.graph.clone() });
@@ -48,7 +48,8 @@ impl Workbench {
 
     /// The meeting or the page changed, or what was circled did, since it was asked: it is not done.
     fn join_stale(&self, joining: &Joining) -> bool {
-        joining.meeting != self.session().meeting() || joining.page != self.live.page() || !self.live.graph.same_for(&joining.before, &joining.ids)
+        let pointed = self.ink.borrow().pointed.clone();
+        !super::ipad_circle_edit::still_holds(joining.meeting, joining.page, &joining.ids, &joining.before, self.session().meeting(), self.live.page(), &pointed, &self.live.graph)
     }
 
     /// Make it, if it still can be: the board changes as one change and the circle goes. Else the alert stays, saying
@@ -61,16 +62,16 @@ impl Workbench {
         }
         let title = self.join_title.read(cx).value().trim().to_string();
         let ids = joining.ids.clone();
-        let graph = match self.live.graph.own_roots(&ids) {
+        // Checked again where the change is made, under its lock: the board the session holds may have taken a change
+        // this view has not been told of yet, and nothing circled may have moved meanwhile.
+        let made = match self.live.graph.own_roots(&ids) {
             // One thing of its own: renamed, by its id.
-            Ok(roots) if roots.len() == 1 && !title.is_empty() => self.session().edit(&[Op::R(Ref::Id(roots[0].clone()), title)]),
-            _ => match self.session().join_topic(&title, &ids) {
-                Ok(graph) => graph,
-                Err(_) => {
-                    cx.notify();
-                    return;
-                }
-            },
+            Ok(roots) if roots.len() == 1 && !title.is_empty() => self.session().edit_if_same(&ids, &joining.before, &[Op::R(Ref::Id(roots[0].clone()), title)]),
+            _ => self.session().join_topic(&title, &ids, &joining.before).ok(),
+        };
+        let Some(graph) = made else {
+            cx.notify();
+            return;
         };
         self.join = None;
         self.lasso = None;

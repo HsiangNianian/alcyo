@@ -1,0 +1,376 @@
+//! A request typed over what is circled: "改名为…", "备注…", "把这两项合为一个主题". Making one topic (or merging) goes
+//! straight to that alert, its name asked and its outline shown; renaming, a note and the card's marks are read
+//! without a model (`lasso::typed`, `lasso::command`); else the model is asked with only the circled things' own
+//! words (`lasso::ask_circled`). Nothing past the circle can be shown or made (`lasso::within_circle`): no group,
+//! which may join one of the same name, and nothing taken off with what is under it unless that was circled. What it
+//! would change is shown first, and only Apply changes the board, as one change one undo takes back, checked again
+//! under the session's lock. The request never goes into the transcript; the microphone is not touched, and while it
+//! is open what is said is the meeting's.
+//!
+//! Whatever comes back late, or for a circle, a page or a meeting no longer there, or after what was circled changed,
+//! changes nothing. A request that could not be done stays in its field, to be changed and sent again.
+
+use super::ipad_dialogs;
+use super::*;
+use alcyo_agent::lasso::{self, Typed, Verb};
+use alcyo_board::graph::Change;
+use gpui_kit::{AnyElement, BoxShadow, FontWeight};
+
+/// A request being made: what it was made over, and how far it has got.
+pub(crate) struct CircleEdit {
+    seq: u64,
+    meeting: u64,
+    page: usize,
+    pointed: Vec<String>,
+    before: Graph,
+    phase: EditPhase,
+}
+
+pub(crate) enum EditPhase {
+    /// Being typed.
+    Typing,
+    /// Sent to the model.
+    Asking,
+    /// What it would change, to be applied or not.
+    Preview { ops: Vec<Op>, changes: Vec<Change> },
+    /// Not done, and why, as the key of the words; the request is still there to change.
+    Failed(&'static str),
+}
+
+/// Whether a request made over `pointed` in `meeting` on `page`, when the board was `before`, still holds: the same
+/// meeting and page, the same circle, and nothing circled changed since.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn still_holds(edit_meeting: u64, edit_page: usize, edit_pointed: &[String], before: &Graph, meeting: u64, page: usize, pointed: &[String], graph: &Graph) -> bool {
+    edit_meeting == meeting && edit_page == page && edit_pointed == pointed && graph.same_for(before, edit_pointed)
+}
+
+/// Whether speech over the circle is a command: only once asked for, for this circle. Without it what anyone in the
+/// room says goes on being the meeting's.
+pub(crate) fn hears_voice(chosen: Option<&Vec<String>>, pointed: &[String]) -> bool {
+    !pointed.is_empty() && chosen.is_some_and(|c| c == pointed)
+}
+
+impl Workbench {
+    /// Open the request, its field taking the keyboard only now.
+    pub(super) fn open_circle_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pointed = self.ink.borrow().pointed.clone();
+        if pointed.is_empty() || !self.editable() || self.replay.is_some() {
+            return;
+        }
+        // A new request starts empty: nothing typed over another circle is kept.
+        self.circle_request.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+            state.focus(window, cx);
+        });
+        self.circle_edit = Some(CircleEdit { seq: 0, meeting: self.session().meeting(), page: self.live.page(), pointed, before: self.live.graph.clone(), phase: EditPhase::Typing });
+        cx.notify();
+    }
+
+    fn circle_edit_holds(&self, edit: &CircleEdit) -> bool {
+        let pointed = self.ink.borrow().pointed.clone();
+        self.editable() && still_holds(edit.meeting, edit.page, &edit.pointed, &edit.before, self.session().meeting(), self.live.page(), &pointed, &self.live.graph)
+    }
+
+    /// What is typed changed: a preview, a failure or a question to the model was of what was sent, so it goes, the
+    /// words staying. An answer still on its way is then no one's ([`Workbench::circle_edit_asked`]).
+    pub(super) fn circle_request_changed(&mut self, cx: &mut Context<Self>) {
+        if let Some(edit) = self.circle_edit.as_mut() {
+            edit.seq = 0;
+            edit.phase = EditPhase::Typing;
+        }
+        cx.notify();
+    }
+
+    /// Send what was typed: one topic goes to its alert; what the card does is read here; else the model is asked.
+    pub(super) fn send_circle_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.circle_request.read(cx).value().trim().to_string();
+        let Some(edit) = self.circle_edit.as_ref() else { return };
+        if text.is_empty() || matches!(edit.phase, EditPhase::Asking) {
+            return;
+        }
+        if !self.circle_edit_holds(edit) {
+            self.circle_edit_failed("circle-edit-changed", cx);
+            return;
+        }
+        let pointed = edit.pointed.clone();
+        match lasso::typed(&text) {
+            // One topic: its own alert, named if the request named it, its outline shown before it is made.
+            Some(Typed::OneTopic(title)) => {
+                self.close_circle_edit(window, cx);
+                self.open_join(pointed, title, window, cx);
+                return;
+            }
+            Some(Typed::Rename(name)) => {
+                match self.live.graph.own_roots(&pointed) {
+                    Ok(roots) if roots.len() == 1 => {
+                        let ops = self.session().name_command(vec![Op::R(Ref::Id(roots[0].clone()), name)], &text);
+                        self.circle_edit_preview(ops, cx);
+                    }
+                    _ => self.circle_edit_failed("circle-edit-rename-one", cx),
+                }
+                return;
+            }
+            None => {}
+        }
+        match lasso::command(&text, &pointed) {
+            Some(command) if command.verb == Verb::NewBoard => self.circle_edit_failed("circle-edit-use-button", cx),
+            // Typed, merging is made one topic, not a group by a name.
+            Some(command) if command.verb == Verb::Group => {
+                self.close_circle_edit(window, cx);
+                self.open_join(pointed, None, window, cx);
+            }
+            Some(command) => {
+                let ops = command.ops(&pointed, t("ipad-group-name"), t("ipad-note-text"));
+                let ops = self.session().name_command(ops, &text);
+                self.circle_edit_preview(ops, cx);
+            }
+            None => {
+                self.lasso_seq += 1;
+                let seq = self.lasso_seq;
+                if let Some(edit) = self.circle_edit.as_mut() {
+                    edit.seq = seq;
+                    edit.phase = EditPhase::Asking;
+                }
+                self.session().command_circled(seq, text, pointed);
+                cx.notify();
+            }
+        }
+    }
+
+    /// Whether the model's answer `seq` is this request's: else it is the spoken command's, or no one's.
+    pub(super) fn circle_edit_asked(&self, seq: u64) -> bool {
+        self.circle_edit.as_ref().is_some_and(|e| e.seq == seq && matches!(e.phase, EditPhase::Asking))
+    }
+
+    /// The model's reading came back: shown as what it would change, if the request still holds and it changes
+    /// anything; else said.
+    pub(super) fn circle_edit_answered(&mut self, ops: Result<Vec<Op>, String>, cx: &mut Context<Self>) {
+        let Some(edit) = self.circle_edit.as_ref() else { return };
+        if !self.circle_edit_holds(edit) {
+            self.circle_edit_failed("circle-edit-changed", cx);
+            return;
+        }
+        let text = self.circle_request.read(cx).value().trim().to_string();
+        match ops {
+            Ok(ops) if !ops.is_empty() => {
+                let ops = self.session().name_command(ops, &text);
+                self.circle_edit_preview(ops, cx);
+            }
+            Ok(_) => self.circle_edit_failed("circle-edit-not-understood", cx),
+            Err(error) => {
+                eprintln!("circle request: {error}");
+                self.circle_edit_failed("circle-edit-no-model", cx);
+            }
+        }
+    }
+
+    fn circle_edit_preview(&mut self, ops: Vec<Op>, cx: &mut Context<Self>) {
+        let Some(pointed) = self.circle_edit.as_ref().map(|e| e.pointed.clone()) else { return };
+        let asked = ops.len();
+        let ops = lasso::within_circle(&self.live.graph, ops, &pointed);
+        if ops.is_empty() {
+            self.circle_edit_failed(if asked > 0 { "circle-edit-outside" } else { "circle-edit-nothing" }, cx);
+            return;
+        }
+        let mut after = self.live.graph.clone();
+        after.apply(&ops);
+        let changes = after.changes_from(&self.live.graph);
+        if changes.is_empty() {
+            self.circle_edit_failed("circle-edit-nothing", cx);
+            return;
+        }
+        if let Some(edit) = self.circle_edit.as_mut() {
+            edit.phase = EditPhase::Preview { ops, changes };
+        }
+        cx.notify();
+    }
+
+    fn circle_edit_failed(&mut self, why: &'static str, cx: &mut Context<Self>) {
+        if let Some(edit) = self.circle_edit.as_mut() {
+            edit.phase = EditPhase::Failed(why);
+        }
+        cx.notify();
+    }
+
+    /// Make what the preview showed, if the request still holds: one change, one undo. The request is done with.
+    fn apply_circle_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.circle_edit.as_ref() else { return };
+        let EditPhase::Preview { ops, .. } = &edit.phase else { return };
+        if !self.circle_edit_holds(edit) {
+            self.circle_edit_failed("circle-edit-changed", cx);
+            return;
+        }
+        let (ops, pointed, before) = (ops.clone(), edit.pointed.clone(), edit.before.clone());
+        // Checked again under the session's lock: it may hold a change this view has not been told of yet.
+        let Some(graph) = self.session().edit_if_same(&pointed, &before, &ops) else {
+            self.circle_edit_failed("circle-edit-changed", cx);
+            return;
+        };
+        self.circle_edit = None;
+        self.circle_request.update(cx, |state, cx| state.set_value("", window, cx));
+        self.board_edited(graph, cx);
+    }
+
+    /// Put the request away; what was typed goes with it.
+    fn close_circle_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.circle_edit = None;
+        self.circle_request.update(cx, |state, cx| state.set_value("", window, cx));
+        cx.notify();
+    }
+
+    /// The words for one thing a change does.
+    fn change_said(change: &Change) -> String {
+        match change {
+            Change::Renamed { from, to } => ta!("circle-change-renamed", from = from.clone(), to = to.clone()),
+            Change::Added { label, .. } => ta!("circle-change-added", label = label.clone()),
+            Change::Removed { label } => ta!("circle-change-removed", label = label.clone()),
+            Change::Marked { label, mark } => ta!("circle-change-marked", label = label.clone(), mark = mark.clone()),
+            Change::Unmarked { label, mark } => ta!("circle-change-unmarked", label = label.clone(), mark = mark.clone()),
+            Change::Grouped { label, group } => ta!("circle-change-grouped", label = label.clone(), group = group.clone()),
+            Change::Icon { label, .. } | Change::Alias { label, .. } | Change::Moved { label, .. } => ta!("circle-change-other", label = label.clone()),
+        }
+    }
+
+    pub(super) fn ipad_circle_edit_alert(&self, f: &super::ipad::Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let edit = self.circle_edit.as_ref()?;
+        let p = pal();
+        let dark = theme::is_dark();
+        let room = f.alert_room(360.0);
+        let holds = self.circle_edit_holds(edit);
+        let (lines, why, asking, preview): (Vec<String>, Option<&'static str>, bool, bool) = match &edit.phase {
+            EditPhase::Typing => (vec![], None, false, false),
+            EditPhase::Asking => (vec![], None, true, false),
+            EditPhase::Preview { changes, .. } => (changes.iter().map(Self::change_said).collect(), (!holds).then_some("circle-edit-changed"), false, true),
+            EditPhase::Failed(why) => (vec![], Some(*why), false, false),
+        };
+        let answer = |id: &'static str, text: &'static str, color: u32, bold: bool| {
+            div().id(id).flex_1().h(px(44.)).flex().items_center().justify_center().text_size(px(16.)).text_color(rgb(color)).when(bold, |d| d.font_weight(FontWeight::SEMIBOLD)).cursor_pointer().active(|d| d.bg(ipad_dialogs::well())).child(text)
+        };
+        let go = if preview { t("circle-edit-apply") } else { t("circle-edit-send") };
+        let enabled = !asking && (!preview || holds);
+        let card = div()
+            .id("circle-edit")
+            .occlude()
+            .w(px(room.width))
+            .max_h(px(room.height))
+            .flex()
+            .flex_col()
+            .rounded(px(16.))
+            .overflow_hidden()
+            .bg(if dark { rgb(0x2c_2c_2e).into() } else { gpui_kit::Hsla::from(rgb(p.surface)) })
+            .shadow(vec![BoxShadow { color: shade(if dark { 0.6 } else { 0.25 }), offset: point(px(0.), px(18.)), blur_radius: px(50.), spread_radius: px(0.), inset: false }])
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .id("circle-edit-words")
+                    .flex_shrink_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .px(px(18.))
+                    .pt(px(18.))
+                    .pb(px(14.))
+                    .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(ta!("ipad-circled", n = edit.pointed.len())))
+                    .child(div().w_full().min_h(px(36.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().child(crate::scribble::field(&self.circle_request, Input::new(&self.circle_request).appearance(false)))))
+                    .when(asking, |d| d.child(div().text_size(px(13.)).text_color(rgb(p.muted)).child(t("circle-edit-asking"))))
+                    .when(preview, |d| d.child(div().text_size(px(12.5)).text_color(rgb(p.muted)).child(t("circle-edit-preview"))))
+                    .children(lines.into_iter().map(|line| div().text_size(px(14.)).text_color(rgb(p.text)).child(line)))
+                    .when_some(why, |d, why| d.child(div().text_size(px(13.)).text_color(rgb(p.warning)).child(t(why)))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .border_t_1()
+                    .border_color(rgb(p.line))
+                    .child(answer("circle-edit-cancel", t("cancel"), p.accent, false).on_click(cx.listener(|this, _, window, cx| this.close_circle_edit(window, cx))))
+                    .child(div().w(px(1.)).bg(rgb(p.line)))
+                    .child(answer("circle-edit-go", go, p.accent, true).when(!enabled, |d| d.opacity(0.35)).when(enabled, |d| {
+                        d.on_click(cx.listener(move |this, _, window, cx| {
+                            if preview {
+                                this.apply_circle_edit(window, cx);
+                            } else {
+                                this.send_circle_edit(window, cx);
+                            }
+                        }))
+                    })),
+            );
+        Some(
+            div()
+                .id("circle-edit-veil")
+                .occlude()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .pt(px(room.top))
+                .pb(px(room.bottom))
+                .px(px(room.side))
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(shade(if dark { 0.45 } else { 0.2 }))
+                .on_click(cx.listener(|this, _, window, cx| this.close_circle_edit(window, cx)))
+                .child(card)
+                .into_any_element(),
+        )
+    }
+}
+
+fn shade(a: f32) -> gpui_kit::Hsla {
+    let mut c: gpui_kit::Hsla = rgb(0).into();
+    c.a = a;
+    c
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{hears_voice, still_holds};
+    use alcyo_board::graph::{parse_ops, Graph};
+
+    /// A request holds only for its own meeting, page and circle, and only while what it circled is as it was: a reply
+    /// that comes after any of these changed does nothing.
+    #[test]
+    fn a_request_holds_only_while_nothing_it_was_made_over_changed() {
+        let mut board = Graph::default();
+        board.apply(&parse_ops("T 「发布」\nL 「发布」 「登录页」\nL 「发布」 「旧接口」"));
+        let circle = vec!["n2".to_string()];
+        let holds = |meeting: u64, page: usize, pointed: &[String], graph: &Graph| still_holds(1, 0, &circle, &board, meeting, page, pointed, graph);
+        assert!(holds(1, 0, &circle, &board));
+        let mut elsewhere = board.clone();
+        elsewhere.apply(&parse_ops("M n3 星标\nT 「另一件事」"));
+        assert!(holds(1, 0, &circle, &elsewhere), "what changed is not what was circled");
+        assert!(!holds(2, 0, &circle, &board), "another meeting");
+        assert!(!holds(1, 1, &circle, &board), "another page");
+        assert!(!holds(1, 0, &["n3".to_string()], &board), "another circle");
+        let mut renamed = board.clone();
+        renamed.apply(&parse_ops("R n2 「登录」"));
+        assert!(!holds(1, 0, &circle, &renamed), "what was circled changed");
+        let mut gone = board.clone();
+        gone.apply(&parse_ops("D n2"));
+        assert!(!holds(1, 0, &circle, &gone), "what was circled went");
+    }
+
+    /// Speech over a circle is a command only once asked for, and only for that circle.
+    #[test]
+    fn speech_is_a_command_only_when_asked_for() {
+        let circle = vec!["n2".to_string()];
+        assert!(!hears_voice(None, &circle), "by default what is said is the meeting's");
+        assert!(hears_voice(Some(&circle), &circle));
+        assert!(!hears_voice(Some(&circle), &["n3".to_string()]), "another circle");
+        assert!(!hears_voice(Some(&vec![]), &[]));
+    }
+
+    /// Every phrase the request and its preview use is said.
+    #[test]
+    fn every_phrase_is_said() {
+        for key in [
+            "circle-edit-placeholder", "circle-edit-open", "circle-edit-send", "circle-edit-apply", "circle-edit-asking", "circle-edit-preview", "circle-edit-changed", "circle-edit-use-button",
+            "circle-edit-not-understood", "circle-edit-no-model", "circle-edit-nothing", "circle-edit-outside", "circle-edit-rename-one", "ipad-circle-voice", "ipad-rename",
+        ] {
+            assert_ne!(crate::i18n::t(key), key, "{key}");
+        }
+    }
+}

@@ -208,6 +208,20 @@ pub struct Group {
     pub label: String,
 }
 
+/// One thing a change did to the board, for a preview to say before it is made ([`Graph::changes_from`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Change {
+    Renamed { from: String, to: String },
+    Added { kind: Kind, label: String, under: Option<String> },
+    Removed { label: String },
+    Marked { label: String, mark: String },
+    Unmarked { label: String, mark: String },
+    Grouped { label: String, group: String },
+    Icon { label: String, icon: String },
+    Alias { label: String, alias: String },
+    Moved { label: String, under: Option<String> },
+}
+
 /// Why things could not be put under one topic ([`Graph::join_topic`]); the id is the one that stood in the way.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum JoinRefused {
@@ -215,6 +229,8 @@ pub enum JoinRefused {
     NoTitle,
     /// Fewer than two things of their own were chosen (one inside another goes with it).
     TooFew,
+    /// What was chosen changed since it was chosen.
+    Changed,
     /// It is no longer on the board.
     Gone(String),
     /// A box of a diagram: its place is in the diagram.
@@ -658,13 +674,15 @@ impl Graph {
     /// Whether each of `ids` and everything under it is here, and just as it is in `other`: what was circled has not
     /// changed in a way that matters since `other` was taken.
     pub fn same_for(&self, other: &Graph, ids: &[String]) -> bool {
-        let under = |g: &Graph| -> Option<Vec<Node>> {
+        let under = |g: &Graph| -> Option<(Vec<Node>, Vec<(String, String)>)> {
             let mut all: HashSet<String> = HashSet::new();
             for id in ids {
                 g.index(id)?;
                 all.extend(g.subtree(id));
             }
-            Some(g.nodes.iter().filter(|n| all.contains(&n.id)).cloned().collect())
+            // Links of theirs too: whether one is a diagram's box turns on them.
+            let links: Vec<_> = g.edges.iter().filter(|e| all.contains(&e.from) || all.contains(&e.to)).map(|e| (e.from.clone(), e.to.clone())).collect();
+            Some((g.nodes.iter().filter(|n| all.contains(&n.id)).cloned().collect::<Vec<Node>>(), links))
         };
         under(self).is_some_and(|mine| under(other) == Some(mine))
     }
@@ -675,6 +693,46 @@ impl Graph {
         let mut after = self.clone();
         let id = after.join_topic(title, ids)?;
         Ok(after.outline(&id))
+    }
+
+    /// What is different here from `before`, thing by thing, by id, in the board's order: what a preview says a change
+    /// will do. Empty when nothing is.
+    pub fn changes_from(&self, before: &Graph) -> Vec<Change> {
+        let label = |g: &Graph, id: &Option<String>| id.as_deref().and_then(|p| g.index(p)).map(|i| g.nodes[i].label.clone());
+        let mut out = vec![];
+        for n in &self.nodes {
+            let Some(was) = before.index(&n.id).map(|i| &before.nodes[i]) else {
+                out.push(Change::Added { kind: n.kind, label: n.label.clone(), under: label(self, &n.parent) });
+                continue;
+            };
+            if was.label != n.label {
+                out.push(Change::Renamed { from: was.label.clone(), to: n.label.clone() });
+            }
+            for m in n.marks.iter().filter(|m| !was.marks.contains(m)) {
+                out.push(Change::Marked { label: n.label.clone(), mark: m.clone() });
+            }
+            for m in was.marks.iter().filter(|m| !n.marks.contains(m)) {
+                out.push(Change::Unmarked { label: n.label.clone(), mark: m.clone() });
+            }
+            if n.group != was.group {
+                if let Some(group) = n.group.as_deref().and_then(|g| self.groups.iter().find(|x| x.id == g)) {
+                    out.push(Change::Grouped { label: n.label.clone(), group: group.label.clone() });
+                }
+            }
+            if let Some(icon) = n.icon.as_ref().filter(|i| was.icon.as_ref() != Some(*i)) {
+                out.push(Change::Icon { label: n.label.clone(), icon: icon.clone() });
+            }
+            for a in n.aliases.iter().filter(|a| !was.aliases.contains(a) && **a != was.label) {
+                out.push(Change::Alias { label: n.label.clone(), alias: a.clone() });
+            }
+            if n.parent != was.parent {
+                out.push(Change::Moved { label: n.label.clone(), under: label(self, &n.parent) });
+            }
+        }
+        for gone in before.nodes.iter().filter(|b| self.index(&b.id).is_none()) {
+            out.push(Change::Removed { label: gone.label.clone() });
+        }
+        out
     }
 
     /// `id` and everything under it, each with how deep it is, in the board's order.
@@ -715,7 +773,7 @@ impl Graph {
     }
 
     /// The node and all its descendants.
-    pub(crate) fn subtree(&self, id: &str) -> HashSet<String> {
+    pub fn subtree(&self, id: &str) -> HashSet<String> {
         let mut out = HashSet::from([id.to_string()]);
         loop {
             let before = out.len();
@@ -2067,6 +2125,25 @@ mod tests {
         let made = paged.join_topic("新", &["n3".into(), "n4".into()]).unwrap();
         assert!(!["n1", "n2", "n3", "n4"].contains(&made.as_str()), "{made}");
         assert_eq!(kinds_and_words(&g), kinds_and_words(&before), "nothing changed by what was only tried");
+    }
+
+    /// What a preview says: each thing done, by id, and nothing for what stayed as it was.
+    #[test]
+    fn a_change_is_said_thing_by_thing() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「发布」\nL 「发布」 「登录页」\nL 「发布」 「旧接口」"));
+        let before = g.clone();
+        assert!(g.changes_from(&before).is_empty());
+        g.apply(&parse_ops("R n2 「登录与注册」\nM n2 高亮\nK n2 「周五前完成」\nD n3"));
+        assert_eq!(
+            g.changes_from(&before),
+            vec![
+                Change::Renamed { from: "登录页".into(), to: "登录与注册".into() },
+                Change::Marked { label: "登录与注册".into(), mark: "高亮".into() },
+                Change::Added { kind: Kind::Note, label: "周五前完成".into(), under: Some("登录与注册".into()) },
+                Change::Removed { label: "旧接口".into() },
+            ]
+        );
     }
 
     #[test]

@@ -2731,12 +2731,22 @@ impl Session {
     /// is asked on its own, beside any turn: the command never reaches the meeting's history, a consolidation or a
     /// redraw. The answer comes as [`Update::Commanded`] with `seq`; a meeting opened meanwhile drops it.
     pub fn command(&self, seq: u64, text: String, pointed: Vec<String>) {
+        self.ask_command(seq, text, pointed, false);
+    }
+
+    /// As [`Session::command`], for a request typed over a circle: the model is given only what is circled
+    /// ([`lasso::ask_circled`]), nothing else of the board or the meeting.
+    pub fn command_circled(&self, seq: u64, text: String, pointed: Vec<String>) {
+        self.ask_command(seq, text, pointed, true);
+    }
+
+    fn ask_command(&self, seq: u64, text: String, pointed: Vec<String>, circled_only: bool) {
         let (graph, meeting, model, updates) = (self.graph.clone(), self.meeting.clone(), self.model.clone(), self.updates.clone());
         let asked_in = meeting.load(Ordering::SeqCst);
         thread::spawn(move || {
             let board = graph.lock().expect("graph lock").clone();
             let started = Instant::now();
-            let (_, result) = model.ask(|| meeting.load(Ordering::SeqCst) == asked_in, |provider| lasso::ask(provider, &board, &text, &pointed));
+            let (_, result) = model.ask(|| meeting.load(Ordering::SeqCst) == asked_in, |provider| if circled_only { lasso::ask_circled(provider, &board, &text, &pointed) } else { lasso::ask(provider, &board, &text, &pointed) });
             alcyo_diag::event("lasso.model", json!({ "ok": result.is_ok(), "ops": result.as_ref().map_or(0, Vec::len), "ms": started.elapsed().as_millis() as u64 }));
             if meeting.load(Ordering::SeqCst) == asked_in {
                 let _ = updates.send(Update::Commanded { meeting: asked_in, seq, ops: result.map_err(|e| format!("{e:#}")) });
@@ -2793,11 +2803,27 @@ impl Session {
         graph.clone()
     }
 
-    /// Put the things `ids` names under a new topic called `title` ([`Graph::join_topic`]), and give back the board.
-    pub fn join_topic(&self, title: &str, ids: &[String]) -> Result<Graph, alcyo_board::graph::JoinRefused> {
+    /// Put the things `ids` names under a new topic called `title` ([`Graph::join_topic`]), and give back the board;
+    /// only if they, and all under them, are still as in `before`, checked under the same lock the change is made
+    /// in, so nothing that came in meanwhile is undone or built on unseen.
+    pub fn join_topic(&self, title: &str, ids: &[String], before: &Graph) -> Result<Graph, alcyo_board::graph::JoinRefused> {
         let mut graph = self.graph.lock().expect("graph lock");
+        if !graph.same_for(before, ids) {
+            return Err(alcyo_board::graph::JoinRefused::Changed);
+        }
         graph.join_topic(title, ids)?;
         Ok(graph.clone())
+    }
+
+    /// Make `ops` to what `ids` names, only if those and all under them are still as in `before`, checked under the
+    /// lock the change is made in. None, and nothing done, when they changed.
+    pub fn edit_if_same(&self, ids: &[String], before: &Graph, ops: &[alcyo_board::graph::Op]) -> Option<Graph> {
+        let mut graph = self.graph.lock().expect("graph lock");
+        if !graph.same_for(before, ids) {
+            return None;
+        }
+        graph.apply(ops);
+        Some(graph.clone())
     }
 
     /// Put a clip cut from the imported page on the board, and give back the board and the clip's id.

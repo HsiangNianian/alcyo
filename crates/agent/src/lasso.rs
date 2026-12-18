@@ -235,6 +235,75 @@ fn allowed(ops: Vec<Op>, pointed: &[String]) -> Vec<Op> {
         .collect()
 }
 
+/// What a request typed over a circle may do, before it is shown: nothing past the circle. A group (which may join
+/// one of the same name elsewhere) is not made; something is only taken off the board when all under it was
+/// circled too. Everything else is held to the circled ids as ever ([`allowed`]).
+pub fn within_circle(graph: &Graph, ops: Vec<Op>, pointed: &[String]) -> Vec<Op> {
+    allowed(ops, pointed)
+        .into_iter()
+        .filter(|op| match op {
+            Op::G(..) => false,
+            Op::D(Ref::Id(id)) => graph.subtree(id).iter().all(|d| pointed.contains(d)),
+            _ => true,
+        })
+        .collect()
+}
+
+/// A typed request that is plainly one of these, read without a model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Typed {
+    /// Make what is circled one topic, named as given if it was.
+    OneTopic(Option<String>),
+    /// Give the one circled thing this name.
+    Rename(String),
+}
+
+/// Read a typed request that says to make the circled one topic ("把这两项合为一个主题", "make it one topic") or to
+/// rename it ("改名为登录与注册", "rename to Sign-in"). None for anything else, for [`command`] and the model.
+pub fn typed(text: &str) -> Option<Typed> {
+    let t = text.trim();
+    // ASCII only, so each byte stays where it was in `t` and a place found in one is a place in the other.
+    let lower = t.to_ascii_lowercase();
+    let quoted = || t.split_once('「').and_then(|(_, rest)| rest.split_once('」')).map(|(q, _)| q.trim().to_string()).filter(|q| !q.is_empty());
+    let one_topic = ["一个主题", "一个话题", "同一个主题", "一个标题下"].iter().any(|w| t.contains(w)) && ["合", "并", "归", "放", "变", "成"].iter().any(|w| t.contains(w));
+    if one_topic || ["one topic", "single topic", "under a topic", "into a topic"].iter().any(|w| lower.contains(w)) {
+        return Some(Typed::OneTopic(quoted()));
+    }
+    for lead in ["改名为", "改名成", "改名叫", "重命名为", "改叫", "名字改成", "名字改为"] {
+        if let Some((_, rest)) = t.split_once(lead) {
+            let name = quoted().unwrap_or_else(|| rest.trim().trim_matches(['：', ':', '“', '”', '"', '。']).trim().to_string());
+            return (!name.is_empty()).then_some(Typed::Rename(name));
+        }
+    }
+    for lead in ["rename to ", "rename it to ", "call it "] {
+        if let Some(at) = lower.find(lead) {
+            let name = t[at + lead.len()..].trim().trim_matches(['"', '.']).trim().to_string();
+            return (!name.is_empty()).then_some(Typed::Rename(name));
+        }
+    }
+    None
+}
+
+/// What a typed request over a circle is asked with: the circled things' own words and the request, nothing else of
+/// the board and nothing of the meeting ([`ask_circled`]).
+pub fn circled_request(graph: &Graph, text: &str, pointed: &[String]) -> String {
+    let circled: Vec<String> = pointed
+        .iter()
+        .filter_map(|id| graph.nodes.iter().find(|n| &n.id == id))
+        .map(|n| format!("{}（{}）", n.id, n.label.chars().take(80).collect::<String>()))
+        .collect();
+    format!("圈中的：{}\n指令：{text}", circled.join("、"))
+}
+
+/// As [`ask`], for a request typed over a circle: the model is given only what is circled ([`circled_request`]),
+/// and what comes back is held to the circled ids as ever.
+pub fn ask_circled(provider: &Provider, graph: &Graph, text: &str, pointed: &[String]) -> Result<Vec<Op>> {
+    let english = !text.chars().any(sound::is_han);
+    let messages: Vec<Value> = vec![json!({ "role": "system", "content": SYSTEM }), json!({ "role": "user", "content": circled_request(graph, text, pointed) })];
+    let reply = provider.call_held(messages, grammar(pointed, english))?;
+    Ok(allowed(parse_ops(strip_thinking(message(&reply)?)), pointed))
+}
+
 /// The model's reading of a command no verb matched ("rename it to 鉴权"): one turn on its own, never in the
 /// meeting's history, held to [`grammar`]. Empty when it heard nothing to do.
 pub fn ask(provider: &Provider, graph: &Graph, text: &str, pointed: &[String]) -> Result<Vec<Op>> {
@@ -281,6 +350,47 @@ pub fn named(ops: Vec<Op>, text: &str, people: &[crate::people::Person], recent:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Typed, making one topic and renaming are read here, not taken for a group; a note's words stay notes'.
+    #[test]
+    fn typed_requests_for_one_topic_and_renaming_are_read_without_a_model() {
+        assert_eq!(typed("把这两项合为一个主题，保留两个方面"), Some(Typed::OneTopic(None)));
+        assert_eq!(typed("合并成一个主题「发布计划」"), Some(Typed::OneTopic(Some("发布计划".into()))));
+        assert_eq!(typed("Make these one topic"), Some(Typed::OneTopic(None)));
+        assert_eq!(typed("改名为登录与注册"), Some(Typed::Rename("登录与注册".into())));
+        assert_eq!(typed("改名为「登录与注册」。"), Some(Typed::Rename("登录与注册".into())));
+        assert_eq!(typed("rename to Sign-in"), Some(Typed::Rename("Sign-in".into())));
+        assert_eq!(typed("改名为"), None);
+        // A letter longer once lowered (İ) before the words does not move where the name is cut.
+        assert_eq!(typed("İ rename to 水壶"), Some(Typed::Rename("水壶".into())));
+        assert_eq!(typed("ẞ RENAME TO Ärger"), Some(Typed::Rename("Ärger".into())));
+        assert_eq!(typed("备注：周五前完成"), None);
+        assert!(matches!(command("备注：周五前完成", &["n2".into()]).map(|c| c.verb), Some(Verb::Note(Some(_)))));
+    }
+
+    /// What a typed request may do stays inside the circle: no group, which may join one of the same name elsewhere,
+    /// and nothing taken off with what is under it unless that was circled too.
+    #[test]
+    fn a_typed_request_does_nothing_past_the_circle() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「发布」\nL 「发布」 「登录页」\nL 「登录页」 「验证码」\nL 「发布」 「旧接口」"));
+        let ops = parse_ops("G 「组」 n2 n4\nD n2\nD n4\nM n2 高亮");
+        assert_eq!(within_circle(&g, ops.clone(), &["n2".into(), "n4".into()]), parse_ops("D n4\nM n2 高亮"));
+        assert_eq!(within_circle(&g, parse_ops("D n2"), &["n2".into(), "n3".into()]), parse_ops("D n2"), "all under it circled");
+    }
+
+    /// A typed request is asked with what is circled and nothing else: not the rest of the board, not the meeting.
+    #[test]
+    fn a_typed_request_gives_only_what_is_circled() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「发布」\nL 「发布」 「登录页」\nL 「发布」 「工资表」\nT 「人事」"));
+        let asked = circled_request(&g, "改名为登录与注册", &["n2".into()]);
+        assert_eq!(asked, "圈中的：n2（登录页）\n指令：改名为登录与注册");
+        assert!(!asked.contains("工资表") && !asked.contains("人事") && !asked.contains("发布"));
+        // And what comes back may only touch it.
+        let back = allowed(parse_ops("R n2 「登录与注册」\nR n3 「越界」\nD n1"), &["n2".into()]);
+        assert_eq!(back, vec![Op::R(Ref::Id("n2".into()), "登录与注册".into())]);
+    }
     use std::sync::{Arc, Mutex};
 
     fn heard(text: &str) -> Option<Verb> {

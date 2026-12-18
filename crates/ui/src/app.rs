@@ -83,6 +83,7 @@ mod ipad_panels;
 mod ipad_float;
 // The Speakers tab on the iPad: one list, a menu on each row.
 #[path = "ipad_speakers.rs"]
+mod ipad_circle_edit;
 mod ipad_join;
 mod ipad_speakers;
 #[path = "transcript_edit.rs"]
@@ -2560,6 +2561,11 @@ struct Workbench {
     /// What is circled being made one topic, with the field its name is typed in (ipad_join.rs).
     join: Option<ipad_join::Joining>,
     join_title: Entity<InputState>,
+    /// A request typed over what is circled, with its field (ipad_circle_edit.rs).
+    circle_edit: Option<ipad_circle_edit::CircleEdit>,
+    circle_request: Entity<InputState>,
+    /// The circle speech was asked to be a command for, by its ids; none, and what is said is the meeting's.
+    circle_voice: Option<Vec<String>>,
     speaker_name: Entity<InputState>,
     /// Editing the transcript: a line's menu, the line edited in place, Select mode, redraws on their way (#362).
     edit: transcript_edit::EditState,
@@ -4188,7 +4194,11 @@ impl Workbench {
                 }
                 Event::Agent(Update::Commanded { meeting, seq, ops }) => {
                     if meeting == self.session().meeting() {
-                        self.lasso_answered(seq, ops, cx);
+                        if self.circle_edit_asked(seq) {
+                            self.circle_edit_answered(ops, cx);
+                        } else {
+                            self.lasso_answered(seq, ops, cx);
+                        }
                     }
                 }
                 Event::Agent(Update::Tidying { meeting, done, total }) => {
@@ -5983,6 +5993,11 @@ impl Workbench {
         self.speaker_chosen = None;
         self.speaker_line = None;
         self.speaker_hovered = None;
+        // Nothing asked over a circle of the last meeting stays: no request, no topic being named, no speech taken
+        // for a command.
+        self.circle_edit = None;
+        self.join = None;
+        self.circle_voice = None;
         self.jumped_line = None;
         self.typing.clear();
         self.typed.clear();
@@ -13389,7 +13404,7 @@ impl Workbench {
                 offers: offers.into_any_element(),
                 notices: notices.map(IntoElement::into_any_element),
                 page,
-                dialog: overlay.take_if(|_| in_dialog).or_else(|| self.ipad_speaker_alert(&alert_frame, cx)).or_else(|| self.ipad_join_alert(&alert_frame, cx)).or_else(|| self.ipad_edit_dialog(&alert_frame, cx)),
+                dialog: overlay.take_if(|_| in_dialog).or_else(|| self.ipad_speaker_alert(&alert_frame, cx)).or_else(|| self.ipad_join_alert(&alert_frame, cx)).or_else(|| self.ipad_circle_edit_alert(&alert_frame, cx)).or_else(|| self.ipad_edit_dialog(&alert_frame, cx)),
                 preparing: preparing_page.map(IntoElement::into_any_element),
                 replay_bar: replay_bar.map(IntoElement::into_any_element),
                 shortcuts: self.shortcuts_shown.then(|| self.shortcuts_window(cx)),
@@ -14010,6 +14025,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             let import_pages = cx.new(|cx| InputState::new(window, cx).placeholder(t("all-pages-or-e-g")));
             let speaker_name = cx.new(|cx| InputState::new(window, cx));
             let join_title = cx.new(|cx| InputState::new(window, cx).placeholder(t("join-placeholder")));
+            let circle_request = cx.new(|cx| InputState::new(window, cx).placeholder(t("circle-edit-placeholder")));
             let people = people_ui::PeopleUi::new(store.as_ref().map(|s| s.root().to_path_buf()), window, cx);
             let scenes = scenes_ui::ScenesUi::new(window, cx);
             let people_alias = people.alias.clone();
@@ -14098,6 +14114,13 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     InputEvent::PressEnter { .. } => this.apply_join(cx),
                     // The outline below the field follows what is typed.
                     InputEvent::Change => cx.notify(),
+                    _ => {}
+                })
+                .detach();
+                cx.subscribe_in(&circle_request, window, |this: &mut Workbench, _, event, window, cx| match event {
+                    InputEvent::PressEnter { .. } => this.send_circle_edit(window, cx),
+                    // A preview is of what was sent: typing again asks again.
+                    InputEvent::Change => this.circle_request_changed(cx),
                     _ => {}
                 })
                 .detach();
@@ -14227,6 +14250,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     speaker_alert: None,
                     join: None,
                     join_title,
+                    circle_edit: None,
+                    circle_request,
+                    circle_voice: None,
                     speaker_name,
                     edit: Default::default(),
                     title_input,

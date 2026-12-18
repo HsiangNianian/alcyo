@@ -600,6 +600,30 @@ impl Workbench {
                 .child(label)
         };
         let ids = pointed.clone();
+        let voice = super::ipad_circle_edit::hears_voice(self.circle_voice.as_ref(), &pointed);
+        // Speech as the command for this circle is chosen here, and only for it; chosen again, it is the meeting's.
+        let voice_chip = |on: bool| {
+            let ids = ids.clone();
+            div()
+                .id("ipad-circle-voice")
+                .flex_none()
+                .h(px(32.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(16.))
+                .text_size(px(13.))
+                .cursor_pointer()
+                .when(on, |d| d.bg(alpha(accent, 0.18)))
+                .child(icon("ipad/waveform").size(px(15.)))
+                .child(t("ipad-circle-voice"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.circle_voice = if on { None } else { Some(ids.clone()) };
+                    cx.notify();
+                }))
+        };
         let failed = command.is_some_and(|l| matches!(l.phase, Phase::Failed));
         let tint = if failed { danger } else { accent };
         let wave = |live: bool| {
@@ -632,10 +656,30 @@ impl Workbench {
                 .child(div().flex_none().child(icon("ipad/warn").size(px(18.))))
                 .child(quote(text, false))
                 .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t("lasso-not-understood"))),
-            _ => well
+            // Speech asked to be the command for this circle: as before.
+            _ if voice => well
                 .child(wave(listening))
                 .child(div().flex_1().min_w_0().opacity(0.75).overflow_hidden().whitespace_nowrap().text_ellipsis().child(if listening { t("ipad-say-what-to-do") } else { t("ipad-listen-to-say") }))
-                .when(listening, |d| d.child(not_kept())),
+                .when(listening, |d| d.child(not_kept()))
+                .child(voice_chip(true)),
+            // Else the first thing offered is to type what to do; the keyboard comes only when it is tapped, and what
+            // anyone says goes on being the meeting's.
+            _ => well
+                .child(
+                    div()
+                        .id("ipad-circle-type")
+                        .flex_1()
+                        .min_w_0()
+                        .h(px(44.))
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .cursor_pointer()
+                        .child(div().flex_none().child(icon("ipad/keyboard").size(px(18.))))
+                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::SEMIBOLD).child(t("circle-edit-open")))
+                        .on_click(cx.listener(|this, _, window, cx| this.open_circle_edit(window, cx))),
+                )
+                .child(voice_chip(false)),
         };
         // Under a command that failed, or one the model is still reading: the words it knows, and a way to put
         // someone else's speech, taken for a command, back in the transcript.
@@ -715,12 +759,11 @@ impl Workbench {
                         }
                     })))
                     // Two or more things of their own made one topic, named first, with an outline of what it makes.
-                    .when(ids.len() >= 2, |d| {
-                        d.child(button("ipad-circle-join", "tidy", t("ipad-join"), false).on_click(cx.listener({
-                            let ids = ids.clone();
-                            move |this, _, window, cx| this.open_join(ids.clone(), window, cx)
-                        })))
-                    })
+                    // One thing of its own (a title and all under it) is renamed there instead.
+                    .child(button("ipad-circle-join", "tidy", t(if self.live.graph.own_roots(&ids).is_ok_and(|r| r.len() == 1) { "ipad-rename" } else { "ipad-join" }), false).on_click(cx.listener({
+                        let ids = ids.clone();
+                        move |this, _, window, cx| this.open_join(ids.clone(), None, window, cx)
+                    })))
                     .child(button("ipad-circle-note", "transcript", t("ipad-note"), false).on_click(cx.listener({
                         let ids = ids.clone();
                         move |this, _, window, cx| {
@@ -877,8 +920,12 @@ impl Workbench {
         if !crate::platform::ipad_layout() || !self.editable() || self.replay.is_some() {
             return false;
         }
+        // Typing a request, speech is the meeting's.
+        if self.circle_edit.is_some() || self.join.is_some() {
+            return false;
+        }
         let ink = self.ink.borrow();
-        ink.circling && !ink.pointed.is_empty()
+        ink.circling && super::ipad_circle_edit::hears_voice(self.circle_voice.as_ref(), &ink.pointed)
     }
 
     /// The words of a command as they arrive, before its sentence is finished.
