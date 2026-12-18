@@ -3333,8 +3333,6 @@ impl Workbench {
     /// With the setting on, a saved meeting keeps what it hears: a file for each time it listens. Where the file for
     /// listening that starts now goes, if one is kept.
     fn keep_for_listening(&mut self) -> Option<PathBuf> {
-        // A new listening: a command before it is no slice of a sentence after.
-        self.circle_tail = None;
         let keep = (self.form.saved.keep_audio && self.editable()).then(|| {
             let start = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
             let name = format!("audio-{start}.opus");
@@ -3350,7 +3348,6 @@ impl Workbench {
     /// the meeting's. Paused (the Lock Screen), the time listened is already counted; the audio kept lasted the
     /// pause too.
     fn listening_stopped(&mut self) {
-        self.circle_tail = None;
         let ms = self.listening_since.take().map(|since| since.elapsed().as_secs_f64() * 1000.0);
         if let Some(ms) = ms {
             self.live.add_recorded(ms);
@@ -3375,7 +3372,6 @@ impl Workbench {
     /// and on again (float.rs, tray.rs). On the iPad it stays open and passes silence: the system keeps the app
     /// running in the background only while it records, and listening could not start again from there.
     fn set_listening_paused(&mut self, pause: bool) {
-        self.circle_tail = None;
         if pause {
             if !self.pipeline.listening() || self.paused {
                 return;
@@ -3906,7 +3902,7 @@ impl Workbench {
                         self.session().heard_speech();
                     }
                 }
-                Event::Spoken { meeting, sentence, said } => {
+                Event::Spoken { meeting, sentence, said, speech } => {
                     // A sentence another meeting's sound gave, coming late, leaves this one's draft be.
                     let ours = meeting == self.pipeline.meeting_heard();
                     if ends_draft(self.draft.as_ref().map(|d| d.utterance), sentence.utterance, ours) {
@@ -3917,7 +3913,7 @@ impl Workbench {
                         let meeting = self.session().meeting();
                         // Said while something is circled on the iPad: a command for it, never a line (item 7).
                         if self.circle_hears() {
-                            self.lasso_heard(meeting, sentence, said, cx);
+                            self.lasso_heard(meeting, sentence, said, speech, cx);
                         } else {
                             self.hear_sentence(meeting, sentence, said, cx);
                         }

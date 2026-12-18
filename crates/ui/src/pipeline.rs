@@ -21,7 +21,10 @@ pub enum Event {
     /// the meeting's voices, and passes it on to the model.
     /// `said`: when it was said, in milliseconds since the epoch, from where it lies in its listening's samples
     /// ([`SoundClock`]); none when that cannot be told.
-    Spoken { meeting: u64, sentence: Sentence, said: Option<[u64; 2]> },
+    /// `speech` names the stretch of speech it is a slice of, as the ear cut it from one listening's sound: the next
+    /// speaker's slice of the same carries the same, however late it comes (after listening stopped too); another
+    /// stretch, listening or ear never does (SoundClock::speech).
+    Spoken { meeting: u64, sentence: Sentence, said: Option<[u64; 2]>, speech: u64 },
     /// What is being said, while it is said (#291): shown until the sentence it belongs to arrives.
     Draft { meeting: u64, draft: alcyo_audio::Draft },
     Failed(String),
@@ -266,7 +269,8 @@ impl Pipeline {
             let said_by = clock.clone();
             let mut heard = |sentence: Sentence| {
                 let said = said_by.borrow().said(sentence.start, sentence.seconds);
-                let _ = tx.send(Event::Spoken { meeting: hearing_for.load(Ordering::SeqCst), sentence, said });
+                let speech = said_by.borrow_mut().speech(sentence.utterance);
+                let _ = tx.send(Event::Spoken { meeting: hearing_for.load(Ordering::SeqCst), sentence, said, speech });
             };
             loop {
                 // A new choice replaces the ear; what the old one was hearing is finished first.
@@ -561,13 +565,18 @@ struct SoundClock {
     samples: usize,
     /// Where the ear's count stood, and how many of the listening's samples had come, when it began on them.
     ear_from: Option<(usize, usize)>,
+    /// Ears put away so far, and the stretches of speech said (`speech`): kept across listenings.
+    ears: u64,
+    speeches: u64,
+    /// The last sentence's listening, ear and stretch of speech.
+    last: Option<(u64, u64, usize)>,
 }
 
 impl SoundClock {
     /// A piece of `stream`, its first sample taken at `began_ms`: a new listening starts the count afresh.
     fn listening(&mut self, stream: u64, began_ms: f64) {
         if stream != self.stream {
-            *self = Self { stream, began_ms, ..Self::default() };
+            *self = Self { stream, began_ms, ears: self.ears, speeches: self.speeches, last: self.last, ..Self::default() };
         }
     }
 
@@ -585,6 +594,20 @@ impl SoundClock {
     /// The ear was put away (another chosen): the next begins on the listening where it is then.
     fn ear_gone(&mut self) {
         self.ear_from = None;
+        self.ears += 1;
+    }
+
+    /// Which stretch of speech a sentence of the ear's `utterance` is a slice of: the last one's while it is of the
+    /// same utterance, listening and ear, else a new one. An ear's sentences come in order, each utterance's slices
+    /// together, and those of a listening before the next's first sound; so this is what the ear cut from one
+    /// listening, whenever its slices come.
+    fn speech(&mut self, utterance: usize) -> u64 {
+        let now = (self.stream, self.ears, utterance);
+        if self.last != Some(now) {
+            self.speeches += 1;
+            self.last = Some(now);
+        }
+        self.speeches
     }
 
     /// When a sentence from `start` for `seconds` (on the ear's count) was said, in milliseconds since the epoch;
@@ -796,6 +819,25 @@ mod tests {
         assert!(!hearing.end(2), "the old end, late, does not cut the new listening");
         assert!(!hearing.sound(3));
         assert!(hearing.end(3));
+    }
+
+
+    /// The slices of one utterance are one stretch of speech, a slice coming after its listening stopped too; another
+    /// utterance, listening or ear is another, though the ear's utterances count from naught again.
+    #[test]
+    fn a_stretch_of_speech_is_one_utterance_of_one_listening_and_ear() {
+        let mut clock = SoundClock::default();
+        clock.listening(1, 1_000.0);
+        let first = clock.speech(0);
+        assert_eq!(clock.speech(0), first, "the next speaker's slice");
+        let next = clock.speech(1);
+        assert_ne!(next, first, "the next utterance");
+        assert_eq!(clock.speech(1), next, "its slice heard as listening stopped: the clock is still the listening's");
+        clock.listening(2, 9_000.0);
+        assert_ne!(clock.speech(1), next, "another listening, the same number");
+        let on = clock.speech(1);
+        clock.ear_gone();
+        assert_ne!(clock.speech(1), on, "another ear");
     }
 
 }
