@@ -5,8 +5,26 @@ name: iPadOS 17 launch
 # iOS 17.4 simulator, the newest without UIKit's 17.5 additions. The hosted runners carry no iOS 17 simulator, so it
 # is downloaded (some 7 GB), and this is run by hand, after a change to the iPad platform code or to what it links:
 #   gh workflow run ipados-oldest.yml --ref <branch>
+#
+# With pencil: true (qa/ipad-pencil-038 only, run once by hand), it instead checks, on an iPad mini 6 in landscape
+# set up as the keyboard check was (qa/ipad-circle-keyboard-038, 7bb2f1d: the newest iOS simulator the runner has,
+# no hardware keyboard, the interface in Simplified Chinese by its own setting, made-up data, the first run skipped,
+# a screenshot for each look with its ack), the board at 250% with the eraser: coloured strokes drawn with the pen,
+# the Pencil's default double tap handed to the app's handler for the eraser, a drag across two strokes looked at
+# before it lifts and after, a second double tap and one undo. The app's own check (crates/ui/src/qa_pencil.rs,
+# simulator builds only) prints at each look the zoom, view, stroke count, the eraser and where the words are. The
+# simulator has no Pencil: the double tap and the drag are given to the app's own handlers, not by a real Pencil.
+#   gh workflow run ipados-oldest.yml --ref qa/ipad-pencil-038 -f pencil=true
 on:
   workflow_dispatch:
+    inputs:
+      pencil:
+        description: Check the eraser by the Pencil's double tap at 250%, mid-drag, lifted and undone, in landscape
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   launch:
@@ -56,8 +74,10 @@ jobs:
           codesign --force --sign - "$app/Frameworks/SherpaOnnxC.framework"
           codesign --force --sign - "$app"
       - name: Get an iOS 17.4 simulator
+        if: ${{ !inputs.pencil }}
         run: xcrun simctl list runtimes | grep -q 'iOS 17\.4' || xcodebuild -downloadPlatform iOS -buildVersion 17.4
       - name: Start the app on it
+        if: ${{ !inputs.pencil }}
         run: |
           udid=$(xcrun simctl create oldest com.apple.CoreSimulator.SimDeviceType.iPad-mini-6th-generation com.apple.CoreSimulator.SimRuntime.iOS-17-4)
           xcrun simctl boot "$udid"
@@ -77,6 +97,115 @@ jobs:
             xcrun simctl spawn "$udid" log show --last 2m --style compact --predicate 'process == "alcyo"' | grep -iE 'exception|selector|terminat|abort|panic|dyld' | head -40 || true
             exit 1
           fi
+      - name: The eraser at 250% by the Pencil's double tap, mid-drag, lifted, and back and undone, in landscape
+        if: ${{ inputs.pencil }}
+        run: |
+          # The newest iOS 17 or later the runner has; else 17.4, fetched as the launch check fetches it.
+          pick() { xcrun simctl list runtimes | grep -E '^iOS (1[7-9]|2[0-9])\.' | grep -v unavailable | tail -1 | sed 's/.* - //'; }
+          runtime=$(pick)
+          if [ -z "$runtime" ]; then xcodebuild -downloadPlatform iOS -buildVersion 17.4; runtime=$(pick); fi
+          echo "runtime: $runtime"
+          # No hardware keyboard, so a focused field brings up the software one.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          udid=$(xcrun simctl create qa-pencil com.apple.CoreSimulator.SimDeviceType.iPad-mini-6th-generation "$runtime")
+          defaults write com.apple.iphonesimulator DevicePreferences -dict-add "$udid" '<dict><key>ConnectHardwareKeyboard</key><false/></dict>'
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b > /dev/null
+          # Chinese first, as the simulator's own language. The app's interface does not follow it (its setting is
+          # English until chosen): it is set below, in the app's own settings.
+          xcrun simctl spawn "$udid" defaults write -g AppleLanguages -array zh-Hans en
+          xcrun simctl spawn "$udid" defaults write -g AppleLocale zh_CN
+          # The system's state as it is, read back, not claimed: its languages, locale and keyboards (input methods);
+          # the keyboards are left as the simulator has them.
+          echo "system languages: $(xcrun simctl spawn "$udid" defaults read -g AppleLanguages 2>&1 | tr -d ' \n')"
+          echo "system locale: $(xcrun simctl spawn "$udid" defaults read -g AppleLocale 2>&1)"
+          echo "system keyboards: $(xcrun simctl spawn "$udid" defaults read -g AppleKeyboards 2>&1 | tr -d ' \n')"
+          # This run's copy only, never the package: landscape alone, and full screen, which makes UIKit keep to the
+          # orientations listed rather than any, so the app opens at 1133×744 on the iPad mini 6.
+          app=sim/Payload/Alcyo.app
+          /usr/libexec/PlistBuddy -c 'Delete :UISupportedInterfaceOrientations~ipad' \
+            -c 'Add :UISupportedInterfaceOrientations~ipad array' \
+            -c 'Add :UISupportedInterfaceOrientations~ipad:0 string UIInterfaceOrientationLandscapeLeft' \
+            -c 'Add :UISupportedInterfaceOrientations~ipad:1 string UIInterfaceOrientationLandscapeRight' "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Delete :UIRequiresFullScreen' "$app/Info.plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c 'Add :UIRequiresFullScreen bool true' "$app/Info.plist"
+          codesign --force --sign - "$app"
+          xcrun simctl install "$udid" "$app"
+          # Speech recognition is left as a new simulator has it, not determined: nothing grants or answers it, so a
+          # prompt, if the app asked, would be in the screenshots and the system's log.
+          # Its own data folder, new and empty but for the note that the first run is done: no meetings, no settings.
+          data="$(xcrun simctl get_app_container "$udid" app.alcyo.board data)/Library/Application Support/qa-pencil"
+          mkdir -p "$data" && touch "$data/first-run-done"
+          # Its own settings folder (ALCYO_CONFIG), with the interface in Simplified Chinese, as Settings › Language
+          # keeps it, and nothing else: no model, no key. The check prints the language the app then shows.
+          config="$(dirname "$data")/qa-pencil-config"
+          mkdir -p "$config" && echo '{"interfaceLanguage":"zh-Hans"}' > "$config/remote.json"
+          # A synthetic board, which reads and writes no meetings, with plenty of words; the transcript panel out.
+          SIMCTL_CHILD_ALCYO_QA_PENCIL=1 SIMCTL_CHILD_ALCYO_DATA="$data" SIMCTL_CHILD_ALCYO_CONFIG="$config" \
+            xcrun simctl launch --console-pty "$udid" app.alcyo.board --synthetic 400 --panel transcript > pencil.log 2>&1 &
+          # Up once the app prints its check, or the console gives its pid (which --console-pty need not print).
+          for _ in $(seq 60); do grep -qE '"qa_pencil"|app\.alcyo\.board: [0-9]' pencil.log && break; sleep 5; done
+          # The check runs from the app's first frame. Each look it prints names a screenshot ("shot"), taken here as soon
+          # as the line is seen; once the picture is saved, "shot-<name>" is left in the app's data folder, and only
+          # then (and at least three seconds after the look, by the app's own clock) does the app take its next step,
+          # so a picture is of what was measured, never of the step after. A picture took 14 to 32 seconds on a macOS
+          # runner, once 104 (iPadOS 17): the app waits 210 for each, and this up to 20 minutes for all four (4 × 210
+          # and their steps). Each is said with when it was begun and saved, in seconds from here, and its ack. All by
+          # the monotonic clock, as the app's: not the wall clock ($SECONDS), which may step.
+          now() { python3 -I -c 'import time; print(int(time.monotonic()))'; }
+          shots_from=$(now)
+          end=$((shots_from + 1200))
+          while [ "$(now)" -lt $end ]; do
+            sleep 1
+            for shot in $(grep -o '"shot":"[^"]*"' pencil.log | cut -d'"' -f4 | awk '!seen[$0]++'); do
+              [ -f "pencil-$shot.png" ] && continue
+              begun=$(($(now) - shots_from))
+              if xcrun simctl io "$udid" screenshot "pencil-$shot.png" > /dev/null 2>&1 && [ -s "pencil-$shot.png" ]; then
+                touch "$data/shot-$shot"
+                echo "screenshot $shot: begun ${begun}s, saved $(($(now) - shots_from))s, ack shot-$shot written"
+              else
+                rm -f "pencil-$shot.png"
+                echo "screenshot $shot: begun ${begun}s, failed at $(($(now) - shots_from))s, no ack; tried again"
+              fi
+            done
+            grep -q '"qa_pencil":"done"' pencil.log && break
+          done
+          echo "screenshots: $(($(now) - shots_from))s in all"
+          sleep 2 && xcrun simctl io "$udid" screenshot pencil-last.png || true
+          echo "--- measured at each look (zoom, view, raster level, strokes, eraser and pointer, words on screen; 1133×744 expected) ---"
+          grep '"qa_pencil"' pencil.log || true
+          grep '"geometry request refused"' pencil.log && echo "::warning::the landscape request was refused (above)"
+          # Any of these fails the step, after all is printed; the log and the pictures are uploaded either way.
+          failed=0
+          # Exactly these four looks, in this order, each once, and each with its picture; and the app's own word that
+          # it had each before its next step (its "shot ack" lines).
+          expected="01-eraser-250 02-erasing 03-released 04-pen-undone"
+          asked=$(grep '"qa_pencil"' pencil.log | grep -v '"shot ack"' | grep -v '"qa_pencil":"words"' | grep -o '"shot":"[^"]*"' | cut -d'"' -f4 | tr '\n' ' ' | sed 's/ $//')
+          [ "$asked" = "$expected" ] || { echo "::error::NOT VERIFIED: looks were \"$asked\", not \"$expected\""; failed=1; }
+          for shot in $expected; do
+            [ -s "pencil-$shot.png" ] || { echo "::error::NOT VERIFIED: no screenshot for step $shot"; failed=1; }
+            grep '"shot ack"' pencil.log | grep "\"shot\":\"$shot\"" | grep -q '"ack":true' || { echo "::error::NOT VERIFIED: the app did not have screenshot $shot before its next step"; failed=1; }
+          done
+          echo "--- each screenshot as the app saw it: asked, ack seen, waited (seconds from its start) ---"
+          grep '"shot ack"' pencil.log || true
+          echo "::notice::simulated: the double tap went to ipad_pencil_action and the drag to the touch path's calls; no real Pencil on a real iPad"
+          # Whether anything asked for speech recognition while the meeting was only opened and edited.
+          xcrun simctl spawn "$udid" log show --last 10m --style compact --predicate 'subsystem == "com.apple.TCC"' > tcc.log 2>&1 || true
+          # A request, not the status read at the end of the check (a preflight).
+          if grep -i 'SpeechRecognition' tcc.log | grep -iE 'alcyo' | grep -qviE 'preflight'; then
+            echo "::error::speech recognition permission was asked before any listening"
+            grep -i 'SpeechRecognition' tcc.log | head -20
+            exit 1
+          fi
+          echo "speech recognition: not asked (TCC log)"
+          if ! grep -q '"qa_pencil":"done"' pencil.log; then
+            echo "::error::NOT VERIFIED: the check did not finish; see pencil.log and the screenshots"
+            failed=1
+          elif ! grep '"qa_pencil":"done"' pencil.log | grep -q '"all":"verified"'; then
+            echo "::error::$(grep '"qa_pencil":"done"' pencil.log)"
+            failed=1
+          fi
+          exit $failed
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -84,5 +213,8 @@ jobs:
           path: |
             launch.log
             shot.png
+            pencil.log
+            pencil-*.png
+            tcc.log
           if-no-files-found: ignore
           retention-days: 7
