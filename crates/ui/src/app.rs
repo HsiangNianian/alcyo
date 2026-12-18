@@ -612,6 +612,9 @@ struct Ink {
     by_hand: bool,
     /// The user asked for the whole board (Fit): it is fitted however small, until they move the view.
     overview: bool,
+    /// A meeting was just opened and not yet shown: once the canvas has its size, a long board is read where it was
+    /// last written ([`Ink::read_opened`]).
+    opened: bool,
     /// A replay is playing: it keeps the view it was given, and new ink never takes it elsewhere.
     replaying: bool,
     /// Where on the board the last update added or changed something, for the automatic view to follow.
@@ -711,6 +714,18 @@ fn changed_area(before: Option<&Graph>, after: &Graph, targets: &[Rect]) -> Opti
         }
     }
     (out != Changed::default()).then_some(out)
+}
+
+/// The nodes written last on a board opened from its file, as if just added: the newest few by their number
+/// (ids n1, n2, … count up as the board is written), where they are laid out.
+fn newest_area(graph: &Graph, targets: &[Rect]) -> Option<Changed> {
+    const NEWEST: usize = 3;
+    let number = |id: &str| id.strip_prefix('n').and_then(|n| n.parse::<u64>().ok());
+    let mut ids: Vec<(u64, &str)> = graph.nodes.iter().filter_map(|n| Some((number(&n.id)?, n.id.as_str()))).collect();
+    ids.sort_unstable();
+    let newest: HashSet<&str> = ids.iter().rev().take(NEWEST).map(|(_, id)| *id).collect();
+    let added = targets.iter().filter(|r| newest.contains(r.id.as_str())).fold(None, grow)?;
+    Some(Changed { added: Some(added), reworded: None })
 }
 
 /// Whether `area` of the board is all in view in `v`, within the free part of the canvas (`free`: left, top, width,
@@ -1229,6 +1244,7 @@ impl Ink {
         self.view = None;
         self.reading = false;
         self.overview = false;
+        self.opened = true;
         self.glide = None;
         self.drag = None;
         self.extent = BoardBounds::default();
@@ -1363,6 +1379,22 @@ impl Ink {
             self.glide_from_here();
         }
         self.view = view;
+    }
+
+    /// A meeting just opened, its canvas now sized: a long board (whole below [`READABLE_ZOOM`]) is read where it was
+    /// last written rather than shown whole at 7% (a 40-minute meeting, 273 nodes, 2026-12-18). Not once the view was
+    /// moved or the whole board asked for, nor in a replay, on an imported page or on the iPad ([`Ink::auto_reads`]).
+    fn read_opened(&mut self) {
+        if !self.opened || f32::from(self.canvas.size.width) < 1.0 || f32::from(self.canvas.size.height) < 1.0 {
+            return;
+        }
+        self.opened = false;
+        if self.view.is_some() || self.reading || self.graph.is_none() {
+            return;
+        }
+        let newest = self.graph.as_ref().and_then(|g| newest_area(g, &self.targets));
+        self.view = latest_view(self.auto_reads(), self.fit().k, newest.as_ref(), self.free());
+        self.changed = newest;
     }
 
     /// Whether the automatic view may read a long board where the talk is rather than fit all of it: on the desktop,
@@ -10422,6 +10454,7 @@ impl Workbench {
                         }
                         b.canvas = bounds;
                         b.dpr = window.scale_factor();
+                        b.read_opened();
                         let started = Instant::now();
                         let uploads_before = b.base.uploads() + b.detail.as_ref().map_or(0, |(t, _)| t.uploads());
                         // Before the first stroke: a big board must not start at full resolution.
@@ -13711,6 +13744,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 hand_rub: None,
                 by_hand: false,
                 overview: false,
+                opened: false,
                 replaying: false,
                 changed: None,
                 clips: vec![],
@@ -14552,6 +14586,27 @@ mod tests {
         assert!(start.y < 0.0 && start.y > -50.0, "{start:?}");
         let end = reading_view(tall, free, READING_ZOOM, true);
         assert!((end.y + 760.0 / READING_ZOOM - 3000.0) > 0.0 && (end.y + 760.0 / READING_ZOOM - 3000.0) < 50.0, "{end:?}");
+    }
+
+    /// A long meeting opened from its file is read where it was last written: the newest nodes by number, wherever
+    /// they were laid out; a board with nothing numbered has no such place.
+    #[test]
+    fn an_opened_board_is_read_where_it_was_last_written() {
+        use super::{latest_view, newest_area, shows, Rect, READING_ZOOM};
+        use alcyo_board::graph::{parse_ops, Graph};
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「A」\nT 「B」\nL n1 「a1」\nL n2 「b1」\nL n1 「a2」"));
+        // Laid out with the first topic's rows far down: the newest (n5, n4, n3) are where they are, not at the end.
+        let rect = |id: &str, y: f64| Rect { id: id.into(), x: 0.0, y, w: 200.0, h: 24.0 };
+        let targets = [rect("n1", 0.0), rect("n3", 3000.0), rect("n5", 3040.0), rect("n2", 400.0), rect("n4", 440.0)];
+        let newest = newest_area(&g, &targets).unwrap();
+        assert_eq!(newest.added, Some([0.0, 440.0, 200.0, 3064.0]));
+        let free = [0.0, 0.0, 780.0, 760.0];
+        let v = latest_view(true, 0.07, Some(&newest), free).unwrap();
+        assert_eq!(v.k, READING_ZOOM);
+        assert!(shows(v, free, [0.0, 3040.0, 200.0, 3064.0]), "the newest of all, from the end: {v:?}");
+        assert_eq!(latest_view(true, 0.8, Some(&newest), free), None, "readable whole: shown whole");
+        assert_eq!(newest_area(&Graph::default(), &[]), None);
     }
 
     /// Back to the latest from a zoomed-in view on a long board: what was last written, readably, at once, not the whole
