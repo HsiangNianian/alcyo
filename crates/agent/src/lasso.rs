@@ -646,7 +646,8 @@ mod tests {
         // Said: one topic, as the card's words name it, to be confirmed.
         assert_eq!(heard("合为一个主题"), Some(Verb::Join));
         assert_eq!(heard("make them one topic"), Some(Verb::Join));
-        assert_eq!(typed("備註：不要合為一個主題"), None, "a note's words are its words");
+        // A note's words are its words, exactly as typed: never made one topic.
+        assert_eq!(typed("備註：不要合為一個主題"), Some(Typed::Note("不要合為一個主題".into())));
     }
 
     /// A circled title with lines two levels under it, not circled: Remove would take all three (`Op::D` takes all
