@@ -8,7 +8,7 @@
 //! is the person's choice, as is staying.
 
 use super::*;
-use gpui_kit::AnyElement;
+use gpui_kit::{AnyElement, SharedString};
 
 /// What leaving was for, done once the meeting is heard to its end.
 #[derive(Clone, Debug, PartialEq)]
@@ -103,8 +103,9 @@ impl Workbench {
         }
     }
 
-    /// Over the board with the other notices, on the desktop and the iPad alike.
-    pub(super) fn tail_notice(&mut self, float: impl Fn() -> gpui_kit::Div, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// What the wait says, and the reminder that it is taking long, set to come once: its words, the words added once
+    /// it is long, and the answer that goes on now (none when there is nothing to go on to).
+    fn tail_words(&mut self, cx: &mut Context<Self>) -> Option<(SharedString, Option<SharedString>, Option<SharedString>)> {
         let live = self.live.id().to_string();
         let wait = self.tail_wait.as_mut().filter(|w| w.meeting == live)?;
         let long = wait.since.elapsed() >= LONG;
@@ -117,12 +118,37 @@ impl Workbench {
             })
             .detach();
         }
-        let goes_on = wait.next.is_some();
-        let (text, now) = match wait.next {
-            Some(Next::Quit) => (t("tail-wait-quit"), t("tail-quit-now")),
-            Some(_) => (t("tail-wait"), t("tail-switch-now")),
-            None => (t("tail-wait-again"), t("tail-switch-now")),
+        let (text, more, now) = match wait.next {
+            Some(Next::Quit) => ("tail-wait-quit", "tail-wait-long-quit", Some("tail-quit-now")),
+            Some(_) => ("tail-wait", "tail-wait-long", Some("tail-switch-now")),
+            None => ("tail-wait-again", "tail-wait-long-plain", None),
         };
+        Some((t(text).into(), long.then(|| t(more).into()), now.map(|now| t(now).into())))
+    }
+
+    fn tail_cancel(&mut self, cx: &mut Context<Self>) {
+        // Staying on this meeting: its last sentences still come to it, and nothing switches later.
+        self.tail_wait = None;
+        cx.notify();
+    }
+
+    fn tail_now(&mut self, cx: &mut Context<Self>) {
+        if let Some(wait) = self.tail_wait.take() {
+            alcyo_diag::event("speech.tail_skipped", serde_json::json!({ "waited_ms": wait.since.elapsed().as_millis() as u64 }));
+            self.tail_switch_now = true;
+            self.switch_to(wait.next, cx);
+            self.tail_switch_now = false;
+        }
+        cx.notify();
+    }
+
+    /// Over the board with the other notices, on the desktop. On the iPad it is an alert over everything instead
+    /// ([`Self::ipad_tail_alert`]), as a sheet or the transcript there can cover the board.
+    pub(super) fn tail_notice(&mut self, float: impl Fn() -> gpui_kit::Div, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if crate::platform::ipad_layout() {
+            return None;
+        }
+        let (text, more, now) = self.tail_words(cx)?;
         // Two rows, so a long translation wraps and both buttons stay whole and within reach on a narrow window.
         Some(
             float()
@@ -140,7 +166,7 @@ impl Workbench {
                         .items_start()
                         .gap_2()
                         .child(div().mt(px(6.)).size(px(8.)).flex_none().rounded_full().bg(rgb(pal().recording)))
-                        .child(div().flex_1().min_w_0().flex().flex_col().child(text).when(long, |d| d.child(div().text_small().text_color(rgb(pal().muted)).child(t("tail-wait-long"))))),
+                        .child(div().flex_1().min_w_0().flex().flex_col().child(text).when_some(more, |d, more| d.child(div().text_small().text_color(rgb(pal().muted)).child(more)))),
                 )
                 .child(
                     div()
@@ -148,23 +174,100 @@ impl Workbench {
                         .flex_wrap()
                         .justify_end()
                         .gap_2()
-                        .child(button("tail-stay", t("cancel")).on_click(cx.listener(|this, _, _, cx| {
-                            // Staying on this meeting: its last sentences still come to it, and nothing switches later.
-                            this.tail_wait = None;
-                            cx.notify();
-                        })))
-                        .when(goes_on, |d| {
-                            d.child(button("tail-switch-now", now).on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(wait) = this.tail_wait.take() {
-                                    alcyo_diag::event("speech.tail_skipped", serde_json::json!({ "waited_ms": wait.since.elapsed().as_millis() as u64 }));
-                                    this.tail_switch_now = true;
-                                    this.switch_to(wait.next, cx);
-                                    this.tail_switch_now = false;
-                                }
-                                cx.notify();
-                            })))
-                        }),
+                        .child(button("tail-stay", t("cancel")).on_click(cx.listener(|this, _, _, cx| this.tail_cancel(cx))))
+                        .when_some(now, |d, now| d.child(button("tail-switch-now", now).on_click(cx.listener(|this, _, _, cx| this.tail_now(cx))))),
                 )
+                .into_any_element(),
+        )
+    }
+
+    /// On the iPad: an alert over everything, the sheet and the transcript included, kept inside the safe area and
+    /// above the keyboard, laid out afresh for each size the window takes (split view). Its answers are rows of their
+    /// own, each at least 44 pt high, so long words wrap rather than push one off.
+    pub(super) fn ipad_tail_alert(&mut self, f: &super::ipad::Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !crate::platform::ipad_layout() {
+            return None;
+        }
+        let (text, more, now) = self.tail_words(cx)?;
+        let room = f.alert_room(300.0);
+        let p = pal();
+        let dark = theme::is_dark();
+        let answer = |id: &'static str, text: SharedString, bold: bool| {
+            div()
+                .id(id)
+                .w_full()
+                .min_h(px(44.))
+                .px(px(14.))
+                .py(px(10.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_center()
+                .text_size(px(16.))
+                .text_color(rgb(p.accent))
+                .when(bold, |d| d.font_weight(gpui_kit::FontWeight::SEMIBOLD))
+                .border_t_1()
+                .border_color(rgb(p.line))
+                .cursor_pointer()
+                .active(|d| d.bg(super::ipad_dialogs::well()))
+                .child(text)
+        };
+        let card = div()
+            .id("tail-alert")
+            .occlude()
+            .w(px(room.width))
+            .max_h(px(room.height))
+            .flex()
+            .flex_col()
+            .rounded(px(16.))
+            .overflow_hidden()
+            .bg(if dark { rgb(0x2c_2c_2e).into() } else { gpui_kit::Hsla::from(rgb(p.surface)) })
+            .on_click(|_, _, cx| cx.stop_propagation())
+            // The words scroll when the room is short; the answers under them always show.
+            .child(
+                div()
+                    .id("tail-alert-words")
+                    .flex_shrink_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(6.))
+                    .px(px(18.))
+                    .pt(px(20.))
+                    .pb(px(16.))
+                    .child(div().text_center().text_size(px(15.)).line_height(gpui_kit::relative(1.4)).child(text))
+                    .when_some(more, |d, more| d.child(div().text_center().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(p.muted)).child(more))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .when_some(now, |d, now| d.child(answer("tail-alert-now", now, false).on_click(cx.listener(|this, _, _, cx| this.tail_now(cx)))))
+                    .child(answer("tail-alert-cancel", t("cancel").into(), true).on_click(cx.listener(|this, _, _, cx| this.tail_cancel(cx)))),
+            );
+        Some(
+            div()
+                .id("tail-alert-veil")
+                .occlude()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .pt(px(room.top))
+                .pb(px(room.bottom))
+                .px(px(room.side))
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg({
+                    let mut veil: gpui_kit::Hsla = rgb(0).into();
+                    veil.a = if dark { 0.45 } else { 0.2 };
+                    veil
+                })
+                .child(card)
                 .into_any_element(),
         )
     }

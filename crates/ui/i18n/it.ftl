@@ -927,3 +927,5 @@ tail-wait-long = Ci sta mettendo più del solito. Puoi continuare ad aspettare o
 tail-switch-now = Passa ora (la trascrizione non finita non verrà salvata)
 tail-wait-quit = Salvataggio delle ultime righe della trascrizione di questa riunione. Alcyo si chiuderà appena finito.
 tail-quit-now = Esci ora (la trascrizione non finita non verrà salvata)
+tail-wait-long-quit = Ci sta mettendo più del solito. Puoi continuare ad aspettare o uscire ora.
+tail-wait-long-plain = Ci sta mettendo più del solito.

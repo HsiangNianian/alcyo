@@ -1705,3 +1705,5 @@ tail-wait-long = It's taking longer than usual. You can keep waiting, or switch 
 tail-switch-now = Switch now (unfinished transcription won't be saved)
 tail-wait-quit = Saving the last few lines of this meeting's transcript. Alcyo quits when that's done.
 tail-quit-now = Quit now (unfinished transcription won't be saved)
+tail-wait-long-quit = It's taking longer than usual. You can keep waiting, or quit now.
+tail-wait-long-plain = It's taking longer than usual.

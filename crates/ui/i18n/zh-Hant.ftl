@@ -830,3 +830,5 @@ tail-wait-long = 比平常久一些。可以繼續等，也可以現在切換。
 tail-switch-now = 現在切換（未完成的轉寫不會儲存）
 tail-wait-quit = 正在儲存這場會議最後幾句轉寫，完成後會自動結束。
 tail-quit-now = 現在結束（未完成的轉寫不會儲存）
+tail-wait-long-quit = 比平常久一些。可以繼續等，也可以現在結束。
+tail-wait-long-plain = 比平常久一些。

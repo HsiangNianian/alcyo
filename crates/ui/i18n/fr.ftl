@@ -927,3 +927,5 @@ tail-wait-long = C’est plus long que d’habitude. Vous pouvez continuer d’a
 tail-switch-now = Changer maintenant (la transcription inachevée ne sera pas enregistrée)
 tail-wait-quit = Enregistrement des dernières lignes de la transcription de cette réunion. Alcyo quittera ensuite.
 tail-quit-now = Quitter maintenant (la transcription inachevée ne sera pas enregistrée)
+tail-wait-long-quit = C’est plus long que d’habitude. Vous pouvez continuer d’attendre ou quitter maintenant.
+tail-wait-long-plain = C’est plus long que d’habitude.

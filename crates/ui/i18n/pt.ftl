@@ -926,3 +926,5 @@ tail-wait-long = Está demorando mais que o normal. Você pode continuar esperan
 tail-switch-now = Trocar agora (a transcrição não concluída não será salva)
 tail-wait-quit = Salvando as últimas linhas da transcrição desta reunião. O Alcyo fecha quando terminar.
 tail-quit-now = Sair agora (a transcrição não concluída não será salva)
+tail-wait-long-quit = Está demorando mais que o normal. Você pode continuar esperando ou sair agora.
+tail-wait-long-plain = Está demorando mais que o normal.

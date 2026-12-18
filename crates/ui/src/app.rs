@@ -12897,7 +12897,8 @@ impl Workbench {
                 offers: offers.into_any_element(),
                 notices: notices.map(IntoElement::into_any_element),
                 page,
-                dialog: overlay.take_if(|_| in_dialog).or_else(|| self.ipad_speaker_alert(&alert_frame, cx)).or_else(|| self.ipad_edit_dialog(&alert_frame, cx)),
+                // The wait for a meeting's last sentences first: it must be seen and answered (tail_wait.rs).
+                dialog: self.ipad_tail_alert(&alert_frame, cx).or_else(|| overlay.take_if(|_| in_dialog)).or_else(|| self.ipad_speaker_alert(&alert_frame, cx)).or_else(|| self.ipad_edit_dialog(&alert_frame, cx)),
                 preparing: preparing_page.map(IntoElement::into_any_element),
                 replay_bar: replay_bar.map(IntoElement::into_any_element),
                 shortcuts: self.shortcuts_shown.then(|| self.shortcuts_window(cx)),

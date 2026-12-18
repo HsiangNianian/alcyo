@@ -930,3 +930,5 @@ tail-wait-long = Das dauert länger als üblich. Du kannst weiter warten oder je
 tail-switch-now = Jetzt wechseln (unfertige Transkription wird nicht gespeichert)
 tail-wait-quit = Die letzten Zeilen des Transkripts dieses Meetings werden gespeichert. Alcyo wird danach beendet.
 tail-quit-now = Jetzt beenden (unfertige Transkription wird nicht gespeichert)
+tail-wait-long-quit = Das dauert länger als üblich. Du kannst weiter warten oder jetzt beenden.
+tail-wait-long-plain = Das dauert länger als üblich.
