@@ -524,7 +524,7 @@ impl Graph {
     }
 
     /// What a reference names on the board now, without making anything.
-    fn peek(&self, r: &Ref) -> Option<String> {
+    pub(crate) fn peek(&self, r: &Ref) -> Option<String> {
         match r {
             Ref::Id(id) if self.index(id).is_some() => Some(id.clone()),
             Ref::Id(id) if looks_like_id(id) => None,
@@ -571,7 +571,7 @@ impl Graph {
     }
 
     /// The node and all its descendants.
-    fn subtree(&self, id: &str) -> HashSet<String> {
+    pub(crate) fn subtree(&self, id: &str) -> HashSet<String> {
         let mut out = HashSet::from([id.to_string()]);
         loop {
             let before = out.len();

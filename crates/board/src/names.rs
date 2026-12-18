@@ -576,7 +576,12 @@ fn replace_pronouns(text: &str, said: &Pronouns, chinese: bool) -> Vec<Piece> {
     }
 }
 
-/// 我, 你, 您, 他, 她 for one person, as the person: not 我们, 其他, 他人, 吉他, 迷你, 自我, 我方 and the like.
+/// What 我 is the first character of when it speaks for an organisation (我公司 is the speaker's company, not the
+/// speaker): with two characters, as 我公布 and 我负责 stay the speaker's own (AISHELL-4: 「我公司能。」 was written
+/// 「具体解决办法请说话人 D公司负责」, and the model wrote D公司 after it, 2026-12-18).
+const OUR_ORGANISATION: [&str; 13] = ["公司", "单位", "部门", "集团", "团队", "小组", "社区", "小区", "机构", "政府", "企业", "物业", "医院"];
+
+/// 我, 你, 您, 他, 她 for one person, as the person: not 我们, 其他, 他人, 吉他, 迷你, 自我, 我方, 我公司 and the like.
 fn chinese_pronoun(chars: &[char], i: usize) -> Option<Who> {
     let before = i.checked_sub(1).map(|j| chars[j]);
     let after = chars.get(i + 1).copied();
@@ -584,13 +589,18 @@ fn chinese_pronoun(chars: &[char], i: usize) -> Option<Who> {
         return None;
     }
     match chars[i] {
-        '我' if before != Some('自') && !after.is_some_and(|c| "方司国校院厂军行".contains(c)) => Some(Who::Me),
+        '我' if before != Some('自') && !after.is_some_and(|c| "方司国校院厂军行".contains(c)) && !our_organisation(chars, i) => Some(Who::Me),
         '你' if before != Some('迷') => Some(Who::You),
         '您' => Some(Who::You),
         '他' if !before.is_some_and(|c| "其吉利排".contains(c)) && !after.is_some_and(|c| "人乡国者处日山".contains(c)) => Some(Who::Them),
         '她' => Some(Who::Them),
         _ => None,
     }
+}
+
+fn our_organisation(chars: &[char], i: usize) -> bool {
+    let next: String = chars.iter().skip(i + 1).take(2).collect();
+    OUR_ORGANISATION.contains(&next.as_str())
 }
 
 fn replace_chinese(text: &str, said: &Pronouns) -> Vec<Piece> {
@@ -930,6 +940,20 @@ mod tests {
         refresh_graph(&mut g, &r);
         assert_eq!(g.nodes[0].label, "部署改到下周");
         assert!(!g.nodes[0].extra.contains_key(KEY));
+    }
+
+    #[test]
+    fn our_organisation_is_not_the_speaker_but_what_they_do_is() {
+        let pronoun = |text: &str| {
+            let chars: Vec<char> = text.chars().collect();
+            (0..chars.len()).filter(|&i| super::chinese_pronoun(&chars, i).is_some()).count()
+        };
+        for organisation in ["具体解决办法请我公司负责", "我公司能。", "我单位同意", "我部门来跟", "我团队负责", "我物业会处理", "我司负责", "我方同意", "我们负责"] {
+            assert_eq!(pronoun(organisation), 0, "{organisation}");
+        }
+        for me in ["我负责", "我公布结果", "我公开说", "我单独跟进", "我部署一下", "我小时候", "我企图", "我来", "我。"] {
+            assert_eq!(pronoun(me), 1, "{me}");
+        }
     }
 
     #[test]
