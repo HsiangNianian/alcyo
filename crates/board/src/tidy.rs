@@ -100,8 +100,9 @@ fn merge_alike(g: &mut Graph, done: &mut Cleaned) {
             if short {
                 return texts[earlier] == texts[later] && a.parent == b.parent;
             }
-            // A point is not folded into one under it: its own sub-point saying it again is still its own.
-            !descends(g, &a.id, &b.id) && likeness(&texts[earlier], &texts[later]) >= SAME
+            // A point is not folded into one under it: its own sub-point saying it again is still its own. Nor is one
+            // with other numbers ("price 25" and "price 26" are one letter apart and two prices).
+            !descends(g, &a.id, &b.id) && digits(&a.label) == digits(&b.label) && likeness(&texts[earlier], &texts[later]) >= SAME
         });
         if let Some(earlier) = found {
             into.insert(g.nodes[later].id.clone(), g.nodes[earlier].id.clone());
@@ -109,6 +110,11 @@ fn merge_alike(g: &mut Graph, done: &mut Cleaned) {
         }
     }
     fold_into(g, &into);
+}
+
+/// The runs of digits in a text, in order.
+fn digits(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_ascii_digit()).filter(|run| !run.is_empty()).map(str::to_string).collect()
 }
 
 /// Fold each node of `into` into the node it maps to: the kept node keeps its words, takes the folded one's words as
@@ -282,6 +288,14 @@ K 「First split」 「Plan depends on security and attendance」",
             })
             .collect();
         serde_json::from_value(serde_json::json!({ "nodes": nodes, "nextNode": rows.len() + 1 })).unwrap()
+    }
+
+    #[test]
+    fn points_with_other_numbers_are_two_points() {
+        let g = rows(&[("topic", None, "Budget"), ("item", Some(1), "Production cost is 12.50 euro"), ("item", Some(1), "Production cost is 12.60 euro")]);
+        let (after, done) = clean(&g);
+        assert!(!done.changed());
+        assert_eq!(after.nodes.len(), 3);
     }
 
     #[test]

@@ -6871,9 +6871,11 @@ impl Workbench {
 
     /// The Tidy button, in up to two passes that undo as one step. By rule first, at once and for every board: empty
     /// topics go and the same point drawn again is folded into the first (`alcyo_board::tidy`), and the board is laid
-    /// out again. Then the model, while the app waits: a remote one rewrites the board as its consolidation does, a
-    /// local one only arranges the notes already on it. A local model is not asked while it is needed for lines
-    /// heard live or imported: the rule pass is all a tidy does then.
+    /// out again. Then the model, while the app waits, toward the board agreed for every meeting: the scene's strip of
+    /// columns (decided, to do, open, ...) across the top, the topics below (alcyo_agent::strip). A remote one rewrites
+    /// the board told to lay the strip out; a local one only arranges the notes already on it and says where each
+    /// goes. A local model is not asked while it is needed for lines heard live or imported: the rule pass is all a
+    /// tidy does then.
     fn tidy(&mut self, cx: &mut Context<Self>) {
         if self.tidying.is_some() {
             return;

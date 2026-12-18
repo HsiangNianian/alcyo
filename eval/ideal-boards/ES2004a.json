@@ -1,0 +1,505 @@
+{
+ "id": "ES2004a",
+ "lang": "en",
+ "title": "Remote control — kick-off",
+ "source": "Hand-written ideal board, promo/mockup/ideal-board-1217 (agreed with the owner, 2026-12-17); ev are 0-based turn indices of the case file",
+ "boards": {
+  "general": [
+   {
+    "text": "New TV remote: original, trendy, easy for everyone (\"grannies to kids\")",
+    "role": null,
+    "kind": "fact",
+    "topic": "Brief",
+    "ev": [
+     19
+    ]
+   },
+   {
+    "text": "Phases: functional → conceptual → detailed design",
+    "role": null,
+    "kind": "fact",
+    "topic": "Brief",
+    "ev": [
+     19,
+     20
+    ]
+   },
+   {
+    "text": "Market: international, all ages, not business-only",
+    "role": null,
+    "kind": "fact",
+    "topic": "Brief",
+    "ev": [
+     139,
+     143
+    ]
+   },
+   {
+    "text": "Price €25 (≈ £17)",
+    "role": "given",
+    "kind": "given",
+    "topic": "Money",
+    "ev": [
+     109,
+     113
+    ]
+   },
+   {
+    "text": "Build cost €12.50 = half the price",
+    "role": "given",
+    "kind": "given",
+    "topic": "Money",
+    "ev": [
+     128,
+     131
+    ]
+   },
+   {
+    "text": "Profit aim €50M (first year? B \"presumes so\")",
+    "role": "given",
+    "kind": "given",
+    "topic": "Money",
+    "ev": [
+     131,
+     135,
+     136
+    ]
+   },
+   {
+    "text": "Remotes in shops already cost ~£20",
+    "role": null,
+    "kind": "fact",
+    "who": "C",
+    "topic": "Money",
+    "ev": [
+     121
+    ]
+   },
+   {
+    "text": "Undercut on price — or would we look cheap?",
+    "role": "open",
+    "kind": "q",
+    "who": "D",
+    "topic": "Money",
+    "ev": [
+     126
+    ]
+   },
+   {
+    "text": "Universal remote kept losing signal → reprogramming",
+    "role": null,
+    "kind": "fact",
+    "who": "B",
+    "topic": "What users hate",
+    "ev": [
+     146
+    ]
+   },
+   {
+    "text": "Most people only use on/off, volume, channels",
+    "role": null,
+    "kind": "fact",
+    "who": "D",
+    "topic": "What users hate",
+    "ev": [
+     159
+    ]
+   },
+   {
+    "text": "Too many tiny buttons, symbols nobody understands",
+    "role": null,
+    "kind": "fact",
+    "who": "B, D",
+    "topic": "What users hate",
+    "ev": [
+     162,
+     166
+    ]
+   },
+   {
+    "text": "Basics on the front; everything else behind a flap / menu with clear icons",
+    "role": null,
+    "kind": "idea",
+    "who": "B",
+    "topic": "Interface ideas",
+    "ev": [
+     170,
+     215
+    ]
+   },
+   {
+    "text": "Small LCD with phone-style menus",
+    "role": null,
+    "kind": "idea",
+    "who": "D, A",
+    "topic": "Interface ideas",
+    "ev": [
+     176,
+     181
+    ]
+   },
+   {
+    "text": "Large-print button for older users",
+    "role": null,
+    "kind": "idea",
+    "who": "D",
+    "topic": "Interface ideas",
+    "ev": [
+     211
+    ]
+   },
+   {
+    "text": "Flip-top: bigger screen, smaller look",
+    "role": null,
+    "kind": "idea",
+    "who": "D, A",
+    "topic": "Interface ideas",
+    "ev": [
+     219,
+     225
+    ]
+   },
+   {
+    "text": "At €12.50 build cost the LCD is probably black-and-white",
+    "role": "open",
+    "kind": "risk",
+    "who": "C",
+    "topic": "Interface ideas",
+    "ev": [
+     208
+    ]
+   },
+   {
+    "text": "Flip-top adds cost",
+    "role": "open",
+    "kind": "risk",
+    "who": "B, A",
+    "topic": "Interface ideas",
+    "ev": [
+     223,
+     225
+    ]
+   },
+   {
+    "text": "Can older people cope with menus at all?",
+    "role": "open",
+    "kind": "q",
+    "who": "B, D",
+    "topic": "Interface ideas",
+    "ev": [
+     184,
+     186,
+     191,
+     194
+    ]
+   },
+   {
+    "text": "How fashionable must it be?",
+    "role": "open",
+    "kind": "vs",
+    "topic": "Look & material",
+    "ev": [
+     232,
+     246,
+     239
+    ]
+   },
+   {
+    "text": "Needn't match a phone — light moulded plastic, probably cheaper",
+    "role": null,
+    "kind": "option",
+    "who": "D",
+    "topic": "Look & material",
+    "ev": [
+     232,
+     246
+    ]
+   },
+   {
+    "text": "Company line is \"we put the fashion into electronics\" — design matters",
+    "role": null,
+    "kind": "option",
+    "who": "C",
+    "topic": "Look & material",
+    "ev": [
+     239
+    ]
+   },
+   {
+    "text": "References: Sky remote (moulded), Telewest (silver plastic)",
+    "role": null,
+    "kind": "fact",
+    "who": "B",
+    "topic": "Look & material",
+    "ev": [
+     251
+    ]
+   },
+   {
+    "text": "All · Individual work for the functional design meeting",
+    "role": "action",
+    "kind": "act",
+    "due": "in ~30 min",
+    "topic": null,
+    "ev": [
+     237,
+     255
+    ]
+   },
+   {
+    "text": "B · Put the finance figures in the shared folder (\"I could\")",
+    "role": "action",
+    "kind": "act",
+    "topic": null,
+    "ev": [
+     119
+    ]
+   },
+   {
+    "text": "B · Present again at the next meeting",
+    "role": "action",
+    "kind": "act",
+    "topic": null,
+    "ev": [
+     238
+    ]
+   }
+  ],
+  "eng": [
+   {
+    "text": "Undercut shop prices (~£20) — or would we look cheap?",
+    "role": "open",
+    "kind": "q",
+    "who": "D",
+    "topic": "Open questions",
+    "ev": [
+     121,
+     126
+    ]
+   },
+   {
+    "text": "Can older users cope with menus at all?",
+    "role": "open",
+    "kind": "q",
+    "who": "B, D",
+    "topic": "Open questions",
+    "ev": [
+     184,
+     186,
+     191,
+     194
+    ]
+   },
+   {
+    "text": "How fashionable must it be?",
+    "role": "open",
+    "kind": "vs",
+    "topic": "Open questions",
+    "ev": [
+     232,
+     246,
+     239
+    ]
+   },
+   {
+    "text": "Needn't match a phone — light moulded plastic, probably cheaper",
+    "role": null,
+    "kind": "option",
+    "who": "D",
+    "topic": "Open questions",
+    "ev": [
+     232,
+     246
+    ]
+   },
+   {
+    "text": "Company line is \"we put the fashion into electronics\" — design matters",
+    "role": null,
+    "kind": "option",
+    "who": "C",
+    "topic": "Open questions",
+    "ev": [
+     239
+    ]
+   },
+   {
+    "text": "Individual work for the functional design meeting",
+    "role": "action",
+    "kind": "act",
+    "who": "All",
+    "due": "in ~30 min",
+    "topic": "Actions",
+    "ev": [
+     237,
+     255
+    ]
+   },
+   {
+    "text": "Put the finance figures in the shared folder (\"I could\")",
+    "role": "action",
+    "kind": "act",
+    "who": "B",
+    "topic": "Actions",
+    "ev": [
+     119
+    ]
+   },
+   {
+    "text": "Present again at the next meeting",
+    "role": "action",
+    "kind": "act",
+    "who": "B",
+    "topic": "Actions",
+    "ev": [
+     238
+    ]
+   },
+   {
+    "text": "New TV remote: original, trendy, easy for everyone (\"grannies to kids\")",
+    "role": null,
+    "kind": "fact",
+    "topic": "Background",
+    "ev": [
+     19
+    ]
+   },
+   {
+    "text": "Phases: functional → conceptual → detailed design",
+    "role": null,
+    "kind": "fact",
+    "topic": "Background",
+    "ev": [
+     19,
+     20
+    ]
+   },
+   {
+    "text": "Market: international, all ages, not business-only",
+    "role": null,
+    "kind": "fact",
+    "topic": "Background",
+    "ev": [
+     139,
+     143
+    ]
+   },
+   {
+    "text": "Price €25 (≈ £17) · build cost €12.50 · profit aim €50M",
+    "role": "given",
+    "kind": "given",
+    "topic": "Background",
+    "ev": [
+     109,
+     113,
+     128,
+     131
+    ]
+   },
+   {
+    "text": "Universal remote kept losing signal → reprogramming",
+    "role": null,
+    "kind": "fact",
+    "who": "B",
+    "topic": "What users hate",
+    "ev": [
+     146
+    ]
+   },
+   {
+    "text": "Most people only use on/off, volume, channels",
+    "role": null,
+    "kind": "fact",
+    "who": "D",
+    "topic": "What users hate",
+    "ev": [
+     159
+    ]
+   },
+   {
+    "text": "Too many tiny buttons, symbols nobody understands",
+    "role": null,
+    "kind": "fact",
+    "who": "B, D",
+    "topic": "What users hate",
+    "ev": [
+     162,
+     166
+    ]
+   },
+   {
+    "text": "Basics on the front; the rest behind a flap / menu with clear icons",
+    "role": null,
+    "kind": "idea",
+    "who": "B",
+    "topic": "Options · interface",
+    "ev": [
+     170,
+     215
+    ]
+   },
+   {
+    "text": "Small LCD with phone-style menus",
+    "role": null,
+    "kind": "idea",
+    "who": "D, A",
+    "topic": "Options · interface",
+    "ev": [
+     176,
+     181
+    ]
+   },
+   {
+    "text": "LCD: probably black-and-white at €12.50 build cost",
+    "role": null,
+    "kind": "con",
+    "who": "C",
+    "topic": "Options · interface",
+    "ev": [
+     208
+    ]
+   },
+   {
+    "text": "Flip-top: bigger screen, smaller look",
+    "role": null,
+    "kind": "idea",
+    "who": "D, A",
+    "topic": "Options · interface",
+    "ev": [
+     219,
+     225
+    ]
+   },
+   {
+    "text": "Flip-top: adds cost",
+    "role": null,
+    "kind": "con",
+    "who": "B, A",
+    "topic": "Options · interface",
+    "ev": [
+     223,
+     225
+    ]
+   },
+   {
+    "text": "Large-print button for older users",
+    "role": null,
+    "kind": "idea",
+    "who": "D",
+    "topic": "Options · interface",
+    "ev": [
+     211
+    ]
+   },
+   {
+    "text": "References: Sky remote (moulded), Telewest (silver plastic)",
+    "role": null,
+    "kind": "fact",
+    "who": "B",
+    "topic": "Options · look",
+    "ev": [
+     251
+    ]
+   }
+  ]
+ }
+}

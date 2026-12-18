@@ -526,7 +526,15 @@ pub fn arrange_board(provider: &Provider, graph: &Graph, history: &[Utterance], 
         progress(done, parts.len());
         let reply = ask_local(provider, part, heard, english, &instructions, &id_grammar(part))?;
         let outline = crate::strip_thinking(crate::message(&reply)?).to_string();
-        picks.extend(parse_picks(&outline, part));
+        let mut found = parse_picks(&outline, part);
+        // A merge stands only for notes that say the same near enough word for word, or by a strict cosine with no
+        // difference in negation or numbers: the model's word alone merged opposing options (v5c).
+        let node = |id: &str| part.nodes.iter().find(|n| n.id == id);
+        for pick in &mut found {
+            let Some(kept) = pick.id.as_deref().and_then(node) else { continue };
+            pick.merged.retain(|other| node(other).is_some_and(|other| crate::strip::same_point(kept, other)));
+        }
+        picks.extend(found);
         outlines.push(outline);
     }
     if cancelled() {
@@ -593,7 +601,8 @@ mod tests {
         let mut seen = vec![];
         let done = arrange_board(&provider, &board(), &[], true, &|| false, &mut |d, n| seen.push((d, n))).unwrap().unwrap();
         assert_eq!(seen, [(0, 1), (1, 1)]);
-        assert_eq!(done.graph.nodes.len(), 5);
+        // n6 says more than n3 (and another number): the model's merge does not stand.
+        assert_eq!(done.graph.nodes.len(), 6);
         assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
         let none = arrange_board(&provider, &board(), &[], true, &|| true, &mut |_, _| {}).unwrap();
         assert!(none.is_none());

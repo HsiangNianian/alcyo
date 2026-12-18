@@ -18,6 +18,7 @@ pub mod script;
 pub mod turns;
 pub mod secrets;
 pub mod semantic;
+pub mod strip;
 pub mod embed_tidy;
 pub mod settings;
 pub mod sound;
@@ -2221,9 +2222,12 @@ fn consolidate_live(provider: &Provider, graph: &Mutex<Graph>, history: &Mutex<V
     let _ = updates.send(Update::Drawn { meeting: current, graph: board.clone(), ops: String::new(), lines: vec![], ids: vec![], asr_ms: None, llm_ms: done.ms, ended: Instant::now() });
 }
 
-/// [`Session::tidy`]'s work, on its own thread: the board it came to, put on the session's board, or `None`.
+/// [`Session::tidy`]'s work, on its own thread: the board it came to, put on the session's board, or `None`. Toward
+/// the board agreed for every meeting ([`strip`]): a local model arranges the notes by id ([`arrange`]), then says
+/// where each goes, the scene's strip or its topic or off as small talk, held to what each note may take; a remote one
+/// rewrites the board told to lay the strip out, and its markers put it in the same form.
 #[allow(clippy::too_many_arguments)]
-fn tidy_with_model(model: &Model, turn: &Mutex<()>, graph: &Mutex<Graph>, history: &Mutex<Vec<Utterance>>, meeting: &AtomicU64, current: u64, updates: &Sender<Update>, board_edits: &AtomicU64, cancel: &Arc<std::sync::atomic::AtomicBool>) -> Result<Option<Graph>> {
+fn tidy_with_model(model: &Model, turn: &Mutex<()>, graph: &Mutex<Graph>, history: &Mutex<Vec<Utterance>>, meeting: &AtomicU64, current: u64, updates: &Sender<Update>, board_edits: &AtomicU64, cancel: &Arc<std::sync::atomic::AtomicBool>, scene: scene::Scene) -> Result<Option<Graph>> {
     let cancelled = || cancel.load(Ordering::SeqCst) || meeting.load(Ordering::SeqCst) != current;
     let provider = model.provider()?;
     let _busy = model.busy();
@@ -2246,10 +2250,15 @@ fn tidy_with_model(model: &Model, turn: &Mutex<()>, graph: &Mutex<Graph>, histor
         let mut progress = |done, total| {
             let _ = updates.send(Update::Tidying { meeting: current, done, total });
         };
-        arrange::arrange_board(&provider, &asked, &heard, english, &cancelled, &mut progress)?.map(|done| done.graph)
+        strip::tidy_local(&provider, &asked, &heard, scene, english, &cancelled, &mut progress)?.map(|done| {
+            alcyo_diag::event("board.tidy_strip", json!({ "scene": scene.id(), "columns": done.built.columns, "moved": done.built.moved.len(), "dropped": done.built.dropped.len(), "merged": done.built.merged, "arrange_error": done.arrange_error }));
+            done.graph
+        })
     } else {
         let _ = updates.send(Update::Tidying { meeting: current, done: 0, total: 1 });
-        consolidate::consolidate(&provider, &asked, &heard, english, None, "high", consolidate::When::Asked)?.map(|done| done.graph)
+        let style = consolidate::classify(&provider, &asked, &heard, english);
+        let system = format!("{}\n{}", style.system(english), strip::remote_instructions(scene, english));
+        consolidate::consolidate(&provider, &asked, &heard, english, Some(&system), "high", consolidate::When::Asked)?.map(|done| strip::build(&done.graph, scene, english, &strip::place_by_markers(&done.graph, scene)).0)
     };
     let Some(tidied) = tidied else { return Ok(None) };
     let mut board = graph.lock().expect("graph lock");
@@ -2587,9 +2596,11 @@ impl Session {
         let (graph, history, meeting, consolidating) = (self.graph.clone(), self.history.clone(), self.meeting.clone(), self.consolidating.clone());
         let (updates, board_edits, model, turn) = (self.updates.clone(), self.board_edits.clone(), self.model.clone(), self.turn.clone());
         let current = self.meeting();
+        // The meeting's scene, which its strip's columns follow: a pack's, or General.
+        let scene = self.glossary.lock().expect("glossary lock").pack.as_ref().map_or(scene::Scene::General, |hints| hints.scene);
         thread::spawn(move || {
             let started = Instant::now();
-            let result = tidy_with_model(&model, &turn, &graph, &history, &meeting, current, &updates, &board_edits, &cancel);
+            let result = tidy_with_model(&model, &turn, &graph, &history, &meeting, current, &updates, &board_edits, &cancel, scene);
             consolidating.store(false, Ordering::SeqCst);
             let graph = result.map_err(|e| format!("{e:#}"));
             alcyo_diag::event("board.tidy_model", json!({ "ok": graph.is_ok(), "changed": matches!(graph, Ok(Some(_))), "ms": started.elapsed().as_millis() as u64, "error": graph.as_ref().err() }));

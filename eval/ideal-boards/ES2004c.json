@@ -1,0 +1,447 @@
+{
+ "id": "ES2004c",
+ "lang": "en",
+ "title": "Remote control — conceptual design",
+ "source": "Hand-written ideal board, promo/mockup/ideal-board-1217 (agreed with the owner, 2026-12-17); ev are 0-based turn indices of the case file",
+ "boards": {
+  "eng": [
+   {
+    "text": "Power: Kinetic, watch-type cell",
+    "role": "decision",
+    "kind": "pick",
+    "topic": "Decision",
+    "ev": [
+     94,
+     361,
+     362,
+     363,
+     391
+    ]
+   },
+   {
+    "text": "Power: Solar",
+    "role": null,
+    "kind": "dropped",
+    "topic": "Decision",
+    "ev": [
+     84,
+     112,
+     116,
+     121
+    ]
+   },
+   {
+    "text": "Power: AA / AAA",
+    "role": null,
+    "kind": "dropped",
+    "topic": "Decision",
+    "ev": [
+     66
+    ]
+   },
+   {
+    "text": "Power: Dynamo",
+    "role": null,
+    "kind": "dropped",
+    "topic": "Decision",
+    "ev": [
+     66,
+     80
+    ]
+   },
+   {
+    "text": "Flip: top half: B/W LCD touch screen",
+    "role": "decision",
+    "kind": "pick",
+    "topic": "Decision",
+    "ev": [
+     238,
+     401,
+     406,
+     456
+    ]
+   },
+   {
+    "text": "Flip: top half: Bare PCB touch board",
+    "role": null,
+    "kind": "dropped",
+    "topic": "Decision",
+    "ev": [
+     219,
+     244,
+     248
+    ]
+   },
+   {
+    "text": "Volume / channel buttons: Bottom half, rubber anti-RSI, thumb",
+    "role": "decision",
+    "kind": "pick",
+    "topic": "Decision",
+    "ev": [
+     319,
+     321,
+     327,
+     403,
+     406
+    ]
+   },
+   {
+    "text": "Volume / channel buttons: Top half",
+    "role": null,
+    "kind": "dropped",
+    "topic": "Decision",
+    "ev": [
+     318
+    ]
+   },
+   {
+    "text": "Case: Plastic shell + swappable spongy rubber cover",
+    "role": "decision",
+    "kind": "pick",
+    "topic": "Decision",
+    "ev": [
+     196,
+     202,
+     412,
+     417,
+     456
+    ]
+   },
+   {
+    "text": "Case: Titanium",
+    "role": null,
+    "kind": "dropped",
+    "topic": "Decision",
+    "ev": [
+     185,
+     193,
+     196
+    ]
+   },
+   {
+    "text": "Case: Wood",
+    "role": null,
+    "kind": "dropped",
+    "topic": "Decision",
+    "ev": [
+     178
+    ]
+   },
+   {
+    "text": "Fruit & vegetable colours — not a fruit-shaped remote",
+    "role": "decision",
+    "kind": "dec",
+    "topic": "Decision",
+    "ev": [
+     343,
+     420,
+     422
+    ]
+   },
+   {
+    "text": "Start with black-and-white LCD, upgrade later",
+    "role": "decision",
+    "kind": "dec",
+    "topic": "Decision",
+    "ev": [
+     377,
+     380,
+     382
+    ]
+   },
+   {
+    "text": "Logo on it like any product; standing out is left to advertising",
+    "role": "decision",
+    "kind": "dec",
+    "who": "B",
+    "topic": "Decision",
+    "ev": [
+     469,
+     472
+    ]
+   },
+   {
+    "text": "Lost-remote finder — decided by cost",
+    "role": "open",
+    "kind": "vs",
+    "topic": "Open questions",
+    "ev": [
+     337,
+     368,
+     481,
+     463,
+     464,
+     465
+    ]
+   },
+   {
+    "text": "Voice recognition: \"where are you?\" — \"I'm here\" (division has it in stock)",
+    "role": null,
+    "kind": "option",
+    "who": "A",
+    "topic": "Open questions",
+    "ev": [
+     337,
+     368,
+     481
+    ]
+   },
+   {
+    "text": "Key-chain style whistle, if voice is too dear",
+    "role": null,
+    "kind": "option",
+    "who": "A, C",
+    "topic": "Open questions",
+    "ev": [
+     463,
+     464,
+     465
+    ]
+   },
+   {
+    "text": "Enough motion for kinetic charging when the remote sits on the side?",
+    "role": "open",
+    "kind": "q",
+    "who": "B",
+    "topic": "Open questions",
+    "ev": [
+     101,
+     106
+    ]
+   },
+   {
+    "text": "LCD isn't cheap — the finder may force cuts elsewhere",
+    "role": "open",
+    "kind": "risk",
+    "who": "B",
+    "topic": "Open questions",
+    "ev": [
+     373,
+     482
+    ]
+   },
+   {
+    "text": "Stylus for the touch screen? Gets lost, must be attached — \"we'll come back to that\"",
+    "role": "open",
+    "kind": "q",
+    "who": "D, B",
+    "topic": "Open questions",
+    "ev": [
+     250,
+     251,
+     255,
+     264
+    ]
+   },
+   {
+    "text": "Clip-on attachment so it isn't lost — parked: not seen in market research",
+    "role": "open",
+    "kind": "q",
+    "who": "B, D",
+    "topic": "Open questions",
+    "ev": [
+     140,
+     147,
+     153,
+     158
+    ]
+   },
+   {
+    "text": "Find out what the voice finder costs",
+    "role": "action",
+    "kind": "act",
+    "who": "unassigned",
+    "due": "after this meeting",
+    "topic": "Actions",
+    "ev": [
+     342,
+     462,
+     482
+    ]
+   },
+   {
+    "text": "Put the company logo into the design",
+    "role": "action",
+    "kind": "act",
+    "who": "A",
+    "topic": "Actions",
+    "ev": [
+     469
+    ]
+   },
+   {
+    "text": "Wanted: fancy look & feel  >  technically innovative  >  easy to use (each 2× the next)",
+    "role": null,
+    "kind": "fact",
+    "who": "D",
+    "topic": "Background · market",
+    "ev": [
+     38,
+     39
+    ]
+   },
+   {
+    "text": "Paris / Milan: fruit & vegetables theme; spongy materials",
+    "role": null,
+    "kind": "fact",
+    "who": "D",
+    "topic": "Background · market",
+    "ev": [
+     40,
+     42
+    ]
+   },
+   {
+    "text": "Competitors: rectangular, monotonous; only volume / channel are consistent",
+    "role": null,
+    "kind": "fact",
+    "who": "A",
+    "topic": "Background · market",
+    "ev": [
+     295,
+     302
+    ]
+   },
+   {
+    "text": "Standard chip TA11835 — inside parts are not a decision",
+    "role": null,
+    "kind": "fact",
+    "who": "C",
+    "topic": "Components",
+    "ev": [
+     64,
+     395,
+     398
+    ]
+   },
+   {
+    "text": "Keep the standard central volume / channel layout",
+    "role": null,
+    "kind": "fact",
+    "who": "A",
+    "topic": "Components",
+    "ev": [
+     348,
+     351
+    ]
+   },
+   {
+    "text": "Flip = two boards joined by a cable",
+    "role": null,
+    "kind": "fact",
+    "who": "C",
+    "topic": "Components",
+    "ev": [
+     266,
+     269
+    ]
+   },
+   {
+    "text": "Button lights off after 5–10 s idle, to save power",
+    "role": null,
+    "kind": "idea",
+    "who": "C",
+    "topic": "Components",
+    "ev": [
+     172
+    ]
+   },
+   {
+    "text": "Kinetic: charges like a watch; C has never seen one run out",
+    "role": null,
+    "kind": "pro",
+    "who": "C",
+    "topic": "Options · power",
+    "ev": [
+     94,
+     98,
+     106
+    ]
+   },
+   {
+    "text": "Solar: no charge from room light, at night, in basement flats",
+    "role": null,
+    "kind": "con",
+    "who": "B, D, C",
+    "topic": "Options · power",
+    "ev": [
+     81,
+     84,
+     87,
+     90
+    ]
+   },
+   {
+    "text": "Solar: big cells on the case, dearer, breaks when dropped",
+    "role": null,
+    "kind": "con",
+    "who": "C, A",
+    "topic": "Options · power",
+    "ev": [
+     112,
+     116,
+     121
+    ]
+   },
+   {
+    "text": "AA / AAA too bulky; dynamo needs a wind-up handle",
+    "role": null,
+    "kind": "con",
+    "who": "C",
+    "topic": "Options · power",
+    "ev": [
+     66,
+     80
+    ]
+   },
+   {
+    "text": "Titanium: expensive, box shapes only, marks when dropped",
+    "role": null,
+    "kind": "con",
+    "who": "C, D",
+    "topic": "Options · case",
+    "ev": [
+     185,
+     193,
+     196
+    ]
+   },
+   {
+    "text": "Rubber cover: cheap to change the look; follow next year's trend",
+    "role": null,
+    "kind": "pro",
+    "who": "D",
+    "topic": "Options · case",
+    "ev": [
+     214,
+     440
+    ]
+   },
+   {
+    "text": "\"Is a rubber shell fancy?\" — \"it's different from everything\"; D agrees",
+    "role": null,
+    "kind": "fact",
+    "who": "D, B",
+    "topic": "Options · case",
+    "ev": [
+     428,
+     430,
+     437
+    ]
+   },
+   {
+    "text": "Lid as a mirror that turns into the display",
+    "role": null,
+    "kind": "drop",
+    "who": "D",
+    "topic": "Dropped",
+    "ev": [
+     274,
+     277,
+     282,
+     292
+    ]
+   }
+  ]
+ }
+}
