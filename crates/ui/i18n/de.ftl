@@ -948,3 +948,11 @@ line-already-on-the-board = Steht schon auf der Tafel
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Zum Zuhören wird zuerst ein Sprachpaket benötigt.
 vp-board-model-apart = Das Tafelmodell wird separat geladen, etwa { $size }, unter Einstellungen › Tafelmodell.
+tail-wait = Die letzten Zeilen des Transkripts dieses Meetings werden gespeichert. Das nächste öffnet sich, sobald das fertig ist.
+tail-wait-again = Die letzten Zeilen des Transkripts dieses Meetings werden gespeichert. Versuche es danach noch einmal.
+tail-wait-long = Das dauert länger als üblich. Du kannst weiter warten oder jetzt wechseln.
+tail-switch-now = Jetzt wechseln (unfertige Transkription wird nicht gespeichert)
+tail-wait-quit = Die letzten Zeilen des Transkripts dieses Meetings werden gespeichert. Alcyo wird danach beendet.
+tail-quit-now = Jetzt beenden (unfertige Transkription wird nicht gespeichert)
+tail-wait-long-quit = Das dauert länger als üblich. Du kannst weiter warten oder jetzt beenden.
+tail-wait-long-plain = Das dauert länger als üblich.
