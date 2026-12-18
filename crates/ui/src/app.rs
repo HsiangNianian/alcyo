@@ -510,6 +510,9 @@ struct Ink {
     trace: Option<(String, u32)>,
     /// Things an edit of the transcript touches, marked in the accent: pulsing while they are redrawn (#362).
     glow: Option<(Vec<String>, bool)>,
+    /// The topics opened by a click on their fold row: every other topic shows only its key points
+    /// (alcyo_board::board_layout::FOLD). Kept while the meeting is open, never saved.
+    opened: HashSet<String>,
     /// The thing whose mark toolbar is open.
     selected: Option<String>,
     /// Where the selection was clicked, in board coordinates, to find the word there.
@@ -688,12 +691,14 @@ impl Ink {
     /// Take a new board: keep ink whose piece survives, redraw the rest stroke by stroke.
     fn update(&mut self, graph: &Graph, batch: u64) -> usize {
         self.graph = Some(graph.clone());
+        self.board.fold = Some(self.opened.clone());
         let mut layout = self.board.layout(graph, &mut first_diagram);
         if !self.reading && !self.by_hand {
             let [left, top, right, bottom] = self.insets;
             let width = f64::from(f32::from(self.canvas.size.width) - left - right);
             let height = f64::from(f32::from(self.canvas.size.height) - top - bottom);
             if let Some(mut packed) = StableLayout::compact_outline(graph, &layout, width, height) {
+                packed.fold = Some(self.opened.clone());
                 layout = packed.layout(graph, &mut first_diagram);
                 self.board = packed;
             }
@@ -703,7 +708,7 @@ impl Ink {
         // A real defect outweighs keeping things in place, unless the user is reading somewhere.
         if !report.hard.is_empty() && !self.reading {
             println!("{{\"auto_tidy\":{}}}", report.to_json());
-            self.board = StableLayout::default();
+            self.board = StableLayout { fold: Some(self.opened.clone()), ..StableLayout::default() };
             layout = self.board.layout(graph, &mut first_diagram);
             (pieces, unclear) = compose(graph, &layout, &mut self.glyphs);
             report = check(graph, &layout, &unclear);
@@ -859,13 +864,33 @@ impl Ink {
     }
 
     /// A click rather than a drag: select what is under the pointer, or clear the selection.
-    fn click(&mut self, at: Point<Pixels>) {
+    /// A click on the board: a topic's fold row opens or folds it, and true is returned so the board is laid out
+    /// again; anything else is selected, for its mark toolbar.
+    fn click(&mut self, at: Point<Pixels>) -> bool {
         let v = self.shown();
         let x = v.x + (f32::from(at.x) - f32::from(self.canvas.origin.x)) / v.k;
         let y = v.y + (f32::from(at.y) - f32::from(self.canvas.origin.y)) / v.k;
-        self.selected = target_at(&self.targets, f64::from(x), f64::from(y)).map(|t| t.id.clone());
+        let hit = target_at(&self.targets, f64::from(x), f64::from(y)).map(|t| t.id.clone());
+        if let Some(topic) = hit.as_deref().and_then(alcyo_board::board_layout::fold_of) {
+            if !self.opened.remove(topic) {
+                self.opened.insert(topic.to_string());
+            }
+            self.selected = None;
+            self.selected_at = None;
+            return true;
+        }
+        self.selected = hit;
         self.selected_at = self.selected.as_ref().map(|_| (f64::from(x), f64::from(y)));
         self.mark_unit = MarkUnit::Block;
+        false
+    }
+
+    /// Lay the board out again after a topic was opened or folded, at once rather than written in.
+    fn refold(&mut self, batch: u64) {
+        let Some(graph) = self.graph.clone() else { return };
+        let instant = std::mem::replace(&mut self.instant, true);
+        self.update(&graph, batch);
+        self.instant = instant;
     }
 
     /// A point on the canvas, in board coordinates.
@@ -1092,6 +1117,7 @@ impl Ink {
         self.timings.clear();
         self.targets.clear();
         self.live = 0.0;
+        self.opened.clear();
         self.selected = None;
         self.hints = None;
         self.view = None;
@@ -9848,7 +9874,11 @@ impl Workbench {
                         return;
                     }
                     if (to[0] - from[0]).hypot(to[1] - from[1]) * k < CLICK_SLOP {
-                        release.borrow_mut().click(e.position);
+                        let mut b = release.borrow_mut();
+                        if b.click(e.position) {
+                            this.next_batch += 1;
+                            b.refold(this.next_batch);
+                        }
                         cx.notify();
                     } else {
                         this.move_card(&id, [to[0] - from[0], to[1] - from[1]], cx);
@@ -9862,7 +9892,10 @@ impl Workbench {
                 if let Some((from, _)) = b.drag.take() {
                     let d = e.position - from;
                     if f32::from(d.x).hypot(f32::from(d.y)) < CLICK_SLOP {
-                        b.click(e.position);
+                        if b.click(e.position) {
+                            this.next_batch += 1;
+                            b.refold(this.next_batch);
+                        }
                         cx.notify();
                     }
                 }
@@ -13143,6 +13176,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             let mut state = Ink {
                 glyphs,
                 board: StableLayout::default(),
+                opened: HashSet::new(),
                 base: Tier::new(1.0),
                 detail: None,
                 mini: None,

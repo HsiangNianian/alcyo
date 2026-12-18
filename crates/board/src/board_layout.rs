@@ -4,7 +4,7 @@
 
 use crate::graph::{shown_label, status_of_node, Graph, Kind, Node, CLIP_MAX_H, CLIP_MAX_W, OPINIONS};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub const FONT: f64 = 20.0;
 pub const TITLE: f64 = 28.0;
@@ -19,6 +19,8 @@ const GAP: f64 = 90.0;
 const NODE_GAP: f64 = 40.0;
 const DIAGRAM: &str = "__diagram";
 const LOOSE: &str = "__loose";
+/// The key on a topic that makes it a column of the board's top strip (alcyo_agent::strip::STRIP).
+pub const STRIP: &str = "strip";
 
 pub type P = [f64; 2];
 
@@ -273,13 +275,52 @@ fn prefix_for(n: &Node, depth: usize, index: usize) -> String {
     }
 }
 
-fn topic_region(g: &Graph, head: &Node) -> Region {
+/// The end of the id of a folded topic's last row, the one a click opens or folds it by: `<topic id>+fold`.
+pub const FOLD: &str = "+fold";
+
+/// The topic a fold row opens or folds, from the row's id.
+pub fn fold_of(id: &str) -> Option<&str> {
+    id.strip_suffix(FOLD)
+}
+
+/// A point a folded topic still shows: starred, circled or highlighted, decided, or a to-do.
+pub fn key_point(n: &Node) -> bool {
+    n.marks.iter().any(|m| matches!(m.as_str(), "星标" | "圈出" | "高亮"))
+        || status_of_node(n).is_some_and(|s| matches!(s, "结论" | "Decided" | "Decision"))
+        || n.icon.as_deref().is_some_and(crate::icons::is_check)
+}
+
+/// Whether a topic folds its details when the board folds: a topic, not a column of the strip, with points under it
+/// that are not key points nor above one.
+fn folds(g: &Graph, head: &Node) -> bool {
+    head.kind == Kind::Topic && !head.extra.contains_key(STRIP) && g.children(&head.id).any(|c| hidden_under(g, c) > 0)
+}
+
+/// The rows a folded topic hides from `n` down: all of them, unless a key point is among them, which keeps itself and
+/// the points above it.
+fn hidden_under(g: &Graph, n: &Node) -> usize {
+    let below: usize = g.children(&n.id).map(|c| hidden_under(g, c)).sum();
+    if shown_folded(g, n) {
+        below
+    } else {
+        below + 1
+    }
+}
+
+fn shown_folded(g: &Graph, n: &Node) -> bool {
+    key_point(n) || g.children(&n.id).any(|c| shown_folded(g, c))
+}
+
+fn topic_region(g: &Graph, head: &Node, open: Option<&HashSet<String>>) -> Region {
     let mut rows = vec![];
     let mut y = TITLE + 26.0;
-    fn walk(g: &Graph, parent: &str, depth: usize, y: &mut f64, rows: &mut Vec<Row>) {
+    // Folding, when the board folds (`StableLayout::fold`): a topic not opened shows its key points only.
+    let foldable = open.is_some() && folds(g, head);
+    let folded = foldable && open.is_some_and(|o| !o.contains(&head.id));
+    fn walk(g: &Graph, parent: &str, depth: usize, y: &mut f64, rows: &mut Vec<Row>, folded: bool) {
         let mut index = 0;
         // Items first, then attachments.
-        let mut kids: Vec<&Node> = g.children(parent).collect();
+        let mut kids: Vec<&Node> = g.children(parent).filter(|c| !folded || shown_folded(g, c)).collect();
         kids.sort_by_key(|n| is_attach(n));
         for c in kids {
             let d = if is_attach(c) { depth.max(1) } else { depth };
@@ -306,10 +347,23 @@ fn topic_region(g: &Graph, head: &Node) -> Region {
             row.icon = c.icon.clone().filter(|_| !is_attach(c));
             *y += row.extra() + if c.kind == Kind::Formula { size + 30.0 } else { size + 16.0 };
             rows.push(row);
-            walk(g, &c.id, depth + 1, y, rows);
+            walk(g, &c.id, depth + 1, y, rows, folded);
         }
     }
-    walk(g, &head.id, 1, &mut y, &mut rows);
+    walk(g, &head.id, 1, &mut y, &mut rows, folded);
+    // The row a click opens or folds the topic by: how many points it holds back, or that it can fold again.
+    if foldable {
+        let en = crate::graph::is_english(g.nodes.iter().map(|n| n.label.as_str()));
+        let text = match (folded, en) {
+            (true, true) => format!("+{} more", g.children(&head.id).map(|c| hidden_under(g, c)).sum::<usize>()),
+            (true, false) => format!("+{} 条", g.children(&head.id).map(|c| hidden_under(g, c)).sum::<usize>()),
+            (false, true) => "− fold".to_string(),
+            (false, false) => "− 收起".to_string(),
+        };
+        let row = Row::new(&format!("{}{FOLD}", head.id), String::new(), text, 8.0, y, SMALL, false);
+        y += SMALL + 16.0;
+        rows.push(row);
+    }
     let title_w = text_width(&head.label, TITLE) + if head.icon.is_some() { 46.0 } else { 0.0 };
     let row_w = |r: &Row| r.x + if r.prefix.is_empty() { 0.0 } else { 30.0 } + r.w + 24.0;
     let mut w = rows.iter().map(row_w).fold(title_w, f64::max) + 16.0;
@@ -438,6 +492,9 @@ fn signature(from: &str, to: &str, at: &[Rect]) -> String {
 /// The layout for one board, remembering positions from one call to the next.
 #[derive(Default)]
 pub struct StableLayout {
+    /// Fold the topics' details (the board on screen): `Some` with the topics opened by hand; `None` lays out every
+    /// point, as exports and pictures of a board do.
+    pub fold: Option<HashSet<String>>,
     region_at: HashMap<String, (f64, f64)>,
     node_at: Vec<Rect>,
     route_at: HashMap<String, (String, Vec<P>)>,
@@ -717,7 +774,7 @@ impl StableLayout {
         let mut slots = vec![];
         for n in &g.nodes {
             if is_head(g, n) {
-                let r = topic_region(g, n);
+                let r = topic_region(g, n, self.fold.as_ref());
                 slots.push(Slot { key: r.rect.id.clone(), at: order(&n.id), x0: 0.0, y0: 0.0, w: r.rect.w, h: r.rect.h, region: Some(r) });
             }
         }
@@ -953,7 +1010,7 @@ mod tests {
         set(&mut g, 1, "by", "C");
         set(&mut g, 2, "status", "待办");
         set(&mut g, 3, "by", "B");
-        let region = topic_region(&g, &g.nodes[0]);
+        let region = topic_region(&g, &g.nodes[0], None);
         let texts: Vec<&str> = region.rows.iter().map(|row| row.text.as_str()).collect();
         assert_eq!(texts, ["说话人 C · 备选：线下展会", "小宁周五发公告", "说话人 B · 备选：电商"], "a plain action shows no status; one still in the label shows as it is; a speaker without a name reads as one");
     }
@@ -992,6 +1049,29 @@ mod tests {
         }
         let column = l.regions.iter().find(|r| r.head.is_some()).unwrap();
         assert!(target_at(&targets, column.rect.x + column.rect.w - 1.0, column.rect.y + column.rect.h - 1.0).is_none());
+    }
+
+    #[test]
+    fn a_folded_topic_shows_its_key_points_and_a_row_that_opens_it() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「Interface」\nL n1 「LCD screen」\nK n2 「Black and white」\nL n1 「Flip top」\nK n4 「Adds cost」\nM n5 星标\nL n1 「Large print button」\nT 「Decided」\nL n7 「Decided: plastic case」\nL n7 「Kinetic battery」"));
+        g.nodes[6].extra.insert(STRIP.into(), json!("decision"));
+        let texts = |l: &Layout, head: &str| -> Vec<String> { l.regions.iter().find(|r| r.head.as_deref() == Some(head)).unwrap().rows.iter().map(|r| r.text.clone()).collect() };
+        // Exports and pictures fold nothing.
+        let all = StableLayout::default().layout(&g, &mut crate::sugiyama::first_diagram);
+        assert_eq!(texts(&all, "n1").len(), 5);
+        // On screen: the starred note and the item above it stay, the rest wait behind a row; the strip never folds.
+        let mut board = StableLayout { fold: Some(HashSet::new()), ..StableLayout::default() };
+        let folded = board.layout(&g, &mut crate::sugiyama::first_diagram);
+        assert_eq!(texts(&folded, "n1"), ["Flip top", "Adds cost", "+3 more"]);
+        assert_eq!(texts(&folded, "n7").len(), 2);
+        let row = folded.targets().into_iter().find(|t| t.id == format!("n1{FOLD}")).expect("the fold row is clickable");
+        assert_eq!(fold_of(&row.id), Some("n1"));
+        // Opened, every point is there, and a row folds it again.
+        board.fold = Some(HashSet::from(["n1".to_string()]));
+        let open = board.layout(&g, &mut crate::sugiyama::first_diagram);
+        assert_eq!(texts(&open, "n1").len(), 6);
+        assert_eq!(texts(&open, "n1").last().map(String::as_str), Some("− fold"));
     }
 }
 
