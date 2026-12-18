@@ -13,7 +13,7 @@
 //! board/consolidations.jsonl    each rewrite of the board: before, after, how long
 //! board/redraws.jsonl           each redraw after an edit of the transcript: scope, request, before, after
 //! events/events.jsonl           the events of the meeting's time, filtered to it ([`crate::event`])
-//! logs/app.log                  the app log of the meeting's time
+//! logs/app.log                  when each line of the app log was written in the meeting's time, and how long
 //! config/…                      every settings file, secrets masked ([`crate::redact`])
 //! audio/audio-….opus            the meeting's sound, when it was kept and is asked for
 //! ```
@@ -24,8 +24,8 @@
 //! What the model was told and said, a board before and after, and the error of a model's work go in only from events
 //! known to be this meeting's ([`crate::Owner`]): an event of no meeting, one written before owners were (whose
 //! meeting was the one open when it ended), or one whose meeting was left before it ended keeps its sizes and times
-//! alone. The app log, which says no meeting, never quotes a reply, over however many lines. The logs themselves stay
-//! as they are.
+//! alone. The app log says no meeting, so none of its words goes in: only when each line was written and how long
+//! it was, as its first line says. The logs themselves stay as they are.
 
 use crate::device::ModelFile;
 use crate::redact;
@@ -91,11 +91,8 @@ pub struct Input {
 const MARGIN_MS: u64 = 60_000;
 /// Fields of an event left out unless prompts are asked for: what was said to the model and by it.
 const PRIVATE: [&str; 5] = ["prompt", "response", "thinking", "outline", "error_reply"];
-/// Where an error goes on with the model's reply (crates/agent): cut there.
-const REPLY_MARKS: [&str; 4] = ["it began:", "the reply began:", "has no message:", "model answered"];
-/// The most of a reply an error quotes (crates/agent: 240 characters, 300 of a consolidation's), with room: a reply
-/// may go over lines, each of which the app log stamps as its own, so what follows a quote goes until this much has.
-const QUOTE_CHARS: usize = 1_000;
+/// What the bundle's app log says first.
+const LOG_NOTE: &str = "# For privacy, the app log's words are left out: it says no meeting, and an error may quote what the model was told or said. Each line: when it was written, and how long it was.";
 /// The largest settings file carried.
 const CONFIG_LIMIT: u64 = 1 << 20;
 
@@ -221,14 +218,9 @@ fn events(input: &Input, id: &str, from: u64, to: u64, prompts: bool) -> Vec<Val
                     let before = map.len();
                     map.retain(|k, _| !PRIVATE.contains(&k.as_str()));
                     left_out |= map.len() != before;
-                    if let Some(Value::String(error)) = map.get_mut("error") {
-                        if let Some((cut, _)) = without_reply(error) {
-                            (*error, left_out) = (cut, true);
-                        }
+                    if work && map.remove("error").is_some() {
+                        left_out = true;
                     }
-                }
-                if !sure && work && map.remove("error").is_some() {
-                    left_out = true;
                 }
                 if !sure && boards {
                     for side in ["before", "after"] {
@@ -250,40 +242,24 @@ fn events(input: &Input, id: &str, from: u64, to: u64, prompts: bool) -> Vec<Val
     out
 }
 
-/// The app log of the meeting's time.
+/// The app log of the meeting's time, without its words ([`LOG_NOTE`]).
 fn log(input: &Input, from: u64, to: u64) -> String {
-    let mut out = String::new();
+    let mut out = format!("{LOG_NOTE}\n");
     for path in files_for(&input.logs, "app-", from, to) {
         let Ok(file) = std::fs::File::open(&path) else { continue };
-        let (mut inside, mut quoting) = (false, 0);
+        let mut inside = false;
         for line in BufReader::new(file).lines().map_while(std::result::Result::ok) {
-            if let Some(t) = log_time(&line) {
+            let stamp = log_time(&line).map(|t| (t, line.split(' ').next().unwrap_or_default()));
+            if let Some((t, _)) = stamp {
                 inside = (from..=to).contains(&t);
             }
-            let line = match without_reply(&line) {
-                Some((cut, quoted)) => {
-                    quoting = QUOTE_CHARS.saturating_sub(quoted);
-                    cut
-                }
-                None if quoting > 0 => {
-                    quoting = quoting.saturating_sub(line.chars().count() + 1);
-                    continue;
-                }
-                None => line,
-            };
             if inside {
-                out.push_str(&line);
-                out.push('\n');
+                let (when, words) = stamp.map_or(("  goes on", line.as_str()), |(_, when)| (when, &line[when.len()..]));
+                out.push_str(&format!("{when} ({} characters)\n", words.trim_start_matches(' ').chars().count()));
             }
         }
     }
     out
-}
-
-/// `text` up to where it quotes the model's reply, and how much of the reply it had; `None` where it quotes none.
-fn without_reply(text: &str) -> Option<(String, usize)> {
-    let at = REPLY_MARKS.iter().filter_map(|mark| text.find(mark).map(|at| at + mark.len())).min()?;
-    Some((format!("{} [left out]", &text[..at]), text[at..].chars().count()))
 }
 
 /// The transcript, a line of JSON each and as text, of the lines said within `from..to`.
@@ -681,7 +657,9 @@ mod tests {
         assert!(text_of(&files, "board/consolidations.jsonl").contains("\"before\":{\"nodes\":[1,2,3]}"));
         assert!(events.contains("prompt 0"), "prompts go in by default");
         assert_eq!(text_of(&files, "transcript/transcript.jsonl").lines().count(), 20);
-        assert!(text_of(&files, "logs/app.log").contains("  goes on 3"), "a line that goes on stays with its first");
+        let log = text_of(&files, "logs/app.log");
+        assert!(log.starts_with(LOG_NOTE) && log.contains(&format!("{} (6 characters)\n  goes on (9 characters)\n", iso(t0 + 3 * 60_000))), "{log}");
+        assert!(!log.contains("line 3") && !log.contains("goes on 3"), "times and sizes, not words");
         let steps = text_of(&files, "board/page-1/steps.jsonl");
         let first: Value = serde_json::from_str(steps.lines().next().unwrap()).unwrap();
         assert_eq!((first["after_line"].as_u64(), first["ops"].as_str()), (Some(0), Some("N 「n0」")));
@@ -758,10 +736,13 @@ mod tests {
         std::fs::write(&events, &kept).unwrap();
         let app = input.logs.join(format!("app-{stamp}.log"));
         let mut log = std::fs::read_to_string(&app).unwrap();
-        // A reply quoted over lines, each stamped as the app log stamps them; the streaming error has no code.
-        log += &format!("{} consolidating the board failed: bad; the reply began: {words}\n", iso(t + 3));
-        log += &format!("{} summary failed: model answered: {{\"error\":\n{} {words}\n{words}\n{} {words}}}\n", iso(t + 4), iso(t + 4), iso(t + 5));
-        log += &format!("{} {}\n{} still here\n", iso(t + 6), "x".repeat(QUOTE_CHARS), iso(t + 7));
+        // A reply quoted over 40 short lines, each stamped as the app log stamps them, and the rest of one cut off
+        // where the day's log ended: no words of either go in, however they are laid out.
+        log += &format!("{} summary failed: model answered: {{\"error\":\n", iso(t + 4));
+        for _ in 0..40 {
+            log += &format!("{} {}\n", iso(t + 4), &words[..4]);
+        }
+        log += &format!("{words}\n{} {words}}}\n", iso(t + 5));
         std::fs::write(&app, log).unwrap();
         for options in [Options::default(), Options { audio: false, prompts: false, last_minutes: None }] {
             for meeting in ["m-1", "m-2"] {
@@ -776,8 +757,7 @@ mod tests {
                 let at = |ms: u64| events.iter().find(|e| e["ms"] == ms);
                 assert!(at(4702).is_some_and(|e| e["text_left_out"] == true), "an event of no meeting keeps its times");
                 let log = text_of(&files, "logs/app.log");
-                assert!(log.contains("failed: bad; the reply began: [left out]\n") && log.contains("summary failed: model answered [left out]\n"), "{log}");
-                assert!(log.contains("still here"), "what comes long after a quote stays");
+                assert!(log.starts_with(LOG_NOTE) && !log.contains(&words[..4]) && log.contains(&format!("{} (4 characters)\n", iso(t + 4))), "{log}");
                 if meeting == "m-2" {
                     assert!(at(4700).is_some_and(|e| e["text_left_out"] == true && e["purpose"] == "summary"), "the late request, as a request");
                     continue;

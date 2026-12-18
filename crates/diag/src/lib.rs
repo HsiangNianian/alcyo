@@ -114,12 +114,18 @@ impl Owner {
 
     /// Put what this thread notes down to this owner until the guard goes.
     pub fn enter(self) -> Entered {
-        Entered(OWNER.with(|o| o.replace(Some(self))))
+        Entered(OWNER.with(|o| o.replace(Some(self))), std::marker::PhantomData)
     }
 }
 
-/// An owner in force on this thread ([`Owner::enter`]); the one before comes back when it goes.
-pub struct Entered(Option<Owner>);
+/// An owner in force on this thread ([`Owner::enter`]); the one before comes back when it goes. It stays on the
+/// thread it was entered on, which it alone changes: an [`Owner`] is what goes to another thread, to enter there.
+///
+/// ```compile_fail
+/// fn elsewhere<T: Send>(_: T) {}
+/// elsewhere(alcyo_diag::Owner::default().enter());
+/// ```
+pub struct Entered(Option<Owner>, std::marker::PhantomData<*const ()>);
 
 impl Drop for Entered {
     fn drop(&mut self) {
