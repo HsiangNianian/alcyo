@@ -14,6 +14,22 @@ APPDIR="$PREFIX/share/applications"
 ICONDIR="$PREFIX/share/icons/hicolor/256x256/apps"
 LICENSEDIR="$PREFIX/share/licenses/alcyo"
 
+# The program's path as the launcher's Exec key holds it (Desktop Entry Specification, "The Exec key"): left as
+# it is when plain; in double quotes when it holds a space or another reserved character, with ", `, $ and \
+# escaped inside; % doubled, as % starts a field code; and every \ doubled again, as a string value's own escape.
+desktop_exec() {
+    case $1 in *'
+'*) echo "The launcher cannot hold a path with a line break: $1" >&2; return 1 ;; esac
+    case $1 in
+        *[\ \	\"\'\\\>\<\~\|\&\;\$\*\?\#\(\)\`]*) quoted="\"$(printf '%s\n' "$1" | sed 's/[\\"`$]/\\&/g')\"" ;;
+        *) quoted=$1 ;;
+    esac
+    # GLib looks for the program as Exec names it, %% and all, and finds none: env starts it instead, from an
+    # argument where GLib does turn %% back into %. A plain path is started directly, as before.
+    case $1 in *%*) quoted="/usr/bin/env -- $quoted" ;; esac
+    printf '%s\n' "$quoted" | sed -e 's/%/%%/g' -e 's/\\/\\\\/g'
+}
+
 refresh() {
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database "$APPDIR" >/dev/null 2>&1 || true
@@ -28,6 +44,8 @@ if [ "${1:-}" = "--uninstall" ]; then
     exit 0
 fi
 
+# Before anything is put in place, so a path the launcher cannot hold leaves nothing half done.
+exec_line=$(desktop_exec "$BINDIR/alcyo")
 install -d "$BINDIR" "$APPDIR" "$ICONDIR" "$PREFIX/lib" "$LICENSEDIR"
 # Replace the resources whole, so nothing from an older version lingers.
 rm -rf "$LIBDIR"
@@ -35,7 +53,15 @@ cp -r "$here/lib/alcyo" "$LIBDIR"
 install -m755 "$here/bin/alcyo" "$BINDIR/alcyo"
 install -m644 "$here/share/app.alcyo.board.png" "$ICONDIR/app.alcyo.board.png"
 cp "$here"/share/licenses/alcyo/* "$LICENSEDIR/"
-sed -e "s|@BINDIR@|$BINDIR|" -e "s|@VERSION@|$(cat "$here/VERSION")|" "$here/share/app.alcyo.board.desktop.in" > "$APPDIR/app.alcyo.board.desktop"
+version=$(cat "$here/VERSION")
+# Line by line, not sed: the folder's name is put in as it is, whatever it holds.
+while IFS= read -r line || [ -n "$line" ]; do
+    case $line in
+        Exec=@BINDIR@/alcyo) printf 'Exec=%s\n' "$exec_line" ;;
+        X-AppVersion=@VERSION@) printf 'X-AppVersion=%s\n' "$version" ;;
+        *) printf '%s\n' "$line" ;;
+    esac
+done < "$here/share/app.alcyo.board.desktop.in" > "$APPDIR/app.alcyo.board.desktop"
 chmod 644 "$APPDIR/app.alcyo.board.desktop"
 refresh
 
