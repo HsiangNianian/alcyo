@@ -20,6 +20,12 @@
 //!
 //! A meeting's time runs from when it began (or its first line) to its last change, or to now while it is open, a
 //! minute either side; "the last N minutes" keeps only the end of it. Events put down to another meeting are left out.
+//!
+//! What the model was told and said, a board before and after, and the error of a model's work go in only from events
+//! known to be this meeting's ([`crate::Owner`]): an event of no meeting, one written before owners were (whose
+//! meeting was the one open when it ended), or one whose meeting was left before it ended keeps its sizes and times
+//! alone. The app log, which says no meeting, never quotes a reply, over however many lines. The logs themselves stay
+//! as they are.
 
 use crate::device::ModelFile;
 use crate::redact;
@@ -85,6 +91,11 @@ pub struct Input {
 const MARGIN_MS: u64 = 60_000;
 /// Fields of an event left out unless prompts are asked for: what was said to the model and by it.
 const PRIVATE: [&str; 5] = ["prompt", "response", "thinking", "outline", "error_reply"];
+/// Where an error goes on with the model's reply (crates/agent): cut there.
+const REPLY_MARKS: [&str; 4] = ["it began:", "the reply began:", "has no message:", "model answered"];
+/// The most of a reply an error quotes (crates/agent: 240 characters, 300 of a consolidation's), with room: a reply
+/// may go over lines, each of which the app log stamps as its own, so what follows a quote goes until this much has.
+const QUOTE_CHARS: usize = 1_000;
 /// The largest settings file carried.
 const CONFIG_LIMIT: u64 = 1 << 20;
 
@@ -199,13 +210,36 @@ fn events(input: &Input, id: &str, from: u64, to: u64, prompts: bool) -> Vec<Val
             if event["meeting"].as_str().is_some_and(|m| m != id) {
                 continue;
             }
-            if !prompts {
-                if let Some(map) = event.as_object_mut() {
+            let sure = event["meeting"] == id && event[crate::OWNED] == true;
+            let kind = event["kind"].as_str().unwrap_or_default();
+            let boards = kind == "board.consolidate" || kind == "board.redraw";
+            // The model's work, whose error may say anything it was told or said.
+            let work = ["model.", "board.", "lasso.", "summary."].iter().any(|k| kind.starts_with(k));
+            if let Some(map) = event.as_object_mut() {
+                let mut left_out = false;
+                if !sure || !prompts {
                     let before = map.len();
                     map.retain(|k, _| !PRIVATE.contains(&k.as_str()));
-                    if map.len() != before {
-                        map.insert("text_left_out".into(), json!(true));
+                    left_out |= map.len() != before;
+                    if let Some(Value::String(error)) = map.get_mut("error") {
+                        if let Some((cut, _)) = without_reply(error) {
+                            (*error, left_out) = (cut, true);
+                        }
                     }
+                }
+                if !sure && work && map.remove("error").is_some() {
+                    left_out = true;
+                }
+                if !sure && boards {
+                    for side in ["before", "after"] {
+                        if let Some(board) = map.remove(side) {
+                            map.insert(format!("{side}_nodes"), json!(board["nodes"].as_array().map(Vec::len)));
+                            left_out = true;
+                        }
+                    }
+                }
+                if left_out {
+                    map.insert("text_left_out".into(), json!(true));
                 }
             }
             redact::json(&mut event);
@@ -221,11 +255,22 @@ fn log(input: &Input, from: u64, to: u64) -> String {
     let mut out = String::new();
     for path in files_for(&input.logs, "app-", from, to) {
         let Ok(file) = std::fs::File::open(&path) else { continue };
-        let mut inside = false;
+        let (mut inside, mut quoting) = (false, 0);
         for line in BufReader::new(file).lines().map_while(std::result::Result::ok) {
             if let Some(t) = log_time(&line) {
                 inside = (from..=to).contains(&t);
             }
+            let line = match without_reply(&line) {
+                Some((cut, quoted)) => {
+                    quoting = QUOTE_CHARS.saturating_sub(quoted);
+                    cut
+                }
+                None if quoting > 0 => {
+                    quoting = quoting.saturating_sub(line.chars().count() + 1);
+                    continue;
+                }
+                None => line,
+            };
             if inside {
                 out.push_str(&line);
                 out.push('\n');
@@ -233,6 +278,12 @@ fn log(input: &Input, from: u64, to: u64) -> String {
         }
     }
     out
+}
+
+/// `text` up to where it quotes the model's reply, and how much of the reply it had; `None` where it quotes none.
+fn without_reply(text: &str) -> Option<(String, usize)> {
+    let at = REPLY_MARKS.iter().filter_map(|mark| text.find(mark).map(|at| at + mark.len())).min()?;
+    Some((format!("{} [left out]", &text[..at]), text[at..].chars().count()))
 }
 
 /// The transcript, a line of JSON each and as text, of the lines said within `from..to`.
@@ -543,13 +594,13 @@ mod tests {
         let mut app = String::new();
         for i in 0..20 {
             let t = t0 + i * minute;
-            events += &crate::record("model.request", json!({ "model": "local", "ms": 900 + i, "prompt": format!("prompt {i} with {KEY}"), "response": "N 「x」" }), Some("m-1"), t, i as f64 * 60.0);
+            events += &crate::record("model.request", json!({ "model": "local", "ms": 900 + i, "prompt": format!("prompt {i} with {KEY}"), "response": "N 「x」", "owned": true }), Some("m-1"), t, i as f64 * 60.0);
             events.push('\n');
             events += &crate::record("model.request", json!({ "model": "other" }), Some("m-2"), t + 1, 0.0);
             events.push('\n');
             app += &format!("{} line {i}\n  goes on {i}\n", iso(t));
         }
-        events += &crate::record("board.consolidate", json!({ "before": { "nodes": [1, 2, 3] }, "after": { "nodes": [1] }, "ms": 5000 }), Some("m-1"), t0 + 19 * minute + 5, 0.0);
+        events += &crate::record("board.consolidate", json!({ "before": { "nodes": [1, 2, 3] }, "after": { "nodes": [1] }, "ms": 5000, "owned": true }), Some("m-1"), t0 + 19 * minute + 5, 0.0);
         events.push('\n');
         // Long before: another day's events stay out.
         events += &crate::record("app.start", json!({}), None, t0 - 3 * 3_600_000, 0.0);
@@ -680,6 +731,66 @@ mod tests {
         assert!(!files.iter().any(|(n, _)| n.starts_with("audio/")));
         assert!(!text_of(&files, "logs/app.log").contains("line 3\n"));
         assert_eq!(text_of(&files, "board/page-1/steps.jsonl").lines().count(), 20, "the board's whole record stays, to replay it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The block found in 0.36.4: a summary asked in m-2, m-1 opened 70 ms after, the reply 4.7 s later, put down to
+    /// m-1 with m-2's prompt and reply. As this version writes it, as earlier ones did, and as an event of no meeting:
+    /// none of the other meeting's words goes into m-1's bundle, nor into m-2's from where it is not sure, by default
+    /// or not; their sizes and times do, and m-1's own requests keep theirs.
+    #[test]
+    fn only_words_known_to_be_the_meetings_go_in() {
+        let dir = scratch("owner");
+        let (mut input, t0) = sample(&dir);
+        let stamp = day(t0).unwrap().format("%Y%m%d").to_string();
+        let (t, words) = (t0 + 10 * 60_000, "WORDS OF ANOTHER MEETING");
+        let late = [
+            // This version: m-2's, no longer owned once m-1 opened.
+            crate::record("model.request", json!({ "purpose": "summary", "ms": 4700, "prompt": words, "response": words }), Some("m-2"), t, 0.0),
+            // An earlier one: put down to the meeting open when it ended, a retry's error quoting the reply.
+            crate::record("model.request", json!({ "purpose": "summary", "attempt": 2, "ms": 4701, "prompt": words, "response": words, "error": format!("the model's reply is not JSON (x): y; it began: {words}") }), Some("m-1"), t + 1, 0.0),
+            crate::record("model.request", json!({ "ms": 4702, "prompt": words, "thinking": words }), None, t + 2, 0.0),
+            crate::record("board.consolidate", json!({ "ok": false, "ms": 4703, "before": { "nodes": [1, 2] }, "outline": words, "error": format!("bad; the reply began: {words}") }), Some("m-1"), t + 3, 0.0),
+        ];
+        let events = input.logs.join(format!("events-{stamp}.jsonl"));
+        let mut kept = std::fs::read_to_string(&events).unwrap();
+        kept += &(late.join("\n") + "\n");
+        std::fs::write(&events, &kept).unwrap();
+        let app = input.logs.join(format!("app-{stamp}.log"));
+        let mut log = std::fs::read_to_string(&app).unwrap();
+        // A reply quoted over lines, each stamped as the app log stamps them; the streaming error has no code.
+        log += &format!("{} consolidating the board failed: bad; the reply began: {words}\n", iso(t + 3));
+        log += &format!("{} summary failed: model answered: {{\"error\":\n{} {words}\n{words}\n{} {words}}}\n", iso(t + 4), iso(t + 4), iso(t + 5));
+        log += &format!("{} {}\n{} still here\n", iso(t + 6), "x".repeat(QUOTE_CHARS), iso(t + 7));
+        std::fs::write(&app, log).unwrap();
+        for options in [Options::default(), Options { audio: false, prompts: false, last_minutes: None }] {
+            for meeting in ["m-1", "m-2"] {
+                input.meeting["id"] = json!(meeting);
+                let out = dir.join("out.zip");
+                write(&input, &options, &out).unwrap();
+                let files = read_all(&out);
+                for (name, bytes) in &files {
+                    assert!(!String::from_utf8_lossy(bytes).contains(words), "{meeting}: another meeting's words in {name}");
+                }
+                let events: Vec<Value> = text_of(&files, "events/events.jsonl").lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+                let at = |ms: u64| events.iter().find(|e| e["ms"] == ms);
+                assert!(at(4702).is_some_and(|e| e["text_left_out"] == true), "an event of no meeting keeps its times");
+                let log = text_of(&files, "logs/app.log");
+                assert!(log.contains("failed: bad; the reply began: [left out]\n") && log.contains("summary failed: model answered [left out]\n"), "{log}");
+                assert!(log.contains("still here"), "what comes long after a quote stays");
+                if meeting == "m-2" {
+                    assert!(at(4700).is_some_and(|e| e["text_left_out"] == true && e["purpose"] == "summary"), "the late request, as a request");
+                    continue;
+                }
+                assert!(at(4700).is_none(), "the other meeting's own events stay out");
+                let retry = at(4701).expect("its stats stay");
+                assert!(retry.get("error").is_none() && retry["text_left_out"] == true && retry["attempt"] == 2);
+                assert!(at(4703).is_some_and(|e| e["before_nodes"] == 2 && e.get("error").is_none() && e["ok"] == false));
+                let consolidations = text_of(&files, "board/consolidations.jsonl");
+                assert!(consolidations.contains("\"before_nodes\":2") && consolidations.contains("\"before\":{\"nodes\":[1,2,3]}"), "{consolidations}");
+                assert_eq!(text_of(&files, "events/events.jsonl").contains("prompt 3"), options.prompts, "this meeting's own requests keep their words when asked for");
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
