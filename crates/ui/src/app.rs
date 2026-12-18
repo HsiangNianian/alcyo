@@ -1635,7 +1635,24 @@ struct MeetingSearch {
     /// save, and never while listening.
     saved: HashMap<String, Instant>,
     error: Option<String>,
+    /// The board's guard against repeats uses the search model while this lives (alcyo_agent::semantic).
+    _guard: BoardGuard,
 }
+
+/// The search model lent to the board's guard, taken back when meeting search stops: its worker, and the model
+/// with it, would otherwise live on through the guard's handle.
+struct BoardGuard(Option<u64>);
+
+impl Drop for BoardGuard {
+    fn drop(&mut self) {
+        if let Some(token) = self.0 {
+            alcyo_agent::semantic::uninstall(token);
+        }
+    }
+}
+
+/// How long the board's guard waits for the search model; past it the reply is written as the model gave it.
+const BOARD_EMBED_WAIT: Duration = Duration::from_secs(3);
 
 /// How long typing must pause before a query is asked, and a save before the meeting is indexed again.
 const QUERY_AFTER: Duration = Duration::from_millis(350);
@@ -4887,11 +4904,13 @@ impl Workbench {
             }))
         };
         let (jobs, events) = alcyo_search::service::start_with(data, model, backend);
+        // The board's guard against repeats asks the same model, through the worker, for as long as search runs.
+        let guard = BoardGuard(alcyo_agent::semantic::install(Box::new(alcyo_search::service::embed_through(jobs.clone(), BOARD_EMBED_WAIT))));
         let all: Vec<String> = store.list().unwrap_or_default().into_iter().filter(|m| m.read_error.is_none()).map(|m| m.id).collect();
         let missing = alcyo_search::service::unindexed(data, &all);
         let building = (missing > 0 && missing * 2 >= all.len()).then_some(all.len());
         let _ = jobs.send(alcyo_search::service::Job::Index(all));
-        self.search = Some(MeetingSearch { jobs, events, indexing: None, building, held: false, asked: String::new(), typed_at: None, ticket: 0, asking: false, hits: vec![], saved: HashMap::new(), error: None });
+        self.search = Some(MeetingSearch { jobs, events, indexing: None, building, held: false, asked: String::new(), typed_at: None, ticket: 0, asking: false, hits: vec![], saved: HashMap::new(), error: None, _guard: guard });
     }
 
     /// Whether search by meaning can run here now, or why meetings are searched by their words instead.

@@ -1188,6 +1188,8 @@ impl Workbench {
             .child(dots(6., 1.1, alpha(0xff_ff_ff, 0.16), vignette).absolute().size_full())
             // The mark alone, no tile behind it, centred where the 68 pt icon was.
             .child(div().absolute().right(px(22.)).top(px(20.)).child(theme::app_mark(56.)))
+            // The scene the new meeting starts in, on the card it belongs to (#389); it opens the scenes' menu.
+            .child(div().absolute().left(px(14.)).top(px(14.)).child(self.scene_chip(cx)))
             .child(
                 div()
                     .absolute()
@@ -1222,8 +1224,7 @@ impl Workbench {
                     .gap(px(3.))
                     .px(px(4.))
                     .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(t("new-meeting")))
-                    // The scene the new meeting starts in, in place of the hint (#389); it opens the scenes' menu.
-                    .child(div().h(px(20.)).flex().items_center().child(self.scene_chip(cx))),
+                    .child(div().h(px(20.)).flex().items_center().text_size(px(12.5)).text_color(rgb(p.faint)).child(t("home-new-hint"))),
             )
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
                 this.home.pressed = Some(String::new());
