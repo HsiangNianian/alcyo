@@ -146,7 +146,60 @@ fn to_transcript_button(id: &'static str, cx: &mut Context<Workbench>) -> gpui_k
 
 /// The circle card's width at most, and how far below the circle it comes up.
 const CIRCLE_CARD_W: f32 = 612.0;
-const CIRCLE_CARD_H: f32 = 182.0;
+/// The circle card less its row of buttons: padding, the head, the field and the gaps between them.
+const CIRCLE_CARD_BASE: f32 = 144.0;
+/// A narrow window's newest line over its bottom bar, with its speaker, and the space under it: at most this tall.
+const COMPACT_LAST_H: f32 = 80.0;
+/// A button on the circle card: a whole finger's height, and the space between two.
+const CIRCLE_BUTTON_H: f32 = 44.0;
+const CIRCLE_BUTTON_GAP: f32 = 8.0;
+
+/// How wide a button on the circle card is with `label`: its padding, icon and gap, and the words at 14 pt
+/// semibold, a Han or kana character as a square, other letters at about six tenths of one. A little wider than
+/// drawn, never narrower, so what is worked out from it is never short.
+pub(super) fn circle_button_w(label: &str) -> f32 {
+    let words: f32 = label.chars().map(|c| if c as u32 >= 0x2e80 { 14.5 } else { 8.6 }).sum();
+    14.0 * 2.0 + 16.0 + 7.0 + words
+}
+
+/// How many rows the circle card's buttons take in `inner` points, each to the next row when it does not fit.
+pub(super) fn circle_button_rows(inner: f32, labels: &[&str]) -> usize {
+    let (mut rows, mut used) = (1, 0.0_f32);
+    for w in labels.iter().map(|l| circle_button_w(l)) {
+        let need = if used == 0.0 { w } else { used + CIRCLE_BUTTON_GAP + w };
+        if need > inner && used > 0.0 {
+            rows += 1;
+            used = w;
+        } else {
+            used = need;
+        }
+    }
+    rows
+}
+
+/// How tall the circle card is `w` wide with these buttons.
+pub(super) fn circle_card_h(w: f32, labels: &[&str]) -> f32 {
+    let rows = circle_button_rows(w - 32.0, labels) as f32;
+    CIRCLE_CARD_BASE + rows * CIRCLE_BUTTON_H + (rows - 1.0) * CIRCLE_BUTTON_GAP
+}
+
+/// Where the circle card goes for a circle spanning `top`..`bottom` on screen, `h` tall, between `least` (under the
+/// bars) and `floor` (above the dock, the transcript sheet or its newest line): under the circle where it fits, else
+/// over it, else at the top or the foot of the room, whichever covers less of the circle. Its top, which way it rises
+/// in, and the most it may be tall: less than `h` only on a screen too short for it, where it scrolls.
+pub(super) fn circle_card_place(top: f32, bottom: f32, h: f32, least: f32, floor: f32) -> (f32, f32, f32) {
+    let room = (floor - least).max(CIRCLE_BUTTON_H * 2.0);
+    let h = h.min(room);
+    if bottom + 16.0 + h <= floor {
+        return (bottom + 16.0, 18.0, h);
+    }
+    if top - 16.0 - h >= least {
+        return (top - 16.0 - h, -18.0, h);
+    }
+    let (high, low) = (least, (floor - h).max(least));
+    let covered = |at: f32| ((at + h).min(bottom) - at.max(top)).max(0.0);
+    if covered(low) < covered(high) { (low, 18.0, h) } else { (high, -18.0, h) }
+}
 
 fn alpha(color: u32, a: f32) -> Hsla {
     let mut c: Hsla = rgb(color).into();
@@ -559,9 +612,25 @@ impl Workbench {
         };
         let names: Vec<String> = pointed.iter().filter_map(|id| self.live.graph.nodes.iter().find(|n| &n.id == id)).map(|n| n.label.clone()).collect();
         let w = CIRCLE_CARD_W.min(f.w - 2.0 * f.margin);
-        let floor = f.h - f.dock_bottom() - DOCK_H - 12.0;
-        let below = bounds.3 + 16.0;
-        let (top, rises) = if below + CIRCLE_CARD_H <= floor { (below, 18.0) } else { ((bounds.1 - 16.0 - CIRCLE_CARD_H).max(f.top() + 70.0), -18.0) };
+        let rename = self.live.graph.own_roots(&pointed).is_ok_and(|r| r.len() == 1);
+        let join_label = t(if rename { "ipad-rename" } else { "ipad-join" });
+        let labels = [t("ipad-highlight"), t("ipad-group"), join_label, t("ipad-note"), t("ipad-new-board"), t("ipad-remove")];
+        // Clear of what is along the bottom: the dock; in a narrow window its bar and, over it, the transcript's sheet
+        // when it is out or its newest line when it is away. The card is over the sheet too, so it is never hidden.
+        let floor = if matches!(f.mode, Mode::Compact { .. }) {
+            let bar = 68.0 + (f.dock_bottom() - 16.0).max(0.0);
+            let over_bar = if self.side_shown() {
+                self.ipad_sheet_height(f) + f.keyboard
+            } else if self.draft.is_some() || self.live.lines.iter().any(|l| !l["manual"].as_bool().unwrap_or(false)) {
+                COMPACT_LAST_H
+            } else {
+                0.0
+            };
+            f.h - bar - over_bar - 12.0
+        } else {
+            f.h - f.dock_bottom() - DOCK_H - 12.0
+        };
+        let (top, rises, most) = circle_card_place(bounds.1, bounds.3, circle_card_h(w, &labels), f.top() + 70.0, floor);
         let left = ((bounds.0 + bounds.2) / 2.0 - w / 2.0).clamp(f.margin, f.w - f.margin - w);
         let listening = self.pipeline.listening();
         let command = self.lasso.as_ref().filter(|l| l.pointed == pointed && !matches!(l.phase, Phase::Applied { .. }));
@@ -701,6 +770,8 @@ impl Workbench {
             .id("ipad-circle-card")
             .occlude()
             .w(px(w))
+            .max_h(px(most))
+            .overflow_y_scroll()
             .p(px(16.))
             .rounded(px(24.))
             .flex()
@@ -741,10 +812,12 @@ impl Workbench {
             )
             .child(well)
             .when_some(escape, |d, escape| d.child(escape))
+            // The buttons go on to the next row rather than off the card, in any language and window.
             .child(
                 div()
                     .flex()
-                    .gap(px(8.))
+                    .flex_wrap()
+                    .gap(px(CIRCLE_BUTTON_GAP))
                     .child(button("ipad-circle-highlight", "mark", t("ipad-highlight"), false).on_click(cx.listener({
                         let ids = ids.clone();
                         move |this, _, _, cx| {
@@ -752,7 +825,7 @@ impl Workbench {
                             this.ipad_circle_done(&ops, cx);
                         }
                     })))
-                    .child(button("ipad-circle-group", "tidy", t("ipad-group"), false).on_click(cx.listener({
+                    .child(button("ipad-circle-group", "group", t("ipad-group"), false).on_click(cx.listener({
                         let ids = ids.clone();
                         move |this, _, _, cx| {
                             let ops = vec![Op::G(t("ipad-group-name").to_string(), ids.iter().map(|id| Ref::Id(id.clone())).collect())];
@@ -761,7 +834,7 @@ impl Workbench {
                     })))
                     // Two or more things of their own made one topic, named first, with an outline of what it makes.
                     // One thing of its own (a title and all under it) is renamed there instead.
-                    .child(button("ipad-circle-join", "tidy", t(if self.live.graph.own_roots(&ids).is_ok_and(|r| r.len() == 1) { "ipad-rename" } else { "ipad-join" }), false).on_click(cx.listener({
+                    .child(button("ipad-circle-join", "merge", join_label, false).on_click(cx.listener({
                         let ids = ids.clone();
                         move |this, _, window, cx| this.open_join(ids.clone(), None, window, cx)
                     })))
@@ -1102,5 +1175,63 @@ impl Workbench {
         ink.circling = true;
         drop(ink);
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{circle_button_rows, circle_card_h, circle_card_place, CIRCLE_BUTTON_H, CIRCLE_CARD_W};
+
+    const ZH: [&str; 6] = ["高亮", "分组", "合为一个主题", "备注", "新白板", "删除"];
+    const EN: [&str; 6] = ["Highlight", "Group", "One topic", "Note", "New board", "Remove"];
+    const DE: [&str; 6] = ["Hervorheben", "Gruppieren", "Ein Thema", "Notiz", "Neue Tafel", "Entfernen"];
+
+    /// The card as wide as a window leaves it: 1133, 603 and 402 points, less 20 each side.
+    fn card_w(window: f32) -> f32 {
+        CIRCLE_CARD_W.min(window - 40.0)
+    }
+
+    /// Every button stays on the card: in a narrow window, or in longer words, they go on to more rows, never off
+    /// the right edge; and the card is told as tall as they make it.
+    #[test]
+    fn the_buttons_wrap_rather_than_leave_the_card() {
+        for labels in [ZH, EN, DE] {
+            let wide = circle_button_rows(card_w(1133.0) - 32.0, &labels);
+            let split = circle_button_rows(card_w(603.0) - 32.0, &labels);
+            let tiny = circle_button_rows(card_w(402.0) - 32.0, &labels);
+            assert!(wide <= split && split <= tiny && tiny <= 6, "{labels:?}: {wide} {split} {tiny}");
+            assert!(tiny >= 2, "{labels:?} at 402 does not fit one row");
+            assert!(circle_card_h(card_w(402.0), &labels) >= 144.0 + tiny as f32 * CIRCLE_BUTTON_H);
+        }
+        // One word wider than the card still has a row of its own, not none.
+        assert_eq!(circle_button_rows(100.0, &["Zusammenfassungsknopf"]), 1);
+    }
+
+    /// Under the circle when it fits, over it when that fits, and otherwise kept between the bars and what is along
+    /// the bottom, covering as little of the circle as it can; on a short screen no taller than the room, to scroll.
+    #[test]
+    fn the_card_keeps_clear_of_the_bottom_and_of_the_circle_where_it_can() {
+        let fits = |(top, _, h): (f32, f32, f32), least: f32, floor: f32| top >= least - 0.01 && top + h <= floor + 0.01;
+        // Wide, room below (1133 × 744).
+        let placed = circle_card_place(310.0, 440.0, 182.0, 70.0, 744.0 - 16.0 - 60.0 - 12.0);
+        assert_eq!(placed, (456.0, 18.0, 182.0));
+        // Room above only.
+        let placed = circle_card_place(420.0, 600.0, 182.0, 70.0, 656.0);
+        assert!(placed.0 + placed.2 <= 404.0 && placed.1 < 0.0);
+        // A 603 × 744 split view, the transcript sheet out at half: above the sheet, over the circle's top least.
+        let h = circle_card_h(card_w(603.0), &ZH);
+        let floor = 744.0 - 68.0 - 335.0 - 12.0;
+        let placed = circle_card_place(265.0, 440.0, h, 70.0, floor);
+        assert!(fits(placed, 70.0, floor), "{placed:?}");
+        // 402 × 744 with the newest line over the bar: the card covers less of the circle at the top than at the foot.
+        let h = circle_card_h(card_w(402.0), &ZH);
+        let floor = 744.0 - 68.0 - 80.0 - 12.0;
+        let placed = circle_card_place(287.0, 407.0, h, 70.0, floor);
+        assert!(fits(placed, 70.0, floor), "{placed:?}");
+        let covered = |at: f32| ((at + placed.2).min(407.0) - at.max(287.0)).max(0.0);
+        assert!(covered(placed.0) <= covered(floor - placed.2));
+        // Too short a screen for the whole card: as tall as the room, and it scrolls.
+        let placed = circle_card_place(100.0, 200.0, 400.0, 70.0, 300.0);
+        assert_eq!((placed.0, placed.2), (70.0, 230.0));
     }
 }
