@@ -1,6 +1,7 @@
 //! A one-off check on the iOS simulator only, never in an app anyone installs: with `ALCYO_QA_KEYBOARD=1` set (the
 //! ipados-oldest workflow's keyboard run), the window is asked to turn to landscape, and, through the app's own
-//! paths, two made-up speakers' Rename alert is opened; then five made-up notes are circled, the circle's request
+//! paths, two made-up speakers' Rename alert is opened; then five made-up notes (`K`, the blue ↳ notes) under one
+//! made-up topic are put on the board, those five alone circled, the circle's request
 //! field is opened and given "合为一个主题「出门准备」", Return reads it here (no model) into the one-topic alert, that
 //! is made, and one undo is taken. Each step prints the window, what the system says the keyboard covers
 //! (`ime.bottom`) and which field has focus, with the name of the screenshot taken beside it; what the board holds
@@ -26,7 +27,8 @@ static CHECK: Mutex<Option<Check>> = Mutex::new(None);
 
 /// Made-up names, nobody's.
 const SPEAKERS: [&str; 2] = ["Sample Speaker A", "Sample Speaker B"];
-/// Made-up notes, nothing anyone said.
+/// A made-up topic, and made-up notes on it, nothing anyone said.
+const PARENT: &str = "周末出游";
 const NOTES: [&str; 5] = ["带钥匙", "关窗", "带雨伞", "关灯", "带水杯"];
 const REQUEST: &str = "合为一个主题「出门准备」";
 const TOPIC: &str = "出门准备";
@@ -108,6 +110,17 @@ impl Workbench {
         NOTES.iter().filter_map(|label| self.live.graph.nodes.iter().find(|n| n.label == *label).map(|n| n.id.clone())).collect()
     }
 
+    /// The five, each a note (`Kind::Note`) under `parent`, as the board has them.
+    fn qa_notes_under(&self, parent: Option<&str>) -> bool {
+        let graph = &self.live.graph;
+        NOTES.iter().all(|label| graph.nodes.iter().any(|n| n.label == *label && n.kind == Kind::Note && parent.is_some() && n.parent.as_deref() == parent))
+    }
+
+    /// The made-up topic's id, as the board has it.
+    fn qa_parent(&self) -> Option<String> {
+        self.live.graph.nodes.iter().find(|n| n.label == PARENT).map(|n| n.id.clone())
+    }
+
     /// One step of the check, each frame while it runs.
     pub(super) fn qa_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !on() {
@@ -143,15 +156,17 @@ impl Workbench {
                 self.speaker_alert = None;
                 check.step = 3;
             }
-            // Five notes on the board, as an edit puts them, circled; the circle's request field opened.
+            // A topic with five notes on it (K, as the model notes on a thing), put on the board as an edit puts it;
+            // the five alone circled, not their topic; the circle's request field opened.
             3 if at >= 16.0 => {
                 let mut graph = self.live.graph.clone();
-                let ops: String = NOTES.iter().map(|n| format!("N 「{n}」\n")).collect();
+                let ops: String = std::iter::once(format!("T 「{PARENT}」\n")).chain(NOTES.iter().map(|n| format!("K 「{PARENT}」 「{n}」\n"))).collect();
                 graph.apply(&parse_ops(&ops));
                 self.session().set_graph(graph.clone());
                 self.board_edited(graph, cx);
                 let notes = self.qa_notes();
-                check.results.push(("five notes on the board", notes.len() == NOTES.len()));
+                let parent = self.qa_parent();
+                check.results.push(("five notes (Kind::Note) under the topic, on the board", notes.len() == NOTES.len() && self.qa_notes_under(parent.as_deref())));
                 self.ink.borrow_mut().pointed = notes;
                 check.asked_before = self.lasso_seq;
                 self.open_circle_edit(window, cx);
@@ -180,12 +195,14 @@ impl Workbench {
             }
             7 if at >= 31.0 => {
                 say("made one topic", "05-made");
-                let notes = self.qa_notes();
                 let graph = &self.live.graph;
-                let topic = graph.nodes.iter().find(|n| n.label == TOPIC).map(|n| n.id.clone());
-                let under: Vec<String> = topic.as_deref().map_or(vec![], |t| graph.children(t).map(|n| n.label.clone()).collect());
-                println!("{}", serde_json::json!({ "qa_keyboard": "board after", "topic": topic, "under_topic": under }));
-                check.results.push(("the five notes are under 「出门准备」", topic.is_some() && notes.len() == NOTES.len() && NOTES.iter().all(|n| under.iter().any(|u| u == n))));
+                let parent = self.qa_parent();
+                let made = graph.nodes.iter().find(|n| n.label == TOPIC);
+                let topic = made.map(|n| n.id.clone());
+                let made_under = made.and_then(|n| n.parent.clone());
+                let under: Vec<(String, String)> = topic.as_deref().map_or(vec![], |t| graph.children(t).map(|n| (n.label.clone(), format!("{:?}", n.kind))).collect());
+                println!("{}", serde_json::json!({ "qa_keyboard": "board after", "parent": parent, "topic": topic, "topic_under": made_under, "under_topic": under }));
+                check.results.push(("the five, still notes, are under 「出门准备」, and it under the topic they were on", topic.is_some() && parent.is_some() && made_under == parent && self.qa_notes_under(topic.as_deref()) && under.len() == NOTES.len()));
                 // One undo, as the undo button takes it.
                 self.step(false, cx);
                 check.step = 8;
