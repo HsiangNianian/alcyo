@@ -6,6 +6,8 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
 
+pub mod wav;
+
 /// Speech is kept at this rate, mono.
 pub const SAMPLE_RATE: i32 = 16_000;
 
@@ -190,18 +192,43 @@ pub fn hush(samples: &mut [f32], pieces: &[(f64, f64)], spans: &[(f64, f64)]) {
 /// The samples of a kept file, at 16 kHz mono, as they were heard: the encoder's look-ahead taken off the
 /// front, and the padding of the last frame off the end.
 pub fn read(path: &Path) -> Result<Vec<f32>> {
+    let mut samples = vec![];
+    read_each(path, |run| {
+        samples.extend_from_slice(run);
+        Ok(())
+    })?;
+    Ok(samples)
+}
+
+/// As [`read`], a packet's worth at a time to `each`, nothing more kept: a long file is never held whole. Each
+/// packet is given once the next is read, so the last, whose page says where the sound ends, can be cut there.
+/// Says how many samples were given.
+pub fn read_each(path: &Path, mut each: impl FnMut(&[f32]) -> Result<()>) -> Result<u64> {
     let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut reader = ogg::reading::PacketReader::new(std::io::BufReader::new(file));
     let mut decoder = opus::Decoder::new(SAMPLE_RATE as u32, opus::Channels::Mono).context("starting the Opus decoder")?;
-    let (mut samples, mut pre_skip, mut end) = (vec![], 0_usize, None);
+    let (mut pre_skip, mut end) = (0_u64, None);
     let mut buffer = vec![0.0_f32; FRAME * 6];
+    // The packet decoded last, not given yet, and where it starts among all the samples decoded.
+    let mut held: Vec<f32> = Vec::with_capacity(FRAME * 6);
+    let (mut at, mut given) = (0_u64, 0_u64);
+    // Gives what of `run`, starting at `from`, is past the look-ahead and before `until`.
+    let mut give = |run: &[f32], from: u64, until: Option<u64>, pre_skip: u64, given: &mut u64| -> Result<()> {
+        let skip = pre_skip.saturating_sub(from).min(run.len() as u64) as usize;
+        let stop = until.map_or(run.len(), |u| (u.saturating_sub(from) as usize).min(run.len()));
+        if stop > skip {
+            each(&run[skip..stop])?;
+            *given += (stop - skip) as u64;
+        }
+        Ok(())
+    };
     let mut index = 0;
     while let Some(packet) = reader.read_packet().context("reading the audio")? {
         index += 1;
         if index == 1 {
             // OpusHead: the look-ahead at 48 kHz, in bytes 10 and 11.
             if packet.data.len() >= 12 && packet.data.starts_with(b"OpusHead") {
-                pre_skip = usize::from(u16::from_le_bytes([packet.data[10], packet.data[11]])) / GRANULES_PER_SAMPLE as usize;
+                pre_skip = u64::from(u16::from_le_bytes([packet.data[10], packet.data[11]])) / GRANULES_PER_SAMPLE;
             }
             continue;
         }
@@ -209,16 +236,17 @@ pub fn read(path: &Path) -> Result<Vec<f32>> {
             continue;
         }
         let n = decoder.decode_float(&packet.data, &mut buffer, false).context("decoding the audio")?;
-        samples.extend_from_slice(&buffer[..n]);
+        give(&held, at, None, pre_skip, &mut given)?;
+        at += held.len() as u64;
+        held.clear();
+        held.extend_from_slice(&buffer[..n]);
         if packet.last_in_stream() {
             end = Some(packet.absgp_page() / GRANULES_PER_SAMPLE);
         }
     }
     // The last page's position says where the sound ends, look-ahead and all; past it is the last frame's padding.
-    if let Some(end) = end {
-        samples.truncate((end as usize).min(samples.len()));
-    }
-    Ok(samples.split_off(pre_skip.min(samples.len())))
+    give(&held, at, end, pre_skip, &mut given)?;
+    Ok(given)
 }
 
 #[cfg(test)]

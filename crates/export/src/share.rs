@@ -40,6 +40,7 @@ pub fn uti(kind: Kind) -> &'static str {
         Kind::Mp4 => "public.mpeg-4",
         Kind::Pdf => "com.adobe.pdf",
         Kind::ReplayPage => "public.html",
+        Kind::Wav => "com.microsoft.waveform-audio",
     }
 }
 

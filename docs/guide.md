@@ -89,6 +89,7 @@ Added to a meeting that already has a board, a document also leaves a card on th
 | **Video with sound (WebM)** | The same video as WebM (AV1 and Opus), for browsers and web pages. On every platform, when the meeting kept its audio. |
 | **Replay page** | One `.html` file for someone who missed the meeting. Nothing to install. With kept audio it carries the sound, and the board plays beside it. |
 | **Whole meeting PDF** | A page per board, then the summary and transcript, with selectable text. |
+| **Recording (WAV)** | The recording alone, as one WAV file (16-bit, 16 kHz mono) for any audio app, with or without a board: its parts one after another in the order the replay plays them, pauses left out, what was kept out of the meeting silent. Offered once listening has stopped and the recording is saved; it says why when there is none. From the tools: `alcyo-tools export <root> <meeting.json> --kind wav <out>`. |
 
 Exports always use marker on white paper, whatever the window's theme.
 
