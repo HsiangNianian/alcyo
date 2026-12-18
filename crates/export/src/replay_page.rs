@@ -362,6 +362,12 @@ mod tests {
         Glyphs::from_checkout(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))).unwrap()
     }
 
+    /// Whether this checkout has the Chinese stroke data (assets/hanzi). CI does not fetch it, and without it Chinese
+    /// is written with no ink, so a check on it would pass on nothing; the English letters come with the crate.
+    fn hanzi_here(glyphs: &mut Glyphs) -> bool {
+        glyphs.get('迁').is_some_and(|g| !g.strokes.is_empty())
+    }
+
     impl Page {
         fn clone_page(&self) -> Page {
             Page { graph: self.graph.clone(), memory: self.memory.clone(), steps: self.steps.clone(), image: self.image.clone(), sources: self.sources.clone() }
@@ -623,7 +629,11 @@ mod tests {
     #[test]
     fn the_page_replays_the_same_strokes_in_the_same_order_as_before() {
         let mut glyphs = glyphs();
-        for page in [moving_page(), page(&["T 「评审」", "L n1 「接口」", "L n1 「数据库迁移」", "L n2 「导出报表」", "D n3"]), page_with_clips()] {
+        let mut pages = vec![moving_page(), page(&["T 「Review」", "L n1 「API」", "L n1 「Database migration」", "L n2 「Export report」", "D n3"]), page_with_clips()];
+        if hanzi_here(&mut glyphs) {
+            pages.push(page(&["T 「评审」", "L n1 「接口」", "L n1 「数据库迁移」", "L n2 「导出报表」", "D n3"]));
+        }
+        for page in pages {
             let before = board_data_before(&page, &mut glyphs);
             let now = board_data(&page, &mut glyphs, None);
             assert_eq!(now["frames"], before["frames"], "the same pieces at each step, in the same order");
@@ -638,6 +648,7 @@ mod tests {
                 .collect();
             let new = drawn(&now);
             assert_eq!(new.len(), old.len());
+            assert!(old.iter().map(|d| d.3.len()).sum::<usize>() > 0, "the page draws some ink to compare");
             for (i, (a, b)) in old.iter().zip(&new).enumerate() {
                 assert_eq!((&a.0, &a.1, &a.2, &a.4), (&b.0, &b.1, &b.2, &b.4), "piece {i}");
                 assert_eq!(a.3.len(), b.3.len(), "piece {i}");
@@ -691,19 +702,31 @@ mod tests {
             .collect()
     }
 
+    /// In English always, from the letters that come with the crate; in Chinese too where its stroke data is here.
     #[test]
     fn drawings_that_differ_are_never_taken_for_one() {
         let mut glyphs = glyphs();
+        differing_drawings(&mut glyphs, "Database migration", "Database migratiom");
+        if hanzi_here(&mut glyphs) {
+            differing_drawings(&mut glyphs, "数据库迁移", "数据库迁徙");
+        }
+    }
+
+    /// `other` is `word` with one glyph changed.
+    fn differing_drawings(glyphs: &mut Glyphs, word: &str, other: &str) {
         let mut shapes = Shapes::default();
-        let (word, _) = shapes.place(written(&mut glyphs, "数据库迁移", 100.0, 200.0, 28.0, "n3"));
+        let first = written(glyphs, word, 100.0, 200.0, 28.0, "n3");
+        assert!(first.len() > 4 && first.iter().any(|s| !s.outline.is_empty()), "{word} is written with ink");
+        assert_ne!(written(glyphs, other, 100.0, 200.0, 28.0, "n3").len(), 0, "{other} is written with ink");
+        let (word_at, _) = shapes.place(first);
         // The same word moved, by whole pixels or by a part of one, is the same drawing put somewhere else, and
         // put there it lands on this word's own ink.
         for (dx, dy) in [(0.0, 36.0), (0.0, 171.0), (-40.0, 33.0), (12.37, 0.61)] {
             let (x, y) = (100.0 + dx, 200.0 + dy);
-            let (again, there) = shapes.place(written(&mut glyphs, "数据库迁移", x, y, 28.0, "n3"));
-            assert_eq!(again, word, "moved by {dx}, {dy}");
-            let own = written(&mut glyphs, "数据库迁移", x, y, 28.0, "n3");
-            for (kept, own) in shapes.kept[word].iter().zip(&own) {
+            let (again, there) = shapes.place(written(glyphs, word, x, y, 28.0, "n3"));
+            assert_eq!(again, word_at, "{word} moved by {dx}, {dy}");
+            let own = written(glyphs, word, x, y, 28.0, "n3");
+            for (kept, own) in shapes.kept[word_at].iter().zip(&own) {
                 for (k, o) in kept.outline.iter().chain(&kept.centre).zip(own.outline.iter().chain(&own.centre)) {
                     let placed = [f64::from(k[0]) + there[0], f64::from(k[1]) + there[1]];
                     assert!((placed[0] - f64::from(o[0])).abs() <= 0.06 && (placed[1] - f64::from(o[1])).abs() <= 0.06, "moved by {dx}, {dy}: {placed:?} for {o:?}");
@@ -712,19 +735,19 @@ mod tests {
         }
         let mut differ = |name: &str, strokes: Vec<Stroke>| {
             let (i, _) = shapes.place(strokes);
-            assert_ne!(i, word, "{name} was taken for the word");
+            assert_ne!(i, word_at, "{word}: {name} was taken for the word");
             i
         };
         // The same seed with another glyph, at another size, or written by another pen.
-        differ("another glyph", written(&mut glyphs, "数据库迁徙", 100.0, 200.0, 28.0, "n3"));
-        differ("another size", written(&mut glyphs, "数据库迁移", 100.0, 200.0, 30.0, "n3"));
-        let mut wider = written(&mut glyphs, "数据库迁移", 100.0, 200.0, 28.0, "n3");
+        differ("another glyph", written(glyphs, other, 100.0, 200.0, 28.0, "n3"));
+        differ("another size", written(glyphs, word, 100.0, 200.0, 30.0, "n3"));
+        let mut wider = written(glyphs, word, 100.0, 200.0, 28.0, "n3");
         for s in &mut wider {
             s.width *= 1.2;
         }
         differ("a wider pen", wider);
         // Wrapped: the same strokes, the last characters taken down to the next row.
-        let mut wrapped = written(&mut glyphs, "数据库迁移", 100.0, 200.0, 28.0, "n3");
+        let mut wrapped = written(glyphs, word, 100.0, 200.0, 28.0, "n3");
         let half = wrapped.len() / 2;
         for s in &mut wrapped[half..] {
             for p in s.outline.iter_mut().chain(s.centre.iter_mut()) {
@@ -733,14 +756,14 @@ mod tests {
         }
         differ("wrapped", wrapped);
         // A single point a third of a pixel off is a different drawing too.
-        let mut nudged = written(&mut glyphs, "数据库迁移", 100.0, 200.0, 28.0, "n3");
+        let mut nudged = written(glyphs, word, 100.0, 200.0, 28.0, "n3");
         let last = nudged.len() - 1;
         let middle = nudged[last].outline.len() / 2;
         nudged[last].outline[middle][0] += 0.3;
         differ("a nudged point", nudged);
         // And each different drawing is kept once.
         let kept = shapes.kept.len();
-        shapes.place(written(&mut glyphs, "数据库迁徙", 300.0, 20.0, 28.0, "n3"));
+        shapes.place(written(glyphs, other, 300.0, 20.0, 28.0, "n3"));
         assert_eq!(shapes.kept.len(), kept);
     }
 
