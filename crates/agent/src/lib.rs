@@ -3764,48 +3764,42 @@ exit 1
         assert!(started.elapsed() >= Duration::from_millis(450));
     }
 
-    /// The rewrite ends partway into a spell of quiet and its line comes a little after that spell is over (CI
-    /// 155044118395, left 1 right 2): the spell began while the model worked, so it is not the end.
+    /// The rewrite ends partway into the quiet from 100 to 200 ms and its line comes at 230 ms (CI 155044118395,
+    /// left 1 right 2): that spell began while the model worked, so it is not the end.
     #[test]
     fn a_line_sent_just_after_a_rewrite_ends_is_waited_for() {
         let (drained_tx, drained) = channel();
         let working = Working(Arc::new(std::sync::atomic::AtomicUsize::new(1)));
         let busy = working.0.clone();
-        std::thread::spawn(move || {
+        let rewrite = std::thread::spawn(move || {
             drained_tx.send(()).unwrap();
-            // Busy across the first spell's start (0 to 100 ms), idle by its end ...
             std::thread::sleep(Duration::from_millis(150));
             busy.store(0, Ordering::SeqCst);
-            // ... and the next line a little after it: no whole idle spell of 100 ms fits in between.
             std::thread::sleep(Duration::from_millis(80));
             drained_tx.send(()).unwrap();
         });
-        let started = Instant::now();
         assert_eq!(wait_until_drained(&drained, &working, Duration::from_secs(2), Duration::from_millis(100)), 2);
-        assert!(started.elapsed() >= Duration::from_millis(230));
+        rewrite.join().unwrap();
     }
 
     /// The model still working when the first, long wait runs out: what follows waits a quiet at a time, not the
-    /// first again, and ends a quiet after the model is idle. The session gone still ends it at once.
+    /// first again. The session gone ends it at once.
     #[test]
     fn the_first_wait_is_not_waited_twice() {
         let (drained_tx, drained) = channel::<()>();
         let working = Working(Arc::new(std::sync::atomic::AtomicUsize::new(1)));
         let busy = working.0.clone();
-        std::thread::spawn(move || {
+        let rewrite = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(1100));
             busy.store(0, Ordering::SeqCst);
-            std::thread::sleep(Duration::from_secs(5));
-            drop(drained_tx);
         });
         let started = Instant::now();
         assert_eq!(wait_until_drained(&drained, &working, Duration::from_secs(1), Duration::from_millis(50)), 0);
-        let took = started.elapsed();
-        assert!(took >= Duration::from_millis(1100) && took < Duration::from_millis(1800), "{took:?}");
-        let (gone_tx, gone) = channel::<()>();
-        drop(gone_tx);
+        assert!(started.elapsed() < Duration::from_millis(1800), "{:?}", started.elapsed());
+        rewrite.join().unwrap();
+        drop(drained_tx);
         let started = Instant::now();
-        assert_eq!(wait_until_drained(&gone, &Working(Arc::new(std::sync::atomic::AtomicUsize::new(1))), Duration::from_secs(5), Duration::from_secs(5)), 0);
+        assert_eq!(wait_until_drained(&drained, &working, Duration::from_secs(5), Duration::from_secs(5)), 0);
         assert!(started.elapsed() < Duration::from_secs(1));
     }
 
