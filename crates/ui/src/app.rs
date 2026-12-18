@@ -2876,7 +2876,11 @@ struct Workbench {
     /// The eraser's drag under way, rubbing out as it goes.
     rubbing: Option<Rubbing>,
     exit_when_done: bool,
-    script_waiting_for_board: Option<u64>,
+    /// A finished script's wrap-up under way: the board model's stamp its answer comes with, and the script's meeting
+    /// ([`Event::Done`]).
+    script_waiting_for_board: Option<(u64, u64)>,
+    /// The script's meeting, once its summary is asked for (--summarize): only that summary ends the run.
+    script_summary_for: Option<u64>,
     /// A failed save blocked closing once; the next attempt closes anyway.
     close_refused: bool,
     /// What the iPad's screen keeps for itself (ipad.rs), its Settings sheet (sheet.rs) and first run (onboarding.rs).
@@ -4373,13 +4377,10 @@ impl Workbench {
                     });
                 }
                 Event::Agent(Update::WrappedUp { meeting }) => {
-                    let here = meeting == self.session().meeting();
                     self.import_board_finished(meeting);
-                    if self.script_waiting_for_board == Some(meeting) {
+                    if let Some((_, script)) = self.script_waiting_for_board.filter(|(stamp, _)| *stamp == meeting) {
                         self.script_waiting_for_board = None;
-                        if here {
-                            self.finish_script(cx);
-                        }
+                        self.finish_script(script, cx);
                     }
                 }
                 Event::Agent(Update::Redrawn { meeting, edit, page, graph, scope, ms }) => {
@@ -4441,11 +4442,12 @@ impl Workbench {
                 Event::Session(event) => self.session_changed(event),
                 Event::ResumeFailed { attempt, error } => self.resume_failed(attempt, error),
                 Event::HeardToEnd { stream } => self.tail_heard(stream, cx),
-                Event::Done => {
-                    if self.session().wrap_up_now() {
-                        self.script_waiting_for_board = Some(self.session().meeting());
+                Event::Done { meeting } => {
+                    // Wrapped up only while the script's meeting is the one shown, never another opened since.
+                    if meeting == self.pipeline.meeting_heard() && self.session().wrap_up_now() {
+                        self.script_waiting_for_board = Some((self.session().meeting(), meeting));
                     } else {
-                        self.finish_script(cx);
+                        self.finish_script(meeting, cx);
                     }
                 }
             }
@@ -4530,22 +4532,34 @@ impl Workbench {
         }
     }
 
-    /// Give the saves and the screen a moment, then leave. Only used by scripted runs.
-    fn finish_script(&mut self, cx: &mut Context<Self>) {
+    /// Give the saves and the screen a moment, then leave. Only used by scripted runs, for `script`, the meeting the
+    /// script was started in: once another meeting is shown (or that one again), the run says so and does nothing to
+    /// the meeting on screen, neither summing it up nor leaving under it.
+    fn finish_script(&mut self, script: u64, cx: &mut Context<Self>) {
+        if script != self.pipeline.meeting_heard() {
+            println!("{{\"done\":true,\"rss_mb\":{},\"meeting_left\":true}}", rss_mb());
+            return;
+        }
         println!("{{\"done\":true,\"rss_mb\":{}}}", rss_mb());
         if self.summarize_when_done {
             self.panel = Panel::Summary;
+            self.script_summary_for = Some(script);
             self.make_summary(cx);
         } else if self.exit_when_done {
-            self.exit_soon(cx);
+            self.exit_soon(script, cx);
         }
     }
 
-    fn exit_soon(&self, cx: &mut Context<Self>) {
+    /// Leave in a moment, unless by then another meeting than the script's is shown.
+    fn exit_soon(&self, script: u64, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(6)).await;
-            let saved = this.update(cx, |this, _| this.flush());
-            println!("{{\"exit_save_ok\":{}}}", matches!(saved, Ok(Ok(()))));
+            let saved = this.update(cx, |this, _| (this.pipeline.meeting_heard() == script).then(|| this.flush()));
+            if matches!(saved, Ok(None)) {
+                eprintln!("not leaving: another meeting is shown than the script's");
+                return;
+            }
+            println!("{{\"exit_save_ok\":{}}}", matches!(saved, Ok(Some(Ok(())))));
             std::process::exit(0);
         })
         .detach();
@@ -4592,8 +4606,9 @@ impl Workbench {
                 self.summary.note = Some(crate::ta!("could-not-write-the-summary", error = format!("{error}")));
             }
         }
-        if self.summarize_when_done && self.exit_when_done {
-            self.exit_soon(cx);
+        // The script's own summary ends the run, not one asked for afterwards, here or in another meeting.
+        if let Some(script) = self.script_summary_for.take().filter(|_| self.exit_when_done) {
+            self.exit_soon(script, cx);
         }
     }
 
@@ -14679,6 +14694,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     rubbing: None,
                     exit_when_done,
                     script_waiting_for_board: None,
+                    script_summary_for: None,
                     close_refused: false,
                     ipad: ipad::Chrome::new(),
                     home: home::Home::new(),
