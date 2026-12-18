@@ -56,7 +56,7 @@ Light mode uses whiteboard markers; when the system is dark, the board becomes a
 
 ## Circle, then say it
 
-Click **Circle** in the tool bar under the board, then drag around things on the board. Draw as many loops as you like; everything with its middle inside a loop is taken in, up to eight. The next line, spoken or typed, carries those targets to the model, and the circles go away. `Esc` or the same button cancels. Circles never become part of the board or its exports.
+Click **Circle** in the tool bar under the board, then drag around things on the board. Draw as many loops as you like; everything with its middle inside a loop is taken in, up to eight. The next line, spoken or typed, carries those targets to the model, and the circles go away. `Esc` or the same button cancels. Circles never become part of the board or its exports. On the iPad, nothing is removed by what is said over a circle: tap **Remove** on its card.
 
 ## Crop, inbox and mark
 
