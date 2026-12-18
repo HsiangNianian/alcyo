@@ -1119,9 +1119,13 @@ impl Ear {
         };
         turns.take(self.wait_for_turns);
         // Waiting at every step is for measuring, where the machine's load must not change the result.
-        if !self.wait_for_turns && turns.too_slow() {
+        let pace = if self.wait_for_turns { turns::Pace::Keeps } else { turns.pace() };
+        // Numbers only, for the log, and worked out only for it: when, how much waits for the model, and its pace.
+        let at_s = |fed: usize| (fed as f64 / f64::from(SAMPLE_RATE) * 1000.0).round() / 1000.0;
+        if pace == turns::Pace::GiveUp {
             eprintln!("the diarization model cannot keep up on this machine, so sentences are no longer split between speakers");
-            alcyo_diag::event("speech.diarization", serde_json::json!({ "what": "too slow, given up", "waiting": self.waiting.len() }));
+            let (queued_s, judged_s, took_share, judged_again) = turns.pace_seen();
+            alcyo_diag::event("speech.diarization", serde_json::json!({ "what": "too slow, given up", "waiting": self.waiting.len(), "at_s": at_s(self.fed), "queued_s": queued_s, "judged_s": judged_s, "took_share": took_share, "judged_again": judged_again }));
             self.turns = None;
             return self.release(all, heard);
         }
@@ -1134,11 +1138,14 @@ impl Ear {
         // Fallen behind for a while, as when the board model loads: what waits is heard with what is known of it, and the
         // model starts a new stream rather than giving up on telling speakers apart. It once gave up for good, and a
         // meeting's later sentences were named by voice alone, growing one-line speakers (2026-11-26).
-        let behind = !self.wait_for_turns && turns.behind();
+        // Too slow as well, it is caught up on the same way, and its pace judged again from nothing ([`turns::Pace`]).
+        let behind = matches!(pace, turns::Pace::Behind | turns::Pace::SlowBehind);
         if behind {
             eprintln!("the diarization model fell behind; dropping what it has not heard and starting a new stream");
             let backlog: usize = self.waiting.iter().map(|(samples, _, _)| samples.len()).sum();
-            alcyo_diag::event("speech.diarization", serde_json::json!({ "what": "behind, catching up", "waiting": self.waiting.len(), "backlog_s": backlog as f64 / f64::from(SAMPLE_RATE) }));
+            let what = if pace == turns::Pace::SlowBehind { "too slow and behind, catching up and judging again" } else { "behind, catching up" };
+            let (queued_s, judged_s, took_share, judged_again) = turns.pace_seen();
+            alcyo_diag::event("speech.diarization", serde_json::json!({ "what": what, "waiting": self.waiting.len(), "backlog_s": backlog as f64 / f64::from(SAMPLE_RATE), "at_s": at_s(self.fed), "queued_s": queued_s, "judged_s": judged_s, "took_share": took_share, "judged_again": judged_again }));
         }
         while let Some((samples, start, _)) = self.waiting.front() {
             let Some(turns) = self.turns.as_ref() else { break };
@@ -1155,7 +1162,11 @@ impl Ear {
         }
         if behind {
             if let Some(turns) = self.turns.as_mut() {
-                turns.catch_up();
+                if pace == turns::Pace::SlowBehind {
+                    turns.catch_up_and_judge_again();
+                } else {
+                    turns.catch_up();
+                }
             }
         }
     }
