@@ -2131,6 +2131,26 @@ mod tests {
         assert_eq!((live.pages(), live.page()), (3, 2));
     }
 
+    /// A document added while listening goes on is like a page turned: the same meeting, its audio and lines as they
+    /// were, and what is heard after (a last sentence, the file kept once listening stops) still its. What stands in
+    /// for the meeting while it is taken out to receive the pages is another meeting, so nothing is to be entered there.
+    #[test]
+    fn a_document_added_while_listening_keeps_the_meetings_audio_and_lines() {
+        let mut live = Live::new();
+        let id = live.id().to_string();
+        live.add_line(Some("A"), "第一句", None);
+        live.add_audio("audio-1.opus", 1_000.0, 4_000.0);
+        let taken = std::mem::take(&mut live);
+        assert_ne!(live.id(), id, "what stands in is not the meeting: audio entered there would be lost");
+        let mut live = taken;
+        live.add_document(vec![(page_board(1), "asset:a.jpg".into())], &Note::plain("导入了"), Some(("d1", "讲义")));
+        assert_eq!(live.id(), id);
+        live.add_line(Some("A"), "末句", None);
+        live.add_audio("audio-2.opus", 9_000.0, 4_800.0);
+        assert_eq!(live.lines.iter().filter_map(|l| l["text"].as_str()).filter(|t| *t == "第一句" || *t == "末句").count(), 2);
+        assert_eq!(live.audio().iter().map(|(f, ..)| f.as_str()).collect::<Vec<_>>(), ["audio-1.opus", "audio-2.opus"]);
+    }
+
     #[test]
     fn an_imported_document_knows_its_pages_and_name() {
         let mut live = Live::new();
