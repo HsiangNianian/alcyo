@@ -83,9 +83,12 @@ mod ipad_panels;
 mod ipad_float;
 // The Speakers tab on the iPad: one list, a menu on each row.
 #[path = "ipad_speakers.rs"]
-mod ipad_circle_edit;
-mod ipad_join;
 mod ipad_speakers;
+// What is circled made one topic, and a request typed over a circle, on the iPad.
+#[path = "ipad_join.rs"]
+mod ipad_join;
+#[path = "ipad_circle_edit.rs"]
+mod ipad_circle_edit;
 #[path = "transcript_edit.rs"]
 mod transcript_edit;
 // Settings › Storage, on the iPad and the desktop.
