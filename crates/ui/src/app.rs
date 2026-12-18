@@ -12821,11 +12821,25 @@ impl Workbench {
             let per_row = if starts.len() % 3 != 1 || starts.len() < 3 { 3.0 } else { 2.0 };
             let card_w = (WELCOME_W - (per_row - 1.0) * 8.0) / per_row;
             let rule = || div().flex_1().h(px(1.)).bg(rgb(pal().line));
-            div().absolute().size_full().flex().items_center().justify_center().pb(px(TOOLS_H + TOOLS_GAP)).child(
+            // On the desktop it keeps above the tools along the bottom: on a short board (1024 x 700, small.png) the
+            // templates ran under them and the headline off the top. It is centred while it fits (the auto margins)
+            // and scrolls from its top when it does not. The iPad's is as it was.
+            div()
+                .id("welcome-area")
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .flex()
+                .flex_col()
+                .items_center()
+                .map(|d| if ipad { d.bottom_0().justify_center().pb(px(TOOLS_H + TOOLS_GAP)) } else { d.bottom(px(TOOLS_H + TOOLS_GAP)).overflow_y_scroll() })
+                .child(
                 // Its words are written over the board, and a stroke may start on them; only its buttons, tapped with
                 // the Pencil too, keep the touch from the board under them.
                 div()
                     .id("welcome")
+                    .when(!ipad, |d| d.flex_none().my_auto().py(px(theme::space::L)))
                     .w(px(WELCOME_W))
                     .max_w(gpui_kit::relative(0.92))
                     .flex()
