@@ -427,6 +427,26 @@ mod tests {
         assert!(!replay_page(&doc("t", "x"), &pages, &mut glyphs, None).contains("connect-src"), "a saved page reaches nowhere");
     }
 
+    /// The player lets go of what it writes with (compact40: at 4×, steps 56 to 59 left 4,977 masks animating over
+    /// the whole board, and five turns of the wheel took 36 s; without them, 0.23 s): each written step's masks go
+    /// once it is written; a step with less than a frame for each stroke (a whole board laid out again), one dragged
+    /// to, and any with motion kept down are put down at once with none; and drawing a board afresh leaves no timer
+    /// of the last behind. Every stroke is still put down whole, with its own path, and a step after another still
+    /// writes itself as before.
+    #[test]
+    fn written_ink_lets_go_of_its_masks() {
+        let player = TEMPLATE;
+        assert!(player.contains("shape.removeAttribute('mask'); clip.remove()"), "masks go once written");
+        assert!(player.contains("const FRAME = 16") && player.contains("(natural * k) / lengths.length < FRAME"), "no mask for less than a frame");
+        assert!(player.contains("pace(strokes.map((s) => s[2]), room, still.matches)"), "nor with motion kept down");
+        assert!(player.contains("settleAll()\n      inkLayer.replaceChildren()"), "no timer left over");
+        assert!(player.contains("seek(Number(seekBar.value), true, true)") && player.contains("hear(Number(seekBar.value) / 10)"), "dragged to: drawn at once");
+        assert!(player.contains("const step = !jumped && reached === at + 1") && player.contains("const step = !jumped && next === at + 1"));
+        assert!(player.contains("timer = setTimeout(() => seek(at + 1, true), waitBefore(at))"), "played: written as before");
+        assert_eq!(player.matches("const shape = el('path', { d: stroke[0] })").count(), 1, "every stroke whole");
+        assert!(player.contains("viewing = requestAnimationFrame("), "the view once a frame");
+    }
+
     #[test]
     fn every_step_has_a_frame_and_the_last_shows_the_whole_board() {
         let html = replay_page(&doc("评审", "说"), &[page(&["T 「甲」", "L 「甲」 「乙」", "E 「丙」 -> 「丁」"])], &mut glyphs(), None);
