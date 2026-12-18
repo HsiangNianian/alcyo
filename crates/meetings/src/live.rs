@@ -1264,6 +1264,23 @@ impl Live {
         self.board_pages().into_iter().map(|(graph, _)| graph).collect()
     }
 
+    /// Whether any board of the meeting shows something: written, drawn by hand, or a page under it. A video of the
+    /// meeting needs one, however much was said (the exporter says "The board is empty." otherwise). Read from the saved
+    /// boards as they are, without building them, as the export menu asks it as it is drawn.
+    pub fn drawn_on_any_board(&self) -> bool {
+        let shows = |nodes: bool, annotations: Option<&Value>, underlay: bool| nodes || annotations.and_then(Value::as_array).is_some_and(|a| !a.is_empty()) || underlay;
+        if shows(!self.graph.nodes.is_empty(), self.graph.extra.get("annotations"), self.graph.underlay().is_some()) {
+            return true;
+        }
+        let at = self.page();
+        self.raw.get("pages").and_then(Value::as_array).is_some_and(|pages| {
+            pages.iter().enumerate().filter(|(i, _)| *i != at).any(|(_, p)| {
+                let g = &p["graph"];
+                shows(g["nodes"].as_array().is_some_and(|n| !n.is_empty()), g.get("annotations"), g.get("underlay").is_some_and(|u| !u.is_null()))
+            })
+        })
+    }
+
     /// Every board with where its things were placed.
     pub fn board_pages(&self) -> Vec<(Graph, Value)> {
         let Some(pages) = self.raw.get("pages").and_then(Value::as_array).filter(|p| !p.is_empty()) else {
@@ -1479,6 +1496,28 @@ mod tests {
     use crate::store::Store;
     use alcyo_board::graph::parse_ops;
     use alcyo_board::steps::replay;
+
+    /// A meeting only heard and written down has nothing for a video; a board drawn on, on any page, has.
+    #[test]
+    fn a_video_needs_a_board_drawn_on_somewhere() {
+        let mut live = Live::new();
+        live.add_line(Some("A"), "我们先过一下进度。", None);
+        assert!(live.has_content());
+        assert!(!live.drawn_on_any_board(), "transcript only");
+        // Another page drawn on, this one empty.
+        live.raw.insert("pages".into(), json!([{ "graph": {} }, { "graph": { "nodes": [{ "id": "n1", "label": "进度", "kind": "topic" }] } }]));
+        assert!(live.drawn_on_any_board());
+        // Or only a page under a board, or only a hand's ink.
+        live.raw.insert("pages".into(), json!([{ "graph": {} }, { "graph": { "underlay": { "w": 600.0, "h": 800.0 } } }]));
+        assert!(live.drawn_on_any_board());
+        live.raw.insert("pages".into(), json!([{ "graph": {} }, { "graph": { "annotations": [{ "points": [[0, 0], [1, 1]] }] } }]));
+        assert!(live.drawn_on_any_board());
+        live.raw.insert("pages".into(), json!([{ "graph": {} }, { "graph": { "annotations": [], "underlay": null } }]));
+        assert!(!live.drawn_on_any_board());
+        // This page drawn on.
+        live.change_board(with(&Graph::default(), "T 「进度」"), Value::Null);
+        assert!(live.drawn_on_any_board());
+    }
 
     fn with(graph: &Graph, ops: &str) -> Graph {
         let mut g = graph.clone();

@@ -645,10 +645,12 @@ impl Workbench {
         let mut animation = vec![row(Some(ExportKind::Gif), "ipad/live", "GIF", t("exp-gif-replay-short"), drawn, true, cx)];
         // The whole meeting in real time, with what was said, once there is a recording: MP4 for chats, WebM for the web.
         if heard {
+            // As on the desktop: a video needs a board drawn on, on any page.
+            let video = self.live.drawn_on_any_board();
             if ExportKind::Mp4.available() {
-                animation.push(row(Some(ExportKind::Mp4), "ipad/film", t("video-mp4-sound"), t("exp-mp4-sound-short"), content, false, cx));
+                animation.push(row(Some(ExportKind::Mp4), "ipad/film", t("video-mp4-sound"), t("exp-mp4-sound-short"), video, false, cx));
             }
-            animation.push(row(Some(ExportKind::LiveVideo), "ipad/audio", t("video-webm-sound"), t("exp-webm-sound-short"), content, false, cx));
+            animation.push(row(Some(ExportKind::LiveVideo), "ipad/audio", t("video-webm-sound"), t("exp-webm-sound-short"), video, false, cx));
         }
         let count = 3 + animation.len();
         let more = div()

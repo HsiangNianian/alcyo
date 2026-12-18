@@ -8674,10 +8674,12 @@ impl Workbench {
         // system encodes it (Apple's platforms, Windows), and as WebM for the web everywhere. A Windows without Media
         // Foundation (an N edition) shows the MP4 greyed, saying why.
         if heard {
+            // A video shows the boards: with none drawn on, as a meeting only heard and written down, it cannot be made.
+            let video = self.live.drawn_on_any_board();
             let at = formats.iter().position(|f| f.0 == ExportKind::Gif).map_or(formats.len(), |i| i + 1);
-            formats.insert(at, (ExportKind::LiveVideo, t("video-webm-sound"), t("video-webm-sound-hint"), content));
+            formats.insert(at, (ExportKind::LiveVideo, t("video-webm-sound"), t("video-webm-sound-hint"), video));
             if ExportKind::Mp4.available() {
-                formats.insert(at, (ExportKind::Mp4, t("video-mp4-sound"), t("video-mp4-sound-hint"), content));
+                formats.insert(at, (ExportKind::Mp4, t("video-mp4-sound"), t("video-mp4-sound-hint"), video));
             } else if alcyo_export::mp4_missing() {
                 formats.insert(at, (ExportKind::Mp4, t("video-mp4-sound"), t("video-mp4-no-media-foundation"), false));
             }
