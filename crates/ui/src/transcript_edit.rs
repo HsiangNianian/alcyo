@@ -114,6 +114,30 @@ impl Workbench {
         self.editable() && self.live.lines.get(i).is_some_and(lines_edit::editable)
     }
 
+    /// Escape on the desktop: closes the topmost part of editing the transcript, one a press (a question or the merge
+    /// sheet, the menu, the line being edited, then picking), and true if it closed one. With none open it is not
+    /// taken, so Escape does what it did before, and it never reaches the meeting.
+    pub(super) fn escape_edit(&mut self, cx: &mut Context<Self>) -> bool {
+        let menu = self.edit.menu.is_some() || (self.edit.selecting && self.ipad.menu.is_some());
+        let Some(layer) = top_layer(self.edit.ask.is_some() || self.edit.merge.is_some(), menu, self.edit.editing.is_some(), self.edit.selecting) else {
+            return false;
+        };
+        match layer {
+            Layer::Sheet => {
+                self.edit.merge = None;
+                self.answer_ask(None, cx);
+            }
+            Layer::Menu => {
+                self.edit.menu = None;
+                self.ipad.menu = None;
+            }
+            Layer::Editing => self.edit.editing = None,
+            Layer::Picking => self.leave_select(cx),
+        }
+        cx.notify();
+        true
+    }
+
     // ---- holding a line ----
 
     pub(super) fn line_pressed(&mut self, i: usize, at: Point<Pixels>) {
@@ -1016,5 +1040,37 @@ fn speaker_name(name: &str) -> String {
         ta!("speaker-letter", name = name.to_string())
     } else {
         name.to_string()
+    }
+}
+
+/// A part of editing the transcript that Escape closes, the topmost first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Layer {
+    /// A question asked first, or the merge sheet: over everything.
+    Sheet,
+    Menu,
+    Editing,
+    Picking,
+}
+
+/// The part Escape closes now, if any.
+pub(crate) fn top_layer(sheet: bool, menu: bool, editing: bool, picking: bool) -> Option<Layer> {
+    [(sheet, Layer::Sheet), (menu, Layer::Menu), (editing, Layer::Editing), (picking, Layer::Picking)].into_iter().find(|(open, _)| *open).map(|(_, layer)| layer)
+}
+
+#[cfg(test)]
+mod escape_tests {
+    use super::{top_layer, Layer};
+
+    /// Escape closes one part a press, the topmost first, and none when nothing is open.
+    #[test]
+    fn escape_steps_back_one_part_at_a_time() {
+        assert_eq!(top_layer(false, false, false, false), None);
+        assert_eq!(top_layer(true, true, true, true), Some(Layer::Sheet));
+        assert_eq!(top_layer(false, true, true, true), Some(Layer::Menu));
+        assert_eq!(top_layer(false, false, true, true), Some(Layer::Editing));
+        assert_eq!(top_layer(false, false, false, true), Some(Layer::Picking));
+        // Picking with a sheet asked from it: the sheet goes first, then picking.
+        assert_eq!(top_layer(true, false, false, true), Some(Layer::Sheet));
     }
 }

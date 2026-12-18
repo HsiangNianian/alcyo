@@ -7148,6 +7148,11 @@ impl Workbench {
             self.finish_label(false, window, cx);
             return;
         }
+        // Editing the transcript on the desktop: Escape closes its topmost part, and goes no further.
+        if event.keystroke.key == "escape" && !crate::platform::ipad_layout() && self.escape_edit(cx) {
+            cx.stop_propagation();
+            return;
+        }
         let keys = &event.keystroke;
         // Escape in a text field, such as a setting or the line being typed, leaves it: a page or a dialog
         // closes, and the board has the keys again.
