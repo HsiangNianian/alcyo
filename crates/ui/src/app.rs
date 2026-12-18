@@ -13344,6 +13344,10 @@ impl Workbench {
         let scene = self.meeting_scene();
         // Said before the listen button is pressed rather than after, when listening would only be refused.
         let needs_pack = self.packs_missing();
+        // The board's own width, the window less the panes beside it: on a board too narrow for the welcome's words
+        // (720 x 480 with both panes, tinyfix37-meeting-720.png) the line saying why is left out, its link kept.
+        let board_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if side_shown { SIDE_W } else { 0. };
+        let pack_words = ipad || (board_w * 0.92).min(WELCOME_W) >= 220.;
         let welcome = (blank && self.open_import().is_none()).then(|| {
             let starts: Vec<(String, Vec<String>)> = if scene == alcyo_agent::scene::Scene::General {
                 templates().into_iter().map(|(name, topics)| (name.to_string(), topics)).chain(self.form.saved.templates.iter().cloned()).take(6).collect()
@@ -13404,24 +13408,28 @@ impl Workbench {
                             .when_some(hint(self.keys.label(Action::Shortcuts), t("all-shortcuts")), |d, h| d.child(h)),
                     )
                     .when(needs_pack, |d| {
+                        // As wide as the welcome and no wider, one above the other: as a row its width was its words' on
+                        // one line, which the centring cut at both ends on a narrow board (1024 x 700 down to 720 x 480
+                        // with both panes, tinyfix37-meeting1024.png), whatever its words' own bounds.
                         d.child(
                             div()
                                 .id("welcome-needs-pack")
                                 .mt(px(theme::space::M))
+                                .w_full()
                                 .flex()
-                                .flex_wrap()
-                                .justify_center()
+                                .flex_col()
                                 .items_center()
                                 .gap(px(theme::space::S))
                                 .text_small()
                                 .text_color(rgb(pal().muted))
                                 .child(icon("download").size(px(12.)))
-                                // Its own box, which may narrow and wrap, so a narrow board shows all of it.
-                                .child(div().min_w_0().max_w_full().text_center().child(t("vp-listen-needs-pack")))
+                                .when(pack_words, |d| d.child(div().w_full().text_center().child(t("vp-listen-needs-pack"))))
                                 .child(
                                     div()
                                         .id("welcome-choose-packs")
                                         .occlude()
+                                        .max_w_full()
+                                        .text_center()
                                         .cursor_pointer()
                                         .text_color(rgb(pal().accent))
                                         .hover(|d| d.underline())
