@@ -234,6 +234,87 @@ fn swap(staged: &Path, prefix: &Path) -> Result<()> {
             }
         }
     }
+    // The launcher install.sh wrote names the version too; failing to update it must not undo the update either.
+    #[cfg(unix)]
+    if let Ok(version) = fs::read_to_string(staged.join("VERSION")) {
+        if let Err(e) = refresh_launcher(prefix, staged, version.trim()) {
+            eprintln!("the launcher still names the version before: {e:#}");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+const LAUNCHER: &str = "app.alcyo.board.desktop";
+
+/// The launcher's text with `X-AppVersion=` in `[Desktop Entry]` set to `version`, every other byte as it was; None
+/// when there is no such line or it already says so.
+#[cfg(unix)]
+fn with_version(text: &str, version: &str) -> Option<String> {
+    let mut group = "";
+    let mut out = String::with_capacity(text.len() + version.len());
+    let mut changed = false;
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(|c| c == '\n' || c == '\r');
+        if body.starts_with('[') {
+            group = body;
+        }
+        match body.strip_prefix("X-AppVersion=") {
+            Some(old) if group == "[Desktop Entry]" && old != version => {
+                out.push_str("X-AppVersion=");
+                out.push_str(version);
+                out.push_str(&line[body.len()..]);
+                changed = true;
+            }
+            _ => out.push_str(line),
+        }
+    }
+    changed.then_some(out)
+}
+
+/// Set the version in the launcher install.sh wrote, `<prefix>/share/applications/<LAUNCHER>`, once an update is in
+/// place. Only through real folders of the prefix, and only a plain file there of reasonable size with one link and
+/// no special permissions: none is made and anything else is left alone. The new text is made in `staged` (which
+/// install_with removes) with the old file's owner, group and permissions, and renamed over it whole.
+#[cfg(unix)]
+fn refresh_launcher(prefix: &Path, staged: &Path, version: &str) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{fchown, MetadataExt, OpenOptionsExt, PermissionsExt};
+    Version::parse(version).context("not a version")?;
+    let mut launcher = prefix.to_path_buf();
+    let mut before = None;
+    for part in ["share", "applications", LAUNCHER] {
+        launcher.push(part);
+        match fs::symlink_metadata(&launcher) {
+            Ok(found) if found.file_type().is_dir() => {}
+            Ok(found) if part == LAUNCHER => before = Some(found),
+            Ok(_) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    let Some(before) = before else { return Ok(()) };
+    if !before.file_type().is_file() || before.nlink() != 1 || before.mode() & 0o7000 != 0 || before.len() > 64 << 10 {
+        return Ok(());
+    }
+    let same = |found: &fs::Metadata| (found.dev(), found.ino()) == (before.dev(), before.ino());
+    let file = File::open(&launcher)?;
+    if !same(&file.metadata()?) {
+        return Ok(());
+    }
+    let mut text = String::new();
+    file.take(64 << 10).read_to_string(&mut text)?;
+    let Some(text) = with_version(&text, version) else { return Ok(()) };
+    let temp = staged.join("launcher");
+    let mut out = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temp)?;
+    out.write_all(text.as_bytes())?;
+    fchown(&out, Some(before.uid()), Some(before.gid()))?;
+    out.set_permissions(fs::Permissions::from_mode(before.mode() & 0o777))?;
+    out.sync_all()?;
+    if !same(&fs::symlink_metadata(&launcher)?) {
+        bail!("the launcher was replaced meanwhile");
+    }
+    fs::rename(&temp, &launcher)?;
     Ok(())
 }
 
@@ -402,6 +483,92 @@ mod tests {
         assert_eq!(fs::read_to_string(prefix.join("share/licenses/alcyo/LICENSE")).unwrap(), "0.3.0");
         assert!(!prefix.join(".alcyo-update").exists() && !prefix.join("lib/.update-old").exists());
         assert!(fs::metadata(prefix.join("bin/alcyo")).unwrap().permissions().mode() & 0o111 != 0, "it must stay runnable");
+    }
+
+    const LAUNCHER_TEXT: &str = "[Desktop Entry]\r\nName=Alcyo\r\nExec=\"/opt/my apps/bin/alcyo\" --root /data\r\nX-AppVersion=0.2.0\r\nX-Mine=kept\r\n\r\n[Desktop Action New]\r\nX-AppVersion=not this one";
+
+    fn launcher(prefix: &Path, mode: u32) -> PathBuf {
+        let path = prefix.join("share/applications").join(LAUNCHER);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, LAUNCHER_TEXT).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode)).unwrap();
+        path
+    }
+
+    /// Once updated, the launcher says the new version: that line alone, in [Desktop Entry], its line ending, the
+    /// file's permissions and everything else in it kept. Not updated, it is untouched.
+    #[test]
+    fn an_update_sets_the_launchers_version_and_nothing_else() {
+        let dir = Dir::new();
+        let prefix = installed(&dir.0);
+        let path = launcher(&prefix, 0o640);
+        assert!(steps(&package(&dir.0, "0.1.0", "0.1.0", true), &prefix, "0.2.0").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), LAUNCHER_TEXT, "no update, no change");
+        steps(&package(&dir.0, "0.3.0", "0.3.0", true), &prefix, "0.2.0").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), LAUNCHER_TEXT.replace("X-AppVersion=0.2.0\r\n", "X-AppVersion=0.3.0\r\n"));
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o640);
+        assert!(!prefix.join(".alcyo-update").exists());
+    }
+
+    /// None is made; a launcher that is a link, or reached through a linked folder, or has another hard link, is
+    /// neither followed nor changed; only a version is ever written.
+    #[test]
+    fn the_launcher_is_only_ever_brought_up_to_date_in_place() {
+        let dir = Dir::new();
+        let staged = dir.0.join("staged");
+        fs::create_dir_all(&staged).unwrap();
+        let prefix = installed(&dir.0);
+        refresh_launcher(&prefix, &staged, "0.3.0").unwrap();
+        assert!(!prefix.join("share/applications").exists(), "none is made");
+        assert_eq!(with_version("[Desktop Entry]\nName=Alcyo\n", "0.3.0"), None);
+        assert_eq!(with_version("[Desktop Entry]\nX-AppVersion=0.3.0", "0.3.0"), None);
+        assert_eq!(with_version("[Desktop Entry]\nX-AppVersion=0.2.0", "0.3.0").as_deref(), Some("[Desktop Entry]\nX-AppVersion=0.3.0"));
+        let elsewhere = dir.0.join("elsewhere");
+        fs::create_dir_all(&elsewhere).unwrap();
+        let other = elsewhere.join(LAUNCHER);
+        fs::write(&other, LAUNCHER_TEXT).unwrap();
+        let apps = prefix.join("share/applications");
+        fs::create_dir_all(prefix.join("share")).unwrap();
+        // The folder a link to another: nothing written there.
+        std::os::unix::fs::symlink(&elsewhere, &apps).unwrap();
+        refresh_launcher(&prefix, &staged, "0.4.0").unwrap();
+        assert_eq!(fs::read_to_string(&other).unwrap(), LAUNCHER_TEXT);
+        fs::remove_file(&apps).unwrap();
+        // The launcher a link to another file.
+        fs::create_dir_all(&apps).unwrap();
+        std::os::unix::fs::symlink(&other, apps.join(LAUNCHER)).unwrap();
+        refresh_launcher(&prefix, &staged, "0.4.0").unwrap();
+        assert!(fs::symlink_metadata(apps.join(LAUNCHER)).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read_to_string(&other).unwrap(), LAUNCHER_TEXT);
+        fs::remove_file(apps.join(LAUNCHER)).unwrap();
+        // A hard link to another file.
+        fs::hard_link(&other, apps.join(LAUNCHER)).unwrap();
+        refresh_launcher(&prefix, &staged, "0.4.0").unwrap();
+        assert_eq!(fs::read_to_string(&other).unwrap(), LAUNCHER_TEXT);
+        assert!(refresh_launcher(&prefix, &staged, "not a version\nExec=evil").is_err());
+        assert!(!staged.join("launcher").exists(), "nothing was written");
+    }
+
+    /// A launcher in a folder this user cannot write in stays as it was, byte for byte, and the update stands.
+    #[test]
+    fn a_launcher_that_cannot_be_written_is_left_as_it_was() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = Dir::new();
+        let probe = dir.0.join("probe");
+        fs::write(&probe, "").unwrap();
+        if fs::metadata(&probe).unwrap().uid() == 0 {
+            return; // root writes anyway: this is about a user who cannot.
+        }
+        let prefix = installed(&dir.0);
+        let path = launcher(&prefix, 0o644);
+        let apps = path.parent().unwrap().to_path_buf();
+        fs::set_permissions(&apps, fs::Permissions::from_mode(0o555)).unwrap();
+        let result = steps(&package(&dir.0, "0.3.0", "0.3.0", true), &prefix, "0.2.0");
+        fs::set_permissions(&apps, fs::Permissions::from_mode(0o755)).unwrap();
+        result.unwrap();
+        assert!(fs::read_to_string(prefix.join("bin/alcyo")).unwrap().contains("0.3.0"), "the update stands");
+        assert_eq!(fs::read_to_string(&path).unwrap(), LAUNCHER_TEXT);
+        assert_eq!(fs::read_dir(&apps).unwrap().count(), 1, "nothing else left there");
     }
 
     #[test]

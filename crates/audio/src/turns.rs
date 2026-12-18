@@ -12,8 +12,9 @@
 //! pauses between, up to ten seconds of quiet. [`Timeline`] keeps where in the ear's input each stretch it
 //! heard came from.
 //!
-//! It runs on a thread of its own. Should it take more than four fifths of real time on this machine, the
-//! ear stops splitting and names speakers by voice alone, as before.
+//! It runs on a thread of its own. Should it take more than four fifths of real time on this machine while audio
+//! piles up for it, it is caught up on and judged again once; so again, the ear stops splitting and names speakers by
+//! voice alone, as before ([`Pace`]).
 
 use sherpa_onnx::{OnlineSpeakerDiarization, OnlineSpeakerDiarizationConfig};
 use std::collections::VecDeque;
@@ -229,6 +230,86 @@ const TOO_SLOW: f64 = 0.8;
 /// More audio than this waiting for the model, in seconds, is dropped to catch up: the queue must not grow
 /// while the pace above is still being judged.
 const BACKLOG: f64 = 10.0;
+/// What to do about the model's pace, from the last whole stretch judged ([`Pacing`]) and the audio waiting for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Pace {
+    /// Nothing piling up: go on, even past `TOO_SLOW`, as the queue says it still keeps up.
+    Keeps,
+    /// Behind, as while the board model loads: catch up ([`Turns::catch_up`]), as ever.
+    Behind,
+    /// Too slow over a whole stretch and behind, the first time: catch up, and judge the pace again over a stretch of
+    /// its own ([`Turns::catch_up_and_judge_again`]).
+    SlowBehind,
+    /// Too slow over a whole stretch and behind again, on a stretch judged after the first, with none judged keeping up
+    /// between: stop telling speakers apart, so a model that cannot keep up is not caught up on for ever.
+    GiveUp,
+}
+
+/// The model's pace lately: the audio it heard and the time it took, over the last [`JUDGED_OVER`] s of it, with their
+/// sums kept as they come and go, so judging it never walks the stretch. A 40 min meeting on 3.9 CPUs once gave up at
+/// 1646.5 s, just past `TOO_SLOW` with nothing piling up (2026-12-19): too slow now ends it only when it is behind too,
+/// twice, over stretches judged apart.
+#[derive(Default)]
+pub(crate) struct Pacing {
+    stretch: VecDeque<(f64, f64)>,
+    heard: f64,
+    took: f64,
+    /// Answers to streams before this one are not counted ([`Pacing::judge_again`]): what the model was still hearing
+    /// of the stream left behind is no part of the stretch judged anew.
+    from_generation: usize,
+    /// Judged too slow and behind once, with no whole stretch judged keeping up since.
+    judged_again: bool,
+}
+
+impl Pacing {
+    /// An answer to stream `generation`, for `heard` s of audio, which took `took` s.
+    fn note(&mut self, generation: usize, heard: f64, took: f64) {
+        if heard <= 0.0 || generation < self.from_generation {
+            return;
+        }
+        self.stretch.push_back((heard, took));
+        self.heard += heard;
+        self.took += took;
+        while let Some(&(h, t)) = self.stretch.front() {
+            if self.heard - h <= JUDGED_OVER {
+                break;
+            }
+            self.stretch.pop_front();
+            self.heard -= h;
+            self.took -= t;
+        }
+    }
+
+    /// Whether, over a whole stretch, the model took more than `TOO_SLOW` of the audio's length.
+    fn too_slow(&self) -> bool {
+        self.heard >= JUDGED_OVER && self.took > self.heard * TOO_SLOW
+    }
+
+    /// What to do, `behind` being whether too much waits for the model. A whole stretch judged keeping up gives back
+    /// the look again.
+    fn verdict(&mut self, behind: bool) -> Pace {
+        let slow = self.too_slow();
+        if self.heard >= JUDGED_OVER && !slow {
+            self.judged_again = false;
+        }
+        match (slow, behind) {
+            (true, true) if self.judged_again => Pace::GiveUp,
+            (true, true) => Pace::SlowBehind,
+            (false, true) => Pace::Behind,
+            (_, false) => Pace::Keeps,
+        }
+    }
+
+    /// Judge the pace again from nothing, over answers to `generation` and later streams only.
+    fn judge_again(&mut self, generation: usize) {
+        self.judged_again = true;
+        self.stretch.clear();
+        self.heard = 0.0;
+        self.took = 0.0;
+        self.from_generation = generation;
+    }
+}
+
 /// Waiting at every step, as measuring does, gives up after this: a model that stopped answering must not
 /// hang a run.
 const STALLED: Duration = Duration::from_secs(60);
@@ -261,8 +342,13 @@ pub(crate) struct Turns {
     /// numbered on from the ones before.
     generation: usize,
     width: usize,
-    /// Audio heard and time taken lately, in seconds, to tell whether this machine keeps up.
-    pace: VecDeque<(f64, f64)>,
+    /// Audio heard and time taken lately, to tell whether this machine keeps up.
+    pacing: Pacing,
+    /// Samples sent before the last catch-up: dropped, so not waiting, however late their answers come.
+    dropped: usize,
+    /// Where a stream begun to catch up goes on from, in the ear's samples, until it is given audio: where the one
+    /// given up on had got to, so the ear does not feed it the same sentence again from its start.
+    caught_up_at: Option<usize>,
 }
 
 impl Turns {
@@ -284,13 +370,19 @@ impl Turns {
         let stop = Arc::new(AtomicBool::new(false));
         let skip_to = Arc::new(AtomicUsize::new(0));
         let (ask, answers, worker) = spawn(model, stop.clone(), skip_to.clone())?;
-        Some(Self { ask, answers, stop, worker: Some(worker), skip_to, sent: 0, answered_samples: 0, rate, stalled: false, asked: 0, answered: 0, timeline: Timeline::default(), frames: VecDeque::new(), first: 0, shift: shift.max(1), generation: 0, width, pace: VecDeque::new() })
+        Some(Self { ask, answers, stop, worker: Some(worker), skip_to, sent: 0, answered_samples: 0, rate, stalled: false, asked: 0, answered: 0, timeline: Timeline::default(), frames: VecDeque::new(), first: 0, shift: shift.max(1), generation: 0, width, pacing: Pacing::default(), dropped: 0, caught_up_at: None })
     }
 
     fn send(&mut self, ask: Ask) {
         if self.ask.send(ask).is_ok() {
             self.asked += 1;
         }
+    }
+
+    /// Turns with no model behind them: the test answers the asks itself, as the model's thread would.
+    #[cfg(test)]
+    fn answered_by_hand(ask: Sender<Ask>, answers: Receiver<Answer>, skip_to: Arc<AtomicUsize>, rate: f64) -> Self {
+        Self { ask, answers, stop: Arc::default(), worker: None, skip_to, sent: 0, answered_samples: 0, rate, stalled: false, asked: 0, answered: 0, timeline: Timeline::default(), frames: VecDeque::new(), first: 0, shift: 160, generation: 0, width: 4, pacing: Pacing::default(), dropped: 0, caught_up_at: None }
     }
 
     /// Hear `samples`, which begin at the ear's sample `at`.
@@ -300,9 +392,9 @@ impl Turns {
         self.send(Ask::Hear(samples.to_vec()));
     }
 
-    /// The ear's sample after the last one heard.
+    /// The ear's sample after the last one heard; just after catching up, after the last one given up on.
     pub(crate) fn heard_until(&self) -> Option<usize> {
-        self.timeline.end()
+        self.timeline.end().or(self.caught_up_at)
     }
 
     /// The input ended: the frames still held back come out, and this waits for them.
@@ -314,6 +406,7 @@ impl Turns {
     /// Begin a new stream, once everything heard so far was given out.
     pub(crate) fn restart(&mut self) {
         self.send(Ask::Reset);
+        self.caught_up_at = None;
         self.timeline = Timeline::default();
         self.frames.clear();
         self.first = 0;
@@ -324,8 +417,19 @@ impl Turns {
     /// queued for the model and begin a new stream, rather than stop telling speakers apart for the rest of the
     /// meeting. The new stream's slots are numbered on from the old ones', and named again as their voices are known.
     pub(crate) fn catch_up(&mut self) {
+        // Everything sent so far is dropped: the model's thread answers it unheard, and it no longer counts as waiting.
+        // The new stream goes on from where the ear is, not from the start of the sentence it is in.
+        let at = self.heard_until();
+        self.dropped = self.sent;
         self.skip_to.store(self.generation + 1, Ordering::Relaxed);
         self.restart();
+        self.caught_up_at = at;
+    }
+
+    /// Audio sent and not yet answered for, in samples, less what was dropped to catch up: answers come in the order
+    /// asked, so all those of the audio dropped come before any of what was sent since, which alone waits.
+    fn queued(&self) -> usize {
+        self.sent.saturating_sub(self.answered_samples.max(self.dropped))
     }
 
     /// Take the frames the model has given back; with `wait`, until it has heard everything asked.
@@ -347,11 +451,8 @@ impl Turns {
             };
             self.answered += 1;
             self.answered_samples += (answer.heard * self.rate).round() as usize;
-            if answer.heard > 0.0 && !answer.skipped {
-                self.pace.push_back((answer.heard, answer.took));
-                while self.pace.iter().map(|p| p.0).sum::<f64>() - self.pace.front().map_or(0.0, |p| p.0) > JUDGED_OVER {
-                    self.pace.pop_front();
-                }
+            if !answer.skipped {
+                self.pacing.note(answer.generation, answer.heard, answer.took);
             }
             if answer.generation != self.generation || answer.probs.is_empty() {
                 continue;
@@ -363,16 +464,31 @@ impl Turns {
         }
     }
 
-    /// Whether the model has lately taken too long for the audio it heard: it cannot keep up on this machine.
-    pub(crate) fn too_slow(&self) -> bool {
-        let (heard, took) = self.pace.iter().fold((0.0, 0.0), |(h, t), p| (h + p.0, t + p.1));
-        heard >= JUDGED_OVER && took > heard * TOO_SLOW
+    /// What to do about the model's pace now ([`Pace`]), without walking anything.
+    pub(crate) fn pace(&mut self) -> Pace {
+        let behind = self.behind();
+        self.pacing.verdict(behind)
+    }
+
+    /// Too slow and behind the first time: catch up, as when behind, and judge the pace again over the new stream.
+    pub(crate) fn catch_up_and_judge_again(&mut self) {
+        self.catch_up();
+        self.pacing.judge_again(self.generation);
+    }
+
+    /// For the diagnostic log, numbers only, worked out only for it: audio waiting for the model (s), the audio its
+    /// pace is judged over (s), the time taken as a share of that, and whether it is being judged again.
+    pub(crate) fn pace_seen(&self) -> (f64, f64, f64, bool) {
+        let p = &self.pacing;
+        let queued = self.queued() as f64 / self.rate;
+        let r = |x: f64| (x * 1000.0).round() / 1000.0;
+        (r(queued), r(p.heard), r(if p.heard > 0.0 { p.took / p.heard } else { 0.0 }), p.judged_again)
     }
 
     /// Whether too much audio waits for the model, as when something else took the processor for a while: it catches
     /// up ([`Turns::catch_up`]) rather than let the queue grow.
     pub(crate) fn behind(&self) -> bool {
-        self.sent.saturating_sub(self.answered_samples) as f64 / self.rate > BACKLOG
+        self.queued() as f64 / self.rate > BACKLOG
     }
 
     /// Whether the model stopped answering while waited for.
@@ -529,6 +645,98 @@ mod tests {
         }
         drop(turns);
         assert_eq!(Arc::strong_count(&held), 1, "with audio queued, it ended");
+    }
+
+    /// Answers of 1 s each to stream `generation`, each taking `share` of a second.
+    fn answers(p: &mut Pacing, generation: usize, share: f64, seconds: usize) {
+        for _ in 0..seconds {
+            p.note(generation, 1.0, share);
+        }
+    }
+
+    /// The pace as answers come: just past TOO_SLOW with nothing piling up goes on (the 40 min meeting given up at
+    /// 1646.5 s with no "behind"); too slow and behind is caught up on and judged again over a stretch of its own, the
+    /// old stream's late answers left out; a whole stretch keeping up gives that look back; and too slow and behind
+    /// on a second stretch of its own is given up. Behind alone catches up as before.
+    #[test]
+    fn too_slow_is_judged_again_once_and_a_stretch_keeping_up_gives_that_back() {
+        let mut p = Pacing::default();
+        answers(&mut p, 0, 0.9, 60);
+        assert_eq!(p.verdict(true), Pace::Behind, "60 s is not a whole stretch: behind only");
+        answers(&mut p, 0, 0.9, 40);
+        assert_eq!(p.verdict(false), Pace::Keeps, "too slow, nothing piling up: goes on");
+        assert_eq!(p.verdict(true), Pace::SlowBehind, "too slow and behind: judged again");
+        p.judge_again(1);
+        answers(&mut p, 0, 5.0, 120);
+        assert_eq!(p.verdict(true), Pace::Behind, "the old stream's late answers judge nothing");
+        answers(&mut p, 1, 0.95, 60);
+        assert_eq!(p.verdict(true), Pace::Behind, "the new stretch is not whole yet");
+        answers(&mut p, 1, 0.5, 100);
+        assert_eq!(p.verdict(false), Pace::Keeps, "a whole stretch keeping up");
+        answers(&mut p, 1, 0.95, 100);
+        assert_eq!(p.verdict(true), Pace::SlowBehind, "keeping up in between gave the look back");
+        p.judge_again(2);
+        answers(&mut p, 2, 0.95, 100);
+        assert_eq!(p.verdict(false), Pace::Keeps, "too slow again, nothing piling up: goes on");
+        assert_eq!(p.verdict(true), Pace::GiveUp, "too slow and behind on a second stretch of its own: given up");
+        let mut q = Pacing::default();
+        answers(&mut q, 0, 0.1, 100);
+        assert_eq!(q.verdict(true), Pace::Behind, "behind alone catches up as before");
+    }
+
+    /// One sentence 270 s long, the model hearing at half the speed the audio comes, as on 04e880f under a load of
+    /// 1.35 cores: 10 s waited at 30.5 s, then "behind, catching up" at every 32 ms window (136 times), and 231.6 s
+    /// waited by 142.8 s. Each window is fed as the ear feeds it ([`crate::turns_from`]) and the asks are answered as
+    /// the model's thread answers them, those of a stream given up on at once, unheard. Caught up on, the stream
+    /// must go on from where the ear is, not from the sentence's start again, and the audio dropped, answered late,
+    /// must not be counted as waiting: nothing is sent twice, and it is not caught up on two windows running.
+    #[test]
+    fn catching_up_sends_nothing_twice_nor_counts_what_it_dropped() {
+        let rate = 16_000.0;
+        let (ask, asked) = channel::<Ask>();
+        let (answer, answers) = channel::<Answer>();
+        let skip_to = Arc::new(AtomicUsize::new(0));
+        let mut turns = Turns::answered_by_hand(ask, answers, skip_to.clone(), rate);
+        let window = crate::VAD_WINDOW;
+        let reply = |generation: usize, heard: f64, took: f64, skipped: bool| Answer { generation, first_frame: 0, probs: vec![], heard, took, skipped };
+        let (mut fed, mut generation, mut catch_ups, mut caught_at) = (0, 0, 0, None);
+        let mut queue: VecDeque<Ask> = VecDeque::new();
+        for w in 1..=270 * 16_000 / window {
+            fed += window;
+            let from = crate::turns_from(turns.heard_until(), fed, 0, Some(0));
+            if from < fed {
+                turns.accept(from, &vec![0.0; fed - from]);
+            }
+            queue.extend(asked.try_iter());
+            // A reset, and audio of a stream given up on, are answered at once; audio heard, one ask every other window.
+            let mut heard_one = false;
+            while let Some(next) = queue.pop_front() {
+                match next {
+                    Ask::Reset => {
+                        generation += 1;
+                        answer.send(reply(generation, 0.0, 0.0, false)).unwrap();
+                    }
+                    Ask::Hear(s) if generation < skip_to.load(Ordering::Relaxed) => answer.send(reply(generation, s.len() as f64 / rate, 0.0, true)).unwrap(),
+                    Ask::Hear(s) if w % 2 == 0 && !heard_one => {
+                        heard_one = true;
+                        answer.send(reply(generation, s.len() as f64 / rate, 2.0 * s.len() as f64 / rate, false)).unwrap();
+                    }
+                    other => {
+                        queue.push_front(other);
+                        break;
+                    }
+                }
+            }
+            turns.take(false);
+            assert!(turns.sent <= fed, "{} s sent to the model of {} s heard, at {} s", turns.sent as f64 / rate, fed as f64 / rate, fed as f64 / rate);
+            if turns.behind() {
+                assert_ne!(caught_at, Some(w - 1), "caught up on at two windows running, at {} s", fed as f64 / rate);
+                turns.catch_up();
+                catch_ups += 1;
+                caught_at = Some(w);
+            }
+        }
+        assert!(catch_ups > 0, "half the speed falls behind");
     }
 
     #[test]

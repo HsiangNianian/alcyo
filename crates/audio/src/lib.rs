@@ -104,6 +104,18 @@ pub const SAMPLE_RATE: i32 = alcyo_keep::SAMPLE_RATE;
 /// What an ear says when there is nothing to recognize speech with.
 pub const NO_RECOGNIZER: &str = "no speech recognizer: neither a speech model nor the system's recognizer is there";
 const VAD_WINDOW: usize = 512;
+
+/// Where the diarization model is given audio from, the ear having had `fed` samples and keeping those from
+/// `kept_from`: after what it last heard (`heard_until`), and, in speech (`onset`, where it began), from its start if
+/// the model has not heard that yet; otherwise from the last window.
+fn turns_from(heard_until: Option<usize>, fed: usize, kept_from: usize, onset: Option<usize>) -> usize {
+    let heard = heard_until.unwrap_or(0);
+    let from = heard.max(fed - VAD_WINDOW).max(kept_from);
+    match onset {
+        Some(onset) => heard.max(onset).max(kept_from).min(from),
+        None => from,
+    }
+}
 /// Same pause as the desktop app: this long a silence ends a sentence.
 const MIN_SILENCE: f32 = 0.45;
 const MAX_SPEECH: f32 = 10.0;
@@ -1028,12 +1040,9 @@ impl Ear {
             return;
         }
         let kept_from = self.fed - self.audio.len();
-        let mut from = turns.heard_until().unwrap_or(0).max(self.fed - VAD_WINDOW).max(kept_from);
-        if self.in_speech {
-            // The audio before the detector heard speech, from its first loud window.
-            let onset = self.speech_start + quiet_lead(&self.loudness) * VAD_WINDOW;
-            from = turns.heard_until().unwrap_or(0).max(onset).max(kept_from).min(from);
-        }
+        // The audio before the detector heard speech, from its first loud window.
+        let onset = self.in_speech.then(|| self.speech_start + quiet_lead(&self.loudness) * VAD_WINDOW);
+        let from = turns_from(turns.heard_until(), self.fed, kept_from, onset);
         if from >= self.fed {
             return;
         }
@@ -1119,9 +1128,13 @@ impl Ear {
         };
         turns.take(self.wait_for_turns);
         // Waiting at every step is for measuring, where the machine's load must not change the result.
-        if !self.wait_for_turns && turns.too_slow() {
+        let pace = if self.wait_for_turns { turns::Pace::Keeps } else { turns.pace() };
+        // Numbers only, for the log, and worked out only for it: when, how much waits for the model, and its pace.
+        let at_s = |fed: usize| (fed as f64 / f64::from(SAMPLE_RATE) * 1000.0).round() / 1000.0;
+        if pace == turns::Pace::GiveUp {
             eprintln!("the diarization model cannot keep up on this machine, so sentences are no longer split between speakers");
-            alcyo_diag::event("speech.diarization", serde_json::json!({ "what": "too slow, given up", "waiting": self.waiting.len() }));
+            let (queued_s, judged_s, took_share, judged_again) = turns.pace_seen();
+            alcyo_diag::event("speech.diarization", serde_json::json!({ "what": "too slow, given up", "waiting": self.waiting.len(), "at_s": at_s(self.fed), "queued_s": queued_s, "judged_s": judged_s, "took_share": took_share, "judged_again": judged_again }));
             self.turns = None;
             return self.release(all, heard);
         }
@@ -1134,11 +1147,14 @@ impl Ear {
         // Fallen behind for a while, as when the board model loads: what waits is heard with what is known of it, and the
         // model starts a new stream rather than giving up on telling speakers apart. It once gave up for good, and a
         // meeting's later sentences were named by voice alone, growing one-line speakers (2026-11-26).
-        let behind = !self.wait_for_turns && turns.behind();
+        // Too slow as well, it is caught up on the same way, and its pace judged again from nothing ([`turns::Pace`]).
+        let behind = matches!(pace, turns::Pace::Behind | turns::Pace::SlowBehind);
         if behind {
             eprintln!("the diarization model fell behind; dropping what it has not heard and starting a new stream");
             let backlog: usize = self.waiting.iter().map(|(samples, _, _)| samples.len()).sum();
-            alcyo_diag::event("speech.diarization", serde_json::json!({ "what": "behind, catching up", "waiting": self.waiting.len(), "backlog_s": backlog as f64 / f64::from(SAMPLE_RATE) }));
+            let what = if pace == turns::Pace::SlowBehind { "too slow and behind, catching up and judging again" } else { "behind, catching up" };
+            let (queued_s, judged_s, took_share, judged_again) = turns.pace_seen();
+            alcyo_diag::event("speech.diarization", serde_json::json!({ "what": what, "waiting": self.waiting.len(), "backlog_s": backlog as f64 / f64::from(SAMPLE_RATE), "at_s": at_s(self.fed), "queued_s": queued_s, "judged_s": judged_s, "took_share": took_share, "judged_again": judged_again }));
         }
         while let Some((samples, start, _)) = self.waiting.front() {
             let Some(turns) = self.turns.as_ref() else { break };
@@ -1155,7 +1171,11 @@ impl Ear {
         }
         if behind {
             if let Some(turns) = self.turns.as_mut() {
-                turns.catch_up();
+                if pace == turns::Pace::SlowBehind {
+                    turns.catch_up_and_judge_again();
+                } else {
+                    turns.catch_up();
+                }
             }
         }
     }
@@ -1293,18 +1313,26 @@ impl Ear {
 /// up over a long file, and the last, shorter piece counts for its own length.
 pub fn play_wav(path: &Path, samples: &Sender<Vec<f32>>) -> Result<()> {
     let wave = Wave::read(&path.to_string_lossy()).with_context(|| format!("cannot read {}", path.display()))?;
+    feed_wav(wave.samples(), samples, thread::sleep)
+}
+
+/// [`play_wav`]'s feed of `wave`, each wait taken by `sleep`. Once nothing takes the sound any more it stops at once,
+/// the rest neither waited for nor sent, and says how far it got: a recording not played to its end is never a
+/// success.
+fn feed_wav(wave: &[f32], samples: &Sender<Vec<f32>>, mut sleep: impl FnMut(Duration)) -> Result<()> {
+    let stopped = |sent: usize| anyhow!("the recording stopped being played at {:.1} s of {:.1} s", sent as f64 / SAMPLE_RATE as f64, wave.len() as f64 / SAMPLE_RATE as f64);
     let mut start = Instant::now();
     let mut sent = 0;
-    for chunk in wave.samples().chunks(320) {
-        let _ = samples.send(chunk.to_vec());
+    for chunk in wave.chunks(320) {
+        samples.send(chunk.to_vec()).map_err(|_| stopped(sent))?;
         sent += chunk.len();
         let (wait, shift) = wav_pace(sent, start.elapsed());
         start += shift;
         if !wait.is_zero() {
-            thread::sleep(wait);
+            sleep(wait);
         }
     }
-    let _ = samples.send(vec![0.0; SAMPLE_RATE as usize]);
+    samples.send(vec![0.0; SAMPLE_RATE as usize]).map_err(|_| stopped(sent))?;
     Ok(())
 }
 
@@ -1329,6 +1357,30 @@ fn wav_pace(sent: usize, elapsed: Duration) -> (Duration, Duration) {
 #[cfg(test)]
 mod wav_pace_tests {
     use super::*;
+
+    /// A feed whose sound stops being taken (the script's meeting left) stops at that piece, waiting no more for the
+    /// rest of the file, and fails; one taken to the end sends every piece, then a second of silence. Counted in
+    /// waits asked for, not in time.
+    #[test]
+    fn a_feed_nobody_takes_stops_at_once_and_is_no_success() {
+        let minute = vec![0.0_f32; SAMPLE_RATE as usize * 60];
+        let (samples, taken) = std::sync::mpsc::channel();
+        let mut taken = Some(taken);
+        let mut waits = 0;
+        let result = feed_wav(&minute, &samples, |_| {
+            waits += 1;
+            if waits == 2 {
+                taken = None;
+            }
+        });
+        let error = result.expect_err("a recording not played to its end is no success").to_string();
+        assert_eq!(waits, 2, "no wait after the sound stopped being taken, of 3000 in the minute");
+        assert!(error.contains("of 60.0 s"), "{error}");
+        let (samples, taken) = std::sync::mpsc::channel();
+        feed_wav(&[0.25; 1000], &samples, |_| {}).unwrap();
+        let sizes: Vec<usize> = taken.try_iter().map(|piece| piece.len()).collect();
+        assert_eq!(sizes, [320, 320, 320, 40, SAMPLE_RATE as usize]);
+    }
 
     /// A feed on a made-up clock: each send takes `send`, each wait wakes `late` after it was asked to, and `stall`
     /// stops it once, for that long, after the piece at its index. When each piece was sent, as the clock read then,
