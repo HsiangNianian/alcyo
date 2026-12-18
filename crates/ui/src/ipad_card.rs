@@ -1538,7 +1538,12 @@ mod tests {
         assert!(!spoken_removes(&Verb::NewBoard, None));
         assert!(!spoken_removes(&Verb::Mark("高亮"), None));
         assert_ne!(crate::i18n::t(SPOKEN_REMOVE), SPOKEN_REMOVE);
-        assert_eq!(alcyo_agent::lasso::command("不要把这项删除", &["n1".into()]).map(|c| c.verb), Some(Verb::Remove), "why this is needed");
+        // However "不要把这项删除" is read, it removes nothing: taken for Remove, refused; not taken for a command (as it
+        // ought to be), nothing to do or the model's reading, whose removals are refused above.
+        if let Some(c) = alcyo_agent::lasso::command("不要把这项删除", &["n1".into()]) {
+            let ops = c.ops(&["n1".into()], "G", "N");
+            assert!(!spoken_removes(&Verb::Note(None), Some(&ops)) || spoken_removes(&c.verb, None), "{:?} would remove, unrefused", c.verb);
+        }
     }
 
     fn tail(speech: u64, said_end: u64) -> CircleTail {
