@@ -10,6 +10,10 @@
 //!
 //! Whatever comes back late, or for a circle, a page or a meeting no longer there, or after what was circled changed,
 //! changes nothing. A request that could not be done stays in its field, to be changed and sent again.
+//!
+//! A sentence said over the circle that was not understood is never guessed at by the model: opened then, the request
+//! starts with its words, once (`Workbench::take_voice_draft`), and goes on as typed, sent only as above. What it
+//! would change is never a removal: only the card's Remove, tapped, removes what was asked aloud.
 
 use super::ipad_dialogs;
 use super::*;
@@ -29,6 +33,22 @@ pub(crate) struct CircleEdit {
     /// that would send it to a model only says so, and only Send, tapped, then sends it, while those words and
     /// that place are what the card shows. Changing the words, or a failure, asks again.
     told: Option<(String, String)>,
+    /// The spoken command its words were taken from, if any: a removal is then refused (`voice_may_change`), and
+    /// adding that sentence to the transcript closes it.
+    voice: Option<u64>,
+}
+
+impl CircleEdit {
+    /// The spoken command its words were taken from.
+    pub(super) fn from_voice(&self) -> Option<u64> {
+        self.voice
+    }
+}
+
+/// Whether a request may show and make `ops`: anything typed, but never a removal for one whose words were said, as
+/// a removal said aloud is refused however it is said.
+pub(crate) fn voice_may_change(voice: bool, ops: &[Op]) -> bool {
+    !voice || !ops.iter().any(|op| matches!(op, Op::D(_)))
 }
 
 /// A small card over the iPad's board that takes the keys: the speaker's alert (renaming), naming one topic, or the
@@ -187,15 +207,18 @@ impl Workbench {
         }
         // Typing, speech is the meeting's again, and stays so.
         self.circle_voice = None;
-        // A new request starts empty: nothing typed over another circle is kept. Its example is of what works on
-        // what is circled: renaming one thing, or making several one topic.
+        // A new request starts empty: nothing typed over another circle is kept. Or with the sentence just said over
+        // this circle and not understood, once, to be read over and changed before anything is sent or done. Its
+        // example is of what works on what is circled: renaming one thing, or making several one topic.
+        let draft = self.take_voice_draft();
         let example = t(super::ipad_card::request_example(&self.live.graph, &pointed));
+        let words = draft.as_ref().map_or(String::new(), |(words, _)| words.clone());
         self.circle_request.update(cx, |state, cx| {
-            state.set_value("", window, cx);
+            state.set_value(words, window, cx);
             state.set_placeholder(example, window, cx);
             state.focus(window, cx);
         });
-        self.circle_edit = Some(CircleEdit { seq: 0, meeting: self.session().meeting(), page: self.live.page(), pointed, before: self.live.graph.clone(), phase: EditPhase::Typing, told: None });
+        self.circle_edit = Some(CircleEdit { seq: 0, meeting: self.session().meeting(), page: self.live.page(), pointed, before: self.live.graph.clone(), phase: EditPhase::Typing, told: None, voice: draft.map(|(_, seq)| seq) });
         cx.notify();
     }
 
@@ -334,7 +357,12 @@ impl Workbench {
     }
 
     fn circle_edit_preview(&mut self, ops: Vec<Op>, cx: &mut Context<Self>) {
-        let Some(pointed) = self.circle_edit.as_ref().map(|e| e.pointed.clone()) else { return };
+        let Some((pointed, voice)) = self.circle_edit.as_ref().map(|e| (e.pointed.clone(), e.voice.is_some())) else { return };
+        // Words said aloud never remove, read here or by the model: only the card's Remove, tapped.
+        if !voice_may_change(voice, &ops) {
+            self.circle_edit_failed(super::ipad_card::SPOKEN_REMOVE, cx);
+            return;
+        }
         let asked = ops.len();
         // A removal that would take something not circled with it is said, not left out quietly.
         if lasso::held_to_circle(&self.live.graph, ops.clone(), &pointed).is_err() {
@@ -375,12 +403,16 @@ impl Workbench {
             self.circle_edit_failed("circle-edit-changed", cx);
             return;
         }
-        let (ops, pointed, before) = (ops.clone(), edit.pointed.clone(), edit.before.clone());
+        let (ops, pointed, before, voice) = (ops.clone(), edit.pointed.clone(), edit.before.clone(), edit.voice.is_some());
         // Checked again under the session's lock: it may hold a change this view has not been told of yet.
         let Some(graph) = self.session().edit_if_same(&pointed, &before, &ops) else {
             self.circle_edit_failed("circle-edit-changed", cx);
             return;
         };
+        // Words said and made a change are done with: no longer a sentence to add or a draft to take.
+        if voice {
+            self.lasso = None;
+        }
         self.circle_edit = None;
         self.circle_request.update(cx, |state, cx| state.set_value("", window, cx));
         self.board_edited(graph, cx);
@@ -598,7 +630,19 @@ pub(crate) fn keep_circled(pointed: &mut Vec<String>, ipad: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{hears_voice, host_of, keep_circled, line_takes_circle, model_may_take, read_here, still_holds, voice_hears_draft, voice_takes, VoiceTake};
+    use super::{hears_voice, host_of, keep_circled, line_takes_circle, model_may_take, read_here, still_holds, voice_hears_draft, voice_may_change, voice_takes, VoiceTake};
+
+    /// A request whose words were said never shows or makes a removal, alone or with anything else; typed, it may.
+    #[test]
+    fn words_said_never_remove_even_typed_over() {
+        use alcyo_board::graph::{Op, Ref};
+        let remove = Op::D(Ref::Id("n1".into()));
+        let rename = Op::R(Ref::Id("n1".into()), "Getting ready".into());
+        assert!(!voice_may_change(true, &[remove.clone()]));
+        assert!(!voice_may_change(true, &[rename.clone(), remove.clone()]));
+        assert!(voice_may_change(true, &[rename.clone()]));
+        assert!(voice_may_change(false, &[remove]));
+    }
 
     /// A line of the meeting, heard or typed beside the transcript, never takes the iPad's circle: the card keeps it
     /// while someone talks. On the desktop a line still points at what is circled.

@@ -560,6 +560,8 @@ impl Workbench {
                 this.intro.remote = true;
                 cx.notify();
             }));
+        // Its size, sources and terms, closed until tapped, only where it can be chosen.
+        let facts = local.as_ref().filter(|_| local_possible).map(|model| self.model_facts("model-facts-ob-local", super::model_facts::one_model_facts(model), cx));
         let local_card = local.map(|model| {
             if local_possible {
                 card("ob-local", "chip", ta!("ob-2-local", model = model.label), ta!("ob-2-local-hint", size = gigabytes(model.size)), !remote).on_click(cx.listener(|this, _, _, cx| {
@@ -578,6 +580,7 @@ impl Workbench {
             .child(Self::intro_heading(self.intro.narrow, t("ob-2-title"), Some(t("ob-2-text"))))
             .child(remote_card)
             .when_some(local_card, |d, card| d.child(card))
+            .when_some(facts, |d, facts| d.child(facts))
             .child(div().flex_1())
             .child(
                 div()
