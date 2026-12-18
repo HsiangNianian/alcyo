@@ -9,8 +9,13 @@
 //! the way [`crate::sound::board_hints`] names the board's labels.
 //!
 //! The packs themselves are data, in `crates/agent/scenes/*.json`: the terms with where they come from, the
-//! guidance added to the line-by-line prompt, the parts a summary is laid out in, and an example board written in
-//! the board model's own commands.
+//! guidance added to the line-by-line prompt, the parts a summary is laid out in, the columns of the board's top
+//! strip ([`Scene::strip`]), and an example board written in the board model's own commands.
+//!
+//! A good board, as agreed for every scene: a strip across the top whose columns the scene chooses (General: what was
+//! decided, what is to do, what is still open, and the givens apart, never as decisions), then the topics below. A
+//! column with nothing in it is not drawn, and with every column empty there is no strip, only the topics. Statements,
+//! not quotes; no small talk, no repeats, the numbers kept, nothing made up.
 
 use crate::sound::{self, Term};
 use alcyo_board::graph::{parse_ops, Graph};
@@ -54,6 +59,11 @@ impl Scene {
         raw.and_then(Value::as_str).map_or(Self::General, Self::from_id)
     }
 
+    /// The columns of the board's top strip in this scene, in order: the pack's, or General's.
+    pub fn strip(self) -> &'static [Column] {
+        self.pack().map_or_else(general_strip, |p| p.strip.as_slice())
+    }
+
     pub fn pack(self) -> Option<&'static Pack> {
         let all = packs();
         match self {
@@ -91,6 +101,77 @@ pub struct TermList {
     pub terms: Vec<String>,
 }
 
+/// What a column of the board's top strip holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// What the meeting settled: the chair decided it or the room agreed; never one person's view.
+    Decision,
+    /// A task someone is to do.
+    Action,
+    /// A question the meeting raised and left open.
+    Open,
+    /// A condition given from outside (a brief's budget or target): shown apart, never as a decision.
+    Given,
+    /// Something stuck that holds up work.
+    Blocker,
+    /// A dated step of the plan.
+    Milestone,
+    /// What a lesson stresses.
+    Key,
+    /// A student's question, with its answer.
+    Question,
+    /// A student or matter to come back to.
+    Followup,
+}
+
+impl Role {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Decision => "decision",
+            Self::Action => "action",
+            Self::Open => "open",
+            Self::Given => "given",
+            Self::Blocker => "blocker",
+            Self::Milestone => "milestone",
+            Self::Key => "key",
+            Self::Question => "question",
+            Self::Followup => "followup",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        [Self::Decision, Self::Action, Self::Open, Self::Given, Self::Blocker, Self::Milestone, Self::Key, Self::Question, Self::Followup].into_iter().find(|r| r.id() == id)
+    }
+}
+
+/// A column of the board's top strip: what it holds and its title in either language.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Column {
+    pub role: Role,
+    pub zh: String,
+    pub en: String,
+}
+
+impl Column {
+    pub fn title(&self, english: bool) -> &str {
+        if english {
+            &self.en
+        } else {
+            &self.zh
+        }
+    }
+}
+
+/// The strip of a meeting with no pack: decided, to do, open, and the givens apart.
+fn general_strip() -> &'static [Column] {
+    static STRIP: OnceLock<Vec<Column>> = OnceLock::new();
+    STRIP.get_or_init(|| {
+        let column = |role, zh: &str, en: &str| Column { role, zh: zh.into(), en: en.into() };
+        vec![column(Role::Decision, "决定", "Decided"), column(Role::Action, "待办", "To do"), column(Role::Open, "未决", "Open"), column(Role::Given, "已给定", "Given")]
+    })
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct Pack {
     pub id: String,
@@ -98,6 +179,8 @@ pub struct Pack {
     pub people: usize,
     /// The parts a summary of this kind of meeting is laid out in.
     pub summary: Both<Vec<String>>,
+    /// The columns of the board's top strip, in order ([`Scene::strip`]).
+    pub strip: Vec<Column>,
     /// What the line-by-line prompt is told about this kind of meeting, with a few examples.
     pub guide: Both<String>,
     /// An example board, as the board model's commands: shown in the pack, and a check that the board can draw
@@ -404,6 +487,34 @@ mod tests {
             assert_eq!(names.len(), before, "{}: no term twice", s.id());
             assert!((1..=MOST_PEOPLE).contains(&pack.people));
             assert!(pack.guide.zh.chars().count() < 450 && pack.guide.en.chars().count() < 700, "the guide stays short");
+        }
+    }
+
+    #[test]
+    fn every_scene_has_its_strip_and_the_live_board_names_its_columns() {
+        let roles = |s: Scene| s.strip().iter().map(|c| c.role).collect::<Vec<_>>();
+        assert_eq!(roles(Scene::General), [Role::Decision, Role::Action, Role::Open, Role::Given]);
+        assert_eq!(roles(Scene::Engineering), [Role::Decision, Role::Open, Role::Action]);
+        assert_eq!(roles(Scene::Team), [Role::Decision, Role::Blocker, Role::Milestone]);
+        assert_eq!(roles(Scene::Education), [Role::Key, Role::Question, Role::Action, Role::Followup]);
+        for s in Scene::ALL {
+            for english in [false, true] {
+                let titles: Vec<&str> = s.strip().iter().map(|c| c.title(english)).collect();
+                let mut distinct = titles.clone();
+                distinct.dedup();
+                assert_eq!(distinct.len(), titles.len(), "{s:?}");
+                assert!(s.strip().iter().all(|c| Role::from_id(c.role.id()) == Some(c.role)));
+            }
+            let Some(pack) = s.pack() else { continue };
+            // The line-by-line board writes into topics named as the columns, so a strip column is a topic already
+            // there; a key point is a mark, not a topic.
+            for english in [false, true] {
+                let example = pack.example(english);
+                for column in pack.strip.iter().filter(|c| c.role != Role::Key) {
+                    assert!(pack.guide.get(english).contains(&format!("「{}」", column.title(english))), "{}: the guide names {}", s.id(), column.title(english));
+                    assert!(example.nodes.iter().any(|n| n.label == column.title(english)), "{}: the example has {}", s.id(), column.title(english));
+                }
+            }
         }
     }
 

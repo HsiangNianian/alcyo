@@ -17,9 +17,26 @@
    "Actions"
   ]
  },
+ "strip": [
+  {
+   "role": "decision",
+   "zh": "结论",
+   "en": "Decision"
+  },
+  {
+   "role": "open",
+   "zh": "开放问题",
+   "en": "Open questions"
+  },
+  {
+   "role": "action",
+   "zh": "行动项",
+   "en": "Actions"
+  }
+ ],
  "guide": {
-  "zh": "这场会是研发脑暴（架构、方案、算法）。板书多画这些：\n- 组件和数据流画成流程图，动作写在连线上；数据库 I 数据库，App I 手机\n- 每个方案起一个话题，优缺点写成 L 「+ 离线也能合并」 L 「− 必须在线」，再 G 「方案」 方案甲 方案乙\n- 选定的 M 圈出 注 「就它」；放弃的 M 划掉\n- 还没想好的写 Q；复杂度写 F 「O(n log n)」\n- TODO 一项一条 L，写上谁，I 待办\n这类会常分：背景 / 方案 / 结论",
-  "en": "This meeting is an engineering brainstorm (architecture, approaches, algorithms). The board draws more of:\n- components and data flow as a flow chart, the action on the link; a database I 数据库, an app I 手机\n- one topic per option, pros and cons as L 「+ merges offline」 L 「− online only」, then G 「Options」 optionA optionB\n- the chosen one M 圈出 注 「this one」; a dropped one M 划掉\n- what is not worked out yet as Q; complexity as F 「O(n log n)」\n- TODOs one L each with who, I 待办\nUsual parts: Background / Options / Decision"
+  "zh": "这场会是研发脑暴（架构、方案、算法）。板书多画这些：\n- 组件和数据流画成流程图，动作写在连线上；数据库 I 数据库，App I 手机\n- 每个方案起一个话题，优缺点写成 L 「+ 离线也能合并」 L 「− 必须在线」，再 G 「方案」 方案甲 方案乙\n- 选定的 M 圈出 注 「就它」；放弃的 M 划掉\n- 拍板的写 L 「结论：……」挂在「结论」下\n- 还没想好的写 Q 挂在「开放问题」下；复杂度写 F 「O(n log n)」\n- 行动项一项一条 L 挂在「行动项」下，写上谁，I 待办\n这类会常分：背景 / 方案 / 结论",
+  "en": "This meeting is an engineering brainstorm (architecture, approaches, algorithms). The board draws more of:\n- components and data flow as a flow chart, the action on the link; a database I 数据库, an app I 手机\n- one topic per option, pros and cons as L 「+ merges offline」 L 「− online only」, then G 「Options」 optionA optionB\n- the chosen one M 圈出 注 「this one」; a dropped one M 划掉\n- what was settled as L 「Decided: …」 under 「Decision」\n- what is not worked out yet as Q under 「Open questions」; complexity as F 「O(n log n)」\n- actions one L each under 「Actions」 with who, I 待办\nUsual parts: Background / Options / Decision"
  },
  "example": {
   "zh": [
@@ -40,16 +57,18 @@
    "G 「方案」 「方案 A · CRDT」 「方案 B · 服务端排序」",
    "M 「方案 A · CRDT」 圈出 注 「就它」",
    "M 「方案 B · 服务端排序」 划掉",
+   "T 「结论」",
+   "L 「结论」 「结论：先上 CRDT，服务端排序不做」",
    "T 「开放问题」",
    "Q 「开放问题」 「墓碑什么时候清理」",
    "Q 「开放问题」 「快照多久做一次」",
    "T 「复杂度」",
    "F 「复杂度」 「合并 O(n log n)」",
    "K 「合并 O(n log n)」 「n = 操作数」",
-   "T 「TODO」",
-   "L 「TODO」 「小陈 · Redis 压测」",
+   "T 「行动项」",
+   "L 「行动项」 「小陈 · Redis 压测」",
    "I 「小陈 · Redis 压测」 待办",
-   "L 「TODO」 「阿杰 · 选库 Yjs / Automerge」",
+   "L 「行动项」 「阿杰 · 选库 Yjs / Automerge」",
    "I 「阿杰 · 选库 Yjs / Automerge」 待办"
   ],
   "en": [
@@ -70,16 +89,18 @@
    "G 「Options」 「A · CRDT」 「B · server ordering」",
    "M 「A · CRDT」 圈出 注 「this one」",
    "M 「B · server ordering」 划掉",
+   "T 「Decision」",
+   "L 「Decision」 「Decided: CRDT first, no server ordering」",
    "T 「Open questions」",
    "Q 「Open questions」 「when tombstones go」",
    "Q 「Open questions」 「how often to snapshot」",
    "T 「Complexity」",
    "F 「Complexity」 「merge O(n log n)」",
    "K 「merge O(n log n)」 「n = operations」",
-   "T 「TODO」",
-   "L 「TODO」 「Chen · load-test Redis」",
+   "T 「Actions」",
+   "L 「Actions」 「Chen · load-test Redis」",
    "I 「Chen · load-test Redis」 待办",
-   "L 「TODO」 「Jie · Yjs or Automerge」",
+   "L 「Actions」 「Jie · Yjs or Automerge」",
    "I 「Jie · Yjs or Automerge」 待办"
   ]
  },

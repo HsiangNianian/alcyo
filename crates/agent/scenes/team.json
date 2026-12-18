@@ -15,9 +15,26 @@
    "Decisions"
   ]
  },
+ "strip": [
+  {
+   "role": "decision",
+   "zh": "决定",
+   "en": "Decisions"
+  },
+  {
+   "role": "blocker",
+   "zh": "阻塞",
+   "en": "Blockers"
+  },
+  {
+   "role": "milestone",
+   "zh": "里程碑",
+   "en": "Milestones"
+  }
+ ],
  "guide": {
-  "zh": "这场会是团队安排（人手、分工、排期）。板书多画这些：\n- 每个人起一个话题，I 人，任务和日期挂在人下面：L 「陈杰」 「接口 v2 · 7/12」\n- 一件事要等另一件：E 被等的 -> 在等的 : 「等」，如 E 「接口 v2 · 7/12」 -> 「新首页 · 7/16」 : 「等」\n- 里程碑画成一串流程：E 「设计定稿 7/08」 -> 「功能冻结 7/20」，G 「里程碑」 把它们放一组\n- 卡住的写 Q 挂在「阻塞」话题下，M 高亮；谁去解决用 K\n- 定下来的写在「决定」话题下，最要紧的 M 星标；撤回的 M 划掉 注 「不兼了」\n这类会常分：人 / 任务 / 里程碑",
-  "en": "This meeting is team planning (staffing, who does what, schedules). The board draws more of:\n- one topic per person, I 人, their tasks and dates under them: L 「Jie」 「API v2 · 7/12」\n- one task waiting on another: E the awaited -> the waiting : 「waits」\n- milestones as a chain: E 「design done 7/08」 -> 「feature freeze 7/20」, G 「Milestones」 around them\n- what is stuck as Q under a 「Blockers」 topic, M 高亮; who unblocks it as K\n- decisions under a 「Decisions」 topic, the key one M 星标; one taken back M 划掉 注 「not any more」\nUsual parts: People / Tasks / Milestones"
+  "zh": "这场会是团队安排（人手、分工、排期）。板书多画这些：\n- 每个人起一个话题，I 人，任务和日期挂在人下面：L 「陈杰」 「接口 v2 · 7/12」\n- 一件事要等另一件：E 被等的 -> 在等的 : 「等」，如 E 「接口 v2 · 7/12」 -> 「新首页 · 7/16」 : 「等」\n- 里程碑一个一条 L 挂在「里程碑」下，带日期：L 「里程碑」 「功能冻结 7/20」\n- 卡住的写 Q 挂在「阻塞」话题下，M 高亮；谁去解决用 K\n- 定下来的写在「决定」话题下，最要紧的 M 星标；撤回的 M 划掉 注 「不兼了」\n这类会常分：人 / 任务 / 里程碑",
+  "en": "This meeting is team planning (staffing, who does what, schedules). The board draws more of:\n- one topic per person, I 人, their tasks and dates under them: L 「Jie」 「API v2 · 7/12」\n- one task waiting on another: E the awaited -> the waiting : 「waits」\n- milestones one L each under 「Milestones」 with the date: L 「Milestones」 「feature freeze 7/20」\n- what is stuck as Q under a 「Blockers」 topic, M 高亮; who unblocks it as K\n- decisions under a 「Decisions」 topic, the key one M 星标; one taken back M 划掉 注 「not any more」\nUsual parts: People / Tasks / Milestones"
  },
  "example": {
   "zh": [
@@ -39,9 +56,10 @@
    "L 「赵磊 · 测试」 「回归 · 7/24」",
    "E 「接口 v2 · 7/12」 -> 「新首页 · 7/16」 : 「等」",
    "E 「页面联调 · 7/19」 -> 「回归 · 7/24」 : 「等」",
-   "E 「设计定稿 7/08」 -> 「功能冻结 7/20」",
-   "E 「功能冻结 7/20」 -> 「上线 8/01」",
-   "G 「里程碑」 「设计定稿 7/08」 「功能冻结 7/20」 「上线 8/01」",
+   "T 「里程碑」",
+   "L 「里程碑」 「设计定稿 7/08」",
+   "L 「里程碑」 「功能冻结 7/20」",
+   "L 「里程碑」 「上线 8/01」",
    "T 「阻塞」",
    "Q 「阻塞」 「测试机还没到，联调会卡」",
    "M 「测试机还没到，联调会卡」 高亮",
@@ -72,9 +90,10 @@
    "L 「Lei · QA」 「regression · 7/24」",
    "E 「API v2 · 7/12」 -> 「new home · 7/16」 : 「waits」",
    "E 「UI integration · 7/19」 -> 「regression · 7/24」 : 「waits」",
-   "E 「design done 7/08」 -> 「feature freeze 7/20」",
-   "E 「feature freeze 7/20」 -> 「launch 8/01」",
-   "G 「Milestones」 「design done 7/08」 「feature freeze 7/20」 「launch 8/01」",
+   "T 「Milestones」",
+   "L 「Milestones」 「design done 7/08」",
+   "L 「Milestones」 「feature freeze 7/20」",
+   "L 「Milestones」 「launch 8/01」",
    "T 「Blockers」",
    "Q 「Blockers」 「no test devices yet, stalls integration」",
    "M 「no test devices yet, stalls integration」 高亮",
