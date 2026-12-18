@@ -686,7 +686,13 @@ impl Workbench {
             .gap(px(16.))
             .when(self.live.read_only == Some(ViewOnly::ImportedContent), |d| d.child(div().text_size(px(13.)).text_color(rgb(p.warning)).child(t("free-edit-content-is-not"))))
             .child(tiles)
-            .child(div().rounded(px(14.)).overflow_hidden().bg(sheet_cell()).child(row(Some(ExportKind::Wav), "ipad/audio", t("recording-wav"), wav_blocked.unwrap_or(t("exp-wav-short")), wav_blocked.is_none(), true, cx)))
+            // Why it cannot be had goes under the row, whole and at full strength, however narrow the window: the row
+            // itself says what it is, as when it can.
+            .child(
+                div().rounded(px(14.)).overflow_hidden().bg(sheet_cell()).child(row(Some(ExportKind::Wav), "ipad/audio", t("recording-wav"), t("exp-wav-short"), wav_blocked.is_none(), true, cx)).when_some(wav_blocked, |d, why| {
+                    d.child(div().id("export-wav-why").pl(px(53.)).pr(px(14.)).pb(px(10.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.35)).text_color(rgb(p.muted)).child(why))
+                }),
+            )
             .when_some(result, |d, result| d.child(result))
             .child(more)
             .when(open, |d| {
