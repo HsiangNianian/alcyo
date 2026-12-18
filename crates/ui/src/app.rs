@@ -2722,6 +2722,8 @@ struct Workbench {
     lasso: Option<ipad_card::LassoCmd>,
     /// Counts commands, so an answer for one that was put away is dropped.
     lasso_seq: u64,
+    /// Where the last command said over a circle ended, for the next slice of its sentence (ipad_card::circle_gap).
+    circle_tail: Option<ipad_card::CircleTail>,
     /// The reader was at the newest line when the draft came, so the list keeps it in view.
     draft_follow: bool,
     /// When the draft last changed: one that heard only noise gets no sentence, so it goes after a while.
@@ -3771,6 +3773,8 @@ impl Workbench {
     /// With the setting on, a saved meeting keeps what it hears: a file for each time it listens. Where the file for
     /// listening that starts now goes, if one is kept.
     fn keep_for_listening(&mut self) -> Option<PathBuf> {
+        // A new listening: a command before it is no slice of a sentence after.
+        self.circle_tail = None;
         let keep = (self.form.saved.keep_audio && self.editable()).then(|| {
             let start = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
             let name = format!("audio-{start}.opus");
@@ -3786,6 +3790,7 @@ impl Workbench {
     /// the meeting's. Paused (the Lock Screen), the time listened is already counted; the audio kept lasted the
     /// pause too.
     fn listening_stopped(&mut self) {
+        self.circle_tail = None;
         let ms = self.listening_since.take().map(|since| since.elapsed().as_secs_f64() * 1000.0);
         if let Some(ms) = ms {
             self.live.add_recorded(ms);
@@ -3813,6 +3818,7 @@ impl Workbench {
     /// and on again (float.rs, tray.rs). On the iPad it stays open and passes silence: the system keeps the app
     /// running in the background only while it records, and listening could not start again from there.
     fn set_listening_paused(&mut self, pause: bool) {
+        self.circle_tail = None;
         if pause {
             if !self.pipeline.listening() || self.paused {
                 return;
@@ -6246,6 +6252,7 @@ impl Workbench {
         // Another meeting (`show` is only for that: a document added to this one is `reshow`): sound from now on is
         // its, what came before still the one before's, however late it is heard.
         self.pipeline.hear_for_another_meeting();
+        self.circle_tail = None;
         self.paused = false;
         self.editing_title = false;
         // A saved meeting comes on screen quiet: a stray press just now does not start listening (ipad.rs).
@@ -8478,6 +8485,8 @@ impl Workbench {
 
     /// A sentence heard for the meeting: a line of the transcript, and what the board model hears next.
     pub(super) fn hear_sentence(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, said: Option<[u64; 2]>, cx: &mut Context<Self>) {
+        // A line between: the next command is no slice of the last one's sentence.
+        self.circle_tail = None;
         let speaker = self.who_spoke(sentence.voiceprint.as_deref(), sentence.seconds, sentence.slot);
         let also = self.also_speaking(&sentence.also, speaker.as_deref());
         let mut sentence = sentence;
@@ -14763,6 +14772,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     clear_import_pages: false,
                     lasso: None,
                     lasso_seq: 0,
+                    circle_tail: None,
                     draft_follow: false,
                     draft_at: Instant::now(),
                     speaker_chosen: None,
