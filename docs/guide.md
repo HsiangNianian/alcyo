@@ -60,7 +60,7 @@ Click **Circle** in the tool bar under the board, then drag around things on the
 
 ### On the iPad
 
-**Circle.** On the pen rail tap **Lasso**, then draw a loop with Pencil around what to change; draw another to add more. Whatever has its middle inside counts, up to eight. A card comes up saying how many are circled, with their words. With nothing circled, a tap on an empty spot puts the lasso down.
+**Circle.** On the pen rail tap **Lasso**, then draw a loop with Pencil around what to change; draw another to add more. Whatever has its middle inside counts, however many there are. A card comes up saying how many are circled, with their words. With nothing circled, a tap on an empty spot puts the lasso down.
 
 **Tap a button.** The card has **Highlight**, **One topic**, **Note**, **New board** and **Remove**; with only one thing circled, **One topic** becomes **Rename**. **Group** is there when a topic's title or a diagram's box is circled, as only those show a group; plain lines don't. **Remove** takes what is under a thing too, so if something under it isn't circled, nothing is removed and the card asks you to circle that too.
 
@@ -70,11 +70,11 @@ Click **Circle** in the tool bar under the board, then drag around things on the
 - one circled: `rename to “Getting ready”`
 - any time: `note: due Friday`
 
-Tap **Preview** to see what “This will:” lists, then **Apply**. **One topic** first opens a small alert: give the name, check the outline, then tap **Make**.
+Tap **Preview** to see what “This will:” lists, then **Apply**. The buttons and the kinds of line above are handled on the iPad, for any number circled; anything else goes to the model, which takes eight at most: with more circled you are asked to circle fewer, and none of it is sent cut short. **One topic** first opens a small alert: give the name, check the outline, then tap **Make**.
 
 **Cancel and undo.** The × at the card's corner puts the circle away and keeps the lasso in hand. Close a preview any time before you apply it. Anything applied comes back with one **Undo**: the undo button at the bottom, or a Pencil double tap set to Undo (below).
 
-**Say it.** Only after you tap **Voice** on the card is the next sentence a command for that circle, such as “highlight”, “group”, “one topic”, “note”, “new board” or “remove”. That sentence goes into neither the transcript nor the summary. Without it, speech stays part of the meeting. A spoken command still waiting is dropped when you circle again, switch to typing or close the card.
+**Say it.** Only after you tap **Voice** on the card is the next sentence a command for that circle, such as “highlight”, “group”, “one topic”, “note”, “new board” or “remove”. That sentence goes into neither the transcript nor the summary; a command the model has to read takes eight at most here too. Without it, speech stays part of the meeting. A spoken command still waiting is dropped when you circle again, switch to typing or close the card.
 
 **Pencil double tap.** In **Settings › General › Pencil & touch › Double-tap Pencil**, choose **Undo**, **Eraser**, **Show tools** or **Nothing**. A choice you made before is kept through updates; with none made, a double tap takes up the eraser and the next puts it back. **Only Pencil marks the board** is there too: with it on, fingers pan and zoom.
 

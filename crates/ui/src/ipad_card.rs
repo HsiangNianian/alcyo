@@ -667,7 +667,8 @@ impl Workbench {
             }
             ((x0, y0, x1, y1), ink.pointed.clone())
         };
-        let names: Vec<String> = pointed.iter().filter_map(|id| self.live.graph.nodes.iter().find(|n| &n.id == id)).map(|n| n.label.clone()).collect();
+        // The first few names: the line shows no more, however many are circled.
+        let names: Vec<String> = pointed.iter().take(12).filter_map(|id| self.live.graph.nodes.iter().find(|n| &n.id == id)).map(|n| n.label.clone()).collect();
         let (w, labels, least, floor) = self.circle_card_room(f, &pointed);
         let join_label = labels[2];
         let (top, rises, most) = circle_card_place(bounds.1, bounds.3, circle_card_h(w, &labels), least, floor);
@@ -1091,9 +1092,11 @@ impl Workbench {
         }));
         let at = self.lasso.as_ref().map(|l| l.at.get()).unwrap_or_default();
         let utterance = sentence.utterance;
+        // No verb in it, and more circled than the model may be asked about: said, not sent cut down.
+        let too_many = command.is_none() && !super::ipad_circle_edit::model_may_take(pointed.len());
         self.lasso = Some(LassoCmd {
             text: text.clone(),
-            phase: command.as_ref().map_or(Phase::Asking, |c| Phase::Doing(c.verb.clone())),
+            phase: if too_many { Phase::Failed("circle-too-many-for-model") } else { command.as_ref().map_or(Phase::Asking, |c| Phase::Doing(c.verb.clone())) },
             since: Instant::now(),
             pointed: pointed.clone(),
             circle: self.circle_key(),
@@ -1112,6 +1115,7 @@ impl Workbench {
                 })
                 .detach();
             }
+            None if too_many => {}
             None => self.session().command(seq, text, pointed),
         }
         cx.notify();

@@ -878,6 +878,7 @@ circle-edit-not-understood = 沒看懂要改什麼。可以試試「改名為…
 circle-edit-no-model = 連不上模型。「改名為…」「備註…」「高亮」「合為一個主題」不需要模型，仍可使用。
 circle-edit-nothing = 這樣改不會有任何變化。
 circle-edit-outside = 這會改到圈選之外的內容，因此不提供。
+circle-too-many-for-model = 圈中超過 8 項，模型一次最多處理 8 項。卡片上的按鈕仍對全部生效；要交給模型，請縮小範圍重新圈選。
 circle-group-plain-many = 正文不會顯示分組。要把這幾項放在一起，請用：合為一個主題「出門準備」。
 circle-group-plain-one = 正文不會顯示分組。這一項可以改名，例如：改名為「出門準備」。
 circle-remove-uncircled = 還包含未圈中的內容，請一起圈選後再刪除。

@@ -145,6 +145,8 @@ impl Workbench {
                 let ops = self.session().name_command(ops, &text);
                 self.circle_edit_preview(ops, cx);
             }
+            // More than the model may be asked about at once: said, not cut down to what fits.
+            None if !model_may_take(pointed.len()) => self.circle_edit_failed("circle-too-many-for-model", cx),
             None => {
                 self.lasso_seq += 1;
                 let seq = self.lasso_seq;
@@ -355,9 +357,55 @@ fn shade(a: f32) -> gpui_kit::Hsla {
     c
 }
 
+/// What the model may be asked about at once: as many things as a line can point at (`graph::MAX_POINTED`).
+pub(crate) fn model_may_take(circled: usize) -> bool {
+    circled <= alcyo_board::graph::MAX_POINTED
+}
+
+/// What a closed circle keeps of what it took in, in the order taken: on the desktop, where the next line points at
+/// it, the latest eight; on the iPad, where the card acts on it, all of it.
+pub(crate) fn keep_circled(pointed: &mut Vec<String>, ipad: bool) {
+    if !ipad {
+        let over = pointed.len().saturating_sub(alcyo_board::graph::MAX_POINTED);
+        pointed.drain(..over);
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{hears_voice, still_holds};
+    use super::{hears_voice, keep_circled, model_may_take, still_holds};
+
+    /// A topic and ten notes circled at once on the iPad (QA, 3cc2c43): all eleven stay circled for the card, none
+    /// dropped; the model is not asked about them, and nothing is cut to make it fit. On the desktop, where the
+    /// next line points at what is circled, the latest eight as before.
+    #[test]
+    fn a_circle_on_the_ipad_keeps_all_it_took_in() {
+        let eleven: Vec<String> = (1..=11).map(|i| format!("n{i}")).collect();
+        let mut ipad = eleven.clone();
+        keep_circled(&mut ipad, true);
+        assert_eq!(ipad, eleven);
+        assert!(!model_may_take(ipad.len()));
+        let mut desktop = eleven.clone();
+        keep_circled(&mut desktop, false);
+        assert_eq!(desktop, eleven[3..].to_vec());
+        assert!(model_may_take(desktop.len()) && model_may_take(1) && !model_may_take(9));
+    }
+
+    /// Everything the card does locally takes all eleven: made one topic, highlighted, and removed only with all
+    /// under them circled, each as one change.
+    #[test]
+    fn eleven_circled_are_all_acted_on() {
+        let mut g = Graph::default();
+        let notes: String = (1..=10).map(|i| format!("\nK n1 「备注{i}」")).collect();
+        g.apply(&parse_ops(&format!("T 「出行」{notes}\nT 「午餐」")));
+        let circled: Vec<String> = (1..=11).map(|i| format!("n{i}")).collect();
+        assert!(g.own_roots(&circled).is_ok_and(|r| r == ["n1"]), "the title with its ten notes: one of its own");
+        let marks: Vec<_> = circled.iter().map(|id| alcyo_board::graph::Op::M(alcyo_board::graph::Ref::Id(id.clone()), "高亮".into(), None)).collect();
+        assert_eq!(alcyo_agent::lasso::held_to_circle(&g, marks.clone(), &circled).map(|o| o.len()), Ok(11));
+        let remove = vec![alcyo_board::graph::Op::D(alcyo_board::graph::Ref::Id("n1".into()))];
+        assert!(alcyo_agent::lasso::held_to_circle(&g, remove.clone(), &circled).is_ok(), "all under it circled");
+        assert_eq!(alcyo_agent::lasso::held_to_circle(&g, remove, &circled[..8]), Err(3), "the eight a cut would have kept");
+    }
     use alcyo_board::graph::{parse_ops, Graph};
 
     /// A request holds only for its own meeting, page and circle, and only while what it circled is as it was: a reply

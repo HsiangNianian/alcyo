@@ -762,6 +762,7 @@ circle-edit-not-understood = Couldn’t tell what to change. Try “rename to �
 circle-edit-no-model = The model couldn’t be reached. “Rename to …”, “note: …”, “highlight” and “one topic” still work without it.
 circle-edit-nothing = That changes nothing here.
 circle-edit-outside = That would reach past what is circled, so it is not offered.
+circle-too-many-for-model = More than 8 are circled, and the model takes 8 at most. The card’s buttons still work on all of them; to ask the model, circle fewer.
 circle-group-plain-many = Plain text shows no group. To put these together: one topic “Getting ready”.
 circle-group-plain-one = Plain text shows no group. This one can be renamed, e.g. rename to “Getting ready”.
 circle-remove-uncircled = This also holds things not circled. Circle them too, then remove.
