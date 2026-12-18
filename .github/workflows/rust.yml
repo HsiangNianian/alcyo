@@ -1,339 +1,91 @@
+# QA only (qa/zip-staple, never merged): not the project's workflow. Run by hand:
+#   gh workflow run rust.yml --ref qa/zip-staple
+#
+# Tries the release's new Mac zip step (packaging/macos/sign.sh staple_zip, as notarize-wait.sh calls it once
+# Apple has accepted) on v0.36.4's two published Mac zips, one after the other on one macOS 26 runner: each is
+# downloaded from the Release's own address and must have its known SHA-256 before anything else; staple_zip
+# then staples the app's ticket (which Apple already has from 0.36.4's notarized disk image) into a new zip.
+# The downloaded zip must be unchanged, and the new one, unpacked again, must hold Alcyo.app alone with its
+# signature checking (codesign), its ticket there (stapler validate), the same code directory hash as the
+# published app, and Gatekeeper accepting it (spctl --assess, what it judged by said).
+#
+# No certificate, key, signing, submission to Apple, upload or release: the token reads this checkout only,
+# and is not kept. Nothing is run from the zips; the apps are not opened. A short result per zip is printed.
 name: Rust
 
 on:
-  push:
-    branches: [main]
-    paths: &paths
-      - 'crates/**'
-      - 'assets/**'
-      # The cases the crates' tests read.
-      - 'eval/follow-cases.json'
-      - 'eval/phonetic-cases.json'
-      - 'eval/summary-cases.json'
-      - 'packaging/**'
-      - 'scripts/build-apple-speech.sh'
-      - 'scripts/ios-check.sh'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      # Which prebuilt libraries are linked, and their checksums.
-      - '.cargo/**'
-      - 'LICENSE'
-      - '.github/workflows/rust.yml'
-      # The website and the web demo, and documents, have their own workflow or none.
-      - '!crates/site/**'
-      - '!crates/site-gen/**'
-      - '!crates/demo/**'
-      - '!crates/asr-eval/**'
-      - '!**/README.md'
-  pull_request:
-    paths: *paths
-  # Run by hand to build the Mac packages as a release would, notarized too, without publishing anything.
   workflow_dispatch:
 
-# A pull request pushed again stops the run for what it replaced; runs on main all finish.
-concurrency:
-  group: rust-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
 
 jobs:
-  # Which jobs what changed concerns: the crates' tests for the crates, and each platform's package for
-  # the app and that platform's packaging. The workflow's own paths leave out what concerns none.
-  changes:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      core: ${{ steps.filter.outputs.core }}
-      linux: ${{ steps.filter.outputs.linux }}
-      macos: ${{ steps.filter.outputs.macos }}
-      ios: ${{ steps.filter.outputs.ios }}
-      windows: ${{ steps.filter.outputs.windows }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        id: filter
-        with:
-          predicate-quantifier: some-with-excludes
-          filters: |
-            # What the app is built from. The evaluation crate and the website's are not part of it.
-            app: &app
-              - 'crates/**'
-              - 'assets/**'
-              - 'Cargo.toml'
-              - 'Cargo.lock'
-              - '.cargo/**'
-              - '.github/workflows/rust.yml'
-              - '!crates/site/**'
-              - '!crates/site-gen/**'
-              - '!crates/demo/**'
-              - '!crates/asr-eval/**'
-              - '!**/README.md'
-            # The crates the core job tests, and the cases their tests read; not the window or audio.
-            core:
-              - *app
-              - 'eval/follow-cases.json'
-              - 'eval/phonetic-cases.json'
-              - 'eval/summary-cases.json'
-              - '!crates/ui/**'
-              - '!crates/audio/**'
-            linux:
-              - *app
-              - 'LICENSE'
-              - 'packaging/models.sh'
-              - 'packaging/icons/**'
-              - 'packaging/linux/**'
-            macos:
-              - *app
-              - 'LICENSE'
-              - 'packaging/models.sh'
-              - 'packaging/icons/**'
-              - 'packaging/macos/**'
-              - 'scripts/build-apple-speech.sh'
-            ios:
-              - *app
-              - 'LICENSE'
-              - 'packaging/models.sh'
-              - 'packaging/icons/**'
-              - 'packaging/ios/**'
-              - 'scripts/ios-check.sh'
-            windows:
-              - *app
-              - 'LICENSE'
-              - 'packaging/models.sh'
-              - 'packaging/icons/**'
-              - 'packaging/windows/**'
-
-  core:
-    name: core crates
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      # The window and audio crates need system libraries and native downloads, and have no tests yet.
-      - run: cargo run -q -p alcyo-tools -- fetch pdfium
-      - run: cargo test -p alcyo-board -p alcyo-agent -p alcyo-meetings -p alcyo-models -p alcyo-export -p alcyo-import -p alcyo-update -p alcyo-tools -p alcyo-keep
-      - name: Check the recorded boards for layout defects
-        run: cargo run --release -p alcyo-tools -- check . --all-demos --tidy
-
-  package:
-    name: linux package
-    needs: changes
-    if: needs.changes.outputs.linux == 'true'
-    # An older base than developers use, so the package runs on more distributions.
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
-            libwayland-dev libx11-xcb-dev libxcb1-dev libvulkan-dev libasound2-dev libssl-dev libzstd-dev libfontconfig-dev libfreetype-dev
-      - name: Cache voice models
-        uses: actions/cache@v4
-        with:
-          path: resources/voice
-          key: voice-${{ hashFiles('crates/models/src/voice/catalogue.rs') }}
-      - name: Cache the meeting search model
-        uses: actions/cache@v4
-        with:
-          path: resources/search
-          key: search-${{ hashFiles('crates/models/src/lib.rs') }}
-      # The script ends by running the packaged app's self-check.
-      - run: sh packaging/linux/package.sh
-      # The package carries only the voice detector; the tests below hear with every model.
-      - run: target/release/alcyo-tools fetch voice
-      # Its own target folder: the cache keeps compiled crates but not the speech library they were
-      # built against, so rebuilding that crate in the restored folder cannot find it.
-      - name: How speech is heard, with every voice pack
-        run: cargo test -p alcyo-audio
-        env:
-          ALCYO_VOICE_DIR: ${{ github.workspace }}/resources/voice
-          CARGO_TARGET_DIR: ${{ runner.temp }}/audio-tests
-      - name: Install from the package and check again
-        run: |
-          mkdir unpacked
-          tar -xzf target/package/alcyo-*-linux.tar.gz -C unpacked
-          PREFIX="$PWD/prefix" sh unpacked/*/install.sh
-          rm -rf unpacked
-          prefix/bin/alcyo --self-check
-      - uses: actions/upload-artifact@v4
-        with:
-          name: alcyo-linux
-          path: target/package/*.tar.gz
-          retention-days: 14
-
-  macos:
-    name: macos package (${{ matrix.runner }})
-    needs: changes
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.macos == 'true'
-    # No Mac is at hand during development, so this is what tells whether it builds and starts at all.
-    strategy:
-      fail-fast: false
-      matrix:
-        # Apple silicon, then Intel.
-        runner: [macos-26, macos-15-intel]
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v4
-      # SpeechAnalyzer needs the macOS 26 SDK, which the Intel image may carry beside an older default.
-      - name: Use the newest Xcode
-        run: |
-          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-          [ -z "$xcode" ] || sudo xcode-select -s "$xcode"
-          xcrun --show-sdk-version
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Cache voice models
-        uses: actions/cache@v4
-        with:
-          path: resources/voice
-          key: voice-${{ hashFiles('crates/models/src/voice/catalogue.rs') }}
-      - name: Cache the meeting search model
-        uses: actions/cache@v4
-        with:
-          path: resources/search
-          key: search-${{ hashFiles('crates/models/src/lib.rs') }}
-      # The script ends by running each packaged app's self-check, and builds and self-tests the Apple speech helper.
-      # Signed whenever the certificate is there (not for pull requests from forks); notarized only when run by
-      # hand, as that takes minutes per package.
-      - run: sh packaging/macos/package.sh
-        env:
-          NOTARIZE: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
-          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
-          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
-      # The package carries only the voice detector; the tests below hear with every model, fetched after
-      # packaging so none of them goes into the app.
-      - run: target/release/alcyo-tools fetch voice
-      - name: Core crates and speech, with every voice pack
-        run: cargo test -p alcyo-board -p alcyo-agent -p alcyo-meetings -p alcyo-models -p alcyo-audio
-        env:
-          ALCYO_VOICE_DIR: ${{ github.workspace }}/resources/voice
-          CARGO_TARGET_DIR: ${{ runner.temp }}/macos-tests
-      - name: The system's video and sound encoders, for the MP4 video
-        run: cargo test -p alcyo-export apple
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/macos-tests
-      # The disk image holds the same app as the zip, so only one is kept: the image when the build was signed,
-      # the zip when it was not (pull requests from forks have no certificate).
-      - name: Keep one copy of each package
-        run: if ls target/package/*.dmg target/package/notarized/*.dmg 2>/dev/null | grep -q .; then rm -f target/package/*.zip; fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: alcyo-${{ matrix.runner }}
-          path: |
-            target/package/*.zip
-            target/package/*.dmg
-            target/package/notarized/*.dmg
-          retention-days: 14
-
-  # Which crates build for the iPad (#41). Nothing ships for it yet: the table in the run's summary shows what
-  # stands in the way, and MUST keeps the crates that build from breaking.
-  ios:
-    name: ipados check
-    needs: changes
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.ios == 'true'
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v4
-      # The iOS 27 SDK, for the iPad's own sound (ScreenCaptureKit), comes with Xcode 27, which GitHub has on its
-      # own image (the xcode-27 label), not on macos-26. The app still runs from iPadOS 17 (min_os in package.sh).
-      - name: Use Xcode 27
-        run: |
-          ls -d /Applications/Xcode*.app
-          xcode=$(ls -d /Applications/Xcode_27.*.app /Applications/Xcode_27.app 2>/dev/null | sort -V | tail -1)
-          [ -z "$xcode" ] || sudo xcode-select -s "$xcode"
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
-          # Newer Xcode images leave the Metal Toolchain out, and gpui's build script needs `metal` before any
-          # later step runs; fetch it here when it cannot run.
-          xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ios-xcode27
-      # The widget extension and the app's App Intents metadata first, as they take a minute where the rest takes many.
-      - name: Build the widget extension
-        run: sh packaging/ios/widgets/build.sh 0.0.0 0
-      - run: sh scripts/ios-check.sh
-        env:
-          # Every crate of the app.
-          MUST: alcyo-board alcyo-models alcyo-fonts alcyo-meetings alcyo-export alcyo-search alcyo-share alcyo-keep alcyo-update alcyo-import alcyo-llama alcyo-agent alcyo-audio alcyo-ui
-      # The Metal shaders the iPad's local model carries as source, compiled for the iPad at the app's deployment
-      # target by this Xcode. iPadOS compiles them itself when the model starts; local-model.yml also tries the
-      # compilers of macOS 15 and the one the app uses at runtime.
-      - name: The local model's Metal shaders, for the iPad
-        run: |
-          sh scripts/check-metal-shaders.sh shipped ios-arm64 metal-src
-          sh scripts/check-metal-shaders.sh compile metal-src ios
-      - name: Cache voice models
-        uses: actions/cache@v4
-        with:
-          path: resources/voice
-          key: voice-${{ hashFiles('crates/models/src/voice/catalogue.rs') }}
-      - name: Cache the meeting search model
-        uses: actions/cache@v4
-        with:
-          path: resources/search
-          key: search-${{ hashFiles('crates/models/src/lib.rs') }}
-      # The whole app, signed when the certificate is there, but never sent to TestFlight from here: App Store
-      # Connect only checks that it would take it (VALIDATE).
-      - name: Build the iPad app
-        run: sh packaging/ios/package.sh
-        env:
-          VALIDATE: 1
-          IOS_CERT_P12: ${{ secrets.IOS_CERT_P12 }}
-          IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
-          IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
-          IOS_WIDGET_PROFILE: ${{ secrets.IOS_WIDGET_PROFILE }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
-      # The bundle's layout, the extension in step with the app, and both signatures with their entitlements.
-      - name: Check the app, its widget extension and their signatures
-        run: sh packaging/ios/check-bundle.sh target/package/*-ipados.ipa
-        env:
-          SIGNED: ${{ secrets.IOS_CERT_P12 != '' && secrets.IOS_PROFILE != '' && '1' || '0' }}
-
-  windows:
-    name: windows package
-    needs: changes
-    if: needs.changes.outputs.windows == 'true'
-    # No Windows machine is at hand either; this is the first sign of whether it builds and starts.
-    runs-on: windows-2022
+  staple:
+    name: v0.36.4's Mac zips, stapled as the release now does
+    runs-on: macos-26
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Cache voice models
-        uses: actions/cache@v4
         with:
-          path: resources/voice
-          key: voice-${{ hashFiles('crates/models/src/voice/catalogue.rs') }}
-      - name: Cache the meeting search model
-        uses: actions/cache@v4
-        with:
-          path: resources/search
-          key: search-${{ hashFiles('crates/models/src/lib.rs') }}
-      - run: sh packaging/windows/package.sh
-      # Media Foundation's encoders make a short clip, which Media Foundation then plays back, and ffprobe reads when
-      # the image has it.
-      - name: The system's video and sound encoders, for the MP4 video
-        run: cargo test -p alcyo-export media_foundation -- --nocapture
-      - uses: actions/upload-artifact@v4
-        with:
-          name: alcyo-windows
-          path: target/package/*.zip
-          retention-days: 14
+          persist-credentials: false
+
+      - name: Download, check, staple, check again
+        run: |
+          set -uo pipefail
+          root="$RUNNER_TEMP/zip staple qa"
+          rm -rf "$root" && mkdir -p "$root"
+          base=https://github.com/HsiangNianian/alcyo/releases/download/v0.36.4
+          # A command stopped after <seconds> (perl's alarm, which the runner has): its exit, 142 when stopped.
+          bounded() { local limit=$1; shift; perl -e 'alarm shift; exec @ARGV or exit 127' "$limit" "$@"; }
+          cdhash() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p' | head -n 1; }
+          sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+          say() { echo "$line $*"; echo "- $line $*" >> "$GITHUB_STEP_SUMMARY"; }
+          failed=0
+          for arch in x86_64 arm64; do
+            case $arch in
+              x86_64) want=46cc545c3e77ec991cf9ba203e8d4ce600669119b9b1c2c348fbcc9b9ae9653e ;;
+              arm64) want=1ae5263c1ad982117536985be5f7026ad0237672736bfbe05ceb6312d0809485 ;;
+            esac
+            name="alcyo-0.36.4-$arch-macos.zip"
+            dir="$root/$arch build"
+            mkdir -p "$dir/downloaded" "$dir/published app" "$dir/stapled" "$dir/check"
+            zip="$dir/downloaded/$name" out="$dir/stapled/$name"
+            line="arch=$arch"
+            if ! bounded 600 curl -fsSL --retry 3 -o "$zip" "$base/$name"; then say "download=FAILED"; failed=1; continue; fi
+            # The known file, before anything is done with it.
+            if [ "$(sha "$zip")" != "$want" ]; then say "sha256=WRONG"; failed=1; continue; fi
+            line="$line sha256=ok"
+            # The published app's code directory hash, from a copy unpacked apart.
+            published=""
+            ditto -x -k "$zip" "$dir/published app" && published=$(cdhash "$dir/published app/Alcyo.app")
+            [ -n "$published" ] || { say "published_cdhash=UNREADABLE"; failed=1; continue; }
+            # The release's own function, sourced as notarize-wait.sh sources it, in plain sh: a ticket not to be
+            # had yet is tried again, three times half a minute apart, as the release does.
+            stapled=FAILED
+            for try in 1 2 3; do
+              if bounded 300 sh -c 'root=$1; . "$root/packaging/macos/sign.sh" && staple_zip "$2" "$3"' qa "$GITHUB_WORKSPACE" "$zip" "$out"; then stapled="ok(try:$try)"; break; fi
+              [ "$try" = 3 ] || sleep 30
+            done
+            line="$line staple_zip=$stapled"
+            if [ "$(sha "$zip")" = "$want" ]; then line="$line downloaded_zip=unchanged"; else line="$line downloaded_zip=CHANGED"; failed=1; fi
+            if [ "$stapled" = FAILED ] || [ ! -f "$out" ]; then say "result=FAILED"; failed=1; continue; fi
+            # Nothing left beside the zip in its folder: staple_zip's working folder went.
+            if [ "$(ls -A "$dir/stapled")" = "$name" ]; then line="$line leftovers=none"; else line="$line leftovers=FOUND"; failed=1; fi
+            # The new zip as a user would unpack it, checked with the system's own tools.
+            if ! ditto -x -k "$out" "$dir/check" || [ "$(ls -A "$dir/check")" != Alcyo.app ]; then say "unpacked=NOT-ALCYO.APP-ALONE"; failed=1; continue; fi
+            app="$dir/check/Alcyo.app"
+            if codesign --verify --strict --deep "$app" > /dev/null 2>&1; then line="$line codesign=ok"; else line="$line codesign=FAILED"; failed=1; fi
+            if xcrun stapler validate "$app" > /dev/null 2>&1; then line="$line stapled=yes"; else line="$line stapled=NO"; failed=1; fi
+            if [ "$(cdhash "$app")" = "$published" ]; then line="$line cdhash=same"; else line="$line cdhash=DIFFERS"; failed=1; fi
+            start=$(date +%s)
+            bounded 180 spctl --assess --type execute --verbose=4 "$app" > "$dir/assess.txt" 2>&1
+            code=$?
+            # What Gatekeeper judged by, and nothing else of what it printed: no path.
+            source=$(sed -n 's/^source=//p' "$dir/assess.txt" | head -n 1 | tr -cd '[:alnum:] ._()-' | cut -c1-60)
+            if [ "$code" = 0 ]; then line="$line gatekeeper=accepted"; else line="$line gatekeeper=REJECTED(exit:$code)"; failed=1; fi
+            say "source:$source secs:$(($(date +%s) - start))"
+          done
+          exit $failed
