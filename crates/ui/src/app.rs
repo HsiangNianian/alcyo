@@ -171,6 +171,22 @@ enum Mic {
 }
 
 /// Where sound comes from, named in a word or two.
+#[derive(Debug, PartialEq)]
+enum Closing<E> {
+    Go,
+    Stay(E),
+}
+
+/// Whether the app goes once the meeting was saved, or tried: it stays the first time a save fails, so why is seen;
+/// closed again after that (`refused`), it goes even if the save fails again, so a disk that will not write never
+/// keeps it open. The save is tried each time, so what was said since is not left out when it can be written.
+fn closing_saved<E>(saved: Result<(), E>, refused: bool) -> Closing<E> {
+    match saved {
+        Err(error) if !refused => Closing::Stay(error),
+        _ => Closing::Go,
+    }
+}
+
 /// Whether showing the meeting `shown` makes sound heard from now on another meeting's than `heard` (the one it was
 /// heard for): not when it is the same meeting shown afresh, as an import into it.
 fn another_meeting_heard(shown: &str, heard: &str) -> bool {
@@ -8059,13 +8075,11 @@ impl Workbench {
 
     /// On closing: save, and if that fails keep the window open once so the user can see why.
     fn closing(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.close_refused {
-            return true;
-        }
         // A key typed in Settings, its pause not yet over, is kept before the app goes.
         self.keep_typed_key(cx);
         // Listening stops before the meeting is saved, and its last sentences, still being heard, come to it first:
-        // the window stays, and the app quits by itself once they have (tail_wait.rs).
+        // the window stays, and the app quits by itself once they have (tail_wait.rs). So too after a save that
+        // failed was said: listening may have gone on since.
         if self.pipeline.listening() {
             self.toggle_mic();
         }
@@ -8074,13 +8088,15 @@ impl Workbench {
             return false;
         }
         self.count_listening();
-        if let Err(error) = self.flush() {
-            self.close_refused = true;
-            self.notice = Some(crate::ta!("not-saved-so-the-window", error = format!("{error}")));
-            cx.notify();
-            return false;
+        match closing_saved(self.flush(), self.close_refused) {
+            Closing::Go => true,
+            Closing::Stay(error) => {
+                self.close_refused = true;
+                self.notice = Some(crate::ta!("not-saved-so-the-window", error = format!("{error}")));
+                cx.notify();
+                false
+            }
         }
-        true
     }
 }
 
@@ -14176,6 +14192,15 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_save_that_failed_once_is_tried_again_and_never_keeps_the_app_open_twice() {
+        use super::{closing_saved, Closing};
+        assert_eq!(closing_saved::<&str>(Ok(()), false), Closing::Go);
+        assert_eq!(closing_saved(Err("disk full"), false), Closing::Stay("disk full"), "said once");
+        assert_eq!(closing_saved::<&str>(Ok(()), true), Closing::Go, "saved this time");
+        assert_eq!(closing_saved(Err("disk full"), true), Closing::Go, "failing again, it still goes");
+    }
+
     #[test]
     fn an_import_into_the_meeting_keeps_its_last_sentences_its_own() {
         use super::another_meeting_heard;
