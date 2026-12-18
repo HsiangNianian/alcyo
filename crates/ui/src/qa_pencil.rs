@@ -6,7 +6,8 @@
 //! handed to the app's own handler (`ipad_pencil_action`) as UIKit would hand it: the default setting puts the
 //! eraser in hand. The eraser is dragged across two of the strokes through the same calls a touch makes
 //! (`tool_down`, `tool_drag`, `rub_live(false)`), looked at mid-drag, before it lifts; then it lifts (`tool_up`), a
-//! second double tap gives back the pen, and one undo is taken.
+//! second double tap gives back the pen, and one undo is taken. Mid-drag the eraser rubs the session's board and the
+//! board drawn (`rub_live`), the meeting only once it lifts (`rub_settle`): each is checked for what it should hold.
 //!
 //! Each look prints the zoom and view, the raster level the board is drawn at, how many strokes there are, whether
 //! the eraser is mid-drag and where it is, and where the words in view are on screen, for pixel comparison of the
@@ -30,6 +31,8 @@ struct Check {
     /// The strokes before the eraser, and the first point of the one it never crosses.
     before: Option<serde_json::Value>,
     untouched: Option<[f64; 2]>,
+    /// The first point of each of the three strokes, in the order drawn, to tell them apart on any board.
+    firsts: Vec<[f64; 2]>,
     results: Vec<(String, bool)>,
 }
 
@@ -37,7 +40,7 @@ const SETTLE: Duration = Duration::from_secs(3);
 /// As the keyboard check (qa/ipad-circle-keyboard-038, 7bb2f1d): once a screenshot took 104 s.
 const SHOT_WAIT: Duration = Duration::from_secs(210);
 const SHOTS: usize = 4;
-const CHECKS: usize = 14;
+const CHECKS: usize = 15;
 /// 250%, as the zoom chip says it (`k × 100`).
 const ZOOM: f32 = 2.5;
 /// The strokes, below the word, in screen points from it: far enough apart that the eraser (`hand::reach_of`, some
@@ -135,7 +138,7 @@ impl Workbench {
         }
         let mut guard = CHECK.lock().expect("qa lock");
         let now = Instant::now();
-        let check = guard.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, at: None, view: None, words: vec![], before: None, untouched: None, results: vec![] });
+        let check = guard.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, at: None, view: None, words: vec![], before: None, untouched: None, firsts: vec![], results: vec![] });
         if check.step >= 13 {
             return;
         }
@@ -249,6 +252,7 @@ impl Workbench {
                 check.words = self.qa_words();
                 check.before = Some(self.qa_strokes());
                 check.untouched = strokes.get(2).and_then(|s| s.points.first().copied());
+                check.firsts = strokes.iter().filter_map(|s| s.points.first().copied()).collect();
                 ok(check, "the double tap's setting is its default, the eraser", self.form.saved.pencil_double_tap == "eraser");
                 ok(check, "a double tap puts the eraser in hand, the pen kept to come back to", tool == Some(Tool::Eraser) && self.ipad.rail.before_eraser == Some(Tool::Pen));
                 ok(check, "zoomed to 250%", (view_now.k - ZOOM).abs() < 1e-3);
@@ -269,7 +273,22 @@ impl Workbench {
             5 => {
                 let mid = self.ink.borrow().scribble.is_some() && self.rubbing.is_some();
                 ok(check, "mid-drag: the eraser still down, rubbing", mid);
-                ok(check, "mid-drag: the first stroke already gone, two left", strokes.len() == STROKES.len() - 1);
+                // Rubbed as it goes on the session's board and the board drawn; the meeting takes it once lifted.
+                let session = self.session().board().annotations();
+                let drawn = self.ink.borrow().graph.as_ref().map(|g| g.annotations()).unwrap_or_default();
+                let which = |list: &[alcyo_board::graph::Annotation]| check.firsts.iter().map(|p0| list.iter().any(|s| s.points.first() == Some(p0))).collect::<Vec<_>>();
+                let (in_session, in_drawn, in_meeting) = (which(&session[..]), which(&drawn[..]), which(&strokes[..]));
+                println!(
+                    "{}",
+                    serde_json::json!({ "qa_pencil": "mid-drag strokes", "session": session.len(), "drawn": drawn.len(), "meeting": strokes.len(),
+                        "kept_in_session": in_session, "kept_in_drawn": in_drawn, "kept_in_meeting": in_meeting })
+                );
+                let three = check.firsts.len() == STROKES.len();
+                let first_gone = |kept: &[bool], len: usize| three && kept == [false, true, true] && len == STROKES.len() - 1;
+                let rubbed = first_gone(&in_session, session.len()) && first_gone(&in_drawn, drawn.len());
+                let held = three && in_meeting.iter().all(|k| *k) && strokes.len() == STROKES.len();
+                ok(check, "mid-drag: the first stroke already gone, two left, on the session's board and the board drawn", rubbed);
+                ok(check, "mid-drag: the meeting still holds all three until the eraser lifts", held);
                 ok(check, "mid-drag: the view and the words as they were", same_view(check) && words_kept(self, check));
                 look(self, check, "erasing, not lifted", "02-erasing");
             }

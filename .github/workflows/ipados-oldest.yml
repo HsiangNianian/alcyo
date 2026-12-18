@@ -186,6 +186,14 @@ jobs:
             [ -s "pencil-$shot.png" ] || { echo "::error::NOT VERIFIED: no screenshot for step $shot"; failed=1; }
             grep '"shot ack"' pencil.log | grep "\"shot\":\"$shot\"" | grep -q '"ack":true' || { echo "::error::NOT VERIFIED: the app did not have screenshot $shot before its next step"; failed=1; }
           done
+          # Mid-drag, once: the session's board and the board drawn without the first stroke, the meeting with all three.
+          echo "--- mid-drag strokes: the session's board, the board drawn, the meeting (2, 2, 3 expected) ---"
+          mid=$(grep '"qa_pencil":"mid-drag strokes"' pencil.log || true)
+          echo "$mid"
+          [ "$(printf '%s' "$mid" | grep -c '')" = 1 ] || { echo "::error::NOT VERIFIED: the mid-drag counts were printed $(printf '%s' "$mid" | grep -c '') times, not once"; failed=1; }
+          for want in '"session":2[,}]' '"drawn":2[,}]' '"meeting":3[,}]' '"kept_in_session":\[false,true,true\]' '"kept_in_drawn":\[false,true,true\]' '"kept_in_meeting":\[true,true,true\]'; do
+            printf '%s' "$mid" | grep -Eq "$want" || { echo "::error::NOT VERIFIED: mid-drag, not $want"; failed=1; }
+          done
           echo "--- each screenshot as the app saw it: asked, ack seen, waited (seconds from its start) ---"
           grep '"shot ack"' pencil.log || true
           echo "::notice::simulated: the double tap went to ipad_pencil_action and the drag to the touch path's calls; no real Pencil on a real iPad"
