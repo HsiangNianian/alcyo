@@ -1,9 +1,10 @@
 //! A one-off check on the iOS simulator only, never in an app anyone installs: with `ALCYO_QA_KEYBOARD=1` set (the
 //! ipados-oldest workflow's keyboard run), the window is asked to turn to landscape, and, through the app's own
-//! paths, two made-up speakers' Rename alert is opened; then five made-up notes (`K`, the blue ↳ notes) under one
+//! paths, the Rename alert of the second of two made-up speakers is opened, Return given in it with the first's name
+//! (no merge) and then with a new one (a rename, the board given the keys back); then five made-up notes (`K`, the blue ↳ notes) under one
 //! made-up topic are put on the board, those five alone circled, the circle's request
 //! field is opened and given "合为一个主题「出门准备」", Return reads it here (no model) into the one-topic alert, that
-//! is made, and one undo is taken. Each look, at least three seconds after its step and before the next, prints the
+//! is made as its button makes it (the board given the keys back), and one undo is taken. Each look, at least three seconds after its step and before the next, prints the
 //! window, what the system says the keyboard covers (`ime.bottom`) and which field has focus, with the name of the
 //! screenshot taken of it; what the board holds is read from the meeting itself. Nothing about the keyboard or the
 //! layout is changed or made up here.
@@ -19,8 +20,9 @@ struct Check {
     step: u8,
     /// When the last step was taken or looked at: the next waits from then, however slow the frames between.
     last: Instant,
-    /// The screenshot asked for at the last look, until the workflow says it has it (`shot_taken`).
-    shot: Option<&'static str>,
+    /// The screenshot asked for at the last look, and when (seconds from the start), until the workflow says it has
+    /// it (`shot_taken`).
+    shot: Option<(&'static str, f32)>,
     /// The board with the notes, before they were made one topic.
     before_join: Option<Graph>,
     /// Model requests asked for before the circle: none should be asked while it runs.
@@ -31,8 +33,13 @@ struct Check {
 /// How long a step's result is left on screen before it is looked at, and a look before the next step: at least this,
 /// from when each actually was.
 const SETTLE: Duration = Duration::from_secs(3);
-/// How long a look waits for its screenshot before it is counted as missing and the check goes on.
-const SHOT_WAIT: Duration = Duration::from_secs(20);
+/// How long a look waits for its screenshot before it is counted as missing and the check goes on: a macOS runner
+/// was seen taking 14 to 32 seconds for one.
+const SHOT_WAIT: Duration = Duration::from_secs(90);
+/// The looks, each with its screenshot, in order: the workflow and the summary count them.
+const SHOTS: usize = 9;
+/// The checks besides the screenshots: the ten of the circle made one topic and undone, and four of the rename.
+const CHECKS: usize = 14;
 
 /// Whether the workflow has taken `shot`: it leaves `shot-<name>` in the check's data folder once the picture is
 /// saved. Without the folder (not the workflow), only the wait.
@@ -43,8 +50,9 @@ fn shot_taken(shot: &str) -> Option<bool> {
 
 static CHECK: Mutex<Option<Check>> = Mutex::new(None);
 
-/// Made-up names, nobody's.
+/// Made-up names, nobody's: A stays as it is; B is renamed, first to A's name, then to `RENAMED`.
 const SPEAKERS: [&str; 2] = ["Sample Speaker A", "Sample Speaker B"];
+const RENAMED: &str = "Sample Speaker C";
 /// A made-up topic, and made-up notes on it, nothing anyone said.
 const PARENT: &str = "周末出游";
 const NOTES: [&str; 5] = ["带钥匙", "关窗", "带雨伞", "关灯", "带水杯"];
@@ -112,7 +120,9 @@ impl Workbench {
     /// Which of the check's fields has focus now.
     fn qa_focused(&self, window: &Window, cx: &App) -> &'static str {
         let has = |field: &Entity<InputState>| gpui_kit::Focusable::focus_handle(field.read(cx), cx).is_focused(window);
-        if has(&self.speaker_name) {
+        if self.focus.is_focused(window) {
+            "board"
+        } else if has(&self.speaker_name) {
             "rename"
         } else if has(&self.circle_request) {
             "circle request"
@@ -150,7 +160,7 @@ impl Workbench {
         let mut check = CHECK.lock().expect("qa lock");
         let now = Instant::now();
         let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![] });
-        if check.step >= 15 {
+        if check.step >= 19 {
             return;
         }
         window.request_animation_frame();
@@ -158,10 +168,15 @@ impl Workbench {
             return;
         }
         // A step after a look waits for its screenshot too; past SHOT_WAIT it is counted missing, never taken as had.
-        if let Some(shot) = check.shot {
+        if let Some((shot, asked)) = check.shot {
             match shot_taken(shot) {
                 Some(false) if now < check.last + SHOT_WAIT => return,
-                Some(taken) => check.results.push((format!("screenshot {shot} taken"), taken)),
+                Some(taken) => {
+                    let seen = check.started.elapsed().as_secs_f32();
+                    let r = |x: f32| (x * 10.0).round() / 10.0;
+                    println!("{}", serde_json::json!({ "qa_keyboard": "shot ack", "shot": shot, "asked_s": r(asked), "ack_seen_s": r(seen), "waited_s": r(seen - asked), "ack": taken }));
+                    check.results.push((format!("screenshot {shot} taken"), taken));
+                }
                 None => {}
             }
             check.shot = None;
@@ -173,9 +188,11 @@ impl Workbench {
         // Every look has the window, the keyboard and the focus as they are, and names the screenshot to take of it.
         let look = |check: &mut Check, what: &str, shot: &'static str| {
             println!("{}", serde_json::json!({ "qa_keyboard": what, "shot": shot, "at_s": (at * 10.0).round() / 10.0, "window_w": w, "window_h": h, "ime_bottom": ime, "focused": focused, "language": crate::i18n::code() }));
-            check.shot = Some(shot);
+            check.shot = Some((shot, at));
         };
         let ok = |check: &mut Check, what: &str, passed: bool| check.results.push((what.to_string(), passed));
+        let speakers = self.live.speakers();
+        let has_speaker = |name: &str| speakers.iter().any(|n| n == name);
         match check.step {
             0 => {
                 ask_for_landscape();
@@ -184,15 +201,35 @@ impl Workbench {
                 }
             }
             1 => look(check, "start", "00-start"),
-            // The Rename alert, as before: its field takes focus as a tap gives it.
-            2 => self.open_speaker_alert(SpeakerAlert::Rename(SPEAKERS[0].to_string()), window, cx),
+            // B's Rename alert, as its menu opens it: its field takes focus as a tap gives it.
+            2 => self.open_speaker_alert(SpeakerAlert::Rename(SPEAKERS[1].to_string()), window, cx),
             3 => {
                 look(check, "rename alert", "01-rename");
                 ok(check, "rename field focused with keyboard", self.speaker_alert.is_some() && focused == "rename" && ime > 0.0);
             }
-            // The alert put away; a topic with five notes on it (K, as the model notes on a thing), put on the board as
-            // an edit puts it; the five alone circled, not their topic; the circle's request field opened.
+            // A's name typed, and Return, as the keyboard gives it (speaker_alert_return): a merge, which only Merge,
+            // tapped, makes.
             4 => {
+                self.speaker_name.update(cx, |state, cx| state.set_value(SPEAKERS[0], window, cx));
+                self.speaker_alert_return(window, cx);
+            }
+            5 => {
+                look(check, "rename to a name someone has, Return", "02-rename-taken");
+                ok(check, "Return with A's name merges nothing: A and B both there, B's alert still up", has_speaker(SPEAKERS[0]) && has_speaker(SPEAKERS[1]) && self.speaker_alert == Some(SpeakerAlert::Rename(SPEAKERS[1].to_string())));
+            }
+            // A new name, and Return: B renamed, the alert closed.
+            6 => {
+                self.speaker_name.update(cx, |state, cx| state.set_value(RENAMED, window, cx));
+                self.speaker_alert_return(window, cx);
+            }
+            7 => {
+                look(check, "renamed by Return", "03-renamed");
+                ok(check, "Return renames B alone: B now C, A as it was", has_speaker(SPEAKERS[0]) && !has_speaker(SPEAKERS[1]) && has_speaker(RENAMED));
+                ok(check, "the Rename alert closed, the board has the keys", self.speaker_alert.is_none() && focused == "board");
+            }
+            // A topic with five notes on it (K, as the model notes on a thing), put on the board as an edit puts it;
+            // the five alone circled, not their topic; the circle's request field opened.
+            8 => {
                 self.speaker_alert = None;
                 let mut graph = self.live.graph.clone();
                 let ops: String = std::iter::once(format!("T 「{PARENT}」\n")).chain(NOTES.iter().map(|n| format!("K 「{PARENT}」 「{n}」\n"))).collect();
@@ -206,33 +243,35 @@ impl Workbench {
                 check.asked_before = self.lasso_seq;
                 self.open_circle_edit(window, cx);
             }
-            5 => {
-                look(check, "circle request field", "02-circle-field");
+            9 => {
+                look(check, "circle request field", "04-circle-field");
                 let notes = self.qa_notes();
                 let parent = self.qa_parent();
                 let pointed = self.ink.borrow().pointed.clone();
                 ok(check, "the five notes alone circled, not their topic", pointed == notes && notes.len() == NOTES.len() && parent.is_some_and(|p| !pointed.contains(&p)));
                 ok(check, "circle request field focused with keyboard", self.circle_edit.is_some() && focused == "circle request" && ime > 0.0);
             }
-            6 => self.circle_request.update(cx, |state, cx| state.set_value(REQUEST, window, cx)),
-            7 => {
-                look(check, "request typed", "03-typed");
+            10 => self.circle_request.update(cx, |state, cx| state.set_value(REQUEST, window, cx)),
+            11 => {
+                look(check, "request typed", "05-typed");
                 ok(check, "the request in the field, the keyboard still up", self.circle_request.read(cx).value().to_string() == REQUEST && focused == "circle request" && ime > 0.0);
             }
             // Return, as the keyboard gives it: read here, so the one-topic alert opens with the name.
-            8 => self.send_circle_edit(Press::Key, window, cx),
-            9 => {
-                look(check, "one-topic alert", "04-join");
+            12 => self.send_circle_edit(Press::Key, window, cx),
+            13 => {
+                look(check, "one-topic alert", "06-join");
                 let name = self.join_title.read(cx).value().to_string();
                 ok(check, "one-topic alert open with the name, by Return, asking no model", self.join.is_some() && self.circle_edit.is_none() && name == TOPIC && self.lasso_seq == check.asked_before);
                 ok(check, "topic name field focused with keyboard", focused == "topic name" && ime > 0.0);
             }
-            10 => {
+            // Made as the alert's button makes it: the change, then the board given the keys if no card is left up.
+            14 => {
                 check.before_join = Some(self.live.graph.clone());
                 self.apply_join(cx);
+                self.ipad_card_closed(window, cx);
             }
-            11 => {
-                look(check, "made one topic", "05-made");
+            15 => {
+                look(check, "made one topic", "07-made");
                 let graph = &self.live.graph;
                 let parent = self.qa_parent();
                 let made = graph.nodes.iter().find(|n| n.label == TOPIC);
@@ -242,11 +281,12 @@ impl Workbench {
                 println!("{}", serde_json::json!({ "qa_keyboard": "board after", "parent": parent, "topic": topic, "topic_under": made_under, "under_topic": under }));
                 ok(check, "the five, still notes, are under 「出门准备」, and it under the topic they were on", topic.is_some() && parent.is_some() && made_under == parent && self.qa_notes_under(topic.as_deref()) && under.len() == NOTES.len());
                 ok(check, "still no model asked", self.lasso_seq == check.asked_before);
+                ok(check, "the one-topic alert closed, the board has the keys", self.join.is_none() && focused == "board");
             }
             // One undo, as the undo button takes it.
-            12 => self.step(false, cx),
-            13 => {
-                look(check, "one undo", "06-undo");
+            16 => self.step(false, cx),
+            17 => {
+                look(check, "one undo", "08-undo");
                 ok(check, "one undo gives back the board as it was", check.before_join.as_ref() == Some(&self.live.graph));
             }
             // Every step and screenshot counted: any one not verified, or the window not in landscape, and so is all.
@@ -254,10 +294,10 @@ impl Workbench {
                 let landscape = if w > h { "verified" } else { "NOT VERIFIED (window is not landscape)" };
                 let steps: serde_json::Map<String, serde_json::Value> = check.results.iter().map(|(what, ok)| (what.clone(), (if *ok { "verified" } else { "NOT VERIFIED" }).into())).collect();
                 let failed = check.results.iter().filter(|r| !r.1).count();
-                // Ten checks, and the seven screenshots when the workflow takes them: fewer is a check that never ran.
-                let expected = 10 + if std::env::var_os("ALCYO_DATA").is_some() { 7 } else { 0 };
+                // Every check, and every screenshot when the workflow takes them: fewer is a check that never ran.
+                let expected = CHECKS + if std::env::var_os("ALCYO_DATA").is_some() { SHOTS } else { 0 };
                 let all = if w > h && failed == 0 && check.results.len() == expected { "verified" } else { "NOT VERIFIED" };
-                println!("{}", serde_json::json!({ "qa_keyboard": "done", "window_w": w, "window_h": h, "landscape": landscape, "chinese": crate::i18n::chinese(), "steps": steps, "checked": check.results.len(), "expected": expected, "failed": failed, "speech_permission": speech_permission(), "all": all }));
+                println!("{}", serde_json::json!({ "qa_keyboard": "done", "window_w": w, "window_h": h, "landscape": landscape, "language": crate::i18n::code(), "chinese": crate::i18n::chinese(), "system_locale": sys_locale::get_locale(), "steps": steps, "checked": check.results.len(), "expected": expected, "failed": failed, "speech_permission": speech_permission(), "all": all }));
             }
         }
         check.step += 1;

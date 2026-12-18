@@ -7,9 +7,10 @@ name: iPadOS 17 launch
 #   gh workflow run ipados-oldest.yml --ref <branch>
 #
 # With keyboard: true (qa/ipad-circle-keyboard-038 only, run once by hand), it instead checks, against the software
-# keyboard on an iPad mini 6 in landscape, the Rename alert and then a circle of five made-up notes made one topic
-# by a typed request and undone: on the newest iOS simulator the runner already has (17.4, fetched as below, when it
-# has none), in Chinese, no hardware keyboard, made-up data, the first run skipped. The app's own check
+# keyboard on an iPad mini 6 in landscape, the Rename alert (Return with a name someone has, then a new one) and then
+# a circle of five made-up notes made one topic by a typed request and undone: on the newest iOS simulator the runner
+# already has (17.4, fetched as below, when it has none), the app's interface in Simplified Chinese by its own
+# setting, no hardware keyboard, made-up data, the first run skipped. The app's own check
 # (crates/ui/src/qa_keyboard.rs, simulator builds only) prints, at each step, the window, ime.bottom and the field
 # with focus as measured, and the screenshot taken then.
 #   gh workflow run ipados-oldest.yml --ref qa/ipad-circle-keyboard-038 -f keyboard=true
@@ -109,9 +110,15 @@ jobs:
           defaults write com.apple.iphonesimulator DevicePreferences -dict-add "$udid" '<dict><key>ConnectHardwareKeyboard</key><false/></dict>'
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b > /dev/null
-          # Chinese first, as the simulator's own language: the app follows the system's.
+          # Chinese first, as the simulator's own language. The app's interface does not follow it (its setting is
+          # English until chosen): it is set below, in the app's own settings.
           xcrun simctl spawn "$udid" defaults write -g AppleLanguages -array zh-Hans en
           xcrun simctl spawn "$udid" defaults write -g AppleLocale zh_CN
+          # The system's state as it is, read back, not claimed: its languages, locale and keyboards (input methods);
+          # the keyboards are left as the simulator has them.
+          echo "system languages: $(xcrun simctl spawn "$udid" defaults read -g AppleLanguages 2>&1 | tr -d ' \n')"
+          echo "system locale: $(xcrun simctl spawn "$udid" defaults read -g AppleLocale 2>&1)"
+          echo "system keyboards: $(xcrun simctl spawn "$udid" defaults read -g AppleKeyboards 2>&1 | tr -d ' \n')"
           # This run's copy only, never the package: landscape alone, and full screen, which makes UIKit keep to the
           # orientations listed rather than any, so the app opens at 1133×744 on the iPad mini 6.
           app=sim/Payload/Alcyo.app
@@ -128,32 +135,56 @@ jobs:
           # Its own data folder, new and empty but for the note that the first run is done: no meetings, no settings.
           data="$(xcrun simctl get_app_container "$udid" app.alcyo.board data)/Library/Application Support/qa-keyboard"
           mkdir -p "$data" && touch "$data/first-run-done"
+          # Its own settings folder (ALCYO_CONFIG), with the interface in Simplified Chinese, as Settings › Language
+          # keeps it, and nothing else: no model, no key. The check prints the language the app then shows.
+          config="$(dirname "$data")/qa-keyboard-config"
+          mkdir -p "$config" && echo '{"interfaceLanguage":"zh-Hans"}' > "$config/remote.json"
           # A synthetic board, which reads and writes no meetings, on the Speakers tab.
-          SIMCTL_CHILD_ALCYO_QA_KEYBOARD=1 SIMCTL_CHILD_ALCYO_DATA="$data" \
+          SIMCTL_CHILD_ALCYO_QA_KEYBOARD=1 SIMCTL_CHILD_ALCYO_DATA="$data" SIMCTL_CHILD_ALCYO_CONFIG="$config" \
             xcrun simctl launch --console-pty "$udid" app.alcyo.board --synthetic 40 --panel speakers > keyboard.log 2>&1 &
           # Up once the app prints its check, or the console gives its pid (which --console-pty need not print).
           for _ in $(seq 60); do grep -qE '"qa_keyboard"|app\.alcyo\.board: [0-9]' keyboard.log && break; sleep 5; done
           # The check runs from the app's first frame. Each look it prints names a screenshot ("shot"), taken here as soon
           # as the line is seen; once the picture is saved, "shot-<name>" is left in the app's data folder, and only
           # then (and at least three seconds after the look, by the app's own clock) does the app take its next step,
-          # so a picture is of what was measured, never of the step after. Three minutes at most.
-          for _ in $(seq 180); do
+          # so a picture is of what was measured, never of the step after. A picture took 14 to 32 seconds on a macOS
+          # runner: the app waits 90 for each, and this up to 16 minutes for all nine (at least the 12 asked).
+          # Each is said with when it was begun and saved, in seconds from here, and its ack.
+          shots_from=$SECONDS
+          end=$((SECONDS + 960))
+          while [ $SECONDS -lt $end ]; do
             sleep 1
-            for shot in $(grep -o '"shot":"[^"]*"' keyboard.log | cut -d'"' -f4); do
+            for shot in $(grep -o '"shot":"[^"]*"' keyboard.log | cut -d'"' -f4 | awk '!seen[$0]++'); do
               [ -f "keyboard-$shot.png" ] && continue
-              xcrun simctl io "$udid" screenshot "keyboard-$shot.png" > /dev/null 2>&1 && [ -s "keyboard-$shot.png" ] && touch "$data/shot-$shot" || rm -f "keyboard-$shot.png"
+              begun=$((SECONDS - shots_from))
+              if xcrun simctl io "$udid" screenshot "keyboard-$shot.png" > /dev/null 2>&1 && [ -s "keyboard-$shot.png" ]; then
+                touch "$data/shot-$shot"
+                echo "screenshot $shot: begun ${begun}s, saved $((SECONDS - shots_from))s, ack shot-$shot written"
+              else
+                rm -f "keyboard-$shot.png"
+                echo "screenshot $shot: begun ${begun}s, failed at $((SECONDS - shots_from))s, no ack; tried again"
+              fi
             done
             grep -q '"qa_keyboard":"done"' keyboard.log && break
           done
+          echo "screenshots: $((SECONDS - shots_from))s in all"
           sleep 2 && xcrun simctl io "$udid" screenshot keyboard-last.png || true
           echo "--- measured at each step (window, ime.bottom in points, focus; 1133×744 expected in landscape) ---"
           grep '"qa_keyboard"' keyboard.log || true
           grep '"geometry request refused"' keyboard.log && echo "::warning::the landscape request was refused (above)"
           # Any of these fails the step, after all is printed; the log and the pictures are uploaded either way.
           failed=0
-          for shot in $(grep -o '"shot":"[^"]*"' keyboard.log | cut -d'"' -f4); do
+          # Exactly these nine looks, in this order, each once, and each with its picture; and the app's own word that
+          # it had each before its next step (its "shot ack" lines).
+          expected="00-start 01-rename 02-rename-taken 03-renamed 04-circle-field 05-typed 06-join 07-made 08-undo"
+          asked=$(grep '"qa_keyboard"' keyboard.log | grep -v '"shot ack"' | grep -o '"shot":"[^"]*"' | cut -d'"' -f4 | tr '\n' ' ' | sed 's/ $//')
+          [ "$asked" = "$expected" ] || { echo "::error::NOT VERIFIED: looks were \"$asked\", not \"$expected\""; failed=1; }
+          for shot in $expected; do
             [ -s "keyboard-$shot.png" ] || { echo "::error::NOT VERIFIED: no screenshot for step $shot"; failed=1; }
+            grep '"shot ack"' keyboard.log | grep "\"shot\":\"$shot\"" | grep -q '"ack":true' || { echo "::error::NOT VERIFIED: the app did not have screenshot $shot before its next step"; failed=1; }
           done
+          echo "--- each screenshot as the app saw it: asked, ack seen, waited (seconds from its start) ---"
+          grep '"shot ack"' keyboard.log || true
           # Whether anything asked for speech recognition while the meeting was only opened and edited.
           xcrun simctl spawn "$udid" log show --last 10m --style compact --predicate 'subsystem == "com.apple.TCC"' > tcc.log 2>&1 || true
           # A request, not the status read at the end of the check (a preflight).
