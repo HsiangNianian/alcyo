@@ -12825,6 +12825,8 @@ impl Workbench {
         // Only before the meeting starts: once listening, its scene is kept (TestFlight 0.36.0, item 5).
         let scene_row = (blank && self.open_import().is_none() && self.store.is_some() && !self.pipeline.listening()).then(|| self.scene_welcome(cx));
         let scene = self.meeting_scene();
+        // Said before the listen button is pressed rather than after, when listening would only be refused.
+        let needs_pack = self.packs_missing();
         let welcome = (blank && self.open_import().is_none()).then(|| {
             let starts: Vec<(String, Vec<String>)> = if scene == alcyo_agent::scene::Scene::General {
                 templates().into_iter().map(|(name, topics)| (name.to_string(), topics)).chain(self.form.saved.templates.iter().cloned()).take(6).collect()
@@ -12884,6 +12886,32 @@ impl Workbench {
                             .child(dot())
                             .when_some(hint(self.keys.label(Action::Shortcuts), t("all-shortcuts")), |d, h| d.child(h)),
                     )
+                    .when(needs_pack, |d| {
+                        d.child(
+                            div()
+                                .id("welcome-needs-pack")
+                                .mt(px(theme::space::M))
+                                .flex()
+                                .flex_wrap()
+                                .justify_center()
+                                .items_center()
+                                .gap(px(theme::space::S))
+                                .text_small()
+                                .text_color(rgb(pal().muted))
+                                .child(icon("download").size(px(12.)))
+                                .child(t("vp-listen-needs-pack"))
+                                .child(
+                                    div()
+                                        .id("welcome-choose-packs")
+                                        .occlude()
+                                        .cursor_pointer()
+                                        .text_color(rgb(pal().accent))
+                                        .hover(|d| d.underline())
+                                        .child(t("vp-choose"))
+                                        .on_click(cx.listener(|this, _, _, cx| this.packs_open_settings(cx))),
+                                ),
+                        )
+                    })
                     .when_some(scene_row, |d, row| d.child(row))
                     .when(self.store.is_some() && !starts.is_empty(), |d| {
                         d.child(

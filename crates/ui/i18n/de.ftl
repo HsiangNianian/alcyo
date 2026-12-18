@@ -935,3 +935,6 @@ open-board-model-settings = Tafelmodell-Einstellungen
 # A line asked for by hand that put nothing new on the board (app.rs)
 nothing-new-to-draw-from-line = Aus dieser Zeile gibt es nichts Neues zu zeichnen
 line-already-on-the-board = Steht schon auf der Tafel
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = Zum Zuhören wird zuerst ein Sprachpaket benötigt.

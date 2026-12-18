@@ -932,3 +932,6 @@ open-board-model-settings = Impostazioni del modello per la lavagna
 # A line asked for by hand that put nothing new on the board (app.rs)
 nothing-new-to-draw-from-line = Niente di nuovo da disegnare da questa riga
 line-already-on-the-board = Già sulla lavagna
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = Per ascoltare serve prima un pacchetto vocale.

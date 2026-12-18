@@ -932,3 +932,6 @@ open-board-model-settings = Réglages du modèle de tableau
 # A line asked for by hand that put nothing new on the board (app.rs)
 nothing-new-to-draw-from-line = Rien de nouveau à dessiner pour cette ligne
 line-already-on-the-board = Déjà au tableau
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = L’écoute nécessite d’abord un pack vocal.

@@ -924,3 +924,6 @@ open-board-model-settings = Настройки модели доски
 # A line asked for by hand that put nothing new on the board (app.rs)
 nothing-new-to-draw-from-line = Из этой строки нечего добавить на доску
 line-already-on-the-board = Уже есть на доске
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = Чтобы слушать, сначала нужен голосовой пакет.

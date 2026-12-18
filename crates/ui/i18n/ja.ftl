@@ -831,3 +831,6 @@ open-board-model-settings = ボードモデルの設定
 # A line asked for by hand that put nothing new on the board (app.rs)
 nothing-new-to-draw-from-line = この行から新しく描く内容はありません
 line-already-on-the-board = すでにボードにあります
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = 聞き取るには、先に音声パックが必要です。

@@ -835,3 +835,6 @@ open-board-model-settings = 板書模型設定
 # A line asked for by hand that put nothing new on the board (app.rs)
 nothing-new-to-draw-from-line = 這句話沒有可新畫上板的內容
 line-already-on-the-board = 板上已有
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = 收音前需要先下載語音包。

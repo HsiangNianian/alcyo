@@ -1709,3 +1709,6 @@ open-board-model-settings = Board model settings
 # A line asked for by hand that put nothing new on the board (app.rs)
 nothing-new-to-draw-from-line = Nothing new to draw from this line
 line-already-on-the-board = Already on the board
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = Listening needs a voice pack first.

@@ -931,3 +931,6 @@ open-board-model-settings = Ajustes do modelo de quadro
 # A line asked for by hand that put nothing new on the board (app.rs)
 nothing-new-to-draw-from-line = Nada de novo para desenhar desta linha
 line-already-on-the-board = Já está no quadro
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = Para ouvir, é preciso primeiro um pacote de voz.

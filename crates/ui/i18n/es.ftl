@@ -932,3 +932,6 @@ open-board-model-settings = Ajustes del modelo de pizarra
 # A line asked for by hand that put nothing new on the board (app.rs)
 nothing-new-to-draw-from-line = Nada nuevo que dibujar de esta línea
 line-already-on-the-board = Ya está en la pizarra
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = Para escuchar hace falta primero un paquete de voz.
