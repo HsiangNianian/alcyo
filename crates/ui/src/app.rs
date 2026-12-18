@@ -4507,10 +4507,9 @@ impl Workbench {
                 }
                 Event::Agent(Update::Commanded { meeting, seq, ops }) => {
                     if meeting == self.session().meeting() {
+                        // Only a typed request asks the model; an answer for any other is no one's.
                         if self.circle_edit_asked(seq) {
                             self.circle_edit_answered(ops, cx);
-                        } else {
-                            self.lasso_answered(seq, ops, cx);
                         }
                     }
                 }
