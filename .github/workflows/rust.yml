@@ -2,17 +2,17 @@
 #   gh workflow run rust.yml --ref qa/released-desktop -f tag=v0.36.4
 #
 # Checks the desktop packages users download from HsiangNianian/alcyo's own Release of that tag, read only: on macOS
-# 26 (arm64), macOS 15 (Intel) and Windows Server 2022, the ZIP for that machine is downloaded, its SHA-256 checked
-# against the digest GitHub recorded for the asset, and unpacked into a new folder with a space in its path. Then:
-# --version says the tag's version, --self-check passes, macOS's signature and Gatekeeper accept the app (and a disk
-# image, when the Release has one, has its notarization ticket stapled), and the app, started with new empty data
-# and settings folders (no model, nothing listened to), shows a window within a minute, found by its process id
-# (macOS: the system's window list; Windows: the process's main window). A window not shown, the process ending, a
-# crash, and the window list being unavailable are told apart and recorded.
+# 26 (arm64), macOS 15 (Intel) and Windows Server 2022, the ZIP for that machine is downloaded from the Release's own
+# address, checked against the size and SHA-256 digest GitHub recorded for the asset, and unpacked into a new folder
+# with a space in its path. macOS's signature and Gatekeeper must accept the app before it is run (and a disk image,
+# when the Release has one, must have its ticket stapled); --version must say the tag's version and --self-check
+# report every check passed; and the app, with new empty data and settings folders (no model, nothing listened to),
+# must keep a window on screen for five seconds running, found by its process id (macOS: the system's window list;
+# Windows: the process's main window). No window, an exit, a crash and no window list are told apart.
 #
 # Nothing is built, checked out, signed, published or installed; no secret is used and no permission asked for. The
-# token reads the Release's asset list only, in that one step, and goes to no other process. Only a short result per
-# machine is uploaded: no screenshots, no app output, no system logs, no paths of the runner.
+# token reads the Release's asset list only, in that one step; nothing read from the network is run or sourced. Only
+# a short result per machine is uploaded: no screenshots, app output, system logs or runner paths.
 name: Rust
 
 on:
@@ -41,7 +41,6 @@ jobs:
     env:
       # The input reaches a script only through here, never written into one.
       TAG: ${{ inputs.tag }}
-      REPO: HsiangNianian/alcyo
       ARCH: ${{ matrix.arch }}
       KIND: ${{ matrix.kind }}
       RUNNER_LABEL: ${{ matrix.runner }}
@@ -52,19 +51,24 @@ jobs:
       - name: The tag, as a release is named
         run: |
           set -euo pipefail
-          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; then
+          # The whole string, not line by line: a tag with a newline in it does not pass.
+          re='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'
+          if [[ ! $TAG =~ $re ]]; then
             echo "::error::the tag must be v<major>.<minor>.<patch>, or that with -rc.<n>"
             exit 1
           fi
           version=${TAG#v}
-          # Folders with a space in their path, new for this run: the download, the package, its data and settings.
           root="$RUNNER_TEMP/alcyo released qa"
+          # On Windows, D:/a/... : a path Git Bash, PowerShell and the program all read alike.
+          if [ "$KIND" = windows ]; then root=$(cygpath -m "$root"); fi
           mkdir -p "$root/download" "$root/unpacked" "$root/data" "$root/config" "$root/result"
+          asset="alcyo-$version-$ARCH-$KIND"
           {
             echo "VERSION=$version"
             echo "ROOT=$root"
-            echo "ASSET=alcyo-$version-$ARCH-$KIND.zip"
-            echo "DMG=alcyo-$version-$ARCH-$KIND.dmg"
+            echo "ASSET=$asset.zip"
+            echo "DMG=$asset.dmg"
+            echo "BASE_URL=https://github.com/HsiangNianian/alcyo/releases/download/$TAG"
             echo "RESULT=$root/result/$KIND-$ARCH.txt"
           } >> "$GITHUB_ENV"
 
@@ -76,83 +80,106 @@ jobs:
           set -euo pipefail
           py=$(command -v python3 || command -v python)
           curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            -o "$ROOT/download/release.json" "https://api.github.com/repos/$REPO/releases/tags/$TAG"
-          "$py" -I - "$ROOT/download/release.json" "$ASSET" "$DMG" "-$ARCH-$KIND.zip" "$ROOT/download/assets.env" <<'PY'
-          import json, sys
-          release = json.load(open(sys.argv[1], encoding="utf-8"))
-          want, dmg, ending, out = sys.argv[2:6]
-          if release.get("draft"):
+            -o "$ROOT/download/release.json" "https://api.github.com/repos/HsiangNianian/alcyo/releases/tags/$TAG"
+          # Read as data; only a checked digest and size go on, to GITHUB_ENV, with plain \n line ends.
+          "$py" -I - "$ROOT/download/release.json" "$TAG" "$ASSET" "$DMG" "$GITHUB_ENV" <<'PY'
+          import json, re, sys
+          path, tag, zip_name, dmg_name, env = sys.argv[1:6]
+          release = json.load(open(path, encoding="utf-8"))
+          if release.get("tag_name") != tag:
+              sys.exit("::error::the release found is not this tag's")
+          if release.get("draft") is not False:
               sys.exit("::error::this tag's release is a draft, not what users download")
-          assets = {a["name"]: a for a in release.get("assets", [])}
-          def line(key, a):
-              digest = a.get("digest") or ""
-              if not digest.startswith("sha256:") or len(digest) != 71:
-                  sys.exit("::error::%s: GitHub recorded no SHA-256 digest for it" % a["name"])
-              url = a.get("browser_download_url", "")
-              if not url.startswith("https://github.com/HsiangNianian/alcyo/releases/download/"):
-                  sys.exit("::error::%s: not a download of the project's Release" % a["name"])
-              return "%s_URL=%s\n%s_SHA256=%s\n%s_SIZE=%d\n" % (key, url, key, digest[7:], key, a.get("size", 0))
-          if want not in assets:
-              close = sorted(n for n in assets if n.endswith(ending))
-              sys.exit("::error::no %s in the release; for this machine it has: %s" % (want, close or "nothing"))
-          text = line("ZIP", assets[want])
-          if dmg in assets:
-              text += line("DMG", assets[dmg])
-          open(out, "w", encoding="utf-8").write(text)
-          print("prerelease:", bool(release.get("prerelease")))
+          assets = [a for a in release.get("assets", []) if isinstance(a, dict)]
+          def checked(name):
+              found = [a for a in assets if a.get("name") == name]
+              if not found:
+                  return None
+              if len(found) != 1 or found[0].get("state") != "uploaded":
+                  sys.exit("::error::%s: not one uploaded asset" % name)
+              digest, size = found[0].get("digest"), found[0].get("size")
+              if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+                  sys.exit("::error::%s: GitHub recorded no SHA-256 digest for it" % name)
+              if type(size) is not int or size <= 0:
+                  sys.exit("::error::%s: no size recorded" % name)
+              return digest[7:], size
+          out = []
+          zip_ = checked(zip_name)
+          if zip_ is None:
+              sys.exit("::error::no %s in the release" % zip_name)
+          out += ["ZIP_SHA256=%s" % zip_[0], "ZIP_SIZE=%d" % zip_[1]]
+          dmg = checked(dmg_name)
+          if dmg is not None:
+              out += ["DMG_SHA256=%s" % dmg[0], "DMG_SIZE=%d" % dmg[1]]
+          with open(env, "a", encoding="utf-8", newline="\n") as f:
+              f.write("".join(line + "\n" for line in out))
+          print("prerelease:", release.get("prerelease") is True, "|", ", ".join(out))
           PY
-          sed -n 's/^\(.*_SIZE\)=/\1 /p' "$ROOT/download/assets.env"
 
-      - name: Download, check against GitHub's digest, unpack
+      - name: Download, check size and digest, unpack
         run: |
           set -euo pipefail
           py=$(command -v python3 || command -v python)
-          # shellcheck disable=SC1091
-          . "$ROOT/download/assets.env"
-          sha256() { "$py" -I -c 'import hashlib, sys
+          # Size and SHA-256 of a file against what GitHub recorded; and a ZIP's entries all under one root.
+          check() { "$py" -I - "$@" <<'PY'
+          import hashlib, os, sys, zipfile
+          path, size, digest = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+          if os.path.getsize(path) != size:
+              sys.exit("::error::%s: %d bytes, GitHub recorded %d" % (os.path.basename(path), os.path.getsize(path), size))
           h = hashlib.sha256()
-          with open(sys.argv[1], "rb") as f:
+          with open(path, "rb") as f:
               for block in iter(lambda: f.read(1 << 20), b""):
                   h.update(block)
-          print(h.hexdigest())' "$1"; }
-          # No token: the download is public, and is redirected to another host.
-          curl -fsSL --retry 3 -o "$ROOT/download/$ASSET" "$ZIP_URL"
-          got=$(sha256 "$ROOT/download/$ASSET")
-          if [ "$got" != "$ZIP_SHA256" ]; then
-            echo "::error::$ASSET: SHA-256 $got, GitHub recorded $ZIP_SHA256"
-            echo "zip=$ASSET sha256=MISMATCH" >> "$RESULT"
-            exit 1
-          fi
-          echo "zip=$ASSET size=$ZIP_SIZE sha256=matches-github-digest" >> "$RESULT"
+          if h.hexdigest() != digest:
+              sys.exit("::error::%s: SHA-256 differs from GitHub's digest" % os.path.basename(path))
+          if len(sys.argv) > 4:
+              names = zipfile.ZipFile(path).namelist()
+              roots = {n.replace("\\", "/").split("/")[0] for n in names}
+              bad = [n for n in names if n.startswith(("/", "\\")) or ".." in n.replace("\\", "/").split("/") or ":" in n]
+              if roots != {sys.argv[4]} or bad:
+                  sys.exit("::error::the ZIP's entries are not all under %s/: roots %s, unsafe %d" % (sys.argv[4], sorted(roots)[:5], len(bad)))
+          PY
+          }
+          # The Release's own address, made here; no token: it is public, and redirects to another host.
+          curl -fsSL --retry 3 -o "$ROOT/download/$ASSET" "$BASE_URL/$ASSET"
+          if [ "$KIND" = macos ]; then top=Alcyo.app; else top=${ASSET%.zip}; fi
+          check "$ROOT/download/$ASSET" "$ZIP_SIZE" "$ZIP_SHA256" "$top" || { echo "zip=$ASSET CHECK-FAILED" >> "$RESULT"; exit 1; }
+          echo "zip=$ASSET size=$ZIP_SIZE sha256=matches-github-digest root=$top/" >> "$RESULT"
           if [ "$KIND" = macos ]; then
             # As the package was made (ditto), so the links and signatures inside the app survive.
             ditto -x -k "$ROOT/download/$ASSET" "$ROOT/unpacked"
-            app="$ROOT/unpacked/Alcyo.app"
-            exe="$app/Contents/MacOS/alcyo"
-            echo "APP=$app" >> "$GITHUB_ENV"
+            exe="$ROOT/unpacked/Alcyo.app/Contents/MacOS/alcyo"
+            echo "APP=$ROOT/unpacked/Alcyo.app" >> "$GITHUB_ENV"
           else
             "$SYSTEMROOT/System32/tar.exe" -x -f "$ROOT/download/$ASSET" -C "$ROOT/unpacked"
-            exe="$ROOT/unpacked/${ASSET%.zip}/bin/alcyo.exe"
+            exe="$ROOT/unpacked/$top/bin/alcyo.exe"
+            # The package says its version beside the program.
+            said=$(tr -d '\r\n' < "$ROOT/unpacked/$top/VERSION" 2>/dev/null || true)
+            [ "$said" = "$VERSION" ] || { echo "package_version=WRONG ($said)" >> "$RESULT"; exit 1; }
           fi
-          if [ ! -f "$exe" ]; then
-            echo "::error::no program where the package puts it"
-            echo "program=MISSING" >> "$RESULT"
-            exit 1
-          fi
+          [ -f "$exe" ] || { echo "program=MISSING" >> "$RESULT"; exit 1; }
           echo "EXE=$exe" >> "$GITHUB_ENV"
-          if [ -n "${DMG_URL:-}" ]; then
-            curl -fsSL --retry 3 -o "$ROOT/download/$DMG" "$DMG_URL"
-            got=$(sha256 "$ROOT/download/$DMG")
-            if [ "$got" != "$DMG_SHA256" ]; then
-              echo "::error::$DMG: SHA-256 $got, GitHub recorded $DMG_SHA256"
-              echo "dmg=$DMG sha256=MISMATCH" >> "$RESULT"
-              exit 1
-            fi
+          if [ -n "${DMG_SHA256:-}" ]; then
+            curl -fsSL --retry 3 -o "$ROOT/download/$DMG" "$BASE_URL/$DMG"
+            check "$ROOT/download/$DMG" "$DMG_SIZE" "$DMG_SHA256" || { echo "dmg=$DMG CHECK-FAILED" >> "$RESULT"; exit 1; }
             echo "dmg=$DMG size=$DMG_SIZE sha256=matches-github-digest" >> "$RESULT"
-            echo "HAS_DMG=1" >> "$GITHUB_ENV"
           elif [ "$KIND" = macos ]; then
             echo "dmg=none-in-release" >> "$RESULT"
           fi
+
+      # Before the program is run at all.
+      - name: macOS signature, Gatekeeper and the disk image's ticket
+        if: matrix.kind == 'macos'
+        run: |
+          set -uo pipefail
+          failed=0
+          if codesign --verify --deep --strict "$APP" > /dev/null 2>&1; then echo "codesign=ok" >> "$RESULT"; else echo "codesign=FAILED" >> "$RESULT"; failed=1; fi
+          echo "signed_by=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -n 1)" >> "$RESULT"
+          if spctl --assess --type execute "$APP" > /dev/null 2>&1; then echo "gatekeeper=accepted" >> "$RESULT"; else echo "gatekeeper=REJECTED" >> "$RESULT"; failed=1; fi
+          if [ -n "${DMG_SHA256:-}" ]; then
+            if xcrun stapler validate "$ROOT/download/$DMG" > /dev/null 2>&1; then echo "dmg_stapled=ok" >> "$RESULT"; else echo "dmg_stapled=NO" >> "$RESULT"; failed=1; fi
+          fi
+          exit $failed
 
       - name: --version and --self-check
         env:
@@ -160,47 +187,30 @@ jobs:
           ALCYO_CONFIG: ${{ env.ROOT }}/config
         run: |
           set -uo pipefail
+          unset ALCYO_RESOURCES
           py=$(command -v python3 || command -v python)
-          failed=0
           said=$("$EXE" --version 2>/dev/null | tr -d '\r' | head -n 1)
-          if [ "$said" = "alcyo $VERSION" ]; then
-            echo "version=ok ($said)" >> "$RESULT"
-          else
-            echo "version=WRONG (\"$said\", not \"alcyo $VERSION\")" >> "$RESULT"
-            failed=1
-          fi
+          if [ "$said" = "alcyo $VERSION" ]; then echo "version=ok" >> "$RESULT"; else echo "version=WRONG (\"$said\")" >> "$RESULT"; exit 1; fi
           report=$("$EXE" --self-check 2>/dev/null | tr -d '\r')
           code=$?
-          # Only what each check is called and whether it passed: no paths, no GPU names.
+          # The report itself: this version, from the package's own folders, every check passed. Names only kept.
           summary=$(printf '%s' "$report" | "$py" -I -c 'import json, sys
-          lines = sys.stdin.read().strip().splitlines()
+          version = sys.argv[1]
           try:
-              r = json.loads(lines[-1])
+              r = json.loads(sys.stdin.read().strip().splitlines()[-1])
+              checks = r["checks"]
+              bad = [c["name"] for c in checks if c.get("ok") is not True]
           except Exception:
-              print("unreadable")
-              sys.exit()
-          checks = r.get("checks", [])
-          bad = [c.get("name") for c in checks if not c.get("ok")]
-          print("ok=%s installed=%s checks=%d failing=%s" % (r.get("ok"), r.get("installed"), len(checks), bad))')
+              print("UNREADABLE")
+              sys.exit(1)
+          good = r.get("version") == version and r.get("ok") is True and r.get("installed") is True and checks and not bad
+          print("%s version=%s ok=%s installed=%s checks=%d failing=%s" % ("ok" if good else "FAILED", r.get("version") == version, r.get("ok"), r.get("installed"), len(checks), bad))
+          sys.exit(0 if good else 1)' "$VERSION")
+          parsed=$?
           echo "self_check=exit:$code $summary" >> "$RESULT"
-          [ "$code" = 0 ] || failed=1
-          exit $failed
+          [ "$code" = 0 ] && [ "$parsed" = 0 ]
 
-      - name: macOS signature, Gatekeeper and the disk image's ticket
-        if: matrix.kind == 'macos'
-        run: |
-          set -uo pipefail
-          failed=0
-          if codesign --verify --deep --strict "$APP" > /dev/null 2>&1; then echo "codesign=ok" >> "$RESULT"; else echo "codesign=FAILED" >> "$RESULT"; failed=1; fi
-          authority=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -n 1)
-          echo "signed_by=${authority:-none}" >> "$RESULT"
-          if spctl --assess --type execute "$APP" > /dev/null 2>&1; then echo "gatekeeper=accepted" >> "$RESULT"; else echo "gatekeeper=REJECTED" >> "$RESULT"; failed=1; fi
-          if [ "${HAS_DMG:-}" = 1 ]; then
-            if xcrun stapler validate "$ROOT/download/$DMG" > /dev/null 2>&1; then echo "dmg_stapled=ok" >> "$RESULT"; else echo "dmg_stapled=NO" >> "$RESULT"; failed=1; fi
-          fi
-          exit $failed
-
-      - name: A window on screen, macOS
+      - name: A window that stays, macOS
         if: matrix.kind == 'macos'
         env:
           ALCYO_DATA: ${{ env.ROOT }}/data
@@ -208,8 +218,8 @@ jobs:
         run: |
           set -uo pipefail
           # How many windows the system lists for one process id: on screen, of the normal layer, of a window's size,
-          # not transparent. Their bounds and owner need no screen-recording permission, and nothing is captured. -1
-          # when the system gives no window list at all (no window server for this session).
+          # not transparent. Bounds and owner need no screen-recording permission; nothing is captured. -1 when the
+          # system gives no window list at all (no window server for this session).
           cat > "$ROOT/windows.swift" <<'SWIFT'
           import CoreGraphics
           import Foundation
@@ -229,25 +239,27 @@ jobs:
           }
           print(shown)
           SWIFT
-          if ! xcrun swiftc -O -o "$ROOT/windows" "$ROOT/windows.swift" > /dev/null 2>&1; then
-            echo "window=NOT-CHECKED (the window list tool did not build)" >> "$RESULT"
-            exit 1
-          fi
-          # The app itself, not through Launch Services, so the process id is this one; its output stays on the runner.
+          xcrun swiftc -O -o "$ROOT/windows" "$ROOT/windows.swift" > /dev/null 2>&1 || { echo "window=NOT-CHECKED (window list tool did not build)" >> "$RESULT"; exit 1; }
+          # The program itself, not through Launch Services, so the process id is this one; its output stays here.
           "$EXE" > "$ROOT/app-output.txt" 2>&1 &
           pid=$!
-          state="no-window (still running after 60 s)"
-          for s in $(seq 60); do
+          state="no-window (running, none on screen within 60 s)"
+          held=0
+          for s in $(seq 65); do
             sleep 1
             if ! kill -0 "$pid" 2>/dev/null; then
               wait "$pid"
               code=$?
-              if [ "$code" -gt 128 ]; then state="CRASHED (signal $((code - 128)) after $s s)"; else state="EXITED (code $code after $s s, no window)"; fi
+              after=$([ "$held" -gt 0 ] && echo "a window shown $held s" || echo "no window")
+              if [ "$code" -gt 128 ]; then state="CRASHED (signal $((code - 128)) at $s s, $after)"; else state="EXITED (code $code at $s s, $after)"; fi
               break
             fi
             n=$("$ROOT/windows" "$pid")
             if [ "$n" = -1 ]; then state="window-list-unavailable (no window server for this session)"; break; fi
-            if [ "$n" -gt 0 ]; then state="visible ($n window(s) after $s s)"; break; fi
+            # Five seconds on screen in a row, the process still running: not a splash that came and went.
+            if [ "$n" -gt 0 ]; then held=$((held + 1)); else held=0; fi
+            if [ "$held" -ge 5 ]; then state="visible ($n window(s), on screen 5 s in a row, up at $((s - 4)) s)"; break; fi
+            [ "$s" -le 60 ] || [ "$held" -gt 0 ] || break
           done
           # Only this process, and what it started.
           if kill -0 "$pid" 2>/dev/null; then
@@ -260,27 +272,33 @@ jobs:
           echo "window=$state" >> "$RESULT"
           case "$state" in visible*) exit 0 ;; *) exit 1 ;; esac
 
-      - name: A window on screen, Windows
+      - name: A window that stays, Windows
         if: matrix.kind == 'windows'
         shell: pwsh
         env:
           ALCYO_DATA: ${{ env.ROOT }}/data
           ALCYO_CONFIG: ${{ env.ROOT }}/config
         run: |
-          # The process's main window: Windows names one only once a top-level window of it is visible.
+          # The process's main window: Windows names one only while a top-level window of it is visible.
+          Remove-Item Env:ALCYO_RESOURCES -ErrorAction SilentlyContinue
           $interactive = [Environment]::UserInteractive
-          $p = Start-Process -FilePath $env:EXE -PassThru -RedirectStandardOutput (Join-Path $env:ROOT 'app-output.txt') -RedirectStandardError (Join-Path $env:ROOT 'app-error.txt')
-          $state = "no-window (still running after 60 s; interactive session: $interactive)"
-          for ($s = 1; $s -le 60; $s++) {
+          $p = Start-Process -FilePath $env:EXE -PassThru -RedirectStandardOutput "$env:ROOT/app-output.txt" -RedirectStandardError "$env:ROOT/app-error.txt"
+          $state = "no-window (running, none on screen within 60 s; interactive session: $interactive)"
+          $held = 0
+          for ($s = 1; $s -le 65; $s++) {
             Start-Sleep -Seconds 1
             if ($p.HasExited) {
               $code = $p.ExitCode
+              $after = if ($held -gt 0) { "a window shown $held s" } else { 'no window' }
               # An exception code (0xC0000005 and the like) reads as negative: a crash; any other an exit.
-              if ($code -lt 0) { $state = ('CRASHED (0x{0:X8} after {1} s)' -f $code, $s) } else { $state = "EXITED (code $code after $s s, no window)" }
+              if ($code -lt 0) { $state = ('CRASHED (0x{0:X8} at {1} s, {2})' -f $code, $s, $after) } else { $state = "EXITED (code $code at $s s, $after)" }
               break
             }
             $p.Refresh()
-            if ($p.MainWindowHandle -ne [IntPtr]::Zero) { $state = "visible (main window after $s s)"; break }
+            # Five seconds on screen in a row, the process still running: not a splash that came and went.
+            if ($p.MainWindowHandle -ne [IntPtr]::Zero) { $held++ } else { $held = 0 }
+            if ($held -ge 5) { $state = "visible (main window, on screen 5 s in a row, up at $($s - 4) s)"; break }
+            if ($s -gt 60 -and $held -eq 0) { break }
           }
           # Only this process, and what it started.
           if (-not $p.HasExited) {
@@ -297,16 +315,17 @@ jobs:
           set -u
           [ -f "${RESULT:-}" ] || exit 0
           py=$(command -v python3 || command -v python)
-          # The runner's folders and account out of it, should any have crept in; plain text replaced, not patterns.
+          # The runner's folders and account out of it, should any have crept in: plain text replaced, no patterns.
           "$py" -I - "$RESULT" "$TAG" "$RUNNER_LABEL" "${ROOT:-}" "${RUNNER_TEMP:-}" "${HOME:-}" "${USER:-${USERNAME:-}}" <<'PY'
           import sys
           path, tag, runner = sys.argv[1:4]
           text = open(path, encoding="utf-8", errors="replace").read()
-          for secret, mark in zip(sys.argv[4:], ["<qa>", "<temp>", "<home>", "<user>"]):
-              for form in {secret, secret.replace("\\", "/")}:
+          for found, mark in zip(sys.argv[4:], ["<qa>", "<temp>", "<home>", "<user>"]):
+              for form in {found, found.replace("\\", "/")}:
                   if len(form) > 2:
                       text = text.replace(form, mark)
-          open(path, "w", encoding="utf-8").write("tag=%s runner=%s\n%s" % (tag, runner, text))
+          with open(path, "w", encoding="utf-8", newline="\n") as f:
+              f.write("tag=%s runner=%s\n%s" % (tag, runner, text))
           PY
           cat "$RESULT"
           { echo "### $RUNNER_LABEL"; echo '```'; cat "$RESULT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
