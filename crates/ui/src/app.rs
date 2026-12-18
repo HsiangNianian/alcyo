@@ -5178,7 +5178,8 @@ impl Workbench {
     /// Why the recording cannot be exported as a WAV now: none was kept, or it is still being kept (while listening,
     /// and for a moment after, until its file is finished).
     fn wav_blocked(&self) -> Option<&'static str> {
-        wav_blocked_by(self.keeping.is_some() || self.pipeline.writing_sound(), !self.live.audio().is_empty()).map(t)
+        // No recording names the switch that keeps one where it is set: the iPad's settings call it otherwise.
+        wav_blocked_by(self.keeping.is_some() || self.pipeline.writing_sound(), !self.live.audio().is_empty()).map(|key| t(if key == "recording-wav-none" && crate::platform::ipad_layout() { "ipad-recording-wav-none" } else { key }))
     }
 
     /// Where the save panel opens: where the last export went, else Documents, else home.
@@ -14830,7 +14831,7 @@ mod tests {
         assert_eq!(wav_blocked_by(true, true), Some("recording-wav-wait"), "listening, or its file still being finished");
         assert_eq!(wav_blocked_by(true, false), Some("recording-wav-wait"), "the first recording, still being kept");
         assert_eq!(wav_blocked_by(false, false), Some("recording-wav-none"));
-        for key in ["recording-wav", "recording-wav-wait", "recording-wav-none", "recording-wav-hint", "exp-wav-short"] {
+        for key in ["recording-wav", "recording-wav-wait", "recording-wav-none", "ipad-recording-wav-none", "recording-wav-hint", "exp-wav-short"] {
             assert_ne!(crate::i18n::t(key), key, "{key} is said");
         }
     }
