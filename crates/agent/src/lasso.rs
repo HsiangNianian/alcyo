@@ -235,6 +235,31 @@ fn allowed(ops: Vec<Op>, pointed: &[String]) -> Vec<Op> {
         .collect()
 }
 
+/// How many things not circled a command would take off the board with what is circled: an `Op::D` takes all under
+/// it (`Graph::apply`). None, and every removal is of circled things only.
+pub fn removes_uncircled(graph: &Graph, ops: &[Op], pointed: &[String]) -> usize {
+    let mut gone = std::collections::HashSet::new();
+    for op in ops {
+        // Held to the circle first ([`allowed`]), a removal names a circled id.
+        if let Op::D(Ref::Id(id)) = op {
+            gone.extend(graph.subtree(id).into_iter().filter(|d| !pointed.contains(d)));
+        }
+    }
+    gone.len()
+}
+
+/// A command over a circle, from a button, a verb said, or the model's reading of what was said, held to the circle
+/// as a whole, against the board as it is when it is done (so a late answer is held too): what touches anything not
+/// circled is left out ([`allowed`]), and a removal that would take something not circled with it is not done at
+/// all, rather than in part. `Err` is how many such things there are, to say why.
+pub fn held_to_circle(graph: &Graph, ops: Vec<Op>, pointed: &[String]) -> Result<Vec<Op>, usize> {
+    let ops = allowed(ops, pointed);
+    match removes_uncircled(graph, &ops, pointed) {
+        0 => Ok(ops),
+        n => Err(n),
+    }
+}
+
 /// The model's reading of a command no verb matched ("rename it to 鉴权"): one turn on its own, never in the
 /// meeting's history, held to [`grammar`]. Empty when it heard nothing to do.
 pub fn ask(provider: &Provider, graph: &Graph, text: &str, pointed: &[String]) -> Result<Vec<Op>> {
@@ -285,6 +310,25 @@ mod tests {
 
     fn heard(text: &str) -> Option<Verb> {
         command(text, &["n7".to_string()]).map(|c| c.verb)
+    }
+
+    /// A circled title whose lines were not circled: Remove (the card's, said, or the model's) would take them too
+    /// (`Op::D` takes all under it). It is not done, none of the command; with all under it circled, or nothing
+    /// under it, it is. A highlight and a note are as ever.
+    #[test]
+    fn a_circle_command_never_removes_what_is_not_circled() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「发布」\nL 「发布」 「登录页」\nL 「登录页」 「验证码」\nL 「发布」 「旧接口」\nT 「人事」"));
+        let circled = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // The title alone circled: three under it would go with it.
+        assert_eq!(held_to_circle(&g, parse_ops("D n1"), &circled(&["n1"])), Err(3));
+        assert_eq!(held_to_circle(&g, parse_ops("D n2"), &circled(&["n2"])), Err(1));
+        assert_eq!(held_to_circle(&g, parse_ops("M n5 高亮\nD n2"), &circled(&["n2", "n5"])), Err(1), "not done in part");
+        assert_eq!(held_to_circle(&g, parse_ops("D n1"), &circled(&["n1", "n2", "n3", "n4"])), Ok(parse_ops("D n1")));
+        assert_eq!(held_to_circle(&g, parse_ops("D n5"), &circled(&["n5"])), Ok(parse_ops("D n5")));
+        assert_eq!(held_to_circle(&g, parse_ops("M n2 高亮\nK n2 「备注」"), &circled(&["n2"])), Ok(parse_ops("M n2 高亮\nK n2 「备注」")));
+        // The model's removal of something not circled is left out as ever, and what is left is done.
+        assert_eq!(held_to_circle(&g, parse_ops("D n5\nM n4 高亮"), &circled(&["n4"])), Ok(parse_ops("M n4 高亮")));
     }
 
     #[test]

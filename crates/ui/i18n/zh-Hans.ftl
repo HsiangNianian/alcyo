@@ -1411,6 +1411,7 @@ lasso-done-remove = 已删除 { $n } 个
 lasso-done-other = 已完成
 lasso-still-in-hand = 套索还在手上，可以接着圈
 lasso-not-understood = 没听出要做什么
+circle-remove-uncircled = 还包含未圈中的内容，请一起圈选后再删除。
 lasso-try = 可以说“高亮”“合并”“备注”“新白板”“删除”，或直接点按钮。
 lasso-to-transcript = 加入转写
 export-minutes-recorded = 录了 { $n } 分钟

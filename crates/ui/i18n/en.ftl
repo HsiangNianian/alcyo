@@ -1586,6 +1586,7 @@ lasso-done-remove = Removed { $n }
 lasso-done-other = Done
 lasso-still-in-hand = The lasso is still in hand: circle the next one
 lasso-not-understood = Didn’t catch what to do
+circle-remove-uncircled = This also holds things not circled. Circle them too, then remove.
 lasso-try = Say “highlight”, “group”, “note”, “new board” or “remove”, or tap one.
 lasso-to-transcript = Add to transcript
 export-minutes-recorded = { $n } min recorded

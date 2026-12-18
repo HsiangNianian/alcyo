@@ -571,7 +571,7 @@ impl Graph {
     }
 
     /// The node and all its descendants.
-    pub(crate) fn subtree(&self, id: &str) -> HashSet<String> {
+    pub fn subtree(&self, id: &str) -> HashSet<String> {
         let mut out = HashSet::from([id.to_string()]);
         loop {
             let before = out.len();
