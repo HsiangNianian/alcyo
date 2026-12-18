@@ -402,4 +402,3 @@ mod tests {
         assert_eq!(keep_apart_from(&format!("T 「安保」\n{role}"), &owners, "物业主管。", Some("A")), "T 「安保」");
     }
 }
-
