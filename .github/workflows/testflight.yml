@@ -42,6 +42,9 @@ jobs:
           [ -z "$xcode" ] || sudo xcode-select -s "$xcode"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+          # Newer Xcode images leave the Metal Toolchain out, and gpui's build script needs `metal` before any
+          # later step runs; fetch it here when it cannot run.
+          xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
