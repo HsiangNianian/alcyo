@@ -4735,17 +4735,27 @@ impl Workbench {
         }
     }
 
-    /// Leave in a moment, unless by then another meeting than the script's is shown.
+    /// Leave in a moment, unless by then another meeting than the script's is shown: with 0 only when the meeting was
+    /// saved and its recording, if it had one, heard to its end ([`script_exit_code`]).
     fn exit_soon(&self, script: u64, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(6)).await;
-            let saved = this.update(cx, |this, _| (this.pipeline.meeting_heard() == script).then(|| this.flush()));
-            if matches!(saved, Ok(None)) {
-                eprintln!("not leaving: another meeting is shown than the script's");
-                return;
+            let left = this.update(cx, |this, _| (this.pipeline.meeting_heard() == script).then(|| (this.flush().is_ok(), this.script_heard_to_end)));
+            let (saved, heard_to_end) = match left {
+                Ok(None) => {
+                    eprintln!("not leaving: another meeting is shown than the script's");
+                    return;
+                }
+                Ok(Some(done)) => done,
+                // The window gone first: nothing is known to be saved.
+                Err(_) => (false, false),
+            };
+            println!("{{\"exit_save_ok\":{saved}}}");
+            let code = script_exit_code(saved, heard_to_end);
+            if code != 0 {
+                eprintln!("leaving with {code}: {}", if saved { "the recording was not heard to its end" } else { "the meeting was not saved" });
             }
-            println!("{{\"exit_save_ok\":{}}}", matches!(saved, Ok(Some(Ok(())))));
-            std::process::exit(0);
+            std::process::exit(code);
         })
         .detach();
     }
@@ -10513,6 +10523,17 @@ fn sums_up_script(summarize: bool, heard_to_end: bool, said: bool) -> bool {
     summarize && heard_to_end && said
 }
 
+/// How a scripted run that leaves by itself (--exit-when-done) exits, for a caller that reads only that: 0 when the
+/// meeting was saved and its recording, if it had one, was heard to its end, whatever the board or a summary did;
+/// else 1, as its `exit_save_ok` and done lines say.
+fn script_exit_code(saved: bool, heard_to_end: bool) -> i32 {
+    if saved && heard_to_end {
+        0
+    } else {
+        1
+    }
+}
+
 fn rss_mb() -> u64 {
     std::fs::read_to_string("/proc/self/statm")
         .ok()
@@ -15427,6 +15448,17 @@ mod tests {
         assert!(!super::sums_up_script(true, false, true), "not heard to its end, or unreadable: no summary");
         assert!(!super::sums_up_script(true, true, false), "nothing said: nothing sent to the model");
         assert!(!super::sums_up_script(false, true, true));
+    }
+
+    /// Seen with 216eb06: a folder it could not write to said exit_save_ok:false, and a WAV it could not read
+    /// heard_to_end:false, both leaving with 0, taken for saved by anything reading the code alone.
+    #[test]
+    fn a_scripted_run_leaves_with_0_only_when_saved_and_heard_to_its_end() {
+        use super::script_exit_code;
+        assert_eq!(script_exit_code(true, true), 0, "saved: a case, a WAV heard through (silent or empty too), no model");
+        assert_eq!(script_exit_code(false, true), 1, "not saved");
+        assert_eq!(script_exit_code(true, false), 1, "the recording unreadable or not heard to its end");
+        assert_eq!(script_exit_code(false, false), 1);
     }
 
     /// A sentence written late is said as information: on its own, said once however often, and never in place of
