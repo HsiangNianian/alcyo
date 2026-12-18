@@ -1116,7 +1116,7 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
         // Calls are not asked for again; words foreign to the meeting are only dropped.
         let mut reply = propose_tools(provider, graph, asked(budget), guidance.harness, english)?;
         let stray_dropped = script::drop_stray(&reply.ops, english, &ground);
-        reply.ops = alcyo_board::identity::keep_apart(&unsaid::drop_unsaid(&stray_dropped, graph, &ground), graph, &next.text);
+        reply.ops = alcyo_board::identity::keep_apart_from(&unsaid::drop_unsaid(&stray_dropped, graph, &ground), graph, &next.text, next.speaker.as_deref());
         reply.ops = alcyo_board::spoken::keep_spoken(&reply.ops, graph, &next.text);
         return Ok(reply);
     }
@@ -1155,7 +1155,7 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
     // Nor is text nobody said, as a number run on and on (unsaid.rs), whichever model wrote it.
     ops = unsaid::drop_unsaid(&ops, graph, &ground);
     // Nor are people or things numbered or lettered apart made one by another name or a new name (identity.rs).
-    ops = alcyo_board::identity::keep_apart(&ops, graph, &next.text);
+    ops = alcyo_board::identity::keep_apart_from(&ops, graph, &next.text, next.speaker.as_deref());
     ops = alcyo_board::spoken::keep_spoken(&ops, graph, &next.text);
     // And a point already there, or past the most one reply adds, is not written.
     if let Some(s) = semantic {
@@ -1200,6 +1200,60 @@ impl turns::Piece for Said {
     fn urgent(&self) -> bool {
         self.asr_ms.is_none() || !self.line.pointing.is_empty()
     }
+    fn meeting(&self) -> u64 {
+        self.meeting
+    }
+}
+
+/// Since when the turn held now has been held: none when none is; from now when a closed meeting's turn was just
+/// handed on, as what is held is then the new meeting's, its wait not counted from the old one's.
+fn hold_began(was: Option<Instant>, holding: bool, closed_handed_on: bool, now: Instant) -> Option<Instant> {
+    match (holding, closed_handed_on) {
+        (false, _) => None,
+        (true, true) => Some(now),
+        (true, false) => was.or(Some(now)),
+    }
+}
+
+/// What a batch of lines is asked with: the board, what was said before, a hint left for the next line, how names
+/// are written and the pages cited.
+struct Asked {
+    seen: Graph,
+    recent: Vec<Utterance>,
+    note: Option<String>,
+    terms: sound::Glossary,
+    cited: Vec<(u32, String)>,
+}
+
+/// [`Asked`] for a batch of meeting `current`, or None when another meeting has opened since, its hint then left
+/// where it is. Read under the board's lock, which [`Session::open`] holds while it changes the meeting, its board,
+/// what was said and its hint, so nothing of a meeting opened later goes with the batch; its references are set after
+/// it opens, so they are this meeting's too.
+#[allow(clippy::too_many_arguments)]
+fn asked_for(
+    current: u64,
+    meeting: &AtomicU64,
+    graph: &Mutex<Graph>,
+    history: &Mutex<Vec<Utterance>>,
+    hint: &Mutex<Option<String>>,
+    glossary: &Mutex<sound::Glossary>,
+    references: &Mutex<Vec<(u32, String)>>,
+) -> Option<Asked> {
+    let board = graph.lock().expect("graph lock");
+    if meeting.load(Ordering::SeqCst) != current {
+        return None;
+    }
+    let recent = {
+        let all = history.lock().expect("history lock");
+        all[all.len().saturating_sub(TURN_CONTEXT_LINES)..].to_vec()
+    };
+    Some(Asked {
+        seen: board.clone(),
+        recent,
+        note: hint.lock().expect("hint lock").take(),
+        terms: glossary.lock().expect("glossary lock").clone(),
+        cited: references.lock().expect("references lock").clone(),
+    })
 }
 
 /// How long a turn is held after the last sound of speech, a line or a draft, before it is drawn: drafts come
@@ -2356,16 +2410,18 @@ impl Session {
                     }
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                 }
-                held_since = if assembler.holding() { held_since.or(Some(Instant::now())) } else { None };
-                // What was held for a meeting since closed goes with it.
-                ready.retain(|r| r.pieces.iter().all(|p| p.meeting == meeting.load(Ordering::SeqCst)));
+                // What was held for a meeting since closed goes with it. The meeting is read once, for this and for what
+                // follows: one opened after is caught where the answer is written, under the board's lock.
+                let current = meeting.load(Ordering::SeqCst);
+                let closed = ready.iter().any(|r| r.pieces.iter().any(|p| p.meeting != current));
+                held_since = hold_began(held_since, assembler.holding(), closed, Instant::now());
+                ready.retain(|r| r.pieces.iter().all(|p| p.meeting == current));
                 if ready.is_empty() {
                     if !assembler.holding() {
                         let _ = drained.send(());
                     }
                     continue;
                 }
-                let current = meeting.load(Ordering::SeqCst);
                 // What queued goes in batches that fit the model's window, each one request (batch.rs).
                 let budget = batch::Budget::for_model(model.is_local());
                 let groups = batch::split(ready, budget, |r| r.turn.as_ref().map_or(0, |t| batch::turn_tokens(t.speaker.as_deref(), &t.text)));
@@ -2391,23 +2447,26 @@ impl Session {
                         }
                         renames.len()
                     };
-                    let recent: Vec<Utterance> = {
-                        let all = history.lock().expect("history lock");
-                        all[all.len().saturating_sub(TURN_CONTEXT_LINES)..].to_vec()
-                    };
-                    let seen = graph.lock().expect("graph lock").clone();
-                    let note = hint.lock().expect("hint lock").take();
+                    // The turn first, as everything that asks the model takes it: waiting for it, a meeting may open.
                     let held = turn.lock().expect("turn lock");
+                    let Some(Asked { seen, recent, note, terms, cited }) = asked_for(current, &meeting, &graph, &history, &hint, &glossary, &references) else {
+                        drop(held);
+                        let _ = drained.send(());
+                        break 'groups;
+                    };
                     let busy = model.busy();
                     // A line the local model was not there to answer, as when it was stopped under the request or ended, is
                     // asked again once it is back, rather than failing: the lines wait meanwhile.
                     let (provider, result) = model.ask(
                         || meeting.load(Ordering::SeqCst) == current,
                         |provider| {
+                            // Not asked, the first time or again, once another meeting has opened: the answer would be
+                            // dropped where it is written.
+                            if meeting.load(Ordering::SeqCst) != current {
+                                bail!("another meeting has opened");
+                            }
                             // Nothing to draw (no turn): the lines only join the discussion.
                             let chosen = guidance.lock().expect("guidance lock").unwrap_or_else(|| provider.default_guidance());
-                            let terms = glossary.lock().expect("glossary lock").clone();
-                            let cited = references.lock().expect("references lock").clone();
                             propose_turns(provider, &seen, &recent, &said_turns, chosen, note.as_deref(), &terms, &cited)
                         },
                     );
@@ -4088,6 +4147,105 @@ exit 1
         let Update::Failed { ids, lines, .. } = h.updates.recv_timeout(Duration::from_secs(5)).unwrap() else { panic!("the batch failed") };
         assert_eq!(ids, vec![Some("l1".to_string()), Some("l2".to_string())], "one request for both, both not drawn");
         assert_eq!(lines.len(), 2);
+    }
+
+    /// A turn held for its speaker when another meeting opens (2026-12-18): the next meeting's first line, heard live
+    /// from the same speaker at once (its recording starts over, so the gap reads as none), was joined to the held turn,
+    /// and the whole of it dropped as the old meeting's. Each turn handed on is of one meeting, the new meeting's first
+    /// line in exactly one, and the old line on its own, for the loop to drop, never reaching the new meeting.
+    #[test]
+    fn a_turn_held_for_a_closed_meeting_never_takes_the_next_meeting_s_lines() {
+        let piece = |meeting: u64, who: &str, text: &str, span: (f64, f64)| Said {
+            id: None,
+            line: Utterance { speaker: Some(who.into()), text: text.into(), pointing: vec![] },
+            ended: Instant::now(),
+            asr_ms: Some(80),
+            meeting,
+            renames: 0,
+            span: Some(span),
+        };
+        let mut assembler: turns::Assembler<Said> = turns::Assembler::default();
+        let mut out: Vec<turns::Ready<Said>> = vec![];
+        out.extend(assembler.push(piece(1, "B", "旧会还没说完的话", (610.0, 612.0))));
+        assert!(out.is_empty() && assembler.holding(), "held for its speaker");
+        out.extend(assembler.push(piece(2, "B", "新会议的第一句话", (0.2, 1.6))));
+        out.extend(assembler.push(piece(2, "C", "对", (1.7, 1.9))));
+        out.extend(assembler.flush());
+        for r in &out {
+            let meetings: std::collections::BTreeSet<u64> = r.pieces.iter().map(|p| p.meeting).collect();
+            assert_eq!(meetings.len(), 1, "one meeting a turn: {:?}", r.pieces.iter().map(|p| (p.meeting, p.line.text.as_str())).collect::<Vec<_>>());
+        }
+        let first = out.iter().filter(|r| r.pieces.iter().any(|p| p.line.text == "新会议的第一句话")).collect::<Vec<_>>();
+        assert_eq!(first.len(), 1, "the new meeting's first line, once");
+        assert_eq!(first[0].turn.as_ref().map(|t| t.text.as_str()), Some("新会议的第一句话"));
+        let old = out.iter().filter(|r| r.pieces.iter().any(|p| p.meeting == 1)).collect::<Vec<_>>();
+        assert_eq!(old.len(), 1);
+        assert_eq!(old[0].pieces.len(), 1, "the old line alone");
+    }
+
+    /// A turn held from the old meeting does not shorten the new meeting's wait: its hold starts when the old one goes.
+    #[test]
+    fn a_new_meeting_s_turn_is_held_from_its_own_start() {
+        let (start, now) = (Instant::now(), Instant::now() + Duration::from_secs(14));
+        assert_eq!(hold_began(Some(start), true, false, now), Some(start), "the same turn, held on");
+        assert_eq!(hold_began(Some(start), true, true, now), Some(now), "the old meeting's turn went: held from now");
+        assert_eq!(hold_began(None, true, false, now), Some(now));
+        assert_eq!(hold_began(Some(start), false, true, now), None);
+    }
+
+    /// A batch's board, what was said, hint, names and pages are read for its own meeting, or not at all once another
+    /// has opened, the new meeting's hint left for it.
+    #[test]
+    fn a_batch_is_asked_with_its_own_meeting_s_material_or_none() {
+        let meeting = AtomicU64::new(1);
+        let mut board = Graph::default();
+        board.apply(&parse_ops("T 「旧会的板」"));
+        let graph = Mutex::new(board);
+        let history = Mutex::new(vec![Utterance { speaker: None, text: "旧会说过的话".into(), pointing: vec![] }]);
+        let hint = Mutex::new(Some("旧会的提示".to_string()));
+        let (glossary, references) = (Mutex::new(sound::Glossary::default()), Mutex::new(vec![(1, "旧会的页".to_string())]));
+        let asked = asked_for(1, &meeting, &graph, &history, &hint, &glossary, &references).expect("its own meeting");
+        assert_eq!((asked.seen.nodes[0].label.as_str(), asked.recent[0].text.as_str(), asked.note.as_deref(), asked.cited[0].1.as_str()), ("旧会的板", "旧会说过的话", Some("旧会的提示"), "旧会的页"));
+        // Another meeting opens, as Session::open does it, and leaves a hint: nothing is read, the hint stays.
+        {
+            let mut board = graph.lock().unwrap();
+            meeting.fetch_add(1, Ordering::SeqCst);
+            *board = Graph::default();
+            *history.lock().unwrap() = vec![];
+        }
+        *hint.lock().unwrap() = Some("新会的提示".into());
+        assert!(asked_for(1, &meeting, &graph, &history, &hint, &glossary, &references).is_none());
+        assert_eq!(hint.lock().unwrap().as_deref(), Some("新会的提示"));
+    }
+
+    /// A batch of the old meeting waiting for the model's turn (held here, as a tidy or redraw holds it) while another
+    /// meeting opens asks nothing; the new meeting's first line is asked once, with its own hint. Whether the loop had
+    /// taken the line before the meeting opened or not, the outcome is the same.
+    #[test]
+    fn a_batch_waiting_for_the_turn_sends_nothing_of_a_meeting_opened_meanwhile() {
+        let seen = Arc::new(Mutex::new(vec![]));
+        let log = seen.clone();
+        let h = harness(move |said| {
+            log.lock().unwrap().push(said.to_string());
+            Ok("-".into())
+        });
+        let gate = h.session.turn.clone();
+        let held = gate.lock().unwrap();
+        h.say("旧会的话");
+        let mut board = Graph::default();
+        board.apply(&parse_ops("T 「新会的板」"));
+        h.session.open(board, vec![Utterance { speaker: None, text: "新会说过的话".into(), pointing: vec![] }]);
+        h.session.set_hint("新会的提示".into());
+        drop(held);
+        h.wait();
+        assert!(seen.lock().unwrap().is_empty(), "nothing asked for the old meeting's line");
+        assert_eq!(h.session.hint.lock().unwrap().as_deref(), Some("新会的提示"), "the new meeting's hint is still there");
+        h.say("新会的第一句");
+        h.wait();
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert!(seen[0].contains("新会的第一句") && !seen[0].contains("旧会的话"), "{}", seen[0]);
+        assert_eq!(*h.session.hint.lock().unwrap(), None, "the hint went with the new meeting's line");
     }
 
     #[test]
