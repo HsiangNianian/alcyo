@@ -418,6 +418,19 @@ struct View {
     k: f32,
 }
 
+/// Why the recording cannot be exported as a WAV, as the key of what is said, if it cannot: it is still being kept
+/// (`keeping`: listening, or its file not yet finished), or none was (`kept` false). A board, drawn on or not, has
+/// nothing to do with it: the row is offered on a blank board as on any.
+fn wav_blocked_by(keeping: bool, kept: bool) -> Option<&'static str> {
+    if keeping {
+        Some("recording-wav-wait")
+    } else if !kept {
+        Some("recording-wav-none")
+    } else {
+        None
+    }
+}
+
 fn desktop_map_position(
     [width, height]: [f32; 2],
     view: View,
@@ -5050,13 +5063,7 @@ impl Workbench {
     /// Why the recording cannot be exported as a WAV now: none was kept, or it is still being kept (while listening,
     /// and for a moment after, until its file is finished).
     fn wav_blocked(&self) -> Option<&'static str> {
-        if self.keeping.is_some() || self.pipeline.writing_sound() {
-            Some(t("recording-wav-wait"))
-        } else if self.live.audio().is_empty() {
-            Some(t("recording-wav-none"))
-        } else {
-            None
-        }
+        wav_blocked_by(self.keeping.is_some() || self.pipeline.writing_sound(), !self.live.audio().is_empty()).map(t)
     }
 
     /// Where the save panel opens: where the last export went, else Documents, else home.
@@ -5077,6 +5084,8 @@ impl Workbench {
             return;
         }
         let (files, hushed) = (self.sound_files(), self.live.hushed());
+        // The meeting's own file, wherever the store keeps it, is never written over.
+        let own = self.store.as_ref().and_then(|s| s.meeting_paths(self.live.id()).ok()).map(|(file, _)| file);
         let answer = cx.prompt_for_new_path(&self.export_directory(), Some(&alcyo_export::file_name(kind, self.live.title())));
         self.exporting = Some(kind);
         self.exported = None;
@@ -5095,7 +5104,7 @@ impl Workbench {
             };
             let path = alcyo_export::with_extension(path, kind);
             let target = path.clone();
-            let written = cx.background_executor().spawn(async move { alcyo_audio::keep::wav::write_wav(&files, &hushed, &target) }).await;
+            let written = cx.background_executor().spawn(async move { alcyo_audio::keep::wav::write_wav(&files, &hushed, &target, &own.iter().map(PathBuf::as_path).collect::<Vec<_>>()) }).await;
             let _ = this.update(cx, |this, cx| {
                 let result = match written {
                     Ok(_) => {
@@ -14563,6 +14572,20 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// The recording is offered whatever the board: on a blank one too, and held back only while it is being kept or
+    /// when there is none, saying which.
+    #[test]
+    fn the_recording_is_offered_on_a_blank_board_and_waits_while_kept() {
+        use super::wav_blocked_by;
+        assert_eq!(wav_blocked_by(false, true), None);
+        assert_eq!(wav_blocked_by(true, true), Some("recording-wav-wait"), "listening, or its file still being finished");
+        assert_eq!(wav_blocked_by(true, false), Some("recording-wav-wait"), "the first recording, still being kept");
+        assert_eq!(wav_blocked_by(false, false), Some("recording-wav-none"));
+        for key in ["recording-wav", "recording-wav-wait", "recording-wav-none", "recording-wav-hint", "exp-wav-short"] {
+            assert_ne!(crate::i18n::t(key), key, "{key} is said");
+        }
+    }
+
     use super::{bar_speakers, dock_plan, encloses, erased, owner_of, page_ranges, zoomed, Mic, View, MAX_ZOOM};
 
     /// A long meeting heard from a file stopped following at L73 while the file went on to L196, nobody touching it

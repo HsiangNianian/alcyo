@@ -203,7 +203,18 @@ pub fn read(path: &Path) -> Result<Vec<f32>> {
 /// As [`read`], a packet's worth at a time to `each`, nothing more kept: a long file is never held whole. Each
 /// packet is given once the next is read, so the last, whose page says where the sound ends, can be cut there.
 /// Says how many samples were given.
-pub fn read_each(path: &Path, mut each: impl FnMut(&[f32]) -> Result<()>) -> Result<u64> {
+pub fn read_each(path: &Path, each: impl FnMut(&[f32]) -> Result<()>) -> Result<u64> {
+    decode_each(path, false, each)
+}
+
+/// As [`read_each`], for a file to be taken as whole: it must begin with Opus's two headers and end where its stream
+/// says it ends, and hold some sound. A file cut short (its last page never written) or with nothing in it is an
+/// error, not what was read of it. A replay reads with [`read`], which takes what there is.
+pub fn read_each_whole(path: &Path, each: impl FnMut(&[f32]) -> Result<()>) -> Result<u64> {
+    decode_each(path, true, each)
+}
+
+fn decode_each(path: &Path, whole: bool, mut each: impl FnMut(&[f32]) -> Result<()>) -> Result<u64> {
     let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut reader = ogg::reading::PacketReader::new(std::io::BufReader::new(file));
     let mut decoder = opus::Decoder::new(SAMPLE_RATE as u32, opus::Channels::Mono).context("starting the Opus decoder")?;
@@ -229,11 +240,19 @@ pub fn read_each(path: &Path, mut each: impl FnMut(&[f32]) -> Result<()>) -> Res
             // OpusHead: the look-ahead at 48 kHz, in bytes 10 and 11.
             if packet.data.len() >= 12 && packet.data.starts_with(b"OpusHead") {
                 pre_skip = u64::from(u16::from_le_bytes([packet.data[10], packet.data[11]])) / GRANULES_PER_SAMPLE;
+            } else if whole {
+                anyhow::bail!("it does not begin as Opus audio does");
             }
             continue;
         }
         if index == 2 {
+            if whole && !packet.data.starts_with(b"OpusTags") {
+                anyhow::bail!("its second header is not Opus's");
+            }
             continue;
+        }
+        if whole && end.is_some() {
+            anyhow::bail!("it goes on past its end");
         }
         let n = decoder.decode_float(&packet.data, &mut buffer, false).context("decoding the audio")?;
         give(&held, at, None, pre_skip, &mut given)?;
@@ -244,8 +263,14 @@ pub fn read_each(path: &Path, mut each: impl FnMut(&[f32]) -> Result<()>) -> Res
             end = Some(packet.absgp_page() / GRANULES_PER_SAMPLE);
         }
     }
+    if whole && end.is_none() {
+        anyhow::bail!("it was cut short: its end was never written");
+    }
     // The last page's position says where the sound ends, look-ahead and all; past it is the last frame's padding.
     give(&held, at, end, pre_skip, &mut given)?;
+    if whole && given == 0 {
+        anyhow::bail!("it holds no sound");
+    }
     Ok(given)
 }
 
