@@ -99,12 +99,25 @@ fn runaway(label: &str) -> Option<String> {
 /// its own.
 const EMPTY_WORDS: [&str; 15] = ["i", "me", "my", "you", "your", "we", "us", "he", "him", "she", "her", "it", "they", "the", "an"];
 
-/// Whether a label is text nobody said, by the two shapes above.
+/// A command written as a label, as 「I n1 «to-do»」 under 「Alice ships beta on Friday」 (2026-12-18): a command's
+/// letter, then a node's id nobody said.
+fn command_shaped(label: &str, said: &str) -> bool {
+    let mut words = label.split_whitespace();
+    let (Some(letter), Some(id)) = (words.next(), words.next()) else { return false };
+    let is_command = letter.len() == 1 && "NTLQFKMHIEXRAGDC".contains(letter);
+    let is_id = id.len() > 1 && id.starts_with('n') && id[1..].chars().all(|c| c.is_ascii_digit());
+    is_command && is_id && !stands_in(said, id)
+}
+
+/// Whether a label is text nobody said, by the shapes above.
 pub fn unsaid(label: &str, said: &str) -> bool {
     if let Some(run) = runaway(label) {
         if !said.contains(&run) {
             return true;
         }
+    }
+    if command_shaped(label, said) {
+        return true;
     }
     if label.chars().any(cjk) {
         return false;
@@ -204,6 +217,23 @@ mod tests {
         ];
         for (ops, said) in keep {
             assert_eq!(drop_unsaid(ops, &Graph::default(), said), ops, "{ops} after {said:?}");
+        }
+    }
+
+    #[test]
+    fn a_command_written_as_a_label_goes_and_its_topic_stays() {
+        let ops = "L 「Alice ships beta on Friday」 「I n1 «to-do» 」";
+        assert_eq!(drop_unsaid(ops, &Graph::default(), ALICE), "T 「Alice ships beta on Friday」");
+        assert_eq!(drop_unsaid("L n1 「K n2 「Friday」」", &Graph::default(), ALICE), "");
+        // Words that only look so stay: a letter and a word, an id someone said, a grade or a model's name.
+        for (ops, said) in [
+            ("L 「Plan」 「A n1 option」", "We pick A n1 option."),
+            ("L 「Plan」 「I need review」", "I need review."),
+            ("L 「Alice ships beta on Friday」 「Alice owns the beta」", ALICE),
+            ("L 「Cars」 「N 95 masks」", "N 95 masks."),
+            ("L 「Cars」 「E n3 platform」", "The E n3 platform."),
+        ] {
+            assert_eq!(drop_unsaid(ops, &Graph::default(), said), ops, "{ops}");
         }
     }
 
