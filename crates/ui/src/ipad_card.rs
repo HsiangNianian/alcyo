@@ -1676,11 +1676,6 @@ mod tests {
         assert_eq!(circle_gap(Some(&last), &now, 310), None, "nothing between");
     }
 
-    /// latearm38's card: a command not understood said why and only "say highlight…" and Add to transcript, so with
-    /// Voice off after its one sentence there was no way on but speech, which was the meeting's. Failed, it offers typing
-    /// and Voice again, and Add to transcript while it was said; a button's refusal (nothing said) the first two, never
-    /// only the refusal. Voice tapped again, it listens, Add to transcript staying.
-    #[test]
     /// A sentence said over a circle that was not understood may start the typed request, once, in the meeting and over
     /// the very circle it was said over: not another meeting, page, round or set of things, not one done or refused
     /// (a removal said among them), and never twice, so a request cancelled starts empty.
@@ -1700,6 +1695,10 @@ mod tests {
         assert!(!voice_draft_holds(&Phase::Listening, false, Some(7), here, 7, here));
     }
 
+    /// latearm38's card: a command not understood said why and only "say highlight…" and Add to transcript, so with
+    /// Voice off after its one sentence there was no way on but speech, which was the meeting's. Failed, it offers typing
+    /// and Voice again, and Add to transcript while it was said; a button's refusal (nothing said) the first two, never
+    /// only the refusal. Voice tapped again, it listens, Add to transcript staying.
     #[test]
     fn a_failed_command_offers_typing_and_voice_again() {
         assert_eq!(circle_escape(true, false, true), Some((true, true)), "said, not understood");
