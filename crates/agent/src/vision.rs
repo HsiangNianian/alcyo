@@ -1,7 +1,7 @@
 //! Reading the text in a piece of an image with a local model. It runs on this machine only and goes
 //! away when done, so a meeting using a remote model never sends it an image.
 
-use crate::{is_discrete, list_gpus, pick_gpu, start_child, start_on_device, LocalServer, LLAMA_PORT};
+use crate::{is_discrete, list_gpus, pick_gpu, start_child, start_on_device, LocalServer};
 use anyhow::{anyhow, bail, Context, Result};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -10,8 +10,6 @@ use std::path::Path;
 use std::process::Child;
 use std::time::Duration;
 
-/// Beside the board model's port, as both may be up at once.
-const VISION_PORT: u16 = LLAMA_PORT + 1;
 const PROMPT: &str = "图里写的是什么字？原样输出这些字，不要解释，不要加引号。图里没有字就只输出：无";
 const NEEDS_PROJECTOR: [&str; 4] = ["image", "mmproj", "multimodal", "vision"];
 
@@ -24,18 +22,18 @@ pub struct VisionServer {
 impl VisionServer {
     pub fn start(binaries: &Path, model: &Path, projector: &Path, shaders: Option<&Path>) -> Result<Self> {
         let server = LocalServer { binaries: binaries.to_path_buf(), model: model.to_path_buf(), shaders: shaders.map(Path::to_path_buf) };
-        let base = format!("http://127.0.0.1:{VISION_PORT}");
+        // On a free port of its own ([`crate::free_port`]), as the board model may be up beside it.
         let gpus = list_gpus(binaries);
         let device = pick_gpu(&gpus);
-        let child = match start_on_device(&server, device.as_deref(), is_discrete(&gpus, device.as_deref()), VISION_PORT, Some(projector)) {
-            Ok(child) => child,
+        let (child, port) = match start_on_device(&server, device.as_deref(), is_discrete(&gpus, device.as_deref()), Some(projector)) {
+            Ok(up) => up,
             Err(first) if device.is_none() => return Err(first),
             Err(first) => {
                 eprintln!("image model did not start on {device:?}: {first:#}; trying the CPU");
-                start_child(&server, None, false, VISION_PORT, Some(projector), false).map_err(|failed| failed.error)?
+                start_child(&server, None, false, Some(projector), false).map_err(|failed| failed.error)?
             }
         };
-        Ok(Self { child, base })
+        Ok(Self { child, base: format!("http://127.0.0.1:{port}") })
     }
 
     pub fn read(&self, png: &[u8]) -> Result<String> {
