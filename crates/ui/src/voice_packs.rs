@@ -991,6 +991,7 @@ impl Workbench {
                 None => ta!("vp-need", size = mb(need)),
             }))
             .child(div().text_meta().text_color(rgb(p.faint)).child(ta!("vp-bundled", size = search)))
+            .child(self.model_facts("model-facts-first", super::model_facts::speech_facts(), cx))
             // What is to download here is speech only: the board model, much bigger, comes apart (2026-12-18: 539 MB
             // read as all there was to get).
             .when_some(self.board_model_to_get(), |d, size| d.child(div().text_meta().text_color(rgb(p.faint)).child(ta!("vp-board-model-apart", size = size))));
@@ -1477,6 +1478,7 @@ impl Workbench {
                 )
             })
             .child(div().text_small().text_color(rgb(p.muted)).child(format!("{} {}", t("vp-src-note"), ta!("vp-bundled", size = mb(alcyo_models::embedding().size)))))
+            .child(self.model_facts("model-facts-speech", super::model_facts::speech_facts(), cx))
             .into_any_element();
         (aside, rows, foot)
     }
@@ -1590,6 +1592,7 @@ impl Workbench {
             .text_color(rgb(if low { p.danger } else { p.muted }))
             .child(ta!("vp-need", size = mb(need)))
             .when_some(free, |d, free| d.child("·").child(ta!("vp-free-ipad", size = mb(free))));
+        let facts = self.model_facts("model-facts-ipad-first", super::model_facts::speech_facts(), cx);
         div()
             .flex_1()
             .flex()
@@ -1600,6 +1603,7 @@ impl Workbench {
             .child(speakers)
             .child(div().flex_1())
             .child(sum)
+            .child(facts)
             .when(low, |d| d.child(div().flex().gap_2().text_size(px(13.)).text_color(rgb(p.danger)).child(t("vp-low-space-ipad"))))
             .child(
                 div()
@@ -1904,6 +1908,7 @@ impl Workbench {
                 .px(px(4.))
                 .when(failed, |d| d.child(div().id("vp-ipad-set-retry").flex().gap_2().items_center().text_size(px(13.)).text_color(rgb(p.warning)).child(icon("ipad/cloud-off").size(px(15.))).child(div().flex_1().child(t("vp-unreachable"))).child(div().text_color(rgb(p.accent)).font_weight(FontWeight::SEMIBOLD).cursor_pointer().child(t("vp-retry"))).on_click(cx.listener(|this, _, _, cx| this.packs_retry(None, cx)))))
                 .child(div().text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.faint)).child(format!("{} {}", t("vp-src-note"), ta!("vp-bundled", size = mb(alcyo_models::embedding().size)))))
+                .child(self.model_facts("model-facts-ipad-speech", super::model_facts::speech_facts(), cx))
                 .into_any_element(),
         );
         out

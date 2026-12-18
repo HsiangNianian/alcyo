@@ -121,6 +121,9 @@ mod onboarding;
 // Voice packs: the speech models, chosen and downloaded rather than carried in the package.
 #[path = "voice_packs.rs"]
 mod voice_packs;
+// Sizes, sources and terms of the models, opened where they are downloaded or chosen (#446).
+#[path = "model_facts.rs"]
+mod model_facts;
 // People (round 8): who is in a meeting, Settings › People, voiceprints, saving a speaker as a person.
 #[path = "people_ui.rs"]
 mod people_ui;
@@ -2725,6 +2728,8 @@ struct Workbench {
     keys: Shortcuts,
     /// The window listing them is open.
     shortcuts_shown: bool,
+    /// Which list of the models' sizes, sources and terms is open, if one is (model_facts).
+    model_facts_open: Option<&'static str>,
     /// A shortcut waiting in Settings for the keys that will start it, and why the last keys pressed were not
     /// taken.
     recording_keys: Option<Action>,
@@ -12815,6 +12820,7 @@ impl Workbench {
                 if remote_shown {
                     self.watch_models(cx);
                 }
+                let facts = (!remote_shown).then(|| self.model_facts("model-facts-board", model_facts::board_facts(), cx));
                 div()
                     .flex()
                     .flex_col()
@@ -12827,6 +12833,7 @@ impl Workbench {
                     }))
                     .when(local, |d| d.child(section(None, vec![place.into_any_element()])))
                     .when(!remote_shown, |d| d.child(section(Some(t("models")), models)))
+                    .when_some(facts, |d, facts| d.child(div().px_1().pt_2().child(facts)))
                     .when(remote_shown, |d| d.child(section(Some(t("remote-model")), vec![remote.into_any_element()])))
                     // Leaving the remote model takes effect on saving, like choosing it does.
                     .when(!self.form.remote && self.form.saved.enabled, |d| {
@@ -14854,6 +14861,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     confirm_delete: None,
                     keys: Shortcuts::new(&settings.shortcuts),
                     shortcuts_shown: false,
+                    model_facts_open: None,
                     recording_keys: None,
                     keys_note: None,
                     inputs: vec![],
