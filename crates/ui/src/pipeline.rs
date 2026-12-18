@@ -36,9 +36,11 @@ pub enum Event {
     Hearing { with: String, note: Option<String> },
     /// Nothing can recognize speech yet: no voice pack is here and the platform has no recognizer of its own.
     NothingHears,
-    /// A scripted source has finished and every queued line has been drawn. `heard_to_end`: false when the recording
-    /// played could not be read or was not heard to its end ([`end_and_wait`]), its sentences possibly missing.
-    Done { heard_to_end: bool },
+    /// A scripted source has finished and every queued line has been drawn. `meeting`: the one it was started for,
+    /// as [`Pipeline::meeting_heard`] said then; once another is shown, nothing more is done for the script.
+    /// `heard_to_end`: false when the recording played could not be read or was not heard to its end
+    /// ([`end_and_wait`]), its sentences possibly missing.
+    Done { meeting: u64, heard_to_end: bool },
     /// A listening that heard sound has been heard to its end (its file finished, when one is kept): every sentence of
     /// it has been said, as `Spoken` before this. The window, once it has taken those in, lets it go
     /// ([`Pipeline::heard_to_end`]).
@@ -251,7 +253,7 @@ pub struct Pipeline {
     /// Counts the times listening started, so a failure is put down to the listening it belongs to.
     attempt: u64,
     event_tx: Sender<Event>,
-    script_start: Sender<()>,
+    script_start: Sender<u64>,
     speech: Sender<Speech>,
     /// How many files of the meeting's sound are still being written: one stays open a moment after listening stops.
     writing: Arc<AtomicUsize>,
@@ -403,21 +405,22 @@ impl Pipeline {
         let script_streams = streams.clone();
         let scripted = !script.turns.is_empty() || script.wav.is_some();
         let working = session.working();
-        let (script_start, script_go) = channel::<()>();
+        let (script_start, script_go) = channel::<u64>();
         thread::spawn(move || {
             if !scripted {
                 return;
             }
             // A meeting starts once the window has opened its own, or the first line would belong to
-            // none; and once the model is up, or lines queued during loading would all merge.
-            let _ = script_go.recv();
+            // none; and once the model is up, or lines queued during loading would all merge. The script is that
+            // meeting's, as the window said when it opened it, never one shown later (another, or this one again).
+            let Ok(meeting) = script_go.recv() else { return };
             let _ = ready_rx.recv();
+            let shown = || script_heard_for.load(Ordering::SeqCst) == meeting;
             let mut heard_to_end = true;
             let mut said = None;
-            if let Some(path) = &script.wav {
+            if let Some(path) = script.wav.as_ref().filter(|_| shown()) {
                 // Played as listening is heard: every piece the meeting's it began playing in, then its end.
                 let stream = script_streams.fetch_add(1, Ordering::SeqCst) + 1;
-                let meeting = script_heard_for.load(Ordering::SeqCst);
                 let (raw, played) = channel::<Vec<f32>>();
                 let out = feed.clone();
                 let tag = thread::spawn(move || {
@@ -444,18 +447,14 @@ impl Pipeline {
                 }
             }
             let cases = !script.turns.is_empty();
-            for turn in script.turns {
-                let meeting = stamp.load(Ordering::SeqCst);
-                let _ = tx.send(Event::Heard { meeting, speaker: turn.speaker.clone(), text: turn.text.clone(), asr_ms: None });
-                let _ = to_model.send(Said { id: None, line: turn, ended: Instant::now(), asr_ms: None, meeting, renames: 0, span: None });
-                thread::sleep(Duration::from_millis(2500));
-            }
+            say_cases(script.turns, meeting, &script_heard_for, &stamp, &tx, &to_model, || thread::sleep(Duration::from_millis(2500)));
             // Lines can merge into one request, so this waits for silence rather than a count, and not while the model is
-            // still working, as on a board rewrite between two lines.
-            if board_has_work(said, cases) {
+            // still working, as on a board rewrite between two lines; only for the script's own meeting, still shown,
+            // and only when it was given something to draw.
+            if shown() && board_has_work(said, cases) {
                 alcyo_agent::wait_until_drained(&drained_rx, &working, Duration::from_secs(240), Duration::from_secs(12));
             }
-            let _ = tx.send(Event::Done { heard_to_end });
+            let _ = tx.send(Event::Done { meeting, heard_to_end });
         });
 
         // On the iPad, a call or Siri taking the microphone, and giving it back, for the window to pause and resume.
@@ -465,9 +464,9 @@ impl Pipeline {
         Self { said, events, session, samples, streams, tail, heard_for, mic_stop: None, paused: Arc::default(), attempt: 0, event_tx, script_start, speech: speech_tx, writing: Arc::default() }
     }
 
-    /// The window is ready for a scripted meeting to begin.
+    /// The window is ready for a scripted meeting to begin, in the meeting shown now: the script is that one's.
     pub fn start_script(&self) {
-        let _ = self.script_start.send(());
+        let _ = self.script_start.send(self.meeting_heard());
     }
 
     pub fn session(&self) -> &Session {
@@ -794,6 +793,22 @@ fn listen(capture: impl FnOnce(&Sender<(u64, Vec<f32>)>) + Send + 'static, sampl
     });
 }
 
+/// Say a script's cases one by one, each `pause` apart, while `meeting` (its meeting, from [`Pipeline::meeting_heard`])
+/// is shown: once another is, or this one shown again, the rest are not said, to it or to any other. Each line goes
+/// with the board model's stamp read before that is checked, so even one sent as the meeting changes is the old
+/// meeting's (it is shown elsewhere first, then opened: `Workbench::show`), and dropped by both window and model.
+fn say_cases(turns: Vec<Utterance>, meeting: u64, heard_for: &AtomicU64, stamp: &AtomicU64, tx: &Sender<Event>, to_model: &Sender<Said>, mut pause: impl FnMut()) {
+    for turn in turns {
+        let stamp = stamp.load(Ordering::SeqCst);
+        if heard_for.load(Ordering::SeqCst) != meeting {
+            return;
+        }
+        let _ = tx.send(Event::Heard { meeting: stamp, speaker: turn.speaker.clone(), text: turn.text.clone(), asr_ms: None });
+        let _ = to_model.send(Said { id: None, line: turn, ended: Instant::now(), asr_ms: None, meeting: stamp, renames: 0, span: None });
+        pause();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -846,6 +861,39 @@ mod tests {
         assert!(board_has_work(Some(0), true), "cases follow");
         assert!(board_has_work(None, false), "not heard to its end: not known, so waited for");
         assert!(board_has_work(None, true), "cases only");
+    }
+
+    /// A script's cases go to its own meeting only: a page turned (the board model's stamp) carries on, another
+    /// meeting shown stops them, and none reaches it.
+    #[test]
+    fn a_scripts_cases_stop_once_another_meeting_is_shown() {
+        let line = |text: &str| Utterance { speaker: None, text: text.into(), pointing: vec![] };
+        let turns = vec![line("one"), line("two"), line("three"), line("four")];
+        let (heard_for, stamp) = (AtomicU64::new(1), AtomicU64::new(10));
+        let (tx, events) = channel();
+        let (to_model, said) = channel();
+        let mut paused = 0;
+        say_cases(turns, 1, &heard_for, &stamp, &tx, &to_model, || {
+            paused += 1;
+            match paused {
+                // A page turned: the same meeting, a new stamp.
+                1 => stamp.store(11, Ordering::SeqCst),
+                // Another meeting shown, then opened, as Workbench::show does.
+                2 => {
+                    heard_for.fetch_add(1, Ordering::SeqCst);
+                    stamp.store(12, Ordering::SeqCst);
+                }
+                _ => {}
+            }
+        });
+        let heard: Vec<(u64, String)> = events.try_iter().filter_map(|e| match e { Event::Heard { meeting, text, .. } => Some((meeting, text)), _ => None }).collect();
+        assert_eq!(heard, [(10, "one".to_string()), (11, "two".to_string())], "none after the meeting changed");
+        let to_model: Vec<u64> = said.try_iter().map(|s| s.meeting).collect();
+        assert_eq!(to_model, [10, 11]);
+        // Shown again later, it is not the script's either: a meeting shown is a new one each time.
+        let (tx, events) = channel();
+        say_cases(vec![line("five")], 1, &heard_for, &stamp, &tx, &channel().0, || {});
+        assert!(events.try_recv().is_err());
     }
 
     /// No ear, and so no speech permission prompt, until there is sound: then one, once. Failing, not again for
