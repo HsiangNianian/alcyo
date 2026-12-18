@@ -928,3 +928,7 @@ no-board-model-line-kept = Aucun modèle de tableau n’est encore configuré. L
 # The local board model failed to start (app.rs)
 board-model-did-not-start = Le modèle de tableau n’a pas démarré
 open-board-model-settings = Réglages du modèle de tableau
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = Rien de nouveau à dessiner pour cette ligne
+line-already-on-the-board = Déjà au tableau

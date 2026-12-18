@@ -831,3 +831,7 @@ no-board-model-line-kept = 還沒有設定板書模型。這句話已保留：�
 # The local board model failed to start (app.rs)
 board-model-did-not-start = 板書模型未能啟動
 open-board-model-settings = 板書模型設定
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = 這句話沒有可新畫上板的內容
+line-already-on-the-board = 板上已有

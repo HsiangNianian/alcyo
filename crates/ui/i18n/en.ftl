@@ -1705,3 +1705,7 @@ no-board-model-line-kept = No board model is set up yet. The line is kept: choos
 # The local board model failed to start (app.rs)
 board-model-did-not-start = The board model did not start
 open-board-model-settings = Board model settings
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = Nothing new to draw from this line
+line-already-on-the-board = Already on the board

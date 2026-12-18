@@ -927,3 +927,7 @@ no-board-model-line-kept = Ainda não há um modelo de quadro. A linha fica guar
 # The local board model failed to start (app.rs)
 board-model-did-not-start = O modelo de quadro não iniciou
 open-board-model-settings = Ajustes do modelo de quadro
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = Nada de novo para desenhar desta linha
+line-already-on-the-board = Já está no quadro

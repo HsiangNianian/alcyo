@@ -928,3 +928,7 @@ no-board-model-line-kept = Aún no hay un modelo de pizarra. La línea se conser
 # The local board model failed to start (app.rs)
 board-model-did-not-start = El modelo de pizarra no se inició
 open-board-model-settings = Ajustes del modelo de pizarra
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = Nada nuevo que dibujar de esta línea
+line-already-on-the-board = Ya está en la pizarra

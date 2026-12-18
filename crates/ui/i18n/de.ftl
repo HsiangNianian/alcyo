@@ -931,3 +931,7 @@ no-board-model-line-kept = Noch kein Tafelmodell eingerichtet. Die Zeile bleibt 
 # The local board model failed to start (app.rs)
 board-model-did-not-start = Das Tafelmodell ist nicht gestartet
 open-board-model-settings = Tafelmodell-Einstellungen
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = Aus dieser Zeile gibt es nichts Neues zu zeichnen
+line-already-on-the-board = Steht schon auf der Tafel

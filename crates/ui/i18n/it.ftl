@@ -928,3 +928,7 @@ no-board-model-line-kept = Nessun modello per la lavagna è ancora configurato. 
 # The local board model failed to start (app.rs)
 board-model-did-not-start = Il modello per la lavagna non si è avviato
 open-board-model-settings = Impostazioni del modello per la lavagna
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = Niente di nuovo da disegnare da questa riga
+line-already-on-the-board = Già sulla lavagna

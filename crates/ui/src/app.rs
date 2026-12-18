@@ -2565,6 +2565,8 @@ struct Workbench {
     typing: Vec<Typing>,
     /// Lines typed in since the meeting opened, which settle from grey to ink as they finish.
     typed: Vec<usize>,
+    /// Lines asked for by hand, and those of them that drew nothing.
+    asked: AskedByHand,
     pdfium: PathBuf,
     /// Where the stroke data is, for work that needs its own copy.
     hanzi: HanziSource,
@@ -3198,6 +3200,82 @@ fn line_failure(message: &str) -> LineFailure {
         LineFailure::Unavailable
     } else {
         LineFailure::Other
+    }
+}
+
+/// Why a line asked for by hand put nothing new on the board, said lightly under it: the board stays as it was, and
+/// without a word it read as if nothing had happened (blank.png).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum DrewNothing {
+    /// The model gave nothing to draw for it, or only what was there already, which is left out.
+    NothingNew,
+    /// It answered, but the board came out the same: what the line says is there already.
+    AlreadyThere,
+}
+
+impl DrewNothing {
+    /// What an answer to a line came to: `ops` as the model's operations reached the window, and whether the board
+    /// they made differs from the one before.
+    fn of(ops: &str, changed: bool) -> Option<DrewNothing> {
+        if ops.trim().is_empty() {
+            Some(DrewNothing::NothingNew)
+        } else if !changed {
+            Some(DrewNothing::AlreadyThere)
+        } else {
+            None
+        }
+    }
+
+    fn text(self) -> &'static str {
+        match self {
+            DrewNothing::NothingNew => t("nothing-new-to-draw-from-line"),
+            DrewNothing::AlreadyThere => t("line-already-on-the-board"),
+        }
+    }
+}
+
+/// Lines asked of the board model by hand, typed or drawn again, by meeting and line id, until it answers; and those
+/// whose answer drew nothing, which say so. Lines heard while listening are left out: many draw nothing, as they
+/// should, and a note under each would be noise.
+#[derive(Default)]
+struct AskedByHand {
+    waiting: Vec<(String, String)>,
+    drew_nothing: Vec<(String, String, DrewNothing)>,
+}
+
+impl AskedByHand {
+    /// Kept short: only the last few lines asked for matter.
+    const KEPT: usize = 32;
+
+    fn ask(&mut self, meeting: &str, line: &str) {
+        self.drew_nothing.retain(|(m, l, _)| !(m == meeting && l == line));
+        self.waiting.push((meeting.to_string(), line.to_string()));
+        if self.waiting.len() > Self::KEPT {
+            self.waiting.remove(0);
+        }
+    }
+
+    /// The model answered these lines: any of them asked by hand that drew nothing says so.
+    fn answered(&mut self, meeting: &str, lines: &[Option<String>], outcome: Option<DrewNothing>) {
+        for line in lines.iter().flatten() {
+            let Some(at) = self.waiting.iter().position(|(m, l)| m == meeting && l == line) else { continue };
+            self.waiting.remove(at);
+            if let Some(outcome) = outcome {
+                self.drew_nothing.push((meeting.to_string(), line.clone(), outcome));
+                if self.drew_nothing.len() > Self::KEPT {
+                    self.drew_nothing.remove(0);
+                }
+            }
+        }
+    }
+
+    /// The model could not answer them: the failure is said on the line instead.
+    fn failed(&mut self, meeting: &str, lines: &[Option<String>]) {
+        self.answered(meeting, lines, None);
+    }
+
+    fn note(&self, meeting: &str, line: &str) -> Option<DrewNothing> {
+        self.drew_nothing.iter().find(|(m, l, _)| m == meeting && l == line).map(|(_, _, d)| *d)
     }
 }
 
@@ -3952,6 +4030,8 @@ impl Workbench {
                     let memory = ink.board.snapshot();
                     drop(ink);
                     self.offer_topic_board(&graph);
+                    let outcome = DrewNothing::of(&ops, graph != self.live.graph);
+                    self.asked.answered(self.live.id(), &ids, outcome);
                     self.live.model_drew(&spoken(&lines, &ids), graph, memory, &ops, llm_ms);
                 }
                 Event::Agent(Update::Failed { meeting, message, lines, ids }) => {
@@ -3959,6 +4039,7 @@ impl Workbench {
                         continue;
                     }
                     eprintln!("model failed: {message}");
+                    self.asked.failed(self.live.id(), &ids);
                     self.live.model_failed(&spoken(&lines, &ids));
                     // The local model not being there (stopped, ended, restarting) is said plainly; the details are in
                     // the log above, not an address and an error number on the board. With no model chosen at all,
@@ -7821,6 +7902,9 @@ impl Workbench {
         }
         let Some((speaker, text)) = self.live.retry_line(index) else { return };
         let id = self.live.lines.get(index).and_then(|l| l["id"].as_str()).map(str::to_string);
+        if let Some(id) = &id {
+            self.asked.ask(self.live.id(), id);
+        }
         let (meeting, renames) = (self.session().meeting(), self.session().renames_seen());
         let _ = self.pipeline.said.send(Said { id, line: Utterance { speaker, text, pointing: vec![] }, ended: Instant::now(), asr_ms: None, meeting, renames, span: None });
         cx.notify();
@@ -8147,6 +8231,7 @@ impl Workbench {
             cx.notify();
             return;
         }
+        self.asked.ask(self.live.id(), &id);
         let meeting = self.session().meeting();
         let renames = self.session().renames_seen();
         let pointing = self.take_pointing();
@@ -11468,7 +11553,13 @@ impl Workbench {
                     Some(n) => format!("{}▍", text.chars().take(n).collect::<String>()),
                     None => text,
                 };
-                let note = if l["failed"].as_bool().unwrap_or(false) || last_waiting == Some(i) { line_note(l, this.preparing.is_some()) } else { String::new() };
+                let note = if l["failed"].as_bool().unwrap_or(false) || last_waiting == Some(i) {
+                    line_note(l, this.preparing.is_some())
+                } else {
+                    // Asked for by hand and drawn as nothing: said, so the board staying as it was is not taken for
+                    // nothing having happened.
+                    l["id"].as_str().filter(|_| !l["ms"].is_null()).and_then(|id| this.asked.note(this.live.id(), id)).map_or(String::new(), |d| d.text().to_string())
+                };
                 // Every line's words keep to one column, under the speaker's name: a line without a speaker too,
                 // and a note such as an imported recording's part or a stretch missing from it.
                 let column = px(if ipad { 32. } else { 28. });
@@ -13904,6 +13995,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     search_tried: false,
                     typing: vec![],
                     typed: vec![],
+                    asked: AskedByHand::default(),
                     pdfium,
                     hanzi,
                     exporting: None,
@@ -14636,5 +14728,39 @@ mod tests {
         // With no model at all, choosing one is the way on.
         assert_eq!(walk(Loading, &[failed("No board model is set up. Download one or add a remote model in Settings.")]), NoModel);
         assert_eq!(walk(Starting, &[Update::NoModel]), NoModel);
+    }
+
+    #[test]
+    fn a_line_asked_for_by_hand_that_drew_nothing_says_so() {
+        use super::{AskedByHand, DrewNothing};
+        assert_eq!(DrewNothing::of("", true), Some(DrewNothing::NothingNew), "the model gave nothing, or only what was there");
+        assert_eq!(DrewNothing::of("  \n", false), Some(DrewNothing::NothingNew));
+        assert_eq!(DrewNothing::of("T 「Beta」", false), Some(DrewNothing::AlreadyThere), "answered, the board the same");
+        assert_eq!(DrewNothing::of("T 「Beta」", true), None, "drawn: nothing to say");
+        let mut asked = AskedByHand::default();
+        let some = |id: &str| Some(id.to_string());
+        asked.ask("m1", "L1");
+        asked.ask("m1", "L2");
+        // Heard while listening, not asked for: no note however it went.
+        asked.answered("m1", &[some("L9")], Some(DrewNothing::NothingNew));
+        assert_eq!(asked.note("m1", "L9"), None);
+        // A batch answered together: each line asked for by hand takes the answer.
+        asked.answered("m1", &[some("L1"), None], Some(DrewNothing::NothingNew));
+        assert_eq!(asked.note("m1", "L1"), Some(DrewNothing::NothingNew));
+        assert_eq!(asked.note("m2", "L1"), None, "line ids are the meeting's own");
+        // Asked once: a later answer for the same id is someone else's line.
+        asked.answered("m1", &[some("L1")], Some(DrewNothing::AlreadyThere));
+        assert_eq!(asked.note("m1", "L1"), Some(DrewNothing::NothingNew));
+        // A failure is said on the line instead; asked again, the old note goes until the new answer.
+        asked.failed("m1", &[some("L2")]);
+        assert_eq!(asked.note("m1", "L2"), None);
+        asked.ask("m1", "L1");
+        assert_eq!(asked.note("m1", "L1"), None);
+        asked.answered("m1", &[some("L1")], None);
+        assert_eq!(asked.note("m1", "L1"), None, "drawn this time");
+        for i in 0..100 {
+            asked.ask("m1", &format!("L{i}"));
+        }
+        assert!(asked.waiting.len() <= AskedByHand::KEPT);
     }
 }

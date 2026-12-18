@@ -827,3 +827,7 @@ no-board-model-line-kept = ボードモデルがまだ設定されていませ�
 # The local board model failed to start (app.rs)
 board-model-did-not-start = ボードモデルを起動できませんでした
 open-board-model-settings = ボードモデルの設定
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = この行から新しく描く内容はありません
+line-already-on-the-board = すでにボードにあります

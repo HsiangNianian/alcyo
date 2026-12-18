@@ -535,7 +535,7 @@ mod tests {
     /// drew nothing, an untitled meeting, no voice pack) are in every language, translated: not left to English.
     #[test]
     fn the_first_use_messages_are_in_every_language() {
-        const IDS: [&str; 3] = ["no-board-model-line-kept", "board-model-did-not-start", "open-board-model-settings"];
+        const IDS: [&str; 5] = ["no-board-model-line-kept", "board-model-did-not-start", "open-board-model-settings", "nothing-new-to-draw-from-line", "line-already-on-the-board"];
         let text = |source: &str, id: &str| source.lines().find_map(|l| l.strip_prefix(&format!("{id} = ")).map(str::to_string));
         for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
             for id in IDS {
