@@ -7,7 +7,10 @@
 //! by the request, opens on its outline with the keyboard down and nothing made; its name field is then focused as a
 //! tap on it gives it, the keyboard comes up and the name is typed again; it is made as its button makes it (the board
 //! given the keys back), and one undo is taken. Last, the same five circled, the alert as the card's button opens it,
-//! with no name: its field types at once; the name typed, Cancel, nothing made. Everything typed, Return included,
+//! with no name: its field types at once; the name typed, Cancel, nothing made. Then two made-up top-level topics,
+//! one with twelve notes and one with two, are put on the board, those two titles alone circled, and the one-topic
+//! alert opened with a name already given: its preview is looked at (seventeen rows, the keyboard down), it is made,
+//! and one undo takes the board back as it was. Everything typed, Return included,
 //! goes in as the software keyboard's Chinese input gives it: to UIKit's first responder, through its UITextInput,
 //! marked text (`setMarkedText:selectedRange:`) and then the text (`insertText:`), and Return as `insertText:` of a
 //! line break, each on a later turn of the main run loop, never inside a frame ([`type_keys`]). Nothing is set in a
@@ -49,11 +52,12 @@ const SHOT_WAIT: Duration = Duration::from_secs(210);
 /// 50336887296). Past this it looks anyway and the check fails as it reads: waiting is never counted as passing.
 const KEYBOARD_WAIT: Duration = Duration::from_secs(15);
 /// The looks, each with its screenshot, in order: the workflow and the summary count them.
-const SHOTS: usize = 13;
+const SHOTS: usize = 15;
 /// The checks besides the screenshots: twelve of the circle made one topic and undone, four of the rename, four of
 /// the typing through UIKit (02, 03, 05, 06), three of the name typed again (06b, 06c), and four of the alert opened
-/// with no name (09, 10, cancelled).
-const CHECKS: usize = 27;
+/// with no name (09, 10, cancelled), and eight of two titles made one ([`TWO`]: on the board, the preview, made,
+/// undone).
+const CHECKS: usize = 35;
 
 /// Whether the workflow has taken `shot`: it leaves `shot-<name>` in the check's data folder once the picture is
 /// saved. Without the folder (not the workflow), only the wait.
@@ -73,6 +77,11 @@ const PARENT: &str = "周末出游";
 const NOTES: [&str; 5] = ["带钥匙", "关窗", "带雨伞", "关灯", "带水杯"];
 const REQUEST: &str = "合为一个主题「出门准备」";
 const TOPIC: &str = "出门准备";
+/// Two made-up top-level topics, the first with twelve notes and the second with two, made one under a name given.
+const TWO: [(&str, &[&str]); 2] = [("采购水果", &["苹果", "香蕉", "橙子", "葡萄", "西瓜", "草莓", "芒果", "菠萝", "桃子", "梨子", "樱桃", "柠檬"]), ("例会安排", &["定议程", "发纪要"])];
+const TWO_NAME: &str = "本月清单";
+/// The rows the alert lays out at first (ipad_join's OUTLINE_PAGE): the preview's seventeen are all laid out.
+const OUTLINE_FIRST: usize = 200;
 
 fn on() -> bool {
     std::env::var("ALCYO_QA_KEYBOARD").is_ok_and(|v| v == "1")
@@ -360,6 +369,22 @@ impl Workbench {
         self.live.graph.nodes.iter().find(|n| n.label == PARENT).map(|n| n.id.clone())
     }
 
+    /// The two titles' ids, as the board has them, in [`TWO`]'s order.
+    fn qa_two(&self) -> Vec<String> {
+        TWO.iter().filter_map(|(title, _)| self.live.graph.nodes.iter().find(|n| n.label == *title).map(|n| n.id.clone())).collect()
+    }
+
+    /// Each of the two titles with its notes, all of them and only them, in order, still notes, under it.
+    fn qa_two_whole(&self) -> bool {
+        let graph = &self.live.graph;
+        let ids = self.qa_two();
+        ids.len() == TWO.len()
+            && TWO.iter().zip(&ids).all(|((_, notes), id)| {
+                let under: Vec<&alcyo_board::graph::Node> = graph.children(id).collect();
+                under.len() == notes.len() && under.iter().zip(notes.iter()).all(|(n, label)| n.label == *label && n.kind == Kind::Note)
+            })
+    }
+
     /// One step of the check, each frame while it runs. Steps that do something (even) and looks (odd) take turns: a
     /// look comes at least `SETTLE` after its step, so the screen has settled, and says the screenshot to take; the
     /// next step waits at least `SETTLE` after the look, and for the screenshot, so the picture is of what was
@@ -371,7 +396,7 @@ impl Workbench {
         let mut check = CHECK.lock().expect("qa lock");
         let now = Instant::now();
         let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None });
-        if check.step >= 28 {
+        if check.step >= 34 {
             return;
         }
         window.request_animation_frame();
@@ -411,7 +436,7 @@ impl Workbench {
             check.first_ime = None;
         }
         // The alert a request named: the keyboard going, waited for as its coming is; never counted as gone unless read so.
-        if check.step == 13 && ime > 0.0 && now - check.last < KEYBOARD_WAIT {
+        if matches!(check.step, 13 | 28) && ime > 0.0 && now - check.last < KEYBOARD_WAIT {
             return;
         }
         // Every look has the window, the keyboard and the focus as they are, and names the screenshot to take of it.
@@ -562,6 +587,55 @@ impl Workbench {
                 self.ipad_card_closed(window, cx);
                 ok(check, "cancelled: the alert gone, the board as it was, the board has the keys", self.join.is_none() && check.before_join.as_ref() == Some(&self.live.graph) && self.focus.is_focused(window));
             }
+            // Two top-level topics, twelve notes on the first and two on the second, put on the board as an edit puts
+            // them; the two titles alone circled, and the alert opened with a name given, as Return on a request
+            // naming one opens it: the keyboard goes.
+            27 => {
+                let mut graph = self.live.graph.clone();
+                let ops: String = TWO.iter().flat_map(|(title, notes)| std::iter::once(format!("T 「{title}」\n")).chain(notes.iter().map(move |n| format!("K 「{title}」 「{n}」\n")))).collect();
+                graph.apply(&parse_ops(&ops));
+                self.session().set_graph(graph.clone());
+                self.board_edited(graph, cx);
+                let ids = self.qa_two();
+                let top = ids.iter().all(|id| self.live.graph.nodes.iter().any(|n| n.id == *id && n.parent.is_none()));
+                ok(check, "two top-level titles, twelve notes under the first and two under the second, on the board", top && self.qa_two_whole());
+                check.before_join = Some(self.live.graph.clone());
+                check.asked_before = self.lasso_seq;
+                self.ink.borrow_mut().pointed = ids.clone();
+                self.open_join(ids, Some(TWO_NAME.to_string()), window, cx);
+            }
+            28 => {
+                look(check, "two titles, one-topic alert", "11-join-two");
+                ok(check, "two titles named: the alert up with the name, the software keyboard down, the name field not focused", self.join.is_some() && self.join_title.read(cx).value().to_string() == TWO_NAME && ime <= 0.0 && focused != "topic name");
+                // The rows the alert shows, as it builds them: the name, each title, and its notes under it.
+                let rows = self.live.graph.join_preview(TWO_NAME, &self.qa_two()).unwrap_or_default();
+                let mut wanted = vec![(0, TWO_NAME.to_string())];
+                for (title, notes) in TWO {
+                    wanted.push((1, title.to_string()));
+                    wanted.extend(notes.iter().map(|n| (2, n.to_string())));
+                }
+                println!("{}", serde_json::json!({ "qa_keyboard": "two titles preview", "rows": rows.len(), "row_15": rows.get(14), "row_17": rows.get(16), "laid_and_left": super::ipad_join::outline_cut(rows.len(), OUTLINE_FIRST) }));
+                ok(check, "the preview: 17 rows, all laid out, row 15 the second title, row 17 its last note", rows.len() == 17 && rows == wanted && rows[14] == (1, TWO[1].0.to_string()) && rows[16] == (2, TWO[1].1[1].to_string()) && super::ipad_join::outline_cut(rows.len(), OUTLINE_FIRST) == (17, 0));
+                ok(check, "the alert made nothing, no model asked", check.before_join.as_ref() == Some(&self.live.graph) && self.lasso_seq == check.asked_before);
+            }
+            // Made as the alert's button makes it.
+            29 => {
+                self.apply_join(cx);
+                self.ipad_card_closed(window, cx);
+            }
+            30 => {
+                look(check, "two titles made one", "12-two-made");
+                let graph = &self.live.graph;
+                let made = graph.nodes.iter().find(|n| n.label == TWO_NAME);
+                let topic = made.map(|n| n.id.clone());
+                let under: Vec<String> = topic.as_deref().map_or(vec![], |t| graph.children(t).map(|n| n.label.clone()).collect());
+                println!("{}", serde_json::json!({ "qa_keyboard": "two titles after", "topic": topic, "topic_under": made.and_then(|n| n.parent.clone()), "under_topic": under }));
+                ok(check, "the two titles, in order, alone under 「本月清单」, a top-level topic, each with all its notes", made.is_some_and(|n| n.parent.is_none()) && under == TWO.iter().map(|(t, _)| t.to_string()).collect::<Vec<_>>() && self.qa_two_whole());
+                ok(check, "two titles: still no model asked", self.lasso_seq == check.asked_before);
+                ok(check, "two titles: the alert closed, the board has the keys", self.join.is_none() && focused == "board");
+            }
+            31 => self.step(false, cx),
+            32 => ok(check, "two titles: one undo gives back the board as it was", check.before_join.as_ref() == Some(&self.live.graph)),
             // Every step and screenshot counted: any one not verified, or the window not in landscape, and so is all.
             _ => {
                 let landscape = if w > h { "verified" } else { "NOT VERIFIED (window is not landscape)" };
