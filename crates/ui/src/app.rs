@@ -753,17 +753,33 @@ fn auto_view(cur: View, inside: bool, fit_k: f32, changed: Option<&Changed>, fre
         return inside.then_some(cur);
     }
     let Some(changed) = changed else { return (inside || readable).then_some(cur) };
+    let (area, end) = focus(changed, free)?;
+    if readable && shows(cur, free, area) {
+        return Some(cur);
+    }
+    Some(reading_view(area, free, READING_ZOOM, end))
+}
+
+/// What of an update the view reads: all of it if it fits at [`READING_ZOOM`], else what was added, from its end (the
+/// newest is at the end), else what was reworded; and whether from its end.
+fn focus(changed: &Changed, free: [f32; 4]) -> Option<(Area, bool)> {
     let all = union(changed.added, changed.reworded)?;
-    let (area, end) = if fits(all, free, READING_ZOOM) {
+    Some(if fits(all, free, READING_ZOOM) {
         (all, false)
     } else if let Some(added) = changed.added {
         (added, true)
     } else {
         (all, false)
-    };
-    if readable && shows(cur, free, area) {
-        return Some(cur);
+    })
+}
+
+/// Where "back to the latest" goes: on a long board read live ([`Ink::auto_reads`], fitting whole below
+/// [`READABLE_ZOOM`]) what was last written, at [`READING_ZOOM`]; else the whole board (None).
+fn latest_view(auto_reads: bool, fit_k: f32, changed: Option<&Changed>, free: [f32; 4]) -> Option<View> {
+    if !auto_reads || fit_k >= READABLE_ZOOM {
+        return None;
     }
+    let (area, end) = focus(changed?, free)?;
     Some(reading_view(area, free, READING_ZOOM, end))
 }
 
@@ -943,6 +959,8 @@ impl Ink {
         self.board = StableLayout::default();
         self.next_tidy_batch += 1;
         let batch = u64::MAX - self.next_tidy_batch;
+        // Everything moves: what was written last is no longer where it was.
+        self.changed = None;
         self.show_latest();
         self.update(&graph, batch);
     }
@@ -1381,9 +1399,21 @@ impl Ink {
         !(e.x0 as f32 >= x0 && e.y0 as f32 >= y0 && e.x1 as f32 <= x1 && e.y1 as f32 <= y1)
     }
 
+    /// Back to the latest: the whole board, or on a long one drawn live, what was last written, readably, at once rather
+    /// than the whole board shrunk until the next line (2026-12-18: 186% to 12% for a minute).
     fn show_latest(&mut self) {
         self.glide_from_here();
         self.reading = false;
+        self.overview = false;
+        self.view = latest_view(self.auto_reads(), self.fit().k, self.changed.as_ref(), self.free());
+        self.zoomed_at = Instant::now();
+    }
+
+    /// The whole board, however small, until the user moves the view (Fit, Ctrl+0).
+    fn show_whole(&mut self) {
+        self.glide_from_here();
+        self.reading = false;
+        self.overview = true;
         self.view = None;
         self.zoomed_at = Instant::now();
     }
@@ -7151,10 +7181,7 @@ impl Workbench {
     }
 
     fn fit_board(&mut self, cx: &mut Context<Self>) {
-        let mut ink = self.ink.borrow_mut();
-        ink.show_latest();
-        ink.overview = true;
-        drop(ink);
+        self.ink.borrow_mut().show_whole();
         cx.notify();
     }
 
@@ -14291,6 +14318,21 @@ mod tests {
         assert!(start.y < 0.0 && start.y > -50.0, "{start:?}");
         let end = reading_view(tall, free, READING_ZOOM, true);
         assert!((end.y + 760.0 / READING_ZOOM - 3000.0) > 0.0 && (end.y + 760.0 / READING_ZOOM - 3000.0) < 50.0, "{end:?}");
+    }
+
+    /// Back to the latest from a zoomed-in view on a long board: what was last written, readably, at once, not the whole
+    /// board at 12% until the next line (2026-12-18). The whole board on a short one, on Fit, in a replay or on the iPad.
+    #[test]
+    fn back_to_the_latest_reads_what_was_last_written() {
+        use super::{latest_view, shows, Changed, READING_ZOOM};
+        let free = [0.0, 0.0, 780.0, 760.0];
+        let last = Changed { added: Some([0.0, 5000.0, 200.0, 5024.0]), reworded: None };
+        let v = latest_view(true, 0.12, Some(&last), free).unwrap();
+        assert_eq!(v.k, READING_ZOOM);
+        assert!(shows(v, free, last.added.unwrap()));
+        assert_eq!(latest_view(true, 0.8, Some(&last), free), None, "readable whole");
+        assert_eq!(latest_view(false, 0.12, Some(&last), free), None, "Fit, a replay, an imported page or the iPad");
+        assert_eq!(latest_view(true, 0.12, None, free), None, "nothing written yet, or just tidied");
     }
 
     /// The tester's 12-minute meeting (79 nodes): opened whole, then a middle node reworded and, separately, the first
