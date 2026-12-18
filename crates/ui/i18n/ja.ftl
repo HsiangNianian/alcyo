@@ -823,3 +823,7 @@ quick-action-untitled = 無題の会議
 
 # A line typed or heard with no board model set up (app.rs)
 no-board-model-line-kept = ボードモデルがまだ設定されていません。この行は残してあります。ボードモデルを選んでから描いてください。
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = ボードモデルを起動できませんでした
+open-board-model-settings = ボードモデルの設定

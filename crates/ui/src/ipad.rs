@@ -2026,7 +2026,7 @@ impl Workbench {
             .whitespace_nowrap()
             .child(if busy { lead.with_animation("ipad-status-busy", motion::pulse(), |d, t| d.opacity(t)).into_any_element() } else { lead.into_any_element() })
             .when_some(text, |d, text| {
-                d.child(div().id("ipad-status-text").when(needs_model && tidied.is_none(), |d| d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                d.child(div().id("ipad-status-text").when((needs_model || self.status == ModelStatus::Failed) && tidied.is_none(), |d| d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
                     this.panel = Panel::Settings;
                     this.settings_tab = SettingsTab::Model;
                     cx.notify();

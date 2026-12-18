@@ -924,3 +924,7 @@ quick-action-untitled = Réunion sans titre
 
 # A line typed or heard with no board model set up (app.rs)
 no-board-model-line-kept = Aucun modèle de tableau n’est encore configuré. La ligne est conservée : choisissez un modèle de tableau, puis dessinez-la.
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = Le modèle de tableau n’a pas démarré
+open-board-model-settings = Réglages du modèle de tableau

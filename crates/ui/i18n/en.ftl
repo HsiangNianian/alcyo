@@ -1701,3 +1701,7 @@ quick-action-untitled = Untitled meeting
 
 # A line typed or heard with no board model set up (app.rs)
 no-board-model-line-kept = No board model is set up yet. The line is kept: choose a board model, then draw it.
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = The board model did not start
+open-board-model-settings = Board model settings

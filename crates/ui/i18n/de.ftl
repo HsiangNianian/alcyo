@@ -927,3 +927,7 @@ quick-action-untitled = Besprechung ohne Titel
 
 # A line typed or heard with no board model set up (app.rs)
 no-board-model-line-kept = Noch kein Tafelmodell eingerichtet. Die Zeile bleibt erhalten: Wählen Sie ein Tafelmodell und zeichnen Sie sie dann.
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = Das Tafelmodell ist nicht gestartet
+open-board-model-settings = Tafelmodell-Einstellungen

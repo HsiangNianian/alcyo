@@ -1824,12 +1824,14 @@ const REINDEX_AFTER: Duration = Duration::from_secs(10);
 
 /// What the board model is doing. Kept as a state and put in words when shown, so it follows the
 /// interface language; once the model is ready there is nothing to say.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum ModelStatus {
     Quiet,
     Starting,
     Loading,
     NoModel,
+    /// The local model was started and did not come up: no longer loading, and the way to fix it is offered.
+    Failed,
 }
 
 impl ModelStatus {
@@ -1839,6 +1841,22 @@ impl ModelStatus {
             ModelStatus::Starting => Some(t("starting")),
             ModelStatus::Loading => Some(t("loading-the-board-model")),
             ModelStatus::NoModel => Some(t("choose-a-board-model-to")),
+            ModelStatus::Failed => Some(t("board-model-did-not-start")),
+        }
+    }
+
+    /// Where the status goes on word from the agent. A start that failed stops it saying the model is loading,
+    /// which it otherwise said until the next line was drawn.
+    fn after(self, update: &Update) -> ModelStatus {
+        match update {
+            Update::Loading => ModelStatus::Loading,
+            Update::Ready | Update::Drawn { .. } => ModelStatus::Quiet,
+            Update::NoModel => ModelStatus::NoModel,
+            Update::Failed { message, .. } if alcyo_agent::no_model(message) => ModelStatus::NoModel,
+            Update::StartFailed(_) => ModelStatus::Failed,
+            // The first start went wrong some other way, before anything came up.
+            Update::Broken(_) if matches!(self, ModelStatus::Starting | ModelStatus::Loading) => ModelStatus::Failed,
+            _ => self,
         }
     }
 }
@@ -3837,10 +3855,12 @@ impl Workbench {
         }
         while let Ok(event) = self.pipeline.events.try_recv() {
             changed = true;
+            if let Event::Agent(update) = &event {
+                self.status = self.status.after(update);
+            }
             match event {
                 Event::Agent(Update::Loading) => {
                     alcyo_diag::event("model.compile_cache", serde_json::json!({ "hit": shaders_ready(&self.models) }));
-                    self.status = ModelStatus::Loading;
                     self.preparing = Some(Preparing { started: Instant::now(), first_time: !shaders_ready(&self.models), done: 0, total: 0, dismissed: false });
                 }
                 Event::Agent(Update::Preparing { done, total }) => {
@@ -3853,12 +3873,16 @@ impl Workbench {
                         note_shaders_ready(&self.models);
                         self.storage.changed();
                     }
-                    self.status = ModelStatus::Quiet;
                     self.needs_model = false;
+                }
+                // Said in the status (`ModelStatus::after`), which offers the model's settings; why is in the log,
+                // and on the board with the line that was waiting.
+                Event::Agent(Update::StartFailed(message)) => {
+                    self.preparing = None;
+                    eprintln!("the board model did not start: {message}");
                 }
                 Event::Agent(Update::NoModel) => {
                     self.preparing = None;
-                    self.status = ModelStatus::NoModel;
                     self.needs_model = true;
                     if !self.live.has_content() {
                         self.panel = Panel::Settings;
@@ -3929,7 +3953,6 @@ impl Workbench {
                     drop(ink);
                     self.offer_topic_board(&graph);
                     self.live.model_drew(&spoken(&lines, &ids), graph, memory, &ops, llm_ms);
-                    self.status = ModelStatus::Quiet;
                 }
                 Event::Agent(Update::Failed { meeting, message, lines, ids }) => {
                     if meeting != self.session().meeting() {
@@ -3943,7 +3966,6 @@ impl Workbench {
                     self.notice = Some(match line_failure(&message) {
                         LineFailure::NoModel => {
                             self.needs_model = true;
-                            self.status = ModelStatus::NoModel;
                             t("no-board-model-line-kept").to_string()
                         }
                         LineFailure::Unavailable => t("local-model-missed-lines").to_string(),
@@ -5539,6 +5561,10 @@ impl Workbench {
             // The agent says Ready only when it starts, so a remote model saved later would leave the
             // workbench waiting for a model it already has.
             self.needs_model = matches!(backend, Backend::NoModel);
+            // Another model, or the same one set up again: it is started afresh when a line needs it.
+            if self.status == ModelStatus::Failed {
+                self.status = ModelStatus::Quiet;
+            }
             self.session().set_backend(backend);
         }
     }
@@ -10773,6 +10799,8 @@ impl Workbench {
             _ if self.open_import().is_some() => (String::new(), pal().faint, None),
             // With no board model, choosing one comes before the lines it could not draw: they wait for it.
             _ if self.needs_model => (t("choose-a-board-model").to_string(), pal().warning, None),
+            // A start that failed is what the lines wait on, so it is said first, and opens the model's settings.
+            _ if self.status == ModelStatus::Failed => (t("board-model-did-not-start").to_string(), pal().danger, None),
             _ if !not_drawn.is_empty() => (ta!("not-drawn-count-show", n = not_drawn.len()), pal().danger, not_drawn.last().copied()),
             _ if waiting > 0 && self.preparing.is_some() => (ta!("count-waiting-for-the-model", n = waiting), pal().warning, None),
             _ if waiting > 1 => (ta!("drawing-count-waiting", n = waiting - 1), pal().recording, None),
@@ -10903,14 +10931,14 @@ impl Workbench {
                 // Each new word fades in over the last, keyed by what it says.
                 chip(state_text.clone(), state_color, waiting > 0 || matches!(self.status, ModelStatus::Starting | ModelStatus::Loading))
                     .id("board-state")
-                    .when(state_line.is_some() || self.needs_model, |d| d.cursor_pointer().hover(|d| d.bg(rgb(pal().hover))))
+                    .when(state_line.is_some() || self.needs_model || self.status == ModelStatus::Failed, |d| d.cursor_pointer().hover(|d| d.bg(rgb(pal().hover))))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(line) = state_line {
                             this.panel = Panel::Transcript;
                             this.transcript_open = true;
                             this.jumped_line = Some((line, Instant::now()));
-                        } else if this.needs_model {
+                        } else if this.needs_model || this.status == ModelStatus::Failed {
                             this.panel = Panel::Settings;
                             this.settings_tab = SettingsTab::Model;
                         }
@@ -12586,6 +12614,7 @@ impl Workbench {
         });
         // Over the board, where a message can't be missed, and never on top of the controls.
         let dismissable = self.notice.is_some();
+        let fix_model = dismissable && self.status == ModelStatus::Failed && !self.needs_model;
         let info = self.info.clone();
         // On the desktop the tidy's details open under the title bar, as information (the iPad's under its pill).
         let tidied_more = (!crate::platform::ipad_layout() && self.tidying.is_none() && self.tidied_by_rule == Some(true)).then(|| self.tidy_said.details());
@@ -12602,9 +12631,12 @@ impl Workbench {
                 .gap_1()
                 .when_some(view_only, |d, text| d.child(float().max_w(px(560.)).px_3().py(px(theme::space::S)).text_ui().child(text)))
                 .when_some(banner, |d, text| {
-                    d.child(
+                    // In a row as wide as the board, so on a narrow board it wraps rather than running off both
+                    // edges (submit.png, 1200 x 760).
+                    d.child(div().w_full().px_3().flex().justify_center().child(
                         float()
                             .max_w(px(560.))
+                            .min_w_0()
                             .pl_3()
                             .pr_1()
                             .py(px(4.))
@@ -12613,6 +12645,13 @@ impl Workbench {
                             .text_color(rgb(pal().danger))
                             .bg(rgb(pal().danger_soft))
                             .child(div().flex_1().min_w_0().py(px(2.)).child(text))
+                            // A start that failed is fixed in the model's settings: the way there, beside why.
+                            .when(fix_model, |d| {
+                                d.child(div().flex_none().child(button("notice-model-settings", t("open-board-model-settings")).on_click(cx.listener(|this, _, _, cx| {
+                                    this.notice = None;
+                                    this.open_model_settings(cx);
+                                }))))
+                            })
                             // What went wrong once can be put away; a meeting still unsaved stays said.
                             .when(dismissable, |d| {
                                 d.child(icon_button("dismiss-notice", "x", t("dismiss")).on_click(cx.listener(|this, _, _, cx| {
@@ -12621,7 +12660,7 @@ impl Workbench {
                                 })))
                             })
                             .when(!dismissable, |d| d.pr_3()),
-                    )
+                    ))
                 })
                 .children(away_notices)
                 .when_some(tidied_more, |d, text| {
@@ -14576,5 +14615,26 @@ mod tests {
         assert_eq!(line_failure("model request failed: Connection refused (os error 111)"), LineFailure::Unavailable);
         assert_eq!(line_failure("llama-server exited during startup (exit status: 1)"), LineFailure::Other);
         assert_eq!(line_failure("offline"), LineFailure::Other);
+    }
+
+    #[test]
+    fn a_start_that_failed_stops_saying_the_model_is_loading() {
+        use super::ModelStatus::{self, *};
+        use alcyo_agent::Update;
+        let failed = |message: &str| Update::Failed { meeting: 1, message: message.into(), lines: vec![], ids: vec![] };
+        let walk = |from: ModelStatus, updates: &[Update]| updates.iter().fold(from, |status, u| status.after(u));
+        // The first start fails, at launch (the session says why as Broken) or for a line (the line fails).
+        assert_eq!(walk(Starting, &[Update::Loading, Update::StartFailed("exited".into()), Update::Broken("exited".into())]), Failed);
+        assert_eq!(walk(Quiet, &[Update::Loading, Update::StartFailed("exited".into()), failed("exited")]), Failed);
+        assert_eq!(Failed.text(), Some(super::t("board-model-did-not-start")));
+        // Tried again: loading, then up.
+        assert_eq!(walk(Failed, &[Update::Loading]), Loading);
+        assert_eq!(walk(Failed, &[Update::Loading, Update::Ready]), Quiet);
+        // A line that fails once the model is up, or a model let go for memory, is not a failed start.
+        assert_eq!(walk(Quiet, &[failed("offline")]), Quiet);
+        assert_eq!(walk(Quiet, &[Update::Broken("low on memory".into())]), Quiet);
+        // With no model at all, choosing one is the way on.
+        assert_eq!(walk(Loading, &[failed("No board model is set up. Download one or add a remote model in Settings.")]), NoModel);
+        assert_eq!(walk(Starting, &[Update::NoModel]), NoModel);
     }
 }

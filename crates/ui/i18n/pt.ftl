@@ -923,3 +923,7 @@ quick-action-untitled = Reunião sem título
 
 # A line typed or heard with no board model set up (app.rs)
 no-board-model-line-kept = Ainda não há um modelo de quadro. A linha fica guardada: escolha um modelo de quadro e depois desenhe-a.
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = O modelo de quadro não iniciou
+open-board-model-settings = Ajustes do modelo de quadro

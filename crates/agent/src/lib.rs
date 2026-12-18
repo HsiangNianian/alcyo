@@ -1218,6 +1218,9 @@ pub enum Update {
     /// The model is up and working through the fixed part of the prompt, this many tokens of that many.
     Preparing { done: u64, total: u64 },
     Ready,
+    /// The local model was started and did not come up, after `Loading`: why. Whatever was waiting for it fails,
+    /// and it is tried again when a line next needs it.
+    StartFailed(String),
     /// Nothing is installed and no remote model is set up, so the user has to choose.
     NoModel,
     /// `ids` are the lines' transcript ids, beside `lines`.
@@ -1693,6 +1696,8 @@ impl Model {
                             Ok(up) => up,
                             Err(e) => {
                                 alcyo_diag::event("model.start_failed", json!({ "model": name, "ms": started.elapsed().as_millis() as u64, "error": format!("{e:#}") }));
+                                // Loading was said above: the window stops saying it, whichever line asked.
+                                let _ = self.updates.send(Update::StartFailed(format!("{e:#}")));
                                 // Only one that was started and did not come up: a refusal for want of memory costs
                                 // nothing to ask again, and one still stopping is waited for (`ask`).
                                 if e.chain().any(|c| c.is::<NotUp>()) {
@@ -3384,7 +3389,10 @@ exit 1
         // Its start fails here (there is no server program), but only after the dead one was let go and Loading said.
         let _ = model.provider();
         assert!(model.server.lock().unwrap().is_none(), "the ended server is not kept as if it were up");
-        assert!(heard.try_iter().any(|u| matches!(u, Update::Loading)), "the start was tried again");
+        let heard: Vec<Update> = heard.try_iter().collect();
+        let loading = heard.iter().position(|u| matches!(u, Update::Loading)).expect("the start was tried again");
+        // The window is told it failed, so it does not go on saying the model is loading.
+        assert!(heard[loading..].iter().any(|u| matches!(u, Update::StartFailed(_))), "the failed start is said");
     }
 
     #[test]

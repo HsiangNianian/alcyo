@@ -924,3 +924,7 @@ quick-action-untitled = Riunione senza titolo
 
 # A line typed or heard with no board model set up (app.rs)
 no-board-model-line-kept = Nessun modello per la lavagna è ancora configurato. La riga resta: scegli un modello per la lavagna, poi disegnala.
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = Il modello per la lavagna non si è avviato
+open-board-model-settings = Impostazioni del modello per la lavagna

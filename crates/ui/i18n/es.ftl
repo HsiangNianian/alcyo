@@ -924,3 +924,7 @@ quick-action-untitled = Reunión sin título
 
 # A line typed or heard with no board model set up (app.rs)
 no-board-model-line-kept = Aún no hay un modelo de pizarra. La línea se conserva: elige un modelo de pizarra y luego dibújala.
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = El modelo de pizarra no se inició
+open-board-model-settings = Ajustes del modelo de pizarra

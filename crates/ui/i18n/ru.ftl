@@ -916,3 +916,7 @@ quick-action-untitled = Встреча без названия
 
 # A line typed or heard with no board model set up (app.rs)
 no-board-model-line-kept = Модель доски ещё не настроена. Строка сохранена: выберите модель доски, затем нарисуйте её.
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = Модель доски не запустилась
+open-board-model-settings = Настройки модели доски

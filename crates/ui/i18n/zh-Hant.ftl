@@ -827,3 +827,7 @@ quick-action-untitled = 未命名會議
 
 # A line typed or heard with no board model set up (app.rs)
 no-board-model-line-kept = 還沒有設定板書模型。這句話已保留：先選擇板書模型，再把它畫上板。
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = 板書模型未能啟動
+open-board-model-settings = 板書模型設定
