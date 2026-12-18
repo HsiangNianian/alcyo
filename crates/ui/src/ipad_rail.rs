@@ -431,6 +431,16 @@ impl Tool {
     }
 }
 
+/// The tool the eraser toggle (a Pencil's double tap) takes up: the eraser, or with the eraser in hand the tool from
+/// before it, `before`, else the last ink.
+pub(crate) fn eraser_toggled(now: Option<Tool>, before: Option<Tool>, last_ink: Tool) -> Tool {
+    if now == Some(Tool::Eraser) {
+        before.filter(|t| *t != Tool::Eraser).unwrap_or(last_ink)
+    } else {
+        Tool::Eraser
+    }
+}
+
 /// An ink tool's own colour (as the board keeps it: the light theme's), width and opacity.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct InkSetting {
@@ -646,6 +656,19 @@ pub(crate) fn parse_hex(text: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A double tap takes up the eraser, and a second puts back what was in hand: the highlighter, the lasso, or
+    /// with nothing known the last ink.
+    #[test]
+    fn a_second_double_tap_puts_back_the_tool_before_the_eraser() {
+        for held in [Tool::Highlighter, Tool::Lasso, Tool::Pencil] {
+            assert_eq!(eraser_toggled(Some(held), None, Tool::Pen), Tool::Eraser);
+            assert_eq!(eraser_toggled(Some(Tool::Eraser), Some(held), Tool::Pen), held);
+        }
+        assert_eq!(eraser_toggled(Some(Tool::Eraser), None, Tool::Pencil), Tool::Pencil);
+        assert_eq!(eraser_toggled(Some(Tool::Eraser), Some(Tool::Eraser), Tool::Pen), Tool::Pen);
+        assert_eq!(eraser_toggled(None, None, Tool::Pen), Tool::Eraser);
+    }
 
     /// The 11" iPad on its side, as the round 9 demo lays it out: the dock along the bottom, the transcript
     /// panel bottom right, the map bottom left.

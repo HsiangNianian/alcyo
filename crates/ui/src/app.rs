@@ -399,6 +399,23 @@ impl Tier {
         target.fill(&stroke.shape, [r, g, b], (stroke.style.alpha * 255.0) as u8);
     }
 
+    /// What was in `areas` painted again from `strokes`, in their order, highlights under the ink as ever; the rest
+    /// of the tier, and its sharpness, as it is. The same tiles are taken off both layers, so a stroke that moved from
+    /// one to the other (a highlight no longer under the ink) is painted where the other had nothing. Only strokes
+    /// that can reach them are looked at again.
+    fn repaint(&mut self, areas: &[Area], strokes: &[Arc<Stroke>]) {
+        let mut tiles = self.under.tiles_meeting(areas);
+        tiles.extend(self.layer.tiles_meeting(areas));
+        self.under.wipe(&tiles);
+        self.layer.wipe(&tiles);
+        let Some(reach) = self.layer.area_of_tiles(&tiles) else { return };
+        for stroke in strokes.iter().filter(|s| meets(s.area, reach)) {
+            let target = if stroke.style.under { &mut self.under } else { &mut self.layer };
+            let [_, r, g, b] = pal().ink(stroke.style.rgb).to_be_bytes();
+            target.fill_on(&stroke.shape, [r, g, b], (stroke.style.alpha * 255.0) as u8, &tiles);
+        }
+    }
+
     fn release(self) -> Vec<Arc<RenderImage>> {
         let mut images = self.under.release();
         images.extend(self.layer.release());
@@ -416,6 +433,19 @@ struct View {
     x: f32,
     y: f32,
     k: f32,
+}
+
+/// Why the recording cannot be exported as a WAV, as the key of what is said, if it cannot: it is still being kept
+/// (`keeping`: listening, or its file not yet finished), or none was (`kept` false). A board, drawn on or not, has
+/// nothing to do with it: the row is offered on a blank board as on any.
+fn wav_blocked_by(keeping: bool, kept: bool) -> Option<&'static str> {
+    if keeping {
+        Some("recording-wav-wait")
+    } else if !kept {
+        Some("recording-wav-none")
+    } else {
+        None
+    }
 }
 
 fn desktop_map_position(
@@ -829,6 +859,26 @@ impl Ink {
         }
     }
 
+    /// Ink taken away from `areas`, or given a new look there: every rendering of the board painted again there from
+    /// what remains, tile by tile. The sharp one around the view keeps its sharpness and what it shows elsewhere,
+    /// rather than giving way to the whole board blurred until another is made; one still being made from the ink as
+    /// it was is given up, so it cannot bring back what was rubbed out.
+    fn repaint(&mut self, areas: &[Area]) {
+        if areas.is_empty() {
+            return;
+        }
+        self.base.repaint(areas, &self.finished);
+        if let Some((tier, cover)) = &mut self.detail {
+            if areas.iter().any(|a| meets(*a, *cover)) {
+                tier.repaint(areas, &self.finished);
+            }
+        }
+        for tier in [&mut self.mini, &mut self.float].into_iter().flatten() {
+            tier.repaint(areas, &self.finished);
+        }
+        self.generation += 1;
+    }
+
     /// Take a new board: keep ink whose piece survives, redraw the rest stroke by stroke.
     fn update(&mut self, graph: &Graph, batch: u64) -> usize {
         let before = self.graph.replace(graph.clone());
@@ -877,10 +927,13 @@ impl Ink {
         // A piece already written may change its look in place, as words fade when they are crossed out.
         let styles: HashMap<&str, Style> = pieces.iter().filter_map(|p| p.lines.first().map(|l| (p.key.as_str(), l.style))).collect();
         let mut restyled = false;
+        // Where ink comes off or changes its look, to be painted again there.
+        let mut repaint: Vec<Area> = vec![];
         for stroke in &mut self.finished {
             if let Some(style) = styles.get(stroke.key.as_str()).filter(|s| **s != stroke.style) {
                 *stroke = Arc::new(Stroke { key: stroke.key.clone(), shape: stroke.shape.clone(), style: *style, area: stroke.area });
                 restyled = true;
+                repaint.push(stroke.area);
             }
         }
         for queued in &mut self.queue {
@@ -888,18 +941,13 @@ impl Ink {
                 queued.style = *style;
             }
         }
-        // Ink cannot be partly erased from a texture, so a removal, a move or a new look repaints what remains.
+        // Ink cannot be partly erased from a texture, so a removal, a move or a new look repaints what remains where
+        // it was, on every rendering of the board.
         if restyled || self.drawn.iter().any(|k| !wanted.contains(k.as_str())) {
+            repaint.extend(self.finished.iter().filter(|s| !wanted.contains(s.key.as_str())).map(|s| s.area));
             self.finished.retain(|s| wanted.contains(s.key.as_str()));
-            self.base.under.clear();
-            self.base.layer.clear();
-            for stroke in &self.finished {
-                self.base.fill(stroke);
-            }
-            self.remake_mini();
-            self.retire_detail();
+            self.repaint(&repaint);
             self.drawn.retain(|k| wanted.contains(k.as_str()));
-            self.generation += 1;
         }
         let in_progress = self.queue.front().map(|q| q.key.clone());
         self.queue.retain(|q| wanted.contains(q.key.as_str()));
@@ -5060,8 +5108,76 @@ impl Workbench {
     }
 
     /// The meeting is captured on the click, so what goes on while the dialog is open stays out of the file.
+    /// Why the recording cannot be exported as a WAV now: none was kept, or it is still being kept (while listening,
+    /// and for a moment after, until its file is finished).
+    fn wav_blocked(&self) -> Option<&'static str> {
+        wav_blocked_by(self.keeping.is_some() || self.pipeline.writing_sound(), !self.live.audio().is_empty()).map(t)
+    }
+
+    /// Where the save panel opens: where the last export went, else Documents, else home.
+    fn export_directory(&self) -> PathBuf {
+        self.export_dir.clone().unwrap_or_else(|| {
+            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map_or_else(|| self.data.clone(), PathBuf::from);
+            Some(home.join("Documents")).filter(|d| d.is_dir()).unwrap_or(home)
+        })
+    }
+
+    /// The recording alone as a WAV, from its kept files a packet at a time, away from the window: no board is
+    /// frozen, the board goes on as it is meanwhile. On the iPad the share sheet takes it, as any export.
+    fn start_wav_export(&mut self, cx: &mut Context<Self>) {
+        let kind = ExportKind::Wav;
+        if let Some(why) = self.wav_blocked() {
+            self.exported = Some(Exported::Failed(why.to_string()));
+            cx.notify();
+            return;
+        }
+        let (files, hushed) = (self.sound_files(), self.live.hushed());
+        // The meeting's own file, wherever the store keeps it, is never written over.
+        let own = self.store.as_ref().and_then(|s| s.meeting_paths(self.live.id()).ok()).map(|(file, _)| file);
+        let answer = cx.prompt_for_new_path(&self.export_directory(), Some(&alcyo_export::file_name(kind, self.live.title())));
+        self.exporting = Some(kind);
+        self.exported = None;
+        cx.spawn(async move |this, cx| {
+            let chosen = match answer.await {
+                Ok(Ok(chosen)) => chosen,
+                Ok(Err(error)) => {
+                    let _ = this.update(cx, |this, cx| this.finish_export(Some(Exported::Failed(format!("{error:#}"))), cx));
+                    return;
+                }
+                Err(_) => None,
+            };
+            let Some(path) = chosen else {
+                let _ = this.update(cx, |this, cx| this.finish_export(None, cx));
+                return;
+            };
+            let path = alcyo_export::with_extension(path, kind);
+            let target = path.clone();
+            let written = cx.background_executor().spawn(async move { alcyo_audio::keep::wav::write_wav(&files, &hushed, &target, &own.iter().map(PathBuf::as_path).collect::<Vec<_>>()) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let result = match written {
+                    Ok(_) => {
+                        this.export_dir = path.parent().map(PathBuf::from);
+                        crate::platform::share_file(&path);
+                        Exported::Saved { path, text_left_out: false }
+                    }
+                    Err(error) => {
+                        eprintln!("export failed: {error:#}");
+                        Exported::Failed(format!("{error:#}"))
+                    }
+                };
+                this.finish_export(Some(result), cx);
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn start_export(&mut self, kind: ExportKind, cx: &mut Context<Self>) {
         if self.exporting.is_some() {
+            return;
+        }
+        if kind.is_recording() {
+            self.start_wav_export(cx);
             return;
         }
         let images: Vec<Option<alcyo_meetings::PageImage>> = self
@@ -5087,11 +5203,7 @@ impl Workbench {
         // it: a PNG with an SVG, the MP4 with the WebM video (alcyo_export::share).
         let friendly = if crate::platform::SHARE_SHEET { alcyo_export::share::friendly(kind) } else { None };
         let hushed = self.live.hushed();
-        let directory = self.export_dir.clone().unwrap_or_else(|| {
-            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map_or_else(|| self.data.clone(), PathBuf::from);
-            Some(home.join("Documents")).filter(|d| d.is_dir()).unwrap_or(home)
-        });
-        let answer = cx.prompt_for_new_path(&directory, Some(&alcyo_export::file_name(kind, self.live.title())));
+        let answer = cx.prompt_for_new_path(&self.export_directory(), Some(&alcyo_export::file_name(kind, self.live.title())));
         self.exporting = Some(kind);
         self.exported = None;
         cx.spawn(async move |this, cx| {
@@ -9065,6 +9177,8 @@ impl Workbench {
                 content,
             ),
             (ExportKind::Pdf, t("whole-meeting-pdf"), t("a-page-per-board-then"), content),
+            // The recording alone, board or none; why not, when it cannot be had.
+            (ExportKind::Wav, t("recording-wav"), self.wav_blocked().unwrap_or(t("recording-wav-hint")), self.wav_blocked().is_none()),
         ];
         // The whole meeting in real time, with what was said, once there is a recording: as MP4 for chats where the
         // system encodes it (Apple's platforms, Windows), and as WebM for the web everywhere. A Windows without Media
@@ -13257,6 +13371,7 @@ impl Workbench {
                 Panel::Library => overlay.take(),
                 _ => None,
             };
+            let alert_frame = ipad::Frame::of(window);
             let parts = ipad::Parts {
                 board: board.into_any_element(),
                 ground: div().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank), |d, v| d.opacity(v.0.clamp(0., 1.))).into_any_element(),
@@ -13265,7 +13380,7 @@ impl Workbench {
                 offers: offers.into_any_element(),
                 notices: notices.map(IntoElement::into_any_element),
                 page,
-                dialog: overlay.take_if(|_| in_dialog).or_else(|| self.ipad_speaker_alert(cx)).or_else(|| self.ipad_edit_dialog(cx)),
+                dialog: overlay.take_if(|_| in_dialog).or_else(|| self.ipad_speaker_alert(&alert_frame, cx)).or_else(|| self.ipad_edit_dialog(&alert_frame, cx)),
                 preparing: preparing_page.map(IntoElement::into_any_element),
                 replay_bar: replay_bar.map(IntoElement::into_any_element),
                 shortcuts: self.shortcuts_shown.then(|| self.shortcuts_window(cx)),
@@ -14519,7 +14634,71 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// The recording is offered whatever the board: on a blank one too, and held back only while it is being kept or
+    /// when there is none, saying which.
+    #[test]
+    fn the_recording_is_offered_on_a_blank_board_and_waits_while_kept() {
+        use super::wav_blocked_by;
+        assert_eq!(wav_blocked_by(false, true), None);
+        assert_eq!(wav_blocked_by(true, true), Some("recording-wav-wait"), "listening, or its file still being finished");
+        assert_eq!(wav_blocked_by(true, false), Some("recording-wav-wait"), "the first recording, still being kept");
+        assert_eq!(wav_blocked_by(false, false), Some("recording-wav-none"));
+        for key in ["recording-wav", "recording-wav-wait", "recording-wav-none", "recording-wav-hint", "exp-wav-short"] {
+            assert_ne!(crate::i18n::t(key), key, "{key} is said");
+        }
+    }
+
     use super::{bar_speakers, dock_plan, encloses, erased, owner_of, page_ranges, zoomed, Mic, View, MAX_ZOOM};
+
+    /// The eraser at 250 % (2026-12-18, the iPad): what it rubs out comes off the sharp rendering there, which keeps
+    /// its sharpness, instead of the board going blurred. Each layer is then pixel for pixel one made without the
+    /// stroke: the highlight still under the ink, the strokes over each other in their order, nothing left of it.
+    #[test]
+    fn rubbing_out_keeps_the_sharp_rendering_with_nothing_of_it_left() {
+        use super::{area_of, Stroke, Tier};
+        use alcyo_board::compose::Style;
+        use std::sync::Arc;
+        let stroke = |x: f32, y: f32, s: f32, rgb: u32, alpha: f32, under: bool| {
+            let shape = vec![[x, y], [x + s, y], [x + s, y + s], [x, y + s]];
+            Arc::new(Stroke { key: format!("{x},{y}"), area: area_of(&shape), shape, style: Style { rgb, alpha, under } })
+        };
+        let highlight = stroke(0.0, 30.0, 200.0, 0xff_e0_66, 0.5, true);
+        let (rubbed, over, beside) = (stroke(20.0, 20.0, 80.0, 0x1e_1e_1e, 1.0, false), stroke(60.0, 60.0, 80.0, 0x19_71_c2, 0.6, false), stroke(130.0, 20.0, 30.0, 0xe0_31_31, 1.0, false));
+        let all = [highlight.clone(), rubbed.clone(), over.clone(), beside.clone()];
+        let mut sharp = Tier::new(2.5);
+        for s in &all {
+            sharp.fill(s);
+        }
+        let left = [highlight, over, beside];
+        sharp.repaint(&[rubbed.area], &left);
+        let mut fresh = Tier::new(2.5);
+        for s in &left {
+            fresh.fill(s);
+        }
+        assert_eq!(sharp.level, 2.5, "still sharp");
+        assert!(sharp.layer.pixels() == fresh.layer.pixels() && sharp.under.pixels() == fresh.under.pixels());
+        assert_eq!((sharp.layer.tile_count(), sharp.under.tile_count()), (fresh.layer.tile_count(), fresh.under.tile_count()));
+    }
+
+    /// A highlight that comes out from under the ink, where the ink layer had nothing, is painted on it there and
+    /// gone from under: each layer as one made with it so.
+    #[test]
+    fn a_stroke_moving_from_under_the_ink_is_painted_on_its_new_layer() {
+        use super::{area_of, Stroke, Tier};
+        use alcyo_board::compose::Style;
+        use std::sync::Arc;
+        let shape = vec![[300.0, 300.0], [400.0, 300.0], [400.0, 330.0], [300.0, 330.0]];
+        let under = Arc::new(Stroke { key: "h".into(), area: area_of(&shape), shape: shape.clone(), style: Style { rgb: 0xff_e0_66, alpha: 0.5, under: true } });
+        let over = Arc::new(Stroke { key: "h".into(), area: area_of(&shape), shape, style: Style { rgb: 0xff_e0_66, alpha: 0.5, under: false } });
+        let mut sharp = Tier::new(2.5);
+        sharp.fill(&under);
+        assert_eq!(sharp.layer.tile_count(), 0);
+        sharp.repaint(&[under.area], &[over.clone()]);
+        let mut fresh = Tier::new(2.5);
+        fresh.fill(&over);
+        assert!(sharp.layer.pixels() == fresh.layer.pixels() && sharp.layer.tile_count() > 0);
+        assert_eq!(sharp.under.tile_count(), 0, "nothing left under");
+    }
 
     /// A long meeting heard from a file stopped following at L73 while the file went on to L196, nobody touching it
     /// (2026-12-18): lines typed in and coming fast made the gap to the end grow, which was taken for the reader

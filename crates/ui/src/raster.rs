@@ -4,7 +4,7 @@
 use alcyo_board::glyphs::Pt;
 use gpui_kit::{point, px, size, Bounds, Corners, Pixels, Point, RenderImage, Window};
 use image::{Frame, RgbaImage};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
 
@@ -43,6 +43,69 @@ impl Layer {
     }
 
     pub fn fill(&mut self, shape: &[Pt], rgb: [u8; 3], alpha: u8) {
+        self.fill_where(shape, rgb, alpha, None);
+    }
+
+    /// As [`Layer::fill`], on the tiles `only` alone: those [`Layer::wipe`] wiped, painted again.
+    pub fn fill_on(&mut self, shape: &[Pt], rgb: [u8; 3], alpha: u8, only: &HashSet<(i32, i32)>) {
+        if !only.is_empty() {
+            self.fill_where(shape, rgb, alpha, Some(only));
+        }
+    }
+
+    /// The tiles this layer has that meet any of `areas` (board units, a pixel's margin kept for anti-aliasing): what
+    /// is to be painted again there. None is made where there was none: what a sharp rendering around the view does
+    /// not cover stays uncovered.
+    pub fn tiles_meeting(&self, areas: &[[f32; 4]]) -> HashSet<(i32, i32)> {
+        let scale = self.scale;
+        let pad = 1.0 / scale;
+        let tile_of = |v: f32| ((v * scale).floor() as i32).div_euclid(TILE);
+        // Very many (a whole board laid out anew) are taken together, so this never costs their number times the tiles.
+        let together;
+        let areas = if areas.len() > 64 {
+            together = [areas.iter().copied().reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]).expect("more than 64")];
+            &together[..]
+        } else {
+            areas
+        };
+        let mut tiles = HashSet::new();
+        for a in areas {
+            let (xs, ys) = (tile_of(a[0] - pad)..=tile_of(a[2] + pad), tile_of(a[1] - pad)..=tile_of(a[3] + pad));
+            let span = (i64::from(*xs.end()) - i64::from(*xs.start()) + 1) * (i64::from(*ys.end()) - i64::from(*ys.start()) + 1);
+            if span <= self.tiles.len() as i64 {
+                tiles.extend(ys.flat_map(|ty| xs.clone().map(move |tx| (tx, ty))).filter(|k| self.tiles.contains_key(k)));
+            } else {
+                // A long stroke across the board: the tiles there are, not every place in its bounding box.
+                tiles.extend(self.tiles.keys().filter(|(tx, ty)| xs.contains(tx) && ys.contains(ty)));
+            }
+        }
+        tiles
+    }
+
+    /// The tiles at `at` taken off, their textures let go on the next paint, to be painted again with
+    /// [`Layer::fill_on`]: ink can only come off a tile with all of it. A tile that nothing reaches again is not made
+    /// again, so what is rubbed out keeps no memory; every other tile keeps its pixels and its texture.
+    pub fn wipe(&mut self, at: &HashSet<(i32, i32)>) {
+        for key in at {
+            if let Some(tile) = self.tiles.remove(key) {
+                self.stale.extend(tile.image);
+            }
+        }
+    }
+
+    /// What `tiles` cover, in board units: what can reach them.
+    pub fn area_of_tiles(&self, tiles: &HashSet<(i32, i32)>) -> Option<[f32; 4]> {
+        let side = TILE as f32 / self.scale;
+        tiles.iter().map(|&(tx, ty)| [tx as f32 * side, ty as f32 * side, (tx + 1) as f32 * side, (ty + 1) as f32 * side]).reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])])
+    }
+
+    /// What every tile holds, but those with nothing on them: to compare two layers pixel by pixel.
+    #[cfg(test)]
+    pub fn pixels(&self) -> HashMap<(i32, i32), Vec<u8>> {
+        self.tiles.iter().filter(|(_, t)| t.pixels.data().iter().any(|v| *v != 0)).map(|(k, t)| (*k, t.pixels.data().to_vec())).collect()
+    }
+
+    fn fill_where(&mut self, shape: &[Pt], rgb: [u8; 3], alpha: u8, only: Option<&HashSet<(i32, i32)>>) {
         let Some(first) = shape.first() else { return };
         let mut b = PathBuilder::new();
         b.move_to(first[0], first[1]);
@@ -64,7 +127,7 @@ impl Layer {
                 // a two-hour meeting's board spans most of it, and at twice the scale one such line made
                 // 1,600 tiles, 1,514 of them empty, 400 MB before upload, all drawn every frame zoomed out.
                 let rect = [(tx * TILE) as f32 / scale - pad, (ty * TILE) as f32 / scale - pad, ((tx + 1) * TILE) as f32 / scale + pad, ((ty + 1) * TILE) as f32 / scale + pad];
-                if !reaches(shape, rect) {
+                if only.is_some_and(|only| !only.contains(&(tx, ty))) || !reaches(shape, rect) {
                     continue;
                 }
                 // Made only for a tile nothing has touched yet: most strokes land on one that is there.
@@ -74,11 +137,6 @@ impl Layer {
                 tile.dirty = true;
             }
         }
-    }
-
-    /// Forget everything; the old textures leave the GPU atlas on the next paint.
-    pub fn clear(&mut self) {
-        self.stale.extend(self.tiles.drain().filter_map(|(_, tile)| tile.image));
     }
 
     /// Paint at `k` screen pixels per board unit, with the board origin at `origin`. Only tiles
@@ -188,6 +246,68 @@ fn to_image(pixels: &Pixmap) -> RenderImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn square(x: f32, y: f32, s: f32) -> Vec<Pt> {
+        vec![[x, y], [x + s, y], [x + s, y + s], [x, y + s]]
+    }
+
+    /// Rubbing out one of three strokes at 250 %: the tiles it was on are wiped and what remains there painted
+    /// again, in order, translucent over solid; each pixel is then what a layer made afresh without it has, nothing
+    /// of it left, and the tile far from it is not touched (nor sent to the GPU again).
+    #[test]
+    fn a_wiped_and_repainted_layer_is_one_made_without_what_was_rubbed_out() {
+        let (a, b, c) = (square(10.0, 10.0, 60.0), square(40.0, 40.0, 60.0), square(900.0, 900.0, 20.0));
+        let mut layer = Layer::with_scale(2.5);
+        layer.fill(&a, [30, 30, 30], 255);
+        layer.fill(&b, [255, 224, 102], 128);
+        layer.fill(&c, [30, 30, 30], 255);
+        for tile in layer.tiles.values_mut() {
+            tile.dirty = false;
+        }
+        let far = ((900.0 * 2.5) as i32 / TILE, (900.0 * 2.5) as i32 / TILE);
+        let wiped = layer.tiles_meeting(&[[10.0, 10.0, 70.0, 70.0]]);
+        layer.wipe(&wiped);
+        assert!(!wiped.is_empty() && !wiped.contains(&far));
+        assert!(!layer.tiles[&far].dirty, "untouched");
+        assert!(wiped.iter().all(|k| !layer.tiles.contains_key(k)), "taken off until painted again");
+        let reach = layer.area_of_tiles(&wiped).unwrap();
+        for shape in [&b, &c] {
+            let (l, t) = (shape[0][0], shape[0][1]);
+            if l < reach[2] && t < reach[3] {
+                layer.fill_on(shape, if shape == &b { [255, 224, 102] } else { [30, 30, 30] }, if shape == &b { 128 } else { 255 }, &wiped);
+            }
+        }
+        let mut fresh = Layer::with_scale(2.5);
+        fresh.fill(&b, [255, 224, 102], 128);
+        fresh.fill(&c, [30, 30, 30], 255);
+        assert_eq!(layer.pixels(), fresh.pixels());
+        assert_eq!(layer.tile_count(), fresh.tile_count(), "no empty tile kept");
+    }
+
+    /// Rubbing out all there was on a tile lets the tile go, its texture with it, rather than keeping it empty.
+    #[test]
+    fn a_tile_rubbed_clean_is_let_go() {
+        let mut layer = Layer::with_scale(2.5);
+        let (lone, other) = (square(10.0, 10.0, 20.0), square(600.0, 10.0, 20.0));
+        layer.fill(&lone, [30, 30, 30], 255);
+        layer.fill(&other, [30, 30, 30], 255);
+        let alone = layer.tiles_meeting(&[[10.0, 10.0, 30.0, 30.0]]);
+        for key in &alone {
+            if let Some(tile) = layer.tiles.get_mut(key) {
+                tile.image = Some(Arc::new(to_image(&tile.pixels)));
+            }
+        }
+        let before = layer.tile_count();
+        layer.wipe(&alone);
+        layer.fill_on(&other, [30, 30, 30], 255, &alone);
+        assert_eq!(layer.tile_count(), before - alone.len());
+        assert_eq!(layer.stale.len(), 1, "its texture goes on the next paint");
+        // Very many areas are taken together, and a long one finds only the tiles there are.
+        let many: Vec<[f32; 4]> = (0..100).map(|i| [i as f32, 0.0, i as f32 + 1.0, 1.0]).collect();
+        assert_eq!(layer.tiles_meeting(&many), layer.tiles_meeting(&[[0.0, 0.0, 100.0, 1.0]]));
+        let across = layer.tiles_meeting(&[[0.0, 0.0, 1.0e6, 1.0e6]]);
+        assert_eq!(across.len(), layer.tile_count());
+    }
 
     /// Every tile in the bounding box, as the layer filled before: the reference for what must be drawn.
     fn by_bounding_box(shapes: &[Vec<Pt>], scale: f32) -> HashMap<(i32, i32), Pixmap> {
