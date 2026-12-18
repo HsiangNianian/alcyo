@@ -531,6 +531,19 @@ mod tests {
         assert_eq!(message_in(japanese, "no-such-message", None), "no-such-message");
     }
 
+    /// The tip on the desktop's line menu button is in every language, translated.
+    #[test]
+    fn the_desktop_line_menu_s_tip_is_in_every_language() {
+        let text = |source: &str| source.lines().find_map(|l| l.strip_prefix("line-menu-hint = ").map(str::to_string));
+        for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
+            let own = text(source);
+            assert!(own.as_deref().is_some_and(|t| !t.trim().is_empty()), "{code}: no line-menu-hint");
+            if *code != "en" {
+                assert_ne!(own, text(SOURCES[ENGLISH]), "{code}: line-menu-hint is English");
+            }
+        }
+    }
+
     /// Messages added for first use and recovery from a failure (no board model, a start that failed, a line that
     /// drew nothing, an untitled meeting, no voice pack) are in every language, translated: not left to English.
     #[test]

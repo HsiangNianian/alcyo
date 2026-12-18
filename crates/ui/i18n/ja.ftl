@@ -559,6 +559,7 @@ line-drew =
        *[other] この行はボードに { $items } 項目を描きました
     }
 line-edit-text = テキストを編集
+line-menu-hint = この行を修正（右クリックでも可）
 line-change-speaker = 話者を変更
 line-select-lines = 行を選択
 line-delete = 行を削除

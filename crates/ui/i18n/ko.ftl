@@ -559,6 +559,7 @@ line-drew =
        *[other] 이 줄이 보드에 { $items }개 항목을 그렸습니다
     }
 line-edit-text = 텍스트 편집
+line-menu-hint = 이 줄 고치기(오른쪽 클릭도 가능)
 line-change-speaker = 화자 변경
 line-select-lines = 줄 선택
 line-delete = 줄 삭제

@@ -616,6 +616,7 @@ line-drew =
        *[other] Esta línea dibujó { $items } elementos en la pizarra
     }
 line-edit-text = Editar texto
+line-menu-hint = Corregir esta línea (o clic derecho)
 line-change-speaker = Cambiar hablante
 line-select-lines = Seleccionar líneas
 line-delete = Eliminar línea

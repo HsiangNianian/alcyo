@@ -616,6 +616,7 @@ line-drew =
        *[other] Cette ligne a dessiné { $items } éléments au tableau
     }
 line-edit-text = Modifier le texte
+line-menu-hint = Corriger cette ligne (ou clic droit)
 line-change-speaker = Changer d’intervenant
 line-select-lines = Sélectionner des lignes
 line-delete = Supprimer la ligne

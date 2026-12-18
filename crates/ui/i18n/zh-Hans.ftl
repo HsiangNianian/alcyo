@@ -911,6 +911,7 @@ line-drew =
        *[other] 这一句在板上画了 { $items } 项
     }
 line-edit-text = 修改文字
+line-menu-hint = 纠正这一句（也可右键）
 line-change-speaker = 换说话人
 line-select-lines = 选择多句
 line-delete = 删除这一句
