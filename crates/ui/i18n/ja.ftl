@@ -560,6 +560,7 @@ line-drew =
     }
 line-edit-text = テキストを編集
 line-menu-hint = この行を修正（右クリックでも可）
+edit-board-unrecorded = このボードには行ごとの記録がないため、書き起こしだけを変更しました。
 line-change-speaker = 話者を変更
 line-select-lines = 行を選択
 line-delete = 行を削除

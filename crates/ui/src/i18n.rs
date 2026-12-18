@@ -531,15 +531,18 @@ mod tests {
         assert_eq!(message_in(japanese, "no-such-message", None), "no-such-message");
     }
 
-    /// The tip on the desktop's line menu button is in every language, translated.
+    /// The tip on the desktop's line menu button, and what an edit on a board kept without steps says, are in every
+    /// language, translated.
     #[test]
     fn the_desktop_line_menu_s_tip_is_in_every_language() {
-        let text = |source: &str| source.lines().find_map(|l| l.strip_prefix("line-menu-hint = ").map(str::to_string));
-        for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
-            let own = text(source);
-            assert!(own.as_deref().is_some_and(|t| !t.trim().is_empty()), "{code}: no line-menu-hint");
-            if *code != "en" {
-                assert_ne!(own, text(SOURCES[ENGLISH]), "{code}: line-menu-hint is English");
+        let text = |source: &str, id: &str| source.lines().find_map(|l| l.strip_prefix(&format!("{id} = ")).map(str::to_string));
+        for id in ["line-menu-hint", "edit-board-unrecorded"] {
+            for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
+                let own = text(source, id);
+                assert!(own.as_deref().is_some_and(|t| !t.trim().is_empty()), "{code}: no {id}");
+                if *code != "en" {
+                    assert_ne!(own, text(SOURCES[ENGLISH], id), "{code}: {id} is English");
+                }
             }
         }
     }

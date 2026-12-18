@@ -560,6 +560,7 @@ line-drew =
     }
 line-edit-text = 텍스트 편집
 line-menu-hint = 이 줄 고치기(오른쪽 클릭도 가능)
+edit-board-unrecorded = 이 보드에는 줄별 기록이 없어 대화록만 고쳤습니다.
 line-change-speaker = 화자 변경
 line-select-lines = 줄 선택
 line-delete = 줄 삭제

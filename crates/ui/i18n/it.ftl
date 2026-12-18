@@ -617,6 +617,7 @@ line-drew =
     }
 line-edit-text = Modifica testo
 line-menu-hint = Correggi questa riga (o clic destro)
+edit-board-unrecorded = Questa lavagna non ha una registrazione riga per riga, quindi è cambiata solo la trascrizione.
 line-change-speaker = Cambia oratore
 line-select-lines = Seleziona righe
 line-delete = Elimina riga

@@ -620,6 +620,7 @@ line-drew =
     }
 line-edit-text = Text bearbeiten
 line-menu-hint = Diese Zeile korrigieren (oder Rechtsklick)
+edit-board-unrecorded = Diese Tafel hat keine zeilenweise Aufzeichnung, daher wurde nur das Transkript geändert.
 line-change-speaker = Sprecher ändern
 line-select-lines = Zeilen auswählen
 line-delete = Zeile löschen

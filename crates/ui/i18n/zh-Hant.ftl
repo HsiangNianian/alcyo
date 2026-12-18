@@ -560,6 +560,7 @@ line-drew =
     }
 line-edit-text = 修改文字
 line-menu-hint = 更正這一句（也可按右鍵）
+edit-board-unrecorded = 這頁沒有逐句板書記錄，只改了轉寫。
 line-change-speaker = 換說話人
 line-select-lines = 選擇多句
 line-delete = 刪除這一句

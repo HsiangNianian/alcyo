@@ -429,7 +429,12 @@ impl Workbench {
         if !redraw {
             return;
         }
-        let planned = redraw::plan(&self.live.lines, &self.edit_boards(), change_of(edit.kind), edit.line, &edit.lines, &edit.before, self.live.page(), self.session().meeting(), edit.edit);
+        let boards = self.edit_boards();
+        let planned = redraw::plan(&self.live.lines, &boards, change_of(edit.kind), edit.line, &edit.lines, &edit.before, self.live.page(), self.session().meeting(), edit.edit);
+        // A board kept before steps were: left as it is, and said so; the edit itself stands and undoes as any other.
+        if !redraw::unrecorded_pages(&self.live.lines, &boards, &edit.lines).is_empty() {
+            self.edit.toast = Some((t("edit-board-unrecorded").to_string(), Instant::now() + TOAST));
+        }
         for req in planned {
             let nodes = if req.page == self.live.page() { req.traced.nodes.clone() } else { vec![] };
             let pending = Pending { edit: edit.edit, line: edit.line, page: req.page, scope: req.scope.clone(), nodes, items: req.traced.len(), before: req.board.clone() };
