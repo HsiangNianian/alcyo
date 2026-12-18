@@ -2458,7 +2458,8 @@ impl Workbench {
         let undo = self.live.can_undo();
         let speakers = self.live.speakers();
         // The newest line, above the bar, when the transcript is away.
-        let newest = (!self.side_shown()).then(|| {
+        // Put away for now while the circle card needs the room on a short screen.
+        let newest = (!self.side_shown() && !self.last_line_hidden(f)).then(|| {
             self.draft.as_ref().map(|d| (self.speaker.clone(), d.text.clone(), true)).or_else(|| {
                 self.live.lines.iter().rev().find(|l| !l["manual"].as_bool().unwrap_or(false)).map(|l| (l["speaker"].as_str().filter(|s| !s.is_empty()).map(str::to_string), l["text"].as_str().unwrap_or_default().to_string(), false))
             })

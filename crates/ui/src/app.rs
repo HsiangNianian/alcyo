@@ -2605,6 +2605,8 @@ struct Workbench {
     /// A request typed over what is circled, with its field (ipad_circle_edit.rs).
     circle_edit: Option<ipad_circle_edit::CircleEdit>,
     circle_request: Entity<InputState>,
+    /// What a spoken "merge" was said over, to be asked as one topic at the next frame (ipad_card.rs).
+    join_asked: Option<Vec<String>>,
     /// The circle speech was asked to be a command for, by its ids; none, and what is said is the meeting's.
     circle_voice: Option<ipad_circle_edit::CircleKey>,
     speaker_name: Entity<InputState>,
@@ -6052,6 +6054,7 @@ impl Workbench {
         self.circle_edit = None;
         self.join = None;
         self.circle_voice = None;
+        self.join_asked = None;
         self.jumped_line = None;
         self.typing.clear();
         self.typed.clear();
@@ -10034,6 +10037,10 @@ impl Render for Workbench {
         self.sync_people_fields(window, cx);
         // Pencil handwriting in the text fields, on the iPad.
         crate::scribble::install(window, cx);
+        // A spoken "merge": asked now, over what is still circled.
+        if let Some(ids) = self.join_asked.take().filter(|ids| *ids == self.ink.borrow().pointed) {
+            self.open_join(ids, None, window, cx);
+        }
         let main = self.render_main(window, cx);
         // People and imports lay their dialogs, sheets and toasts over everything (round 8).
         let mut over = self.people_overlays(cx);
@@ -14395,6 +14402,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     circle_edit: None,
                     circle_request,
                     circle_voice: None,
+                    join_asked: None,
                     speaker_name,
                     edit: Default::default(),
                     title_input,
