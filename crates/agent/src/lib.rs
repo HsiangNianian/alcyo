@@ -47,7 +47,9 @@ pub const CONTEXT_LINES: usize = 2;
 /// phone meeting as the app heard it, DeepSeek over nine passes: 0.61 item F1 with six lines, 0.52 with two;
 /// a turn holds more than a line did, and the remarks around it say what it answers.
 pub const TURN_CONTEXT_LINES: usize = 6;
-const LLAMA_PORT: u16 = 18_765;
+/// How many times a server of this app's own is started on another free port when the one it was given was taken
+/// between being found free and being bound ([`start_child`]).
+const PORT_TRIES: u32 = 3;
 const ATTEMPTS: u32 = 4;
 /// How long a local model may think before answering a long request, such as rewriting a whole board: on a
 /// laptop whose graphics card is shared, the 4B wrote 12 tokens a second, five and a half minutes for one
@@ -1344,6 +1346,19 @@ fn llama_command(server: &LocalServer, device: Option<&str>, discrete: bool, por
     cmd
 }
 
+/// A loopback port free a moment ago, for a model server of this app's own. Not a fixed one: another program (a
+/// second copy of the app, an eval's server, anything) may hold any given port, and a server started there either
+/// fails to bind or, worse, its health is answered by what already listens. Addresses typed in Settings and the eval
+/// tools' own (`--llm`) are not chosen here and stay as given.
+pub fn free_port() -> std::io::Result<u16> {
+    Ok(std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?.local_addr()?.port())
+}
+
+/// Whether a server's log says it ended because its port was taken: it does so at once, before loading the model.
+fn port_taken(log: &str) -> bool {
+    log.contains("couldn't bind") || log.contains("Address already in use")
+}
+
 /// A server that did not come up: why, whether it had ended by itself, and the last of what it logged.
 struct NotStarted {
     error: anyhow::Error,
@@ -1351,9 +1366,26 @@ struct NotStarted {
     log: String,
 }
 
-/// Start a server and wait until it answers. One that does not is stopped, and the last lines it logged go to this
-/// app's log, as nothing else keeps them.
-fn start_child(server: &LocalServer, device: Option<&str>, discrete: bool, port: u16, projector: Option<&std::path::Path>, bf16_off: bool) -> std::result::Result<Child, NotStarted> {
+/// Start a server on a free loopback port ([`free_port`]) and wait until it answers; its port with it. A port taken in
+/// the moment between being found and being bound is given up for another, [`PORT_TRIES`] times in all.
+fn start_child(server: &LocalServer, device: Option<&str>, discrete: bool, projector: Option<&std::path::Path>, bf16_off: bool) -> std::result::Result<(Child, u16), NotStarted> {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        let port = free_port().context("finding a free port for the local model").map_err(|error| NotStarted { error, exited: false, log: String::new() })?;
+        match start_child_on(server, device, discrete, port, projector, bf16_off) {
+            Ok(child) => return Ok((child, port)),
+            Err(failed) if failed.exited && port_taken(&failed.log) && tries < PORT_TRIES => {
+                eprintln!("local model: port {port} was taken as it started; trying another");
+            }
+            Err(failed) => return Err(failed),
+        }
+    }
+}
+
+/// Start a server on `port` and wait until it answers. One that does not is stopped, and the last lines it logged go
+/// to this app's log, as nothing else keeps them.
+fn start_child_on(server: &LocalServer, device: Option<&str>, discrete: bool, port: u16, projector: Option<&std::path::Path>, bf16_off: bool) -> std::result::Result<Child, NotStarted> {
     let health = format!("http://127.0.0.1:{port}/health");
     let mut cmd = llama_command(server, device, discrete, port, projector);
     if bf16_off {
@@ -1383,14 +1415,14 @@ fn start_child(server: &LocalServer, device: Option<&str>, discrete: bool, port:
 
 /// Start a server on `device`, and once more without bfloat if it ended because Metal could not compile its
 /// shaders (see [`metal`]). The CPU, if wanted, is the caller's to try next.
-fn start_on_device(server: &LocalServer, device: Option<&str>, discrete: bool, port: u16, projector: Option<&std::path::Path>) -> Result<Child> {
-    match start_child(server, device, discrete, port, projector, false) {
-        Ok(child) => Ok(child),
+fn start_on_device(server: &LocalServer, device: Option<&str>, discrete: bool, projector: Option<&std::path::Path>) -> Result<(Child, u16)> {
+    match start_child(server, device, discrete, projector, false) {
+        Ok(up) => Ok(up),
         Err(failed) if metal::retry_without_bf16(failed.exited, &failed.log, std::env::var_os(metal::BF16_OFF).is_some()) => {
             let error = failed.log.lines().find(|l| l.contains("error")).unwrap_or_default();
             eprintln!("local model: Metal could not compile llama.cpp's shaders on {device:?}; starting it again with {}=1", metal::BF16_OFF);
             alcyo_diag::event("model.metal_fallback", json!({ "how": "started again", "device": device, "error": alcyo_diag::clip(error, 400) }));
-            start_child(server, device, discrete, port, projector, true).map_err(|again| again.error)
+            start_child(server, device, discrete, projector, true).map_err(|again| again.error)
         }
         Err(failed) => Err(failed.error),
     }
@@ -1903,15 +1935,15 @@ impl Ended for alcyo_llama::Server {
 /// Start the server on the best device, falling back to the CPU if that fails to come up.
 #[cfg(not(any(target_os = "ios", feature = "embedded")))]
 fn start_llama(server: &LocalServer) -> Result<(Running, String)> {
-    let base = format!("http://127.0.0.1:{LLAMA_PORT}");
+    let base = |port: u16| format!("http://127.0.0.1:{port}");
     let gpus = list_gpus(&server.binaries);
     let device = pick_gpu(&gpus);
-    match start_on_device(server, device.as_deref(), is_discrete(&gpus, device.as_deref()), LLAMA_PORT, None) {
-        Ok(child) => Ok((Running::Child(child), base)),
+    match start_on_device(server, device.as_deref(), is_discrete(&gpus, device.as_deref()), None) {
+        Ok((child, port)) => Ok((Running::Child(child), base(port))),
         Err(first) if device.is_some() => {
             eprintln!("local model did not start on {device:?}: {first:#}; trying the CPU");
-            let child = start_child(server, None, false, LLAMA_PORT, None, false).map_err(|failed| failed.error)?;
-            Ok((Running::Child(child), base))
+            let (child, port) = start_child(server, None, false, None, false).map_err(|failed| failed.error)?;
+            Ok((Running::Child(child), base(port)))
         }
         Err(first) => Err(first),
     }
@@ -1921,14 +1953,17 @@ fn start_llama(server: &LocalServer) -> Result<(Running, String)> {
 /// has the graphics only: the CPU would be no fallback, too slow and short of memory just the same.
 #[cfg(any(target_os = "ios", feature = "embedded"))]
 fn start_llama(server: &LocalServer) -> Result<(Running, String)> {
-    let base = format!("http://127.0.0.1:{LLAMA_PORT}");
+    // A free port, as on the desktop ([`free_port`]). A server inside the app keeps no log to tell a taken port by, and
+    // nothing else on an iPad is likely to take it in the moment between, so it is not tried again here.
+    let port = free_port().context("finding a free port for the local model")?;
+    let base = format!("http://127.0.0.1:{port}");
     let health = format!("{base}/health");
     let size = std::fs::metadata(&server.model).with_context(|| format!("reading {}", server.model.display()))?.len();
     let available = alcyo_llama::available_memory();
     eprintln!("local model: {size} bytes, {available:?} bytes of memory left to the app");
     fits_in_memory(size, available)?;
     note_metal_check();
-    let mut embedded = alcyo_llama::Server::start(&embedded_args(&server.model, LLAMA_PORT))?;
+    let mut embedded = alcyo_llama::Server::start(&embedded_args(&server.model, port))?;
     match wait_until_up(&health, &mut embedded) {
         Ok(()) => Ok((Running::Embedded(embedded), base)),
         Err(e) => {
@@ -2035,7 +2070,11 @@ fn wait_until_up(url: &str, server: &mut impl Ended) -> Result<()> {
         if let Some(status) = server.ended()? {
             return Err(NotUp(format!("llama-server exited during startup ({status})")).into());
         }
+        // An answer counts only if ours is still running after it: one that ended, as on failing to bind, did not give it.
         if http(url).get(url).timeout(Duration::from_secs(2)).call().is_ok() {
+            if let Some(status) = server.ended()? {
+                return Err(NotUp(format!("llama-server exited during startup ({status})")).into());
+            }
             return Ok(());
         }
         thread::sleep(Duration::from_millis(250));
@@ -3106,6 +3145,120 @@ mod tests {
         assert_eq!(start_paused(&failed, std::path::Path::new("b.gguf"), now), None);
         assert_eq!(start_paused(&failed, std::path::Path::new("a.gguf"), now + START_AGAIN_AFTER), None);
         assert_eq!(start_paused(&None, std::path::Path::new("a.gguf"), now), None);
+    }
+
+    #[test]
+    fn a_free_port_is_never_one_another_program_holds() {
+        // As a file server held 18765 on a tester's computer, and the model's server could not start there.
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let taken = held.local_addr().unwrap().port();
+        // Whether it is still free a moment later is not asked: another program may take it meanwhile, which
+        // start_child answers by trying another (the_local_model_starts_on_a_free_port_and_again_on_another_if_it_was_taken).
+        for _ in 0..50 {
+            assert_ne!(free_port().unwrap(), taken);
+        }
+    }
+
+    #[test]
+    fn a_taken_port_is_told_from_the_servers_log() {
+        assert!(port_taken("0.00.428.820 E srv         start: couldn't bind HTTP server socket, hostname: 127.0.0.1, port: 18765"));
+        assert!(port_taken("bind: Address already in use"));
+        assert!(!port_taken("E ggml_metal_init: error: failed to initialize the Metal library"));
+        assert!(!port_taken("llama_model_load: error loading model"));
+    }
+
+    /// Ends once it has been asked whether it has `after` times.
+    struct EndsAfter(u32);
+
+    impl Ended for EndsAfter {
+        fn ended(&mut self) -> Result<Option<String>> {
+            Ok(if self.0 == 0 { Some("exit code 1".into()) } else { self.0 -= 1; None })
+        }
+    }
+
+    #[test]
+    fn a_health_answer_from_another_program_does_not_count() {
+        // Something already listening answers the health check, while the server started for it ends, having failed to bind.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/health", listener.local_addr().unwrap());
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut stream = stream;
+                let mut buf = [0; 1024];
+                let _ = std::io::Read::read(&mut stream, &mut buf);
+                let _ = std::io::Write::write_all(&mut stream, b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"status\":\"ok\"}");
+            }
+        });
+        let error = wait_until_up(&url, &mut EndsAfter(1)).unwrap_err();
+        assert!(error.is::<NotUp>(), "{error:#}");
+        // Ours still running after the answer: up.
+        wait_until_up(&url, &mut EndsAfter(5)).unwrap();
+    }
+
+    /// A stand-in llama-server that serves its health on the port it is given, with python3's file server, after first
+    /// failing once to bind as llama.cpp does when the port was taken; every start's port is noted in `starts` beside it.
+    #[cfg(all(unix, not(feature = "embedded")))]
+    fn serving_server(name: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("alcyo-agent-port-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("www")).unwrap();
+        std::fs::write(dir.join("www/health"), "{\"status\":\"ok\"}").unwrap();
+        let script = r#"#!/bin/sh
+case "$*" in *--list-devices*) exit 0;; esac
+dir=$(dirname "$0")
+port=
+prev=
+for a in "$@"; do [ "$prev" = --port ] && port=$a; prev=$a; done
+echo "$port" >> "$dir/starts"
+if [ ! -e "$dir/bound-once" ]; then
+  touch "$dir/bound-once"
+  echo "0.00.428.820 E srv         start: couldn't bind HTTP server socket, hostname: 127.0.0.1, port: $port" >&2
+  exit 1
+fi
+exec python3 -m http.server "$port" --bind 127.0.0.1 --directory "$dir/www"
+"#;
+        let path = dir.join(LLAMA_SERVER);
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        dir
+    }
+
+    #[cfg(all(unix, not(feature = "embedded")))]
+    #[test]
+    fn the_local_model_starts_on_a_free_port_and_again_on_another_if_it_was_taken() {
+        let binaries = serving_server("board");
+        let server = LocalServer { binaries: binaries.clone(), model: PathBuf::from("m.gguf"), shaders: None };
+        let (running, base) = start_llama(&server).unwrap();
+        let starts = std::fs::read_to_string(binaries.join("starts")).unwrap();
+        let ports: Vec<&str> = starts.lines().collect();
+        assert_eq!(ports.len(), 2, "taken once, then another: {starts}");
+        assert_ne!(ports[0], ports[1]);
+        assert_eq!(base, format!("http://127.0.0.1:{}", ports[1]));
+        assert!(http(&base).get(&format!("{base}/health")).call().is_ok());
+        // Started again, as after it ended or a switch: another free port, still answering.
+        let (again, base_again) = start_llama(&server).unwrap();
+        assert!(http(&base_again).get(&format!("{base_again}/health")).call().is_ok());
+        for running in [running, again] {
+            let Running::Child(mut child) = running;
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let _ = std::fs::remove_dir_all(&binaries);
+    }
+
+    #[cfg(all(unix, not(feature = "embedded")))]
+    #[test]
+    fn the_image_model_has_a_free_port_of_its_own() {
+        let binaries = serving_server("vision");
+        std::fs::write(binaries.join("bound-once"), "").unwrap();
+        let board = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let vision = vision::VisionServer::start(&binaries, std::path::Path::new("m.gguf"), std::path::Path::new("p.gguf"), None).unwrap();
+        let port: u16 = std::fs::read_to_string(binaries.join("starts")).unwrap().trim().parse().unwrap();
+        assert_ne!(port, board.local_addr().unwrap().port());
+        assert!(http(&format!("http://127.0.0.1:{port}/health")).get(&format!("http://127.0.0.1:{port}/health")).call().is_ok());
+        drop(vision);
+        let _ = std::fs::remove_dir_all(&binaries);
     }
 
     /// A stand-in llama-server that lists a Metal device and, like llama.cpp b11954 on macOS 15, exits at once saying
