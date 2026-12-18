@@ -60,12 +60,11 @@ cargo run -p alcyo-tools -- fetch pdfium   # the PDF library, into target/pdfium
 cargo test -p alcyo-board -p alcyo-agent -p alcyo-meetings -p alcyo-models -p alcyo-export -p alcyo-import
 ```
 
-A scripted run (`--wav <file>`, `--case <name>`) belongs to the meeting it starts in. Opening another meeting, or the
-same one again, ends that script only: the rest of the recording is not played and the cases left are not said, so
-the end of its meeting may be missing, and none of it goes to the meeting now shown. Before the done line, the switch
-makes it say `"meeting_left":true`; after it, while the summary is written or the app waits to close, there is no
-second done line, and the summary and the closing are called off. Either way, do not wait for the window to close by
-itself with `--exit-when-done`: close it yourself.
+A scripted run (`--wav <file>`, `--case <name>`) belongs to the meeting it starts in. Stay in that meeting and
+`--exit-when-done` closes the window by itself, as usual. Switch away, or reopen it, and what was left is called off:
+the end of the meeting may be missing, nothing goes to the meeting now shown, and you close the window yourself. Before
+the done line, the switch shows in it as `"meeting_left":true`; after it, there is no second done line, and only a
+summary not yet finished is dropped: one already saved stays.
 
 Meetings live in the app's data folder, `app.alcyo.board`, and `ALCYO_DATA` and `ALCYO_CONFIG` point elsewhere for
 testing. To check a change to the file format against real data, work on a copy:
