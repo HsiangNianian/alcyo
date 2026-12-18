@@ -7,7 +7,7 @@ use alcyo_audio::permission::{self, Need};
 use alcyo_audio::{capture, play_wav, Ear, Language, Models, Recognizers, Sentence, Sources, Warning};
 use alcyo_board::graph::Utterance;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread;
@@ -29,6 +29,10 @@ pub enum Event {
     NothingHears,
     /// A scripted source has finished and every queued line has been drawn.
     Done,
+    /// A listening that heard sound has been heard to its end (its file finished, when one is kept): every sentence of
+    /// it has been said, as `Spoken` before this. The window, once it has taken those in, lets it go
+    /// ([`Pipeline::heard_to_end`]).
+    HeardToEnd { stream: u64 },
     /// The iPad's audio session was interrupted, or the interruption ended (listen.rs, watch_session).
     Session(alcyo_audio::SessionEvent),
     /// Listening that was paused by the system could not start again: the attempt ([`Pipeline::attempt`]), and why.
@@ -100,6 +104,82 @@ pub(crate) fn ear_for(models: &Models, speech: &Speech) -> Result<(Ear, String, 
     Ok((Ear::with(models, models_there)?, with, note))
 }
 
+/// When the ear is made: not as the window opens, but when there is sound to hear, so opening a meeting, typing or
+/// renaming never sets off the system's speech permission prompt (the iPad, and a Mac hearing with Apple's
+/// recognizer). Made once for the first sound; if that fails, not again for every piece of the same listening, but
+/// on the next one, or as soon as another recognizer is chosen (a setting, a voice pack downloaded).
+#[derive(Debug)]
+struct EarWanted {
+    /// The choice to make an ear for at the next sound, or None when one was made or tried for it.
+    pending: Option<Speech>,
+    /// The latest choice, tried again when a listening ends with no ear.
+    chosen: Speech,
+}
+
+impl EarWanted {
+    fn new(speech: Speech) -> Self {
+        Self { pending: Some(speech.clone()), chosen: speech }
+    }
+
+    /// Sound came and there is no ear: the choice to make one for, once.
+    fn for_sound(&mut self, has_ear: bool) -> Option<Speech> {
+        if has_ear {
+            return None;
+        }
+        self.pending.take()
+    }
+
+    /// Another recognizer chosen: made at the next sound.
+    fn choose(&mut self, speech: Speech) {
+        self.pending = Some(speech.clone());
+        self.chosen = speech;
+    }
+
+    /// A listening ended: with no ear, the next one tries again.
+    fn ended(&mut self, has_ear: bool) {
+        if !has_ear && self.pending.is_none() {
+            self.pending = Some(self.chosen.clone());
+        }
+    }
+}
+
+/// A piece of sound on its way to the ear, with the meeting its listening (or recording played) began in: what is
+/// said in it belongs to that meeting however late the ear gets to it (loading, say, or after the meeting was left).
+/// `stream` tells one listening, or recording played, from the next.
+enum Input {
+    Sound { stream: u64, meeting: u64, chunk: Vec<f32> },
+    /// That listening ended, in line after its last piece: what the ear still holds of it is heard, and it starts
+    /// afresh.
+    End { stream: u64 },
+}
+
+/// Which listening the ear is hearing. A listening is the one meeting's it began in, so what the ear holds is
+/// finished when its sound gives way to another listening's: no part of a sentence, a draft or who is speaking
+/// carries from one into the next; and an end that comes after the next listening has begun does not cut that one.
+#[derive(Debug, Default)]
+struct Hearing {
+    now: Option<u64>,
+}
+
+impl Hearing {
+    /// Sound of `stream`: whether what the ear holds is to be finished first.
+    fn sound(&mut self, stream: u64) -> bool {
+        let finish = self.now.is_some_and(|now| now != stream);
+        self.now = Some(stream);
+        finish
+    }
+
+    /// `stream` ended: whether the ear finishes now. Not for a listening it is no longer hearing: that was finished
+    /// when the next one's sound came.
+    fn end(&mut self, stream: u64) -> bool {
+        if self.now == Some(stream) {
+            self.now = None;
+            return true;
+        }
+        false
+    }
+}
+
 pub struct Script {
     pub turns: Vec<Utterance>,
     pub wav: Option<PathBuf>,
@@ -109,7 +189,11 @@ pub struct Pipeline {
     pub said: Sender<Said>,
     pub events: Receiver<Event>,
     session: Session,
-    samples: Sender<Vec<f32>>,
+    samples: Sender<Input>,
+    /// Numbers each listening, and recording played, for [`Input`].
+    streams: Arc<AtomicU64>,
+    /// The listening that sound has come from and that is not yet heard to its end (0 when none).
+    tail: Arc<AtomicU64>,
     mic_stop: Option<Arc<AtomicBool>>,
     /// While set, what the microphone hears is passed on as silence: listening paused (the iPad's Lock Screen).
     paused: Arc<AtomicBool>,
@@ -118,8 +202,6 @@ pub struct Pipeline {
     event_tx: Sender<Event>,
     script_start: Sender<()>,
     speech: Sender<Speech>,
-    /// Tells the ear its input ended, so it hears what it still holds and starts afresh.
-    finish: Sender<()>,
 }
 
 impl Pipeline {
@@ -128,7 +210,10 @@ impl Pipeline {
         let (said, said_rx) = channel::<Said>();
         let (drained_tx, drained_rx) = channel::<()>();
         let (ready_tx, ready_rx) = channel::<()>();
-        let (samples, samples_rx) = channel::<Vec<f32>>();
+        let (samples, samples_rx) = channel::<Input>();
+        let streams = Arc::new(AtomicU64::new(0));
+        let tail = Arc::new(AtomicU64::new(0));
+        let ear_tail = tail.clone();
         let (updates_tx, updates_rx) = channel::<Update>();
         let session = Session::start(backend, guidance, said_rx, ready_tx, drained_tx, updates_tx);
         let tx = event_tx.clone();
@@ -139,18 +224,18 @@ impl Pipeline {
         });
 
         let tx = event_tx.clone();
-        let stamp = session.stamp();
-        let (finish_tx, finish_rx) = channel::<()>();
-        let finish = finish_tx.clone();
         let (speech_tx, speech_rx) = channel::<Speech>();
         thread::spawn(move || {
+            // The meeting of the sound the ear is hearing now: its sentences and drafts are said with it, whatever
+            // meeting is open by the time they come.
+            let hearing_for = Arc::new(AtomicU64::new(0));
             let load = |speech: &Speech| match ear_for(&voice_models, speech) {
                 Ok((ear, with, note)) => {
                     let _ = tx.send(Event::Hearing { with, note });
-                    let (drafts, stamp) = (tx.clone(), stamp.clone());
+                    let (drafts, hearing_for) = (tx.clone(), hearing_for.clone());
                     let draft_with = alcyo_audio::DraftWith::ByLanguage(voice_models.folder_of(&format!("{}/encoder.int8.onnx", alcyo_audio::DRAFT_MODEL)));
                     Some(ear.drafts(draft_with, Box::new(move |draft| {
-                        let _ = drafts.send(Event::Draft { meeting: stamp.load(Ordering::SeqCst), draft });
+                        let _ = drafts.send(Event::Draft { meeting: hearing_for.load(Ordering::SeqCst), draft });
                     })))
                 }
                 // Before any voice pack is here, that is said where listening starts, not as an error.
@@ -163,9 +248,12 @@ impl Pipeline {
                     None
                 }
             };
-            let mut ear = load(&speech);
+            // Made when there is sound to hear ([`EarWanted`]), never as the window opens.
+            let mut wanted = EarWanted::new(speech);
+            let mut ear: Option<Ear> = None;
+            let mut hearing = Hearing::default();
             let mut heard = |sentence: Sentence| {
-                let _ = tx.send(Event::Spoken { meeting: stamp.load(Ordering::SeqCst), sentence });
+                let _ = tx.send(Event::Spoken { meeting: hearing_for.load(Ordering::SeqCst), sentence });
             };
             loop {
                 // A new choice replaces the ear; what the old one was hearing is finished first.
@@ -175,29 +263,44 @@ impl Pipeline {
                     }
                     // The old one goes first, so two sets of models are never loaded at once.
                     drop(ear.take());
-                    ear = load(&speech);
+                    wanted.choose(speech);
                 }
                 match samples_rx.recv_timeout(Duration::from_millis(100)) {
-                    Ok(chunk) => {
+                    Ok(Input::Sound { stream, meeting, chunk }) => {
                         let level = chunk.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
                         let _ = tx.send(Event::Level(level));
+                        // Another listening: what the ear holds is the one before's, heard and said with its meeting,
+                        // and the ear starts afresh for this one.
+                        if hearing.sound(stream) {
+                            if let Some(ear) = ear.as_mut() {
+                                ear.finish(&mut heard);
+                            }
+                        }
+                        hearing_for.store(meeting, Ordering::SeqCst);
+                        // The first sound makes the ear; what comes while it loads waits in the queue, each piece with
+                        // its meeting, so none is lost or heard as another meeting's.
+                        if let Some(speech) = wanted.for_sound(ear.is_some()) {
+                            ear = load(&speech);
+                        }
                         if let Some(ear) = ear.as_mut() {
                             ear.feed(&chunk, &mut heard);
                         }
                     }
+                    Ok(Input::End { stream }) => {
+                        if hearing.end(stream) {
+                            if let Some(ear) = ear.as_mut() {
+                                ear.finish(&mut heard);
+                            }
+                        }
+                        wanted.ended(ear.is_some());
+                        // Whatever the ear made of it (none if no voice pack hears, or none could be made), its
+                        // sentences have gone before this. Still waited for until the window has taken them in.
+                        if ear_tail.load(Ordering::SeqCst) == stream {
+                            let _ = tx.send(Event::HeardToEnd { stream });
+                        }
+                    }
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => return,
-                }
-                if finish_rx.try_recv().is_ok() {
-                    if let Some(ear) = ear.as_mut() {
-                        // The finish comes on its own channel, so the input can still be queued behind it, as
-                        // when a recording plays while the models load: all of it is heard first, or the last
-                        // sentence would wait for a finish that already went by.
-                        while let Ok(chunk) = samples_rx.try_recv() {
-                            ear.feed(&chunk, &mut heard);
-                        }
-                        ear.finish(&mut heard);
-                    }
                 }
             }
         });
@@ -207,6 +310,7 @@ impl Pipeline {
         let to_model = said.clone();
         let feed = samples.clone();
         let stamp = session.stamp();
+        let script_streams = streams.clone();
         let scripted = !script.turns.is_empty() || script.wav.is_some();
         let working = session.working();
         let (script_start, script_go) = channel::<()>();
@@ -219,13 +323,22 @@ impl Pipeline {
             let _ = script_go.recv();
             let _ = ready_rx.recv();
             if let Some(path) = &script.wav {
-                match play_wav(path, &feed) {
-                    Ok(()) => {
-                        let _ = finish_tx.send(());
+                // Played as listening is heard: every piece the meeting's it began playing in, then its end.
+                let stream = script_streams.fetch_add(1, Ordering::SeqCst) + 1;
+                let meeting = stamp.load(Ordering::SeqCst);
+                let (raw, played) = channel::<Vec<f32>>();
+                let out = feed.clone();
+                let tag = thread::spawn(move || {
+                    for chunk in played {
+                        let _ = out.send(Input::Sound { stream, meeting, chunk });
                     }
-                    Err(e) => {
-                        let _ = tx.send(Event::Failed(format!("{e:#}")));
-                    }
+                });
+                let result = play_wav(path, &raw);
+                drop(raw);
+                let _ = tag.join();
+                let _ = feed.send(Input::End { stream });
+                if let Err(e) = result {
+                    let _ = tx.send(Event::Failed(format!("{e:#}")));
                 }
             }
             for turn in script.turns {
@@ -244,7 +357,7 @@ impl Pipeline {
         let interrupted = event_tx.clone();
         alcyo_audio::watch_session(move |event| drop(interrupted.send(Event::Session(event))));
 
-        Self { said, events, session, samples, mic_stop: None, paused: Arc::default(), attempt: 0, event_tx, script_start, speech: speech_tx, finish }
+        Self { said, events, session, samples, streams, tail, mic_stop: None, paused: Arc::default(), attempt: 0, event_tx, script_start, speech: speech_tx }
     }
 
     /// The window is ready for a scripted meeting to begin.
@@ -259,6 +372,18 @@ impl Pipeline {
     /// Hear with another recognizer from now on.
     pub fn set_speech(&self, speech: Speech) {
         let _ = self.speech.send(speech);
+    }
+
+    /// Whether sound of a listening that stopped (or goes on) is still being heard, or its file written: the
+    /// meeting's last sentences are yet to come. [`Event::HeardToEnd`] says when they have.
+    pub fn hearing_the_tail(&self) -> bool {
+        self.tail.load(Ordering::SeqCst) != 0
+    }
+
+    /// The window has taken in every sentence of `stream` ([`Event::HeardToEnd`]): it is no longer waited for, unless
+    /// another listening's sound has come since, which this end does not let go.
+    pub fn heard_to_end(&self, stream: u64) -> bool {
+        heard_to_end(&self.tail, stream)
     }
 
     pub fn listening(&self) -> bool {
@@ -343,7 +468,11 @@ impl Pipeline {
         };
         let failed = tx.clone();
         let paused = self.paused.clone();
-        let capture = move |samples: &Sender<Vec<f32>>| {
+        let stamp = self.session.stamp();
+        // A listening is the meeting's it began in to its last piece, though what the microphone still gives after it
+        // stopped comes when another meeting is open.
+        let meeting = stamp.load(Ordering::SeqCst);
+        let capture = move |samples: &Sender<(u64, Vec<f32>)>| {
             // The computer stays awake for as long as this captures, and only that long: until listening stops, or
             // capture fails, whatever the window does meanwhile (awake.rs).
             let _awake = alcyo_audio::awake::Awake::while_listening();
@@ -354,7 +483,7 @@ impl Pipeline {
                     if paused.load(Ordering::Relaxed) {
                         chunk.fill(0.0);
                     }
-                    let _ = out.send(chunk);
+                    let _ = out.send((meeting, chunk));
                 }
             });
             // Said with the listening it belongs to, so the window stops showing it as listening (it heard nothing).
@@ -368,7 +497,8 @@ impl Pipeline {
             drop(heard);
             let _ = gate.join();
         };
-        listen(capture, self.samples.clone(), self.finish.clone(), keep, tx);
+        let stream = self.streams.fetch_add(1, Ordering::SeqCst) + 1;
+        listen(capture, self.samples.clone(), stream, keep, self.tail.clone(), tx);
     }
 }
 
@@ -377,46 +507,44 @@ impl Pipeline {
 /// one before kept a quiet voice from being heard at all, and a sentence cut off by the stop was held until
 /// listening resumed, to be heard with whatever came next. The end is told after the last piece is passed on,
 /// so it does not overtake them.
-fn listen(capture: impl FnOnce(&Sender<Vec<f32>>) + Send + 'static, samples: Sender<Vec<f32>>, finish: Sender<()>, keep: Option<PathBuf>, failed: Sender<Event>) {
-    // What is heard goes on to the ear as before, and into the file too when one is kept.
-    let (samples, finish) = match keep {
-        None => (samples, Some(finish)),
-        Some(path) => {
-            let (tee, heard) = channel::<Vec<f32>>();
-            thread::spawn(move || {
-                let mut keeper = match alcyo_audio::keep::Keeper::create(&path) {
-                    Ok(k) => Some(k),
-                    Err(e) => {
-                        let _ = failed.send(Event::Failed(crate::ta!("the-meeting-s-audio-can", error = format!("{e:#}"))));
-                        None
-                    }
-                };
-                for chunk in heard {
-                    if let Some(k) = keeper.as_mut() {
-                        if let Err(e) = k.write(&chunk) {
-                            let _ = failed.send(Event::Failed(crate::ta!("the-meeting-s-audio-stopped", error = format!("{e:#}"))));
-                            keeper = None;
-                        }
-                    }
-                    let _ = samples.send(chunk);
-                }
-                if let Some(k) = keeper {
-                    if let Err(e) = k.finish() {
-                        let _ = failed.send(Event::Failed(crate::ta!("the-meeting-s-audio-could", error = format!("{e:#}"))));
-                    }
-                }
-                // The file's thread passes on the last piece, once the capture has stopped.
-                let _ = finish.send(());
-            });
-            (tee, None)
-        }
-    };
+/// `stream` is heard to its end: whether that was the listening waited for, now no longer.
+fn heard_to_end(tail: &AtomicU64, stream: u64) -> bool {
+    tail.compare_exchange(stream, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+}
+
+fn listen(capture: impl FnOnce(&Sender<(u64, Vec<f32>)>) + Send + 'static, samples: Sender<Input>, stream: u64, keep: Option<PathBuf>, tail: Arc<AtomicU64>, failed: Sender<Event>) {
+    // What is heard goes on to the ear, each piece with its meeting, and into the file too when one is kept; then the
+    // end, in line after the last piece, once the file is finished.
+    let (raw, heard) = channel::<(u64, Vec<f32>)>();
     thread::spawn(move || {
-        capture(&samples);
-        drop(samples);
-        if let Some(finish) = finish {
-            let _ = finish.send(());
+        let mut keeper = keep.and_then(|path| match alcyo_audio::keep::Keeper::create(&path) {
+            Ok(k) => Some(k),
+            Err(e) => {
+                let _ = failed.send(Event::Failed(crate::ta!("the-meeting-s-audio-can", error = format!("{e:#}"))));
+                None
+            }
+        });
+        for (meeting, chunk) in heard {
+            // Sound came, so there is something to hear to its end: said before the piece goes on (`Pipeline::tail`).
+            tail.store(stream, Ordering::SeqCst);
+            if let Some(k) = keeper.as_mut() {
+                if let Err(e) = k.write(&chunk) {
+                    let _ = failed.send(Event::Failed(crate::ta!("the-meeting-s-audio-stopped", error = format!("{e:#}"))));
+                    keeper = None;
+                }
+            }
+            let _ = samples.send(Input::Sound { stream, meeting, chunk });
         }
+        if let Some(k) = keeper {
+            if let Err(e) = k.finish() {
+                let _ = failed.send(Event::Failed(crate::ta!("the-meeting-s-audio-could", error = format!("{e:#}"))));
+            }
+        }
+        let _ = samples.send(Input::End { stream });
+    });
+    thread::spawn(move || {
+        capture(&raw);
+        drop(raw);
     });
 }
 
@@ -424,24 +552,102 @@ fn listen(capture: impl FnOnce(&Sender<Vec<f32>>) + Send + 'static, samples: Sen
 mod tests {
     use super::*;
 
+    /// No ear, and so no speech permission prompt, until there is sound: then one, once. Failing, not again for
+    /// each piece of that listening, but at the next listening or for another recognizer chosen.
+    #[test]
+    fn the_ear_is_made_for_sound_once_and_tried_again_later() {
+        let apple = Speech { helper: Some(PathBuf::from("built in")), system: true, language: "zh-CN".into() };
+        let models = Speech { system: false, ..apple.clone() };
+        let mut wanted = EarWanted::new(apple.clone());
+        // Opened, typed in, renamed: nothing asks for it. The first sound does.
+        assert_eq!(wanted.for_sound(false), Some(apple.clone()));
+        // It failed (refused): the rest of that listening does not ask again.
+        assert_eq!(wanted.for_sound(false), None);
+        assert_eq!(wanted.for_sound(false), None);
+        // The listening ended: the next one tries again.
+        wanted.ended(false);
+        assert_eq!(wanted.for_sound(false), Some(apple.clone()));
+        // Made this time: nothing more is asked for while it hears, nor after.
+        assert_eq!(wanted.for_sound(true), None);
+        wanted.ended(true);
+        assert_eq!(wanted.for_sound(true), None);
+        // Another recognizer chosen (a setting, a voice pack downloaded): made at the next sound.
+        wanted.choose(models.clone());
+        assert_eq!(wanted.for_sound(false), Some(models));
+    }
+
     #[test]
     fn listening_that_stops_tells_the_ear_after_its_last_piece() {
         let kept = std::env::temp_dir().join(format!("alcyo-listen-{}.opus", std::process::id()));
         for keep in [None, Some(kept.clone())] {
             let (samples, heard) = channel();
-            let (finish, finished) = channel();
             let (failed, events) = channel();
-            let capture = |samples: &Sender<Vec<f32>>| {
+            let capture = |samples: &Sender<(u64, Vec<f32>)>| {
                 for i in 0..50_u8 {
-                    let _ = samples.send(vec![f32::from(i) / 100.0; 480]);
+                    let _ = samples.send((7, vec![f32::from(i) / 100.0; 480]));
                 }
             };
-            listen(capture, samples, finish, keep.clone(), failed);
-            finished.recv_timeout(Duration::from_secs(10)).expect("the ear is told the stream ended");
-            assert_eq!(heard.try_iter().count(), 50, "every piece reaches the ear before the end does, keeping {keep:?}");
-            assert!(finished.try_recv().is_err(), "the end is told once");
+            let tail = Arc::new(AtomicU64::new(0));
+            listen(capture, samples, 3, keep.clone(), tail.clone(), failed);
+            let mut pieces = 0;
+            loop {
+                match heard.recv_timeout(Duration::from_secs(10)).expect("the ear is told the stream ended") {
+                    Input::Sound { stream, meeting, .. } => {
+                        assert_eq!((stream, meeting), (3, 7), "each piece with its listening and the meeting it came in");
+                        assert_eq!(tail.load(Ordering::SeqCst), 3, "sound is waited for once it comes, keeping {keep:?}");
+                        pieces += 1;
+                    }
+                    Input::End { stream } => {
+                        assert_eq!(stream, 3);
+                        break;
+                    }
+                }
+            }
+            assert_eq!(pieces, 50, "every piece reaches the ear before the end does, keeping {keep:?}");
+            assert!(heard.recv_timeout(Duration::from_millis(200)).is_err(), "the end is told once");
             assert!(events.try_recv().is_err(), "nothing failed");
         }
         let _ = std::fs::remove_file(kept);
     }
+
+    /// The end of the listening waited for is told once, and no other listening's end takes its place.
+    #[test]
+    fn the_listening_waited_for_is_let_go_by_its_own_end_only() {
+        let tail = AtomicU64::new(0);
+        assert!(!heard_to_end(&tail, 4), "nothing kept was waited for");
+        tail.store(5, Ordering::SeqCst);
+        assert!(!heard_to_end(&tail, 4), "another listening's end");
+        assert!(heard_to_end(&tail, 5));
+        assert!(!heard_to_end(&tail, 5), "told once");
+    }
+
+    /// No sound, as when the microphone could not be had: nothing to wait for.
+    #[test]
+    fn a_listening_that_heard_nothing_is_not_waited_for() {
+        let kept = std::env::temp_dir().join(format!("alcyo-listen-none-{}.opus", std::process::id()));
+        let (samples, heard) = channel();
+        let (failed, _events) = channel();
+        let tail = Arc::new(AtomicU64::new(0));
+        listen(|_: &Sender<(u64, Vec<f32>)>| {}, samples, 8, Some(kept.clone()), tail.clone(), failed);
+        assert!(matches!(heard.recv_timeout(Duration::from_secs(10)), Ok(Input::End { stream: 8 })));
+        assert_eq!(tail.load(Ordering::SeqCst), 0);
+        let _ = std::fs::remove_file(kept);
+    }
+
+    /// What the ear holds ends where its listening does: the next listening's first sound finishes it, and is
+    /// heard, not dropped. A listening's end that comes after the next listening began (a kept file finishing late)
+    /// does not cut the new one; its own end does.
+    #[test]
+    fn what_the_ear_holds_ends_where_its_listening_does() {
+        let mut hearing = Hearing::default();
+        assert!(!hearing.sound(1), "the first sound: nothing held yet");
+        assert!(!hearing.sound(1), "the same listening goes on");
+        assert!(hearing.end(1), "its end finishes it");
+        assert!(!hearing.sound(2), "the next listening, after the end: nothing held");
+        assert!(hearing.sound(3), "a new listening before the old one's end came: the old one is finished first");
+        assert!(!hearing.end(2), "the old end, late, does not cut the new listening");
+        assert!(!hearing.sound(3));
+        assert!(hearing.end(3));
+    }
+
 }
