@@ -133,6 +133,7 @@ no-usable-font-was-found = 使えるフォントが見つからなかったた�
 show-in-folder = フォルダーで表示
 could-not-export = エクスポートできませんでした：{ $error }
 free-edit-content-is-not = 自由編集の内容は含まれません。
+export-circle-voice-warning = この会議では音声による囲み選択を使いました。古い録音にはその指示が残っている可能性があります。音声付きのファイルを共有する前に再生して確認してください。
 putting-it-together = まとめています…
 writing = 作成中…
 the-meeting-has-moved-on = 会議が進みました

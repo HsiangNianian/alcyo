@@ -133,6 +133,7 @@ no-usable-font-was-found = 找不到可用的字型，這份 PDF 裡沒有摘要
 show-in-folder = 在資料夾中顯示
 could-not-export = 匯出失敗：{ $error }
 free-edit-content-is-not = 自由編輯的內容不會匯出。
+export-circle-voice-warning = 這場會議用過語音圈選。舊錄音可能仍含口令，分享帶聲音的檔案前請先試聽。
 putting-it-together = 合成摘要…
 writing = 整理中…
 the-meeting-has-moved-on = 會議有了新內容
