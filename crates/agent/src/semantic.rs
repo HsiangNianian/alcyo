@@ -1,38 +1,53 @@
-//! A small text-embedding model beside the local board model, behind switches that are all off unless set, for the
-//! embedding benchmark (eval/bench/embed-2612). The app's behaviour does not change while none is set.
+//! A small text-embedding model beside the local board model: a guard before writing, on by default, and context by
+//! meaning, behind a switch for the embedding benchmark (eval/bench/embed-2612).
 //!
-//! - Context by meaning: a board too large for a local prompt shows in full the topics nearest the line in meaning,
-//!   plus the share of its letter pairs they have, instead of by letter pairs alone (`Graph::describe_within_ranked`).
-//!   A paraphrase, or a line in the other language, then still finds its topic.
 //! - A guard before writing: a point the model adds that says what a point already in its topic says, above a strict
 //!   cosine, is taken as already there and not added; later lines of the same reply naming it go to the one there.
 //!   One saying the opposite ("use A" against "don't use A") or another number embeds close too, so a difference in
 //!   negation or in numbers keeps it: a duplicate missed costs less than a distinct point lost. And a reply adds at
-//!   most so many points, so a model that floods the board cannot.
+//!   most so many points, so a model that floods the board cannot. On by default for a local board model (cosine
+//!   0.95, at most 6 new nodes a reply), as the embedding study chose on AMI dev and its blind review preferred for
+//!   Qwen3-4B-Instruct-2507; the cap needs no embedding model, the guard does and is off without one.
+//! - Context by meaning: a board too large for a local prompt shows in full the topics nearest the line in meaning,
+//!   plus the share of its letter pairs they have, instead of by letter pairs alone (`Graph::describe_within_ranked`).
+//!   A paraphrase, or a line in the other language, then still finds its topic. Off unless switched on.
+//!
+//! The embedding model is the meeting search model, on the CPU: the app installs it ([`install`]) while meeting search
+//! runs, asked through the search worker, so it is never loaded twice. Not downloaded, or search turned off, the guard
+//! stays off and nothing else changes; a request it does not answer in time leaves the reply as it was.
 //!
 //! Vectors are kept by the text they are of, so a node is embedded once, and again only when it is renamed.
 //!
 //! The switches, read once from the environment:
 //!
-//! - `ALCYO_BOARD_EMBED=<url>`: the embedding model's llama-server (on the CPU: `--device none -ngl 0`).
+//! - `ALCYO_BOARD_EMBED=<url>`: an embedding model's llama-server (on the CPU: `--device none -ngl 0`), in place of
+//!   the one the app installs, as the benchmark runs it.
 //! - `ALCYO_BOARD_EMBED_FAMILY=gemma|qwen3` (gemma), `ALCYO_BOARD_EMBED_DIMS=<n>` (512).
 //! - `ALCYO_BOARD_CONTEXT=semantic`, `ALCYO_BOARD_CONTEXT_WORDS=<w>` (0.1): context by meaning.
-//! - `ALCYO_BOARD_DEDUPE=<cosine>`: the guard; `ALCYO_BOARD_DEDUPE_LOG=1` only logs what it would do.
-//! - `ALCYO_BOARD_MAX_NEW=<n>`: the most nodes one reply adds (needs no embedding model).
+//! - `ALCYO_BOARD_DEDUPE=<cosine>` (0.95; 0 turns the guard off); `ALCYO_BOARD_DEDUPE_LOG=1` only logs what it would do.
+//! - `ALCYO_BOARD_MAX_NEW=<n>` (6; 0 lifts the cap): the most nodes one reply adds.
 
 use alcyo_board::graph::{parse_ops, Graph, Kind, Node, Relevance};
 use alcyo_search::{Embedder, Family};
 use anyhow::Result;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 /// Turns texts into unit vectors, one for each, in order.
 pub type EmbedFn = Box<dyn Fn(&[String]) -> Result<Vec<Vec<f32>>> + Send + Sync>;
 
+/// The guard's cosine and the cap on new nodes when the environment sets neither.
+pub const DEDUPE: f32 = 0.95;
+pub const MAX_NEW: usize = 6;
+/// Vectors kept at most; past it the cache starts again, so an app open for weeks does not keep every label.
+const CACHE_MAX: usize = 20_000;
+
 pub struct Semantic {
-    embed: Option<EmbedFn>,
+    /// The embedding model: the environment's, fixed, or else the one the app installs ([`install`]), by its token.
+    embed: Mutex<Option<(u64, Arc<EmbedFn>)>>,
+    fixed: bool,
     family: Family,
     /// Context by meaning, and what a topic's share of the line's letter pairs adds to its cosine.
     pub context: bool,
@@ -58,9 +73,32 @@ struct Stats {
 
 static FROM_ENV: OnceLock<Option<Semantic>> = OnceLock::new();
 
-/// The switches as the environment sets them; `None` when none is.
+/// The switches, with the defaults where the environment sets none.
 pub fn active() -> Option<&'static Semantic> {
     FROM_ENV.get_or_init(Semantic::from_env).as_ref()
+}
+
+/// Give the guard an embedding model, as the app does once meeting search runs; a token to take it back by
+/// ([`uninstall`]). Where the environment names a model (`ALCYO_BOARD_EMBED`), that one stays.
+pub fn install(embed: EmbedFn) -> Option<u64> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let s = active()?;
+    if s.fixed {
+        return None;
+    }
+    let token = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    *s.embed.lock().expect("embed") = Some((token, Arc::new(embed)));
+    Some(token)
+}
+
+/// Take back the model [`install`] gave under `token`, as when meeting search stops; one installed since stays.
+pub fn uninstall(token: u64) {
+    if let Some(s) = active() {
+        let mut embed = s.embed.lock().expect("embed");
+        if embed.as_ref().is_some_and(|(t, _)| *t == token) {
+            *embed = None;
+        }
+    }
 }
 
 /// What the switches did since this was last asked: embedding time and counts, and each guard decision.
@@ -79,25 +117,31 @@ impl Semantic {
         let family = var("ALCYO_BOARD_EMBED_FAMILY").and_then(|f| Family::parse(&f)).unwrap_or(Family::Gemma);
         let dims = var("ALCYO_BOARD_EMBED_DIMS").and_then(|d| d.parse().ok()).unwrap_or(alcyo_search::DIMS);
         let context = url.is_some() && var("ALCYO_BOARD_CONTEXT").as_deref() == Some("semantic");
-        let dedupe = var("ALCYO_BOARD_DEDUPE").and_then(|d| d.parse().ok()).filter(|_| url.is_some());
-        let max_new = var("ALCYO_BOARD_MAX_NEW").and_then(|d| d.parse().ok());
-        if !context && dedupe.is_none() && max_new.is_none() && url.is_none() {
-            return None;
-        }
+        let (dedupe, max_new) = defaults(var("ALCYO_BOARD_DEDUPE").as_deref(), var("ALCYO_BOARD_MAX_NEW").as_deref());
+        let fixed = url.is_some();
         let embed: Option<EmbedFn> = url.map(|u| {
             let e = Embedder::new(&u, family, dims);
             Box::new(move |texts: &[String]| e.embed(texts)) as EmbedFn
         });
-        Some(Self::new(embed, family, context, var("ALCYO_BOARD_CONTEXT_WORDS").and_then(|w| w.parse().ok()).unwrap_or(0.1), dedupe, var("ALCYO_BOARD_DEDUPE_LOG").is_some(), max_new))
+        let mut s = Self::new(embed, family, context, var("ALCYO_BOARD_CONTEXT_WORDS").and_then(|w| w.parse().ok()).unwrap_or(0.1), dedupe, var("ALCYO_BOARD_DEDUPE_LOG").is_some(), max_new);
+        s.fixed = fixed;
+        Some(s)
     }
 
     pub fn new(embed: Option<EmbedFn>, family: Family, context: bool, word_weight: f32, dedupe: Option<f32>, dedupe_log: bool, max_new: Option<usize>) -> Self {
-        Self { embed, family, context, word_weight, dedupe, dedupe_log, max_new, cache: Mutex::new(HashMap::new()), total_ms: Mutex::new(0.0), stats: Mutex::new(Stats::default()) }
+        let fixed = embed.is_some();
+        let embed = Mutex::new(embed.map(|e| (0, Arc::new(e))));
+        Self { embed, fixed, family, context, word_weight, dedupe, dedupe_log, max_new, cache: Mutex::new(HashMap::new()), total_ms: Mutex::new(0.0), stats: Mutex::new(Stats::default()) }
+    }
+
+    /// Whether there is an embedding model to ask now.
+    pub fn has_model(&self) -> bool {
+        self.embed.lock().expect("embed").is_some()
     }
 
     /// Vectors for `texts`, from the cache where it has them; the rest asked in one go.
     pub fn vectors(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
-        let Some(embed) = &self.embed else { anyhow::bail!("no embedding model is set (ALCYO_BOARD_EMBED)") };
+        let Some(embed) = self.embed.lock().expect("embed").as_ref().map(|(_, e)| e.clone()) else { anyhow::bail!("no embedding model is set (ALCYO_BOARD_EMBED)") };
         let missing: Vec<String> = {
             let cache = self.cache.lock().expect("cache");
             let mut m: Vec<String> = texts.iter().filter(|t| !cache.contains_key(*t)).cloned().collect();
@@ -114,7 +158,11 @@ impl Semantic {
             st.embed_ms += ms;
             *self.total_ms.lock().expect("total") += ms;
             st.embedded += missing.len();
+            anyhow::ensure!(got.len() == missing.len(), "asked for {} vectors, got {}", missing.len(), got.len());
             let mut cache = self.cache.lock().expect("cache");
+            if cache.len() + missing.len() > CACHE_MAX {
+                cache.retain(|t, _| texts.contains(t));
+            }
             for (t, v) in missing.into_iter().zip(got) {
                 cache.insert(t, v);
             }
@@ -177,7 +225,9 @@ impl Semantic {
     /// The guard on a local reply's command lines for `graph`: lines adding a point already there are left out (and
     /// later lines' mentions of it, by name, go to the one there), and lines past [`Self::max_new`] new nodes too.
     pub fn guard(&self, graph: &Graph, ops: &str) -> String {
-        if self.dedupe.is_none() && self.max_new.is_none() {
+        // Without an embedding model only the cap applies.
+        let dedupe = self.dedupe.filter(|_| self.has_model());
+        if dedupe.is_none() && self.max_new.is_none() {
             return ops.to_string();
         }
         let mut board = graph.clone();
@@ -190,11 +240,11 @@ impl Semantic {
                 line = line.replace(&format!("「{label}」"), id);
             }
             let (mut trial, mut added) = try_line(&board, &line);
-            if self.dedupe.is_some() && self.dedupe_log {
+            if dedupe.is_some() && self.dedupe_log {
                 for n in &added {
                     self.duplicate(&board, n);
                 }
-            } else if self.dedupe.is_some() && !added.is_empty() {
+            } else if dedupe.is_some() && !added.is_empty() {
                 // A topic this line makes, under which it puts something, that is a topic already there: the line
                 // goes under the one there.
                 for _ in 0..2 {
@@ -267,6 +317,20 @@ impl Semantic {
         self.log(json!({ "new": new.label, "near": best.label, "cos": cos, "action": action, "topic": new.parent.is_some() }));
         (cos >= threshold && differ.is_none()).then(|| best.id.clone())
     }
+}
+
+/// The guard's cosine and the cap from the environment's values: the defaults where unset, off where 0 (or not a
+/// number).
+fn defaults(dedupe: Option<&str>, max_new: Option<&str>) -> (Option<f32>, Option<usize>) {
+    let dedupe = match dedupe {
+        None => Some(DEDUPE),
+        Some(v) => v.trim().parse::<f32>().ok().filter(|c| *c > 0.0),
+    };
+    let max_new = match max_new {
+        None => Some(MAX_NEW),
+        Some(v) => v.trim().parse::<usize>().ok().filter(|n| *n > 0),
+    };
+    (dedupe, max_new)
 }
 
 /// The board after one command line, and the nodes it added.
@@ -396,6 +460,21 @@ mod tests {
         let s = Semantic::new(None, Family::Gemma, false, 0.1, None, false, Some(2));
         let out = s.guard(&board(), "L 「Budget」 「a」\nL 「Budget」 「b」\nL 「Budget」 「c」\nM 「Budget」 星标");
         assert_eq!(out, "L 「Budget」 「a」\nL 「Budget」 「b」\nM 「Budget」 星标");
+    }
+
+    #[test]
+    fn on_by_default_and_off_by_zero() {
+        assert_eq!(defaults(None, None), (Some(DEDUPE), Some(MAX_NEW)));
+        assert_eq!(defaults(Some("0"), Some("0")), (None, None));
+        assert_eq!(defaults(Some("0.9"), Some("3")), (Some(0.9), Some(3)));
+        assert_eq!(defaults(Some("off"), None), (None, Some(MAX_NEW)));
+    }
+
+    #[test]
+    fn without_a_model_only_the_cap_applies() {
+        let s = Semantic::new(None, Family::Gemma, false, 0.1, Some(0.5), false, Some(6));
+        let ops = "L 「Remote design」 「use a rubber case」";
+        assert_eq!(s.guard(&board(), ops), ops, "an exact repeat is kept without a model");
     }
 
     #[test]
