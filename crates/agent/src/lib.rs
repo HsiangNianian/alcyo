@@ -556,15 +556,22 @@ impl Working {
     }
 }
 
-/// Wait until the session has drawn everything it was given: no line drawn for `quiet` (`first` before the first
-/// one) while the model is not working. A board rewrite between two lines can take longer than the quiet, and sends
-/// nothing meanwhile; taking it for the end would leave the lines after it undrawn. How many lines were drawn.
+/// Wait until the session has drawn everything it was given: a whole spell of `quiet` (`first` for the very first
+/// wait) with no line drawn and the model idle both when it began and when it ended. A board rewrite between two
+/// lines can take longer than the quiet, and sends nothing meanwhile; taking it for the end would leave the lines
+/// after it undrawn. A spell the model was still working at the start of is not quiet either: the rewrite may have
+/// ended in it, with its line about to be sent. Once the first wait is over, every further one is `quiet`, never
+/// `first` again. The session gone ends it at once. How many lines were drawn.
 pub fn wait_until_drained(drained: &Receiver<()>, working: &Working, first: Duration, quiet: Duration) -> usize {
     let mut done = 0;
+    let mut waited = false;
     loop {
-        match drained.recv_timeout(if done == 0 { first } else { quiet }) {
+        let working_before = working.now();
+        let wait = if waited { quiet } else { first };
+        waited = true;
+        match drained.recv_timeout(wait) {
             Ok(()) => done += 1,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if working.now() => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if working_before || working.now() => {}
             Err(_) => return done,
         }
     }
@@ -3824,6 +3831,45 @@ exit 1
         let started = Instant::now();
         assert_eq!(wait_until_drained(&drained, &working, Duration::from_secs(2), Duration::from_millis(100)), 2, "the line after the rewrite is counted");
         assert!(started.elapsed() >= Duration::from_millis(450));
+    }
+
+    /// The rewrite ends partway into the quiet from 100 to 200 ms and its line comes at 230 ms (CI 155044118395,
+    /// left 1 right 2): that spell began while the model worked, so it is not the end.
+    #[test]
+    fn a_line_sent_just_after_a_rewrite_ends_is_waited_for() {
+        let (drained_tx, drained) = channel();
+        let working = Working(Arc::new(std::sync::atomic::AtomicUsize::new(1)));
+        let busy = working.0.clone();
+        let rewrite = std::thread::spawn(move || {
+            drained_tx.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(150));
+            busy.store(0, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(80));
+            drained_tx.send(()).unwrap();
+        });
+        assert_eq!(wait_until_drained(&drained, &working, Duration::from_secs(2), Duration::from_millis(100)), 2);
+        rewrite.join().unwrap();
+    }
+
+    /// The model still working when the first, long wait runs out: what follows waits a quiet at a time, not the
+    /// first again. The session gone ends it at once.
+    #[test]
+    fn the_first_wait_is_not_waited_twice() {
+        let (drained_tx, drained) = channel::<()>();
+        let working = Working(Arc::new(std::sync::atomic::AtomicUsize::new(1)));
+        let busy = working.0.clone();
+        let rewrite = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(1100));
+            busy.store(0, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        assert_eq!(wait_until_drained(&drained, &working, Duration::from_secs(1), Duration::from_millis(50)), 0);
+        assert!(started.elapsed() < Duration::from_millis(1800), "{:?}", started.elapsed());
+        rewrite.join().unwrap();
+        drop(drained_tx);
+        let started = Instant::now();
+        assert_eq!(wait_until_drained(&drained, &working, Duration::from_secs(5), Duration::from_secs(5)), 0);
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 
     #[test]
