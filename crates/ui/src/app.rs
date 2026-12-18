@@ -171,6 +171,12 @@ enum Mic {
 }
 
 /// Where sound comes from, named in a word or two.
+/// Whether showing the meeting `shown` makes sound heard from now on another meeting's than `heard` (the one it was
+/// heard for): not when it is the same meeting shown afresh, as an import into it.
+fn another_meeting_heard(shown: &str, heard: &str) -> bool {
+    shown != heard
+}
+
 /// Whether a sentence heard ends the draft shown: one of this meeting's, for the stretch drafted or a later one.
 fn ends_draft(draft: Option<usize>, sentence: usize, this_meeting: bool) -> bool {
     this_meeting && draft.is_some_and(|d| sentence >= d)
@@ -5563,7 +5569,7 @@ impl Workbench {
             self.toggle_mic();
         }
         // Sound from now on is this meeting's; what came before still the one before's, however late it is heard.
-        if live.id() != self.heard_id {
+        if another_meeting_heard(live.id(), &self.heard_id) {
             self.heard_id = live.id().to_string();
             self.pipeline.hear_for_another_meeting();
         }
@@ -6143,9 +6149,22 @@ impl Workbench {
             return;
         }
         let Some(store) = self.store.clone() else { return };
-        if !matches!(self.import, ImportState::Ready(_)) || (fresh && !self.leave()) {
+        if !matches!(self.import, ImportState::Ready(_)) {
             cx.notify();
             return;
+        }
+        if fresh {
+            // A new meeting: this one's last sentences come to it first, and the import is done by itself once they
+            // have (tail_wait.rs), the preview kept meanwhile.
+            if !self.leave_for(Some(tail_wait::Next::Import)) {
+                cx.notify();
+                return;
+            }
+        } else if self.pipeline.listening() {
+            // Into this meeting: listening stops while it is still in place, so its time and the audio kept of it are
+            // noted in it, not in what stands in for it below. Its last sentences still come to it after: the same
+            // meeting, it is still the one heard for.
+            self.toggle_mic();
         }
         let ImportState::Ready(preview) = std::mem::replace(&mut self.import, ImportState::Idle) else { return };
         let keep = if fresh { Live::new() } else { std::mem::take(&mut self.live) };
@@ -14157,6 +14176,14 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_import_into_the_meeting_keeps_its_last_sentences_its_own() {
+        use super::another_meeting_heard;
+        assert!(!another_meeting_heard("m-a", "m-a"), "the same meeting shown afresh: what is still heard is its");
+        assert!(another_meeting_heard("m-b", "m-a"), "another meeting: what is still heard stays the one before's");
+        assert!(another_meeting_heard("m-a", ""), "the first meeting shown");
+    }
+
     #[test]
     fn a_late_sentence_of_another_meeting_leaves_the_draft_be() {
         use super::ends_draft;
