@@ -123,6 +123,12 @@ video-mp4-sound-hint = La même vidéo en MP4, pour les messageries et les tél�
 video-mp4-no-media-foundation = Ce Windows n’a pas Media Foundation (une édition N sans le Media Feature Pack) : pas de MP4. La vidéo WebM fonctionne.
 exp-webm-sound-short = Toute la réunion, pour le web
 exp-mp4-sound-short = Toute la réunion, pour les messageries
+recording-wav = Enregistrement (WAV)
+recording-wav-hint = L’enregistrement seul de la réunion, en un fichier WAV (16 kHz mono, 16 bits) : ses parties à la suite comme dans la relecture, ce qui a été tenu hors de la réunion en silence. Aucun tableau requis.
+exp-wav-short = Enregistrement seul, 16 kHz mono
+recording-wav-none = Aucun enregistrement gardé. Pour les suivants, activez « Conserver l’audio de la réunion » dans les Réglages.
+ipad-recording-wav-none = Aucun enregistrement gardé. Pour les suivants, activez « Keep the sound with the meeting » dans les Réglages.
+recording-wav-wait = L’enregistrement est encore en cours de sauvegarde. Exportez-le une fois l’écoute arrêtée.
 replay-page = Page de relecture
 one-html-file-for-someone = Un seul fichier .html pour qui a manqué la réunion. Rien à installer.
 whole-meeting-pdf = Réunion complète en PDF
@@ -922,6 +928,21 @@ quick-action-listen = Démarrer l’écoute
 quick-action-new-meeting = Nouvelle réunion
 quick-action-import = Importer un enregistrement ou un fichier
 quick-action-untitled = Réunion sans titre
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = Aucun modèle de tableau n’est encore configuré. La ligne est conservée : choisissez un modèle de tableau, puis dessinez-la.
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = Le modèle de tableau n’a pas démarré
+open-board-model-settings = Réglages du modèle de tableau
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = Rien de nouveau à dessiner pour cette ligne
+line-already-on-the-board = Déjà au tableau
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = L’écoute nécessite d’abord un pack vocal.
+vp-board-model-apart = Le modèle de tableau se télécharge à part, environ { $size }, dans Réglages › Modèle de tableau.
 tail-wait = Enregistrement des dernières lignes de la transcription de cette réunion. La suivante s’ouvrira ensuite.
 tail-wait-again = Enregistrement des dernières lignes de la transcription de cette réunion. Réessayez ensuite.
 tail-wait-long = C’est plus long que d’habitude. Vous pouvez continuer d’attendre ou changer maintenant.

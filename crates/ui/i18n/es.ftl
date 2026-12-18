@@ -123,6 +123,12 @@ video-mp4-sound-hint = El mismo vídeo en MP4, para apps de chat y móviles.
 video-mp4-no-media-foundation = Este Windows no tiene Media Foundation (una edición N sin el Media Feature Pack), así que no puede crear MP4. El vídeo WebM funciona.
 exp-webm-sound-short = Reunión entera, para la web
 exp-mp4-sound-short = Reunión entera, para chats
+recording-wav = Grabación (WAV)
+recording-wav-hint = Solo la grabación de la reunión, en un archivo WAV (16 kHz mono, 16 bits): sus partes una tras otra como en la reproducción, lo que quedó fuera de la reunión en silencio. No hace falta pizarra.
+exp-wav-short = Solo grabación, 16 kHz mono
+recording-wav-none = No se guardó grabación. Para las próximas, activa «Conservar el audio de la reunión» en Ajustes.
+ipad-recording-wav-none = No se guardó grabación. Para las próximas, activa «Keep the sound with the meeting» en Ajustes.
+recording-wav-wait = La grabación aún se está guardando. Expórtala cuando termine la escucha.
 replay-page = Página de repetición
 one-html-file-for-someone = Un archivo .html para quien se perdió la reunión. Sin instalar nada.
 whole-meeting-pdf = PDF de toda la reunión
@@ -922,6 +928,21 @@ quick-action-listen = Empezar a escuchar
 quick-action-new-meeting = Nueva reunión
 quick-action-import = Importar una grabación o un archivo
 quick-action-untitled = Reunión sin título
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = Aún no hay un modelo de pizarra. La línea se conserva: elige un modelo de pizarra y luego dibújala.
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = El modelo de pizarra no se inició
+open-board-model-settings = Ajustes del modelo de pizarra
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = Nada nuevo que dibujar de esta línea
+line-already-on-the-board = Ya está en la pizarra
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = Para escuchar hace falta primero un paquete de voz.
+vp-board-model-apart = El modelo de pizarra se descarga aparte, unos { $size }, en Ajustes › Modelo de pizarra.
 tail-wait = Guardando las últimas líneas de la transcripción de esta reunión. La siguiente se abrirá cuando termine.
 tail-wait-again = Guardando las últimas líneas de la transcripción de esta reunión. Vuelve a intentarlo cuando termine.
 tail-wait-long = Está tardando más de lo habitual. Puedes seguir esperando o cambiar ahora.

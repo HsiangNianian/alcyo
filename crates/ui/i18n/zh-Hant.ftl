@@ -8,7 +8,7 @@ green-highlighter = 綠色螢光筆
 pink-highlighter = 粉色螢光筆
 yellow-highlighter = 黃色螢光筆
 not-drawn = 沒有畫上
-waiting-for-the-model = 等模型就緒後上板…
+waiting-for-the-model = 等板書模型就緒後上板…
 drawing = 正在畫…
 the-model-did-not-answer = 模型沒有回應：{ $error }
 apple-s-speech-recognition-did = Apple 語音辨識未能啟動，改用語音模型：{ $error }
@@ -19,7 +19,7 @@ replay-sound-unreadable = 無法讀取這場會議的錄音，板上也沒有畫
 could-not-connect = 連線失敗：{ $error }
 could-not-start-the-new = 無法啟動新版本：{ $error }
 paused-download-again-to-continue = 已暫停。再次下載會從中斷處繼續。
-its-model-is-not-here = 模型不在這裡。關掉再打開即可下載。
+its-model-is-not-here = 按意思搜尋用的模型不在這裡。關掉再打開即可下載。
 ready-type-in-the-meetings = 已就緒。在會議頁的搜尋框裡輸入即可。
 staying-on-this-meeting-because = 這場會議儲存失敗，先留在這裡：{ $error }
 that-meeting-no-longer-exists = 這場會議已經不存在了。
@@ -123,6 +123,12 @@ video-mp4-sound-hint = 同樣的影片，MP4 格式，可以直接傳到聊天 A
 video-mp4-no-media-foundation = 這台 Windows 沒有 Media Foundation（未安裝媒體功能套件的 N 版），無法產生 MP4。WebM 影片可以用。
 exp-webm-sound-short = 整場會議，用在網頁裡
 exp-mp4-sound-short = 整場會議，可傳到聊天
+recording-wav = 錄音 WAV
+recording-wav-hint = 只匯出這場會的錄音，一個 WAV 檔（16 kHz 單聲道，16 位元）：各段按回放的順序接在一起，不算進會議的部分保持靜音。不需要板書。
+exp-wav-short = 僅錄音，16 kHz 單聲道
+recording-wav-none = 這場會沒有錄音。要保存之後的會議，請在設定中打開「保存會議錄音」。
+ipad-recording-wav-none = 這場會沒有錄音。要保存之後的會議，請在設定中打開「Keep the sound with the meeting」。
+recording-wav-wait = 錄音還在儲存，停止收音後再匯出。
 replay-page = 回放網頁
 one-html-file-for-someone = 一個 .html 檔案，傳給沒參加的人，點兩下就能看。
 whole-meeting-pdf = 整場會議 PDF
@@ -374,7 +380,7 @@ this-is-taking-longer-than = 比平常慢一些，但仍在進行中。
 almost-done = 馬上就好
 compiling-shaders = 正在編譯著色器
 preparing = 正在準備
-loading-the-model = 正在載入模型
+loading-the-model = 正在載入板書模型
 you-can-carry-on-meanwhile = 你可以先繼續。這期間說的話會先記下，模型好了就上板。
 carry-on = 先繼續
 dismiss = 知道了
@@ -445,7 +451,7 @@ heard-in-ms = 辨識耗時 { $ms } ms
 drawn-in-ms = 上板耗時 { $ms } ms
 connected-in-ms = 連線成功，耗時 { $ms } ms
 name-is-ready = { $name } 已就緒。
-downloading-the-model-percent = 正在下載模型 { $percent }%
+downloading-the-model-percent = 正在下載搜尋模型 { $percent }%
 reading-meetings-of = 正在讀取會議 { $done } / { $total }
 line-count = { $n } 句
 more-in-all-meetings-count = 還有 { $n } 場較早的會議，見全部會議 →
@@ -825,6 +831,31 @@ quick-action-listen = 開始收音
 quick-action-new-meeting = 新增會議
 quick-action-import = 匯入錄音或檔案
 quick-action-untitled = 未命名會議
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = 還沒有設定板書模型。這句話已保留：先選擇板書模型，再把它畫上板。
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = 板書模型未能啟動
+board-model-did-not-start-retry = 板書模型沒能啟動。可以在 設定 › 模型 裡重試，或換一個模型。
+board-model-did-not-start-line = 板書模型沒能啟動，這句先保留著。可以在 設定 › 模型 裡重試，或換一個模型。
+model-did-not-start-short = 未能啟動
+model-did-not-start-hint = 模型檔案可能不完整，或這台裝置載入不了它。可以重試、換用其他模型，或到「儲存空間」查看。
+model-starts-again = 下一句需要板書時會重新啟動它。
+model-download-offline = 沒能連上下載伺服器，可能是斷網或網路受限。已下載的部分會保留，連網後點「重試」接著下。
+model-download-no-space = 磁碟空間不夠放下這個模型。請到「儲存空間」騰出空間後點「重試」，已下載的部分會保留。
+model-download-check-failed = 下載的檔案沒通過校驗，已丟棄。點「重試」重新下載。
+model-download-failed = 下載沒能完成。已下載的部分會保留，點「重試」接著下，或稍後再試。
+open-board-model-settings = 板書模型設定
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = 這句話沒有可新畫上板的內容
+line-already-on-the-board = 板上已有
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = 收音前需要先下載語音包：語音包負責聽寫，板書模型負責上板。
+vp-board-model-apart = 板書模型另需下載，約 { $size }，在 設定 › 板書模型 中選擇。
+storage = 儲存空間
 tail-wait = 正在儲存這場會議最後幾句轉寫，完成後會自動切換。
 tail-wait-again = 正在儲存這場會議最後幾句轉寫，完成後再試一次。
 tail-wait-long = 比平常久一些。可以繼續等，也可以現在切換。

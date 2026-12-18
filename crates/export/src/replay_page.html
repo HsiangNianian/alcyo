@@ -64,6 +64,11 @@ aside p{margin:2px 0}
   const W = DATA.words
   let page = 0, at = 0, playing = false, speed = 1, timer = 0, view = null, mask = 0
   let shown = new Map(), pictures = new Map()
+  /* A stroke given less than a frame to be written shows nothing of its writing: put down at once instead. */
+  const FRAME = 16
+  const still = matchMedia('(prefers-reduced-motion: reduce)')
+  /* The timers that take a written step's masks away, all put away when the board is drawn again. */
+  const settling = new Set()
   /* Shared live on the network: the meeting comes and changes over the stream, and each board's page image
      comes on its own, once. */
   const LIVE = !!DATA.live
@@ -85,22 +90,24 @@ aside p{margin:2px 0}
     return node
   }
 
-  /* A piece: colour, opacity, under, strokes of [outline, centre line, length, width], and for a clip's
-     frame the clip's picture, which goes under everything drawn on it. */
-  function drawPiece(index, timing) {
-    const piece = board().pieces[index], box = board().box
-    const group = el('g', { fill: piece[0], opacity: piece[1] })
-    if (piece[4]) {
-      const p = piece[4], picture = el('image', { href: p.href, x: p.x, y: p.y, width: p.w, height: p.h, preserveAspectRatio: 'none' })
+  /* A piece: colour, opacity, under, its drawing and where it goes, and for a clip's frame the clip's picture,
+     which goes under everything drawn on it. A drawing is strokes of [outline, centre line, length, width],
+     kept once in its own coordinates however many pieces put it down. */
+  const strokesOf = (piece) => board().shapes[piece[3]]
+  function drawPiece(index, timing, masked) {
+    const piece = board().pieces[index], box = board().box, x = piece[4], y = piece[5]
+    const group = el('g', { fill: piece[0], opacity: piece[1], transform: 'translate(' + x + ' ' + y + ')' })
+    if (piece[6]) {
+      const p = piece[6], picture = el('image', { href: board().images[p.i], x: p.x, y: p.y, width: p.w, height: p.h, preserveAspectRatio: 'none' })
       underLayer.prepend(picture)
       pictures.set(index, picture)
     }
-    for (const [i, stroke] of piece[3].entries()) {
+    for (const [i, stroke] of strokesOf(piece).entries()) {
       const shape = el('path', { d: stroke[0] })
       const when = timing && timing[i]
       if (when && !piece[2]) {
         const id = 'm' + mask++, length = (stroke[2] + 1).toFixed(1)
-        const clip = el('mask', { id, maskUnits: 'userSpaceOnUse', x: box[0], y: box[1], width: box[2], height: box[3] })
+        const clip = el('mask', { id, maskUnits: 'userSpaceOnUse', x: box[0] - x, y: box[1] - y, width: box[2], height: box[3] })
         const line = el('path', { class: 'w', d: stroke[1], 'stroke-width': Math.max(26, stroke[3] * 3), 'stroke-dasharray': length })
         line.style.setProperty('--length', length)
         line.style.animationDuration = when[1] + 'ms'
@@ -108,6 +115,7 @@ aside p{margin:2px 0}
         clip.append(line)
         group.append(clip)
         shape.setAttribute('mask', 'url(#' + id + ')')
+        masked.push([shape, clip])
       }
       group.append(shape)
     }
@@ -115,22 +123,51 @@ aside p{margin:2px 0}
     shown.set(index, group)
   }
 
-  /* Written at the board's pen speed, sped up to finish before the next step is due. */
-  function writeNew(added, room) {
+  /* How a step's new strokes are written: each one's [delay, duration] at the board's pen speed, sped up to finish
+     in `room` ms; or null when that leaves a stroke less than a frame on average (a step that lays out the whole
+     board again), or motion is to be kept down: then every stroke is put down at once, whole, with no mask. */
+  function pace(lengths, room, reduced) {
     const time = (length) => Math.max(45, length / 0.9) + 35
-    const strokes = added.flatMap((i) => (board().pieces[i][2] ? [] : board().pieces[i][3]))
-    const natural = strokes.reduce((sum, s) => sum + time(s[2]), 0)
+    const natural = lengths.reduce((sum, l) => sum + time(l), 0)
     const k = natural > room ? room / natural : 1
+    if (reduced || !lengths.length || (natural * k) / lengths.length < FRAME) return null
     let start = 0
+    return lengths.map((l) => {
+      const when = [Math.round(start), Math.max(1, Math.round((time(l) - 35) * k))]
+      start += time(l) * k
+      return when
+    })
+  }
+
+  /* Written at the board's pen speed, sped up to finish before the next step is due. Once written, its masks go:
+     the ink stays as drawn, with nothing left animating over the whole board to slow down zooming and dragging. */
+  function writeNew(added, room) {
+    const strokes = added.flatMap((i) => (board().pieces[i][2] ? [] : strokesOf(board().pieces[i])))
+    const timing = pace(strokes.map((s) => s[2]), room, still.matches)
+    if (!timing) { for (const index of added) drawPiece(index); return }
+    const masked = []
+    let next = 0
     for (const index of added) {
       const piece = board().pieces[index]
       if (piece[2]) { drawPiece(index); continue }
-      drawPiece(index, piece[3].map((s) => {
-        const when = [Math.round(start), Math.max(1, Math.round((time(s[2]) - 35) * k))]
-        start += time(s[2]) * k
-        return when
-      }))
+      const n = strokesOf(piece).length
+      drawPiece(index, timing.slice(next, next + n), masked)
+      next += n
     }
+    const last = timing[timing.length - 1]
+    const done = setTimeout(() => { settling.delete(done); release(masked) }, last[0] + last[1] + 100)
+    settling.add(done)
+  }
+
+  /* The ink, written: each stroke as it is, its mask and animation gone. */
+  function release(masked) {
+    for (const [shape, clip] of masked) { shape.removeAttribute('mask'); clip.remove() }
+  }
+
+  /* Every written step's masks, gone with the board they were on: no timer is left over from it. */
+  function settleAll() {
+    for (const done of settling) clearTimeout(done)
+    settling.clear()
   }
 
   function showBoard(animate) {
@@ -140,6 +177,7 @@ aside p{margin:2px 0}
       for (const [index, group] of shown) if (!keep.has(index)) { group.remove(); shown.delete(index); pictures.get(index)?.remove(); pictures.delete(index) }
       writeNew(want.filter((i) => !shown.has(i)), waitBefore(at) * 0.9)
     } else {
+      settleAll()
       inkLayer.replaceChildren(); underLayer.replaceChildren(); shown = new Map(); pictures = new Map()
       for (const index of want) drawPiece(index)
     }
@@ -153,9 +191,12 @@ aside p{margin:2px 0}
     return Math.min(Math.max(gap, 900), 3000) / speed
   }
 
-  function showView() {
-    const b = view || board().box
-    svg.setAttribute('viewBox', b.join(' '))
+  /* The view, once a frame however many wheel or drag events came in it; at once when the board changes. */
+  let viewing = 0
+  function showView(now) {
+    if (now) { cancelAnimationFrame(viewing); viewing = 0; svg.setAttribute('viewBox', (view || board().box).join(' ')); return }
+    if (viewing) return
+    viewing = requestAnimationFrame(() => { viewing = 0; svg.setAttribute('viewBox', (view || board().box).join(' ')) })
   }
 
   function paragraph(parent, text, tag) {
@@ -165,8 +206,22 @@ aside p{margin:2px 0}
     return node
   }
 
+  /* The board the meeting ends on: the one shown live, or the one whose last step is for the latest line. */
+  function lastBoard() {
+    if (LIVE) return DATA.current
+    let best = 0
+    for (const [i, b] of DATA.boards.entries()) if (b.frames[b.frames.length - 1].l >= DATA.boards[best].frames[DATA.boards[best].frames.length - 1].l) best = i
+    return best
+  }
+
+  /* Whether the replay has truly reached the meeting's end: the last step of the board it ends on and, with sound,
+     the sound played out. Only then is every line shown, those said after the last step too; never before. */
+  function meetingEnded() {
+    return at >= total() && page === lastBoard() && (!sound || sound.ended || sound.currentTime >= length() - 0.05)
+  }
+
   function showLines(follow) {
-    const atEnd = at >= total()
+    const atEnd = meetingEnded()
     const count = atEnd ? DATA.lines.length : board().frames[at].l
     const list = $('lines')
     list.replaceChildren()
@@ -211,7 +266,8 @@ aside p{margin:2px 0}
   }
 
   /* The board in view at this moment of the sound: the one the last step heard was on, as far as it had got. */
-  function follow() {
+  /* `jumped`: moved to by hand (the slider, a key, another board), so drawn at once, not written. */
+  function follow(jumped) {
     const now = sound.currentTime
     let on = -1, latest = -Infinity, first = Infinity, opening = page
     for (const [i, b] of DATA.boards.entries()) {
@@ -231,7 +287,7 @@ aside p{margin:2px 0}
       view = null
       showAll()
     } else if (reached !== at) {
-      const step = reached === at + 1
+      const step = !jumped && reached === at + 1
       at = reached
       showBoard(step)
       showLines(true)
@@ -246,10 +302,10 @@ aside p{margin:2px 0}
     requestAnimationFrame(tick)
   }
 
-  /* Go to a moment of the sound, in seconds. */
-  function hear(seconds) {
+  /* Go to a moment of the sound, in seconds: drawn at once, unless `written` (a key to the next step). */
+  function hear(seconds, written) {
     sound.currentTime = Math.max(0, Math.min(length(), seconds))
-    follow()
+    follow(!written)
   }
 
   function schedule() {
@@ -260,10 +316,11 @@ aside p{margin:2px 0}
     timer = setTimeout(() => seek(at + 1, true), waitBefore(at))
   }
 
-  function seek(next, follow) {
+  /* `jumped`: dragged to on the slider, so drawn at once, not written. */
+  function seek(next, follow, jumped) {
     next = Math.max(0, Math.min(total(), Math.round(next)))
     if (next === at) return
-    const step = next === at + 1
+    const step = !jumped && next === at + 1
     at = next
     showBoard(step)
     showLines(follow !== false)
@@ -313,7 +370,7 @@ aside p{margin:2px 0}
   }
 
   function showAll() {
-    showView()
+    showView(true)
     showSheet()
     showBoard(false)
     showLines(false)
@@ -382,16 +439,16 @@ aside p{margin:2px 0}
     if (!sound) return seek(n)
     const frames = board().frames
     n = Math.max(0, Math.min(frames.length - 1, n))
-    hear(n ? frames[n].s : 0)
+    hear(n ? frames[n].s : 0, n === at + 1)
   }
   if (sound) {
-    sound.addEventListener('ended', () => { playing = false; follow() })
+    sound.addEventListener('ended', () => { playing = false; follow(); showLines(true) })
     sound.addEventListener('loadedmetadata', showBar)
   }
   $('toggle').addEventListener('click', toggle)
   $('end').addEventListener('click', toEnd)
   $('speed').addEventListener('click', () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; if (sound) sound.playbackRate = speed; showBar(); schedule() })
-  seekBar.addEventListener('input', () => (sound ? hear(Number(seekBar.value) / 10) : seek(Number(seekBar.value))))
+  seekBar.addEventListener('input', () => (sound ? hear(Number(seekBar.value) / 10) : seek(Number(seekBar.value), true, true)))
   addEventListener('keydown', (e) => {
     if ((!total() && !sound) || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
     const onSlider = e.target === seekBar

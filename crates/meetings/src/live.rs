@@ -1121,6 +1121,36 @@ impl Live {
         Some(edit)
     }
 
+    /// The board on `page` has not followed the edit of line `i` yet: its redraw needs the model ([`edit::behind`]).
+    pub fn mark_behind(&mut self, i: usize, page: usize) {
+        if let Some(line) = self.lines.get_mut(i).filter(|l| !is_gone(l)) {
+            edit::set_behind(line, page, true);
+            self.touch();
+        }
+    }
+
+    /// The board on `page` has followed the edit of line `i`: a redraw landed.
+    pub fn caught_up(&mut self, i: usize, page: usize) {
+        if let Some(line) = self.lines.get_mut(i).filter(|l| edit::behind(l).contains(&page)) {
+            edit::set_behind(line, page, false);
+            self.touch();
+        }
+    }
+
+    /// Lines whose edit some board has not followed yet, with those boards.
+    pub fn lines_behind(&self) -> Vec<(usize, Vec<usize>)> {
+        self.lines.iter().enumerate().filter(|(_, l)| !is_gone(l)).map(|(i, l)| (i, edit::behind(l))).filter(|(_, pages)| !pages.is_empty()).collect()
+    }
+
+    /// Redraw for a line some board is behind, as an edit of its own, so its redraw has an undo position to join
+    /// ([`Live::redrawn`]) when the edit it followed is gone (the meeting was opened again). Undone, the line is
+    /// behind again. None for a line no board is behind.
+    pub fn follow_again(&mut self, i: usize) -> Option<LineEdit> {
+        self.lines.get(i).filter(|l| !is_gone(l) && !edit::behind(l).is_empty())?;
+        let edit = self.begin_edit(EditKind::Text, i, &[i]);
+        self.end_edit(edit)
+    }
+
     /// Fix the words of a line already on the board. Nothing happens for the same words, an empty text, or a line
     /// that cannot be edited ([`edit::editable`]).
     pub fn edit_text(&mut self, i: usize, text: &str) -> Option<LineEdit> {
@@ -1212,7 +1242,8 @@ impl Live {
                 }
             }
         }
-        for field in ["edited", "names"] {
+        // Back as heard: its own redraw says again which boards are behind.
+        for field in ["edited", "names", "behind"] {
             if let Some(fields) = line.as_object_mut() {
                 fields.remove(field);
             }
@@ -1276,6 +1307,23 @@ impl Live {
     /// Every board of the meeting, with the one on screen as it is now.
     pub fn boards(&self) -> Vec<Graph> {
         self.board_pages().into_iter().map(|(graph, _)| graph).collect()
+    }
+
+    /// Whether any board of the meeting shows something: written, drawn by hand, or a page under it. A video of the
+    /// meeting needs one, however much was said (the exporter says "The board is empty." otherwise). Read from the saved
+    /// boards as they are, without building them, as the export menu asks it as it is drawn.
+    pub fn drawn_on_any_board(&self) -> bool {
+        let shows = |nodes: bool, annotations: Option<&Value>, underlay: bool| nodes || annotations.and_then(Value::as_array).is_some_and(|a| !a.is_empty()) || underlay;
+        if shows(!self.graph.nodes.is_empty(), self.graph.extra.get("annotations"), self.graph.underlay().is_some()) {
+            return true;
+        }
+        let at = self.page();
+        self.raw.get("pages").and_then(Value::as_array).is_some_and(|pages| {
+            pages.iter().enumerate().filter(|(i, _)| *i != at).any(|(_, p)| {
+                let g = &p["graph"];
+                shows(g["nodes"].as_array().is_some_and(|n| !n.is_empty()), g.get("annotations"), g.get("underlay").is_some_and(|u| !u.is_null()))
+            })
+        })
     }
 
     /// Every board with where its things were placed.
@@ -1506,6 +1554,28 @@ mod tests {
     use alcyo_board::graph::parse_ops;
     use alcyo_board::steps::replay;
 
+    /// A meeting only heard and written down has nothing for a video; a board drawn on, on any page, has.
+    #[test]
+    fn a_video_needs_a_board_drawn_on_somewhere() {
+        let mut live = Live::new();
+        live.add_line(Some("A"), "我们先过一下进度。", None);
+        assert!(live.has_content());
+        assert!(!live.drawn_on_any_board(), "transcript only");
+        // Another page drawn on, this one empty.
+        live.raw.insert("pages".into(), json!([{ "graph": {} }, { "graph": { "nodes": [{ "id": "n1", "label": "进度", "kind": "topic" }] } }]));
+        assert!(live.drawn_on_any_board());
+        // Or only a page under a board, or only a hand's ink.
+        live.raw.insert("pages".into(), json!([{ "graph": {} }, { "graph": { "underlay": { "w": 600.0, "h": 800.0 } } }]));
+        assert!(live.drawn_on_any_board());
+        live.raw.insert("pages".into(), json!([{ "graph": {} }, { "graph": { "annotations": [{ "points": [[0, 0], [1, 1]] }] } }]));
+        assert!(live.drawn_on_any_board());
+        live.raw.insert("pages".into(), json!([{ "graph": {} }, { "graph": { "annotations": [], "underlay": null } }]));
+        assert!(!live.drawn_on_any_board());
+        // This page drawn on.
+        live.change_board(with(&Graph::default(), "T 「进度」"), Value::Null);
+        assert!(live.drawn_on_any_board());
+    }
+
     fn with(graph: &Graph, ops: &str) -> Graph {
         let mut g = graph.clone();
         g.apply(&parse_ops(ops));
@@ -1604,6 +1674,47 @@ mod tests {
         live.redo().unwrap();
         assert_eq!(live.lines[0]["text"], "先留着选项一");
         assert_eq!(live.graph, redrawn);
+    }
+
+    /// Corrected 王五 to 赵六 on the iPad with no board model: the redraw failed, and once the meeting was opened again
+    /// nothing said the board still had the old owner (2026-12-18). The board behind is kept with the line, shown
+    /// again on opening, cleared once a redraw lands or the edit is undone, and claimed of no other line or meeting.
+    #[test]
+    fn a_board_behind_an_edit_is_kept_with_the_line_until_it_follows_or_the_edit_is_undone() {
+        let dir = std::env::temp_dir().join(format!("alcyo-behind-{}", std::process::id()));
+        let store = Store::new(dir.clone());
+        let mut live = drawn(&[("A", "王五下周一"), ("A", "李四明天")]);
+        let id = live.id().to_string();
+        live.edit_text(0, "赵六下周三").unwrap();
+        live.mark_behind(0, 0);
+        // Edited, its board followed: nothing claimed.
+        live.edit_text(1, "李四后天").unwrap();
+        assert_eq!(live.lines_behind(), vec![(0, vec![0])]);
+        store.save(&id, live.snapshot(), &live.origin, 0).unwrap();
+        let mut back = Live::from_loaded(store.load(&id).unwrap().unwrap());
+        assert_eq!(back.lines_behind(), vec![(0, vec![0])], "still there when opened again");
+        assert!(drawn(&[("A", "王五下周一")]).lines_behind().is_empty(), "another meeting");
+        assert!(back.follow_again(1).is_none(), "a line no board is behind");
+        // Redrawn after opening: an edit of its own for the redraw to join, and caught up once it lands.
+        let again = back.follow_again(0).unwrap();
+        assert!(back.redrawn(again.edit, 0, with(&back.graph, "R n1 「赵六下周三」"), None));
+        back.caught_up(0, 0);
+        assert!(back.lines_behind().is_empty());
+        // Undone: the board as it was, and behind again.
+        back.undo();
+        assert_eq!(back.lines_behind(), vec![(0, vec![0])]);
+        assert!(back.graph.nodes.iter().any(|n| n.label == "王五下周一"));
+        // The edit itself undone: the line as heard, nothing behind.
+        live.undo();
+        live.undo();
+        assert!(live.lines_behind().is_empty());
+        // Restored to what was heard: its own redraw decides again.
+        let mut live = drawn(&[("A", "王五下周一")]);
+        live.edit_text(0, "赵六下周三").unwrap();
+        live.mark_behind(0, 0);
+        live.restore_line(0).unwrap();
+        assert!(live.lines_behind().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

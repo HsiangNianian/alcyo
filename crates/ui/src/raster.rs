@@ -139,11 +139,6 @@ impl Layer {
         }
     }
 
-    /// Forget everything; the old textures leave the GPU atlas on the next paint.
-    pub fn clear(&mut self) {
-        self.stale.extend(self.tiles.drain().filter_map(|(_, tile)| tile.image));
-    }
-
     /// Paint at `k` screen pixels per board unit, with the board origin at `origin`. Only tiles
     /// inside `clip` are uploaded and drawn, so a large board costs what is on screen.
     pub fn paint(&mut self, window: &mut Window, origin: Point<Pixels>, k: f32, clip: Option<Bounds<Pixels>>) {

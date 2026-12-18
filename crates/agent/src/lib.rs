@@ -556,15 +556,28 @@ impl Working {
     }
 }
 
-/// Wait until the session has drawn everything it was given: no line drawn for `quiet` (`first` before the first
-/// one) while the model is not working. A board rewrite between two lines can take longer than the quiet, and sends
-/// nothing meanwhile; taking it for the end would leave the lines after it undrawn. How many lines were drawn.
+/// Wait until the session has drawn everything it was given: a whole spell of `quiet` (`first` for the very first
+/// wait) with no line drawn and the model idle both when it began and when it ended. A board rewrite between two
+/// lines can take longer than the quiet, and sends nothing meanwhile; taking it for the end would leave the lines
+/// after it undrawn. A spell the model was still working at the start of is not quiet either: the rewrite may have
+/// ended in it, with its line about to be sent. Once the first wait is over, every further one is `quiet`, never
+/// `first` again. The session gone ends it at once. How many lines were drawn.
 pub fn wait_until_drained(drained: &Receiver<()>, working: &Working, first: Duration, quiet: Duration) -> usize {
+    drained_by(|wait| drained.recv_timeout(wait), working, first, quiet)
+}
+
+/// [`wait_until_drained`], each spell waited by `receive` for as long as it is given: the session's channel, or a test
+/// that ends the model's work inside a spell exactly, not by how long a sleep happens to take.
+fn drained_by(mut receive: impl FnMut(Duration) -> Result<(), std::sync::mpsc::RecvTimeoutError>, working: &Working, first: Duration, quiet: Duration) -> usize {
     let mut done = 0;
+    let mut waited = false;
     loop {
-        match drained.recv_timeout(if done == 0 { first } else { quiet }) {
+        let working_before = working.now();
+        let wait = if waited { quiet } else { first };
+        waited = true;
+        match receive(wait) {
             Ok(()) => done += 1,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if working.now() => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if working_before || working.now() => {}
             Err(_) => return done,
         }
     }
@@ -1272,6 +1285,9 @@ pub enum Update {
     /// The model is up and working through the fixed part of the prompt, this many tokens of that many.
     Preparing { done: u64, total: u64 },
     Ready,
+    /// The local model was started and did not come up, after `Loading`: why. Whatever was waiting for it fails,
+    /// and it is tried again when a line next needs it.
+    StartFailed(String),
     /// Nothing is installed and no remote model is set up, so the user has to choose.
     NoModel,
     /// `ids` are the lines' transcript ids, beside `lines`.
@@ -1609,6 +1625,18 @@ pub fn unavailable(message: &str) -> bool {
         .any(|sign| lower.contains(sign))
 }
 
+/// Whether a failed request means no board model is chosen at all: asking again cannot help until one is, so the
+/// window offers to choose one rather than to try again.
+pub fn no_model(message: &str) -> bool {
+    message.contains(NO_MODEL)
+}
+
+/// Whether `message` is a local model's that was started and did not come up ([`NotUp`]): it ended while starting,
+/// as llama-server does on a file it cannot load, or never answered.
+pub fn did_not_start(message: &str) -> bool {
+    message.contains("llama-server exited during startup") || message.contains("timed out waiting for")
+}
+
 /// How many times a line is asked again when the local model was not there to answer it ([`unavailable`]).
 const UNAVAILABLE_RETRIES: u32 = 3;
 /// How long a line waits before it is asked again while the last local server is still stopping.
@@ -1631,7 +1659,14 @@ pub struct Model {
     starter: Arc<Mutex<Option<thread::ThreadId>>>,
     /// The local model that last failed to come up, if it did a moment ago ([`START_AGAIN_AFTER`]).
     failed: Arc<Mutex<StartFailure>>,
+    /// Retry was asked for: the session's thread starts the model now ([`Model::start_if_asked`]), not at the next line.
+    start_asked: Arc<std::sync::atomic::AtomicBool>,
+    /// The local model's last start failed and none has come up since: only then is there a Retry to look for.
+    start_failed: Arc<std::sync::atomic::AtomicBool>,
 }
+
+/// How often the session's thread, waiting for a line after a start failed, looks whether Retry was asked for.
+const START_ASKED_POLL: Duration = Duration::from_millis(250);
 
 /// How long a local model that failed to come up is not started again: each start loads the whole model and
 /// compiles its shaders, and every line asked meanwhile would start it anew. An import draws a line a second, so a
@@ -1673,6 +1708,32 @@ impl Model {
     /// any thread; the desktop's program is tied to the thread that starts it (PR_SET_PDEATHSIG), the session's.
     fn may_start_here(&self) -> bool {
         cfg!(any(target_os = "ios", feature = "embedded")) || *self.starter.lock().expect("starter lock") == Some(thread::current().id())
+    }
+
+    /// Forget that the local model failed to come up, so the next line that needs it starts it again at once rather
+    /// than after [`START_AGAIN_AFTER`]: asked for by hand (Retry).
+    fn forget_start_failure(&self) {
+        *self.failed.lock().expect("failed lock") = None;
+    }
+
+    /// Retry was asked for: start the model now, if this is the thread that may (the session's), and say how it went,
+    /// so the window says Starting, then in use or not started, and never in use for a model that is not up.
+    fn start_if_asked(&self) {
+        if !self.may_start_here() || !self.start_asked.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        match self.provider() {
+            Ok(_) => {
+                let _ = self.updates.send(Update::Ready);
+            }
+            Err(e) if e.to_string() == NO_MODEL => {
+                let _ = self.updates.send(Update::NoModel);
+            }
+            // Whatever stopped it, the window stops saying it is starting.
+            Err(e) => {
+                let _ = self.updates.send(Update::StartFailed(format!("{e:#}")));
+            }
+        }
     }
 
     /// Mark the model busy until the guard goes: a memory warning does not stop it meanwhile.
@@ -1740,7 +1801,10 @@ impl Model {
                         let (running, base) = match start_llama(&local) {
                             Ok(up) => up,
                             Err(e) => {
+                                self.start_failed.store(true, Ordering::SeqCst);
                                 alcyo_diag::event("model.start_failed", json!({ "model": name, "ms": started.elapsed().as_millis() as u64, "error": format!("{e:#}") }));
+                                // Loading was said above: the window stops saying it, whichever line asked.
+                                let _ = self.updates.send(Update::StartFailed(format!("{e:#}")));
                                 // Only one that was started and did not come up: a refusal for want of memory costs
                                 // nothing to ask again, and one still stopping is waited for (`ask`).
                                 if e.chain().any(|c| c.is::<NotUp>()) {
@@ -1750,6 +1814,7 @@ impl Model {
                             }
                         };
                         *self.failed.lock().expect("failed lock") = None;
+                        self.start_failed.store(false, Ordering::SeqCst);
                         let loaded = started.elapsed();
                         alcyo_diag::event("model.loaded", json!({ "model": name, "ms": loaded.as_millis() as u64 }));
                         prepare_prompt(&base, &self.updates);
@@ -2313,6 +2378,8 @@ impl Session {
             updates: updates.clone(),
             starter: Arc::new(Mutex::new(None)),
             failed: Arc::new(Mutex::new(None)),
+            start_asked: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            start_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let session = Self {
             graph: Arc::new(Mutex::new(Graph::default())),
@@ -2372,7 +2439,18 @@ impl Session {
                 let last_sound = heard.map_or(last_line, |h| h.max(last_line));
                 let held_too_long = held_since.is_some_and(|t| t.elapsed() >= MAX_HOLD);
                 let got = if !assembler.holding() {
-                    said.recv().map_err(|_| std::sync::mpsc::RecvTimeoutError::Disconnected)
+                    // Waiting for a line. Only while the local model's start has failed (on this thread, the one its
+                    // server is tied to, before it came back to wait) is Retry looked for, and the model started here;
+                    // else, and once it is up, the wait is as it was. Nothing else changes for it.
+                    loop {
+                        if !model.start_failed.load(Ordering::SeqCst) {
+                            break said.recv().map_err(|_| std::sync::mpsc::RecvTimeoutError::Disconnected);
+                        }
+                        match said.recv_timeout(START_ASKED_POLL) {
+                            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => model.start_if_asked(),
+                            got => break got,
+                        }
+                    }
                 } else if held_too_long {
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout)
                 } else {
@@ -2941,6 +3019,19 @@ impl Session {
 
     /// Choose what draws the board from the next line on. A local server the new choice does not want is stopped now,
     /// on a thread of its own, rather than on the next line: a server still starting is waited for first.
+    /// Retry a local model that failed to come up: started again now, on the session's thread, which says Loading
+    /// and then Ready or StartFailed; and for the next line that needs it, if that comes first.
+    pub fn start_again(&self) {
+        self.model.forget_start_failure();
+        self.model.start_asked.store(true, Ordering::SeqCst);
+        // A server inside the app (the iPad) may be started from any thread, and may have failed on another than the
+        // session's, which then is not looking: started on a thread of its own. Asked once, it is started once.
+        if cfg!(any(target_os = "ios", feature = "embedded")) {
+            let model = self.model.clone();
+            thread::spawn(move || model.start_if_asked());
+        }
+    }
+
     pub fn set_backend(&self, backend: Backend) {
         *self.backend.lock().expect("backend lock") = backend;
         let model = self.model.clone();
@@ -3209,6 +3300,8 @@ mod tests {
             updates,
             starter: Arc::new(Mutex::new(Some(thread::current().id()))),
             failed: Arc::new(Mutex::new(None)),
+            start_asked: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            start_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         (model, heard)
     }
@@ -3447,7 +3540,36 @@ exit 1
         // Its start fails here (there is no server program), but only after the dead one was let go and Loading said.
         let _ = model.provider();
         assert!(model.server.lock().unwrap().is_none(), "the ended server is not kept as if it were up");
-        assert!(heard.try_iter().any(|u| matches!(u, Update::Loading)), "the start was tried again");
+        let heard: Vec<Update> = heard.try_iter().collect();
+        let loading = heard.iter().position(|u| matches!(u, Update::Loading)).expect("the start was tried again");
+        // The window is told it failed, so it does not go on saying the model is loading.
+        assert!(heard[loading..].iter().any(|u| matches!(u, Update::StartFailed(_))), "the failed start is said");
+    }
+
+    /// Seen at 3a00047: Retry on a model that did not start only forgot the failure; nothing started until a line,
+    /// and the window said In use. Now it is started at once, on the session's thread alone, and how it went is said.
+    #[test]
+    fn retry_starts_the_model_now_on_the_sessions_thread_and_says_how_it_went() {
+        let (model, heard) = model_with(None, local("a.gguf"));
+        *model.failed.lock().unwrap() = Some((PathBuf::from("a.gguf"), Instant::now(), "llama-server exited during startup".into()));
+        model.start_if_asked();
+        assert!(heard.try_iter().next().is_none(), "not asked: nothing is started");
+        model.forget_start_failure();
+        model.start_asked.store(true, Ordering::SeqCst);
+        // Another thread does not start it (the desktop's server dies with the thread that started it), nor take the ask.
+        let other = model.clone();
+        thread::spawn(move || other.start_if_asked()).join().unwrap();
+        assert!(heard.try_iter().next().is_none());
+        assert!(model.start_asked.load(Ordering::SeqCst));
+        // The session's thread does, once: Loading, and (no server program here) that it did not start.
+        model.start_if_asked();
+        let said: Vec<Update> = heard.try_iter().collect();
+        let loading = said.iter().position(|u| matches!(u, Update::Loading)).expect("started again");
+        assert!(said[loading..].iter().any(|u| matches!(u, Update::StartFailed(_))), "the failed start is said");
+        assert!(!said.iter().any(|u| matches!(u, Update::Ready)), "not said to be up");
+        assert!(model.start_failed.load(Ordering::SeqCst), "the session's thread then looks for Retry while it waits");
+        model.start_if_asked();
+        assert!(heard.try_iter().next().is_none(), "asked once, started once");
     }
 
     #[test]
@@ -3810,6 +3932,70 @@ exit 1
         let started = Instant::now();
         assert_eq!(wait_until_drained(&drained, &working, Duration::from_secs(2), Duration::from_millis(100)), 2, "the line after the rewrite is counted");
         assert!(started.elapsed() >= Duration::from_millis(450));
+    }
+
+    /// The rewrite ends partway into a spell of quiet and its line comes in the next (CI 155044118395 and macOS 26
+    /// 155112423619, left 1 right 2): that spell began while the model worked, so it is not the end. Each spell is the
+    /// session's own channel and the model's own count; only where the rewrite ends and the line comes is set, at the
+    /// spell's edges, rather than left to sleeps (150 and 80 ms against a 100 ms quiet, which a busy machine overran).
+    #[test]
+    fn a_line_sent_just_after_a_rewrite_ends_is_waited_for() {
+        let (drained_tx, drained) = channel();
+        let working = Working(Arc::new(std::sync::atomic::AtomicUsize::new(1)));
+        let busy = working.0.clone();
+        // The line drawn before the rewrite.
+        drained_tx.send(()).unwrap();
+        let mut spells = vec![];
+        let done = drained_by(
+            |wait| {
+                spells.push((wait, busy.load(Ordering::SeqCst) > 0));
+                match spells.len() {
+                    // The rewrite ends inside the first spell of quiet, nothing drawn in it: it runs out.
+                    2 => busy.store(0, Ordering::SeqCst),
+                    // Its line is drawn in the next.
+                    3 => drained_tx.send(()).unwrap(),
+                    _ => {}
+                }
+                drained.recv_timeout(wait)
+            },
+            &working,
+            Duration::from_secs(2),
+            Duration::from_millis(100),
+        );
+        assert_eq!(done, 2, "the line after the rewrite is counted");
+        let (first, quiet) = (Duration::from_secs(2), Duration::from_millis(100));
+        assert_eq!(spells, [(first, true), (quiet, true), (quiet, false), (quiet, false)], "a spell the rewrite ended in is not the end; one quiet from start to end is");
+    }
+
+    /// The same through the session's own wait: lines drawn, the model idle, it ends after one spell of quiet.
+    #[test]
+    fn drawn_lines_are_counted_through_the_sessions_channel() {
+        let (drained_tx, drained) = channel();
+        let working = Working(Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+        drained_tx.send(()).unwrap();
+        drained_tx.send(()).unwrap();
+        assert_eq!(wait_until_drained(&drained, &working, Duration::from_secs(2), Duration::from_millis(100)), 2);
+    }
+
+    /// The model still working when the first, long wait runs out: what follows waits a quiet at a time, not the
+    /// first again. The session gone ends it at once.
+    #[test]
+    fn the_first_wait_is_not_waited_twice() {
+        let (drained_tx, drained) = channel::<()>();
+        let working = Working(Arc::new(std::sync::atomic::AtomicUsize::new(1)));
+        let busy = working.0.clone();
+        let rewrite = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(1100));
+            busy.store(0, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        assert_eq!(wait_until_drained(&drained, &working, Duration::from_secs(1), Duration::from_millis(50)), 0);
+        assert!(started.elapsed() < Duration::from_millis(1800), "{:?}", started.elapsed());
+        rewrite.join().unwrap();
+        drop(drained_tx);
+        let started = Instant::now();
+        assert_eq!(wait_until_drained(&drained, &working, Duration::from_secs(5), Duration::from_secs(5)), 0);
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 
     #[test]
@@ -4368,8 +4554,9 @@ exit 1
         assert!(matches!(updates.recv_timeout(Duration::from_secs(5)).unwrap(), Update::NoModel));
         said.send(Said { id: None, line: Utterance { speaker: None, text: "这句没有模型".into(), pointing: vec![] }, ended: Instant::now(), asr_ms: None, meeting: session.meeting(), renames: 0, span: None }).unwrap();
         drained.recv_timeout(Duration::from_secs(5)).unwrap();
-        let Update::Failed { lines, .. } = updates.recv_timeout(Duration::from_secs(5)).unwrap() else { panic!("expected a failure") };
+        let Update::Failed { lines, message, .. } = updates.recv_timeout(Duration::from_secs(5)).unwrap() else { panic!("expected a failure") };
         assert_eq!(lines[0].text, "这句没有模型");
+        assert!(no_model(&message), "the window can tell this from a model that failed: {message}");
         session.set_backend(Backend::Ready(Provider::Scripted(Arc::new(|_| Ok("T 「现在有了」".into())))));
         said.send(Said { id: None, line: Utterance { speaker: None, text: "再试".into(), pointing: vec![] }, ended: Instant::now(), asr_ms: None, meeting: session.meeting(), renames: 0, span: None }).unwrap();
         drained.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -4384,6 +4571,7 @@ exit 1
         let Update::Failed { lines, message, .. } = h.updates.recv_timeout(Duration::from_secs(5)).unwrap() else { panic!("expected a failure") };
         assert_eq!(lines[0].text, "这句没画上");
         assert!(message.contains("offline"));
+        assert!(!no_model(&message), "a model that failed is not a missing one");
         assert!(h.session.board().nodes.is_empty());
     }
 }

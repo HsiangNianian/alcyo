@@ -10,7 +10,7 @@ green-highlighter = Green highlighter
 pink-highlighter = Pink highlighter
 yellow-highlighter = Yellow highlighter
 not-drawn = Not drawn
-waiting-for-the-model = Waiting for the model…
+waiting-for-the-model = Waiting for the board model…
 drawing = Drawing…
 the-model-did-not-answer = The model did not answer: { $error }
 apple-s-speech-recognition-did = Apple's speech recognition did not start, so the speech models hear instead: { $error }
@@ -25,7 +25,7 @@ replay-sound-unreadable = This meeting's recording can't be read, and nothing wa
 could-not-connect = Could not connect: { $error }
 could-not-start-the-new = Could not start the new version: { $error }
 paused-download-again-to-continue = Paused. Download again to continue from where it stopped.
-its-model-is-not-here = Its model is not here. Turn it off and on again to download it.
+its-model-is-not-here = The model for search by meaning is not here. Turn it off and on again to download it.
 ready-type-in-the-meetings = Ready. Type in the meetings' search box.
 staying-on-this-meeting-because = Staying on this meeting because it could not be saved: { $error }
 that-meeting-no-longer-exists = That meeting no longer exists.
@@ -130,6 +130,12 @@ video-mp4-sound-hint = The same video as MP4, for chat apps and phones.
 video-mp4-no-media-foundation = This Windows has no Media Foundation (an N edition without the Media Feature Pack), so it can’t make MP4. The WebM video works.
 exp-webm-sound-short = Whole meeting, for the web
 exp-mp4-sound-short = Whole meeting, for chats
+recording-wav = Recording (WAV)
+recording-wav-hint = The meeting's recording only, as one WAV file (16 kHz mono, 16-bit): its parts one after another as the replay plays them, what was kept out of the meeting silent. No board is needed.
+exp-wav-short = Recording only, 16 kHz mono
+recording-wav-none = No recording was kept. To keep the next ones, turn on “Keep the meeting's audio” in Settings.
+ipad-recording-wav-none = No recording was kept. To keep the next ones, turn on “Keep the sound with the meeting” in Settings.
+recording-wav-wait = The recording is still being saved. Export it once listening has stopped.
 replay-page = Replay page
 one-html-file-for-someone = One .html file for someone who missed the meeting. Nothing to install.
 whole-meeting-pdf = Whole meeting PDF
@@ -492,12 +498,12 @@ open-folder = Open folder
 where-every-meeting-is-kept = Where every meeting is kept on this computer
 getting-ready-for-the-first = Getting ready for the first time
 the-model-is-compiling-for = The model is compiling for this computer's graphics card. This takes about half a minute, once. Next time it opens right away.
-getting-the-model-ready = Getting the model ready
+getting-the-model-ready = Getting the board model ready
 this-is-taking-longer-than = This is taking longer than usual, but it is still working.
 almost-done = Almost done
 compiling-shaders = Compiling shaders
 preparing = Preparing
-loading-the-model = Loading the model
+loading-the-model = Loading the board model
 you-can-carry-on-meanwhile = You can carry on meanwhile. What is said is kept and goes on the board once the model is ready.
 carry-on = Carry on
 dismiss = Dismiss
@@ -566,7 +572,7 @@ heard-in-ms = Heard in { $ms } ms
 drawn-in-ms = drawn in { $ms } ms
 connected-in-ms = Connected in { $ms } ms
 name-is-ready = { $name } is ready.
-downloading-the-model-percent = Downloading the model { $percent }%
+downloading-the-model-percent = Downloading the search model { $percent }%
 reading-meetings-of = Reading meetings { $done } / { $total }
 line-count = { $n ->
         [one] { $n } line
@@ -1702,6 +1708,30 @@ quick-action-listen = Start listening
 quick-action-new-meeting = New meeting
 quick-action-import = Import a recording or file
 quick-action-untitled = Untitled meeting
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = No board model is set up yet. The line is kept: choose a board model, then draw it.
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = The board model did not start
+board-model-did-not-start-retry = The board model did not start. Retry it in Settings › Model, or choose another model.
+board-model-did-not-start-line = The board model did not start, so this line was kept for later. Retry it in Settings › Model, or choose another model.
+model-did-not-start-short = Did not start
+model-did-not-start-hint = Its file may be incomplete, or this device can’t load it. Retry, choose another model, or see it under Storage.
+model-starts-again = It will start again for the next line that needs it.
+model-download-offline = Couldn’t reach the download servers. The network may be off or limited. What was downloaded is kept; tap Retry once you’re online to carry on.
+model-download-no-space = Not enough free space for this model. Make room under Storage, then tap Retry; what was downloaded is kept.
+model-download-check-failed = The downloaded file didn’t pass its check and was discarded. Tap Retry to download it again.
+model-download-failed = The download didn’t finish. What was downloaded is kept; tap Retry to carry on, or try again later.
+open-board-model-settings = Board model settings
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = Nothing new to draw from this line
+line-already-on-the-board = Already on the board
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = Listening needs a voice pack first: the voice pack hears what is said, the board model draws it.
+vp-board-model-apart = The board model is a separate download of about { $size }, in Settings › Board model.
 tail-wait = Saving the last few lines of this meeting's transcript. The next meeting opens when that's done.
 tail-wait-again = Saving the last few lines of this meeting's transcript. Try again once that's done.
 tail-wait-long = It's taking longer than usual. You can keep waiting, or switch now.

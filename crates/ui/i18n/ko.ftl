@@ -123,6 +123,12 @@ video-mp4-sound-hint = 같은 동영상의 MP4 버전으로, 채팅 앱과 휴�
 video-mp4-no-media-foundation = 이 Windows에는 Media Foundation이 없어(Media Feature Pack이 없는 N 에디션) MP4를 만들 수 없습니다. WebM 동영상은 됩니다.
 exp-webm-sound-short = 회의 전체, 웹용
 exp-mp4-sound-short = 회의 전체, 채팅용
+recording-wav = 녹음 (WAV)
+recording-wav-hint = 회의 녹음만 하나의 WAV 파일(16 kHz 모노, 16비트)로 내보냅니다. 각 부분은 다시보기 순서대로 이어지고, 회의에서 뺀 부분은 무음입니다. 보드는 필요 없습니다.
+exp-wav-short = 녹음만, 16 kHz 모노
+recording-wav-none = 남은 녹음이 없습니다. 다음부터 보관하려면 설정에서 '회의 오디오 보관'을 켜세요.
+ipad-recording-wav-none = 남은 녹음이 없습니다. 다음부터 보관하려면 설정에서 'Keep the sound with the meeting'을 켜세요.
+recording-wav-wait = 녹음을 아직 저장하는 중입니다. 듣기를 멈춘 뒤 내보내세요.
 replay-page = 다시 보기 페이지
 one-html-file-for-someone = 회의에 참석하지 못한 사람을 위한 .html 파일 하나. 설치가 필요 없습니다.
 whole-meeting-pdf = 회의 전체 PDF
@@ -821,6 +827,21 @@ quick-action-listen = 듣기 시작
 quick-action-new-meeting = 새 회의
 quick-action-import = 녹음이나 파일 가져오기
 quick-action-untitled = 제목 없는 회의
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = 아직 보드 모델이 설정되지 않았습니다. 이 줄은 남아 있으니 보드 모델을 선택한 뒤 그려 주세요.
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = 보드 모델을 시작하지 못했습니다
+open-board-model-settings = 보드 모델 설정
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = 이 줄에서 새로 그릴 내용이 없습니다
+line-already-on-the-board = 이미 보드에 있습니다
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = 듣기 전에 음성 팩이 먼저 필요합니다.
+vp-board-model-apart = 보드 모델은 따로 내려받습니다(약 { $size }). 설정 › 보드 모델에서 고를 수 있습니다.
 tail-wait = 이 회의의 마지막 받아쓰기를 저장하는 중입니다. 끝나면 다음 회의가 자동으로 열립니다.
 tail-wait-again = 이 회의의 마지막 받아쓰기를 저장하는 중입니다. 끝난 뒤 다시 시도해 주세요.
 tail-wait-long = 평소보다 오래 걸리고 있습니다. 계속 기다리거나 지금 전환할 수 있습니다.

@@ -27,15 +27,123 @@ pub struct Page {
     pub sources: crate::ink::Sources,
 }
 
+/// A number of tenths as the shortest SVG number: `-.3`, `12`, `4.5`.
+fn tenths(d: &mut String, n: i64) {
+    let (sign, n) = if n < 0 { ("-", -n) } else { ("", n) };
+    match (n / 10, n % 10) {
+        (whole, 0) => write!(d, "{sign}{whole}"),
+        (0, part) => write!(d, "{sign}.{part}"),
+        (whole, part) => write!(d, "{sign}{whole}.{part}"),
+    }
+    .expect("writing to a string");
+}
+
+/// Points as an SVG path to a tenth of a pixel: the first where it is, each after it by how far it is from the
+/// one before (`l`), worked out from the rounded points, so the path lands on the same tenths as written out
+/// in full and is about half as long.
 fn path(points: &[Pt], close: bool) -> String {
     let mut d = String::new();
+    let mut last = [0i64, 0i64];
     for (i, p) in points.iter().enumerate() {
-        let _ = write!(d, "{}{:.1} {:.1}", if i == 0 { 'M' } else { 'L' }, p[0], p[1]);
+        let at = [(f64::from(p[0]) * 10.0).round() as i64, (f64::from(p[1]) * 10.0).round() as i64];
+        let by = if i == 0 { at } else { [at[0] - last[0], at[1] - last[1]] };
+        d.push_str(match i {
+            0 => "M",
+            1 => "l",
+            _ => "",
+        });
+        for (k, n) in by.into_iter().enumerate() {
+            // Numbers are kept apart by a space, or by the minus sign that begins the next.
+            if (i > 1 || k > 0) && n >= 0 {
+                d.push(' ');
+            }
+            tenths(&mut d, n);
+        }
+        last = at;
     }
     if close {
         d.push('Z');
     }
     d
+}
+
+/// How far apart two drawings may be, point for point, in board pixels, and still be kept as one: well under
+/// the tenth of a pixel the page writes, so only the same ink in another place is ever taken for the same.
+const SAME: f32 = 0.05;
+
+/// A stroke as the page draws it: its outline, its centre line (along which it is written out), its length and
+/// its width. Points are relative to where its piece is put.
+struct Stroke {
+    outline: Vec<Pt>,
+    centre: Vec<Pt>,
+    length: f32,
+    width: f32,
+}
+
+/// Each drawing a board shows, kept once in its own coordinates however often, and wherever, it is put down.
+/// A piece of ink is laid out again in each step, and anything that moved, or only changed its colour, is the
+/// very same drawing in another place: the page stores it once and puts it where each piece has it.
+///
+/// Nothing is taken for the same unless every stroke matches to within `SAME`: the same seed written with a
+/// different glyph, a different wrap, a different size or a different pen stays apart.
+#[derive(Default)]
+struct Shapes {
+    kept: Vec<Vec<Stroke>>,
+    /// Each drawing as the page writes it.
+    written: Vec<Value>,
+    /// Drawings by their number of strokes and the points in each, the only ones worth comparing.
+    by_count: HashMap<Vec<(usize, usize)>, Vec<usize>>,
+}
+
+impl Shapes {
+    /// Where a drawing goes: the start of its first stroke, to a hundredth of a pixel.
+    fn origin(strokes: &[Stroke]) -> [f64; 2] {
+        let first = strokes.iter().find_map(|s| s.centre.first().or(s.outline.first())).copied().unwrap_or([0.0, 0.0]);
+        first.map(|v| (f64::from(v) * 100.0).round() / 100.0)
+    }
+
+    /// The drawing these strokes make, in board coordinates, as an index into the kept drawings and the place
+    /// to put it.
+    fn place(&mut self, mut strokes: Vec<Stroke>) -> (usize, [f64; 2]) {
+        let at = Self::origin(&strokes);
+        for s in &mut strokes {
+            for p in s.outline.iter_mut().chain(s.centre.iter_mut()) {
+                *p = [(f64::from(p[0]) - at[0]) as f32, (f64::from(p[1]) - at[1]) as f32];
+            }
+        }
+        let count: Vec<(usize, usize)> = strokes.iter().map(|s| (s.outline.len(), s.centre.len())).collect();
+        let same = |a: &[Stroke], b: &[Stroke]| {
+            let near = |p: &[Pt], q: &[Pt]| p.iter().zip(q).all(|(p, q)| (p[0] - q[0]).abs() <= SAME && (p[1] - q[1]).abs() <= SAME);
+            a.iter().zip(b).all(|(a, b)| (a.width - b.width).abs() <= 1e-3 && (a.length - b.length).abs() <= SAME && near(&a.centre, &b.centre) && near(&a.outline, &b.outline))
+        };
+        let candidates = self.by_count.entry(count).or_default();
+        if let Some(&found) = candidates.iter().find(|&&i| same(&self.kept[i], &strokes)) {
+            return (found, at);
+        }
+        let index = self.kept.len();
+        candidates.push(index);
+        self.written.push(json!(strokes.iter().map(|s| json!([path(&s.outline, true), path(&s.centre, false), (s.length * 10.0).round() / 10.0, s.width])).collect::<Vec<_>>()));
+        self.kept.push(strokes);
+        (index, at)
+    }
+}
+
+/// A clip's picture is kept once for the board, however many pieces show it.
+#[derive(Default)]
+struct Images {
+    list: Vec<String>,
+    known: HashMap<String, usize>,
+}
+
+impl Images {
+    fn index(&mut self, href: String) -> usize {
+        if let Some(&i) = self.known.get(&href) {
+            return i;
+        }
+        self.list.push(href.clone());
+        self.known.insert(href, self.list.len() - 1);
+        self.list.len() - 1
+    }
 }
 
 /// The board at each step. Ink is kept once however many steps show it, and things start where they
@@ -58,6 +166,8 @@ fn board_data(page: &Page, glyphs: &mut Glyphs, heard: Option<&[f64]>) -> Value 
     layout.restore(&page.memory);
     let mut known: HashMap<String, usize> = HashMap::new();
     let mut pieces: Vec<Value> = vec![];
+    let mut shapes = Shapes::default();
+    let mut images = Images::default();
     let mut frames = vec![];
     let mut area: Option<[f64; 4]> = None;
     let mut cuts = HashMap::new();
@@ -76,18 +186,21 @@ fn board_data(page: &Page, glyphs: &mut Glyphs, heard: Option<&[f64]>) -> Value 
             let id = format!("{}#{:06x}#{}", piece.key, style.rgb, style.alpha);
             let index = *known.entry(id).or_insert_with(|| {
                 let mut r = Rng::new(&piece.seed);
-                let strokes: Vec<Value> = piece
+                let strokes: Vec<Stroke> = piece
                     .lines
                     .iter()
                     .map(|line| {
                         let inked = line.inked(&mut r);
-                        json!([path(&outline(&inked, 1.0), true), path(&inked.center, false), (inked.length * 10.0).round() / 10.0, inked.width])
+                        Stroke { outline: outline(&inked, 1.0), length: inked.length, width: inked.width, centre: inked.center }
                     })
                     .collect();
-                match pictures.get(&piece.seed) {
-                    Some(p) => pieces.push(json!([format!("#{:06x}", style.rgb), style.alpha, style.under, strokes, { "href": p.image.data_url(), "x": p.x, "y": p.y, "w": p.w, "h": p.h }])),
-                    None => pieces.push(json!([format!("#{:06x}", style.rgb), style.alpha, style.under, strokes])),
+                let (shape, at) = shapes.place(strokes);
+                let mut placed = json!([format!("#{:06x}", style.rgb), style.alpha, style.under, shape, at[0], at[1]]);
+                if let Some(p) = pictures.get(&piece.seed) {
+                    let image = images.index(p.image.data_url());
+                    placed.as_array_mut().expect("made as an array").push(json!({ "i": image, "x": p.x, "y": p.y, "w": p.w, "h": p.h }));
                 }
+                pieces.push(placed);
                 pieces.len() - 1
             });
             shown.push(index);
@@ -103,7 +216,7 @@ fn board_data(page: &Page, glyphs: &mut Glyphs, heard: Option<&[f64]>) -> Value 
     let a = area.unwrap_or([0.0, 0.0, 800.0, 500.0]);
     let bounds = [a[0] - PADDING, a[1] - PADDING, a[2] - a[0] + 2.0 * PADDING, a[3] - a[1] + 2.0 * PADDING];
     let image = page.image.as_ref().zip(page.graph.underlay()).map(|(image, (w, h))| json!({ "href": image.data_url(), "w": w, "h": h }));
-    json!({ "box": bounds, "pieces": pieces, "frames": frames, "page": image })
+    json!({ "box": bounds, "shapes": shapes.written, "pieces": pieces, "images": images.list, "frames": frames, "page": image })
 }
 
 /// JSON inside a script: `</script>` must not end it early, nor these two line separators break it.
@@ -225,6 +338,20 @@ fn page_html(doc: &Doc, data: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// The page shows every line only at the meeting's true end (the board it ends on, its last step, the sound played
+    /// out), not at the end of any board or when the last step is heard with sound still to come.
+    #[test]
+    fn the_page_shows_every_line_only_at_the_meeting_s_end() {
+        let show = &super::TEMPLATE[super::TEMPLATE.find("function showLines").unwrap()..];
+        assert!(show.contains("const atEnd = meetingEnded()"), "showLines decides by the meeting's end");
+        let ended = &super::TEMPLATE[super::TEMPLATE.find("function meetingEnded").unwrap()..];
+        let ended = &ended[..ended.find("\n  }").unwrap()];
+        for part in ["at >= total()", "page === lastBoard()", "sound.ended"] {
+            assert!(ended.contains(part), "{part}");
+        }
+        assert!(super::TEMPLATE.contains("follow(); showLines(true)"), "the sound ending shows the last lines");
+    }
+
     use super::*;
     use crate::Said;
     use alcyo_board::graph::parse_ops;
@@ -233,6 +360,12 @@ mod tests {
 
     fn glyphs() -> Glyphs {
         Glyphs::from_checkout(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))).unwrap()
+    }
+
+    /// Whether this checkout has the Chinese stroke data (assets/hanzi). CI does not fetch it, and without it Chinese
+    /// is written with no ink, so a check on it would pass on nothing; the English letters come with the crate.
+    fn hanzi_here(glyphs: &mut Glyphs) -> bool {
+        glyphs.get('迁').is_some_and(|g| !g.strokes.is_empty())
     }
 
     impl Page {
@@ -294,6 +427,26 @@ mod tests {
         assert!(!replay_page(&doc("t", "x"), &pages, &mut glyphs, None).contains("connect-src"), "a saved page reaches nowhere");
     }
 
+    /// The player lets go of what it writes with (compact40: at 4×, steps 56 to 59 left 4,977 masks animating over
+    /// the whole board, and five turns of the wheel took 36 s; without them, 0.23 s): each written step's masks go
+    /// once it is written; a step with less than a frame for each stroke (a whole board laid out again), one dragged
+    /// to, and any with motion kept down are put down at once with none; and drawing a board afresh leaves no timer
+    /// of the last behind. Every stroke is still put down whole, with its own path, and a step after another still
+    /// writes itself as before.
+    #[test]
+    fn written_ink_lets_go_of_its_masks() {
+        let player = TEMPLATE;
+        assert!(player.contains("shape.removeAttribute('mask'); clip.remove()"), "masks go once written");
+        assert!(player.contains("const FRAME = 16") && player.contains("(natural * k) / lengths.length < FRAME"), "no mask for less than a frame");
+        assert!(player.contains("pace(strokes.map((s) => s[2]), room, still.matches)"), "nor with motion kept down");
+        assert!(player.contains("settleAll()\n      inkLayer.replaceChildren()"), "no timer left over");
+        assert!(player.contains("seek(Number(seekBar.value), true, true)") && player.contains("hear(Number(seekBar.value) / 10)"), "dragged to: drawn at once");
+        assert!(player.contains("const step = !jumped && reached === at + 1") && player.contains("const step = !jumped && next === at + 1"));
+        assert!(player.contains("timer = setTimeout(() => seek(at + 1, true), waitBefore(at))"), "played: written as before");
+        assert_eq!(player.matches("const shape = el('path', { d: stroke[0] })").count(), 1, "every stroke whole");
+        assert!(player.contains("viewing = requestAnimationFrame("), "the view once a frame");
+    }
+
     #[test]
     fn every_step_has_a_frame_and_the_last_shows_the_whole_board() {
         let html = replay_page(&doc("评审", "说"), &[page(&["T 「甲」", "L 「甲」 「乙」", "E 「丙」 -> 「丁」"])], &mut glyphs(), None);
@@ -319,6 +472,319 @@ mod tests {
         for shown in frames[1]["p"].as_array().unwrap() {
             assert!(last.contains(shown));
         }
+    }
+
+    /// A path as the page wrote it before: every point in full.
+    fn path_before(points: &[Pt], close: bool) -> String {
+        let mut d = String::new();
+        for (i, p) in points.iter().enumerate() {
+            let _ = write!(d, "{}{:.1} {:.1}", if i == 0 { 'M' } else { 'L' }, p[0], p[1]);
+        }
+        if close {
+            d.push('Z');
+        }
+        d
+    }
+
+    /// A path the page draws, back as its points, as a browser reads it: `M`, `L` and `l`, numbers apart by a
+    /// space or a minus sign, a command going on for as many pairs as follow it.
+    fn points(d: &str) -> Vec<[f64; 2]> {
+        let (mut out, mut numbers, mut command, mut at) = (vec![], vec![], 'M', [0.0, 0.0]);
+        let mut flush = |command: char, numbers: &mut Vec<f64>, out: &mut Vec<[f64; 2]>| {
+            for (i, pair) in numbers.chunks(2).enumerate() {
+                at = if command == 'l' && !(out.is_empty() && i == 0) { [at[0] + pair[0], at[1] + pair[1]] } else { [pair[0], pair[1]] };
+                out.push(at);
+            }
+            numbers.clear();
+        };
+        let mut number = String::new();
+        for c in d.chars().chain([' ']) {
+            if c.is_ascii_digit() || c == '.' || (c == '-' && number.is_empty()) {
+                number.push(c);
+                continue;
+            }
+            if !number.is_empty() {
+                numbers.push(number.parse::<f64>().unwrap_or_else(|_| panic!("{number} in {d}")));
+                number.clear();
+            }
+            if c == '-' {
+                number.push(c);
+            } else if c.is_ascii_alphabetic() {
+                flush(command, &mut numbers, &mut out);
+                command = c;
+            }
+        }
+        flush(command, &mut numbers, &mut out);
+        out
+    }
+
+    #[test]
+    fn a_path_is_written_by_the_step_to_the_same_tenths() {
+        let pts: Vec<Pt> = vec![[10.04, -3.0], [10.36, -3.25], [9.0, 0.0], [-0.04, 0.06], [1234.5, 6.7]];
+        let d = path(&pts, true);
+        assert_eq!(d, "M10-3l.4-.3-1.4 3.3-9 .1 1234.5 6.6Z");
+        for (p, q) in points(&d).iter().zip(&pts) {
+            assert!((p[0] - f64::from(q[0])).abs() < 0.051 && (p[1] - f64::from(q[1])).abs() < 0.051, "{p:?} {q:?}");
+        }
+        assert_eq!(points(&path_before(&pts, true)).len(), pts.len());
+        assert_eq!(path(&[[1.0, 2.0]], false), "M1 2");
+        assert_eq!(path(&[], false), "");
+    }
+
+    /// Each piece as the page draws it: colour, opacity, under, each stroke's outline and centre line in board
+    /// coordinates with its length and width, and the clip's picture.
+    type Drawn = (Value, Value, Value, Vec<(Vec<[f64; 2]>, Vec<[f64; 2]>, f64, f64)>, Option<Value>);
+
+    fn drawn(board: &Value) -> Vec<Drawn> {
+        board["pieces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                let (x, y) = (p[4].as_f64().unwrap(), p[5].as_f64().unwrap());
+                let moved = |d: &Value| points(d.as_str().unwrap()).into_iter().map(|q| [q[0] + x, q[1] + y]).collect();
+                let strokes = board["shapes"][p[3].as_u64().unwrap() as usize].as_array().unwrap().iter().map(|s| (moved(&s[0]), moved(&s[1]), s[2].as_f64().unwrap(), s[3].as_f64().unwrap())).collect();
+                let picture = p.get(6).map(|c| {
+                    let mut c = c.clone();
+                    let href = board["images"][c["i"].as_u64().unwrap() as usize].clone();
+                    c.as_object_mut().unwrap().remove("i");
+                    c["href"] = href;
+                    c
+                });
+                (p[0].clone(), p[1].clone(), p[2].clone(), strokes, picture)
+            })
+            .collect()
+    }
+
+    /// The board's data as the page made it before drawings were kept apart from where they go: each piece
+    /// with its own strokes, in board coordinates.
+    fn board_data_before(page: &Page, glyphs: &mut Glyphs) -> Value {
+        let final_graph = ink_only(&page.graph);
+        let mut graphs = vec![];
+        if !page.steps.is_empty() {
+            let mut g = Graph::default();
+            graphs.push(g.clone());
+            for step in &page.steps[..page.steps.len() - 1] {
+                g = apply_step(&g, step);
+                graphs.push(g.clone());
+            }
+        }
+        graphs.push(final_graph);
+        let mut layout = StableLayout::default();
+        layout.restore(&page.memory);
+        let mut known: HashMap<String, usize> = HashMap::new();
+        let mut pieces: Vec<Value> = vec![];
+        let mut frames = vec![];
+        let mut cuts = HashMap::new();
+        for (i, g) in graphs.iter().enumerate() {
+            let laid = layout.layout(g, &mut first_diagram);
+            let (composed, _) = compose(g, &laid, glyphs);
+            let pictures: HashMap<String, crate::ink::Picture> = crate::ink::pictures(g, &laid, &page.sources, &mut cuts).into_iter().map(|(id, p)| (format!("{id}|box"), p)).collect();
+            let mut shown = vec![];
+            for piece in composed {
+                let Some(style) = piece.lines.first().map(|l| l.style) else { continue };
+                let id = format!("{}#{:06x}#{}", piece.key, style.rgb, style.alpha);
+                let index = *known.entry(id).or_insert_with(|| {
+                    let mut r = Rng::new(&piece.seed);
+                    let strokes: Vec<Value> = piece
+                        .lines
+                        .iter()
+                        .map(|line| {
+                            let inked = line.inked(&mut r);
+                            json!([path_before(&outline(&inked, 1.0), true), path_before(&inked.center, false), (inked.length * 10.0).round() / 10.0, inked.width])
+                        })
+                        .collect();
+                    match pictures.get(&piece.seed) {
+                        Some(p) => pieces.push(json!([format!("#{:06x}", style.rgb), style.alpha, style.under, strokes, { "href": p.image.data_url(), "x": p.x, "y": p.y, "w": p.w, "h": p.h }])),
+                        None => pieces.push(json!([format!("#{:06x}", style.rgb), style.alpha, style.under, strokes])),
+                    }
+                    pieces.len() - 1
+                });
+                shown.push(index);
+            }
+            let step = i.checked_sub(1).and_then(|s| page.steps.get(s));
+            frames.push(json!({ "p": shown, "t": step.map_or(0.0, |s| s["t"].as_f64().unwrap_or(0.0)), "l": step.map_or(0, |s| s["line"].as_u64().unwrap_or(0)) }));
+        }
+        json!({ "pieces": pieces, "frames": frames })
+    }
+
+    /// A board whose rows move as others go in above them, with a starred row and a struck-out one.
+    fn moving_page() -> Page {
+        page(&["T 「Release checklist」", "L n1 「Load testing」", "L n1 「Release notes」", "L n2 「Before launch」\nM n2 星标", "L n1 「回滚预案」"])
+    }
+
+    /// Two clip cards of the same part of the page, under a title, the second card put down below the first.
+    fn page_with_clips() -> Page {
+        use alcyo_board::graph::Clip;
+        let mut picture = image::RgbaImage::new(40, 20);
+        for (x, _, p) in picture.enumerate_pixels_mut() {
+            *p = if x < 20 { image::Rgba([220, 30, 30, 255]) } else { image::Rgba([30, 30, 220, 255]) };
+        }
+        let mut bytes = std::io::Cursor::new(vec![]);
+        picture.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        let source = PageImage { mime: "image/png".into(), bytes: bytes.into_inner() };
+        let clip = Clip { src: String::new(), pw: 400.0, ph: 200.0, x: 210.0, y: 10.0, w: 180.0, h: 180.0 };
+        let (mut g, mut steps) = (Graph::default(), vec![]);
+        let mut step = |g: &mut Graph, change: &dyn Fn(&mut Graph)| {
+            let before = g.clone();
+            change(g);
+            steps.push(json!({ "t": 1000 + steps.len() * 1000, "line": steps.len() + 1, "d": diff(&before, g).unwrap() }));
+        };
+        step(&mut g, &|g| g.apply(&parse_ops("T 「Screens」")));
+        step(&mut g, &|g| {
+            let id = g.add_clip("first", "", &clip);
+            g.place(&id, 0.0, 300.0);
+        });
+        step(&mut g, &|g| {
+            let id = g.add_clip("second", "", &clip);
+            g.place(&id, 0.0, 600.0);
+        });
+        let mut sources = crate::ink::Sources::new();
+        sources.insert(String::new(), source);
+        Page { graph: g, memory: Value::Null, steps, image: None, sources }
+    }
+
+    /// The page shows the very strokes it showed before, in the same order, at each step: only how they are
+    /// stored has changed.
+    #[test]
+    fn the_page_replays_the_same_strokes_in_the_same_order_as_before() {
+        let mut glyphs = glyphs();
+        let mut pages = vec![moving_page(), page(&["T 「Review」", "L n1 「API」", "L n1 「Database migration」", "L n2 「Export report」", "D n3"]), page_with_clips()];
+        if hanzi_here(&mut glyphs) {
+            pages.push(page(&["T 「评审」", "L n1 「接口」", "L n1 「数据库迁移」", "L n2 「导出报表」", "D n3"]));
+        }
+        for page in pages {
+            let before = board_data_before(&page, &mut glyphs);
+            let now = board_data(&page, &mut glyphs, None);
+            assert_eq!(now["frames"], before["frames"], "the same pieces at each step, in the same order");
+            let old: Vec<Drawn> = before["pieces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| {
+                    let strokes = p[3].as_array().unwrap().iter().map(|s| (points(s[0].as_str().unwrap()), points(s[1].as_str().unwrap()), s[2].as_f64().unwrap(), s[3].as_f64().unwrap())).collect();
+                    (p[0].clone(), p[1].clone(), p[2].clone(), strokes, p.get(4).cloned())
+                })
+                .collect();
+            let new = drawn(&now);
+            assert_eq!(new.len(), old.len());
+            assert!(old.iter().map(|d| d.3.len()).sum::<usize>() > 0, "the page draws some ink to compare");
+            for (i, (a, b)) in old.iter().zip(&new).enumerate() {
+                assert_eq!((&a.0, &a.1, &a.2, &a.4), (&b.0, &b.1, &b.2, &b.4), "piece {i}");
+                assert_eq!(a.3.len(), b.3.len(), "piece {i}");
+                for (s, t) in a.3.iter().zip(&b.3) {
+                    assert_eq!((s.0.len(), s.1.len(), s.2, s.3), (t.0.len(), t.1.len(), t.2, t.3), "piece {i}");
+                    // Each point within a few hundredths of a pixel of where it was, past the tenth both write.
+                    for (p, q) in s.0.iter().chain(&s.1).zip(t.0.iter().chain(&t.1)) {
+                        assert!((p[0] - q[0]).abs() <= 0.16 && (p[1] - q[1]).abs() <= 0.16, "piece {i}: {p:?} now {q:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_moved_word_is_stored_once_and_put_down_twice() {
+        let board = board_data(&moving_page(), &mut glyphs(), None);
+        let pieces = board["pieces"].as_array().unwrap();
+        let shapes = board["shapes"].as_array().unwrap();
+        assert!(shapes.len() < pieces.len(), "{} drawings for {} pieces", shapes.len(), pieces.len());
+        // A drawing put down in two places, as a row is when another goes in above it.
+        let mut places: HashMap<u64, Vec<(f64, f64)>> = HashMap::new();
+        for p in pieces {
+            places.entry(p[3].as_u64().unwrap()).or_default().push((p[4].as_f64().unwrap(), p[5].as_f64().unwrap()));
+        }
+        assert!(places.values().any(|at| at.iter().any(|a| at.iter().any(|b| a.1 != b.1))), "nothing moved down: {places:?}");
+        // Each drawing is stored once: no two are the same.
+        let mut seen = std::collections::HashSet::new();
+        assert!(shapes.iter().all(|s| seen.insert(s.to_string())));
+    }
+
+    #[test]
+    fn a_clip_picture_is_stored_once_for_every_card_that_shows_it() {
+        let board = board_data(&page_with_clips(), &mut glyphs(), None);
+        assert_eq!(board["images"].as_array().unwrap().len(), 1, "both cards cut the same part of the page");
+        let cards: Vec<&Value> = board["pieces"].as_array().unwrap().iter().filter_map(|p| p.get(6)).collect();
+        assert!(cards.len() >= 2, "{cards:?}");
+        assert!(cards.iter().all(|c| c["i"] == 0));
+        assert!(board["images"][0].as_str().unwrap().starts_with("data:image/png;base64,"));
+    }
+
+    /// The strokes a word makes with the board's pen, in board coordinates.
+    fn written(glyphs: &mut Glyphs, text: &str, x: f32, y: f32, size: f32, seed: &str) -> Vec<Stroke> {
+        let mut r = Rng::new(seed);
+        alcyo_board::compose::handwriting(glyphs, text, x, y, size, seed)
+            .iter()
+            .map(|line| {
+                let inked = line.inked(&mut r);
+                Stroke { outline: outline(&inked, 1.0), length: inked.length, width: inked.width, centre: inked.center }
+            })
+            .collect()
+    }
+
+    /// In English always, from the letters that come with the crate; in Chinese too where its stroke data is here.
+    #[test]
+    fn drawings_that_differ_are_never_taken_for_one() {
+        let mut glyphs = glyphs();
+        differing_drawings(&mut glyphs, "Database migration", "Database migratiom");
+        if hanzi_here(&mut glyphs) {
+            differing_drawings(&mut glyphs, "数据库迁移", "数据库迁徙");
+        }
+    }
+
+    /// `other` is `word` with one glyph changed.
+    fn differing_drawings(glyphs: &mut Glyphs, word: &str, other: &str) {
+        let mut shapes = Shapes::default();
+        let first = written(glyphs, word, 100.0, 200.0, 28.0, "n3");
+        assert!(first.len() > 4 && first.iter().any(|s| !s.outline.is_empty()), "{word} is written with ink");
+        assert_ne!(written(glyphs, other, 100.0, 200.0, 28.0, "n3").len(), 0, "{other} is written with ink");
+        let (word_at, _) = shapes.place(first);
+        // The same word moved, by whole pixels or by a part of one, is the same drawing put somewhere else, and
+        // put there it lands on this word's own ink.
+        for (dx, dy) in [(0.0, 36.0), (0.0, 171.0), (-40.0, 33.0), (12.37, 0.61)] {
+            let (x, y) = (100.0 + dx, 200.0 + dy);
+            let (again, there) = shapes.place(written(glyphs, word, x, y, 28.0, "n3"));
+            assert_eq!(again, word_at, "{word} moved by {dx}, {dy}");
+            let own = written(glyphs, word, x, y, 28.0, "n3");
+            for (kept, own) in shapes.kept[word_at].iter().zip(&own) {
+                for (k, o) in kept.outline.iter().chain(&kept.centre).zip(own.outline.iter().chain(&own.centre)) {
+                    let placed = [f64::from(k[0]) + there[0], f64::from(k[1]) + there[1]];
+                    assert!((placed[0] - f64::from(o[0])).abs() <= 0.06 && (placed[1] - f64::from(o[1])).abs() <= 0.06, "moved by {dx}, {dy}: {placed:?} for {o:?}");
+                }
+            }
+        }
+        let mut differ = |name: &str, strokes: Vec<Stroke>| {
+            let (i, _) = shapes.place(strokes);
+            assert_ne!(i, word_at, "{word}: {name} was taken for the word");
+            i
+        };
+        // The same seed with another glyph, at another size, or written by another pen.
+        differ("another glyph", written(glyphs, other, 100.0, 200.0, 28.0, "n3"));
+        differ("another size", written(glyphs, word, 100.0, 200.0, 30.0, "n3"));
+        let mut wider = written(glyphs, word, 100.0, 200.0, 28.0, "n3");
+        for s in &mut wider {
+            s.width *= 1.2;
+        }
+        differ("a wider pen", wider);
+        // Wrapped: the same strokes, the last characters taken down to the next row.
+        let mut wrapped = written(glyphs, word, 100.0, 200.0, 28.0, "n3");
+        let half = wrapped.len() / 2;
+        for s in &mut wrapped[half..] {
+            for p in s.outline.iter_mut().chain(s.centre.iter_mut()) {
+                *p = [p[0] - 70.0, p[1] + 36.0];
+            }
+        }
+        differ("wrapped", wrapped);
+        // A single point a third of a pixel off is a different drawing too.
+        let mut nudged = written(glyphs, word, 100.0, 200.0, 28.0, "n3");
+        let last = nudged.len() - 1;
+        let middle = nudged[last].outline.len() / 2;
+        nudged[last].outline[middle][0] += 0.3;
+        differ("a nudged point", nudged);
+        // And each different drawing is kept once.
+        let kept = shapes.kept.len();
+        shapes.place(written(glyphs, other, 300.0, 20.0, 28.0, "n3"));
+        assert_eq!(shapes.kept.len(), kept);
     }
 
     #[test]

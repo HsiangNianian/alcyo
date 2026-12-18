@@ -505,7 +505,7 @@ impl Workbench {
         let mut parts: Vec<String> = vec![];
         let title = self.live.title().trim();
         if !title.is_empty() {
-            parts.push(title.to_string());
+            parts.push(super::shown_title(title));
         }
         parts.push(ta!("board-count", n = self.live.pages().max(1)));
         let minutes = (self.live.recorded_secs() / 60.0).round() as u64;
@@ -570,6 +570,9 @@ impl Workbench {
                 .when(done, |d| d.child(div().absolute().top(px(12.)).right(px(12.)).size(px(22.)).rounded_full().bg(rgb(p.accent)).text_color(on_accent).flex().items_center().justify_center().child(icon("ipad/check").size(px(14.)))))
         };
         let replay_line = if heard { t("exp-replay-short") } else { t("exp-replay-short-silent") };
+        // The recording alone, always in sight under the tiles, not among the rest: shared or saved to Files as any
+        // export. Why not, when it cannot be had.
+        let wav_blocked = self.wav_blocked();
         let tiles = div()
             .flex()
             .gap(px(10.))
@@ -645,10 +648,12 @@ impl Workbench {
         let mut animation = vec![row(Some(ExportKind::Gif), "ipad/live", "GIF", t("exp-gif-replay-short"), drawn, true, cx)];
         // The whole meeting in real time, with what was said, once there is a recording: MP4 for chats, WebM for the web.
         if heard {
+            // As on the desktop: a video needs a board drawn on, on any page.
+            let video = self.live.drawn_on_any_board();
             if ExportKind::Mp4.available() {
-                animation.push(row(Some(ExportKind::Mp4), "ipad/film", t("video-mp4-sound"), t("exp-mp4-sound-short"), content, false, cx));
+                animation.push(row(Some(ExportKind::Mp4), "ipad/film", t("video-mp4-sound"), t("exp-mp4-sound-short"), video, false, cx));
             }
-            animation.push(row(Some(ExportKind::LiveVideo), "ipad/audio", t("video-webm-sound"), t("exp-webm-sound-short"), content, false, cx));
+            animation.push(row(Some(ExportKind::LiveVideo), "ipad/audio", t("video-webm-sound"), t("exp-webm-sound-short"), video, false, cx));
         }
         let count = 3 + animation.len();
         let more = div()
@@ -686,6 +691,13 @@ impl Workbench {
             })
             .when(self.live.read_only == Some(ViewOnly::ImportedContent), |d| d.child(div().text_size(px(13.)).text_color(rgb(p.warning)).child(t("free-edit-content-is-not"))))
             .child(tiles)
+            // Why it cannot be had goes under the row, whole and at full strength, however narrow the window: the row
+            // itself says what it is, as when it can.
+            .child(
+                div().rounded(px(14.)).overflow_hidden().bg(sheet_cell()).child(row(Some(ExportKind::Wav), "ipad/audio", t("recording-wav"), t("exp-wav-short"), wav_blocked.is_none(), true, cx)).when_some(wav_blocked, |d, why| {
+                    d.child(div().id("export-wav-why").pl(px(53.)).pr(px(14.)).pb(px(10.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.35)).text_color(rgb(p.muted)).child(why))
+                }),
+            )
             .when_some(result, |d, result| d.child(result))
             .child(more)
             .when(open, |d| {

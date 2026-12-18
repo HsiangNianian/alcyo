@@ -123,6 +123,12 @@ video-mp4-sound-hint = Dasselbe Video als MP4, für Chat-Apps und Handys.
 video-mp4-no-media-foundation = Diesem Windows fehlt Media Foundation (eine N-Edition ohne Media Feature Pack), daher kein MP4. Das WebM-Video funktioniert.
 exp-webm-sound-short = Ganze Besprechung, fürs Web
 exp-mp4-sound-short = Ganze Besprechung, für Chats
+recording-wav = Aufnahme (WAV)
+recording-wav-hint = Nur die Aufnahme der Besprechung, als eine WAV-Datei (16 kHz mono, 16 Bit): die Teile nacheinander wie in der Wiedergabe, was nicht zur Besprechung gehört, bleibt still. Keine Tafel nötig.
+exp-wav-short = Nur Aufnahme, 16 kHz mono
+recording-wav-none = Keine Aufnahme behalten. Für die nächsten „Audio der Besprechung behalten“ in den Einstellungen einschalten.
+ipad-recording-wav-none = Keine Aufnahme behalten. Für die nächsten „Keep the sound with the meeting“ in den Einstellungen einschalten.
+recording-wav-wait = Die Aufnahme wird noch gespeichert. Exportiere sie, wenn das Zuhören beendet ist.
 replay-page = Wiedergabeseite
 one-html-file-for-someone = Eine .html-Datei für alle, die die Besprechung verpasst haben. Nichts zu installieren.
 whole-meeting-pdf = PDF der ganzen Besprechung
@@ -925,6 +931,21 @@ quick-action-listen = Zuhören starten
 quick-action-new-meeting = Neue Besprechung
 quick-action-import = Aufnahme oder Datei importieren
 quick-action-untitled = Besprechung ohne Titel
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = Noch kein Tafelmodell eingerichtet. Die Zeile bleibt erhalten: Wählen Sie ein Tafelmodell und zeichnen Sie sie dann.
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = Das Tafelmodell ist nicht gestartet
+open-board-model-settings = Tafelmodell-Einstellungen
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = Aus dieser Zeile gibt es nichts Neues zu zeichnen
+line-already-on-the-board = Steht schon auf der Tafel
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = Zum Zuhören wird zuerst ein Sprachpaket benötigt.
+vp-board-model-apart = Das Tafelmodell wird separat geladen, etwa { $size }, unter Einstellungen › Tafelmodell.
 tail-wait = Die letzten Zeilen des Transkripts dieses Meetings werden gespeichert. Das nächste öffnet sich, sobald das fertig ist.
 tail-wait-again = Die letzten Zeilen des Transkripts dieses Meetings werden gespeichert. Versuche es danach noch einmal.
 tail-wait-long = Das dauert länger als üblich. Du kannst weiter warten oder jetzt wechseln.

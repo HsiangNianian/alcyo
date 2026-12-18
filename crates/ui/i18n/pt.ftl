@@ -123,6 +123,12 @@ video-mp4-sound-hint = O mesmo vídeo em MP4, para apps de chat e celulares.
 video-mp4-no-media-foundation = Este Windows não tem Media Foundation (uma edição N sem o Media Feature Pack), por isso não cria MP4. O vídeo WebM funciona.
 exp-webm-sound-short = Reunião inteira, para a web
 exp-mp4-sound-short = Reunião inteira, para chats
+recording-wav = Gravação (WAV)
+recording-wav-hint = Só a gravação da reunião, num arquivo WAV (16 kHz mono, 16 bits): as partes uma após a outra como na reprodução, o que ficou fora da reunião em silêncio. Não precisa de quadro.
+exp-wav-short = Só gravação, 16 kHz mono
+recording-wav-none = Nenhuma gravação guardada. Para as próximas, ative “Guardar o áudio da reunião” nas Configurações.
+ipad-recording-wav-none = Nenhuma gravação guardada. Para as próximas, ative “Keep the sound with the meeting” nas Configurações.
+recording-wav-wait = A gravação ainda está sendo salva. Exporte quando a escuta parar.
 replay-page = Página de reprodução
 one-html-file-for-someone = Um arquivo .html para quem perdeu a reunião. Nada para instalar.
 whole-meeting-pdf = PDF da reunião inteira
@@ -921,6 +927,21 @@ quick-action-listen = Começar a ouvir
 quick-action-new-meeting = Nova reunião
 quick-action-import = Importar uma gravação ou arquivo
 quick-action-untitled = Reunião sem título
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = Ainda não há um modelo de quadro. A linha fica guardada: escolha um modelo de quadro e depois desenhe-a.
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = O modelo de quadro não iniciou
+open-board-model-settings = Ajustes do modelo de quadro
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = Nada de novo para desenhar desta linha
+line-already-on-the-board = Já está no quadro
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = Para ouvir, é preciso primeiro um pacote de voz.
+vp-board-model-apart = O modelo do quadro é baixado à parte, cerca de { $size }, em Configurações › Modelo do quadro.
 tail-wait = Salvando as últimas linhas da transcrição desta reunião. A próxima abre quando terminar.
 tail-wait-again = Salvando as últimas linhas da transcrição desta reunião. Tente de novo quando terminar.
 tail-wait-long = Está demorando mais que o normal. Você pode continuar esperando ou trocar agora.

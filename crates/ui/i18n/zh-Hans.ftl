@@ -10,7 +10,7 @@ green-highlighter = 绿色荧光笔
 pink-highlighter = 粉色荧光笔
 yellow-highlighter = 黄色荧光笔
 not-drawn = 没有画上
-waiting-for-the-model = 等模型就绪后上板…
+waiting-for-the-model = 等板书模型就绪后上板…
 drawing = 正在画…
 the-model-did-not-answer = 模型没有回应：{ $error }
 apple-s-speech-recognition-did = Apple 语音识别没能启动，改用语音模型：{ $error }
@@ -22,7 +22,7 @@ replay-sound-unreadable = 无法读取这场会的录音，板上也没有画任
 could-not-connect = 连接失败：{ $error }
 could-not-start-the-new = 无法启动新版本：{ $error }
 paused-download-again-to-continue = 已暂停。再次下载会从中断处继续。
-its-model-is-not-here = 模型不在这里。关掉再打开即可下载。
+its-model-is-not-here = 按意思搜索用的模型不在这里。关掉再打开即可下载。
 ready-type-in-the-meetings = 已就绪。在会议页的搜索框里输入即可。
 staying-on-this-meeting-because = 这场会保存失败，先留在这里：{ $error }
 that-meeting-no-longer-exists = 这场会已经不存在了。
@@ -126,6 +126,12 @@ video-mp4-sound-hint = 同样的视频，MP4 格式，适合发到聊天软件�
 video-mp4-no-media-foundation = 这台 Windows 没有 Media Foundation（未装媒体功能包的 N 版），无法生成 MP4。WebM 视频可以用。
 exp-webm-sound-short = 整场会议，用在网页里
 exp-mp4-sound-short = 整场会议，可发到聊天
+recording-wav = 录音 WAV
+recording-wav-hint = 只导出这场会的录音，一个 WAV 文件（16 kHz 单声道，16 位）：各段按回放的顺序接在一起，不算进会议的部分保持静音。不需要板书。
+exp-wav-short = 仅录音，16 kHz 单声道
+recording-wav-none = 这场会没有录音。要保存之后的会议，请在设置中打开「保存会议录音」。
+ipad-recording-wav-none = 这场会没有录音。要保存之后的会议，请在设置中打开「随会议保存声音」。
+recording-wav-wait = 录音还在保存，停止收音后再导出。
 replay-page = 回放网页
 one-html-file-for-someone = 一个 .html 文件，发给没参会的人，双击就能看。
 whole-meeting-pdf = 整场会 PDF
@@ -477,7 +483,7 @@ this-is-taking-longer-than = 比平时慢一些，但仍在进行中。
 almost-done = 马上就好
 compiling-shaders = 正在编译着色器
 preparing = 正在准备
-loading-the-model = 正在加载模型
+loading-the-model = 正在加载板书模型
 you-can-carry-on-meanwhile = 你可以先继续。这期间说的话会先记下，模型好了就上板。
 carry-on = 先继续
 dismiss = 知道了
@@ -546,7 +552,7 @@ heard-in-ms = 识别 { $ms } ms
 drawn-in-ms = 上板 { $ms } ms
 connected-in-ms = 连接成功，用时 { $ms } ms
 name-is-ready = { $name } 已就绪。
-downloading-the-model-percent = 正在下载模型 { $percent }%
+downloading-the-model-percent = 正在下载搜索模型 { $percent }%
 reading-meetings-of = 正在读取会议 { $done } / { $total }
 line-count = { $n } 句
 more-in-all-meetings-count = { $n } 场更早的会议，见全部会议 →
@@ -1510,6 +1516,30 @@ quick-action-listen = 开始收音
 quick-action-new-meeting = 新建会议
 quick-action-import = 导入录音或文件
 quick-action-untitled = 未命名会议
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = 还没有设置板书模型。这句话已保留：先选择板书模型，再把它画上板。
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = 板书模型未能启动
+board-model-did-not-start-retry = 板书模型没能启动。可以在 设置 › 模型 里重试，或换一个模型。
+board-model-did-not-start-line = 板书模型没能启动，这句先保留着。可以在 设置 › 模型 里重试，或换一个模型。
+model-did-not-start-short = 未能启动
+model-did-not-start-hint = 模型文件可能不完整，或这台设备载入不了它。可以重试、换用其他模型，或到「储存空间」查看。
+model-starts-again = 下一句需要板书时会重新启动它。
+model-download-offline = 没能连上下载服务器，可能是断网或网络受限。已下载的部分会保留，联网后点「重试」接着下。
+model-download-no-space = 磁盘空间不够放下这个模型。请到「储存空间」腾出空间后点「重试」，已下载的部分会保留。
+model-download-check-failed = 下载的文件没通过校验，已丢弃。点「重试」重新下载。
+model-download-failed = 下载没能完成。已下载的部分会保留，点「重试」接着下，或稍后再试。
+open-board-model-settings = 板书模型设置
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = 这句话没有可新画上板的内容
+line-already-on-the-board = 板上已有
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = 收音前需要先下载语音包：语音包负责听写，板书模型负责上板。
+vp-board-model-apart = 板书模型另需下载，约 { $size }，在 设置 › 板书模型 中选择。
 tail-wait = 正在保存这场会议最后几句转写，完成后会自动切换。
 tail-wait-again = 正在保存这场会议最后几句转写，完成后再试一次。
 tail-wait-long = 比平常久一些。可以继续等，也可以现在切换。

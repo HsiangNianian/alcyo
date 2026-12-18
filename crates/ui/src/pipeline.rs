@@ -7,7 +7,7 @@ use alcyo_audio::permission::{self, Need};
 use alcyo_audio::{capture, play_wav, Ear, Language, Models, Recognizers, Sentence, Sources, Warning};
 use alcyo_board::graph::Utterance;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread;
@@ -213,6 +213,8 @@ pub struct Pipeline {
     event_tx: Sender<Event>,
     script_start: Sender<()>,
     speech: Sender<Speech>,
+    /// How many files of the meeting's sound are still being written: one stays open a moment after listening stops.
+    writing: Arc<AtomicUsize>,
 }
 
 impl Pipeline {
@@ -382,7 +384,7 @@ impl Pipeline {
         let interrupted = event_tx.clone();
         alcyo_audio::watch_session(move |event| drop(interrupted.send(Event::Session(event))));
 
-        Self { said, events, session, samples, streams, tail, heard_for, mic_stop: None, paused: Arc::default(), attempt: 0, event_tx, script_start, speech: speech_tx }
+        Self { said, events, session, samples, streams, tail, heard_for, mic_stop: None, paused: Arc::default(), attempt: 0, event_tx, script_start, speech: speech_tx, writing: Arc::default() }
     }
 
     /// The window is ready for a scripted meeting to begin.
@@ -392,6 +394,11 @@ impl Pipeline {
 
     pub fn session(&self) -> &Session {
         &self.session
+    }
+
+    /// Whether a file of the meeting's sound is still being written, after listening stopped as well as during it.
+    pub fn writing_sound(&self) -> bool {
+        self.writing.load(Ordering::SeqCst) > 0
     }
 
     /// Hear with another recognizer from now on.
@@ -532,7 +539,7 @@ impl Pipeline {
             let _ = gate.join();
         };
         let stream = self.streams.fetch_add(1, Ordering::SeqCst) + 1;
-        listen(capture, self.samples.clone(), stream, keep, self.tail.clone(), tx);
+        listen(capture, self.samples.clone(), stream, keep, self.tail.clone(), tx, self.writing.clone());
     }
 }
 
@@ -629,10 +636,15 @@ fn heard_to_end(tail: &AtomicU64, stream: u64) -> bool {
     tail.compare_exchange(stream, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
 }
 
-fn listen(capture: impl FnOnce(&Sender<(u64, Vec<f32>)>) + Send + 'static, samples: Sender<Input>, stream: u64, keep: Option<PathBuf>, tail: Arc<AtomicU64>, failed: Sender<Event>) {
+fn listen(capture: impl FnOnce(&Sender<(u64, Vec<f32>)>) + Send + 'static, samples: Sender<Input>, stream: u64, keep: Option<PathBuf>, tail: Arc<AtomicU64>, failed: Sender<Event>, writing: Arc<AtomicUsize>) {
     // What is heard goes on to the ear, each piece with its meeting, and into the file too when one is kept; then the
     // end, in line after the last piece, once the file is finished.
     let (raw, heard) = channel::<(u64, Vec<f32>)>();
+    // Counted from before the file is begun until it is finished, so nothing reads it half written.
+    let keeping = keep.is_some();
+    if keeping {
+        writing.fetch_add(1, Ordering::SeqCst);
+    }
     thread::spawn(move || {
         // When the listening's first sample was taken, what its sentences are put on (SoundClock): the kept file's own
         // start when one is kept (its name, `audio-{ms}.opus`, the start it is played and kept out from), so a
@@ -663,6 +675,9 @@ fn listen(capture: impl FnOnce(&Sender<(u64, Vec<f32>)>) + Send + 'static, sampl
             if let Err(e) = k.finish() {
                 let _ = failed.send(Event::Failed(crate::ta!("the-meeting-s-audio-could", error = format!("{e:#}"))));
             }
+        }
+        if keeping {
+            writing.fetch_sub(1, Ordering::SeqCst);
         }
         let _ = samples.send(Input::End { stream });
     });
@@ -711,8 +726,9 @@ mod tests {
                     let _ = samples.send((7, vec![f32::from(i) / 100.0; 480]));
                 }
             };
+            let writing = Arc::new(AtomicUsize::new(0));
             let tail = Arc::new(AtomicU64::new(0));
-            listen(capture, samples, 3, keep.clone(), tail.clone(), failed);
+            listen(capture, samples, 3, keep.clone(), tail.clone(), failed, writing.clone());
             let mut pieces = 0;
             loop {
                 match heard.recv_timeout(Duration::from_secs(10)).expect("the ear is told the stream ended") {
@@ -723,6 +739,7 @@ mod tests {
                     }
                     Input::End { stream } => {
                         assert_eq!(stream, 3);
+                        assert_eq!(writing.load(Ordering::SeqCst), 0, "the file is finished before the end is told");
                         break;
                     }
                 }
@@ -799,9 +816,11 @@ mod tests {
         let (samples, heard) = channel();
         let (failed, _events) = channel();
         let tail = Arc::new(AtomicU64::new(0));
-        listen(|_: &Sender<(u64, Vec<f32>)>| {}, samples, 8, Some(kept.clone()), tail.clone(), failed);
+        let writing = Arc::new(AtomicUsize::new(0));
+        listen(|_: &Sender<(u64, Vec<f32>)>| {}, samples, 8, Some(kept.clone()), tail.clone(), failed, writing.clone());
         assert!(matches!(heard.recv_timeout(Duration::from_secs(10)), Ok(Input::End { stream: 8 })));
         assert_eq!(tail.load(Ordering::SeqCst), 0);
+        assert_eq!(writing.load(Ordering::SeqCst), 0, "its file finished before the end");
         let _ = std::fs::remove_file(kept);
     }
 

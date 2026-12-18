@@ -404,6 +404,9 @@ impl Workbench {
                 self.board_followed(&pending, graph, false, cx);
                 continue;
             }
+            // Kept with the line until the redraw lands, so a failure, or closing the meeting before it comes, still
+            // shows when the meeting is opened again, with a way to redraw.
+            self.live.mark_behind(edit.line, req.page);
             if req.scope == Scope::Board {
                 self.edit.ask = Some(Ask::WholeBoard(pending, req));
                 continue;
@@ -462,6 +465,7 @@ impl Workbench {
         } else if !self.live.redrawn(pending.edit, pending.page, graph, None) {
             return;
         }
+        self.live.caught_up(pending.line, pending.page);
         let text = match (&pending.scope, by_model) {
             (Scope::Section(tops), true) if tops.len() == 1 => {
                 let name = pending.before.nodes.iter().find(|n| n.id == tops[0]).map(|n| n.label.clone()).unwrap_or_default();
@@ -495,6 +499,44 @@ impl Workbench {
         self.edit.toast = None;
         self.edit.failed.retain(|p| Some(p.edit) != edit);
         self.edit.deferred.retain(|(p, _)| Some(p.edit) != edit);
+    }
+
+    /// Redraw for a line a board is still behind: the failed redraw of this session if there is one, else (the
+    /// meeting opened again since) a redraw of its own for each board behind it, as an edit that can be undone.
+    fn retry_behind(&mut self, line: usize, cx: &mut Context<Self>) {
+        if let Some(edit) = self.edit.failed.iter().find(|p| p.line == line).map(|p| p.edit) {
+            return self.retry_redraw(edit, cx);
+        }
+        let pages = self.live.lines.get(line).map(lines_edit::behind).unwrap_or_default();
+        let Some(edit) = self.live.follow_again(line) else { return };
+        let before: Vec<serde_json::Value> = self.live.lines.get(line).map(|l| {
+            let mut was = l.clone();
+            if let Some((text, speaker)) = lines_edit::heard(l) {
+                was["text"] = serde_json::json!(text);
+                if let Some(s) = speaker {
+                    was["speaker"] = serde_json::json!(s);
+                }
+            }
+            was
+        }).into_iter().collect();
+        let planned = redraw::plan(&self.live.lines, &self.edit_boards(), Change::Words, line, &[line], &before, self.live.page(), self.session().meeting(), edit.edit);
+        let mut sent = false;
+        for req in planned.into_iter().filter(|r| pages.contains(&r.page)) {
+            let pending = Pending { edit: edit.edit, line, page: req.page, scope: req.scope.clone(), nodes: if req.page == self.live.page() { req.traced.nodes.clone() } else { vec![] }, items: req.traced.len(), before: req.board.clone() };
+            sent = true;
+            if let Some(graph) = redraw::without_model(&req) {
+                self.board_followed(&pending, graph, false, cx);
+            } else {
+                self.send_redraw(pending, req);
+            }
+        }
+        if !sent {
+            // Nothing on those boards comes from the line any more: none of them is behind it.
+            for page in pages {
+                self.live.caught_up(line, page);
+            }
+        }
+        cx.notify();
     }
 
     fn retry_redraw(&mut self, edit: u64, cx: &mut Context<Self>) {
@@ -573,6 +615,22 @@ impl Workbench {
                     .text_color(rgb(p.danger))
                     .child(t("redraw-failed"))
                     .child(div().id(("redraw-again", i)).text_color(rgb(p.accent)).font_weight(FontWeight::SEMIBOLD).cursor_pointer().child(t("redraw-try-again")).on_click(cx.listener(move |this, _, _, cx| this.retry_redraw(edit, cx))))
+                    .into_any_element(),
+            );
+        }
+        // A board still behind the line's edit, from before the meeting was opened again: said the same way.
+        if self.live.lines.get(i).is_some_and(|l| !lines_edit::behind(l).is_empty()) {
+            return Some(
+                div()
+                    .pl(px(32.))
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(12.5))
+                    .text_color(rgb(p.danger))
+                    .child(t("redraw-failed"))
+                    .child(div().id(("redraw-behind", i)).text_color(rgb(p.accent)).font_weight(FontWeight::SEMIBOLD).cursor_pointer().child(t("redraw-try-again")).on_click(cx.listener(move |this, _, _, cx| this.retry_behind(i, cx))))
                     .into_any_element(),
             );
         }

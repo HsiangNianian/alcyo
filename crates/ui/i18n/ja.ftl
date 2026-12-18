@@ -123,6 +123,12 @@ video-mp4-sound-hint = 同じ動画のMP4版。チャットアプリやスマー
 video-mp4-no-media-foundation = この Windows には Media Foundation がありません（Media Feature Pack のない N エディション）。MP4 は作れません。WebM の動画は使えます。
 exp-webm-sound-short = 会議全体、Web向け
 exp-mp4-sound-short = 会議全体、チャット向け
+recording-wav = 録音（WAV）
+recording-wav-hint = 会議の録音だけを 1 つの WAV ファイル（16 kHz モノラル、16 ビット）に。各部分は再生と同じ順につながり、会議から外した部分は無音になります。ボードは不要です。
+exp-wav-short = 録音のみ、16 kHz モノラル
+recording-wav-none = 録音は残っていません。次から残すには、設定で「会議の音声を保存」をオンにしてください。
+ipad-recording-wav-none = 録音は残っていません。次から残すには、設定で「Keep the sound with the meeting」をオンにしてください。
+recording-wav-wait = 録音はまだ保存中です。聞き取りを止めてから書き出してください。
 replay-page = リプレイページ
 one-html-file-for-someone = 会議に出られなかった人向けの.htmlファイルが1つ。インストール不要です。
 whole-meeting-pdf = 会議全体のPDF
@@ -821,6 +827,21 @@ quick-action-listen = 聞き取りを開始
 quick-action-new-meeting = 新しい会議
 quick-action-import = 録音やファイルをインポート
 quick-action-untitled = 無題の会議
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = ボードモデルがまだ設定されていません。この行は残してあります。ボードモデルを選んでから描いてください。
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = ボードモデルを起動できませんでした
+open-board-model-settings = ボードモデルの設定
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = この行から新しく描く内容はありません
+line-already-on-the-board = すでにボードにあります
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = 聞き取るには、先に音声パックが必要です。
+vp-board-model-apart = ボードモデルは別にダウンロードします（約 { $size }）。設定 › ボードモデル から選べます。
 tail-wait = この会議の最後の文字起こしを保存しています。終わると次の会議が自動で開きます。
 tail-wait-again = この会議の最後の文字起こしを保存しています。終わってからもう一度お試しください。
 tail-wait-long = いつもより時間がかかっています。このまま待つか、今すぐ切り替えられます。

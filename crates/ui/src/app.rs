@@ -454,6 +454,13 @@ const GLIDE: Duration = Duration::from_millis(450);
 const SLIDE: Duration = Duration::from_millis(220);
 /// How long after the user last moved the view new ink waits before taking the view back to it.
 const READ_HOLD: Duration = Duration::from_secs(5);
+/// Below this the whole board is too small to read: a 300-second meeting fit at 48% on a 1360×860 window, its notes
+/// specks (2026-12-18). The automatic view then follows what was just drawn instead, at [`READING_ZOOM`].
+const READABLE_ZOOM: f32 = 0.75;
+/// The scale the automatic view reads a long board at.
+const READING_ZOOM: f32 = 0.9;
+/// Room left around what the automatic view follows, in screen points.
+const READING_MARGIN: f32 = 24.0;
 /// Writing speed in board units, as on the website's demo: a hand that knows what it is writing.
 const PEN_PX_PER_SECOND: f32 = 1400.0;
 /// A backlog is written faster, so what is waiting never takes longer than this to appear.
@@ -545,6 +552,19 @@ struct View {
     x: f32,
     y: f32,
     k: f32,
+}
+
+/// Why the recording cannot be exported as a WAV, as the key of what is said, if it cannot: it is still being kept
+/// (`keeping`: listening, or its file not yet finished), or none was (`kept` false). A board, drawn on or not, has
+/// nothing to do with it: the row is offered on a blank board as on any.
+fn wav_blocked_by(keeping: bool, kept: bool) -> Option<&'static str> {
+    if keeping {
+        Some("recording-wav-wait")
+    } else if !kept {
+        Some("recording-wav-none")
+    } else {
+        None
+    }
 }
 
 fn desktop_map_position(
@@ -739,6 +759,15 @@ struct Ink {
     hand_rub: Option<(Vec<[f32; 2]>, f32)>,
     /// The next update is a hand drawing or rubbing out on the board in view: the view stays where it is.
     by_hand: bool,
+    /// The user asked for the whole board (Fit): it is fitted however small, until they move the view.
+    overview: bool,
+    /// A meeting was just opened and not yet shown: once the canvas has its size, a long board is read where it was
+    /// last written ([`Ink::read_opened`]).
+    opened: bool,
+    /// A replay is playing: it keeps the view it was given, and new ink never takes it elsewhere.
+    replaying: bool,
+    /// Where on the board the last update added or changed something, for the automatic view to follow.
+    changed: Option<Changed>,
     /// The name the page under the board is stored under, to show where a clip of it came from.
     page_src: Option<String>,
     zoom_test: Option<ZoomTest>,
@@ -788,6 +817,134 @@ fn zoomed(v: View, at: [f32; 2], factor: f32) -> View {
     let k = (v.k * factor).clamp(MIN_ZOOM, MAX_ZOOM);
     let (mx, my) = (v.x + at[0] / v.k, v.y + at[1] / v.k);
     View { k, x: mx - at[0] / k, y: my - at[1] / k }
+}
+
+/// What an update put on the board: the boxes of the nodes it added, and of those it reworded, each as one area.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Changed {
+    added: Option<Area>,
+    reworded: Option<Area>,
+}
+
+fn grow(area: Option<Area>, r: &Rect) -> Option<Area> {
+    let (x0, y0, x1, y1) = (r.x as f32, r.y as f32, (r.x + r.w) as f32, (r.y + r.h) as f32);
+    Some(area.map_or([x0, y0, x1, y1], |a| [a[0].min(x0), a[1].min(y0), a[2].max(x1), a[3].max(y1)]))
+}
+
+fn union(a: Option<Area>, b: Option<Area>) -> Option<Area> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some([a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]),
+        (a, b) => a.or(b),
+    }
+}
+
+/// What an update added or reworded since `before`, by the clickable boxes the layout gave (`targets`). None when
+/// nothing was, or when there was no board before (one just opened). One pass over each board and the boxes.
+fn changed_area(before: Option<&Graph>, after: &Graph, targets: &[Rect]) -> Option<Changed> {
+    let before: HashMap<&str, &str> = before?.nodes.iter().map(|n| (n.id.as_str(), n.label.as_str())).collect();
+    let how: HashMap<&str, bool> = after
+        .nodes
+        .iter()
+        .filter_map(|n| match before.get(n.id.as_str()) {
+            None => Some((n.id.as_str(), true)),
+            Some(was) if *was != n.label => Some((n.id.as_str(), false)),
+            Some(_) => None,
+        })
+        .collect();
+    if how.is_empty() {
+        return None;
+    }
+    let mut out = Changed::default();
+    for r in targets {
+        match how.get(r.id.as_str()) {
+            Some(true) => out.added = grow(out.added, r),
+            Some(false) => out.reworded = grow(out.reworded, r),
+            None => {}
+        }
+    }
+    (out != Changed::default()).then_some(out)
+}
+
+/// The nodes written last on a board opened from its file, as if just added: the newest few by their number
+/// (ids n1, n2, … count up as the board is written), where they are laid out.
+fn newest_area(graph: &Graph, targets: &[Rect]) -> Option<Changed> {
+    const NEWEST: usize = 3;
+    let number = |id: &str| id.strip_prefix('n').and_then(|n| n.parse::<u64>().ok());
+    let mut ids: Vec<(u64, &str)> = graph.nodes.iter().filter_map(|n| Some((number(&n.id)?, n.id.as_str()))).collect();
+    ids.sort_unstable();
+    let newest: HashSet<&str> = ids.iter().rev().take(NEWEST).map(|(_, id)| *id).collect();
+    let added = targets.iter().filter(|r| newest.contains(r.id.as_str())).fold(None, grow)?;
+    Some(Changed { added: Some(added), reworded: None })
+}
+
+/// Whether `area` of the board is all in view in `v`, within the free part of the canvas (`free`: left, top, width,
+/// height in screen points).
+fn shows(v: View, free: [f32; 4], area: Area) -> bool {
+    let [left, top, w, h] = free;
+    area[0] >= v.x + left / v.k && area[1] >= v.y + top / v.k && area[2] <= v.x + (left + w) / v.k && area[3] <= v.y + (top + h) / v.k
+}
+
+/// Whether `area` fits in the free part of the canvas at scale `k`, with the margin around it.
+fn fits(area: Area, free: [f32; 4], k: f32) -> bool {
+    (area[2] - area[0]) * k + 2.0 * READING_MARGIN <= free[2] && (area[3] - area[1]) * k + 2.0 * READING_MARGIN <= free[3]
+}
+
+/// A view at scale `k` showing `area` in the free part of the canvas: centred if it fits; else from its start (top
+/// left), or from its end when `end`, for what was just written at the bottom.
+fn reading_view(area: Area, free: [f32; 4], k: f32, end: bool) -> View {
+    let [left, top, w, h] = free;
+    let margin = READING_MARGIN / k;
+    let along = |a0: f32, a1: f32, start: f32, room: f32, end: bool| {
+        if (a1 - a0) * k + 2.0 * READING_MARGIN <= room {
+            (a0 + a1) / 2.0 - (start + room / 2.0) / k
+        } else if end {
+            a1 + margin - (start + room) / k
+        } else {
+            a0 - margin - start / k
+        }
+    };
+    View { k, x: along(area[0], area[2], left, w, false), y: along(area[1], area[3], top, h, end) }
+}
+
+/// Where the automatic view goes when it may read a long board (desktop, drawing live; [`Ink::auto_reads`]). `cur`
+/// is where it is going now, `inside` whether the whole board's new bounds are in it, `fit_k` the scale the whole board
+/// fits at. A board readable whole is fitted as before. Otherwise what this update wrote is read: all of it if it fits at
+/// [`READING_ZOOM`], else what was added, from its end, as the newest is at the end; else what was reworded. A view
+/// that already shows it readably stays. With nothing written (a tidy, a page turned) a readable view stays.
+fn auto_view(cur: View, inside: bool, fit_k: f32, changed: Option<&Changed>, free: [f32; 4]) -> Option<View> {
+    let readable = cur.k >= READABLE_ZOOM;
+    if fit_k >= READABLE_ZOOM {
+        return inside.then_some(cur);
+    }
+    let Some(changed) = changed else { return (inside || readable).then_some(cur) };
+    let (area, end) = focus(changed, free)?;
+    if readable && shows(cur, free, area) {
+        return Some(cur);
+    }
+    Some(reading_view(area, free, READING_ZOOM, end))
+}
+
+/// What of an update the view reads: all of it if it fits at [`READING_ZOOM`], else what was added, from its end (the
+/// newest is at the end), else what was reworded; and whether from its end.
+fn focus(changed: &Changed, free: [f32; 4]) -> Option<(Area, bool)> {
+    let all = union(changed.added, changed.reworded)?;
+    Some(if fits(all, free, READING_ZOOM) {
+        (all, false)
+    } else if let Some(added) = changed.added {
+        (added, true)
+    } else {
+        (all, false)
+    })
+}
+
+/// Where "back to the latest" goes: on a long board read live ([`Ink::auto_reads`], fitting whole below
+/// [`READABLE_ZOOM`]) what was last written, at [`READING_ZOOM`]; else the whole board (None).
+fn latest_view(auto_reads: bool, fit_k: f32, changed: Option<&Changed>, free: [f32; 4]) -> Option<View> {
+    if !auto_reads || fit_k >= READABLE_ZOOM {
+        return None;
+    }
+    let (area, end) = focus(changed?, free)?;
+    Some(reading_view(area, free, READING_ZOOM, end))
 }
 
 /// Whether a closed shape holds a point, by counting crossings.
@@ -843,7 +1000,7 @@ impl Ink {
 
     /// Take a new board: keep ink whose piece survives, redraw the rest stroke by stroke.
     fn update(&mut self, graph: &Graph, batch: u64) -> usize {
-        self.graph = Some(graph.clone());
+        let before = self.graph.replace(graph.clone());
         let mut layout = self.board.layout(graph, &mut first_diagram);
         if !self.reading && !self.by_hand {
             let [left, top, right, bottom] = self.insets;
@@ -873,6 +1030,7 @@ impl Ink {
                 self.selected = None;
             }
         }
+        self.changed = changed_area(before.as_ref(), graph, &self.targets);
         self.follow(&layout.bounds);
         self.extent = layout.bounds;
         self.keep_mini();
@@ -983,6 +1141,8 @@ impl Ink {
         self.board = StableLayout::default();
         self.next_tidy_batch += 1;
         let batch = u64::MAX - self.next_tidy_batch;
+        // Everything moves: what was written last is no longer where it was.
+        self.changed = None;
         self.show_latest();
         self.update(&graph, batch);
     }
@@ -1252,9 +1412,13 @@ impl Ink {
         self.hints = None;
         self.view = None;
         self.reading = false;
+        self.overview = false;
+        self.opened = true;
         self.glide = None;
         self.drag = None;
         self.extent = BoardBounds::default();
+        // An opened board is shown whole: nothing on it is new.
+        self.graph = None;
         self.generation += 1;
         self.rebuilding = None;
         self.board = StableLayout::default();
@@ -1306,11 +1470,13 @@ impl Ink {
     /// The controls float somewhere new: unless the user chose the view, fit the board between them.
     fn set_insets(&mut self, insets: [f32; 4]) {
         if self.insets != insets {
-            if !self.reading {
+            self.insets = insets;
+            // A long board read where the talk is stays there; otherwise the board is fitted between the controls again.
+            let reading_long = self.view.is_some_and(|v| v.k >= READABLE_ZOOM) && self.auto_reads() && self.fit().k < READABLE_ZOOM;
+            if !self.reading && !reading_long {
                 self.glide_from_here();
                 self.view = None;
             }
-            self.insets = insets;
         }
     }
 
@@ -1367,12 +1533,14 @@ impl Ink {
         // Someone looking around keeps their view while what is new shows in it, or while they are still
         // moving about; after that, new ink out of sight brings the view back to follow the talk.
         if self.reading {
+            // Having moved the view, they no longer ask for the whole board.
+            self.overview = false;
             if inside || self.touched.elapsed() < READ_HOLD {
                 return;
             }
             self.reading = false;
         }
-        let view = inside.then_some(cur);
+        let view = if self.auto_reads() { auto_view(cur, inside, self.fit().k, self.changed.as_ref(), self.free()) } else { inside.then_some(cur) };
         if view.map(|v| v.k) != self.view.map(|v| v.k) {
             self.zoomed_at = Instant::now();
         }
@@ -1380,6 +1548,35 @@ impl Ink {
             self.glide_from_here();
         }
         self.view = view;
+    }
+
+    /// A meeting just opened, its canvas now sized: a long board (whole below [`READABLE_ZOOM`]) is read where it was
+    /// last written rather than shown whole at 7% (a 40-minute meeting, 273 nodes, 2026-12-18). Not once the view was
+    /// moved or the whole board asked for, nor in a replay, on an imported page or on the iPad ([`Ink::auto_reads`]).
+    fn read_opened(&mut self) {
+        if !self.opened || f32::from(self.canvas.size.width) < 1.0 || f32::from(self.canvas.size.height) < 1.0 {
+            return;
+        }
+        self.opened = false;
+        if self.view.is_some() || self.reading || self.graph.is_none() {
+            return;
+        }
+        let newest = self.graph.as_ref().and_then(|g| newest_area(g, &self.targets));
+        self.view = latest_view(self.auto_reads(), self.fit().k, newest.as_ref(), self.free());
+        self.changed = newest;
+    }
+
+    /// Whether the automatic view may read a long board where the talk is rather than fit all of it: on the desktop,
+    /// drawing live. Not when the user asked for the whole board, in a replay, on an imported page, or on the iPad.
+    fn auto_reads(&self) -> bool {
+        !self.overview && !self.replaying && self.page.is_none() && !crate::platform::ipad_layout()
+    }
+
+    /// The part of the canvas the controls leave free: left, top, width and height in screen points.
+    fn free(&self) -> [f32; 4] {
+        let [left, top, right, bottom] = self.insets;
+        let (w, h) = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
+        [left, top, (w - left - right).max(1.0), (h - top - bottom).max(1.0)]
     }
 
     /// Zoom around a point on the canvas, as the current app does.
@@ -1403,9 +1600,21 @@ impl Ink {
         !(e.x0 as f32 >= x0 && e.y0 as f32 >= y0 && e.x1 as f32 <= x1 && e.y1 as f32 <= y1)
     }
 
+    /// Back to the latest: the whole board, or on a long one drawn live, what was last written, readably, at once rather
+    /// than the whole board shrunk until the next line (2026-12-18: 186% to 12% for a minute).
     fn show_latest(&mut self) {
         self.glide_from_here();
         self.reading = false;
+        self.overview = false;
+        self.view = latest_view(self.auto_reads(), self.fit().k, self.changed.as_ref(), self.free());
+        self.zoomed_at = Instant::now();
+    }
+
+    /// The whole board, however small, until the user moves the view (Fit, Ctrl+0).
+    fn show_whole(&mut self) {
+        self.glide_from_here();
+        self.reading = false;
+        self.overview = true;
         self.view = None;
         self.zoomed_at = Instant::now();
     }
@@ -1816,12 +2025,14 @@ const REINDEX_AFTER: Duration = Duration::from_secs(10);
 
 /// What the board model is doing. Kept as a state and put in words when shown, so it follows the
 /// interface language; once the model is ready there is nothing to say.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum ModelStatus {
     Quiet,
     Starting,
     Loading,
     NoModel,
+    /// The local model was started and did not come up: no longer loading, and the way to fix it is offered.
+    Failed,
 }
 
 impl ModelStatus {
@@ -1831,6 +2042,31 @@ impl ModelStatus {
             ModelStatus::Starting => Some(t("starting")),
             ModelStatus::Loading => Some(t("loading-the-board-model")),
             ModelStatus::NoModel => Some(t("choose-a-board-model-to")),
+            ModelStatus::Failed => Some(t("board-model-did-not-start")),
+        }
+    }
+
+    /// Retry was asked for: a model that did not start is starting again, not in use, until the agent says.
+    fn retried(self) -> ModelStatus {
+        if self == ModelStatus::Failed {
+            ModelStatus::Starting
+        } else {
+            self
+        }
+    }
+
+    /// Where the status goes on word from the agent. A start that failed stops it saying the model is loading,
+    /// which it otherwise said until the next line was drawn.
+    fn after(self, update: &Update) -> ModelStatus {
+        match update {
+            Update::Loading => ModelStatus::Loading,
+            Update::Ready | Update::Drawn { .. } => ModelStatus::Quiet,
+            Update::NoModel => ModelStatus::NoModel,
+            Update::Failed { message, .. } if alcyo_agent::no_model(message) => ModelStatus::NoModel,
+            Update::StartFailed(_) => ModelStatus::Failed,
+            // The first start went wrong some other way, before anything came up.
+            Update::Broken(_) if matches!(self, ModelStatus::Starting | ModelStatus::Loading) => ModelStatus::Failed,
+            _ => self,
         }
     }
 }
@@ -2573,6 +2809,8 @@ struct Workbench {
     typing: Vec<Typing>,
     /// Lines typed in since the meeting opened, which settle from grey to ink as they finish.
     typed: Vec<usize>,
+    /// Lines asked for by hand, and those of them that drew nothing.
+    asked: AskedByHand,
     pdfium: PathBuf,
     /// Where the stroke data is, for work that needs its own copy.
     hanzi: HanziSource,
@@ -2610,6 +2848,10 @@ struct Workbench {
     data: PathBuf,
     /// Nothing can draw yet, so opening the app leads to choosing a model.
     needs_model: bool,
+    /// The model whose download failed last, whose row offers to retry it.
+    download_failed: Option<String>,
+    /// Why that download stopped, as the words said for it ([`download_why`]).
+    download_why: Option<&'static str>,
     notice: Option<String>,
     /// The iPad's floating board (Picture in Picture).
     ipad_float: ipad_float::Float,
@@ -3160,6 +3402,25 @@ fn read_import(source: ImportSource, vision: Option<Vision>, library: &std::path
     Ok(ImportPreview { name, pages: imported.pages, title: imported.title, note, details, ready })
 }
 
+/// A meeting's title as it is shown. One no one has named is kept as `UNTITLED`, in English: the file keeps that
+/// whatever the language, and it is what tells a meeting that names itself from its board apart, so only the
+/// showing of it follows the interface's language.
+pub(crate) fn shown_title(title: &str) -> String {
+    if title.trim().is_empty() || title == alcyo_meetings::UNTITLED {
+        t("quick-action-untitled").to_string()
+    } else {
+        title.to_string()
+    }
+}
+
+/// The title typed over a meeting's `current` one, to keep: none when it is empty, the same, or the untitled name
+/// as it is shown (`shown_untitled`), which kept would stop the meeting naming itself from its board.
+fn renamed_to(current: &str, typed: &str, shown_untitled: &str) -> Option<String> {
+    let typed = typed.trim();
+    let untouched = typed == current || (current == alcyo_meetings::UNTITLED && typed == shown_untitled);
+    (!typed.is_empty() && !untouched).then(|| typed.to_string())
+}
+
 fn gigabytes(bytes: u64) -> String {
     format!("{:.1} GB", bytes as f64 / 1e9)
 }
@@ -3187,6 +3448,141 @@ fn also_note(line: &serde_json::Value) -> Option<String> {
         })
         .collect();
     (!names.is_empty()).then(|| ta!("also-speaking", names = names.join(t("list-separator"))))
+}
+
+/// Why the board model could not draw a line, as far as what to offer next goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LineFailure {
+    /// No board model is chosen: choosing one is the way on, not trying again.
+    NoModel,
+    /// The local model was not there to answer (stopped, ended, restarting).
+    Unavailable,
+    /// The local model was started and did not come up: said plainly, with the way to its settings.
+    DidNotStart,
+    Other,
+}
+
+/// What a board model's download that stopped says, as the key of its words: the network, the disk, a file that
+/// failed its check, or, when that cannot be told, a plain word that it did not finish. Each says what is kept and
+/// what Retry does.
+fn download_why(error: &str) -> &'static str {
+    let lower = error.to_lowercase();
+    let any = |signs: &[&str]| signs.iter().any(|sign| lower.contains(sign));
+    if any(&["not enough disk space", "no space left", "disk full", "os error 28", "os error 112", "os error 39"]) {
+        "model-download-no-space"
+    } else if any(&["failed verification"]) {
+        "model-download-check-failed"
+    } else if any(&["all download sources failed", "dns", "failed to lookup", "resolve", "connect", "timed out", "timeout", "unreachable", "network", "os error 51", "os error 60", "os error 61", "os error 65", "os error 101", "os error 110", "os error 111", "os error 113", "broken pipe", "reset by peer"]) {
+        "model-download-offline"
+    } else {
+        "model-download-failed"
+    }
+}
+
+/// `text` with no user or password left in an address in it (`scheme://user:pass@host` → `scheme://host`), for the
+/// log.
+fn without_credentials(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (head, tail) = rest.split_at(at + 3);
+        out.push_str(head);
+        let end = tail.find(|c: char| c == '/' || c.is_whitespace()).unwrap_or(tail.len());
+        rest = match tail[..end].rfind('@') {
+            Some(user) => &tail[user + 1..],
+            None => tail,
+        };
+    }
+    out.push_str(rest);
+    out
+}
+
+fn line_failure(message: &str) -> LineFailure {
+    if alcyo_agent::no_model(message) {
+        LineFailure::NoModel
+    } else if alcyo_agent::unavailable(message) {
+        LineFailure::Unavailable
+    } else if alcyo_agent::did_not_start(message) {
+        LineFailure::DidNotStart
+    } else {
+        LineFailure::Other
+    }
+}
+
+/// Why a line asked for by hand put nothing new on the board, said lightly under it: the board stays as it was, and
+/// without a word it read as if nothing had happened (blank.png).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum DrewNothing {
+    /// The model gave nothing to draw for it, or only what was there already, which is left out.
+    NothingNew,
+    /// It answered, but the board came out the same: what the line says is there already.
+    AlreadyThere,
+}
+
+impl DrewNothing {
+    /// What an answer to a line came to: `ops` as the model's operations reached the window, and whether the board
+    /// they made differs from the one before.
+    fn of(ops: &str, changed: bool) -> Option<DrewNothing> {
+        if ops.trim().is_empty() {
+            Some(DrewNothing::NothingNew)
+        } else if !changed {
+            Some(DrewNothing::AlreadyThere)
+        } else {
+            None
+        }
+    }
+
+    fn text(self) -> &'static str {
+        match self {
+            DrewNothing::NothingNew => t("nothing-new-to-draw-from-line"),
+            DrewNothing::AlreadyThere => t("line-already-on-the-board"),
+        }
+    }
+}
+
+/// Lines asked of the board model by hand, typed or drawn again, by meeting and line id, until it answers; and those
+/// whose answer drew nothing, which say so. Lines heard while listening are left out: many draw nothing, as they
+/// should, and a note under each would be noise.
+#[derive(Default)]
+struct AskedByHand {
+    waiting: Vec<(String, String)>,
+    drew_nothing: Vec<(String, String, DrewNothing)>,
+}
+
+impl AskedByHand {
+    /// Kept short: only the last few lines asked for matter.
+    const KEPT: usize = 32;
+
+    fn ask(&mut self, meeting: &str, line: &str) {
+        self.drew_nothing.retain(|(m, l, _)| !(m == meeting && l == line));
+        self.waiting.push((meeting.to_string(), line.to_string()));
+        if self.waiting.len() > Self::KEPT {
+            self.waiting.remove(0);
+        }
+    }
+
+    /// The model answered these lines: any of them asked by hand that drew nothing says so.
+    fn answered(&mut self, meeting: &str, lines: &[Option<String>], outcome: Option<DrewNothing>) {
+        for line in lines.iter().flatten() {
+            let Some(at) = self.waiting.iter().position(|(m, l)| m == meeting && l == line) else { continue };
+            self.waiting.remove(at);
+            if let Some(outcome) = outcome {
+                self.drew_nothing.push((meeting.to_string(), line.clone(), outcome));
+                if self.drew_nothing.len() > Self::KEPT {
+                    self.drew_nothing.remove(0);
+                }
+            }
+        }
+    }
+
+    /// The model could not answer them: the failure is said on the line instead.
+    fn failed(&mut self, meeting: &str, lines: &[Option<String>]) {
+        self.answered(meeting, lines, None);
+    }
+
+    fn note(&self, meeting: &str, line: &str) -> Option<DrewNothing> {
+        self.drew_nothing.iter().find(|(m, l, _)| m == meeting && l == line).map(|(_, _, d)| *d)
+    }
 }
 
 fn line_note(line: &serde_json::Value, model_loading: bool) -> String {
@@ -3421,7 +3817,7 @@ impl Workbench {
         let last = self.live.lines.iter().rev().find(|l| !l["manual"].as_bool().unwrap_or(false) && !alcyo_meetings::is_gone(l));
         let field = |key: &str| last.and_then(|l| l[key].as_str()).unwrap_or_default().to_string();
         Some(crate::live_activity::Shown {
-            title: self.live.title().to_string(),
+            title: shown_title(self.live.title()),
             speaker: field("speaker"),
             line: field("text"),
             paused: self.paused || by_system,
@@ -3503,7 +3899,7 @@ impl Workbench {
         if !self.editable() {
             return;
         }
-        let title = self.live.title().to_string();
+        let title = shown_title(self.live.title());
         self.title_input.update(cx, |state, cx| {
             state.set_value(title, window, cx);
             state.focus(window, cx);
@@ -3517,8 +3913,8 @@ impl Workbench {
         if !std::mem::take(&mut self.editing_title) {
             return;
         }
-        let title = self.title_input.read(cx).value().trim().to_string();
-        if !title.is_empty() && title != self.live.title() {
+        let typed = self.title_input.read(cx).value().to_string();
+        if let Some(title) = renamed_to(self.live.title(), &typed, t("quick-action-untitled")) {
             self.live.set_title(&title);
         }
         window.focus(&self.focus, cx);
@@ -3846,10 +4242,12 @@ impl Workbench {
         }
         while let Ok(event) = self.pipeline.events.try_recv() {
             changed = true;
+            if let Event::Agent(update) = &event {
+                self.status = self.status.after(update);
+            }
             match event {
                 Event::Agent(Update::Loading) => {
                     alcyo_diag::event("model.compile_cache", serde_json::json!({ "hit": shaders_ready(&self.models) }));
-                    self.status = ModelStatus::Loading;
                     self.preparing = Some(Preparing { started: Instant::now(), first_time: !shaders_ready(&self.models), done: 0, total: 0, dismissed: false });
                 }
                 Event::Agent(Update::Preparing { done, total }) => {
@@ -3862,12 +4260,16 @@ impl Workbench {
                         note_shaders_ready(&self.models);
                         self.storage.changed();
                     }
-                    self.status = ModelStatus::Quiet;
                     self.needs_model = false;
+                }
+                // Said in the status (`ModelStatus::after`), which offers the model's settings; why is in the log,
+                // and on the board with the line that was waiting.
+                Event::Agent(Update::StartFailed(message)) => {
+                    self.preparing = None;
+                    eprintln!("the board model did not start: {message}");
                 }
                 Event::Agent(Update::NoModel) => {
                     self.preparing = None;
-                    self.status = ModelStatus::NoModel;
                     self.needs_model = true;
                     if !self.live.has_content() {
                         self.panel = Panel::Settings;
@@ -3946,21 +4348,28 @@ impl Workbench {
                     let memory = ink.board.snapshot();
                     drop(ink);
                     self.offer_topic_board(&graph);
+                    let outcome = DrewNothing::of(&ops, graph != self.live.graph);
+                    self.asked.answered(self.live.id(), &ids, outcome);
                     self.live.model_drew(&spoken(&lines, &ids), graph, memory, &ops, llm_ms);
-                    self.status = ModelStatus::Quiet;
                 }
                 Event::Agent(Update::Failed { meeting, message, lines, ids }) => {
                     if meeting != self.session().meeting() {
                         continue;
                     }
                     eprintln!("model failed: {message}");
+                    self.asked.failed(self.live.id(), &ids);
                     self.live.model_failed(&spoken(&lines, &ids));
                     // The local model not being there (stopped, ended, restarting) is said plainly; the details are in
-                    // the log above, not an address and an error number on the board.
-                    self.notice = Some(if alcyo_agent::unavailable(&message) {
-                        t("local-model-missed-lines").to_string()
-                    } else {
-                        crate::ta!("the-model-did-not-answer", error = format!("{message}"))
+                    // the log above, not an address and an error number on the board. With no model chosen at all,
+                    // trying again cannot help: the way on is to choose one, which the status and the line offer.
+                    self.notice = Some(match line_failure(&message) {
+                        LineFailure::NoModel => {
+                            self.needs_model = true;
+                            t("no-board-model-line-kept").to_string()
+                        }
+                        LineFailure::Unavailable => t("local-model-missed-lines").to_string(),
+                        LineFailure::DidNotStart => t("board-model-did-not-start-line").to_string(),
+                        LineFailure::Other => crate::ta!("the-model-did-not-answer", error = format!("{message}")),
                     });
                 }
                 Event::Agent(Update::WrappedUp { meeting }) => {
@@ -4025,7 +4434,9 @@ impl Workbench {
                 Event::Agent(Update::Broken(message)) | Event::Failed(message) => {
                     self.preparing = None;
                     eprintln!("failed: {message}");
-                    self.notice = Some(message);
+                    // The board model not coming up is said plainly, with the way to its settings beside it (the
+                    // notice's button); what llama-server said is in the log above.
+                    self.notice = Some(if alcyo_agent::did_not_start(&message) { t("board-model-did-not-start-retry").to_string() } else { message });
                 }
                 Event::Session(event) => self.session_changed(event),
                 Event::ResumeFailed { attempt, error } => self.resume_failed(attempt, error),
@@ -4632,6 +5043,7 @@ impl Workbench {
         let tools = Tools { marking: ink.marking, mark_tool: ink.mark_tool, circling: ink.circling, cropping: ink.cropping };
         ink.put_tools_down();
         ink.pace = self.replay_speed as f32;
+        ink.replaying = true;
         if total == 0 {
             // No step to grow it from: the board stays as it is.
             ink.open(&self.live.graph, &memory);
@@ -4870,6 +5282,7 @@ impl Workbench {
         ink.open(&self.live.graph, &replay.memory);
         (ink.view, ink.reading) = replay.view;
         ink.pace = 1.0;
+        ink.replaying = false;
         // The tool in hand before the replay is taken up again.
         let Tools { marking, mark_tool, circling, cropping } = replay.tools;
         (ink.marking, ink.mark_tool, ink.circling, ink.cropping) = (marking, mark_tool, circling, cropping);
@@ -4903,8 +5316,77 @@ impl Workbench {
     }
 
     /// The meeting is captured on the click, so what goes on while the dialog is open stays out of the file.
+    /// Why the recording cannot be exported as a WAV now: none was kept, or it is still being kept (while listening,
+    /// and for a moment after, until its file is finished).
+    fn wav_blocked(&self) -> Option<&'static str> {
+        // No recording names the switch that keeps one where it is set: the iPad's settings call it otherwise.
+        wav_blocked_by(self.keeping.is_some() || self.pipeline.writing_sound(), !self.live.audio().is_empty()).map(|key| t(if key == "recording-wav-none" && crate::platform::ipad_layout() { "ipad-recording-wav-none" } else { key }))
+    }
+
+    /// Where the save panel opens: where the last export went, else Documents, else home.
+    fn export_directory(&self) -> PathBuf {
+        self.export_dir.clone().unwrap_or_else(|| {
+            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map_or_else(|| self.data.clone(), PathBuf::from);
+            Some(home.join("Documents")).filter(|d| d.is_dir()).unwrap_or(home)
+        })
+    }
+
+    /// The recording alone as a WAV, from its kept files a packet at a time, away from the window: no board is
+    /// frozen, the board goes on as it is meanwhile. On the iPad the share sheet takes it, as any export.
+    fn start_wav_export(&mut self, cx: &mut Context<Self>) {
+        let kind = ExportKind::Wav;
+        if let Some(why) = self.wav_blocked() {
+            self.exported = Some(Exported::Failed(why.to_string()));
+            cx.notify();
+            return;
+        }
+        let (files, hushed) = (self.sound_files(), self.live.hushed());
+        // The meeting's own file, wherever the store keeps it, is never written over.
+        let own = self.store.as_ref().and_then(|s| s.meeting_paths(self.live.id()).ok()).map(|(file, _)| file);
+        let answer = cx.prompt_for_new_path(&self.export_directory(), Some(&alcyo_export::file_name(kind, self.live.title())));
+        self.exporting = Some(kind);
+        self.exported = None;
+        cx.spawn(async move |this, cx| {
+            let chosen = match answer.await {
+                Ok(Ok(chosen)) => chosen,
+                Ok(Err(error)) => {
+                    let _ = this.update(cx, |this, cx| this.finish_export(Some(Exported::Failed(format!("{error:#}"))), cx));
+                    return;
+                }
+                Err(_) => None,
+            };
+            let Some(path) = chosen else {
+                let _ = this.update(cx, |this, cx| this.finish_export(None, cx));
+                return;
+            };
+            let path = alcyo_export::with_extension(path, kind);
+            let target = path.clone();
+            let written = cx.background_executor().spawn(async move { alcyo_audio::keep::wav::write_wav(&files, &hushed, &target, &own.iter().map(PathBuf::as_path).collect::<Vec<_>>()) }).await;
+            let _ = this.update(cx, |this, cx| {
+                let result = match written {
+                    Ok(_) => {
+                        this.export_dir = path.parent().map(PathBuf::from);
+                        crate::platform::share_file(&path);
+                        Exported::Saved { path, text_left_out: false }
+                    }
+                    Err(error) => {
+                        eprintln!("export failed: {error:#}");
+                        Exported::Failed(format!("{error:#}"))
+                    }
+                };
+                this.finish_export(Some(result), cx);
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn start_export(&mut self, kind: ExportKind, cx: &mut Context<Self>) {
         if self.exporting.is_some() {
+            return;
+        }
+        if kind.is_recording() {
+            self.start_wav_export(cx);
             return;
         }
         let images: Vec<Option<alcyo_meetings::PageImage>> = self
@@ -4930,11 +5412,7 @@ impl Workbench {
         // it: a PNG with an SVG, the MP4 with the WebM video (alcyo_export::share).
         let friendly = if crate::platform::SHARE_SHEET { alcyo_export::share::friendly(kind) } else { None };
         let hushed = self.live.hushed();
-        let directory = self.export_dir.clone().unwrap_or_else(|| {
-            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map_or_else(|| self.data.clone(), PathBuf::from);
-            Some(home.join("Documents")).filter(|d| d.is_dir()).unwrap_or(home)
-        });
-        let answer = cx.prompt_for_new_path(&directory, Some(&alcyo_export::file_name(kind, self.live.title())));
+        let answer = cx.prompt_for_new_path(&self.export_directory(), Some(&alcyo_export::file_name(kind, self.live.title())));
         self.exporting = Some(kind);
         self.exported = None;
         cx.spawn(async move |this, cx| {
@@ -5157,7 +5635,17 @@ impl Workbench {
                 }
             }
             Ok(Outcome::Cancelled) => self.form.note = Some(t("paused-download-again-to-continue").into()),
-            Err(error) => self.form.note = Some(error),
+            Err(error) => {
+                // Why, in words a person can act on; the error itself stays in this computer's log, its addresses
+                // without any user or password in them.
+                let why = download_why(&error);
+                eprintln!("model download failed: {}", without_credentials(&error));
+                alcyo_diag::event("model.download_failed", serde_json::json!({ "model": id, "why": why, "error": without_credentials(&error) }));
+                self.form.note = Some(t(why).to_string());
+                // Its row says Retry, which goes on from what was downloaded.
+                self.download_failed = Some(id.to_string());
+                self.download_why = Some(why);
+            }
         }
     }
 
@@ -5368,7 +5856,18 @@ impl Workbench {
         cx.notify();
     }
 
+    /// The size of the board model still to get, when none is here and no remote model draws: the recommended one's.
+    pub(super) fn board_model_to_get(&self) -> Option<String> {
+        let remote = self.form.saved.enabled && self.form.saved.is_complete();
+        if remote || alcyo_models::current(&self.models).is_some() {
+            return None;
+        }
+        alcyo_models::catalog().into_iter().find(|m| m.id == alcyo_models::recommended()).map(|m| gigabytes(m.size))
+    }
+
     fn start_download(&mut self, model: Model, cx: &mut Context<Self>) {
+        self.download_failed = None;
+        self.download_why = None;
         self.begin_download(model);
         cx.notify();
     }
@@ -5531,6 +6030,15 @@ impl Workbench {
         }
     }
 
+    /// Retry a board model that did not start: it is started again now, by the session, which says Loading and then
+    /// that it is up or did not start. Until then it is starting, not in use. Nothing of its file or the settings is
+    /// touched.
+    fn start_model_again(&mut self, cx: &mut Context<Self>) {
+        self.session().start_again();
+        self.status = self.status.retried();
+        cx.notify();
+    }
+
     fn apply_backend(&mut self) {
         if !self.forced_backend {
             // On the iPad another board model takes over at once, without asking: the one in use stops and gives its
@@ -5551,6 +6059,10 @@ impl Workbench {
             // The agent says Ready only when it starts, so a remote model saved later would leave the
             // workbench waiting for a model it already has.
             self.needs_model = matches!(backend, Backend::NoModel);
+            // Another model, or the same one set up again: it is started afresh when a line needs it.
+            if self.status == ModelStatus::Failed {
+                self.status = ModelStatus::Quiet;
+            }
             self.session().set_backend(backend);
         }
     }
@@ -5703,6 +6215,9 @@ impl Workbench {
         self.transcript_focus_row = None;
         self.transcript_follow = true;
         self.transcript_scrolled.set(false);
+        // Redraws on their way, failed or put off belong to the meeting left: none shows against this one's lines,
+        // whose own boards still behind are kept with them ([`alcyo_meetings::edit::behind`]).
+        self.edit = Default::default();
         self.live = live;
         self.live.adopt_summary_source(&fingerprint_of(&self.live));
         self.show_page_image();
@@ -6092,7 +6607,7 @@ impl Workbench {
             Some(when) => when,
             None => String::new(),
         };
-        let title = if title.trim().is_empty() { t("quick-action-untitled").to_string() } else { title };
+        let title = shown_title(&title);
         Some(crate::quick_actions::Recent { id, title, subtitle })
     }
 
@@ -7278,7 +7793,7 @@ impl Workbench {
     }
 
     fn fit_board(&mut self, cx: &mut Context<Self>) {
-        self.ink.borrow_mut().show_latest();
+        self.ink.borrow_mut().show_whole();
         cx.notify();
     }
 
@@ -7815,6 +8330,11 @@ impl Workbench {
     /// Every line the board model could not draw, sent again in the order they were said, each as its own button
     /// sends it.
     fn retry_all_lines(&mut self, cx: &mut Context<Self>) {
+        // With no board model every one would fail again at once: the model's settings instead, as for one line.
+        if self.needs_model {
+            self.open_model_settings(cx);
+            return;
+        }
         for index in not_drawn_lines(&self.live.lines) {
             self.retry_line(index, cx);
         }
@@ -7847,15 +8367,24 @@ impl Workbench {
                 .cursor_pointer()
                 .active(|d| d.opacity(0.7))
                 .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(rgb(pal().danger)).child(ta!("not-drawn-count", n = n)))
-                .child(div().flex_none().flex().items_center().gap_1().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(pal().accent)).when(ipad, |d| d.child(icon("ipad/redo").size(px(15.)))).child(t("draw-all-again")))
+                .child(div().flex_none().flex().items_center().gap_1().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(pal().accent)).when(ipad && !self.needs_model, |d| d.child(icon("ipad/redo").size(px(15.)))).child(if self.needs_model { t("choose-a-board-model") } else { t("draw-all-again") }))
                 .on_click(cx.listener(|this, _, _, cx| this.retry_all_lines(cx)))
                 .into_any_element(),
         )
     }
 
     fn retry_line(&mut self, index: usize, cx: &mut Context<Self>) {
+        // Sent again with no board model, the line would only fail the same way: where one is chosen opens instead,
+        // and the line stays marked until it can be drawn.
+        if self.needs_model {
+            self.open_model_settings(cx);
+            return;
+        }
         let Some((speaker, text)) = self.live.retry_line(index) else { return };
         let id = self.live.lines.get(index).and_then(|l| l["id"].as_str()).map(str::to_string);
+        if let Some(id) = &id {
+            self.asked.ask(self.live.id(), id);
+        }
         let (meeting, renames) = (self.session().meeting(), self.session().renames_seen());
         let _ = self.pipeline.said.send(Said { id, line: Utterance { speaker, text, pointing: vec![] }, ended: Instant::now(), asr_ms: None, meeting, renames, span: None });
         cx.notify();
@@ -8174,6 +8703,18 @@ impl Workbench {
             .when_some(editing, |d, editing| d.child(editing))
     }
 
+    /// The Enter at the end of the line being typed, clicked: as pressing it (`submit`, which sends nothing empty
+    /// and nothing where the meeting cannot be written to), except while a word is still being composed (IME), whose
+    /// Enter finishes the word and does not send it. The field keeps the keyboard, to type the next line.
+    fn submit_clicked(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use gpui_kit::EntityInputHandler as _;
+        let composing = self.input.update(cx, |state, cx| state.marked_text_range(window, cx).is_some());
+        if !composing {
+            self.submit(window, cx);
+        }
+        self.input.update(cx, |state, cx| state.focus(window, cx));
+    }
+
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.input.read(cx).value().trim().to_string();
         if text.is_empty() || !self.editable() {
@@ -8187,6 +8728,7 @@ impl Workbench {
             cx.notify();
             return;
         }
+        self.asked.ask(self.live.id(), &id);
         let meeting = self.session().meeting();
         let renames = self.session().renames_seen();
         let pointing = self.take_pointing();
@@ -8645,7 +9187,7 @@ impl Workbench {
                     )
                 })
                 .when_some(importing, |d, (share, _)| d.child(import_ui::spin_ring(share, 15., 2.5, false)))
-                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title))
+                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(shown_title(&title)))
                 .map(|d| match (live, when) {
                     (true, _) => d.child(div().flex_none().font_family(theme::MONO).text_meta().text_color(rgb(pal().danger)).child(t("live"))),
                     _ if importing.is_some() => d.child(div().flex_none().font_family(theme::MONO).text_meta().text_color(rgb(if importing.is_some_and(|(_, failed)| failed) { people_ui::orange() } else { pal().faint })).child(match importing {
@@ -8943,15 +9485,19 @@ impl Workbench {
                 content,
             ),
             (ExportKind::Pdf, t("whole-meeting-pdf"), t("a-page-per-board-then"), content),
+            // The recording alone, board or none; why not, when it cannot be had.
+            (ExportKind::Wav, t("recording-wav"), self.wav_blocked().unwrap_or(t("recording-wav-hint")), self.wav_blocked().is_none()),
         ];
         // The whole meeting in real time, with what was said, once there is a recording: as MP4 for chats where the
         // system encodes it (Apple's platforms, Windows), and as WebM for the web everywhere. A Windows without Media
         // Foundation (an N edition) shows the MP4 greyed, saying why.
         if heard {
+            // A video shows the boards: with none drawn on, as a meeting only heard and written down, it cannot be made.
+            let video = self.live.drawn_on_any_board();
             let at = formats.iter().position(|f| f.0 == ExportKind::Gif).map_or(formats.len(), |i| i + 1);
-            formats.insert(at, (ExportKind::LiveVideo, t("video-webm-sound"), t("video-webm-sound-hint"), content));
+            formats.insert(at, (ExportKind::LiveVideo, t("video-webm-sound"), t("video-webm-sound-hint"), video));
             if ExportKind::Mp4.available() {
-                formats.insert(at, (ExportKind::Mp4, t("video-mp4-sound"), t("video-mp4-sound-hint"), content));
+                formats.insert(at, (ExportKind::Mp4, t("video-mp4-sound"), t("video-mp4-sound-hint"), video));
             } else if alcyo_export::mp4_missing() {
                 formats.insert(at, (ExportKind::Mp4, t("video-mp4-sound"), t("video-mp4-no-media-foundation"), false));
             }
@@ -10370,6 +10916,7 @@ impl Workbench {
                         }
                         b.canvas = bounds;
                         b.dpr = window.scale_factor();
+                        b.read_opened();
                         let started = Instant::now();
                         let uploads_before = b.base.uploads() + b.detail.as_ref().map_or(0, |(t, _)| t.uploads());
                         // Before the first stroke: a big board must not start at full resolution.
@@ -10849,8 +11396,11 @@ impl Workbench {
             _ if self.replay.is_some() || !editable => (String::new(), pal().faint, None),
             // An import says how it stands in its own chip, in the tint: not "Drawing" in red, which reads as listening.
             _ if self.open_import().is_some() => (String::new(), pal().faint, None),
-            _ if !not_drawn.is_empty() => (ta!("not-drawn-count-show", n = not_drawn.len()), pal().danger, not_drawn.last().copied()),
+            // With no board model, choosing one comes before the lines it could not draw: they wait for it.
             _ if self.needs_model => (t("choose-a-board-model").to_string(), pal().warning, None),
+            // A start that failed is what the lines wait on, so it is said first, and opens the model's settings.
+            _ if self.status == ModelStatus::Failed => (t("board-model-did-not-start").to_string(), pal().danger, None),
+            _ if !not_drawn.is_empty() => (ta!("not-drawn-count-show", n = not_drawn.len()), pal().danger, not_drawn.last().copied()),
             _ if waiting > 0 && self.preparing.is_some() => (ta!("count-waiting-for-the-model", n = waiting), pal().warning, None),
             _ if waiting > 1 => (ta!("drawing-count-waiting", n = waiting - 1), pal().recording, None),
             _ if waiting == 1 => (t("drawing-2").to_string(), pal().recording, None),
@@ -10900,7 +11450,7 @@ impl Workbench {
                             .text_ellipsis()
                             .text_title()
                             .when(editable, |d| d.cursor_pointer().hover(|d| d.text_color(rgb(pal().muted))))
-                            .child(self.live.title().to_string())
+                            .child(shown_title(self.live.title()))
                             .when_some(
                                 match (&started, editable) {
                                     (Some(started), true) => Some(format!("{} · {}", ta!("started-at-time", time = started.to_string()), t("click-to-rename"))),
@@ -10980,14 +11530,14 @@ impl Workbench {
                 // Each new word fades in over the last, keyed by what it says.
                 chip(state_text.clone(), state_color, waiting > 0 || matches!(self.status, ModelStatus::Starting | ModelStatus::Loading))
                     .id("board-state")
-                    .when(state_line.is_some() || self.needs_model, |d| d.cursor_pointer().hover(|d| d.bg(rgb(pal().hover))))
+                    .when(state_line.is_some() || self.needs_model || self.status == ModelStatus::Failed, |d| d.cursor_pointer().hover(|d| d.bg(rgb(pal().hover))))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(line) = state_line {
                             this.panel = Panel::Transcript;
                             this.transcript_open = true;
                             this.jumped_line = Some((line, Instant::now()));
-                        } else if this.needs_model {
+                        } else if this.needs_model || this.status == ModelStatus::Failed {
                             this.panel = Panel::Settings;
                             this.settings_tab = SettingsTab::Model;
                         }
@@ -11431,7 +11981,9 @@ impl Workbench {
         // With sound, a line shows once it has been heard, even if it drew nothing.
         let shown_lines = self.replay.as_ref().map_or(self.live.lines.len(), |r| {
             let heard = r.sound.as_ref().map_or(0, |s| lines_heard(&s.lines, s.player.at()));
-            r.player.lines_said(&r.steps).max(heard).min(self.live.lines.len())
+            // At its end every line shows, said after the last step or not; with sound, once the sound has played out.
+            let at_end = r.player.at >= r.player.total && r.sound.as_ref().is_none_or(|s| s.player.at() >= s.player.seconds() - 0.05);
+            alcyo_board::steps::lines_shown(r.player.lines_said(&r.steps), heard, self.live.lines.len(), at_end)
         });
         // For lines kept before they carried their own time: when each was said, as the clock read when the
         // board first changed for it. Such a line that changed nothing on the board has no time.
@@ -11517,7 +12069,13 @@ impl Workbench {
                     Some(n) => format!("{}▍", text.chars().take(n).collect::<String>()),
                     None => text,
                 };
-                let note = if l["failed"].as_bool().unwrap_or(false) || last_waiting == Some(i) { line_note(l, this.preparing.is_some()) } else { String::new() };
+                let note = if l["failed"].as_bool().unwrap_or(false) || last_waiting == Some(i) {
+                    line_note(l, this.preparing.is_some())
+                } else {
+                    // Asked for by hand and drawn as nothing: said, so the board staying as it was is not taken for
+                    // nothing having happened.
+                    l["id"].as_str().filter(|_| !l["ms"].is_null()).and_then(|id| this.asked.note(this.live.id(), id)).map_or(String::new(), |d| d.text().to_string())
+                };
                 // Every line's words keep to one column, under the speaker's name: a line without a speaker too,
                 // and a note such as an imported recording's part or a stretch missing from it.
                 let column = px(if ipad { 32. } else { 28. });
@@ -11610,11 +12168,14 @@ impl Workbench {
                     .when(!note.is_empty() && !manual, |d| {
                         d.child(div().pl(column).text_small().text_color(rgb(if l["failed"].as_bool().unwrap_or(false) { pal().danger } else { pal().faint })).child(note))
                     })
+                    // With no board model, trying again would fail the same way: the button chooses one instead
+                    // (`retry_line`).
                     .when(l["failed"].as_bool().unwrap_or(false) && editable, |d| {
+                        let (label, glyph) = if this.needs_model { (t("choose-a-board-model"), None) } else { (t("draw-it-again"), Some("ipad/redo")) };
                         if crate::platform::ipad_layout() {
-                            return d.child(div().mt_1().flex().child(ipad_dialogs::pill(("retry-line", i), t("draw-it-again"), ipad_dialogs::Look::Plain, Some("ipad/redo")).h(px(36.)).px(px(14.)).text_size(px(13.5)).on_click(cx.listener(move |this, _, _, cx| this.retry_line(i, cx)))));
+                            return d.child(div().mt_1().flex().child(ipad_dialogs::pill(("retry-line", i), label, ipad_dialogs::Look::Plain, glyph).h(px(36.)).px(px(14.)).text_size(px(13.5)).on_click(cx.listener(move |this, _, _, cx| this.retry_line(i, cx)))));
                         }
-                        d.child(div().mt_1().child(button(("retry-line", i), t("draw-it-again")).on_click(cx.listener(move |this, _, _, cx| this.retry_line(i, cx)))))
+                        d.child(div().mt_1().child(button(("retry-line", i), label).on_click(cx.listener(move |this, _, _, cx| this.retry_line(i, cx)))))
                     });
                 let row = if i + 1 == shown_lines && this.typing.iter().any(|typing| typing.line == i) {
                     row.with_animation(("line-in", i), motion::ease(motion::BASE), |d, t| d.relative().top(px(6. * (1. - t))).opacity(t)).into_any_element()
@@ -11773,6 +12334,9 @@ impl Workbench {
         let local_models = alcyo_models::catalog().into_iter().enumerate().map(|(i, model)| {
             let installed = alcyo_models::installed(&model, &self.models);
             let active = !using_remote && current_model.as_ref().is_some_and(|p| p.ends_with(&model.file));
+            let start_failed = self.status == ModelStatus::Failed;
+            // Starting or loading is said as such: In use only once it came up.
+            let starting = matches!(self.status, ModelStatus::Starting | ModelStatus::Loading);
             let busy = self.download.is_some();
             let name = model.label.to_string();
             let size = gigabytes(model.size);
@@ -11799,14 +12363,39 @@ impl Workbench {
                                 .child(div().font_family(theme::MONO).text_small().text_color(rgb(pal().faint)).child(size))
                                 .when(recommended, |d| d.child(div().px(px(theme::space::S)).rounded(px(3.)).bg(rgb(pal().selected)).text_small().text_color(rgb(pal().accent)).child(t("recommended-2")))),
                         )
-                        .when_some(model.note, |d, (en, zh)| d.child(div().text_small().text_color(rgb(pal().muted)).child(if crate::i18n::chinese() { zh } else { en }))),
+                        .when_some(model.note, |d, (en, zh)| d.child(div().text_small().text_color(rgb(pal().muted)).child(if crate::i18n::chinese() { zh } else { en })))
+                        .when(active && start_failed, |d| d.child(div().text_small().text_color(rgb(pal().muted)).child(t("model-did-not-start-hint")))),
                 )
-                .when(active, |d| d.child(div().flex().items_center().gap(px(theme::space::S)).text_small().text_color(rgb(pal().muted)).child(div().size(px(7.)).rounded_full().bg(rgb(pal().accent))).child(t("in-use"))))
+                // In use only once it came up: one that did not start says so, with Retry and the way to its file.
+                .when(active && starting, |d| d.child(div().text_small().text_color(rgb(pal().muted)).child(t("starting"))))
+                .when(active && !start_failed && !starting, |d| d.child(div().flex().items_center().gap(px(theme::space::S)).text_small().text_color(rgb(pal().muted)).child(div().size(px(7.)).rounded_full().bg(rgb(pal().accent))).child(t("in-use"))))
+                .when(active && start_failed, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(theme::space::S))
+                            .child(div().text_small().text_color(rgb(pal().danger)).child(t("model-did-not-start-short")))
+                            .child(button(("retry-model", i), t("vp-retry")).on_click(cx.listener(|this, _, _, cx| this.start_model_again(cx))))
+                            .child(button(("model-storage", i), t("storage")).on_click(cx.listener(|this, _, _, cx| {
+                                this.settings_tab = SettingsTab::Storage;
+                                cx.notify();
+                            }))),
+                    )
+                })
+                // Out of room: the way to what can be cleared, beside Retry.
+                .when(!installed && !busy && self.download_failed.as_deref() == Some(model.id) && self.download_why == Some("model-download-no-space"), |d| {
+                    d.child(button(("model-storage-room", i), t("storage")).on_click(cx.listener(|this, _, _, cx| {
+                        this.settings_tab = SettingsTab::Storage;
+                        cx.notify();
+                    })))
+                })
                 .when(installed && !active, |d| {
                     d.child(button(("use-model", i), t("use")).on_click(cx.listener(move |this, _, _, cx| this.use_model(&action, cx))))
                 })
                 .when(!installed && !busy, |d| {
-                    d.child(button(("get-model", i), t("download")).on_click(cx.listener(move |this, _, _, cx| this.start_download(fetch.clone(), cx))))
+                    let label = if self.download_failed.as_deref() == Some(model.id) { t("vp-retry") } else { t("download") };
+                    d.child(button(("get-model", i), label).on_click(cx.listener(move |this, _, _, cx| this.start_download(fetch.clone(), cx))))
                 })
         }).collect::<Vec<_>>();
         let forced = self.forced_backend;
@@ -12455,11 +13044,14 @@ impl Workbench {
                     .flex_col()
                     .pt_8()
                     .child(div().px_10().pb_3().text_page().font_weight(gpui_kit::FontWeight::MEDIUM).child(t("settings")))
-                    .child(div().mx_10().flex().items_center().gap_1().h(px(40.)).flex_none().border_b_1().border_color(rgb(pal().line)).children(tabs.into_iter().map(|(t, glyph, label)| {
+                    // The tabs wrap onto another row where the window is too narrow for them, so each can be reached.
+                    .child(div().mx_10().flex().flex_wrap().items_center().gap_x_1().flex_none().border_b_1().border_color(rgb(pal().line)).children(tabs.into_iter().map(|(t, glyph, label)| {
                         let on = t == tab;
                         div()
                             .id(label)
-                            .h_full()
+                            .h(px(40.))
+                            .flex_none()
+                            .whitespace_nowrap()
                             .flex()
                             .items_center()
                             .gap(px(theme::space::S))
@@ -12660,6 +13252,7 @@ impl Workbench {
         });
         // Over the board, where a message can't be missed, and never on top of the controls.
         let dismissable = self.notice.is_some();
+        let fix_model = dismissable && self.status == ModelStatus::Failed && !self.needs_model;
         let info = self.info.clone();
         // On the desktop the tidy's details open under the title bar, as information (the iPad's under its pill).
         let tidied_more = (!crate::platform::ipad_layout() && self.tidying.is_none() && self.tidied_by_rule == Some(true)).then(|| self.tidy_said.details());
@@ -12677,9 +13270,12 @@ impl Workbench {
                 .gap_1()
                 .when_some(view_only, |d, text| d.child(float().max_w(px(560.)).px_3().py(px(theme::space::S)).text_ui().child(text)))
                 .when_some(banner, |d, text| {
-                    d.child(
+                    // In a row as wide as the board, so on a narrow board it wraps rather than running off both
+                    // edges (submit.png, 1200 x 760).
+                    d.child(div().w_full().px_3().flex().justify_center().child(
                         float()
                             .max_w(px(560.))
+                            .min_w_0()
                             .pl_3()
                             .pr_1()
                             .py(px(4.))
@@ -12688,6 +13284,13 @@ impl Workbench {
                             .text_color(rgb(pal().danger))
                             .bg(rgb(pal().danger_soft))
                             .child(div().flex_1().min_w_0().py(px(2.)).child(text))
+                            // A start that failed is fixed in the model's settings: the way there, beside why.
+                            .when(fix_model, |d| {
+                                d.child(div().flex_none().child(button("notice-model-settings", t("open-board-model-settings")).on_click(cx.listener(|this, _, _, cx| {
+                                    this.notice = None;
+                                    this.open_model_settings(cx);
+                                }))))
+                            })
                             // What went wrong once can be put away; a meeting still unsaved stays said.
                             .when(dismissable, |d| {
                                 d.child(icon_button("dismiss-notice", "x", t("dismiss")).on_click(cx.listener(|this, _, _, cx| {
@@ -12696,7 +13299,7 @@ impl Workbench {
                                 })))
                             })
                             .when(!dismissable, |d| d.pr_3()),
-                    )
+                    ))
                 })
                 .children(away_notices)
                 .when_some(tidied_more, |d, text| {
@@ -12751,6 +13354,12 @@ impl Workbench {
         // Only before the meeting starts: once listening, its scene is kept (TestFlight 0.36.0, item 5).
         let scene_row = (blank && self.open_import().is_none() && self.store.is_some() && !self.pipeline.listening()).then(|| self.scene_welcome(cx));
         let scene = self.meeting_scene();
+        // Said before the listen button is pressed rather than after, when listening would only be refused.
+        let needs_pack = self.packs_missing();
+        // The board's own width, the window less the panes beside it: on a board too narrow for the welcome's words
+        // (720 x 480 with both panes, tinyfix37-meeting-720.png) the line saying why is left out, its link kept.
+        let board_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if side_shown { SIDE_W } else { 0. };
+        let pack_words = ipad || (board_w * 0.92).min(WELCOME_W) >= 220.;
         let welcome = (blank && self.open_import().is_none()).then(|| {
             let starts: Vec<(String, Vec<String>)> = if scene == alcyo_agent::scene::Scene::General {
                 templates().into_iter().map(|(name, topics)| (name.to_string(), topics)).chain(self.form.saved.templates.iter().cloned()).take(6).collect()
@@ -12766,11 +13375,25 @@ impl Workbench {
             let per_row = if starts.len() % 3 != 1 || starts.len() < 3 { 3.0 } else { 2.0 };
             let card_w = (WELCOME_W - (per_row - 1.0) * 8.0) / per_row;
             let rule = || div().flex_1().h(px(1.)).bg(rgb(pal().line));
-            div().absolute().size_full().flex().items_center().justify_center().pb(px(TOOLS_H + TOOLS_GAP)).child(
+            // On the desktop it keeps above the tools along the bottom: on a short board (1024 x 700, small.png) the
+            // templates ran under them and the headline off the top. It is centred while it fits (the auto margins)
+            // and scrolls from its top when it does not. The iPad's is as it was.
+            div()
+                .id("welcome-area")
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .flex()
+                .flex_col()
+                .items_center()
+                .map(|d| if ipad { d.bottom_0().justify_center().pb(px(TOOLS_H + TOOLS_GAP)) } else { d.bottom(px(TOOLS_H + TOOLS_GAP)).overflow_y_scroll() })
+                .child(
                 // Its words are written over the board, and a stroke may start on them; only its buttons, tapped with
                 // the Pencil too, keep the touch from the board under them.
                 div()
                     .id("welcome")
+                    .when(!ipad, |d| d.flex_none().my_auto().py(px(theme::space::L)))
                     .w(px(WELCOME_W))
                     .max_w(gpui_kit::relative(0.92))
                     .flex()
@@ -12796,6 +13419,37 @@ impl Workbench {
                             .child(dot())
                             .when_some(hint(self.keys.label(Action::Shortcuts), t("all-shortcuts")), |d, h| d.child(h)),
                     )
+                    .when(needs_pack, |d| {
+                        // As wide as the welcome and no wider, one above the other: as a row its width was its words' on
+                        // one line, which the centring cut at both ends on a narrow board (1024 x 700 down to 720 x 480
+                        // with both panes, tinyfix37-meeting1024.png), whatever its words' own bounds.
+                        d.child(
+                            div()
+                                .id("welcome-needs-pack")
+                                .mt(px(theme::space::M))
+                                .w_full()
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap(px(theme::space::S))
+                                .text_small()
+                                .text_color(rgb(pal().muted))
+                                .child(icon("download").size(px(12.)))
+                                .when(pack_words, |d| d.child(div().w_full().text_center().child(t("vp-listen-needs-pack"))))
+                                .child(
+                                    div()
+                                        .id("welcome-choose-packs")
+                                        .occlude()
+                                        .max_w_full()
+                                        .text_center()
+                                        .cursor_pointer()
+                                        .text_color(rgb(pal().accent))
+                                        .hover(|d| d.underline())
+                                        .child(t("vp-choose"))
+                                        .on_click(cx.listener(|this, _, _, cx| this.packs_open_settings(cx))),
+                                ),
+                        )
+                    })
                     .when_some(scene_row, |d, row| d.child(row))
                     .when(self.store.is_some() && !starts.is_empty(), |d| {
                         d.child(
@@ -13252,7 +13906,28 @@ impl Workbench {
                                 )
                             })
                             // Enter is shown as the key it is, beside the hint, rather than spelled out in it.
-                            .child(crate::scribble::field(&self.input, Input::new(&self.input).suffix(div().flex().items_center().h(px(18.)).px(px(5.)).border_1().border_color(rgb(pal().line)).rounded(px(2.)).font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child("Enter")))),
+                            .child(crate::scribble::field(
+                                &self.input,
+                                Input::new(&self.input).suffix(
+                                    div()
+                                        .id("send-line")
+                                        .cursor_pointer()
+                                        .flex()
+                                        .items_center()
+                                        .h(px(18.))
+                                        .px(px(5.))
+                                        .border_1()
+                                        .border_color(rgb(pal().line))
+                                        .rounded(px(2.))
+                                        .font_family(theme::MONO)
+                                        .text_meta()
+                                        .text_color(rgb(pal().faint))
+                                        .child("Enter")
+                                        // Clicked, it is pressed: the field does not take the click to move its caret.
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                        .on_click(cx.listener(|this, _, window, cx| this.submit_clicked(window, cx))),
+                                ),
+                            )),
                     )
                 })
             })
@@ -13594,6 +14269,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 hand_ink: vec![],
                 hand_rub: None,
                 by_hand: false,
+                overview: false,
+                opened: false,
+                replaying: false,
+                changed: None,
                 clips: vec![],
                 clip_images: HashMap::new(),
                 page_src: None,
@@ -13958,6 +14637,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     search_tried: false,
                     typing: vec![],
                     typed: vec![],
+                    asked: AskedByHand::default(),
                     pdfium,
                     hanzi,
                     exporting: None,
@@ -13982,6 +14662,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     check_at,
                     data: update_data,
                     needs_model: false,
+                    download_failed: None,
+                    download_why: None,
                     notice: None,
                     ipad_float: ipad_float::Float::default(),
                     info: None,
@@ -14337,6 +15019,20 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// The recording is offered whatever the board: on a blank one too, and held back only while it is being kept or
+    /// when there is none, saying which.
+    #[test]
+    fn the_recording_is_offered_on_a_blank_board_and_waits_while_kept() {
+        use super::wav_blocked_by;
+        assert_eq!(wav_blocked_by(false, true), None);
+        assert_eq!(wav_blocked_by(true, true), Some("recording-wav-wait"), "listening, or its file still being finished");
+        assert_eq!(wav_blocked_by(true, false), Some("recording-wav-wait"), "the first recording, still being kept");
+        assert_eq!(wav_blocked_by(false, false), Some("recording-wav-none"));
+        for key in ["recording-wav", "recording-wav-wait", "recording-wav-none", "ipad-recording-wav-none", "recording-wav-hint", "exp-wav-short"] {
+            assert_ne!(crate::i18n::t(key), key, "{key} is said");
+        }
+    }
+
     #[test]
     fn a_save_that_failed_once_is_tried_again_and_never_keeps_the_app_open_twice() {
         use super::{closing_saved, Closing};
@@ -14603,6 +15299,128 @@ mod tests {
         }
     }
 
+    /// A long meeting's board read live (2026-12-18: 38 nodes at 300 s fit at 48% on 1360×860, 29% at 11 minutes):
+    /// the view goes to what was just written, at a reading scale, rather than shrinking the whole board out of reading.
+    #[test]
+    fn a_long_board_is_read_where_it_was_just_written() {
+        use super::{auto_view, changed_area, reading_view, shows, Changed, Rect, READABLE_ZOOM, READING_ZOOM};
+        use alcyo_board::graph::{parse_ops, Graph};
+        let mut before = Graph::default();
+        before.apply(&parse_ops("T 「Hygiene」\nL 「Hygiene」 「Corners missed」\nT 「Security」"));
+        let mut after = before.clone();
+        after.apply(&parse_ops("L 「Security」 「Badges not checked」\nR 「Corners missed」 「Some corners missed」"));
+        let id = |label: &str| after.nodes.iter().find(|n| n.label == label).unwrap().id.clone();
+        let rect = |label: &str, y: f64| Rect { id: id(label), x: 0.0, y, w: 200.0, h: 24.0 };
+        let targets = [rect("Hygiene", 0.0), rect("Some corners missed", 40.0), rect("Security", 2000.0), rect("Badges not checked", 2040.0)];
+        let both = changed_area(Some(&before), &after, &targets).unwrap();
+        assert_eq!(both, Changed { added: Some([0.0, 2040.0, 200.0, 2064.0]), reworded: Some([0.0, 40.0, 200.0, 64.0]) });
+        assert_eq!(changed_area(Some(&after), &after, &targets), None, "nothing new");
+        assert_eq!(changed_area(None, &after, &targets), None, "a board just opened is shown whole");
+
+        let free = [0.0, 0.0, 780.0, 760.0];
+        let whole = View { k: 0.29, x: -300.0, y: -100.0 };
+        // An old node reworded far up and a new one at the end: the new one is shown, not only the old.
+        let v = auto_view(whole, false, 0.29, Some(&both), free).unwrap();
+        assert_eq!(v.k, READING_ZOOM);
+        assert!(shows(v, free, both.added.unwrap()), "{v:?}");
+        // Only a middle node reworded, the board's bounds not grown (all of it was in view): still read, not left at 29%.
+        let middle = Changed { added: None, reworded: Some([0.0, 1000.0, 200.0, 1024.0]) };
+        let v = auto_view(whole, true, 0.29, Some(&middle), free).unwrap();
+        assert!(v.k >= READABLE_ZOOM && shows(v, free, middle.reworded.unwrap()), "{v:?}");
+        // Shown already, readably: the view stays.
+        assert_eq!(auto_view(v, true, 0.29, Some(&middle), free), Some(v));
+        // Nothing written: a readable view stays, the whole board stays whole, and one out of view is fitted.
+        assert_eq!(auto_view(v, false, 0.29, None, free), Some(v));
+        assert_eq!(auto_view(whole, true, 0.29, None, free), Some(whole));
+        assert_eq!(auto_view(whole, false, 0.29, None, free), None);
+        // A board readable whole is fitted as before.
+        assert_eq!(auto_view(whole, false, 0.8, Some(&both), free), None);
+
+        // Centred when it fits; when taller than the room, from its start, or its end for what was added.
+        let tall = [0.0, 0.0, 200.0, 3000.0];
+        let start = reading_view(tall, free, READING_ZOOM, false);
+        assert!(start.y < 0.0 && start.y > -50.0, "{start:?}");
+        let end = reading_view(tall, free, READING_ZOOM, true);
+        assert!((end.y + 760.0 / READING_ZOOM - 3000.0) > 0.0 && (end.y + 760.0 / READING_ZOOM - 3000.0) < 50.0, "{end:?}");
+    }
+
+    /// A long meeting opened from its file is read where it was last written: the newest nodes by number, wherever
+    /// they were laid out; a board with nothing numbered has no such place.
+    #[test]
+    fn an_opened_board_is_read_where_it_was_last_written() {
+        use super::{latest_view, newest_area, shows, Rect, READING_ZOOM};
+        use alcyo_board::graph::{parse_ops, Graph};
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「A」\nT 「B」\nL n1 「a1」\nL n2 「b1」\nL n1 「a2」"));
+        // Laid out with the first topic's rows far down: the newest (n5, n4, n3) are where they are, not at the end.
+        let rect = |id: &str, y: f64| Rect { id: id.into(), x: 0.0, y, w: 200.0, h: 24.0 };
+        let targets = [rect("n1", 0.0), rect("n3", 3000.0), rect("n5", 3040.0), rect("n2", 400.0), rect("n4", 440.0)];
+        let newest = newest_area(&g, &targets).unwrap();
+        assert_eq!(newest.added, Some([0.0, 440.0, 200.0, 3064.0]));
+        let free = [0.0, 0.0, 780.0, 760.0];
+        let v = latest_view(true, 0.07, Some(&newest), free).unwrap();
+        assert_eq!(v.k, READING_ZOOM);
+        assert!(shows(v, free, [0.0, 3040.0, 200.0, 3064.0]), "the newest of all, from the end: {v:?}");
+        assert_eq!(latest_view(true, 0.8, Some(&newest), free), None, "readable whole: shown whole");
+        assert_eq!(newest_area(&Graph::default(), &[]), None);
+    }
+
+    /// Back to the latest from a zoomed-in view on a long board: what was last written, readably, at once, not the whole
+    /// board at 12% until the next line (2026-12-18). The whole board on a short one, on Fit, in a replay or on the iPad.
+    #[test]
+    fn back_to_the_latest_reads_what_was_last_written() {
+        use super::{latest_view, shows, Changed, READING_ZOOM};
+        let free = [0.0, 0.0, 780.0, 760.0];
+        let last = Changed { added: Some([0.0, 5000.0, 200.0, 5024.0]), reworded: None };
+        let v = latest_view(true, 0.12, Some(&last), free).unwrap();
+        assert_eq!(v.k, READING_ZOOM);
+        assert!(shows(v, free, last.added.unwrap()));
+        assert_eq!(latest_view(true, 0.8, Some(&last), free), None, "readable whole");
+        assert_eq!(latest_view(false, 0.12, Some(&last), free), None, "Fit, a replay, an imported page or the iPad");
+        assert_eq!(latest_view(true, 0.12, None, free), None, "nothing written yet, or just tidied");
+    }
+
+    /// The tester's 12-minute meeting (79 nodes): opened whole, then a middle node reworded and, separately, the first
+    /// reworded with one added at the end, on a 1360×860 window's board. A copy of the snapshot, named by
+    ///   ALCYO_LONG_MEETING=<meetings/v2/….json> cargo test -p alcyo-ui -- --ignored a_real_long_board
+    #[test]
+    #[ignore = "needs a long meeting's file"]
+    fn a_real_long_board_is_read_where_it_was_just_written() {
+        use super::{auto_view, changed_area, shows, READABLE_ZOOM};
+        use alcyo_board::board_layout::StableLayout;
+        use alcyo_board::graph::{parse_ops, Graph};
+        use alcyo_board::sugiyama::first_diagram;
+        let file: serde_json::Value = serde_json::from_slice(&std::fs::read(std::env::var("ALCYO_LONG_MEETING").unwrap()).unwrap()).unwrap();
+        let graph: Graph = serde_json::from_value(file["graph"].clone()).unwrap();
+        let mut board = StableLayout::default();
+        board.restore(&file["layout"]);
+        let layout = board.layout(&graph, &mut first_diagram);
+        let b = &layout.bounds;
+        // The board's part of a 1360×860 window: the sidebar and the side panel out, the toolbar below.
+        let free = [0.0, 0.0, 785.0, 760.0];
+        let fit_k = (free[2] / ((b.x1 - b.x0) as f32 + 120.0)).min(free[3] / ((b.y1 - b.y0) as f32 + 120.0)).min(1.0);
+        assert!(fit_k < READABLE_ZOOM, "fits whole at {fit_k}");
+        let whole = View { k: fit_k, x: b.x0 as f32 - 60.0, y: b.y0 as f32 - 60.0 };
+        let labelled: Vec<&alcyo_board::graph::Node> = graph.nodes.iter().filter(|n| !n.label.is_empty()).collect();
+        let (first, middle) = (labelled[1], labelled[labelled.len() / 2]);
+
+        let mut reworded = graph.clone();
+        reworded.apply(&parse_ops(&format!("R {} 「{}（更正）」", middle.id, middle.label)));
+        let targets = board.layout(&reworded, &mut first_diagram).targets();
+        let changed = changed_area(Some(&graph), &reworded, &targets).unwrap();
+        let v = auto_view(whole, true, fit_k, Some(&changed), free).unwrap();
+        assert!(v.k >= READABLE_ZOOM && shows(v, free, changed.reworded.unwrap()), "{v:?} {changed:?}");
+
+        let mut both = graph.clone();
+        let topic = graph.nodes.iter().rev().find(|n| n.parent.is_none() && !n.label.is_empty()).unwrap();
+        both.apply(&parse_ops(&format!("R {} 「{}（更正）」\nL {} 「末尾新增一条」", first.id, first.label, topic.id)));
+        let targets = board.layout(&both, &mut first_diagram).targets();
+        let changed = changed_area(Some(&graph), &both, &targets).unwrap();
+        let v = auto_view(whole, false, fit_k, Some(&changed), free).unwrap();
+        eprintln!("fit {fit_k:.2}; reading at {:.2}; changed {changed:?}", v.k);
+        assert!(v.k >= READABLE_ZOOM && shows(v, free, changed.added.unwrap()), "{v:?} {changed:?}");
+    }
+
     #[test]
     fn desktop_map_avoids_writing_in_the_zoomed_view() {
         use super::{desktop_map_position, Rect, MAP_START};
@@ -14751,5 +15569,116 @@ mod tests {
         // A loose hand-drawn loop that is not closed still counts as closed.
         let loop_ = [[0.0, 0.0], [20.0, 2.0], [22.0, 20.0], [1.0, 18.0]];
         assert!(encloses(&loop_, [10.0, 10.0]));
+    }
+
+    #[test]
+    fn a_line_failed_for_want_of_a_model_is_told_from_one_the_model_failed() {
+        use super::{line_failure, LineFailure};
+        // As the agent says it when nothing is chosen, and inside the context a batch adds.
+        let none = "No board model is set up. Download one or add a remote model in Settings.";
+        assert_eq!(line_failure(none), LineFailure::NoModel);
+        assert_eq!(line_failure(&format!("drawing the board: {none}")), LineFailure::NoModel);
+        assert_eq!(line_failure("model request failed: Connection refused (os error 111)"), LineFailure::Unavailable);
+        assert_eq!(line_failure("llama-server exited during startup (exit status: 1)"), LineFailure::DidNotStart);
+        assert_eq!(line_failure("timed out waiting for http://127.0.0.1:52811/health"), LineFailure::DidNotStart);
+    }
+
+    /// A board model's download that stopped says why in words a person can act on, as the voice packs do; what
+    /// cannot be told is said plainly. The error itself is for the log only, with no user or password in it.
+    #[test]
+    fn a_stopped_download_says_why_plainly() {
+        use super::{download_why, line_failure, without_credentials, LineFailure};
+        use crate::i18n::t;
+        let offline = "Qwen3 4B stopped at 0 of 2497281952 bytes; the next attempt continues from there: Alcyo: https://example.com/q.gguf: Dns Failed: resolve dns name 'example.com:443': failed to lookup address information";
+        assert_eq!(download_why(offline), "model-download-offline");
+        assert_eq!(download_why("all download sources failed"), "model-download-offline");
+        assert_eq!(download_why("Not enough disk space for Qwen3 4B: it needs 2.6 GB and 0.4 GB is free."), "model-download-no-space");
+        assert_eq!(download_why("writing /Users/x/models/q.gguf.part: No space left on device (os error 28)"), "model-download-no-space");
+        assert_eq!(download_why("Qwen3 4B failed verification and was discarded. Please try again."), "model-download-check-failed");
+        assert_eq!(download_why("something new"), "model-download-failed");
+        for key in ["model-download-offline", "model-download-no-space", "model-download-check-failed", "model-download-failed"] {
+            assert!(!t(key).contains("://") && !t(key).contains("os error"), "{key}");
+        }
+        assert_eq!(without_credentials("via http://user:secret@proxy.example:8080/ to https://a.example/x"), "via http://proxy.example:8080/ to https://a.example/x");
+        assert_eq!(without_credentials("no address"), "no address");
+        assert_eq!(line_failure("offline"), LineFailure::Other);
+    }
+
+    #[test]
+    fn a_start_that_failed_stops_saying_the_model_is_loading() {
+        use super::ModelStatus::{self, *};
+        use alcyo_agent::Update;
+        let failed = |message: &str| Update::Failed { meeting: 1, message: message.into(), lines: vec![], ids: vec![] };
+        let walk = |from: ModelStatus, updates: &[Update]| updates.iter().fold(from, |status, u| status.after(u));
+        // The first start fails, at launch (the session says why as Broken) or for a line (the line fails).
+        assert_eq!(walk(Starting, &[Update::Loading, Update::StartFailed("exited".into()), Update::Broken("exited".into())]), Failed);
+        // Retry: starting, not in use, until the agent says it came up, or did not again.
+        assert_eq!(Failed.retried(), Starting);
+        assert_eq!(walk(Failed.retried(), &[Update::Loading, Update::StartFailed("exited".into())]), Failed);
+        assert_eq!(walk(Failed.retried(), &[Update::Loading, Update::Ready]), Quiet);
+        assert_eq!(Quiet.retried(), Quiet);
+        assert_eq!(walk(Quiet, &[Update::Loading, Update::StartFailed("exited".into()), failed("exited")]), Failed);
+        assert_eq!(Failed.text(), Some(super::t("board-model-did-not-start")));
+        // Tried again: loading, then up.
+        assert_eq!(walk(Failed, &[Update::Loading]), Loading);
+        assert_eq!(walk(Failed, &[Update::Loading, Update::Ready]), Quiet);
+        // A line that fails once the model is up, or a model let go for memory, is not a failed start.
+        assert_eq!(walk(Quiet, &[failed("offline")]), Quiet);
+        assert_eq!(walk(Quiet, &[Update::Broken("low on memory".into())]), Quiet);
+        // With no model at all, choosing one is the way on.
+        assert_eq!(walk(Loading, &[failed("No board model is set up. Download one or add a remote model in Settings.")]), NoModel);
+        assert_eq!(walk(Starting, &[Update::NoModel]), NoModel);
+    }
+
+    #[test]
+    fn a_line_asked_for_by_hand_that_drew_nothing_says_so() {
+        use super::{AskedByHand, DrewNothing};
+        assert_eq!(DrewNothing::of("", true), Some(DrewNothing::NothingNew), "the model gave nothing, or only what was there");
+        assert_eq!(DrewNothing::of("  \n", false), Some(DrewNothing::NothingNew));
+        assert_eq!(DrewNothing::of("T 「Beta」", false), Some(DrewNothing::AlreadyThere), "answered, the board the same");
+        assert_eq!(DrewNothing::of("T 「Beta」", true), None, "drawn: nothing to say");
+        let mut asked = AskedByHand::default();
+        let some = |id: &str| Some(id.to_string());
+        asked.ask("m1", "L1");
+        asked.ask("m1", "L2");
+        // Heard while listening, not asked for: no note however it went.
+        asked.answered("m1", &[some("L9")], Some(DrewNothing::NothingNew));
+        assert_eq!(asked.note("m1", "L9"), None);
+        // A batch answered together: each line asked for by hand takes the answer.
+        asked.answered("m1", &[some("L1"), None], Some(DrewNothing::NothingNew));
+        assert_eq!(asked.note("m1", "L1"), Some(DrewNothing::NothingNew));
+        assert_eq!(asked.note("m2", "L1"), None, "line ids are the meeting's own");
+        // Asked once: a later answer for the same id is someone else's line.
+        asked.answered("m1", &[some("L1")], Some(DrewNothing::AlreadyThere));
+        assert_eq!(asked.note("m1", "L1"), Some(DrewNothing::NothingNew));
+        // A failure is said on the line instead; asked again, the old note goes until the new answer.
+        asked.failed("m1", &[some("L2")]);
+        assert_eq!(asked.note("m1", "L2"), None);
+        asked.ask("m1", "L1");
+        assert_eq!(asked.note("m1", "L1"), None);
+        asked.answered("m1", &[some("L1")], None);
+        assert_eq!(asked.note("m1", "L1"), None, "drawn this time");
+        for i in 0..100 {
+            asked.ask("m1", &format!("L{i}"));
+        }
+        assert!(asked.waiting.len() <= AskedByHand::KEPT);
+    }
+
+    #[test]
+    fn an_untitled_meeting_is_shown_in_the_interface_s_language_and_kept_as_it_was() {
+        use super::{renamed_to, shown_title};
+        use alcyo_meetings::UNTITLED;
+        assert_eq!(shown_title(UNTITLED), super::t("quick-action-untitled"));
+        assert_eq!(shown_title("  "), super::t("quick-action-untitled"));
+        assert_eq!(shown_title("Pricing review"), "Pricing review");
+        // Renaming starts from the name shown: left as it was, nothing is kept, so the meeting still names itself
+        // from its board, in whichever language it is shown.
+        assert_eq!(renamed_to(UNTITLED, "未命名会议", "未命名会议"), None);
+        assert_eq!(renamed_to(UNTITLED, " Untitled meeting ", "未命名会议"), None);
+        assert_eq!(renamed_to(UNTITLED, "", "未命名会议"), None);
+        assert_eq!(renamed_to(UNTITLED, "周会", "未命名会议"), Some("周会".into()));
+        // A meeting named so on purpose keeps the name.
+        assert_eq!(renamed_to("Budget", "未命名会议", "未命名会议"), Some("未命名会议".into()));
+        assert_eq!(renamed_to("Budget", "Budget ", "未命名会议"), None);
     }
 }

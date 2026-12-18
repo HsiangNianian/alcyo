@@ -175,7 +175,14 @@ pub fn embedding() -> Model {
 }
 
 pub fn installed(model: &Model, dir: &Path) -> bool {
-    dir.join(&model.file).is_file()
+    present(&dir.join(&model.file))
+}
+
+/// Whether a model file is there to use: a file with something in it. An empty one, as an interrupted copy or a
+/// full disk can leave, was taken as installed and in use, so it could not be downloaded again; it is not one.
+/// Only the length is looked at, never the contents, so a custom file of any size still counts.
+fn present(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 
 /// The file the user chose, or else the first one present.
@@ -183,7 +190,7 @@ pub fn current(dir: &Path) -> Option<PathBuf> {
     let chosen = fs::read_to_string(dir.join(SELECTED)).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     // A choice since taken out of the catalog falls back to what is in it, as if nothing had been chosen.
     let listed = |file: &String| catalog().iter().any(|m| &m.file == file);
-    if let Some(path) = chosen.filter(listed).map(|file| dir.join(file)).filter(|p| p.is_file()) {
+    if let Some(path) = chosen.filter(listed).map(|file| dir.join(file)).filter(|p| present(p)) {
         return Some(path);
     }
     catalog().iter().find(|m| installed(m, dir)).map(|m| dir.join(&m.file))
@@ -422,8 +429,12 @@ pub fn download_keeping(model: &Model, dir: &Path, margin: u64, cancel: &AtomicB
 
 fn download_paced(model: &Model, dir: &Path, margin: u64, pace: &Pace, cancel: &AtomicBool, report: &mut dyn FnMut(Progress)) -> Result<Outcome> {
     let path = dir.join(&model.file);
-    if path.is_file() {
+    if present(&path) {
         return Ok(Outcome::Finished(path));
+    }
+    // An empty file in its place is downloaded over.
+    if path.is_file() {
+        fs::remove_file(&path).with_context(|| format!("removing the empty {}", path.display()))?;
     }
     let folder = path.parent().unwrap_or(dir);
     fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
@@ -836,6 +847,26 @@ mod tests {
         let m = model(&data, &[&url]);
         fetch(&m, &dir.0).unwrap();
         assert_eq!(*ranges.lock().unwrap(), [Some(1_000_000)]);
+        assert_eq!(fs::read(dir.0.join(&m.file)).unwrap(), data);
+    }
+
+    #[test]
+    fn an_empty_model_file_is_not_installed_and_is_downloaded_over() {
+        let (dir, data) = (Dir::new(), body());
+        let catalogued = catalog()[0].clone();
+        fs::write(dir.0.join(&catalogued.file), b"").unwrap();
+        select(&catalogued, &dir.0).unwrap();
+        assert!(!installed(&catalogued, &dir.0), "empty: not installed");
+        assert_eq!(current(&dir.0), None, "nor in use, chosen or not");
+        // Anything in it, a custom or a broken file alike, still counts: only the length is looked at.
+        fs::write(dir.0.join(&catalogued.file), b"0123456789").unwrap();
+        assert!(installed(&catalogued, &dir.0));
+        assert_eq!(current(&dir.0), Some(dir.0.join(&catalogued.file)));
+        // An empty file in the way is replaced by the download.
+        let (url, _) = serve(data.clone(), Behaviour::Honest);
+        let m = model(&data, &[&url]);
+        fs::write(dir.0.join(&m.file), b"").unwrap();
+        fetch(&m, &dir.0).unwrap();
         assert_eq!(fs::read(dir.0.join(&m.file)).unwrap(), data);
     }
 

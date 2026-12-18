@@ -62,6 +62,17 @@ pub fn new_id() -> String {
     format!("{year:04}{month:02}{day:02}-{:02}{:02}{:02}-{tail}", rest / 3600, rest % 3600 / 60, rest % 60)
 }
 
+/// Where the kept audio `name` of meeting `id` is when the meeting's file is in `dir`: in the folder named after it
+/// beside it. The id and the name are checked as the store checks them, so neither leads anywhere else.
+pub fn audio_path_in(dir: &Path, id: &str, name: &str) -> Result<PathBuf> {
+    valid(id)?;
+    let stamp = name.strip_prefix("audio-").and_then(|n| n.strip_suffix(".opus"));
+    if !stamp.is_some_and(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())) {
+        bail!("Invalid audio name: {name}");
+    }
+    Ok(dir.join(id).join(name))
+}
+
 fn valid(id: &str) -> Result<()> {
     if !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         Ok(())
@@ -415,12 +426,7 @@ impl Store {
 
     /// Where a meeting's kept audio goes: a file named `audio-<when it began>.opus` beside its images.
     pub fn audio_path(&self, id: &str, name: &str) -> Result<PathBuf> {
-        valid(id)?;
-        let stamp = name.strip_prefix("audio-").and_then(|n| n.strip_suffix(".opus"));
-        if !stamp.is_some_and(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())) {
-            bail!("Invalid audio name: {name}");
-        }
-        Ok(self.current_dir().join(id).join(name))
+        audio_path_in(&self.current_dir(), id, name)
     }
 
     fn asset_path(&self, dir: &Path, id: &str, key: &str) -> Result<PathBuf> {

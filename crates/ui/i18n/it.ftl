@@ -123,6 +123,12 @@ video-mp4-sound-hint = Lo stesso video in MP4, per app di chat e telefoni.
 video-mp4-no-media-foundation = Questo Windows non ha Media Foundation (un’edizione N senza Media Feature Pack), quindi niente MP4. Il video WebM funziona.
 exp-webm-sound-short = Intera riunione, per il web
 exp-mp4-sound-short = Intera riunione, per le chat
+recording-wav = Registrazione (WAV)
+recording-wav-hint = Solo la registrazione della riunione, in un file WAV (16 kHz mono, 16 bit): le parti una dopo l’altra come nella riproduzione, ciò che è stato escluso dalla riunione in silenzio. Non serve la lavagna.
+exp-wav-short = Solo registrazione, 16 kHz mono
+recording-wav-none = Nessuna registrazione conservata. Per le prossime, attiva «Conserva l'audio della riunione» nelle Impostazioni.
+ipad-recording-wav-none = Nessuna registrazione conservata. Per le prossime, attiva «Keep the sound with the meeting» nelle Impostazioni.
+recording-wav-wait = La registrazione è ancora in salvataggio. Esportala quando l’ascolto è terminato.
 replay-page = Pagina di riproduzione
 one-html-file-for-someone = Un solo file .html per chi ha perso la riunione. Nulla da installare.
 whole-meeting-pdf = PDF dell'intera riunione
@@ -922,6 +928,21 @@ quick-action-listen = Inizia ad ascoltare
 quick-action-new-meeting = Nuova riunione
 quick-action-import = Importa una registrazione o un file
 quick-action-untitled = Riunione senza titolo
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = Nessun modello per la lavagna è ancora configurato. La riga resta: scegli un modello per la lavagna, poi disegnala.
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = Il modello per la lavagna non si è avviato
+open-board-model-settings = Impostazioni del modello per la lavagna
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = Niente di nuovo da disegnare da questa riga
+line-already-on-the-board = Già sulla lavagna
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = Per ascoltare serve prima un pacchetto vocale.
+vp-board-model-apart = Il modello della lavagna si scarica a parte, circa { $size }, in Impostazioni › Modello della lavagna.
 tail-wait = Salvataggio delle ultime righe della trascrizione di questa riunione. La prossima si aprirà appena finito.
 tail-wait-again = Salvataggio delle ultime righe della trascrizione di questa riunione. Riprova appena finito.
 tail-wait-long = Ci sta mettendo più del solito. Puoi continuare ad aspettare o passare ora.

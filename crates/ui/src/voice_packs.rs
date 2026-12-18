@@ -267,6 +267,12 @@ impl PackState {
 }
 
 /// The pack a download is fetching now: packs come one after another, so the first not yet complete.
+/// Whether nothing can hear and nothing is on its way: no pack that recognizes speech, no recognizer of the system's,
+/// none downloading or wanted, and no download stopped part way (which says so itself, with its retry).
+pub(super) fn needs_pack(hears: bool, system: bool, coming: bool, stopped: bool) -> bool {
+    !hears && !system && !coming && !stopped
+}
+
 pub(super) fn fetching_now(got: &Got) -> Option<Pack> {
     got.packs.iter().find(|(_, here, total)| here < total).map(|(pack, ..)| *pack)
 }
@@ -663,6 +669,12 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Whether listening would be refused for want of a voice pack, as `packs_before_listening` would find it now:
+    /// the empty board says so before the listen button is pressed (listen.png).
+    pub(super) fn packs_missing(&self) -> bool {
+        needs_pack(self.packs.hears(), self.speech_helper.is_some(), self.packs.under_way() || !self.packs.to_fetch().is_empty(), self.packs.failed.is_some())
+    }
+
     /// Before listening starts: the recognizers loaded again if a pack came meanwhile, and whether anything can hear.
     /// Where nothing can (no pack, and no recognizer of the system's), listening does not start and a note says why;
     /// pressed again while it waits to start by itself, it no longer waits.
@@ -978,7 +990,10 @@ impl Workbench {
                 Some(free) => format!("{} · {}", ta!("vp-need", size = mb(need)), ta!("vp-free", size = mb(free))),
                 None => ta!("vp-need", size = mb(need)),
             }))
-            .child(div().text_meta().text_color(rgb(p.faint)).child(ta!("vp-bundled", size = search)));
+            .child(div().text_meta().text_color(rgb(p.faint)).child(ta!("vp-bundled", size = search)))
+            // What is to download here is speech only: the board model, much bigger, comes apart (2026-12-18: 539 MB
+            // read as all there was to get).
+            .when_some(self.board_model_to_get(), |d, size| d.child(div().text_meta().text_color(rgb(p.faint)).child(ta!("vp-board-model-apart", size = size))));
         let nothing = ticks.is_empty();
         let later = if apple {
             Quiet::new("vp-first-apple").outline().label(t("vp-apple-use")).on_click(cx.listener(|this, _, _, cx| this.packs_skip(cx)))
@@ -1967,5 +1982,16 @@ mod tests {
         assert_eq!(time_left(&got).as_deref(), Some("10 s"));
         let got = Got { packs: vec![(Pack::En, 0, 665_000_000)], speed: 8_400_000, ..Default::default() };
         assert_eq!(time_left(&got).as_deref(), Some("2 min"));
+    }
+
+    #[test]
+    fn the_board_says_a_voice_pack_is_needed_only_when_listening_would_be_refused() {
+        // Nothing to hear with and nothing coming: the welcome says so before listen is pressed.
+        assert!(needs_pack(false, false, false, false));
+        // A pack here, the system's recognizer, a download under way or wanted, or one stopped (said by its own row).
+        assert!(!needs_pack(true, false, false, false));
+        assert!(!needs_pack(false, true, false, false));
+        assert!(!needs_pack(false, false, true, false));
+        assert!(!needs_pack(false, false, false, true));
     }
 }

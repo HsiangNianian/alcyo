@@ -68,6 +68,33 @@ pub fn is_edited(line: &Value) -> bool {
     !line["edited"].is_null()
 }
 
+/// The boards, by page, that have not yet followed an edit of this line: the redraw it needed failed, was put off
+/// or had not come back when the meeting was closed. Kept with the line, so it shows again when the meeting is
+/// opened, until a redraw lands or the edit is undone (undo puts the line back as it was, without it). A line
+/// edited before this was kept has none: nothing is claimed about it.
+pub fn behind(line: &Value) -> Vec<usize> {
+    line["behind"].as_array().map(|pages| pages.iter().filter_map(|p| p.as_u64().map(|p| p as usize)).collect()).unwrap_or_default()
+}
+
+/// Note that the board on `page` is behind this line's edit, or (`on` false) that it has caught up.
+pub(crate) fn set_behind(line: &mut Value, page: usize, on: bool) {
+    let mut pages = behind(line);
+    pages.retain(|p| *p != page);
+    if on {
+        pages.push(page);
+        pages.sort_unstable();
+    }
+    match line.as_object_mut() {
+        Some(fields) if pages.is_empty() => {
+            fields.remove("behind");
+        }
+        Some(fields) => {
+            fields.insert("behind".into(), json!(pages));
+        }
+        None => {}
+    }
+}
+
 /// What was heard for a line that has been edited: the words and who said them, as they came in.
 pub fn heard(line: &Value) -> Option<(&str, Option<&str>)> {
     let heard = &line["heard"];

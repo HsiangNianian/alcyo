@@ -1132,10 +1132,23 @@ impl Workbench {
                         .child(div().w(px(36.)).font_family(theme::MONO).text_size(px(11.)).text_color(rgb(p.faint)).child(format!("{} %", (fraction * 100.0).round() as u32)))
                         .into_any_element()
                 }
+                // In use only once it came up: one that did not start says so, with Retry and the way to its file.
+                _ if active && self.status == ModelStatus::Failed => div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(div().text_size(px(13.5)).text_color(rgb(p.danger)).child(t("model-did-not-start-short")))
+                    .child(pill_button(name("ipad-retry-model", i), t("vp-retry"), true, None).on_click(cx.listener(|this, _, _, cx| this.start_model_again(cx))))
+                    .child(pill_button(name("ipad-model-storage", i), t("storage"), false, None).on_click(cx.listener(|this, _, _, cx| {
+                        this.settings_tab = SettingsTab::Storage;
+                        cx.notify();
+                    })))
+                    .into_any_element(),
                 _ if active => div().flex_none().flex().items_center().gap(px(6.)).text_size(px(13.5)).text_color(rgb(p.accent)).child(icon("ipad/check").size(px(16.))).child(t("in-use")).into_any_element(),
                 _ if installed => pill_button(name("ipad-use-model", i), t("use"), false, None).on_click(cx.listener(move |this, _, _, cx| this.use_model(&choose, cx))).into_any_element(),
                 _ if busy.is_some() => div().into_any_element(),
-                _ => pill_button(name("ipad-get-model", i), t("download"), true, Some("download")).on_click(cx.listener(move |this, _, _, cx| this.start_download(fetch.clone(), cx))).into_any_element(),
+                _ => pill_button(name("ipad-get-model", i), if self.download_failed.as_deref() == Some(model.id) { t("vp-retry") } else { t("download") }, true, Some("download")).on_click(cx.listener(move |this, _, _, cx| this.start_download(fetch.clone(), cx))).into_any_element(),
             };
             row()
                 .min_h(px(62.))

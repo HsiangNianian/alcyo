@@ -123,6 +123,12 @@ video-mp4-sound-hint = То же видео в MP4, для мессенджер�
 video-mp4-no-media-foundation = В этой Windows нет Media Foundation (редакция N без Media Feature Pack), поэтому MP4 недоступен. Видео WebM работает.
 exp-webm-sound-short = Вся встреча, для веба
 exp-mp4-sound-short = Вся встреча, для чатов
+recording-wav = Запись (WAV)
+recording-wav-hint = Только запись встречи, одним файлом WAV (16 кГц, моно, 16 бит): части подряд, как в повторе, исключённое из встречи — тишина. Доска не нужна.
+exp-wav-short = Только запись, 16 кГц моно
+recording-wav-none = Запись не сохранена. Чтобы сохранять следующие, включите «Сохранять аудио встречи» в настройках.
+ipad-recording-wav-none = Запись не сохранена. Чтобы сохранять следующие, включите «Keep the sound with the meeting» в настройках.
+recording-wav-wait = Запись ещё сохраняется. Экспортируйте её, когда прослушивание остановится.
 replay-page = Страница повтора
 one-html-file-for-someone = Один файл .html для тех, кто пропустил встречу. Ничего устанавливать не нужно.
 whole-meeting-pdf = PDF всей встречи
@@ -914,6 +920,21 @@ quick-action-listen = Начать запись
 quick-action-new-meeting = Новая встреча
 quick-action-import = Импортировать запись или файл
 quick-action-untitled = Встреча без названия
+
+# A line typed or heard with no board model set up (app.rs)
+no-board-model-line-kept = Модель доски ещё не настроена. Строка сохранена: выберите модель доски, затем нарисуйте её.
+
+# The local board model failed to start (app.rs)
+board-model-did-not-start = Модель доски не запустилась
+open-board-model-settings = Настройки модели доски
+
+# A line asked for by hand that put nothing new on the board (app.rs)
+nothing-new-to-draw-from-line = Из этой строки нечего добавить на доску
+line-already-on-the-board = Уже есть на доске
+
+# The empty board, when no voice pack is here yet (app.rs)
+vp-listen-needs-pack = Чтобы слушать, сначала нужен голосовой пакет.
+vp-board-model-apart = Модель доски загружается отдельно, около { $size }, в Настройки › Модель доски.
 tail-wait = Сохраняются последние строки расшифровки этой встречи. Следующая откроется, когда это закончится.
 tail-wait-again = Сохраняются последние строки расшифровки этой встречи. Попробуйте ещё раз, когда это закончится.
 tail-wait-long = Это занимает больше времени, чем обычно. Можно подождать или переключиться сейчас.

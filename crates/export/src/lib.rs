@@ -100,6 +100,9 @@ pub enum Kind {
     Mp4,
     Pdf,
     ReplayPage,
+    /// The meeting's recording alone, 16-bit PCM at 16 kHz mono: written straight from the kept files
+    /// (`alcyo_keep::wav`), never from a frozen board, so a meeting with no board has one too.
+    Wav,
 }
 
 impl Kind {
@@ -113,6 +116,7 @@ impl Kind {
             Self::Mp4 => "mp4",
             Self::Pdf => "pdf",
             Self::ReplayPage => "html",
+            Self::Wav => "wav",
         }
     }
 
@@ -124,6 +128,11 @@ impl Kind {
     /// The videos are of the whole meeting with its sound, and need a recording.
     pub fn needs_sound(self) -> bool {
         matches!(self, Self::LiveVideo | Self::Mp4)
+    }
+
+    /// The recording alone, made from the kept files rather than rendered ([`Kind::Wav`]).
+    pub fn is_recording(self) -> bool {
+        self == Self::Wav
     }
 
     /// Whether this machine can make it: MP4 only where the system encodes it.
@@ -141,6 +150,7 @@ impl Kind {
             "webm" => Some(Self::LiveVideo),
             "mp4" => Some(Self::Mp4),
             "html" => Some(Self::ReplayPage),
+            "wav" => Some(Self::Wav),
             _ => None,
         }
     }
@@ -341,6 +351,7 @@ impl Frozen {
                 }
                 Ok((text_only(live::gif(&scene)?), None))
             }
+            Kind::Wav => bail!("A WAV is written from the kept recording, not from the boards."),
             Kind::Png | Kind::Svg => {
                 let page = pages.into_iter().nth(current).context("no board to export")?;
                 let drawn = page.draw();
@@ -424,6 +435,16 @@ mod tests {
         assert_eq!(said[0].also_note(false), "（同时在说：B、有人）");
         assert_eq!(said[0].also_note(true), " (also speaking: B, someone)");
         assert_eq!(said[1].also_note(false), "");
+    }
+
+    /// The recording alone is a format of its own, named by `.wav` as the tools' `--kind wav` names it, and is never
+    /// rendered from the boards: a meeting with none has one too.
+    #[test]
+    fn the_recording_is_a_wav_and_needs_no_board() {
+        assert_eq!(Kind::from_path(Path::new("x.WAV")), Some(Kind::Wav));
+        assert_eq!(with_extension(PathBuf::from("Standup"), Kind::Wav), PathBuf::from("Standup.wav"));
+        assert!(Kind::Wav.is_recording() && !Kind::Wav.needs_a_drawn_board() && !Kind::Wav.needs_sound());
+        assert_eq!(crate::share::uti(Kind::Wav), "com.microsoft.waveform-audio");
     }
 
     #[test]
