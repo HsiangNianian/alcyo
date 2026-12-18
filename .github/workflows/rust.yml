@@ -1,12 +1,14 @@
-# QA only (qa/eval-same-runner, never merged): not the project's workflow. One run by hand:
-#   gh workflow run rust.yml --ref qa/eval-same-runner
+# QA only (qa/eval-0364-to-039, never merged): not the project's workflow. One run by hand:
+#   gh workflow run rust.yml --ref qa/eval-0364-to-039
 #
-# The board evaluation (alcyo-tools agent-eval --turns, sets dev and pointing) of two fixed commits, one after the
+# The board evaluation (alcyo-tools agent-eval --turns, sets dev and pointing) of four fixed commits, one after the
 # other on the same Ubuntu runner, against the same local model file and the same llama-server build and flags, so
-# what differs between them is the code. Each of the four runs gets a llama-server started for it alone (nothing
-# cached from the run before), its pid checked alive and its /health ready. No secret, no remote model, nothing
-# written back: the four full results, the CPU reports, logs, commits, the model's hash, the CPU and the command
-# lines go into one artifact. Each run must answer every case (34 dev, 18 pointing) with no failed request.
+# what differs between them is the code: 8a56295 (0.36.4), ae79cfc, cc634d2, 1db50d9 (0.39.0). Their dev and pointing
+# cases are the same files (cases.json d9a4ec79b8, pointing.json d6692edd78 in all four). Each of the eight runs gets a
+# llama-server started for it alone (nothing cached from the run before), its pid checked alive and its /health ready.
+# Each version is built, run and checked by the same script, and its results uploaded as an artifact of its own as
+# soon as it is done, so a later version running out of time loses nothing of the ones before. No secret, no remote
+# model, nothing written back. Each run must answer every case (34 dev, 18 pointing) with no failed request.
 name: Rust
 
 on:
@@ -16,8 +18,10 @@ permissions:
   contents: read
 
 env:
-  BEFORE: 0faffe30f94bcc579b31beaa5fdab7d81b350721
-  AFTER: 8a56295c0f214b36eb29f2f2300730142e70183e
+  V1: 8a56295c0f214b36eb29f2f2300730142e70183e
+  V2: ae79cfcb2499c59ed70d49358d0b5fd460cf0b0a
+  V3: cc634d2cdbf39fae7a8762b9a65cee9d01d060b7
+  V4: 1db50d930352fbb67b53d1dad2b119f81f5f3e3a
   LLAMA_BUILD: b11985
   MODEL_URL: https://models.alcyo.app/board/3605803b982cb64a/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
   MODEL_FALLBACK: https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
@@ -31,64 +35,49 @@ env:
 
 jobs:
   same-runner:
-    name: agent-eval before and after, one runner
+    name: agent-eval of four versions, one runner
     runs-on: ubuntu-24.04
-    timeout-minutes: 160
+    # Under GitHub's 360: some 15 minutes to set up, then at most 80 for each version (its own step's limit), and the
+    # uploads. A version that runs out of its 80 fails alone; the next ones still run.
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ env.BEFORE }}
-          path: before
+          ref: ${{ env.V1 }}
+          path: v1
           persist-credentials: false
       - uses: actions/checkout@v5
         with:
-          ref: ${{ env.AFTER }}
-          path: after
+          ref: ${{ env.V2 }}
+          path: v2
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.V3 }}
+          path: v3
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.V4 }}
+          path: v4
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
 
       - name: The commits, the CPU and where results go
         run: |
           set -euo pipefail
-          out="$RUNNER_TEMP/eval-same-runner"
-          mkdir -p "$out/before" "$out/after" "$RUNNER_TEMP/bin"
+          out="$RUNNER_TEMP/eval-0364-to-039"
+          mkdir -p "$out/shared" "$RUNNER_TEMP/bin"
           echo "OUT=$out" >> "$GITHUB_ENV"
-          for side in before after; do
-            want=$([ "$side" = before ] && echo "$BEFORE" || echo "$AFTER")
-            got=$(git -C "$side" rev-parse HEAD)
-            [ "$got" = "$want" ] || { echo "::error::$side is $got, not $want"; exit 1; }
-            echo "$got" > "$out/$side/commit.txt"
+          for v in v1 v2 v3 v4; do
+            want=$(printenv "${v^^}")
+            got=$(git -C "$v" rev-parse HEAD)
+            [ "$got" = "$want" ] || { echo "::error::$v is $got, not $want"; exit 1; }
+            mkdir -p "$out/$v"
+            echo "$got" > "$out/$v/commit.txt"
           done
-          { echo "image: ${ImageOS:-} ${ImageVersion:-}"; lscpu | grep -E '^(Model name|Architecture|CPU\(s\)|Thread|Core|Socket|Flags)'; echo "nproc: $(nproc)"; free -m; } > "$out/cpu.txt"
-          cat "$out/cpu.txt"
-
-      # One target folder for both, so the dependencies are built once and the runner's disk holds one; each
-      # program is checked to be built from its own checkout's crates, and copied out, before the next build.
-      - name: Build alcyo-tools, each from its own checkout
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/target
-        run: |
-          set -euo pipefail
-          for side in before after; do
-            dir="$GITHUB_WORKSPACE/$side"
-            (cd "$dir" && cargo build --locked --release -p alcyo-tools --message-format=json-render-diagnostics) > "$RUNNER_TEMP/build-$side.jsonl"
-            exe=$(python3 -I - "$RUNNER_TEMP/build-$side.jsonl" "$dir/crates/tools/Cargo.toml" <<'PY'
-          import json, sys
-          path, manifest = sys.argv[1:3]
-          found = [m for m in map(json.loads, open(path)) if m.get("reason") == "compiler-artifact" and m.get("target", {}).get("name") == "alcyo-tools" and m.get("executable")]
-          if len(found) != 1 or found[0]["manifest_path"] != manifest:
-              sys.exit("alcyo-tools not built from %s: %s" % (manifest, [m["manifest_path"] for m in found]))
-          print(found[0]["executable"])
-          PY
-            )
-            cp "$exe" "$RUNNER_TEMP/bin/alcyo-tools-$side"
-            sha256sum "$RUNNER_TEMP/bin/alcyo-tools-$side" | cut -d' ' -f1 > "$OUT/$side/alcyo-tools.sha256"
-            # The stroke data the layout check measures with, into this checkout (the program's own root).
-            (cd "$dir" && "$RUNNER_TEMP/bin/alcyo-tools-$side" fetch glyphs)
-            rm -f "$RUNNER_TEMP/build-$side.jsonl"
-          done
-          rm -rf "$RUNNER_TEMP/target"
-          df -h "$RUNNER_TEMP" | tail -1
+          { echo "image: ${ImageOS:-} ${ImageVersion:-}"; lscpu | grep -E '^(Model name|Architecture|CPU\(s\)|Thread|Core|Socket|Flags)'; echo "nproc: $(nproc)"; free -m; } > "$out/shared/cpu.txt"
+          cat "$out/shared/cpu.txt"
 
       - name: llama-server and the model, hash checked
         run: |
@@ -96,64 +85,101 @@ jobs:
           mkdir -p ~/llama ~/models
           tarball="llama-${LLAMA_BUILD}-bin-ubuntu-x64.tar.gz"
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/$tarball" "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA_BUILD}/$tarball"
-          sha256sum "$RUNNER_TEMP/$tarball" | cut -d' ' -f1 > "$OUT/llama-tarball.sha256"
+          sha256sum "$RUNNER_TEMP/$tarball" | cut -d' ' -f1 > "$OUT/shared/llama-tarball.sha256"
           tar -xzf "$RUNNER_TEMP/$tarball" -C ~/llama
           rm -f "$RUNNER_TEMP/$tarball"
           curl -fL --retry 3 -o ~/models/model.gguf "$MODEL_URL" || curl -fL --retry 3 -o ~/models/model.gguf "$MODEL_FALLBACK"
           got=$(sha256sum ~/models/model.gguf | cut -d' ' -f1)
-          echo "$got" > "$OUT/model.sha256"
+          echo "$got" > "$OUT/shared/model.sha256"
           [ "$got" = "$MODEL_SHA256" ] || { echo "::error::the model's SHA-256 is $got, not $MODEL_SHA256"; exit 1; }
-          echo "model sha256 $got; llama.cpp $LLAMA_BUILD, tarball sha256 $(cat "$OUT/llama-tarball.sha256")"
+          echo "llama-server: llama-server -m model.gguf $SERVER_FLAGS" > "$OUT/shared/server-command.txt"
+          echo "model sha256 $got; llama.cpp $LLAMA_BUILD, tarball sha256 $(cat "$OUT/shared/llama-tarball.sha256")"
 
-      # Before, then after; dev, then pointing. A llama-server of its own for each run.
-      - name: agent-eval, four runs
+      # The one script every version runs: build alcyo-tools from its own checkout, then dev and pointing, each on a
+      # cold llama-server of its own, each checked. Written once, so the four are run alike.
+      - name: The script each version runs
         run: |
           set -euo pipefail
+          cat > "$RUNNER_TEMP/eval-one.sh" <<'SH'
+          #!/usr/bin/env bash
+          # eval-one.sh v<n>: build, run dev and pointing, check; "complete" written only when all of it passed.
+          set -euo pipefail
+          v="$1"
+          dir="$GITHUB_WORKSPACE/$v"
+          out="$OUT/$v"
+          commit=$(cat "$out/commit.txt")
+          [ "$(git -C "$dir" rev-parse HEAD)" = "$commit" ] || { echo "::error::$v is not at $commit"; exit 1; }
+          rm -f "$out/complete"
+          commands="$out/commands.txt"
+          : > "$commands"
+          # One target folder for all four, so what is the same is built once; the program is checked to be built
+          # from this checkout's crates, and copied out, before anything runs.
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          started=$(date +%s)
+          (cd "$dir" && cargo build --locked --release -p alcyo-tools --message-format=json-render-diagnostics) > "$RUNNER_TEMP/build-$v.jsonl"
+          exe=$(python3 -I - "$RUNNER_TEMP/build-$v.jsonl" "$dir/crates/tools/Cargo.toml" <<'PY'
+          import json, sys
+          path, manifest = sys.argv[1:3]
+          found = [m for m in map(json.loads, open(path)) if m.get("reason") == "compiler-artifact" and m.get("target", {}).get("name") == "alcyo-tools" and m.get("executable")]
+          if len(found) != 1 or found[0]["manifest_path"] != manifest:
+              sys.exit("alcyo-tools not built from %s: %s" % (manifest, [m["manifest_path"] for m in found]))
+          print(found[0]["executable"])
+          PY
+          )
+          tool="$RUNNER_TEMP/bin/alcyo-tools-$v"
+          cp "$exe" "$tool"
+          rm -f "$RUNNER_TEMP/build-$v.jsonl"
+          sha256sum "$tool" | cut -d' ' -f1 > "$out/alcyo-tools.sha256"
+          echo "$v build: $(( $(date +%s) - started )) s" | tee -a "$commands"
+          # The stroke data the layout check measures with, into this checkout (the program's own root).
+          (cd "$dir" && "$tool" fetch glyphs)
+          df -h "$RUNNER_TEMP" | tail -1
+
           server=$(find ~/llama -type f -name llama-server | head -1)
           chmod +x "$server"
           export LD_LIBRARY_PATH="$(dirname "$server"):${LD_LIBRARY_PATH:-}"
           read -r -a flags <<< "$SERVER_FLAGS"
-          commands="$OUT/commands.txt"
-          echo "llama-server: llama-server -m model.gguf $SERVER_FLAGS" > "$commands"
-          pid=""
+          pidfile="$RUNNER_TEMP/llama-server.pid"
           stop() {
-            [ -n "$pid" ] || return 0
+            [ -f "$pidfile" ] || return 0
+            local pid
+            pid=$(cat "$pidfile")
             kill "$pid" 2>/dev/null || true
             for _ in $(seq 30); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
             kill -9 "$pid" 2>/dev/null || true
             wait "$pid" 2>/dev/null || true
-            pid=""
+            rm -f "$pidfile"
           }
+          # A server this workflow started for a version that ran out of time, its step killed, is stopped first.
+          stop
           trap stop EXIT
-          for side in before after; do
-            dir="$GITHUB_WORKSPACE/$side"
-            commit=$(cat "$OUT/$side/commit.txt")
-            for set in dev pointing; do
-              want=$([ "$set" = dev ] && echo 34 || echo 18)
-              # Nothing left on the port from the run before: a new server, its cache empty.
-              if curl -sf http://127.0.0.1:8080/health > /dev/null; then echo "::error::port 8080 still answers before $side $set"; exit 1; fi
-              nohup "$server" -m ~/models/model.gguf "${flags[@]}" > "$OUT/$side/llama-server-$set.log" 2>&1 &
-              pid=$!
-              ready=0
-              for _ in $(seq 120); do
-                kill -0 "$pid" 2>/dev/null || { echo "::error::llama-server for $side $set exited"; tail -20 "$OUT/$side/llama-server-$set.log"; exit 1; }
-                if curl -sf http://127.0.0.1:8080/health > /dev/null; then ready=1; break; fi
-                sleep 2
-              done
-              [ "$ready" = 1 ] || { echo "::error::llama-server for $side $set never ready"; exit 1; }
-              echo "$side $set: llama-server pid $pid ready"
-              cmd=("$RUNNER_TEMP/bin/alcyo-tools-$side" agent-eval . "$OUT/$side/board-$set.json" --llm http://127.0.0.1:8080 --set "$set" --turns --label "$LABEL")
-              echo "$side $set (in the $side checkout, GITHUB_SHA=$commit): alcyo-tools-$side ${cmd[*]:1}" >> "$commands"
-              started=$(date +%s)
-              # The CPU report's commit is the commit evaluated, not this branch's.
-              (cd "$dir" && GITHUB_SHA="$commit" "${cmd[@]}") 2>&1 | tee "$OUT/$side/agent-eval-$set.log"
-              echo "$side $set: $(( $(date +%s) - started )) s" | tee -a "$commands"
-              kill -0 "$pid" 2>/dev/null || { echo "::error::llama-server for $side $set died during the run"; exit 1; }
-              stop
-              # Every case answered, no request failed: the full result and the CPU report both say so.
-              mkdir -p "$OUT/$side/reports"
-              mv "$dir"/eval/reports/"$LABEL-$set-"*.json "$dir"/eval/reports/"$LABEL-$set-"*.md "$OUT/$side/reports/"
-              python3 -I - "$OUT/$side/board-$set.json" "$OUT/$side/reports" "$set" "$want" "$commit" <<'PY'
+          for set in dev pointing; do
+            want=$([ "$set" = dev ] && echo 34 || echo 18)
+            # Nothing left on the port from the run before: a new server, its cache empty.
+            if curl -sf http://127.0.0.1:8080/health > /dev/null; then echo "::error::port 8080 still answers before $v $set"; exit 1; fi
+            nohup "$server" -m ~/models/model.gguf "${flags[@]}" > "$out/llama-server-$set.log" 2>&1 &
+            pid=$!
+            echo "$pid" > "$pidfile"
+            ready=0
+            for _ in $(seq 120); do
+              kill -0 "$pid" 2>/dev/null || { echo "::error::llama-server for $v $set exited"; tail -20 "$out/llama-server-$set.log"; exit 1; }
+              if curl -sf http://127.0.0.1:8080/health > /dev/null; then ready=1; break; fi
+              sleep 2
+            done
+            [ "$ready" = 1 ] || { echo "::error::llama-server for $v $set never ready"; exit 1; }
+            echo "$v $set: llama-server pid $pid ready"
+            cmd=("$tool" agent-eval . "$out/board-$set.json" --llm http://127.0.0.1:8080 --set "$set" --turns --label "$LABEL")
+            echo "$v $set (in the $v checkout, GITHUB_SHA=$commit): alcyo-tools-$v ${cmd[*]:1}" >> "$commands"
+            started=$(date +%s)
+            # The CPU report's commit is the commit evaluated, not this branch's.
+            (cd "$dir" && GITHUB_SHA="$commit" "${cmd[@]}") 2>&1 | tee "$out/agent-eval-$set.log"
+            echo "$v $set: $(( $(date +%s) - started )) s" | tee -a "$commands"
+            kill -0 "$pid" 2>/dev/null || { echo "::error::llama-server for $v $set died during the run"; exit 1; }
+            stop
+            # Every case answered, no request failed: the full result and the CPU report both say so.
+            mkdir -p "$out/reports"
+            mv "$dir"/eval/reports/"$LABEL-$set-"*.json "$dir"/eval/reports/"$LABEL-$set-"*.md "$out/reports/"
+            python3 -I - "$out/board-$set.json" "$out/reports" "$set" "$want" "$commit" <<'PY'
           import glob, json, os, sys
           full, reports, name, want, commit = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
           rows = json.load(open(full, encoding="utf-8"))
@@ -167,13 +193,80 @@ jobs:
               sys.exit("::error::%s: failed requests %s, %d cases, unit %s, commit %s" % (name, s.get("failed_requests"), len(s.get("cases", [])), s.get("unit"), s.get("commit")))
           print("%s: %d cases, no failed request" % (name, want))
           PY
-            done
           done
+          date -u +%FT%TZ > "$out/complete"
+          echo "$v ($commit): complete"
+          SH
+          chmod +x "$RUNNER_TEMP/eval-one.sh"
+          bash -n "$RUNNER_TEMP/eval-one.sh"
 
-      - uses: actions/upload-artifact@v6
+      # Each version in turn, each uploaded as soon as it is done (or has failed, then without "complete").
+      - name: v1 8a56295 (0.36.4)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 80
+        run: bash "$RUNNER_TEMP/eval-one.sh" v1
+      - name: v1 results
+        uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: eval-same-runner
-          path: ${{ env.OUT }}
+          name: eval-v1-8a56295c0f214b36eb29f2f2300730142e70183e
+          path: |
+            ${{ env.OUT }}/v1
+            ${{ env.OUT }}/shared
           if-no-files-found: error
           retention-days: 30
+
+      - name: v2 ae79cfc
+        if: ${{ !cancelled() }}
+        timeout-minutes: 80
+        run: bash "$RUNNER_TEMP/eval-one.sh" v2
+      - name: v2 results
+        uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: eval-v2-ae79cfcb2499c59ed70d49358d0b5fd460cf0b0a
+          path: |
+            ${{ env.OUT }}/v2
+            ${{ env.OUT }}/shared
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: v3 cc634d2
+        if: ${{ !cancelled() }}
+        timeout-minutes: 80
+        run: bash "$RUNNER_TEMP/eval-one.sh" v3
+      - name: v3 results
+        uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: eval-v3-cc634d2cdbf39fae7a8762b9a65cee9d01d060b7
+          path: |
+            ${{ env.OUT }}/v3
+            ${{ env.OUT }}/shared
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: v4 1db50d9 (0.39.0)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 80
+        run: bash "$RUNNER_TEMP/eval-one.sh" v4
+      - name: v4 results
+        uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: eval-v4-1db50d930352fbb67b53d1dad2b119f81f5f3e3a
+          path: |
+            ${{ env.OUT }}/v4
+            ${{ env.OUT }}/shared
+          if-no-files-found: error
+          retention-days: 30
+
+      # The run passes only when every version is complete; which ones are is said either way.
+      - name: All four complete
+        if: always()
+        run: |
+          missing=0
+          for v in v1 v2 v3 v4; do
+            if [ -f "$OUT/$v/complete" ]; then echo "$v $(cat "$OUT/$v/commit.txt"): complete"; else echo "::error::$v $(cat "$OUT/$v/commit.txt" 2>/dev/null): not complete"; missing=1; fi
+          done
+          exit $missing
