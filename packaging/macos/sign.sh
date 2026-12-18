@@ -110,40 +110,65 @@ cdhash() {
 # The zip of a build whose disk image Apple accepted, written to $2 with its app's ticket stapled: the app
 # unpacked, stapled (Apple has the ticket for it from the image's submission: nothing is sent again),
 # checked, zipped again as package.sh zips it, and that zip unpacked and checked once more (signature,
-# ticket, the same code), before it is moved into place. Fails, leaving nothing there, when any of it does,
-# as when Apple's ticket is not to be had yet just after the acceptance.
+# ticket, the same code), all in a folder of its own beside $2, so the zip is renamed into place, whole,
+# only once it has passed. Fails, leaving nothing there, when any of it does.
 staple_zip() {
   zip_in=$1 zip_out=$2
-  zip_work=$(mktemp -d)
-  zip_ok=1
-  ditto -x -k "$zip_in" "$zip_work/in" && [ "$(ls "$zip_work/in")" = Alcyo.app ] || zip_ok=0
+  # Checked here: called as a condition, set -e does not stop a failed step.
+  zip_work=$(mktemp -d "$(dirname "$zip_out")/.staple.XXXXXX") && [ -d "$zip_work" ] || return 1
   zip_app="$zip_work/in/Alcyo.app"
-  zip_hash=$(cdhash "$zip_app")
-  [ "$zip_ok" = 1 ] && [ -n "$zip_hash" ] \
+  if ditto -x -k "$zip_in" "$zip_work/in" \
+    && [ "$(ls -A "$zip_work/in")" = Alcyo.app ] \
+    && zip_hash=$(cdhash "$zip_app") && [ -n "$zip_hash" ] \
     && xcrun stapler staple "$zip_app" \
     && xcrun stapler validate "$zip_app" \
     && codesign --verify --strict --deep "$zip_app" \
     && ditto -c -k --keepParent "$zip_app" "$zip_work/stapled.zip" \
     && ditto -x -k "$zip_work/stapled.zip" "$zip_work/again" \
-    && [ "$(ls "$zip_work/again")" = Alcyo.app ] \
+    && [ "$(ls -A "$zip_work/again")" = Alcyo.app ] \
     && codesign --verify --strict --deep "$zip_work/again/Alcyo.app" \
     && xcrun stapler validate "$zip_work/again/Alcyo.app" \
     && [ "$(cdhash "$zip_work/again/Alcyo.app")" = "$zip_hash" ] \
-    && mv "$zip_work/stapled.zip" "$zip_out" || zip_ok=0
+    && mv "$zip_work/stapled.zip" "$zip_out"; then
+    zip_ok=0
+  else
+    zip_ok=1
+  fi
   rm -rf "$zip_work"
-  [ "$zip_ok" = 1 ]
+  return $zip_ok
 }
 
-# Wait for every noted submission, at most NOTARY_HOURS (default 3), stapling each ticket as it comes and
-# moving that image to target/package/notarized/, with its build's zip stapled there too when it is beside
-# it. A ticket not to be had yet is asked for again next time round. A rejection prints Apple's log and
-# fails.
+# What Apple accepted, image $1 (its name), stapled into $done_dir: the image, then its build's zip, each
+# either done already or there as sent. 0 when both are done; 1 when stapling or a check failed, which may
+# pass if tried again; 2 when one is in neither place, so nothing can be done for it (no zip stands in for
+# an image, nor an image for a zip).
+staple_accepted() {
+  acc_from=$(dirname "$notary_list") acc_dmg=$1
+  acc_zip="${acc_dmg%.dmg}.zip"
+  if [ ! -f "$done_dir/$acc_dmg" ]; then
+    [ -f "$acc_from/$acc_dmg" ] || { echo "$acc_dmg: neither as sent nor stapled" >&2; return 2; }
+    xcrun stapler staple "$acc_from/$acc_dmg" && xcrun stapler validate "$acc_from/$acc_dmg" && mv "$acc_from/$acc_dmg" "$done_dir/" || return 1
+  fi
+  if [ ! -f "$done_dir/$acc_zip" ]; then
+    [ -f "$acc_from/$acc_zip" ] || { echo "$acc_zip: neither as sent nor stapled" >&2; return 2; }
+    staple_zip "$acc_from/$acc_zip" "$done_dir/$acc_zip" && rm -f "$acc_from/$acc_zip" || return 1
+  fi
+  return 0
+}
+
+# Wait for every noted submission, at most NOTARY_HOURS (default 3), stapling each ticket as it comes to
+# the image and to its build's zip, into target/package/notarized/ (staple_accepted). Stapling is tried
+# three times, half a minute apart, as a ticket may not be had just after the acceptance; one that still
+# fails, or an image or zip missing, fails the wait once the rest are done, keeping what was stapled, for a
+# re-run. A rejection prints Apple's log and fails.
 notary_wait() {
   [ -s "$notary_list" ] || return 0
   hours=${NOTARY_HOURS:-3}
   deadline=$(( $(date +%s) + hours * 3600 ))
   done_dir="$(dirname "$notary_list")/notarized"
   mkdir -p "$done_dir"
+  rm -rf "$done_dir"/.staple.*
+  wait_failed=""
   left=$(awk '{ print $1 "=" $2 }' "$notary_list")
   while [ -n "$left" ]; do
     [ "$(date +%s)" -lt "$deadline" ] || { echo "Apple did not finish notarizing within $hours hours:" $left >&2; rm -f "$notary_key"; exit 1; }
@@ -155,18 +180,15 @@ notary_wait() {
       case "$wait_status" in
         Accepted)
           echo "notarized $wait_dmg"
-          # The image, then its build's zip; each moved on once done, so a later round does only what is left.
-          wait_zip="${wait_dmg%.dmg}.zip" wait_ok=1
-          if [ -f "$wait_dmg" ]; then
-            if xcrun stapler staple "$wait_dmg" && xcrun stapler validate "$wait_dmg"; then mv "$wait_dmg" "$done_dir/"; else wait_ok=0; fi
-          fi
-          if [ -f "$wait_zip" ]; then
-            if staple_zip "$wait_zip" "$done_dir/$(basename "$wait_zip")"; then rm -f "$wait_zip"; else wait_ok=0; fi
-          fi
-          if [ "$wait_ok" = 0 ]; then
-            echo "the ticket for $wait_dmg could not be stapled yet; asking again" >&2
-            still="$still $entry"
-          fi
+          wait_try=1
+          while :; do
+            if staple_accepted "${entry#*=}"; then wait_rc=0; else wait_rc=$?; fi
+            [ "$wait_rc" = 1 ] && [ "$wait_try" -lt 3 ] || break
+            echo "stapling ${entry#*=} failed (try $wait_try of 3); trying again" >&2
+            wait_try=$((wait_try + 1))
+            sleep 30
+          done
+          [ "$wait_rc" = 0 ] || wait_failed="$wait_failed ${entry#*=}"
           ;;
         Invalid|Rejected)
           notary log "$wait_id" || true
@@ -180,5 +202,7 @@ notary_wait() {
     left=$still
     [ -z "$left" ] || sleep 30
   done
-  rm -f "$notary_key" "$notary_list"
+  rm -f "$notary_key"
+  [ -z "$wait_failed" ] || { echo "accepted but not stapled, so not published:$wait_failed" >&2; exit 1; }
+  rm -f "$notary_list"
 }
