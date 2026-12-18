@@ -563,13 +563,19 @@ impl Working {
 /// ended in it, with its line about to be sent. Once the first wait is over, every further one is `quiet`, never
 /// `first` again. The session gone ends it at once. How many lines were drawn.
 pub fn wait_until_drained(drained: &Receiver<()>, working: &Working, first: Duration, quiet: Duration) -> usize {
+    drained_by(|wait| drained.recv_timeout(wait), working, first, quiet)
+}
+
+/// [`wait_until_drained`], each spell waited by `receive` for as long as it is given: the session's channel, or a test
+/// that ends the model's work inside a spell exactly, not by how long a sleep happens to take.
+fn drained_by(mut receive: impl FnMut(Duration) -> Result<(), std::sync::mpsc::RecvTimeoutError>, working: &Working, first: Duration, quiet: Duration) -> usize {
     let mut done = 0;
     let mut waited = false;
     loop {
         let working_before = working.now();
         let wait = if waited { quiet } else { first };
         waited = true;
-        match drained.recv_timeout(wait) {
+        match receive(wait) {
             Ok(()) => done += 1,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) if working_before || working.now() => {}
             Err(_) => return done,
@@ -3764,22 +3770,47 @@ exit 1
         assert!(started.elapsed() >= Duration::from_millis(450));
     }
 
-    /// The rewrite ends partway into the quiet from 100 to 200 ms and its line comes at 230 ms (CI 155044118395,
-    /// left 1 right 2): that spell began while the model worked, so it is not the end.
+    /// The rewrite ends partway into a spell of quiet and its line comes in the next (CI 155044118395 and macOS 26
+    /// 155112423619, left 1 right 2): that spell began while the model worked, so it is not the end. Each spell is the
+    /// session's own channel and the model's own count; only where the rewrite ends and the line comes is set, at the
+    /// spell's edges, rather than left to sleeps (150 and 80 ms against a 100 ms quiet, which a busy machine overran).
     #[test]
     fn a_line_sent_just_after_a_rewrite_ends_is_waited_for() {
         let (drained_tx, drained) = channel();
         let working = Working(Arc::new(std::sync::atomic::AtomicUsize::new(1)));
         let busy = working.0.clone();
-        let rewrite = std::thread::spawn(move || {
-            drained_tx.send(()).unwrap();
-            std::thread::sleep(Duration::from_millis(150));
-            busy.store(0, Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(80));
-            drained_tx.send(()).unwrap();
-        });
+        // The line drawn before the rewrite.
+        drained_tx.send(()).unwrap();
+        let mut spells = vec![];
+        let done = drained_by(
+            |wait| {
+                spells.push((wait, busy.load(Ordering::SeqCst) > 0));
+                match spells.len() {
+                    // The rewrite ends inside the first spell of quiet, nothing drawn in it: it runs out.
+                    2 => busy.store(0, Ordering::SeqCst),
+                    // Its line is drawn in the next.
+                    3 => drained_tx.send(()).unwrap(),
+                    _ => {}
+                }
+                drained.recv_timeout(wait)
+            },
+            &working,
+            Duration::from_secs(2),
+            Duration::from_millis(100),
+        );
+        assert_eq!(done, 2, "the line after the rewrite is counted");
+        let (first, quiet) = (Duration::from_secs(2), Duration::from_millis(100));
+        assert_eq!(spells, [(first, true), (quiet, true), (quiet, false), (quiet, false)], "a spell the rewrite ended in is not the end; one quiet from start to end is");
+    }
+
+    /// The same through the session's own wait: lines drawn, the model idle, it ends after one spell of quiet.
+    #[test]
+    fn drawn_lines_are_counted_through_the_sessions_channel() {
+        let (drained_tx, drained) = channel();
+        let working = Working(Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+        drained_tx.send(()).unwrap();
+        drained_tx.send(()).unwrap();
         assert_eq!(wait_until_drained(&drained, &working, Duration::from_secs(2), Duration::from_millis(100)), 2);
-        rewrite.join().unwrap();
     }
 
     /// The model still working when the first, long wait runs out: what follows waits a quiet at a time, not the
