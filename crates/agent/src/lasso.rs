@@ -6,7 +6,7 @@
 //! ([`ask`]), outside `Session::said`.
 
 use crate::{message, sound, strip_thinking, Provider};
-use alcyo_board::graph::{parse_ops, Graph, Op, Ref, Utterance};
+use alcyo_board::graph::{norm, parse_ops, Graph, Op, Ref, Utterance};
 use alcyo_board::icons::ICONS;
 use anyhow::Result;
 use serde_json::{json, Value};
@@ -239,24 +239,69 @@ fn allowed(ops: Vec<Op>, pointed: &[String]) -> Vec<Op> {
         .collect()
 }
 
-/// What a request typed over a circle may do, before it is shown: nothing past the circle. A group is made only under
-/// a name no group has yet ([`fresh_group_name`]), so it never joins one elsewhere; something is only taken off the
-/// board when all under it was circled too. Everything else is held to the circled ids as ever ([`allowed`]).
+/// What a request typed over a circle may do, before it is shown: nothing past the circle. A group is always a new
+/// one ([`fresh_groups`]), so it never joins one elsewhere; something is only taken off the board when all under it
+/// was circled too. Everything else is held to the circled ids as ever ([`allowed`]).
 pub fn within_circle(graph: &Graph, ops: Vec<Op>, pointed: &[String]) -> Vec<Op> {
-    allowed(ops, pointed)
-        .into_iter()
-        .filter(|op| match op {
-            Op::G(name, _) => !graph.groups.iter().any(|g| &g.label == name),
-            Op::D(Ref::Id(id)) => graph.subtree(id).iter().all(|d| pointed.contains(d)),
-            _ => true,
+    let ops = allowed(ops, pointed).into_iter().filter(|op| !matches!(op, Op::D(Ref::Id(id)) if !graph.subtree(id).iter().all(|d| pointed.contains(d)))).collect();
+    fresh_groups(graph, ops)
+}
+
+/// How many things not circled a command would take off the board with what is circled: an `Op::D` takes all under
+/// it (`Graph::apply`). None, and every removal is of circled things only.
+pub fn removes_uncircled(graph: &Graph, ops: &[Op], pointed: &[String]) -> usize {
+    let mut gone = std::collections::HashSet::new();
+    for op in ops {
+        // Held to the circle first ([`allowed`]), a removal names a circled id.
+        if let Op::D(Ref::Id(id)) = op {
+            gone.extend(graph.subtree(id).into_iter().filter(|d| !pointed.contains(d)));
+        }
+    }
+    gone.len()
+}
+
+/// A command over a circle, from a button, a verb said, or the model's reading of what was said, held to the circle
+/// as a whole: what touches anything not circled is left out ([`allowed`]); a group is a new one ([`fresh_groups`]);
+/// and a removal that would take something not circled with it is not done at all, rather than in part. `Err` is
+/// how many such things there are, to say why.
+pub fn held_to_circle(graph: &Graph, ops: Vec<Op>, pointed: &[String]) -> Result<Vec<Op>, usize> {
+    let ops = allowed(ops, pointed);
+    match removes_uncircled(graph, &ops, pointed) {
+        0 => Ok(fresh_groups(graph, ops)),
+        n => Err(n),
+    }
+}
+
+/// Groups made new, whatever they are called: one named as a group on the board already is (`Graph::apply` matches
+/// group names by [`norm`]) is given a fresh name instead, so it never joins that group and what is in it. One
+/// command's groups of the same name stay one group.
+pub fn fresh_groups(graph: &Graph, ops: Vec<Op>) -> Vec<Op> {
+    let mut renamed: Vec<(String, String)> = vec![];
+    let mut made = graph.clone();
+    ops.into_iter()
+        .map(|op| match op {
+            Op::G(name, members) => {
+                let key = norm(&name);
+                let fresh = match renamed.iter().find(|(k, _)| *k == key) {
+                    Some((_, fresh)) => fresh.clone(),
+                    None => {
+                        let fresh = fresh_group_name(&made, &name);
+                        made.groups.push(alcyo_board::graph::Group { id: String::new(), label: fresh.clone() });
+                        renamed.push((key, fresh.clone()));
+                        fresh
+                    }
+                };
+                Op::G(fresh, members)
+            }
+            op => op,
         })
         .collect()
 }
 
-/// A group's name not yet used on `graph`: `base`, else `base 2`, `base 3` and on, so a group made of what is circled
-/// never joins one of the same name elsewhere.
+/// A group's name not yet used on `graph`, as `Graph::apply` compares them ([`norm`]: case, spaces and punctuation
+/// aside): `base`, else `base 2`, `base 3` and on, so a group made of what is circled never joins one elsewhere.
 pub fn fresh_group_name(graph: &Graph, base: &str) -> String {
-    let taken = |name: &str| graph.groups.iter().any(|g| g.label == name);
+    let taken = |name: &str| graph.groups.iter().any(|g| norm(&g.label) == norm(name));
     if !taken(base) {
         return base.to_string();
     }
@@ -416,12 +461,43 @@ mod tests {
         g.apply(&parse_ops("T 「发布」\nL 「发布」 「登录页」\nL 「登录页」 「验证码」\nL 「发布」 「旧接口」"));
         let ops = parse_ops("G 「组」 n2 n4\nD n2\nD n4\nM n2 高亮");
         assert_eq!(within_circle(&g, ops.clone(), &["n2".into(), "n4".into()]), parse_ops("G 「组」 n2 n4\nD n4\nM n2 高亮"), "a group of a new name");
-        // A group of a name already on the board would join it: not offered; a fresh name is.
+        // A group of a name already on the board would join it: it is made under a fresh name instead.
         g.apply(&parse_ops("G 「组」 n1"));
-        assert_eq!(within_circle(&g, parse_ops("G 「组」 n2 n4"), &["n2".into(), "n4".into()]), vec![]);
+        assert_eq!(within_circle(&g, parse_ops("G 「组」 n2 n4"), &["n2".into(), "n4".into()]), parse_ops("G 「组 2」 n2 n4"));
         assert_eq!(fresh_group_name(&g, "组"), "组 2");
         assert_eq!(fresh_group_name(&g, "分组"), "分组");
         assert_eq!(within_circle(&g, parse_ops("D n2"), &["n2".into(), "n3".into()]), parse_ops("D n2"), "all under it circled");
+    }
+
+    /// Every way a circle is acted on is held the same: a removal that would take something not circled (all under
+    /// it goes too) is not done at all, said with how many; group names are compared as `Graph::apply` compares them,
+    /// so two groups made one after the other, or a model's group named like one elsewhere, never run together.
+    #[test]
+    fn a_circle_command_never_reaches_what_is_not_circled() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「发布」\nL 「发布」 「登录页」\nL 「登录页」 「验证码」\nT 「人事」"));
+        let circled = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // The card's Remove, a spoken "删掉" or the model's reply: n2 has n3 under it, not circled.
+        assert_eq!(held_to_circle(&g, parse_ops("D n2"), &circled(&["n2"])), Err(1));
+        assert_eq!(held_to_circle(&g, parse_ops("M n4 高亮\nD n2"), &circled(&["n2", "n4"])), Err(1), "not done in part");
+        assert_eq!(held_to_circle(&g, parse_ops("D n2"), &circled(&["n2", "n3"])), Ok(parse_ops("D n2")));
+        assert_eq!(held_to_circle(&g, parse_ops("D n4"), &circled(&["n4"])), Ok(parse_ops("D n4")));
+        // A highlight, a note and a new board's circle are as ever.
+        assert_eq!(held_to_circle(&g, parse_ops("M n2 高亮\nK n2 「备注」"), &circled(&["n2"])), Ok(parse_ops("M n2 高亮\nK n2 「备注」")));
+        // Groups: "分组" and then "分 组" (the same to `Graph::apply`) are two groups, never one.
+        let first = held_to_circle(&g, vec![Op::G("分组".into(), vec![Ref::Id("n2".into())])], &circled(&["n2"])).unwrap();
+        g.apply(&first);
+        let second = held_to_circle(&g, vec![Op::G("分 组".into(), vec![Ref::Id("n4".into())])], &circled(&["n4"])).unwrap();
+        assert_eq!(second, vec![Op::G("分 组 2".into(), vec![Ref::Id("n4".into())])]);
+        g.apply(&second);
+        assert_eq!(g.groups.len(), 2);
+        assert_ne!(g.nodes.iter().find(|n| n.id == "n2").and_then(|n| n.group.clone()), g.nodes.iter().find(|n| n.id == "n4").and_then(|n| n.group.clone()));
+        // The model's group named like one on the board ("Group" against "group") is a new one, of circled ids only.
+        g.apply(&parse_ops("G 「group」 n1"));
+        assert_eq!(fresh_group_name(&g, "Group"), "Group 2");
+        assert_eq!(held_to_circle(&g, parse_ops("G 「Group」 n3 n1"), &circled(&["n3"])), Ok(vec![]), "a member not circled: none of it");
+        // One command's groups of one name stay one group.
+        assert_eq!(fresh_groups(&g, parse_ops("G 「group」 n2\nG 「GROUP」 n3")), parse_ops("G 「group 2」 n2\nG 「group 2」 n3"));
     }
 
     /// A typed request is asked with what is circled and nothing else: not the rest of the board, not the meeting.

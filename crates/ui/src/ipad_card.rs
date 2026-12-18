@@ -44,8 +44,9 @@ pub(super) enum Phase {
     Asking,
     /// Done: the toast says what, and whether Undo can take it back.
     Applied { said: String, undo: bool },
-    /// Neither the verbs nor the model made anything of it; the circle stays.
-    Failed,
+    /// Not done, and why (a message id): neither the verbs nor the model made anything of it, or it would have taken
+    /// off something not circled. The circle stays.
+    Failed(&'static str),
 }
 
 /// The card's button a command is the same as, by its id.
@@ -733,7 +734,7 @@ impl Workbench {
                     cx.notify();
                 }))
         };
-        let failed = command.is_some_and(|l| matches!(l.phase, Phase::Failed));
+        let failed = command.is_some_and(|l| matches!(l.phase, Phase::Failed(_)));
         let tint = if failed { danger } else { accent };
         let wave = |live: bool| {
             div().flex_none().flex().items_center().gap(px(2.5)).h(px(16.)).children((0..4).map(move |i| {
@@ -761,10 +762,15 @@ impl Workbench {
             Some((Phase::Listening, text)) if !text.is_empty() => well.child(wave(listening)).child(quote(text, true)).child(not_kept()),
             Some((Phase::Doing(verb), text)) => well.child(wave(false)).child(quote(text, false)).child(busy(doing(verb))),
             Some((Phase::Asking, text)) => well.child(wave(false)).child(quote(text, false)).child(busy(t("lasso-asking"))),
-            Some((Phase::Failed, text)) => well
+            // Said: the words, and that they were not understood. A button's refusal has no words: why, in full.
+            Some((Phase::Failed(why), text)) if !text.is_empty() => well
                 .child(div().flex_none().child(icon("ipad/warn").size(px(18.))))
                 .child(quote(text, false))
-                .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t("lasso-not-understood"))),
+                .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t(why))),
+            Some((Phase::Failed(why), _)) => well
+                .py(px(8.))
+                .child(div().flex_none().child(icon("ipad/warn").size(px(18.))))
+                .child(div().flex_1().min_w_0().text_size(px(14.)).line_height(gpui_kit::relative(1.35)).font_weight(FontWeight::SEMIBOLD).child(t(why))),
             // Speech asked to be the command for this circle: as before.
             _ if voice => well
                 .child(wave(listening))
@@ -792,14 +798,14 @@ impl Workbench {
         };
         // Under a command that failed, or one the model is still reading: the words it knows, and a way to put
         // someone else's speech, taken for a command, back in the transcript.
-        let escape = command.filter(|l| matches!(l.phase, Phase::Failed | Phase::Asking) && l.sentence.is_some()).map(|l| {
+        let escape = command.filter(|l| matches!(l.phase, Phase::Failed(_) | Phase::Asking) && l.sentence.is_some()).map(|l| {
             div()
                 .flex()
                 .items_start()
                 .gap(px(12.))
                 .mt(px(-6.))
                 .mx(px(2.))
-                .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(pal().muted)).when(matches!(l.phase, Phase::Failed), |d| d.child(t("lasso-try"))))
+                .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(pal().muted)).when(matches!(l.phase, Phase::Failed(_)), |d| d.child(t("lasso-try"))))
                 .child(to_transcript_button("ipad-lasso-to-transcript", cx))
         });
         let mut solid = card_fill();
@@ -867,7 +873,9 @@ impl Workbench {
                     .child(button("ipad-circle-group", "group", t("ipad-group"), false).on_click(cx.listener({
                         let ids = ids.clone();
                         move |this, _, _, cx| {
-                            let ops = vec![Op::G(t("ipad-group-name").to_string(), ids.iter().map(|id| Ref::Id(id.clone())).collect())];
+                            // A group of its own each time: not the last one made, nor any of that name.
+                            let name = alcyo_agent::lasso::fresh_group_name(&this.live.graph, t("ipad-group-name"));
+                            let ops = vec![Op::G(name, ids.iter().map(|id| Ref::Id(id.clone())).collect())];
                             this.ipad_circle_done(&ops, cx);
                         }
                     })))
@@ -987,10 +995,11 @@ impl Workbench {
     /// the lasso, and only while the circle is there. It is never a line of the meeting.
     pub(super) fn lasso_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let _ = cx;
-        let l = self.lasso.as_ref().filter(|l| !matches!(l.phase, Phase::Applied { .. }) && self.replay.is_none())?;
+        // A button's refusal is the card's to say, not a command in the transcript.
+        let l = self.lasso.as_ref().filter(|l| !matches!(l.phase, Phase::Applied { .. }) && !(matches!(l.phase, Phase::Failed(_)) && l.text.is_empty()) && self.replay.is_none())?;
         let p = pal();
         let dark = theme::is_dark();
-        let failed = matches!(l.phase, Phase::Failed);
+        let failed = matches!(l.phase, Phase::Failed(_));
         let tint = if failed { p.danger } else { p.accent };
         let foot = |glyph: &'static str, text: String, tint: u32| div().mt(px(5.)).flex().items_center().gap(px(5.)).text_size(px(12.)).text_color(rgb(tint)).child(icon(glyph).size(px(13.))).child(text);
         let words = if l.text.is_empty() {
@@ -1019,7 +1028,7 @@ impl Workbench {
                 match &l.phase {
                     Phase::Doing(verb) => Some(foot(button_icon(verb), format!("→ {}", action_name(verb)), p.accent)),
                     Phase::Asking => Some(foot("pen/lasso", t("lasso-asking").to_string(), p.accent)),
-                    Phase::Failed => Some(foot("ipad/warn", t("lasso-not-understood").to_string(), p.danger)),
+                    Phase::Failed(why) => Some(foot("ipad/warn", t(why).to_string(), p.danger)),
                     _ => None,
                 },
                 |d, foot| d.child(foot),
@@ -1117,7 +1126,7 @@ impl Workbench {
                     eprintln!("lasso command: {e}");
                 }
                 if let Some(l) = self.lasso.as_mut() {
-                    l.phase = Phase::Failed;
+                    l.phase = Phase::Failed("lasso-not-understood");
                     l.since = Instant::now();
                 }
                 cx.notify();
@@ -1129,8 +1138,9 @@ impl Workbench {
     /// model's, when it was the model that read it.
     fn lasso_do(&mut self, seq: u64, verb: &Verb, ops: Option<Vec<Op>>, cx: &mut Context<Self>) {
         let Some((pointed, circle)) = self.lasso.as_ref().filter(|l| l.seq == seq).map(|l| (l.pointed.clone(), l.circle)) else { return };
-        // The circle must still be the one it was said over: not another, nor the same things circled again.
-        if self.ink.borrow().pointed != pointed || self.circle_key() != circle || !self.editable() {
+        // The circle must still be the one it was said over: not another, nor the same things circled again; and
+        // speech must still be its command, not turned off for typing or closed meanwhile (`circle_voice`).
+        if !lasso_still_holds(&pointed, circle, &self.ink.borrow().pointed, self.circle_key(), self.circle_voice) || !self.editable() {
             self.lasso = None;
             cx.notify();
             return;
@@ -1140,6 +1150,7 @@ impl Workbench {
         let (said, undo) = match (verb, ops) {
             (_, Some(ops)) => {
                 let ops = self.session().name_command(ops, &text);
+                let Some(ops) = self.held_to_circle(ops, &pointed, cx) else { return };
                 self.edit_board(&ops, cx);
                 (t("lasso-done-other").to_string(), true)
             }
@@ -1158,6 +1169,7 @@ impl Workbench {
             (verb, None) => {
                 let ops = alcyo_agent::lasso::Command { verb: verb.clone() }.ops(&pointed, t("ipad-group-name"), t("ipad-note-text"));
                 let ops = self.session().name_command(ops, &text);
+                let Some(ops) = self.held_to_circle(ops, &pointed, cx) else { return };
                 self.edit_board(&ops, cx);
                 (done(verb, n), true)
             }
@@ -1215,8 +1227,10 @@ impl Workbench {
     /// A button on the circle card did its work: the board changes, and the circle goes, the Pencil still
     /// holding the circle tool for the next.
     fn ipad_circle_done(&mut self, ops: &[Op], cx: &mut Context<Self>) {
+        let pointed = self.ink.borrow().pointed.clone();
         self.lasso = None;
-        self.edit_board(ops, cx);
+        let Some(ops) = self.held_to_circle(ops.to_vec(), &pointed, cx) else { return };
+        self.edit_board(&ops, cx);
         let mut ink = self.ink.borrow_mut();
         ink.clear_circles();
         ink.circling = true;
@@ -1225,9 +1239,56 @@ impl Workbench {
     }
 }
 
+impl Workbench {
+    /// A command over the circle held to it as every way of giving one is (`lasso::held_to_circle`). One that would
+    /// take off something not circled is not done, any of it: the card says so, with the circle still there to
+    /// circle the rest too.
+    fn held_to_circle(&mut self, ops: Vec<Op>, pointed: &[String], cx: &mut Context<Self>) -> Option<Vec<Op>> {
+        match alcyo_agent::lasso::held_to_circle(&self.live.graph, ops, pointed) {
+            Ok(ops) => Some(ops),
+            Err(_) => {
+                let refused = Phase::Failed("circle-remove-uncircled");
+                match self.lasso.as_mut() {
+                    Some(l) => {
+                        l.phase = refused;
+                        l.since = Instant::now();
+                    }
+                    None => {
+                        self.lasso_seq += 1;
+                        let (circle, seq) = (self.circle_key(), self.lasso_seq);
+                        self.lasso = Some(LassoCmd { text: String::new(), phase: refused, since: Instant::now(), pointed: pointed.to_vec(), circle, seq, sentence: None, finished: None, span: None, at: Cell::new(Default::default()) });
+                    }
+                }
+                cx.notify();
+                None
+            }
+        }
+    }
+}
+
+/// Whether a command said over a circle may still be done when it is read: the same things circled in the same
+/// circle (not circled again, nor another page), and speech still turned on for it.
+pub(super) fn lasso_still_holds(said_over: &[String], said_in: super::ipad_circle_edit::CircleKey, pointed: &[String], now: super::ipad_circle_edit::CircleKey, voice: Option<super::ipad_circle_edit::CircleKey>) -> bool {
+    said_over == pointed && said_in == now && super::ipad_circle_edit::hears_voice(voice, now, pointed)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{circle_button_rows, circle_card_h, circle_card_place, last_line_gives_way, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H};
+    use super::{circle_button_rows, circle_card_h, circle_card_place, lasso_still_holds, last_line_gives_way, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H};
+
+    /// Speech or the model's reading of it, arriving after the circle changed: circled again (the same ids, a new
+    /// round), another page, closed, or speech turned off to type instead (or another meeting): nothing is written.
+    #[test]
+    fn a_late_command_writes_nothing_once_its_circle_or_voice_is_gone() {
+        let ids = vec!["n2".to_string(), "n4".to_string()];
+        let key = (3, 0);
+        assert!(lasso_still_holds(&ids, key, &ids, key, Some(key)));
+        assert!(!lasso_still_holds(&ids, key, &ids, (4, 0), Some((4, 0))), "the same ids circled again");
+        assert!(!lasso_still_holds(&ids, key, &ids, (3, 1), Some(key)), "another page");
+        assert!(!lasso_still_holds(&ids, key, &[], key, Some(key)), "the circle closed");
+        assert!(!lasso_still_holds(&ids, key, &ids, key, None), "speech turned off, typing instead");
+        assert!(!lasso_still_holds(&ids, key, &ids[..1], key, Some(key)), "other things circled");
+    }
 
     const ZH: [&str; 6] = ["高亮", "分组", "合为一个主题", "备注", "新白板", "删除"];
     const EN: [&str; 6] = ["Highlight", "Group", "One topic", "Note", "New board", "Remove"];

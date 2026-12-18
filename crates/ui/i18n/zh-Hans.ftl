@@ -697,6 +697,7 @@ circle-edit-not-understood = 没看懂要改什么。可以试试「改名为…
 circle-edit-no-model = 连不上模型。「改名为…」「备注…」「高亮」「合为一个主题」不需要模型，仍可使用。
 circle-edit-nothing = 这样改不会有任何变化。
 circle-edit-outside = 这会改到圈选之外的内容，因此不提供。
+circle-remove-uncircled = 还包含未圈中的内容，请一起圈选后再删除。
 circle-edit-rename-one = 改名一次只能改一项，请只圈要改名的那一项。
 circle-change-renamed = 把「{ $from }」改名为「{ $to }」
 circle-change-added = 添加「{ $label }」

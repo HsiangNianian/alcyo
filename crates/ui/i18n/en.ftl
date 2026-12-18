@@ -761,6 +761,7 @@ circle-edit-not-understood = Couldn’t tell what to change. Try “rename to �
 circle-edit-no-model = The model couldn’t be reached. “Rename to …”, “note: …”, “highlight” and “one topic” still work without it.
 circle-edit-nothing = That changes nothing here.
 circle-edit-outside = That would reach past what is circled, so it is not offered.
+circle-remove-uncircled = This also holds things not circled. Circle them too, then remove.
 circle-edit-rename-one = Renaming takes one thing; circle just the one to rename.
 circle-change-renamed = Rename “{ $from }” to “{ $to }”
 circle-change-added = Add “{ $label }”

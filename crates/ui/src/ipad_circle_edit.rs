@@ -180,6 +180,11 @@ impl Workbench {
     fn circle_edit_preview(&mut self, ops: Vec<Op>, cx: &mut Context<Self>) {
         let Some(pointed) = self.circle_edit.as_ref().map(|e| e.pointed.clone()) else { return };
         let asked = ops.len();
+        // A removal that would take something not circled with it is said, not left out quietly.
+        if lasso::held_to_circle(&self.live.graph, ops.clone(), &pointed).is_err() {
+            self.circle_edit_failed("circle-remove-uncircled", cx);
+            return;
+        }
         let ops = lasso::within_circle(&self.live.graph, ops, &pointed);
         if ops.is_empty() {
             self.circle_edit_failed(if asked > 0 { "circle-edit-outside" } else { "circle-edit-nothing" }, cx);
