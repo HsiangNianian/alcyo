@@ -514,8 +514,8 @@ impl Turns {
         self.timeline.forget_before(self.first * self.shift);
     }
 
-    /// Where the `len` samples from the ear's sample `start` change hands. One piece with no slot when
-    /// nobody was heard.
+    /// Where the `len` samples from the ear's sample `start` change hands: pieces holding every sample of them once,
+    /// in order ([`whole_sentence`]). One piece with no slot when nobody was heard.
     pub(crate) fn split(&self, start: usize, len: usize) -> Vec<Piece> {
         let offset = self.generation * self.width;
         let numbered = |pieces: Vec<Piece>| pieces.into_iter().map(|p| Piece { slot: p.slot.map(|s| s + offset), also: p.also.iter().map(|s| s + offset).collect(), ..p }).collect();
@@ -537,14 +537,48 @@ impl Turns {
         }
         let pieces = changes(&rows);
         let edge = |frame: usize| self.timeline.to_ear((from + frame) * self.shift).saturating_sub(ear_start).min(len);
-        numbered(
-            pieces
-                .iter()
-                .map(|&(a, b, slot)| Piece { from: edge(a), len: edge(b) - edge(a), slot, also: also_speaking(&rows[a..b], slot) })
-                .filter(|p| p.len > 0)
-                .collect(),
-        )
+        let heard: Vec<Piece> = pieces.iter().map(|&(a, b, slot)| Piece { from: edge(a), len: edge(b) - edge(a), slot, also: also_speaking(&rows[a..b], slot) }).filter(|p| p.len > 0).collect();
+        if heard.is_empty() {
+            return numbered(vec![whole(&rows)]);
+        }
+        numbered(whole_sentence(heard, len))
     }
+}
+
+/// The pieces the model heard of a sentence `len` samples long, in order, made to hold all of it, each sample once:
+/// what it did not hear at the start or the end goes with the piece next to it, as no change of speaker was heard
+/// there (a stream begun again mid-sentence to catch up, 54cb407, heard only its end; nor is the quiet before speech
+/// given to it), and a piece too short to read ([`crate::MIN_PIECE`]) goes with the one before it, or after it when it
+/// is first. Diarization only says who: what the recognizer is given of the sentence is all of it.
+fn whole_sentence(mut heard: Vec<Piece>, len: usize) -> Vec<Piece> {
+    let last = heard.len().saturating_sub(1);
+    let mut at = 0;
+    for (i, p) in heard.iter_mut().enumerate() {
+        let end = if i == last { len } else { (p.from + p.len).max(at) };
+        (p.from, p.len) = (at, end - at);
+        at = end;
+    }
+    let mut out: Vec<Piece> = vec![];
+    for mut p in heard.into_iter().filter(|p| p.len > 0) {
+        match out.last_mut() {
+            Some(prev) if p.len < crate::MIN_PIECE => {
+                prev.len += p.len;
+                p.also.retain(|s| Some(*s) != prev.slot && !prev.also.contains(s));
+                prev.also.extend(p.also);
+            }
+            Some(prev) if prev.len < crate::MIN_PIECE => {
+                p.from = prev.from;
+                p.len += prev.len;
+                let before = std::mem::take(&mut prev.also);
+                p.also.extend(before.into_iter().filter(|s| Some(*s) != p.slot));
+                p.also.sort_unstable();
+                p.also.dedup();
+                *prev = p;
+            }
+            _ => out.push(p),
+        }
+    }
+    out
 }
 
 /// The slot talking most over these frames.
@@ -645,6 +679,71 @@ mod tests {
         }
         drop(turns);
         assert_eq!(Arc::strong_count(&held), 1, "with audio queued, it ended");
+    }
+
+    /// Turns that heard the ear's samples `heard` (each a stretch: first sample, length), whose frames say `who` spoke
+    /// (a slot, or nobody), frame by frame, as the model gives them.
+    fn heard_as(heard: &[(usize, usize)], who: &[Option<usize>]) -> Turns {
+        let (ask, _asked) = channel::<Ask>();
+        let (_answer, answers) = channel::<Answer>();
+        let mut turns = Turns::answered_by_hand(ask, answers, Arc::default(), 16_000.0);
+        for &(at, len) in heard {
+            turns.timeline.push(at, len);
+        }
+        assert_eq!(turns.timeline.fed, who.len() * turns.shift, "a frame for every 10 ms heard");
+        turns.frames = who.iter().map(|w| (0..turns.width).map(|s| if Some(s) == *w { 0.9 } else { 0.0 }).collect()).collect();
+        turns
+    }
+
+    /// The pieces of the sentence of `len` samples from `start`, as (from, len, slot), checked to hold every sample of
+    /// it once, in order, and none too short to read unless the sentence is.
+    fn pieces(turns: &Turns, start: usize, len: usize) -> Vec<(usize, usize, Option<usize>)> {
+        let got = turns.split(start, len);
+        let mut at = 0;
+        for p in &got {
+            assert_eq!(p.from, at, "no gap, no overlap: {got:?}");
+            assert!(p.len >= crate::MIN_PIECE || got.len() == 1, "a piece too short to read: {got:?}");
+            at += p.len;
+        }
+        assert_eq!(at, len, "every sample of the sentence, to its end: {got:?}");
+        got.iter().map(|p| (p.from, p.len, p.slot)).collect()
+    }
+
+    /// A sentence the model heard only part of keeps all of it for the recognizer, its unheard start or end with the
+    /// piece next to it, and a change of speaker where it was heard: the start not heard after catching up mid-sentence
+    /// (54cb407, the CI's 10 sentences reading with whole ones missing), with a change after; the end not heard yet when
+    /// all is given out; none of it heard; and pieces too short to read, which were left out, kept with their neighbour.
+    #[test]
+    fn a_sentence_heard_in_part_is_given_whole_with_its_changes() {
+        let one = |slot: usize, frames: usize| vec![Some(slot); frames];
+        // Heard whole, one change halfway: cut there, as before.
+        let t = heard_as(&[(0, 32_000)], &[one(0, 100), one(1, 100)].concat());
+        assert_eq!(pieces(&t, 0, 32_000), [(0, 16_000, Some(0)), (16_000, 16_000, Some(1))]);
+        // A new stream from 0.5 s in, mid-sentence: the first half second goes with the first speaker heard.
+        let t = heard_as(&[(8_000, 24_000)], &one(0, 150));
+        assert_eq!(pieces(&t, 0, 32_000), [(0, 32_000, Some(0))]);
+        let t = heard_as(&[(8_000, 24_000)], &[one(0, 75), one(1, 75)].concat());
+        assert_eq!(pieces(&t, 0, 32_000), [(0, 20_000, Some(0)), (20_000, 12_000, Some(1))]);
+        // Its last half second not heard yet, the input ended: it goes with the last speaker heard.
+        let t = heard_as(&[(0, 24_000)], &[one(0, 75), one(1, 75)].concat());
+        assert_eq!(pieces(&t, 0, 32_000), [(0, 12_000, Some(0)), (12_000, 20_000, Some(1))]);
+        // A stretch in the middle the model was not given (a gap in what it heard): still each sample once.
+        let t = heard_as(&[(0, 8_000), (16_000, 16_000)], &[one(0, 50), one(1, 100)].concat());
+        assert_eq!(pieces(&t, 0, 32_000), [(0, 16_000, Some(0)), (16_000, 16_000, Some(1))]);
+        // None of it heard, the stream begun after it: whole, nobody named.
+        let t = heard_as(&[(40_000, 16_000)], &one(0, 100));
+        assert_eq!(pieces(&t, 0, 32_000), [(0, 32_000, None)]);
+        // Under a quarter second of another voice at the end, or at the start: kept, with its neighbour.
+        let t = heard_as(&[(0, 32_000)], &[one(0, 190), one(1, 10)].concat());
+        assert_eq!(pieces(&t, 0, 32_000), [(0, 32_000, Some(0))]);
+        let t = heard_as(&[(0, 32_000)], &[one(1, 10), one(0, 190)].concat());
+        assert_eq!(pieces(&t, 0, 32_000), [(0, 32_000, Some(0))]);
+        // Heard from 1.9 s of 2 s: the tenth of a second heard is too short to stand alone, and all of it is read.
+        let t = heard_as(&[(30_400, 1_600)], &[one(0, 5), one(1, 5)].concat());
+        assert_eq!(pieces(&t, 0, 32_000), [(0, 32_000, Some(0))]);
+        // A sentence shorter than a piece may be, as it was heard, whole.
+        let t = heard_as(&[(0, 3_200)], &one(2, 20));
+        assert_eq!(pieces(&t, 0, 3_200), [(0, 3_200, Some(2))]);
     }
 
     /// Answers of 1 s each to stream `generation`, each taking `share` of a second.
