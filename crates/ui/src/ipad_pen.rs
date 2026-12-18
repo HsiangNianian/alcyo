@@ -1355,7 +1355,7 @@ impl Workbench {
                 )
                 .when_some(trailing, |d, el| d.child(el))
         };
-        let double = match saved.double_tap() {
+        let double = match saved.pencil_double_tap.as_str() {
             "undo" => t("ipad-pencil-undo"),
             "eraser" => t("ipad-pencil-eraser"),
             "tools" => t("ipad-pencil-tools"),
@@ -1391,8 +1391,8 @@ impl Workbench {
             })))
             .child(row("ipad-rail-double", "double-tap", t("ipad-double-tap"), None, Some(value)).on_click(cx.listener(move |this, _, _, cx| {
                 const ORDER: [&str; 4] = ["undo", "eraser", "tools", "off"];
-                let at = ORDER.iter().position(|a| *a == this.form.saved.double_tap()).unwrap_or(0);
-                this.form.saved.choose_double_tap(ORDER[(at + 1) % ORDER.len()]);
+                let at = ORDER.iter().position(|a| *a == this.form.saved.pencil_double_tap).unwrap_or(0);
+                this.form.saved.pencil_double_tap = ORDER[(at + 1) % ORDER.len()].to_string();
                 save(this, cx);
             })))
             .child(row("ipad-rail-compact", "colours", t("pen-compact"), Some(t("pen-compact-hint")), Some(toggle(pens.compact).into_any_element())).on_click(cx.listener(|this, _, _, cx| {

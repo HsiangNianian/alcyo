@@ -1404,8 +1404,8 @@ impl Workbench {
             .into_any_element(),
             row()
                 .child(key(t("ipad-double-tap"), 190.))
-                .child(pencil_menu("ipad-double-tap-menu", saved.double_tap().to_string(), |this, action, _, cx| {
-                    this.form.saved.choose_double_tap(&action);
+                .child(pencil_menu("ipad-double-tap-menu", saved.pencil_double_tap.clone(), |this, action, _, cx| {
+                    this.form.saved.pencil_double_tap = action;
                     saving(this, cx);
                 }, cx))
                 .into_any_element(),

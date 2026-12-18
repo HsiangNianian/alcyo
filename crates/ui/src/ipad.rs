@@ -996,7 +996,7 @@ impl Workbench {
     /// as Settings says for each.
     pub(super) fn ipad_pencil_action(&mut self, action: crate::platform::PencilAction, cx: &mut Context<Self>) {
         let choice = match action {
-            crate::platform::PencilAction::DoubleTap => self.form.saved.double_tap().to_string(),
+            crate::platform::PencilAction::DoubleTap => self.form.saved.pencil_double_tap.clone(),
             crate::platform::PencilAction::Squeeze => self.form.saved.pencil_squeeze.clone(),
         };
         match choice.as_str() {

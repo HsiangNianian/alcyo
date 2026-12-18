@@ -405,7 +405,9 @@ impl Workbench {
             .child(
                 div()
                     .id("speaker-alert-words")
-                    .flex_1()
+                    // Its own height, given up only as far as the card's most allows: the card has no height of its
+                    // own for a share of it to be taken from.
+                    .flex_shrink_1()
                     .min_h_0()
                     .overflow_y_scroll()
                     .flex()

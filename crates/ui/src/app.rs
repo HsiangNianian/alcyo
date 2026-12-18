@@ -393,17 +393,19 @@ impl Tier {
     }
 
     /// What was in `areas` painted again from `strokes`, in their order, highlights under the ink as ever; the rest
-    /// of the tier, and its sharpness, as it is. Only strokes that can reach a wiped tile are looked at again.
+    /// of the tier, and its sharpness, as it is. The same tiles are taken off both layers, so a stroke that moved from
+    /// one to the other (a highlight no longer under the ink) is painted where the other had nothing. Only strokes
+    /// that can reach them are looked at again.
     fn repaint(&mut self, areas: &[Area], strokes: &[Arc<Stroke>]) {
-        let under = self.under.wipe(areas);
-        let ink = self.layer.wipe(areas);
-        let (reach_under, reach_ink) = (self.under.area_of_tiles(&under), self.layer.area_of_tiles(&ink));
-        for stroke in strokes {
-            let (target, tiles, reach) = if stroke.style.under { (&mut self.under, &under, reach_under) } else { (&mut self.layer, &ink, reach_ink) };
-            if reach.is_some_and(|r| meets(stroke.area, r)) {
-                let [_, r, g, b] = pal().ink(stroke.style.rgb).to_be_bytes();
-                target.fill_on(&stroke.shape, [r, g, b], (stroke.style.alpha * 255.0) as u8, tiles);
-            }
+        let mut tiles = self.under.tiles_meeting(areas);
+        tiles.extend(self.layer.tiles_meeting(areas));
+        self.under.wipe(&tiles);
+        self.layer.wipe(&tiles);
+        let Some(reach) = self.layer.area_of_tiles(&tiles) else { return };
+        for stroke in strokes.iter().filter(|s| meets(s.area, reach)) {
+            let target = if stroke.style.under { &mut self.under } else { &mut self.layer };
+            let [_, r, g, b] = pal().ink(stroke.style.rgb).to_be_bytes();
+            target.fill_on(&stroke.shape, [r, g, b], (stroke.style.alpha * 255.0) as u8, &tiles);
         }
     }
 
@@ -14096,6 +14098,27 @@ mod tests {
         }
         assert_eq!(sharp.level, 2.5, "still sharp");
         assert!(sharp.layer.pixels() == fresh.layer.pixels() && sharp.under.pixels() == fresh.under.pixels());
+        assert_eq!((sharp.layer.tile_count(), sharp.under.tile_count()), (fresh.layer.tile_count(), fresh.under.tile_count()));
+    }
+
+    /// A highlight that comes out from under the ink, where the ink layer had nothing, is painted on it there and
+    /// gone from under: each layer as one made with it so.
+    #[test]
+    fn a_stroke_moving_from_under_the_ink_is_painted_on_its_new_layer() {
+        use super::{area_of, Stroke, Tier};
+        use alcyo_board::compose::Style;
+        use std::sync::Arc;
+        let shape = vec![[300.0, 300.0], [400.0, 300.0], [400.0, 330.0], [300.0, 330.0]];
+        let under = Arc::new(Stroke { key: "h".into(), area: area_of(&shape), shape: shape.clone(), style: Style { rgb: 0xff_e0_66, alpha: 0.5, under: true } });
+        let over = Arc::new(Stroke { key: "h".into(), area: area_of(&shape), shape, style: Style { rgb: 0xff_e0_66, alpha: 0.5, under: false } });
+        let mut sharp = Tier::new(2.5);
+        sharp.fill(&under);
+        assert_eq!(sharp.layer.tile_count(), 0);
+        sharp.repaint(&[under.area], &[over.clone()]);
+        let mut fresh = Tier::new(2.5);
+        fresh.fill(&over);
+        assert!(sharp.layer.pixels() == fresh.layer.pixels() && sharp.layer.tile_count() > 0);
+        assert_eq!(sharp.under.tile_count(), 0, "nothing left under");
     }
 
     /// A long meeting heard from a file stopped following at L73 while the file went on to L196, nobody touching it
