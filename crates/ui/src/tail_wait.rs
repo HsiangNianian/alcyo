@@ -16,6 +16,8 @@ pub(super) enum Next {
     NewMeeting,
     NewFrom(Vec<String>),
     Open(String),
+    /// Closing the window, or quitting from the tray, the menu or the Dock: the app quits, saved.
+    Quit,
 }
 
 pub(super) struct TailWait {
@@ -96,6 +98,7 @@ impl Workbench {
             Some(Next::NewMeeting) => self.new_meeting(cx),
             Some(Next::NewFrom(topics)) => self.new_meeting_from(topics, cx),
             Some(Next::Open(id)) => self.open_meeting(&id, cx),
+            Some(Next::Quit) => self.quit_app(cx),
             None => {}
         }
     }
@@ -115,7 +118,11 @@ impl Workbench {
             .detach();
         }
         let goes_on = wait.next.is_some();
-        let text = if goes_on { t("tail-wait") } else { t("tail-wait-again") };
+        let (text, now) = match wait.next {
+            Some(Next::Quit) => (t("tail-wait-quit"), t("tail-quit-now")),
+            Some(_) => (t("tail-wait"), t("tail-switch-now")),
+            None => (t("tail-wait-again"), t("tail-switch-now")),
+        };
         // Two rows, so a long translation wraps and both buttons stay whole and within reach on a narrow window.
         Some(
             float()
@@ -147,7 +154,7 @@ impl Workbench {
                             cx.notify();
                         })))
                         .when(goes_on, |d| {
-                            d.child(button("tail-switch-now", t("tail-switch-now")).on_click(cx.listener(|this, _, _, cx| {
+                            d.child(button("tail-switch-now", now).on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(wait) = this.tail_wait.take() {
                                     alcyo_diag::event("speech.tail_skipped", serde_json::json!({ "waited_ms": wait.since.elapsed().as_millis() as u64 }));
                                     this.tail_switch_now = true;

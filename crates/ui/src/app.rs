@@ -8033,8 +8033,14 @@ impl Workbench {
         }
         // A key typed in Settings, its pause not yet over, is kept before the app goes.
         self.keep_typed_key(cx);
-        if self.pipeline.listening() && self.keeping.is_some() {
+        // Listening stops before the meeting is saved, and its last sentences, still being heard, come to it first:
+        // the window stays, and the app quits by itself once they have (tail_wait.rs).
+        if self.pipeline.listening() {
             self.toggle_mic();
+        }
+        if self.tail_holds(Some(tail_wait::Next::Quit)) {
+            cx.notify();
+            return false;
         }
         self.count_listening();
         if let Err(error) = self.flush() {

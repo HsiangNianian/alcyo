@@ -928,3 +928,5 @@ tail-wait = Die letzten Zeilen des Transkripts dieses Meetings werden gespeicher
 tail-wait-again = Die letzten Zeilen des Transkripts dieses Meetings werden gespeichert. Versuche es danach noch einmal.
 tail-wait-long = Das dauert länger als üblich. Du kannst weiter warten oder jetzt wechseln.
 tail-switch-now = Jetzt wechseln (unfertige Transkription wird nicht gespeichert)
+tail-wait-quit = Die letzten Zeilen des Transkripts dieses Meetings werden gespeichert. Alcyo wird danach beendet.
+tail-quit-now = Jetzt beenden (unfertige Transkription wird nicht gespeichert)

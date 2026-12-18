@@ -1703,3 +1703,5 @@ tail-wait = Saving the last few lines of this meeting's transcript. The next mee
 tail-wait-again = Saving the last few lines of this meeting's transcript. Try again once that's done.
 tail-wait-long = It's taking longer than usual. You can keep waiting, or switch now.
 tail-switch-now = Switch now (unfinished transcription won't be saved)
+tail-wait-quit = Saving the last few lines of this meeting's transcript. Alcyo quits when that's done.
+tail-quit-now = Quit now (unfinished transcription won't be saved)

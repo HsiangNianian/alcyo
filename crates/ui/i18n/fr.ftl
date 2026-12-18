@@ -925,3 +925,5 @@ tail-wait = Enregistrement des dernières lignes de la transcription de cette r�
 tail-wait-again = Enregistrement des dernières lignes de la transcription de cette réunion. Réessayez ensuite.
 tail-wait-long = C’est plus long que d’habitude. Vous pouvez continuer d’attendre ou changer maintenant.
 tail-switch-now = Changer maintenant (la transcription inachevée ne sera pas enregistrée)
+tail-wait-quit = Enregistrement des dernières lignes de la transcription de cette réunion. Alcyo quittera ensuite.
+tail-quit-now = Quitter maintenant (la transcription inachevée ne sera pas enregistrée)
