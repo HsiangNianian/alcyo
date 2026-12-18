@@ -288,6 +288,14 @@ fn said_over(said: Option<[u64; 2]>, at: u64, ago: u64, seconds: f64) -> [u64; 2
     })
 }
 
+/// Say `text` over the board as information (`Workbench::info`), unless something else is being said there: it is
+/// never joined to another message, and said again it is still said once.
+fn say_info(info: &mut Option<String>, text: &str) {
+    if info.as_deref().is_none_or(|said| said == text) {
+        *info = Some(text.to_string());
+    }
+}
+
 /// Whether a sentence heard ends the draft shown: one of this meeting's, for the stretch drafted or a later one.
 fn ends_draft(draft: Option<usize>, sentence: usize, this_meeting: bool) -> bool {
     this_meeting && draft.is_some_and(|d| sentence >= d)
@@ -8580,11 +8588,11 @@ impl Workbench {
                 id = h.id.clone();
                 self.line_arrived_at(i, true);
                 // Something was said after it meanwhile: written as said then, heard by the model in its place, and no
-                // new turn for the board, which a decision since may have overtaken. Said so, after what undo said.
+                // new turn for the board, which a decision since may have overtaken. Said so as information, never
+                // joined to the notice (an earlier failure, a save error, undo's warning), which stays as it is.
                 if self.live.written_late(i) {
                     self.sync_history();
-                    let late = t("lasso-written-late").to_string();
-                    self.notice = Some(self.notice.take().map_or_else(|| late.clone(), |undo| format!("{undo} {late}")));
+                    say_info(&mut self.info, t("lasso-written-late"));
                     cx.notify();
                     return;
                 }
@@ -15307,6 +15315,20 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// A sentence written late is said as information: on its own, said once however often, and never in place of
+    /// something else being said; the notice, where failures and undo's warning are, is another field and untouched.
+    #[test]
+    fn a_sentence_written_late_is_said_as_information_on_its_own() {
+        let late = "Added to the transcript at the time it was said. The board is unchanged.";
+        let mut info = None;
+        super::say_info(&mut info, late);
+        super::say_info(&mut info, late);
+        assert_eq!(info.as_deref(), Some(late));
+        let mut info = Some("Sharing stopped.".to_string());
+        super::say_info(&mut info, late);
+        assert_eq!(info.as_deref(), Some("Sharing stopped."));
+    }
+
     /// The recording is offered whatever the board: on a blank one too, and held back only while it is being kept or
     /// when there is none, saying which.
     #[test]
