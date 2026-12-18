@@ -518,6 +518,25 @@ mod tests {
         command(text, &["n7".to_string()]).map(|c| c.verb)
     }
 
+    /// A circled title whose lines were not circled: Remove (the card's, said, or the model's) would take them too
+    /// (`Op::D` takes all under it). It is not done, none of the command; with all under it circled, or nothing
+    /// under it, it is. A highlight and a note are as ever.
+    #[test]
+    fn a_circle_command_never_removes_what_is_not_circled() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「发布」\nL 「发布」 「登录页」\nL 「登录页」 「验证码」\nL 「发布」 「旧接口」\nT 「人事」"));
+        let circled = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // The title alone circled: three under it would go with it.
+        assert_eq!(held_to_circle(&g, parse_ops("D n1"), &circled(&["n1"])), Err(3));
+        assert_eq!(held_to_circle(&g, parse_ops("D n2"), &circled(&["n2"])), Err(1));
+        assert_eq!(held_to_circle(&g, parse_ops("M n5 高亮\nD n2"), &circled(&["n2", "n5"])), Err(1), "not done in part");
+        assert_eq!(held_to_circle(&g, parse_ops("D n1"), &circled(&["n1", "n2", "n3", "n4"])), Ok(parse_ops("D n1")));
+        assert_eq!(held_to_circle(&g, parse_ops("D n5"), &circled(&["n5"])), Ok(parse_ops("D n5")));
+        assert_eq!(held_to_circle(&g, parse_ops("M n2 高亮\nK n2 「备注」"), &circled(&["n2"])), Ok(parse_ops("M n2 高亮\nK n2 「备注」")));
+        // The model's removal of something not circled is left out as ever, and what is left is done.
+        assert_eq!(held_to_circle(&g, parse_ops("D n5\nM n4 高亮"), &circled(&["n4"])), Ok(parse_ops("M n4 高亮")));
+    }
+
     #[test]
     fn the_sentences_said_over_the_circle_in_317_are_commands() {
         // What was said over the circle in the owner's screenshot 317, as the recognizer wrote it.
