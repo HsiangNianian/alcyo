@@ -28,7 +28,7 @@ content and its metadata are in the HTML without JavaScript; the WebAssembly ani
 
 1. **Opening** — two columns on a wide screen. On the left the headline in the display face with its red italic
    second line, one sentence, three checks (no account, no bot, audio stays on your computer), the downloads and a
-   fine line ("Free under the current terms · iPad in TestFlight"). On the right **the live board**: the app's window drawing a
+   fine line ("Free to download · iPad in TestFlight"). On the right **the live board**: the app's window drawing a
    six-sentence meeting with its transcript (`board.rs`); its board scales to the window's width, and the draft of
    the sentence being said sits under the board's lower edge. Behind both, the stroke field: short words in the
    languages Alcyo hears, writing themselves in stroke order (`crates/site/src/field.rs`): a few sharp words in
