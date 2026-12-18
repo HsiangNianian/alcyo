@@ -1004,7 +1004,7 @@ impl Workbench {
             .items_center()
             .justify_center()
             .gap(px(10.))
-            .child(div().max_w(px(w * 0.34)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(self.live.title().to_string()))
+            .child(div().max_w(px(w * 0.34)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(super::shown_title(self.live.title())))
             .when(speakers > 0, |d| d.child(div().font_family(theme::MONO).text_size(px(11.)).text_color(rgb(FAINT_ON_DARK)).whitespace_nowrap().child(ta!("presenter-speakers", n = speakers))));
         let captions = self.presenter.captions;
         let segment = |id: &'static str, on: bool| {

@@ -414,10 +414,8 @@ impl Workbench {
 
     /// Give a meeting a new name: the one on the board directly, any other in its file.
     fn rename_meeting(&mut self, id: &str, title: &str, cx: &mut Context<Self>) {
-        let title = title.trim();
-        if title.is_empty() {
-            return;
-        }
+        let Some(title) = super::renamed_to(&self.stored_title(id), title, t("quick-action-untitled")) else { return };
+        let title = title.as_str();
         if id == self.live.id() {
             if title != self.live.title() {
                 self.live.set_title(title);
@@ -441,9 +439,14 @@ impl Workbench {
         cx.notify();
     }
 
+    /// A meeting's title as its file keeps it: the one on the board's, or as the list has it.
+    fn stored_title(&self, id: &str) -> String {
+        if id == self.live.id() { self.live.title().to_string() } else { self.library.iter().find(|m| m.id == id).map(|m| m.title.clone()).unwrap_or_default() }
+    }
+
     fn home_start_rename(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.home.menu = None;
-        let title = if id == self.live.id() { self.live.title().to_string() } else { self.library.iter().find(|m| m.id == id).map(|m| m.title.clone()).unwrap_or_default() };
+        let title = shown_title(&self.stored_title(id));
         let input = self.home.rename_input.get_or_insert_with(|| {
             let input = cx.new(|cx| InputState::new(window, cx));
             cx.subscribe_in(&input, window, |this: &mut Workbench, _, event, _, cx| {
@@ -600,7 +603,7 @@ impl Workbench {
                 let open = m.id == current;
                 Entry {
                     id: m.id.clone(),
-                    title: if open { self.live.title().to_string() } else { m.title.clone() },
+                    title: shown_title(if open { self.live.title() } else { &m.title }),
                     created: m.created_at,
                     updated: m.updated_at,
                     speakers: if open { self.live.speakers().into_iter().take(4).collect() } else { m.speakers.clone() },
@@ -611,7 +614,7 @@ impl Workbench {
         if self.store.is_some() && !entries.iter().any(|e| e.open) && (self.live.has_content() || listening) {
             let now = chrono::Local::now().timestamp_millis() as f64;
             let created = self.live.created_at().unwrap_or(now);
-            entries.insert(0, Entry { id: current.clone(), title: self.live.title().to_string(), created, updated: now, speakers: self.live.speakers().into_iter().take(4).collect(), open: true });
+            entries.insert(0, Entry { id: current.clone(), title: shown_title(self.live.title()), created, updated: now, speakers: self.live.speakers().into_iter().take(4).collect(), open: true });
         }
         self.want_thumbs(&entries, cx);
 

@@ -505,7 +505,7 @@ impl Workbench {
         let mut parts: Vec<String> = vec![];
         let title = self.live.title().trim();
         if !title.is_empty() {
-            parts.push(title.to_string());
+            parts.push(super::shown_title(title));
         }
         parts.push(ta!("board-count", n = self.live.pages().max(1)));
         let minutes = (self.live.recorded_secs() / 60.0).round() as u64;

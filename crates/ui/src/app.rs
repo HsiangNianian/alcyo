@@ -3154,6 +3154,25 @@ fn read_import(source: ImportSource, vision: Option<Vision>, library: &std::path
     Ok(ImportPreview { name, pages: imported.pages, title: imported.title, note, details, ready })
 }
 
+/// A meeting's title as it is shown. One no one has named is kept as `UNTITLED`, in English: the file keeps that
+/// whatever the language, and it is what tells a meeting that names itself from its board apart, so only the
+/// showing of it follows the interface's language.
+pub(crate) fn shown_title(title: &str) -> String {
+    if title.trim().is_empty() || title == alcyo_meetings::UNTITLED {
+        t("quick-action-untitled").to_string()
+    } else {
+        title.to_string()
+    }
+}
+
+/// The title typed over a meeting's `current` one, to keep: none when it is empty, the same, or the untitled name
+/// as it is shown (`shown_untitled`), which kept would stop the meeting naming itself from its board.
+fn renamed_to(current: &str, typed: &str, shown_untitled: &str) -> Option<String> {
+    let typed = typed.trim();
+    let untouched = typed == current || (current == alcyo_meetings::UNTITLED && typed == shown_untitled);
+    (!typed.is_empty() && !untouched).then(|| typed.to_string())
+}
+
 fn gigabytes(bytes: u64) -> String {
     format!("{:.1} GB", bytes as f64 / 1e9)
 }
@@ -3508,7 +3527,7 @@ impl Workbench {
         let last = self.live.lines.iter().rev().find(|l| !l["manual"].as_bool().unwrap_or(false) && !alcyo_meetings::is_gone(l));
         let field = |key: &str| last.and_then(|l| l[key].as_str()).unwrap_or_default().to_string();
         Some(crate::live_activity::Shown {
-            title: self.live.title().to_string(),
+            title: shown_title(self.live.title()),
             speaker: field("speaker"),
             line: field("text"),
             paused: self.paused || by_system,
@@ -3590,7 +3609,7 @@ impl Workbench {
         if !self.editable() {
             return;
         }
-        let title = self.live.title().to_string();
+        let title = shown_title(self.live.title());
         self.title_input.update(cx, |state, cx| {
             state.set_value(title, window, cx);
             state.focus(window, cx);
@@ -3604,8 +3623,8 @@ impl Workbench {
         if !std::mem::take(&mut self.editing_title) {
             return;
         }
-        let title = self.title_input.read(cx).value().trim().to_string();
-        if !title.is_empty() && title != self.live.title() {
+        let typed = self.title_input.read(cx).value().to_string();
+        if let Some(title) = renamed_to(self.live.title(), &typed, t("quick-action-untitled")) {
             self.live.set_title(&title);
         }
         window.focus(&self.focus, cx);
@@ -6162,7 +6181,7 @@ impl Workbench {
             Some(when) => when,
             None => String::new(),
         };
-        let title = if title.trim().is_empty() { t("quick-action-untitled").to_string() } else { title };
+        let title = shown_title(&title);
         Some(crate::quick_actions::Recent { id, title, subtitle })
     }
 
@@ -8684,7 +8703,7 @@ impl Workbench {
                     )
                 })
                 .when_some(importing, |d, (share, _)| d.child(import_ui::spin_ring(share, 15., 2.5, false)))
-                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title))
+                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(shown_title(&title)))
                 .map(|d| match (live, when) {
                     (true, _) => d.child(div().flex_none().font_family(theme::MONO).text_meta().text_color(rgb(pal().danger)).child(t("live"))),
                     _ if importing.is_some() => d.child(div().flex_none().font_family(theme::MONO).text_meta().text_color(rgb(if importing.is_some_and(|(_, failed)| failed) { people_ui::orange() } else { pal().faint })).child(match importing {
@@ -10936,7 +10955,7 @@ impl Workbench {
                             .text_ellipsis()
                             .text_title()
                             .when(editable, |d| d.cursor_pointer().hover(|d| d.text_color(rgb(pal().muted))))
-                            .child(self.live.title().to_string())
+                            .child(shown_title(self.live.title()))
                             .when_some(
                                 match (&started, editable) {
                                     (Some(started), true) => Some(format!("{} · {}", ta!("started-at-time", time = started.to_string()), t("click-to-rename"))),
@@ -14776,5 +14795,23 @@ mod tests {
             asked.ask("m1", &format!("L{i}"));
         }
         assert!(asked.waiting.len() <= AskedByHand::KEPT);
+    }
+
+    #[test]
+    fn an_untitled_meeting_is_shown_in_the_interface_s_language_and_kept_as_it_was() {
+        use super::{renamed_to, shown_title};
+        use alcyo_meetings::UNTITLED;
+        assert_eq!(shown_title(UNTITLED), super::t("quick-action-untitled"));
+        assert_eq!(shown_title("  "), super::t("quick-action-untitled"));
+        assert_eq!(shown_title("Pricing review"), "Pricing review");
+        // Renaming starts from the name shown: left as it was, nothing is kept, so the meeting still names itself
+        // from its board, in whichever language it is shown.
+        assert_eq!(renamed_to(UNTITLED, "未命名会议", "未命名会议"), None);
+        assert_eq!(renamed_to(UNTITLED, " Untitled meeting ", "未命名会议"), None);
+        assert_eq!(renamed_to(UNTITLED, "", "未命名会议"), None);
+        assert_eq!(renamed_to(UNTITLED, "周会", "未命名会议"), Some("周会".into()));
+        // A meeting named so on purpose keeps the name.
+        assert_eq!(renamed_to("Budget", "未命名会议", "未命名会议"), Some("未命名会议".into()));
+        assert_eq!(renamed_to("Budget", "Budget ", "未命名会议"), None);
     }
 }

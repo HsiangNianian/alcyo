@@ -1737,7 +1737,7 @@ impl Workbench {
                         // The icon column, empty but for the dot of a meeting being listened to, so the names line up with
                         // those of the rows above.
                         .child(div().flex_none().w(px(DRAWER_ICON)).flex().justify_center().when(live, |d| d.child(div().size(px(8.)).rounded_full().bg(rgb(p.recording)).with_animation("drawer-live", motion::pulse(), |d, t| d.opacity(t)))))
-                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(title))
+                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(shown_title(&title)))
                         .map(|d| match (live, when) {
                             (true, _) => d.child(div().flex_none().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(p.recording)).child(t("live"))),
                             (false, Some(ms)) => d.child(div().flex_none().text_size(px(12.5)).text_color(rgb(if lit { p.accent } else { p.faint })).child(short_time(ms, today))),
@@ -1881,7 +1881,7 @@ impl Workbench {
                         .min_w_0()
                         .pl_1()
                         .line_height(gpui_kit::relative(1.15))
-                        .child(div().max_w(px(260.)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_title().font_weight(FontWeight::SEMIBOLD).child(self.live.title().to_string()))
+                        .child(div().max_w(px(260.)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_title().font_weight(FontWeight::SEMIBOLD).child(shown_title(self.live.title())))
                         .map(|d| match self.import_title() {
                             // An imported recording says how its import stands (round 8): going, in the tint.
                             Some((line, busy)) => d.child(div().text_size(px(11.5)).text_color(rgb(if busy { pal().accent } else { pal().faint })).whitespace_nowrap().child(line)),
@@ -2400,7 +2400,7 @@ impl Workbench {
                 this.ipad_toggle_sidebar();
                 cx.notify();
             })))
-            .child(div().flex_1().min_w_0().pl_1().overflow_hidden().whitespace_nowrap().text_ellipsis().text_title().font_weight(FontWeight::SEMIBOLD).child(self.live.title().to_string()))
+            .child(div().flex_1().min_w_0().pl_1().overflow_hidden().whitespace_nowrap().text_ellipsis().text_title().font_weight(FontWeight::SEMIBOLD).child(shown_title(self.live.title())))
             .child(round_button("ipad-transcript", "transcript", self.side_shown()).on_click(cx.listener(|this, _, _, cx| this.toggle_side(cx))))
             .child(more)
     }

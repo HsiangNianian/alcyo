@@ -527,7 +527,7 @@ impl Render for FloatView {
             (
                 w.record(),
                 w.recorded(),
-                w.live.title().to_string(),
+                crate::app::shown_title(w.live.title()),
                 w.level,
                 w.float.prefs.compact,
                 self.route == Route::Plain && !w.float.prefs.tip_seen,

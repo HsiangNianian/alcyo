@@ -291,7 +291,7 @@ impl Workbench {
         State {
             record: self.record(),
             elapsed: clock(self.recorded().as_secs_f64() * 1000.0),
-            title: self.live.title().to_string(),
+            title: crate::app::shown_title(self.live.title()),
             can_listen: self.editable(),
             float_open: self.float.window.is_some(),
         }
