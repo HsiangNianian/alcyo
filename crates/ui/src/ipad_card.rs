@@ -34,6 +34,37 @@ pub(super) struct LassoCmd {
     pub(super) at: Cell<(f32, f32)>,
 }
 
+/// Where the last command said over a circle ended, to keep out of the sound what lies between it and the next slice of
+/// the same sentence (`circle_gap`). Forgotten when a line is heard, listening starts, stops or pauses, or another
+/// meeting comes.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct CircleTail {
+    /// The meeting it was said in (the session's) and which one is shown.
+    pub(super) meeting: u64,
+    pub(super) live: String,
+    /// Its stretch of speech, the circle, and how many lines the meeting had then.
+    pub(super) utterance: usize,
+    pub(super) pointed: Vec<String>,
+    pub(super) lines: usize,
+    /// Where it ended in the ear's input, in seconds, and on the meeting's clock, in ms.
+    pub(super) ear_end: f64,
+    pub(super) said_end: u64,
+}
+
+/// Where this command's stretch starts instead when it is the next speaker's slice of the same sentence as the last one
+/// (seen 2026-12-18: one sentence cut between two speakers, [0, 310] and [520, 4928] ms kept out, the 210 ms between
+/// heard in the replay page): the same meeting, circle and stretch of speech, no line heard since, and starting after
+/// the last ended. The gap must be as long in the ear's input as on the meeting's clock, so both lie on one listening;
+/// it is never made longer than it is. Otherwise none, and the command keeps only its own stretch.
+pub(super) fn circle_gap(last: Option<&CircleTail>, now: &CircleTail, start: f64, from: u64) -> Option<u64> {
+    let last = last?;
+    let same = last.meeting == now.meeting && last.live == now.live && last.utterance == now.utterance && last.pointed == now.pointed && last.lines == now.lines;
+    let ear_gap = (start - last.ear_end) * 1000.0;
+    let said_gap = from as f64 - last.said_end as f64;
+    // Rounded to the ms on the clock, and an input's sample is 1/16 ms: a few ms either way are the same gap.
+    (same && ear_gap > -2.0 && said_gap > 0.0 && (said_gap - ear_gap).abs() <= 20.0).then_some(last.said_end)
+}
+
 pub(super) enum Phase {
     /// The words are arriving.
     Listening,
@@ -908,6 +939,20 @@ impl Workbench {
         let text = sentence.text.trim().to_string();
         // Kept out of the replay's sound where it was said in the samples (said_over), not when the ear got to it.
         let [from, to] = super::said_over(said.filter(|_| self.live.clock.is_none()), self.live.now(), sentence.ended.elapsed().as_millis() as u64, sentence.seconds);
+        // The next speaker's slice of the sentence the last command was: from where that one ended, the gap between
+        // them being the command's too. Only where both were placed by their samples.
+        let placed = said.is_some() && self.live.clock.is_none();
+        let tail = CircleTail {
+            meeting,
+            live: self.live.id().to_string(),
+            utterance: sentence.utterance,
+            pointed: pointed.clone(),
+            lines: self.live.lines.len(),
+            ear_end: sentence.start + sentence.seconds,
+            said_end: to,
+        };
+        let from = if placed { circle_gap(self.circle_tail.as_ref(), &tail, sentence.start, from).unwrap_or(from) } else { from };
+        self.circle_tail = placed.then_some(tail);
         let span = (from as f64, to as f64);
         self.live.hush(span.0, span.1, true);
         self.lasso_seq += 1;
@@ -1102,5 +1147,42 @@ impl Workbench {
                 false
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tail(utterance: usize, ear_end: f64, said_end: u64) -> CircleTail {
+        CircleTail { meeting: 1, live: "m".into(), utterance, pointed: vec!["a".into(), "b".into()], lines: 3, ear_end, said_end }
+    }
+
+    /// The next speaker's slice of the same sentence keeps the gap before it out too (seen: [0, 310] and [520, 4928]),
+    /// from where the last ended and no earlier; a few ms of rounding either way are the same gap.
+    #[test]
+    fn a_sentences_next_slice_keeps_the_gap_before_it_out_too() {
+        let last = tail(0, 0.310, 310);
+        let now = tail(0, 4.928, 4928);
+        assert_eq!(circle_gap(Some(&last), &now, 0.520, 520), Some(310));
+        assert_eq!(circle_gap(Some(&last), &now, 0.5203, 521), Some(310));
+    }
+
+    /// Anything else keeps only its own stretch: no command before, another stretch of speech, another circle or
+    /// meeting, a line heard between, a slice before the last's end, a gap not as long in the input as on the clock
+    /// (another listening), or slices that touch.
+    #[test]
+    fn a_command_not_the_next_slice_of_the_last_keeps_only_its_own_stretch() {
+        let last = tail(0, 0.310, 310);
+        let now = tail(0, 4.928, 4928);
+        assert_eq!(circle_gap(None, &now, 0.520, 520), None);
+        assert_eq!(circle_gap(Some(&last), &tail(1, 4.928, 4928), 0.520, 520), None, "another stretch of speech");
+        assert_eq!(circle_gap(Some(&last), &CircleTail { pointed: vec!["c".into()], ..now.clone() }, 0.520, 520), None, "another circle");
+        assert_eq!(circle_gap(Some(&last), &CircleTail { meeting: 2, ..now.clone() }, 0.520, 520), None, "another meeting heard");
+        assert_eq!(circle_gap(Some(&last), &CircleTail { live: "n".into(), ..now.clone() }, 0.520, 520), None, "another meeting shown");
+        assert_eq!(circle_gap(Some(&last), &CircleTail { lines: 4, ..now.clone() }, 0.520, 520), None, "a line between");
+        assert_eq!(circle_gap(Some(&last), &now, 0.200, 200), None, "before the last's end");
+        assert_eq!(circle_gap(Some(&last), &now, 0.520, 9_520), None, "another listening");
+        assert_eq!(circle_gap(Some(&last), &now, 0.310, 310), None, "nothing between");
     }
 }
