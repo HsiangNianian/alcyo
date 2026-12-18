@@ -2348,6 +2348,9 @@ struct Workbench {
     tail_wait: Option<tail_wait::TailWait>,
     /// Switching now was chosen, so leaving does not wait.
     tail_switch_now: bool,
+    /// The meeting the pipeline hears for ([`Pipeline::hear_for_another_meeting`]): told again only when another is
+    /// shown, not for the same one shown afresh (an import into it).
+    heard_id: String,
     /// A command being said over a circle on the iPad, and what became of it (feedback 1204, item 7). It is never a
     /// line: not in `live.lines`, a `Said`, or the model's history.
     lasso: Option<ipad_card::LassoCmd>,
@@ -3765,8 +3768,9 @@ impl Workbench {
                     }
                 }
                 Event::Draft { meeting, draft } => {
-                    // A draft of a meeting left, coming late, is neither shown nor noted as this one's.
-                    if meeting != self.session().meeting() {
+                    // A draft of a meeting left, coming late, is neither shown nor noted as this one's. The meeting is
+                    // the one sound is heard for, which a page turned while listening does not change.
+                    if meeting != self.pipeline.meeting_heard() {
                         continue;
                     }
                     if self.diag.drafted != Some(draft.utterance) {
@@ -3787,10 +3791,13 @@ impl Workbench {
                 }
                 Event::Spoken { meeting, sentence } => {
                     // A sentence another meeting's sound gave, coming late, leaves this one's draft be.
-                    if ends_draft(self.draft.as_ref().map(|d| d.utterance), sentence.utterance, meeting == self.session().meeting()) {
+                    let ours = meeting == self.pipeline.meeting_heard();
+                    if ends_draft(self.draft.as_ref().map(|d| d.utterance), sentence.utterance, ours) {
                         self.draft = None;
                     }
-                    if meeting == self.session().meeting() {
+                    if ours {
+                        // To the board as it is now, on whatever page.
+                        let meeting = self.session().meeting();
                         // Said while something is circled on the iPad: a command for it, never a line (item 7).
                         if self.circle_hears() {
                             self.lasso_heard(meeting, sentence, cx);
@@ -5554,6 +5561,11 @@ impl Workbench {
         self.start_side();
         if self.pipeline.listening() {
             self.toggle_mic();
+        }
+        // Sound from now on is this meeting's; what came before still the one before's, however late it is heard.
+        if live.id() != self.heard_id {
+            self.heard_id = live.id().to_string();
+            self.pipeline.hear_for_another_meeting();
         }
         self.paused = false;
         self.editing_title = false;
@@ -13714,6 +13726,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     draft: None,
                     tail_wait: None,
                     tail_switch_now: false,
+                    heard_id: String::new(),
                     lasso: None,
                     lasso_seq: 0,
                     draft_follow: false,

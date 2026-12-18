@@ -194,6 +194,10 @@ pub struct Pipeline {
     streams: Arc<AtomicU64>,
     /// The listening that sound has come from and that is not yet heard to its end (0 when none).
     tail: Arc<AtomicU64>,
+    /// The meeting sound is heard for, as [`Event::Spoken`] and [`Event::Draft`] say it: changed only when another
+    /// meeting is shown ([`Pipeline::hear_for_another_meeting`]), not with the board model's stamp, which a page
+    /// turned or a board added changes too (`Session::open`) while the meeting and its listening go on.
+    heard_for: Arc<AtomicU64>,
     mic_stop: Option<Arc<AtomicBool>>,
     /// While set, what the microphone hears is passed on as silence: listening paused (the iPad's Lock Screen).
     paused: Arc<AtomicBool>,
@@ -310,6 +314,8 @@ impl Pipeline {
         let to_model = said.clone();
         let feed = samples.clone();
         let stamp = session.stamp();
+        let heard_for = Arc::new(AtomicU64::new(1));
+        let script_heard_for = heard_for.clone();
         let script_streams = streams.clone();
         let scripted = !script.turns.is_empty() || script.wav.is_some();
         let working = session.working();
@@ -325,7 +331,7 @@ impl Pipeline {
             if let Some(path) = &script.wav {
                 // Played as listening is heard: every piece the meeting's it began playing in, then its end.
                 let stream = script_streams.fetch_add(1, Ordering::SeqCst) + 1;
-                let meeting = stamp.load(Ordering::SeqCst);
+                let meeting = script_heard_for.load(Ordering::SeqCst);
                 let (raw, played) = channel::<Vec<f32>>();
                 let out = feed.clone();
                 let tag = thread::spawn(move || {
@@ -357,7 +363,7 @@ impl Pipeline {
         let interrupted = event_tx.clone();
         alcyo_audio::watch_session(move |event| drop(interrupted.send(Event::Session(event))));
 
-        Self { said, events, session, samples, streams, tail, mic_stop: None, paused: Arc::default(), attempt: 0, event_tx, script_start, speech: speech_tx }
+        Self { said, events, session, samples, streams, tail, heard_for, mic_stop: None, paused: Arc::default(), attempt: 0, event_tx, script_start, speech: speech_tx }
     }
 
     /// The window is ready for a scripted meeting to begin.
@@ -378,6 +384,16 @@ impl Pipeline {
     /// meeting's last sentences are yet to come. [`Event::HeardToEnd`] says when they have.
     pub fn hearing_the_tail(&self) -> bool {
         self.tail.load(Ordering::SeqCst) != 0
+    }
+
+    /// The meeting sound is heard for now ([`Pipeline::heard_for`]).
+    pub fn meeting_heard(&self) -> u64 {
+        self.heard_for.load(Ordering::SeqCst)
+    }
+
+    /// Another meeting is shown: sound from now on is its, what came before still the one before's.
+    pub fn hear_for_another_meeting(&self) {
+        self.heard_for.fetch_add(1, Ordering::SeqCst);
     }
 
     /// The window has taken in every sentence of `stream` ([`Event::HeardToEnd`]): it is no longer waited for, unless
@@ -468,10 +484,9 @@ impl Pipeline {
         };
         let failed = tx.clone();
         let paused = self.paused.clone();
-        let stamp = self.session.stamp();
         // A listening is the meeting's it began in to its last piece, though what the microphone still gives after it
-        // stopped comes when another meeting is open.
-        let meeting = stamp.load(Ordering::SeqCst);
+        // stopped comes when another meeting is open; a page turned in it changes nothing.
+        let meeting = self.heard_for.load(Ordering::SeqCst);
         let capture = move |samples: &Sender<(u64, Vec<f32>)>| {
             // The computer stays awake for as long as this captures, and only that long: until listening stops, or
             // capture fails, whatever the window does meanwhile (awake.rs).
