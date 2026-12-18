@@ -127,8 +127,9 @@ impl Workbench {
                 .text_color(rgb(if depth == 0 { p.text } else { p.muted }))
                 .child(if depth == 0 { label } else { format!("· {label}") })
         });
-        let close = cx.listener(|this, _, _, cx| {
+        let close = cx.listener(|this, _, window, cx| {
             this.join = None;
+            this.ipad_card_closed(window, cx);
             cx.notify();
         });
         let answer = |id: &'static str, text: &'static str, color: u32, bold: bool| {
@@ -173,7 +174,10 @@ impl Workbench {
                     .border_color(rgb(p.line))
                     .child(answer("join-cancel", t("cancel"), p.accent, false).on_click(close))
                     .child(div().w(px(1.)).bg(rgb(p.line)))
-                    .child(answer("join-go", t(if rename { "join-rename-apply" } else { "join-apply" }), p.accent, true).when(!enabled, |d| d.opacity(0.35)).when(enabled, |d| d.on_click(cx.listener(|this, _, _, cx| this.apply_join(cx))))),
+                    .child(answer("join-go", t(if rename { "join-rename-apply" } else { "join-apply" }), p.accent, true).when(!enabled, |d| d.opacity(0.35)).when(enabled, |d| d.on_click(cx.listener(|this, _, window, cx| {
+                        this.apply_join(cx);
+                        this.ipad_card_closed(window, cx);
+                    })))),
             );
         Some(
             div()
@@ -190,8 +194,9 @@ impl Workbench {
                 .items_center()
                 .justify_center()
                 .bg(shade(if dark { 0.45 } else { 0.2 }))
-                .on_click(cx.listener(|this, _, _, cx| {
+                .on_click(cx.listener(|this, _, window, cx| {
                     this.join = None;
+                    this.ipad_card_closed(window, cx);
                     cx.notify();
                 }))
                 .child(card)

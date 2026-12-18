@@ -14689,8 +14689,11 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     })
                     .detach();
                 }
-                cx.subscribe_in(&join_title, window, |this: &mut Workbench, _, event, _, cx| match event {
-                    InputEvent::PressEnter { .. } => this.apply_join(cx),
+                cx.subscribe_in(&join_title, window, |this: &mut Workbench, _, event, window, cx| match event {
+                    InputEvent::PressEnter { .. } => {
+                        this.apply_join(cx);
+                        this.ipad_card_closed(window, cx);
+                    }
                     // The outline below the field follows what is typed.
                     InputEvent::Change => cx.notify(),
                     _ => {}
@@ -14705,7 +14708,13 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 .detach();
                 cx.subscribe_in(&speaker_name, window, |this: &mut Workbench, _, event, window, cx| {
                     if matches!(event, InputEvent::PressEnter { .. }) {
-                        this.rename_speaker(window, cx);
+                        // On the iPad the field is the Rename alert's: Return is its own rename, never the speaker
+                        // chosen on the panel, never a merge. The desktop's panel as ever.
+                        if crate::platform::ipad_layout() {
+                            this.speaker_alert_return(window, cx);
+                        } else {
+                            this.rename_speaker(window, cx);
+                        }
                     }
                 })
                 .detach();

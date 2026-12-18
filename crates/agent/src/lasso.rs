@@ -315,7 +315,12 @@ pub enum Typed {
     OneTopic(Option<String>),
     /// Give the one circled thing this name.
     Rename(String),
+    /// A note beside the first circled, in these words exactly as typed: its prefix and a colon said it is one.
+    Note(String),
 }
+
+/// What says a typed request is a note, before a colon: the card's own words for one, in each script it knows.
+const NOTE_LEADS: [&str; 8] = ["备注", "批注", "注上", "加注", "写上", "備註", "note", "write"];
 
 /// Read a typed request that says to make the circled one topic ("把这两项合为一个主题", "make it one topic") or to
 /// rename it ("改名为登录与注册", "rename to Sign-in"). None for anything else, for [`command`] and the model.
@@ -323,9 +328,14 @@ pub fn typed(text: &str) -> Option<Typed> {
     let t = text.trim();
     // ASCII only, so each byte stays where it was in `t` and a place found in one is a place in the other.
     let lower = t.to_ascii_lowercase();
-    // A note's words are its words, whatever they say ("备注：不要合并成一个主题"): [`command`] writes them.
-    if ["备注", "批注", "注上", "加注", "写上", "備註"].iter().any(|w| t.starts_with(w)) || ["note", "write"].iter().any(|w| lower.starts_with(w)) {
-        return None;
+    // A note typed as one, "备注：" or "note:": its words exactly as typed, whatever they say ("备注：不要合并成一个主题",
+    // "备注：删掉旧版"), nothing taken off their start or end nor cut short, as speech's words are (note_words would
+    // make 说明书 明书). Without the colon, a note's words are still its words: [`command`] writes them, as said.
+    for lead in NOTE_LEADS {
+        if lower.starts_with(lead) {
+            let words = t[lead.len()..].trim_start().strip_prefix(['：', ':']).map(str::trim);
+            return words.filter(|w| !w.is_empty()).map(|w| Typed::Note(w.to_string()));
+        }
     }
     // Said not to before what it says ("不要改名为…", "don't make it one topic"): not done here. A name may hold
     // such words ("改名为不锈钢"): only what comes before counts.
@@ -452,16 +462,41 @@ mod tests {
         // A letter longer once lowered (İ) before the words does not move where the name is cut.
         assert_eq!(typed("İ rename to 水壶"), Some(Typed::Rename("水壶".into())));
         assert_eq!(typed("ẞ RENAME TO Ärger"), Some(Typed::Rename("Ärger".into())));
-        assert_eq!(typed("备注：周五前完成"), None);
+        assert_eq!(typed("备注：周五前完成"), Some(Typed::Note("周五前完成".into())));
         // A note's words, and what is said not to be done, are neither renaming nor one topic.
-        assert_eq!(typed("备注：不要合并成一个主题"), None);
-        assert_eq!(typed("备注：改名为登录"), None);
+        assert_eq!(typed("备注：不要合并成一个主题"), Some(Typed::Note("不要合并成一个主题".into())));
+        assert_eq!(typed("备注：改名为登录"), Some(Typed::Note("改名为登录".into())));
         assert_eq!(typed("不要改名为登录"), None);
         assert_eq!(typed("别合成一个主题"), None);
         assert_eq!(typed("Don't make these one topic"), None);
-        assert_eq!(typed("note: rename to Sign-in later"), None);
+        assert_eq!(typed("note: rename to Sign-in later"), Some(Typed::Note("rename to Sign-in later".into())));
         assert_eq!(typed("改名为不锈钢水壶"), Some(Typed::Rename("不锈钢水壶".into())), "words of the name are not a no");
         assert!(matches!(command("备注：周五前完成", &["n2".into()]).map(|c| c.verb), Some(Verb::Note(Some(_)))));
+    }
+
+    /// A note typed as one keeps its words as typed (a note_words of them made 说明书 明书): no lead word, end mark or
+    /// length taken, in Chinese, either script, English; one telling to delete or merge is a note, not done. Without
+    /// a colon, or with nothing after it, it is read as before.
+    #[test]
+    fn a_typed_note_keeps_its_words_as_typed() {
+        let note = |t: &str| typed(t);
+        assert_eq!(note("备注：说明书要放在抽屉里"), Some(Typed::Note("说明书要放在抽屉里".into())));
+        assert_eq!(note("备注: 一句话说完。"), Some(Typed::Note("一句话说完。".into())));
+        assert_eq!(note("批注 ：  一个说明，见附录！ "), Some(Typed::Note("一个说明，见附录！".into())));
+        assert_eq!(note("備註：說明書放抽屜"), Some(Typed::Note("說明書放抽屜".into())));
+        assert_eq!(note("备注：删掉旧版"), Some(Typed::Note("删掉旧版".into())));
+        assert_eq!(note("备注：不要合并"), Some(Typed::Note("不要合并".into())));
+        assert_eq!(note("Note: that the manual goes in the drawer."), Some(Typed::Note("that the manual goes in the drawer.".into())));
+        assert_eq!(note("write: saying hi, \"Sam\"!"), Some(Typed::Note("saying hi, \"Sam\"!".into())));
+        assert_eq!(note("NOTE:remove the old one"), Some(Typed::Note("remove the old one".into())));
+        let long = "说明书和保修卡都要放在第二个抽屉里，钥匙交给前台，周五之前再核对一遍型号与数量，缺的找采购补齐。";
+        assert_eq!(note(&format!("备注：{long}")), Some(Typed::Note(long.into())), "not cut at 40");
+        assert_eq!(note("备注说明书"), None, "no colon: as said");
+        assert!(matches!(command("备注说明书", &["n2".into()]).map(|c| c.verb), Some(Verb::Note(_))));
+        assert_eq!(note("备注："), None, "nothing after it");
+        assert_eq!(note("notes: x"), None);
+        assert_eq!(note("不要改名为登录"), None);
+        assert_eq!(note("Don't make these one topic"), None);
     }
 
     /// What a typed request may do stays inside the circle: no group, which may join one of the same name elsewhere,

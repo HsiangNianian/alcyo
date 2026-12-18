@@ -159,6 +159,24 @@ fn not_kept() -> gpui_kit::Div {
         .child(t("lasso-not-kept"))
 }
 
+/// "Type what to change…": opens the request, and the keyboard with it, only when tapped; never Voice. The card's own
+/// first offer, and again under a command that failed; `least` is how narrow it may get.
+fn circle_type_button(least: Pixels, cx: &Context<Workbench>) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id("ipad-circle-type")
+        .flex_1()
+        .min_w(least)
+        .h(px(44.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .text_color(rgb(pal().accent))
+        .cursor_pointer()
+        .child(div().flex_none().child(icon("ipad/keyboard").size(px(18.))))
+        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::SEMIBOLD).child(t("circle-edit-open")))
+        .on_click(cx.listener(|this, _, window, cx| this.open_circle_edit(window, cx)))
+}
+
 /// "Add to transcript": a command that was someone else's speech becomes a line after all.
 fn to_transcript_button(id: &'static str, cx: &mut Context<Workbench>) -> gpui_kit::Stateful<gpui_kit::Div> {
     div()
@@ -223,6 +241,16 @@ pub(super) fn last_line_gives_way(card_up: bool, card_h: f32, least: f32, with_l
 pub(super) fn circle_card_h(w: f32, labels: &[&str]) -> f32 {
     let rows = circle_button_rows(w - 32.0, labels) as f32;
     CIRCLE_CARD_BASE + rows * CIRCLE_BUTTON_H + (rows - 1.0) * CIRCLE_BUTTON_GAP
+}
+
+/// What the circle card offers under its command: to try again (type what to change, or Voice for the next sentence)
+/// when it failed and Voice is not on again, and to put the words back in the transcript when it was said and has
+/// failed or is still being read. None for nothing to offer. A refusal of a button's has words of none, and still
+/// offers the way on, so the card never holds only its refusal.
+pub(super) fn circle_escape(failed: bool, asking: bool, voice: bool, said: bool) -> Option<(bool, bool)> {
+    let retry = failed && !voice;
+    let said = said && (failed || asking);
+    (retry || said).then_some((retry, said))
 }
 
 /// Where the circle card goes for a circle spanning `top`..`bottom` on screen, `h` tall, between `least` (under the
@@ -770,7 +798,7 @@ impl Workbench {
                 }))
         };
         let failed = command.is_some_and(|l| matches!(l.phase, Phase::Failed(_)));
-        let tint = if failed { danger } else { accent };
+        let tint = if failed && !voice { danger } else { accent };
         let wave = |live: bool| {
             div().flex_none().flex().items_center().gap(px(2.5)).h(px(16.)).children((0..4).map(move |i| {
                 let h = if live { 4.0 + level * 12.0 * (0.55 + 0.45 * ((i as f32) * 1.9).sin().abs()) } else { 4.0 };
@@ -797,12 +825,13 @@ impl Workbench {
             Some((Phase::Listening, text)) if !text.is_empty() => well.child(wave(listening)).child(quote(text, true)).child(not_kept()),
             Some((Phase::Doing(verb), text)) => well.child(wave(false)).child(quote(text, false)).child(busy(doing(verb))),
             Some((Phase::Asking, text)) => well.child(wave(false)).child(quote(text, false)).child(busy(t("lasso-asking"))),
-            // Said: the words, and that they were not understood. A button's refusal has no words: why, in full.
-            Some((Phase::Failed(why), text)) if !text.is_empty() => well
+            // Said: the words, and that they were not understood. A button's refusal has no words: why, in full. Voice
+            // tapped again since, it listens as before (below).
+            Some((Phase::Failed(why), text)) if !text.is_empty() && !voice => well
                 .child(div().flex_none().child(icon("ipad/warn").size(px(18.))))
                 .child(quote(text, false))
                 .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t(why))),
-            Some((Phase::Failed(why), _)) => well
+            Some((Phase::Failed(why), _)) if !voice => well
                 .py(px(8.))
                 .child(div().flex_none().child(icon("ipad/warn").size(px(18.))))
                 .child(div().flex_1().min_w_0().text_size(px(14.)).line_height(gpui_kit::relative(1.35)).font_weight(FontWeight::SEMIBOLD).child(t(why))),
@@ -815,33 +844,27 @@ impl Workbench {
             // Else the first thing offered is to type what to do; the keyboard comes only when it is tapped, and what
             // anyone says goes on being the meeting's.
             _ => well
-                .child(
-                    div()
-                        .id("ipad-circle-type")
-                        .flex_1()
-                        .min_w_0()
-                        .h(px(44.))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .cursor_pointer()
-                        .child(div().flex_none().child(icon("ipad/keyboard").size(px(18.))))
-                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::SEMIBOLD).child(t("circle-edit-open")))
-                        .on_click(cx.listener(|this, _, window, cx| this.open_circle_edit(window, cx))),
-                )
+                .child(circle_type_button(px(0.), cx))
                 .child(voice_chip(false)),
         };
-        // Under a command that failed, or one the model is still reading: the words it knows, and a way to put
-        // someone else's speech, taken for a command, back in the transcript.
-        let escape = command.filter(|l| matches!(l.phase, Phase::Failed(_) | Phase::Asking) && l.sentence.is_some()).map(|l| {
+        // Under a command that failed: what can be done instead, typing what to change or Voice for the next sentence,
+        // each only when tapped (the keyboard, a request); and under one the model is still reading too, a way to
+        // put someone else's speech, taken for a command, back in the transcript. No more saying what to say.
+        let offer = circle_escape(failed, command.is_some_and(|l| matches!(l.phase, Phase::Asking)), voice, command.is_some_and(|l| l.sentence.is_some()));
+        let retry = offer.is_some_and(|(retry, _)| retry);
+        let chip = retry.then(|| voice_chip(false));
+        // Under a failure, as wide as its words need at least, the row wrapping before it is any narrower.
+        let type_button = retry.then(|| circle_type_button(px(120.), cx));
+        let escape = offer.map(|(_, said)| {
             div()
                 .flex()
-                .items_start()
-                .gap(px(12.))
+                .flex_wrap()
+                .items_center()
+                .gap(px(10.))
                 .mt(px(-6.))
                 .mx(px(2.))
-                .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(pal().muted)).when(matches!(l.phase, Phase::Failed(_)), |d| d.child(t("lasso-try"))))
-                .child(to_transcript_button("ipad-lasso-to-transcript", cx))
+                .child(div().flex_1().min_w_0().flex().items_center().gap(px(10.)).children(type_button).children(chip))
+                .when(said, |d| d.child(to_transcript_button("ipad-lasso-to-transcript", cx)))
         });
         let mut solid = card_fill();
         solid.a = 0.96;
@@ -1371,7 +1394,7 @@ pub(super) fn lasso_still_holds(said_over: &[String], said_in: super::ipad_circl
 
 #[cfg(test)]
 mod tests {
-    use super::{circle_button_rows, circle_card_h, circle_card_place, circle_gap, group_is_plain, lasso_still_holds, last_line_gives_way, CircleTail, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H};
+    use super::{circle_button_rows, circle_card_h, circle_escape, circle_card_place, circle_gap, group_is_plain, lasso_still_holds, last_line_gives_way, CircleTail, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H};
 
     /// Five lines of plain text circled (tiny3): Group would show nothing, so it is not offered and not made when
     /// said or typed; with a topic among them, it is as before.
@@ -1492,5 +1515,20 @@ mod tests {
         assert_eq!(circle_gap(Some(&last), &CircleTail { meeting: 2, ..now.clone() }, 520), None, "another meeting heard");
         assert_eq!(circle_gap(Some(&last), &CircleTail { live: "n".into(), ..now.clone() }, 520), None, "another meeting shown");
         assert_eq!(circle_gap(Some(&last), &now, 310), None, "nothing between");
+    }
+
+    /// latearm38's card: a command not understood said why and only "say highlight…" and Add to transcript, so with
+    /// Voice off after its one sentence there was no way on but speech, which was the meeting's. Failed, it offers typing
+    /// and Voice again, and Add to transcript while it was said; a button's refusal (nothing said) the first two, never
+    /// only the refusal. Voice tapped again, it listens, Add to transcript staying; while the model reads, only that.
+    #[test]
+    fn a_failed_command_offers_typing_and_voice_again() {
+        assert_eq!(circle_escape(true, false, false, true), Some((true, true)), "said, not understood");
+        assert_eq!(circle_escape(true, false, false, false), Some((true, false)), "a button refused");
+        assert_eq!(circle_escape(true, false, true, true), Some((false, true)), "Voice on again");
+        assert_eq!(circle_escape(false, true, false, true), Some((false, true)), "still being read");
+        assert_eq!(circle_escape(false, true, false, false), None);
+        assert_eq!(circle_escape(false, false, false, true), None, "nothing failed");
+        assert_eq!(circle_escape(false, false, true, false), None);
     }
 }
