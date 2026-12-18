@@ -148,26 +148,28 @@ jobs:
           # as the line is seen; once the picture is saved, "shot-<name>" is left in the app's data folder, and only
           # then (and at least three seconds after the look, by the app's own clock) does the app take its next step,
           # so a picture is of what was measured, never of the step after. A picture took 14 to 32 seconds on a macOS
-          # runner: the app waits 90 for each, and this up to 16 minutes for all nine (at least the 12 asked).
-          # Each is said with when it was begun and saved, in seconds from here, and its ack.
-          shots_from=$SECONDS
-          end=$((SECONDS + 960))
-          while [ $SECONDS -lt $end ]; do
+          # runner, once 104 (iPadOS 17): the app waits 210 for each, and this up to 35 minutes for all nine (9 × 210
+          # and their steps). Each is said with when it was begun and saved, in seconds from here, and its ack. All by
+          # the monotonic clock, as the app's: not the wall clock ($SECONDS), which may step.
+          now() { python3 -I -c 'import time; print(int(time.monotonic()))'; }
+          shots_from=$(now)
+          end=$((shots_from + 2100))
+          while [ "$(now)" -lt $end ]; do
             sleep 1
             for shot in $(grep -o '"shot":"[^"]*"' keyboard.log | cut -d'"' -f4 | awk '!seen[$0]++'); do
               [ -f "keyboard-$shot.png" ] && continue
-              begun=$((SECONDS - shots_from))
+              begun=$(($(now) - shots_from))
               if xcrun simctl io "$udid" screenshot "keyboard-$shot.png" > /dev/null 2>&1 && [ -s "keyboard-$shot.png" ]; then
                 touch "$data/shot-$shot"
-                echo "screenshot $shot: begun ${begun}s, saved $((SECONDS - shots_from))s, ack shot-$shot written"
+                echo "screenshot $shot: begun ${begun}s, saved $(($(now) - shots_from))s, ack shot-$shot written"
               else
                 rm -f "keyboard-$shot.png"
-                echo "screenshot $shot: begun ${begun}s, failed at $((SECONDS - shots_from))s, no ack; tried again"
+                echo "screenshot $shot: begun ${begun}s, failed at $(($(now) - shots_from))s, no ack; tried again"
               fi
             done
             grep -q '"qa_keyboard":"done"' keyboard.log && break
           done
-          echo "screenshots: $((SECONDS - shots_from))s in all"
+          echo "screenshots: $(($(now) - shots_from))s in all"
           sleep 2 && xcrun simctl io "$udid" screenshot keyboard-last.png || true
           echo "--- measured at each step (window, ime.bottom in points, focus; 1133×744 expected in landscape) ---"
           grep '"qa_keyboard"' keyboard.log || true

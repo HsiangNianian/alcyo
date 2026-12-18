@@ -33,9 +33,9 @@ struct Check {
 /// How long a step's result is left on screen before it is looked at, and a look before the next step: at least this,
 /// from when each actually was.
 const SETTLE: Duration = Duration::from_secs(3);
-/// How long a look waits for its screenshot before it is counted as missing and the check goes on: a macOS runner
-/// was seen taking 14 to 32 seconds for one.
-const SHOT_WAIT: Duration = Duration::from_secs(90);
+/// How long a look waits for its screenshot before it is counted as missing and the check goes on, by the monotonic
+/// clock (`Instant`): a macOS runner was seen taking 14 to 32 seconds for one, and once 104 (iPadOS 17, 08-undo).
+const SHOT_WAIT: Duration = Duration::from_secs(210);
 /// The looks, each with its screenshot, in order: the workflow and the summary count them.
 const SHOTS: usize = 9;
 /// The checks besides the screenshots: the ten of the circle made one topic and undone, and four of the rename.
