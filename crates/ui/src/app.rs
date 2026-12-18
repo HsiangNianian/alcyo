@@ -196,7 +196,8 @@ const MAIN_MIN: (f32, f32) = (720.0, 480.0);
 const WINDOWS_FRAME: (f32, f32) = (16.0, 12.0);
 
 /// Where the main window opens, from what the primary display leaves clear of the taskbar or the Dock (`visible`: x,
-/// y, width, height), and whether maximized. With room, as it always has: the usual size, at the corner. Without,
+/// y, width, height), and whether maximized. With room, the usual size, at the corner (on Windows, the corner of that
+/// room). Without,
 /// the size is what the room holds (never under the least), in the middle of it; on Windows it opens maximized
 /// instead, as its own maximize button does, and that is the size it is restored to, so restoring stays clear of
 /// the taskbar too. Not known (none, or empty), as it always has.
@@ -205,7 +206,9 @@ fn main_window_place(visible: Option<[f32; 4]>, windows: bool) -> ([f32; 4], boo
     let Some([x, y, w, h]) = visible.filter(|v| v[2] > 0.0 && v[3] > 0.0) else { return (usual, false) };
     let (frame_w, frame_h) = if windows { WINDOWS_FRAME } else { (0.0, 0.0) };
     if MAIN_SIZE.0 + frame_w <= w && MAIN_SIZE.1 + frame_h <= h {
-        return (usual, false);
+        // On Windows at the corner of what the taskbar leaves, not of the screen, which a taskbar at the left or the
+        // top covers; elsewhere as it always has (a Mac keeps a window off its menu bar itself).
+        return (if windows { [x, y, MAIN_SIZE.0, MAIN_SIZE.1] } else { usual }, false);
     }
     let width = (w - frame_w).min(MAIN_SIZE.0).max(MAIN_MIN.0);
     let height = (h - frame_h).min(MAIN_SIZE.1).max(MAIN_MIN.1);
@@ -14244,8 +14247,12 @@ mod tests {
         let ([x, y, w, h], maximized) = main_window_place(Some([0.0, 0.0, 1280.0, 760.0]), true);
         assert!(maximized);
         assert!(x >= 0.0 && y >= 0.0 && x + w + 16.0 <= 1280.0 + 0.5 && y + h + 12.0 <= 760.0 + 0.5, "{x} {y} {w} {h}");
-        // A big screen: as it always was.
+        // A big screen: the usual size, as it always was.
         assert_eq!(main_window_place(Some([0.0, 0.0, 2560.0, 1400.0]), true), ([0.0, 0.0, 1360.0, 860.0], false));
+        // Windows with its taskbar at the left (or the top): at the corner of what it leaves, the size the same.
+        assert_eq!(main_window_place(Some([62.0, 0.0, 2498.0, 1440.0]), true), ([62.0, 0.0, 1360.0, 860.0], false));
+        assert_eq!(main_window_place(Some([0.0, 48.0, 2560.0, 1392.0]), true), ([0.0, 48.0, 1360.0, 860.0], false));
+        // A Mac as it always was, its menu bar left to the system.
         assert_eq!(main_window_place(Some([0.0, 25.0, 1512.0, 920.0]), false), ([0.0, 0.0, 1360.0, 860.0], false));
         // A Mac or Linux screen too small: windowed, within the room, nothing maximized.
         let ([x, y, w, h], maximized) = main_window_place(Some([0.0, 25.0, 1280.0, 775.0]), false);
