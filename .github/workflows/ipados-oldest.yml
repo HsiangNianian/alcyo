@@ -5,8 +5,24 @@ name: iPadOS 17 launch
 # iOS 17.4 simulator, the newest without UIKit's 17.5 additions. The hosted runners carry no iOS 17 simulator, so it
 # is downloaded (some 7 GB), and this is run by hand, after a change to the iPad platform code or to what it links:
 #   gh workflow run ipados-oldest.yml --ref <branch>
+#
+# With keyboard: true (qa/ipad-circle-keyboard-038 only, run once by hand), it instead checks, against the software
+# keyboard on an iPad mini 6 in landscape, the Rename alert and then a circle of five made-up notes made one topic
+# by a typed request and undone: on the newest iOS simulator the runner already has (17.4, fetched as below, when it
+# has none), in Chinese, no hardware keyboard, made-up data, the first run skipped. The app's own check
+# (crates/ui/src/qa_keyboard.rs, simulator builds only) prints, at each step, the window, ime.bottom and the field
+# with focus as measured, and the screenshot taken then.
+#   gh workflow run ipados-oldest.yml --ref qa/ipad-circle-keyboard-038 -f keyboard=true
 on:
   workflow_dispatch:
+    inputs:
+      keyboard:
+        description: Check the Rename alert and a circle made one topic against the software keyboard, in landscape
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   launch:
@@ -56,8 +72,10 @@ jobs:
           codesign --force --sign - "$app/Frameworks/SherpaOnnxC.framework"
           codesign --force --sign - "$app"
       - name: Get an iOS 17.4 simulator
+        if: ${{ !inputs.keyboard }}
         run: xcrun simctl list runtimes | grep -q 'iOS 17\.4' || xcodebuild -downloadPlatform iOS -buildVersion 17.4
       - name: Start the app on it
+        if: ${{ !inputs.keyboard }}
         run: |
           udid=$(xcrun simctl create oldest com.apple.CoreSimulator.SimDeviceType.iPad-mini-6th-generation com.apple.CoreSimulator.SimRuntime.iOS-17-4)
           xcrun simctl boot "$udid"
@@ -77,6 +95,75 @@ jobs:
             xcrun simctl spawn "$udid" log show --last 2m --style compact --predicate 'process == "alcyo"' | grep -iE 'exception|selector|terminat|abort|panic|dyld' | head -40 || true
             exit 1
           fi
+      - name: The Rename alert, a circle made one topic and undone, and the software keyboard, in landscape
+        if: ${{ inputs.keyboard }}
+        run: |
+          # The newest iOS 17 or later the runner has; else 17.4, fetched as the launch check fetches it.
+          pick() { xcrun simctl list runtimes | grep -E '^iOS (1[7-9]|2[0-9])\.' | grep -v unavailable | tail -1 | sed 's/.* - //'; }
+          runtime=$(pick)
+          if [ -z "$runtime" ]; then xcodebuild -downloadPlatform iOS -buildVersion 17.4; runtime=$(pick); fi
+          echo "runtime: $runtime"
+          # No hardware keyboard, so a focused field brings up the software one.
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          udid=$(xcrun simctl create qa-keyboard com.apple.CoreSimulator.SimDeviceType.iPad-mini-6th-generation "$runtime")
+          defaults write com.apple.iphonesimulator DevicePreferences -dict-add "$udid" '<dict><key>ConnectHardwareKeyboard</key><false/></dict>'
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b > /dev/null
+          # Chinese first, as the simulator's own language: the app follows the system's.
+          xcrun simctl spawn "$udid" defaults write -g AppleLanguages -array zh-Hans en
+          xcrun simctl spawn "$udid" defaults write -g AppleLocale zh_CN
+          # This run's copy only, never the package: landscape alone, and full screen, which makes UIKit keep to the
+          # orientations listed rather than any, so the app opens at 1133×744 on the iPad mini 6.
+          app=sim/Payload/Alcyo.app
+          /usr/libexec/PlistBuddy -c 'Delete :UISupportedInterfaceOrientations~ipad' \
+            -c 'Add :UISupportedInterfaceOrientations~ipad array' \
+            -c 'Add :UISupportedInterfaceOrientations~ipad:0 string UIInterfaceOrientationLandscapeLeft' \
+            -c 'Add :UISupportedInterfaceOrientations~ipad:1 string UIInterfaceOrientationLandscapeRight' "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Delete :UIRequiresFullScreen' "$app/Info.plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c 'Add :UIRequiresFullScreen bool true' "$app/Info.plist"
+          codesign --force --sign - "$app"
+          xcrun simctl install "$udid" "$app"
+          # Speech recognition is left as a new simulator has it, not determined: nothing grants or answers it, so a
+          # prompt, if the app asked, would be in the screenshots and the system's log.
+          # Its own data folder, new and empty but for the note that the first run is done: no meetings, no settings.
+          data="$(xcrun simctl get_app_container "$udid" app.alcyo.board data)/Library/Application Support/qa-keyboard"
+          mkdir -p "$data" && touch "$data/first-run-done"
+          # A synthetic board, which reads and writes no meetings, on the Speakers tab.
+          SIMCTL_CHILD_ALCYO_QA_KEYBOARD=1 SIMCTL_CHILD_ALCYO_DATA="$data" \
+            xcrun simctl launch --console-pty "$udid" app.alcyo.board --synthetic 40 --panel speakers > keyboard.log 2>&1 &
+          # Up once the app prints its check, or the console gives its pid (which --console-pty need not print).
+          for _ in $(seq 60); do grep -qE '"qa_keyboard"|app\.alcyo\.board: [0-9]' keyboard.log && break; sleep 5; done
+          # The check runs from the app's first frame, a step every 3 to 4 s, done by about 36 s. Each step it prints
+          # names a screenshot ("shot"), taken here as soon as the line is seen (within a second; each step holds for
+          # three), so a picture and the measurement beside it are of the same moment. Two minutes at most.
+          for _ in $(seq 120); do
+            sleep 1
+            for shot in $(grep -o '"shot":"[^"]*"' keyboard.log | cut -d'"' -f4); do
+              [ -f "keyboard-$shot.png" ] || xcrun simctl io "$udid" screenshot "keyboard-$shot.png" > /dev/null 2>&1 || true
+            done
+            grep -q '"qa_keyboard":"done"' keyboard.log && break
+          done
+          sleep 2 && xcrun simctl io "$udid" screenshot keyboard-last.png || true
+          echo "--- measured at each step (window, ime.bottom in points, focus; 1133×744 expected in landscape) ---"
+          grep '"qa_keyboard"' keyboard.log || true
+          grep '"geometry request refused"' keyboard.log && echo "::warning::the landscape request was refused (above)"
+          for shot in $(grep -o '"shot":"[^"]*"' keyboard.log | cut -d'"' -f4); do
+            [ -f "keyboard-$shot.png" ] || echo "::warning::NOT VERIFIED: no screenshot for step $shot"
+          done
+          # Whether anything asked for speech recognition while the meeting was only opened and edited.
+          xcrun simctl spawn "$udid" log show --last 10m --style compact --predicate 'subsystem == "com.apple.TCC"' > tcc.log 2>&1 || true
+          # A request, not the status read at the end of the check (a preflight).
+          if grep -i 'SpeechRecognition' tcc.log | grep -iE 'alcyo' | grep -qviE 'preflight'; then
+            echo "::error::speech recognition permission was asked before any listening"
+            grep -i 'SpeechRecognition' tcc.log | head -20
+            exit 1
+          fi
+          echo "speech recognition: not asked (TCC log), $(grep -o '"speech_permission":"[^"]*"' keyboard.log | tail -1)"
+          if ! grep -q '"qa_keyboard":"done"' keyboard.log; then
+            echo "::warning::NOT VERIFIED: the check did not finish; see keyboard.log and the screenshots"
+          elif grep '"qa_keyboard":"done"' keyboard.log | grep -q 'NOT VERIFIED'; then
+            echo "::warning::$(grep '"qa_keyboard":"done"' keyboard.log)"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -84,5 +171,8 @@ jobs:
           path: |
             launch.log
             shot.png
+            keyboard.log
+            keyboard-*.png
+            tcc.log
           if-no-files-found: ignore
           retention-days: 7

@@ -1,0 +1,211 @@
+//! A one-off check on the iOS simulator only, never in an app anyone installs: with `ALCYO_QA_KEYBOARD=1` set (the
+//! ipados-oldest workflow's keyboard run), the window is asked to turn to landscape, and, through the app's own
+//! paths, two made-up speakers' Rename alert is opened; then five made-up notes are circled, the circle's request
+//! field is opened and given "合为一个主题「出门准备」", Return reads it here (no model) into the one-topic alert, that
+//! is made, and one undo is taken. Each step prints the window, what the system says the keyboard covers
+//! (`ime.bottom`) and which field has focus, with the name of the screenshot taken beside it; what the board holds
+//! is read from the meeting itself. Nothing about the keyboard or the layout is changed or made up here.
+
+use super::ipad_circle_edit::Press;
+use super::ipad_speakers::SpeakerAlert;
+use super::*;
+use std::sync::Mutex;
+
+/// How far the check has got, from the first frame, and what it found.
+struct Check {
+    started: Instant,
+    step: u8,
+    /// The board with the notes, before they were made one topic.
+    before_join: Option<Graph>,
+    /// Model requests asked for before the circle: none should be asked while it runs.
+    asked_before: u64,
+    results: Vec<(&'static str, bool)>,
+}
+
+static CHECK: Mutex<Option<Check>> = Mutex::new(None);
+
+/// Made-up names, nobody's.
+const SPEAKERS: [&str; 2] = ["Sample Speaker A", "Sample Speaker B"];
+/// Made-up notes, nothing anyone said.
+const NOTES: [&str; 5] = ["带钥匙", "关窗", "带雨伞", "关灯", "带水杯"];
+const REQUEST: &str = "合为一个主题「出门准备」";
+const TOPIC: &str = "出门准备";
+
+fn on() -> bool {
+    std::env::var("ALCYO_QA_KEYBOARD").is_ok_and(|v| v == "1")
+}
+
+/// Ask the scene for landscape, as a turn of the device would: iPadOS 16's geometry request.
+fn ask_for_landscape() {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    // UIInterfaceOrientationMaskLandscape: left and right.
+    const LANDSCAPE: usize = (1 << 3) | (1 << 4);
+    let (Some(app), Some(prefs)) = (AnyClass::get(c"UIApplication"), AnyClass::get(c"UIWindowSceneGeometryPreferencesIOS")) else {
+        println!("{{\"qa_keyboard\":\"no geometry request on this system\"}}");
+        return;
+    };
+    // SAFETY: plain UIKit calls on the main thread (a frame is drawn there), each on what the one before gave.
+    unsafe {
+        let app: *mut AnyObject = msg_send![app, sharedApplication];
+        let scenes: *mut AnyObject = msg_send![app, connectedScenes];
+        let scene: *mut AnyObject = msg_send![scenes, anyObject];
+        if scene.is_null() {
+            println!("{{\"qa_keyboard\":\"no scene to turn\"}}");
+            return;
+        }
+        let made: *mut AnyObject = msg_send![prefs, alloc];
+        let wanted: *mut AnyObject = msg_send![made, initWithInterfaceOrientations: LANDSCAPE];
+        // A refused request is said, with UIKit's own words, rather than passing unseen.
+        let refused = block2::RcBlock::new(|error: *mut AnyObject| {
+            let words = if error.is_null() {
+                String::new()
+            } else {
+                let text: *mut AnyObject = msg_send![error, localizedDescription];
+                let utf8: *const std::ffi::c_char = if text.is_null() { std::ptr::null() } else { msg_send![text, UTF8String] };
+                if utf8.is_null() { String::new() } else { std::ffi::CStr::from_ptr(utf8).to_string_lossy().into_owned() }
+            };
+            println!("{}", serde_json::json!({ "qa_keyboard": "geometry request refused", "error": words }));
+        });
+        let _: () = msg_send![scene, requestGeometryUpdateWithPreferences: wanted, errorHandler: &*refused];
+    }
+}
+
+/// The app's speech recognition permission as the system has it now, without asking: 0 not determined, 1 denied,
+/// 2 restricted, 3 authorized. Not determined at the end of a run that never listened means nothing asked for it.
+fn speech_permission() -> String {
+    use objc2::msg_send;
+    use objc2::runtime::AnyClass;
+    let Some(class) = AnyClass::get(c"SFSpeechRecognizer") else { return "unknown (Speech not loaded)".into() };
+    // SAFETY: a class method that only reads the status.
+    let status: isize = unsafe { msg_send![class, authorizationStatus] };
+    match status {
+        0 => "not determined".into(),
+        1 => "denied".into(),
+        2 => "restricted".into(),
+        3 => "authorized".into(),
+        other => format!("unknown ({other})"),
+    }
+}
+
+impl Workbench {
+    /// Which of the check's fields has focus now.
+    fn qa_focused(&self, window: &Window, cx: &App) -> &'static str {
+        let has = |field: &Entity<InputState>| gpui_kit::Focusable::focus_handle(field.read(cx), cx).is_focused(window);
+        if has(&self.speaker_name) {
+            "rename"
+        } else if has(&self.circle_request) {
+            "circle request"
+        } else if has(&self.join_title) {
+            "topic name"
+        } else {
+            "none"
+        }
+    }
+
+    /// The notes' ids, as the board has them.
+    fn qa_notes(&self) -> Vec<String> {
+        NOTES.iter().filter_map(|label| self.live.graph.nodes.iter().find(|n| n.label == *label).map(|n| n.id.clone())).collect()
+    }
+
+    /// One step of the check, each frame while it runs.
+    pub(super) fn qa_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !on() {
+            return;
+        }
+        let mut check = CHECK.lock().expect("qa lock");
+        let check = check.get_or_insert_with(|| Check { started: Instant::now(), step: 0, before_join: None, asked_before: 0, results: vec![] });
+        let at = check.started.elapsed().as_secs_f32();
+        let size = window.viewport_size();
+        let (w, h, ime) = (f32::from(size.width), f32::from(size.height), f32::from(window.insets().ime.bottom));
+        let focused = self.qa_focused(window, cx);
+        // Every line has the window, the keyboard and the focus as they are, and the screenshot taken on seeing it.
+        let say = |what: &str, shot: &str| {
+            println!("{}", serde_json::json!({ "qa_keyboard": what, "shot": shot, "at_s": (at * 10.0).round() / 10.0, "window_w": w, "window_h": h, "ime_bottom": ime, "focused": focused, "language": crate::i18n::code() }));
+        };
+        match check.step {
+            0 if at >= 4.0 => {
+                say("start", "00-start");
+                ask_for_landscape();
+                for (i, name) in SPEAKERS.iter().enumerate() {
+                    self.live.add_line(Some(name), &format!("Sample line {}.", i + 1), None);
+                }
+                check.step = 1;
+            }
+            // The Rename alert, as before: its field takes focus as a tap gives it.
+            1 if at >= 9.0 => {
+                self.open_speaker_alert(SpeakerAlert::Rename(SPEAKERS[0].to_string()), window, cx);
+                check.step = 2;
+            }
+            2 if at >= 13.0 => {
+                say("rename alert", "01-rename");
+                check.results.push(("rename field focused with keyboard", self.speaker_alert.is_some() && focused == "rename" && ime > 0.0));
+                self.speaker_alert = None;
+                check.step = 3;
+            }
+            // Five notes on the board, as an edit puts them, circled; the circle's request field opened.
+            3 if at >= 16.0 => {
+                let mut graph = self.live.graph.clone();
+                let ops: String = NOTES.iter().map(|n| format!("N 「{n}」\n")).collect();
+                graph.apply(&parse_ops(&ops));
+                self.session().set_graph(graph.clone());
+                self.board_edited(graph, cx);
+                let notes = self.qa_notes();
+                check.results.push(("five notes on the board", notes.len() == NOTES.len()));
+                self.ink.borrow_mut().pointed = notes;
+                check.asked_before = self.lasso_seq;
+                self.open_circle_edit(window, cx);
+                check.step = 4;
+            }
+            4 if at >= 20.0 => {
+                say("circle request field", "02-circle-field");
+                check.results.push(("circle request field focused with keyboard", self.circle_edit.is_some() && focused == "circle request" && ime > 0.0));
+                self.circle_request.update(cx, |state, cx| state.set_value(REQUEST, window, cx));
+                check.step = 5;
+            }
+            5 if at >= 23.0 => {
+                say("request typed", "03-typed");
+                // Return, as the keyboard gives it: read here, so the one-topic alert opens with the name.
+                self.send_circle_edit(Press::Key, window, cx);
+                check.step = 6;
+            }
+            6 if at >= 27.0 => {
+                say("one-topic alert", "04-join");
+                let name = self.join_title.read(cx).value().to_string();
+                check.results.push(("one-topic alert open with the name, by Return, asking no model", self.join.is_some() && self.circle_edit.is_none() && name == TOPIC && self.lasso_seq == check.asked_before));
+                check.results.push(("topic name field focused with keyboard", focused == "topic name" && ime > 0.0));
+                check.before_join = Some(self.live.graph.clone());
+                self.apply_join(cx);
+                check.step = 7;
+            }
+            7 if at >= 31.0 => {
+                say("made one topic", "05-made");
+                let notes = self.qa_notes();
+                let graph = &self.live.graph;
+                let topic = graph.nodes.iter().find(|n| n.label == TOPIC).map(|n| n.id.clone());
+                let under: Vec<String> = topic.as_deref().map_or(vec![], |t| graph.children(t).map(|n| n.label.clone()).collect());
+                println!("{}", serde_json::json!({ "qa_keyboard": "board after", "topic": topic, "under_topic": under }));
+                check.results.push(("the five notes are under 「出门准备」", topic.is_some() && notes.len() == NOTES.len() && NOTES.iter().all(|n| under.iter().any(|u| u == n))));
+                // One undo, as the undo button takes it.
+                self.step(false, cx);
+                check.step = 8;
+            }
+            8 if at >= 35.0 => {
+                say("one undo", "06-undo");
+                check.results.push(("one undo gives back the board as it was", check.before_join.as_ref() == Some(&self.live.graph)));
+                check.step = 9;
+            }
+            9 => {
+                let landscape = if w > h { "verified" } else { "NOT VERIFIED (window is not landscape)" };
+                let steps: serde_json::Map<String, serde_json::Value> = check.results.iter().map(|(what, ok)| (what.to_string(), (if *ok { "verified" } else { "NOT VERIFIED" }).into())).collect();
+                let all = if w > h && check.results.iter().all(|r| r.1) { "verified" } else { "NOT VERIFIED" };
+                println!("{}", serde_json::json!({ "qa_keyboard": "done", "window_w": w, "window_h": h, "landscape": landscape, "chinese": crate::i18n::chinese(), "steps": steps, "speech_permission": speech_permission(), "all": all }));
+                check.step = 10;
+            }
+            _ => {}
+        }
+        if check.step < 10 {
+            window.request_animation_frame();
+        }
+    }
+}
