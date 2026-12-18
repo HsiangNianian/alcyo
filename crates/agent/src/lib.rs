@@ -1205,6 +1205,16 @@ impl turns::Piece for Said {
     }
 }
 
+/// Since when the turn held now has been held: none when none is; from now when a closed meeting's turn was just
+/// handed on, as what is held is then the new meeting's, its wait not counted from the old one's.
+fn hold_began(was: Option<Instant>, holding: bool, closed_handed_on: bool, now: Instant) -> Option<Instant> {
+    match (holding, closed_handed_on) {
+        (false, _) => None,
+        (true, true) => Some(now),
+        (true, false) => was.or(Some(now)),
+    }
+}
+
 /// What a batch of lines is asked with: the board, what was said before, a hint left for the next line, how names
 /// are written and the pages cited.
 struct Asked {
@@ -2400,10 +2410,11 @@ impl Session {
                     }
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                 }
-                held_since = if assembler.holding() { held_since.or(Some(Instant::now())) } else { None };
                 // What was held for a meeting since closed goes with it. The meeting is read once, for this and for what
                 // follows: one opened after is caught where the answer is written, under the board's lock.
                 let current = meeting.load(Ordering::SeqCst);
+                let closed = ready.iter().any(|r| r.pieces.iter().any(|p| p.meeting != current));
+                held_since = hold_began(held_since, assembler.holding(), closed, Instant::now());
                 ready.retain(|r| r.pieces.iter().all(|p| p.meeting == current));
                 if ready.is_empty() {
                     if !assembler.holding() {
@@ -4170,6 +4181,16 @@ exit 1
         let old = out.iter().filter(|r| r.pieces.iter().any(|p| p.meeting == 1)).collect::<Vec<_>>();
         assert_eq!(old.len(), 1);
         assert_eq!(old[0].pieces.len(), 1, "the old line alone");
+    }
+
+    /// A turn held from the old meeting does not shorten the new meeting's wait: its hold starts when the old one goes.
+    #[test]
+    fn a_new_meeting_s_turn_is_held_from_its_own_start() {
+        let (start, now) = (Instant::now(), Instant::now() + Duration::from_secs(14));
+        assert_eq!(hold_began(Some(start), true, false, now), Some(start), "the same turn, held on");
+        assert_eq!(hold_began(Some(start), true, true, now), Some(now), "the old meeting's turn went: held from now");
+        assert_eq!(hold_began(None, true, false, now), Some(now));
+        assert_eq!(hold_began(Some(start), false, true, now), None);
     }
 
     /// A batch's board, what was said, hint, names and pages are read for its own meeting, or not at all once another
