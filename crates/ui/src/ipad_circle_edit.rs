@@ -263,7 +263,20 @@ impl Workbench {
         }
     }
 
+    /// Where a request that is not read here goes, said before it is sent: the remote board model by its host, or
+    /// the one on this device. None when it is read here, or there is no model to send it to.
+    fn circle_edit_goes(&self, cx: &Context<Self>) -> Option<String> {
+        let edit = self.circle_edit.as_ref()?;
+        let text = self.circle_request.read(cx).value().trim().to_string();
+        if text.is_empty() || read_here(&text, &edit.pointed) || self.needs_model || !model_may_take(edit.pointed.len()) {
+            return None;
+        }
+        let url = &self.form.saved.base_url;
+        Some(if !self.session().local() && !alcyo_models::net::is_local(url) { ta!("circle-edit-goes-remote", host = host_of(url).to_string()) } else { t("circle-edit-goes-local").to_string() })
+    }
+
     pub(super) fn ipad_circle_edit_alert(&self, f: &super::ipad::Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let goes = self.circle_edit.as_ref().filter(|e| matches!(e.phase, EditPhase::Typing | EditPhase::Asking)).and_then(|_| self.circle_edit_goes(cx));
         let edit = self.circle_edit.as_ref()?;
         let p = pal();
         let dark = theme::is_dark();
@@ -306,6 +319,8 @@ impl Workbench {
                     .pb(px(14.))
                     .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(ta!("ipad-circled", n = edit.pointed.len())))
                     .child(div().w_full().min_h(px(36.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().child(crate::scribble::field(&self.circle_request, Input::new(&self.circle_request).appearance(false)))))
+                    // Not one of the common changes: where it will go, before Preview sends it.
+                    .when_some(goes, |d, goes| d.child(div().text_size(px(12.5)).line_height(gpui_kit::relative(1.35)).text_color(rgb(p.muted)).child(goes)))
                     .when(asking, |d| d.child(div().text_size(px(13.)).text_color(rgb(p.muted)).child(t("circle-edit-asking"))))
                     .when(preview, |d| d.child(div().text_size(px(12.5)).text_color(rgb(p.muted)).child(t("circle-edit-preview"))))
                     .children(lines.into_iter().map(|line| div().text_size(px(14.)).text_color(rgb(p.text)).child(line)))
@@ -357,6 +372,25 @@ fn shade(a: f32) -> gpui_kit::Hsla {
     c
 }
 
+/// Whether a line of the meeting takes what is circled with it: on the desktop, the way to point at things; on the
+/// iPad never, where the circle belongs to its card and someone talking must not take it away mid-edit.
+pub(crate) fn line_takes_circle(ipad: bool) -> bool {
+    !ipad
+}
+
+/// Whether a request typed over a circle is read here, with no model: one topic, a rename, or what the card's
+/// buttons do (`lasso::typed`, `lasso::command`). Anything else goes to the board model, which is said first.
+pub(crate) fn read_here(text: &str, pointed: &[String]) -> bool {
+    lasso::typed(text).is_some() || lasso::command(text, pointed).is_some()
+}
+
+/// The host a remote board model is reached at, from its base URL, to say where a request goes.
+pub(crate) fn host_of(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    host.rsplit_once('@').map_or(host, |(_, host)| host)
+}
+
 /// What the model may be asked about at once: as many things as a line can point at (`graph::MAX_POINTED`).
 pub(crate) fn model_may_take(circled: usize) -> bool {
     circled <= alcyo_board::graph::MAX_POINTED
@@ -373,7 +407,29 @@ pub(crate) fn keep_circled(pointed: &mut Vec<String>, ipad: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{hears_voice, keep_circled, model_may_take, still_holds};
+    use super::{hears_voice, host_of, keep_circled, line_takes_circle, model_may_take, read_here, still_holds};
+
+    /// A line of the meeting, heard or typed beside the transcript, never takes the iPad's circle: the card keeps it
+    /// while someone talks. On the desktop a line still points at what is circled.
+    #[test]
+    fn a_meeting_line_leaves_the_ipads_circle_alone() {
+        assert!(!line_takes_circle(true));
+        assert!(line_takes_circle(false));
+    }
+
+    /// What is typed is read here when it is one of the common changes; only the rest goes to the model, and where
+    /// it goes is said by its host alone (no path, no key, no user).
+    #[test]
+    fn common_changes_are_read_here_and_the_rest_says_where_it_goes() {
+        let one = ["n2".to_string()];
+        for here in ["合为一个主题「出门准备」", "改名为「出门准备」", "备注：周五前完成", "高亮", "分组", "删掉", "rename to “Getting ready”", "note: due Friday"] {
+            assert!(read_here(here, &one), "{here}");
+        }
+        assert!(!read_here("link these to Lunch", &one));
+        assert_eq!(host_of("https://api.example.com/v1/chat"), "api.example.com");
+        assert_eq!(host_of("http://user:secret@10.0.0.5:8080/v1"), "10.0.0.5:8080");
+        assert_eq!(host_of("api.example.com"), "api.example.com");
+    }
 
     /// A topic and ten notes circled at once on the iPad (QA, 3cc2c43): all eleven stay circled for the card, none
     /// dropped; the model is not asked about them, and nothing is cut to make it fit. On the desktop, where the

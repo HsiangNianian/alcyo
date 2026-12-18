@@ -8242,20 +8242,17 @@ impl Workbench {
         let _ = self.pipeline.said.send(Said { id: Some(id), line, ended: sentence.ended, asr_ms: Some(sentence.asr_ms), meeting, renames, span: Some((sentence.start, sentence.start + sentence.seconds)) });
     }
 
-    /// What is circled goes with the next line, and the circles go away. The iPad's lasso stays in hand while the
-    /// rail has it (feedback 1204, 318.png): only picking another tool puts it down.
+    /// On the desktop, what is circled goes with the next line, spoken or typed, and the circles go away. On the iPad
+    /// the circle is its card's alone: a line of the meeting, heard or typed beside the transcript, points at
+    /// nothing and leaves the circle, and a request being typed over it, as they were. What is said or typed as the
+    /// circle's own command goes by its own way (`lasso_heard`, `send_circle_edit`).
     fn take_pointing(&mut self) -> Vec<String> {
-        let mut ink = self.ink.borrow_mut();
-        // More circled on the iPad than a line can point at: the line goes as a line, pointing at nothing, and the
-        // circle stays for the card, rather than send the model part of it.
-        if crate::platform::ipad_layout() && !ipad_circle_edit::model_may_take(ink.pointed.len()) {
+        if !ipad_circle_edit::line_takes_circle(crate::platform::ipad_layout()) {
             return vec![];
         }
+        let mut ink = self.ink.borrow_mut();
         let pointed = std::mem::take(&mut ink.pointed);
         ink.clear_circles();
-        if crate::platform::ipad_layout() && self.ipad.pens.tool == ipad_rail::Tool::Lasso {
-            ink.circling = true;
-        }
         pointed
     }
 

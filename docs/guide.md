@@ -70,11 +70,11 @@ Click **Circle** in the tool bar under the board, then drag around things on the
 - one circled: `rename to “Getting ready”`
 - any time: `note: due Friday`
 
-Tap **Preview** to see what “This will:” lists, then **Apply**. The buttons and the kinds of line above are handled on the iPad, for any number circled; anything else goes to the model, which takes eight at most: with more circled you are asked to circle fewer, and none of it is sent cut short. **One topic** first opens a small alert: give the name, check the outline, then tap **Make**.
+Tap **Preview** to see what “This will:” lists, then **Apply**. The buttons and the kinds of line above are handled on the iPad, for any number circled; anything else goes to the board model, and the card first says where (a remote model by its address), sending only the line and the words of what is circled. The model takes eight at most: with more circled you are asked to circle fewer, and none of it is sent cut short. **One topic** first opens a small alert: give the name, check the outline, then tap **Make**.
 
 **Cancel and undo.** The × at the card's corner puts the circle away and keeps the lasso in hand. Close a preview any time before you apply it. Anything applied comes back with one **Undo**: the undo button at the bottom, or a Pencil double tap set to Undo (below).
 
-**Say it.** Only after you tap **Voice** on the card is the next sentence a command for that circle, such as “highlight”, “group”, “one topic”, “note”, “new board” or “remove”. That sentence goes into neither the transcript nor the summary; a command the model has to read takes eight at most here too. Without it, speech stays part of the meeting. A spoken command still waiting is dropped when you circle again, switch to typing or close the card.
+**Say it.** Only after you tap **Voice** on the card is the next sentence a command for that circle, such as “highlight”, “group”, “one topic”, “note”, “new board” or “remove”. That sentence goes into neither the transcript nor the summary; a command the model has to read takes eight at most here too. Without it, speech stays part of the meeting and the circle stays on its card; so does a line typed beside the transcript. A spoken command still waiting is dropped when you circle again, switch to typing or close the card.
 
 **Pencil double tap.** In **Settings › General › Pencil & touch › Double-tap Pencil**, choose **Undo**, **Eraser**, **Show tools** or **Nothing**. A choice you made before is kept through updates; with none made, a double tap takes up the eraser and the next puts it back. **Only Pencil marks the board** is there too: with it on, fingers pan and zoom.
 
