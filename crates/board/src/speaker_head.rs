@@ -52,26 +52,22 @@ fn in_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || (c.is_alphanumeric() && (c as u32) < 0x2E80)
 }
 
-/// Whether `said` names `letter` on its own, in either case, full-width too ("Plan A", "方案Ｂ", "C组", "a、b、c",
-/// "A:B"): then a label headed by it may be the line's own words. Not inside a word ("CA", "B2B"), and not a small
-/// letter between two words of running text, which is a word itself ("keep a copy").
+/// Whether `said` names `letter` on its own anywhere, in either case, full-width too ("Plan A", "team b will bring
+/// the chairs", "方案Ｂ", "C组", "a、b、c", "A:B"): then a label headed by it may be the line's own words, and is kept.
+/// Recognition often writes letters small, so a small one counts too, even where it is a word ("keep a copy"): a head
+/// left on is a smaller loss than a group, a plan or a drive taken off. Not a letter inside a word ("CA", "b2b").
 fn names_letter(said: &str, letter: char) -> bool {
-    // Full-width letters as their ASCII ones.
-    let chars: Vec<char> = said.chars().map(|c| if ('\u{FF21}'..='\u{FF5A}').contains(&c) { char::from_u32(c as u32 - 0xFEE0).unwrap_or(c) } else { c }).collect();
-    let near = |from: usize, step: isize| {
-        let mut i = from as isize + step;
-        while i >= 0 && (i as usize) < chars.len() && chars[i as usize].is_whitespace() {
-            i += step;
+    // Full-width letters as their ASCII ones; one pass, each letter seen with the one before and after it.
+    let fold = |c: char| if ('\u{FF21}'..='\u{FF5A}').contains(&c) { char::from_u32(c as u32 - 0xFEE0).unwrap_or(c) } else { c };
+    let (mut before, mut chars) = (None, said.chars().map(fold).peekable());
+    while let Some(c) = chars.next() {
+        let alone = !before.is_some_and(in_word) && !chars.peek().is_some_and(|n| in_word(*n));
+        if alone && c.eq_ignore_ascii_case(&letter) {
+            return true;
         }
-        (i >= 0 && (i as usize) < chars.len()).then(|| chars[i as usize])
-    };
-    (0..chars.len()).any(|i| {
-        let c = chars[i];
-        let alone = !(i > 0 && in_word(chars[i - 1])) && !chars.get(i + 1).is_some_and(|n| in_word(*n));
-        let latin = |c: Option<char>| c.is_some_and(|c| c.is_alphabetic() && (c as u32) < 0x2E80);
-        let between_words = latin(near(i, -1)) && latin(near(i, 1));
-        alone && (c == letter || (c == letter.to_ascii_lowercase() && !between_words))
-    })
+        before = Some(c);
+    }
+    false
 }
 
 /// The new words an op writes, when it is one whose words may carry a head (see the module).
@@ -159,12 +155,21 @@ mod tests {
             ("C", "C组做验收方案。", "L n1 「C：验收方案」"),
             ("B", "方案Ｂ走自建。", "L n1 「B：自建」"),
             ("C", "选 c 组做验收方案。", "L n1 「C：验收方案」"),
+            // Written small, as recognition often does, between two words: the group, plan or drive is still kept.
+            ("B", "team b will bring the chairs", "L n1 「B: bring the chairs」"),
+            ("A", "plan a uses local files", "L n1 「A: local files」"),
+            ("D", "drive d is for backups", "L n1 「D: backups」"),
+            ("C", "vitamin c is optional", "K n1 「C: optional」"),
+            ("B", "方案ｂ走自建。", "L n1 「B：自建」"),
+            // A small a that is only the word: kept too, a head left on rather than a letter's meaning lost.
+            ("A", "Keep a copy of the contract.", "L n1 「A: keep a copy」"),
         ] {
             assert_eq!(drop_speaker_heads(ops, &g, &said(who, line)), ops, "{line}");
         }
-        // A small a between words is the word, not the letter; a letter inside a word is not it either.
-        assert_eq!(drop_speaker_heads("L n1 「A: keep a copy」", &g, &said("A", "Keep a copy of the contract.")), "L n1 「keep a copy」");
+        // A letter inside a word, in either case, is not the letter named: the head is taken off.
         assert_eq!(drop_speaker_heads("L n1 「C: CAD review」", &g, &said("C", "The CAD review is Friday.")), "L n1 「CAD review」");
+        assert_eq!(drop_speaker_heads("L n1 「B: b2b pricing」", &g, &said("B", "our b2b pricing, by the bay")), "L n1 「b2b pricing」");
+        assert_eq!(drop_speaker_heads("L n1 「A: abc rollout」", &g, &said("A", "the abc rollout is late")), "L n1 「abc rollout」");
     }
 
     /// What a letter and a colon start because they are the board's own words, or may be, is kept as written.
