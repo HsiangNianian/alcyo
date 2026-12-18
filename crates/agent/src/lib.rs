@@ -1131,6 +1131,7 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
         let stray_dropped = script::drop_stray(&reply.ops, english, &ground);
         reply.ops = alcyo_board::identity::keep_apart_from(&unsaid::drop_unsaid(&stray_dropped, graph, &ground), graph, &next.text, next.speaker.as_deref());
         reply.ops = alcyo_board::spoken::keep_spoken(&reply.ops, graph, &next.text);
+        reply.ops = alcyo_board::speaker_head::drop_speaker_heads(&reply.ops, graph, next);
         return Ok(reply);
     }
     let keep = if english { script::kept_words(&ground, true) } else { vec![] };
@@ -1170,6 +1171,8 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
     // Nor are people or things numbered or lettered apart made one by another name or a new name (identity.rs).
     ops = alcyo_board::identity::keep_apart_from(&ops, graph, &next.text, next.speaker.as_deref());
     ops = alcyo_board::spoken::keep_spoken(&ops, graph, &next.text);
+    // Nor the head the line was shown with ("C: …", "说话人 A：…"), copied into a new label (#437, speaker_head.rs).
+    ops = alcyo_board::speaker_head::drop_speaker_heads(&ops, graph, next);
     // And a point already there, or past the most one reply adds, is not written.
     if let Some(s) = semantic {
         ops = s.guard(graph, &ops);
@@ -3242,6 +3245,20 @@ mod tests {
         let next = Utterance { speaker: Some("B".into()), text: "李翔 will review it after lunch.".into(), pointing: vec![] };
         let reply = propose_with(&provider, &Graph::default(), &[], &next, Guidance::default(), None, &sound::Glossary::default(), &[]).unwrap();
         assert_eq!((*quiet.lock().unwrap(), reply.ops.as_str()), (1, "L 「Plan」 「李翔 reviews it」"));
+    }
+
+    /// #437: the head a line is shown with ("C: …"), copied by the model into a new label, is taken off on the way
+    /// every model's reply takes; a named speaker's is left.
+    #[test]
+    fn a_speakers_head_copied_into_a_label_is_taken_off_any_models_reply() {
+        let provider = Provider::Scripted(Arc::new(|_: &str| Ok("T 「Dates」\nL 「Dates」 「C: move the deadline」".into())));
+        let next = Utterance { speaker: Some("C".into()), text: "Move the deadline to Friday.".into(), pointing: vec![] };
+        let reply = propose_with(&provider, &Graph::default(), &[], &next, Guidance::default(), None, &sound::Glossary::default(), &[]).unwrap();
+        assert_eq!(reply.ops, "T 「Dates」\nL 「Dates」 「move the deadline」");
+        let next = Utterance { speaker: Some("Alex".into()), text: "Move the deadline to Friday.".into(), pointing: vec![] };
+        let provider = Provider::Scripted(Arc::new(|_: &str| Ok("L 「Dates」 「Alex: move the deadline」".into())));
+        let reply = propose_with(&provider, &Graph::default(), &[], &next, Guidance::default(), None, &sound::Glossary::default(), &[]).unwrap();
+        assert_eq!(reply.ops, "L 「Dates」 「Alex: move the deadline」");
     }
 
     use super::*;
