@@ -392,6 +392,21 @@ impl Tier {
         target.fill(&stroke.shape, [r, g, b], (stroke.style.alpha * 255.0) as u8);
     }
 
+    /// What was in `areas` painted again from `strokes`, in their order, highlights under the ink as ever; the rest
+    /// of the tier, and its sharpness, as it is. Only strokes that can reach a wiped tile are looked at again.
+    fn repaint(&mut self, areas: &[Area], strokes: &[Arc<Stroke>]) {
+        let under = self.under.wipe(areas);
+        let ink = self.layer.wipe(areas);
+        let (reach_under, reach_ink) = (self.under.area_of_tiles(&under), self.layer.area_of_tiles(&ink));
+        for stroke in strokes {
+            let (target, tiles, reach) = if stroke.style.under { (&mut self.under, &under, reach_under) } else { (&mut self.layer, &ink, reach_ink) };
+            if reach.is_some_and(|r| meets(stroke.area, r)) {
+                let [_, r, g, b] = pal().ink(stroke.style.rgb).to_be_bytes();
+                target.fill_on(&stroke.shape, [r, g, b], (stroke.style.alpha * 255.0) as u8, tiles);
+            }
+        }
+    }
+
     fn release(self) -> Vec<Arc<RenderImage>> {
         let mut images = self.under.release();
         images.extend(self.layer.release());
@@ -685,6 +700,26 @@ impl Ink {
         }
     }
 
+    /// Ink taken away from `areas`, or given a new look there: every rendering of the board painted again there from
+    /// what remains, tile by tile. The sharp one around the view keeps its sharpness and what it shows elsewhere,
+    /// rather than giving way to the whole board blurred until another is made; one still being made from the ink as
+    /// it was is given up, so it cannot bring back what was rubbed out.
+    fn repaint(&mut self, areas: &[Area]) {
+        if areas.is_empty() {
+            return;
+        }
+        self.base.repaint(areas, &self.finished);
+        if let Some((tier, cover)) = &mut self.detail {
+            if areas.iter().any(|a| meets(*a, *cover)) {
+                tier.repaint(areas, &self.finished);
+            }
+        }
+        for tier in [&mut self.mini, &mut self.float].into_iter().flatten() {
+            tier.repaint(areas, &self.finished);
+        }
+        self.generation += 1;
+    }
+
     /// Take a new board: keep ink whose piece survives, redraw the rest stroke by stroke.
     fn update(&mut self, graph: &Graph, batch: u64) -> usize {
         self.graph = Some(graph.clone());
@@ -732,10 +767,13 @@ impl Ink {
         // A piece already written may change its look in place, as words fade when they are crossed out.
         let styles: HashMap<&str, Style> = pieces.iter().filter_map(|p| p.lines.first().map(|l| (p.key.as_str(), l.style))).collect();
         let mut restyled = false;
+        // Where ink comes off or changes its look, to be painted again there.
+        let mut repaint: Vec<Area> = vec![];
         for stroke in &mut self.finished {
             if let Some(style) = styles.get(stroke.key.as_str()).filter(|s| **s != stroke.style) {
                 *stroke = Arc::new(Stroke { key: stroke.key.clone(), shape: stroke.shape.clone(), style: *style, area: stroke.area });
                 restyled = true;
+                repaint.push(stroke.area);
             }
         }
         for queued in &mut self.queue {
@@ -743,18 +781,13 @@ impl Ink {
                 queued.style = *style;
             }
         }
-        // Ink cannot be partly erased from a texture, so a removal, a move or a new look repaints what remains.
+        // Ink cannot be partly erased from a texture, so a removal, a move or a new look repaints what remains where
+        // it was, on every rendering of the board.
         if restyled || self.drawn.iter().any(|k| !wanted.contains(k.as_str())) {
+            repaint.extend(self.finished.iter().filter(|s| !wanted.contains(s.key.as_str())).map(|s| s.area));
             self.finished.retain(|s| wanted.contains(s.key.as_str()));
-            self.base.under.clear();
-            self.base.layer.clear();
-            for stroke in &self.finished {
-                self.base.fill(stroke);
-            }
-            self.remake_mini();
-            self.retire_detail();
+            self.repaint(&repaint);
             self.drawn.retain(|k| wanted.contains(k.as_str()));
-            self.generation += 1;
         }
         let in_progress = self.queue.front().map(|q| q.key.clone());
         self.queue.retain(|q| wanted.contains(q.key.as_str()));
@@ -14035,6 +14068,35 @@ mod switch_tests {
 #[cfg(test)]
 mod tests {
     use super::{bar_speakers, dock_plan, encloses, erased, owner_of, page_ranges, zoomed, Mic, View, MAX_ZOOM};
+
+    /// The eraser at 250 % (2026-12-18, the iPad): what it rubs out comes off the sharp rendering there, which keeps
+    /// its sharpness, instead of the board going blurred. Each layer is then pixel for pixel one made without the
+    /// stroke: the highlight still under the ink, the strokes over each other in their order, nothing left of it.
+    #[test]
+    fn rubbing_out_keeps_the_sharp_rendering_with_nothing_of_it_left() {
+        use super::{area_of, Stroke, Tier};
+        use alcyo_board::compose::Style;
+        use std::sync::Arc;
+        let stroke = |x: f32, y: f32, s: f32, rgb: u32, alpha: f32, under: bool| {
+            let shape = vec![[x, y], [x + s, y], [x + s, y + s], [x, y + s]];
+            Arc::new(Stroke { key: format!("{x},{y}"), area: area_of(&shape), shape, style: Style { rgb, alpha, under } })
+        };
+        let highlight = stroke(0.0, 30.0, 200.0, 0xff_e0_66, 0.5, true);
+        let (rubbed, over, beside) = (stroke(20.0, 20.0, 80.0, 0x1e_1e_1e, 1.0, false), stroke(60.0, 60.0, 80.0, 0x19_71_c2, 0.6, false), stroke(130.0, 20.0, 30.0, 0xe0_31_31, 1.0, false));
+        let all = [highlight.clone(), rubbed.clone(), over.clone(), beside.clone()];
+        let mut sharp = Tier::new(2.5);
+        for s in &all {
+            sharp.fill(s);
+        }
+        let left = [highlight, over, beside];
+        sharp.repaint(&[rubbed.area], &left);
+        let mut fresh = Tier::new(2.5);
+        for s in &left {
+            fresh.fill(s);
+        }
+        assert_eq!(sharp.level, 2.5, "still sharp");
+        assert!(sharp.layer.pixels() == fresh.layer.pixels() && sharp.under.pixels() == fresh.under.pixels());
+    }
 
     /// A long meeting heard from a file stopped following at L73 while the file went on to L196, nobody touching it
     /// (2026-12-18): lines typed in and coming fast made the gap to the end grow, which was taken for the reader
