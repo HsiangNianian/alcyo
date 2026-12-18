@@ -3775,9 +3775,6 @@ impl Workbench {
     /// With the setting on, a saved meeting keeps what it hears: a file for each time it listens. Where the file for
     /// listening that starts now goes, if one is kept.
     fn keep_for_listening(&mut self) -> Option<PathBuf> {
-        self.voice_take = self.voice_take.listening_changed();
-        // A new listening: a command before it is no slice of a sentence after.
-        self.circle_tail = None;
         let keep = (self.form.saved.keep_audio && self.editable()).then(|| {
             let start = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
             let name = format!("audio-{start}.opus");
@@ -3793,8 +3790,6 @@ impl Workbench {
     /// the meeting's. Paused (the Lock Screen), the time listened is already counted; the audio kept lasted the
     /// pause too.
     fn listening_stopped(&mut self) {
-        self.voice_take = self.voice_take.listening_changed();
-        self.circle_tail = None;
         let ms = self.listening_since.take().map(|since| since.elapsed().as_secs_f64() * 1000.0);
         if let Some(ms) = ms {
             self.live.add_recorded(ms);
@@ -3822,8 +3817,6 @@ impl Workbench {
     /// and on again (float.rs, tray.rs). On the iPad it stays open and passes silence: the system keeps the app
     /// running in the background only while it records, and listening could not start again from there.
     fn set_listening_paused(&mut self, pause: bool) {
-        self.voice_take = self.voice_take.listening_changed();
-        self.circle_tail = None;
         if pause {
             if !self.pipeline.listening() || self.paused {
                 return;
@@ -4360,7 +4353,7 @@ impl Workbench {
                         self.session().heard_speech();
                     }
                 }
-                Event::Spoken { meeting, sentence, said } => {
+                Event::Spoken { meeting, sentence, said, speech } => {
                     // A sentence another meeting's sound gave, coming late, leaves this one's draft be.
                     let ours = meeting == self.pipeline.meeting_heard();
                     if ends_draft(self.draft.as_ref().map(|d| d.utterance), sentence.utterance, ours) {
@@ -4370,14 +4363,14 @@ impl Workbench {
                         // To the board as it is now, on whatever page.
                         let meeting = self.session().meeting();
                         // Said over a circle on the iPad after Voice was tapped: a command for it, never a line (item 7). Only
-                        // the next stretch of speech begun since, by its samples (ipad_circle_edit::voice_takes).
+                        // the next stretch of speech begun since, by its samples, with its other slices (voice_takes).
                         let takes = self.circle_hears() && {
-                            let (takes, after) = ipad_circle_edit::voice_takes(self.voice_take, meeting, sentence.utterance, sentence.start, sentence.seconds, said);
+                            let (takes, after) = ipad_circle_edit::voice_takes(self.voice_take, meeting, speech, sentence.utterance, said);
                             self.voice_take = after;
                             takes
                         };
                         if takes {
-                            self.lasso_heard(meeting, sentence, said, cx);
+                            self.lasso_heard(meeting, sentence, said, speech, cx);
                         } else {
                             // Words a draft showed as the command, after all the meeting's: they go, the card of a
                             // command heard before (and its Add to transcript) staying.
