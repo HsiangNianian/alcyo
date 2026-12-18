@@ -841,3 +841,11 @@ line-already-on-the-board = 이미 보드에 있습니다
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = 듣기 전에 음성 팩이 먼저 필요합니다.
 vp-board-model-apart = 보드 모델은 따로 내려받습니다(약 { $size }). 설정 › 보드 모델에서 고를 수 있습니다.
+tail-wait = 이 회의의 마지막 받아쓰기를 저장하는 중입니다. 끝나면 다음 회의가 자동으로 열립니다.
+tail-wait-again = 이 회의의 마지막 받아쓰기를 저장하는 중입니다. 끝난 뒤 다시 시도해 주세요.
+tail-wait-long = 평소보다 오래 걸리고 있습니다. 계속 기다리거나 지금 전환할 수 있습니다.
+tail-switch-now = 지금 전환 (끝나지 않은 받아쓰기는 저장되지 않음)
+tail-wait-quit = 이 회의의 마지막 받아쓰기를 저장하는 중입니다. 끝나면 Alcyo가 자동으로 종료됩니다.
+tail-quit-now = 지금 종료 (끝나지 않은 받아쓰기는 저장되지 않음)
+tail-wait-long-quit = 평소보다 오래 걸리고 있습니다. 계속 기다리거나 지금 종료할 수 있습니다.
+tail-wait-long-plain = 평소보다 오래 걸리고 있습니다.

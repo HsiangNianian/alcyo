@@ -1729,3 +1729,11 @@ line-already-on-the-board = Already on the board
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Listening needs a voice pack first: the voice pack hears what is said, the board model draws it.
 vp-board-model-apart = The board model is a separate download of about { $size }, in Settings › Board model.
+tail-wait = Saving the last few lines of this meeting's transcript. The next meeting opens when that's done.
+tail-wait-again = Saving the last few lines of this meeting's transcript. Try again once that's done.
+tail-wait-long = It's taking longer than usual. You can keep waiting, or switch now.
+tail-switch-now = Switch now (unfinished transcription won't be saved)
+tail-wait-quit = Saving the last few lines of this meeting's transcript. Alcyo quits when that's done.
+tail-quit-now = Quit now (unfinished transcription won't be saved)
+tail-wait-long-quit = It's taking longer than usual. You can keep waiting, or quit now.
+tail-wait-long-plain = It's taking longer than usual.

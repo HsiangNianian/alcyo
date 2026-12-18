@@ -942,3 +942,11 @@ line-already-on-the-board = Déjà au tableau
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = L’écoute nécessite d’abord un pack vocal.
 vp-board-model-apart = Le modèle de tableau se télécharge à part, environ { $size }, dans Réglages › Modèle de tableau.
+tail-wait = Enregistrement des dernières lignes de la transcription de cette réunion. La suivante s’ouvrira ensuite.
+tail-wait-again = Enregistrement des dernières lignes de la transcription de cette réunion. Réessayez ensuite.
+tail-wait-long = C’est plus long que d’habitude. Vous pouvez continuer d’attendre ou changer maintenant.
+tail-switch-now = Changer maintenant (la transcription inachevée ne sera pas enregistrée)
+tail-wait-quit = Enregistrement des dernières lignes de la transcription de cette réunion. Alcyo quittera ensuite.
+tail-quit-now = Quitter maintenant (la transcription inachevée ne sera pas enregistrée)
+tail-wait-long-quit = C’est plus long que d’habitude. Vous pouvez continuer d’attendre ou quitter maintenant.
+tail-wait-long-plain = C’est plus long que d’habitude.

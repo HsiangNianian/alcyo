@@ -1537,3 +1537,11 @@ line-already-on-the-board = 板上已有
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = 收音前需要先下载语音包：语音包负责听写，板书模型负责上板。
 vp-board-model-apart = 板书模型另需下载，约 { $size }，在 设置 › 板书模型 中选择。
+tail-wait = 正在保存这场会议最后几句转写，完成后会自动切换。
+tail-wait-again = 正在保存这场会议最后几句转写，完成后再试一次。
+tail-wait-long = 比平常久一些。可以继续等，也可以现在切换。
+tail-switch-now = 现在切换（未完成的转写不会保存）
+tail-wait-quit = 正在保存这场会议最后几句转写，完成后会自动退出。
+tail-quit-now = 现在退出（未完成的转写不会保存）
+tail-wait-long-quit = 比平常久一些。可以继续等，也可以现在退出。
+tail-wait-long-plain = 比平常久一些。

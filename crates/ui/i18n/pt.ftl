@@ -941,3 +941,11 @@ line-already-on-the-board = Já está no quadro
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Para ouvir, é preciso primeiro um pacote de voz.
 vp-board-model-apart = O modelo do quadro é baixado à parte, cerca de { $size }, em Configurações › Modelo do quadro.
+tail-wait = Salvando as últimas linhas da transcrição desta reunião. A próxima abre quando terminar.
+tail-wait-again = Salvando as últimas linhas da transcrição desta reunião. Tente de novo quando terminar.
+tail-wait-long = Está demorando mais que o normal. Você pode continuar esperando ou trocar agora.
+tail-switch-now = Trocar agora (a transcrição não concluída não será salva)
+tail-wait-quit = Salvando as últimas linhas da transcrição desta reunião. O Alcyo fecha quando terminar.
+tail-quit-now = Sair agora (a transcrição não concluída não será salva)
+tail-wait-long-quit = Está demorando mais que o normal. Você pode continuar esperando ou sair agora.
+tail-wait-long-plain = Está demorando mais que o normal.

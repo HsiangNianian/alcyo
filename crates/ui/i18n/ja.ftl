@@ -841,3 +841,11 @@ line-already-on-the-board = すでにボードにあります
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = 聞き取るには、先に音声パックが必要です。
 vp-board-model-apart = ボードモデルは別にダウンロードします（約 { $size }）。設定 › ボードモデル から選べます。
+tail-wait = この会議の最後の文字起こしを保存しています。終わると次の会議が自動で開きます。
+tail-wait-again = この会議の最後の文字起こしを保存しています。終わってからもう一度お試しください。
+tail-wait-long = いつもより時間がかかっています。このまま待つか、今すぐ切り替えられます。
+tail-switch-now = 今すぐ切り替える（未完了の文字起こしは保存されません）
+tail-wait-quit = この会議の最後の文字起こしを保存しています。終わると Alcyo は自動で終了します。
+tail-quit-now = 今すぐ終了（未完了の文字起こしは保存されません）
+tail-wait-long-quit = いつもより時間がかかっています。このまま待つか、今すぐ終了できます。
+tail-wait-long-plain = いつもより時間がかかっています。

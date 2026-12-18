@@ -942,3 +942,11 @@ line-already-on-the-board = Ya está en la pizarra
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Para escuchar hace falta primero un paquete de voz.
 vp-board-model-apart = El modelo de pizarra se descarga aparte, unos { $size }, en Ajustes › Modelo de pizarra.
+tail-wait = Guardando las últimas líneas de la transcripción de esta reunión. La siguiente se abrirá cuando termine.
+tail-wait-again = Guardando las últimas líneas de la transcripción de esta reunión. Vuelve a intentarlo cuando termine.
+tail-wait-long = Está tardando más de lo habitual. Puedes seguir esperando o cambiar ahora.
+tail-switch-now = Cambiar ahora (la transcripción sin terminar no se guardará)
+tail-wait-quit = Guardando las últimas líneas de la transcripción de esta reunión. Alcyo se cerrará cuando termine.
+tail-quit-now = Salir ahora (la transcripción sin terminar no se guardará)
+tail-wait-long-quit = Está tardando más de lo habitual. Puedes seguir esperando o salir ahora.
+tail-wait-long-plain = Está tardando más de lo habitual.
