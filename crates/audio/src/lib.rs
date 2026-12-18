@@ -1313,18 +1313,26 @@ impl Ear {
 /// up over a long file, and the last, shorter piece counts for its own length.
 pub fn play_wav(path: &Path, samples: &Sender<Vec<f32>>) -> Result<()> {
     let wave = Wave::read(&path.to_string_lossy()).with_context(|| format!("cannot read {}", path.display()))?;
+    feed_wav(wave.samples(), samples, thread::sleep)
+}
+
+/// [`play_wav`]'s feed of `wave`, each wait taken by `sleep`. Once nothing takes the sound any more it stops at once,
+/// the rest neither waited for nor sent, and says how far it got: a recording not played to its end is never a
+/// success.
+fn feed_wav(wave: &[f32], samples: &Sender<Vec<f32>>, mut sleep: impl FnMut(Duration)) -> Result<()> {
+    let stopped = |sent: usize| anyhow!("the recording stopped being played at {:.1} s of {:.1} s", sent as f64 / SAMPLE_RATE as f64, wave.len() as f64 / SAMPLE_RATE as f64);
     let mut start = Instant::now();
     let mut sent = 0;
-    for chunk in wave.samples().chunks(320) {
-        let _ = samples.send(chunk.to_vec());
+    for chunk in wave.chunks(320) {
+        samples.send(chunk.to_vec()).map_err(|_| stopped(sent))?;
         sent += chunk.len();
         let (wait, shift) = wav_pace(sent, start.elapsed());
         start += shift;
         if !wait.is_zero() {
-            thread::sleep(wait);
+            sleep(wait);
         }
     }
-    let _ = samples.send(vec![0.0; SAMPLE_RATE as usize]);
+    samples.send(vec![0.0; SAMPLE_RATE as usize]).map_err(|_| stopped(sent))?;
     Ok(())
 }
 
@@ -1349,6 +1357,30 @@ fn wav_pace(sent: usize, elapsed: Duration) -> (Duration, Duration) {
 #[cfg(test)]
 mod wav_pace_tests {
     use super::*;
+
+    /// A feed whose sound stops being taken (the script's meeting left) stops at that piece, waiting no more for the
+    /// rest of the file, and fails; one taken to the end sends every piece, then a second of silence. Counted in
+    /// waits asked for, not in time.
+    #[test]
+    fn a_feed_nobody_takes_stops_at_once_and_is_no_success() {
+        let minute = vec![0.0_f32; SAMPLE_RATE as usize * 60];
+        let (samples, taken) = std::sync::mpsc::channel();
+        let mut taken = Some(taken);
+        let mut waits = 0;
+        let result = feed_wav(&minute, &samples, |_| {
+            waits += 1;
+            if waits == 2 {
+                taken = None;
+            }
+        });
+        let error = result.expect_err("a recording not played to its end is no success").to_string();
+        assert_eq!(waits, 2, "no wait after the sound stopped being taken, of 3000 in the minute");
+        assert!(error.contains("of 60.0 s"), "{error}");
+        let (samples, taken) = std::sync::mpsc::channel();
+        feed_wav(&[0.25; 1000], &samples, |_| {}).unwrap();
+        let sizes: Vec<usize> = taken.try_iter().map(|piece| piece.len()).collect();
+        assert_eq!(sizes, [320, 320, 320, 40, SAMPLE_RATE as usize]);
+    }
 
     /// A feed on a made-up clock: each send takes `send`, each wait wakes `late` after it was asked to, and `stall`
     /// stops it once, for that long, after the piece at its index. When each piece was sent, as the clock read then,

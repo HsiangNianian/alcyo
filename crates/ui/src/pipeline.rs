@@ -441,13 +441,17 @@ impl Pipeline {
                 // behind under load once said the last sentences after Done (283 s, the last at 287.5 s).
                 said = end_and_wait(&feed, stream);
                 let heard = said.is_some();
-                // A file that could not be read, or a recording not heard to its end, is not the whole meeting: said
-                // once, as what went wrong, and again with Done, so neither a person nor a script takes it for whole.
+                // A file that could not be read, one stopped partway, or a recording not heard to its end, is not the
+                // whole meeting: said once, as what went wrong, and again with Done, so neither a person nor a script
+                // takes it for whole. Stopped because another meeting is shown, it is not said to that one: Done says
+                // the script's meeting was left.
                 heard_to_end = heard && result.is_ok();
-                if let Err(e) = result {
-                    let _ = tx.send(Event::Failed(format!("{e:#}")));
-                } else if !heard {
-                    let _ = tx.send(Event::Failed("the recording played was not heard to its end: its last sentences may be missing".into()));
+                if shown() {
+                    if let Err(e) = result {
+                        let _ = tx.send(Event::Failed(format!("{e:#}")));
+                    } else if !heard {
+                        let _ = tx.send(Event::Failed("the recording played was not heard to its end: its last sentences may be missing".into()));
+                    }
                 }
             }
             let cases = !script.turns.is_empty();
