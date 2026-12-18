@@ -176,6 +176,55 @@ enum Mic {
 }
 
 /// Where sound comes from, named in a word or two.
+#[derive(Debug, PartialEq)]
+enum Closing<E> {
+    Go,
+    Stay(E),
+}
+
+/// Whether the app goes once the meeting was saved, or tried: it stays the first time a save fails, so why is seen;
+/// closed again after that (`refused`), it goes even if the save fails again, so a disk that will not write never
+/// keeps it open. The save is tried each time, so what was said since is not left out when it can be written.
+fn closing_saved<E>(saved: Result<(), E>, refused: bool) -> Closing<E> {
+    match saved {
+        Err(error) if !refused => Closing::Stay(error),
+        _ => Closing::Go,
+    }
+}
+
+/// The main window's usual size, and the least it may be: under that, the board and the transcript beside it have no
+/// room left to be read.
+const MAIN_SIZE: (f32, f32) = (1360.0, 860.0);
+const MAIN_MIN: (f32, f32) = (720.0, 480.0);
+/// On Windows the bounds a window is given are what it draws; its resize border lies outside them, unseen but still
+/// what is grabbed to resize it: 8 px at the left, 4 above, 8 at the right and 8 below (GetWindowRect of a window drawn
+/// from 0, 0 began at -8, -4). Left, top, right, bottom.
+const WINDOWS_FRAME: [f32; 4] = [8.0, 4.0, 8.0, 8.0];
+
+/// Where the main window opens, from what the primary display leaves clear of the taskbar or the Dock (`visible`: x,
+/// y, width, height), and whether maximized. With room, as it always has: the usual size, at the corner. Without, the
+/// size is what the room holds (never under the least), in the middle of it; on Windows it opens maximized instead,
+/// as its own maximize button does, and that is the size it is restored to, its border too inside the room, so
+/// restoring stays clear of the taskbar and can be resized from every edge. Not known (none, or empty), as it always
+/// has.
+///
+/// On Windows the place is counted from the corner of the room, not of the screen: the toolkit gives it to the
+/// system as the window's placement (SetWindowPlacement), which reads it so, and a taskbar at the left or the top is
+/// already kept clear of. Elsewhere it is on the screen, and a Mac keeps a window off its menu bar itself.
+fn main_window_place(visible: Option<[f32; 4]>, windows: bool) -> ([f32; 4], bool) {
+    let usual = [0.0, 0.0, MAIN_SIZE.0, MAIN_SIZE.1];
+    let Some([x, y, w, h]) = visible.filter(|v| v[2] > 0.0 && v[3] > 0.0) else { return (usual, false) };
+    let ([left, top, right, bottom], corner) = if windows { (WINDOWS_FRAME, [0.0, 0.0]) } else { ([0.0; 4], [x, y]) };
+    // At the corner, as always: the border left of and above it was always off the room; the rest must be in it.
+    if MAIN_SIZE.0 + right <= w && MAIN_SIZE.1 + bottom <= h {
+        return (usual, false);
+    }
+    let (room_w, room_h) = (w - left - right, h - top - bottom);
+    let width = room_w.min(MAIN_SIZE.0).max(MAIN_MIN.0);
+    let height = room_h.min(MAIN_SIZE.1).max(MAIN_MIN.1);
+    ([corner[0] + left + ((room_w - width) / 2.0).max(0.0), corner[1] + top + ((room_h - height) / 2.0).max(0.0), width, height], windows)
+}
+
 /// Whether a sentence heard ends the draft shown: one of this meeting's, for the stretch drafted or a later one.
 fn ends_draft(draft: Option<usize>, sentence: usize, this_meeting: bool) -> bool {
     this_meeting && draft.is_some_and(|d| sentence >= d)
@@ -4205,8 +4254,9 @@ impl Workbench {
                     }
                 }
                 Event::Draft { meeting, draft } => {
-                    // A draft of a meeting left, coming late, is neither shown nor noted as this one's.
-                    if meeting != self.session().meeting() {
+                    // A draft of a meeting left, coming late, is neither shown nor noted as this one's. The meeting is
+                    // the one sound is heard for, which a page turned while listening does not change.
+                    if meeting != self.pipeline.meeting_heard() {
                         continue;
                     }
                     if self.diag.drafted != Some(draft.utterance) {
@@ -4227,10 +4277,13 @@ impl Workbench {
                 }
                 Event::Spoken { meeting, sentence } => {
                     // A sentence another meeting's sound gave, coming late, leaves this one's draft be.
-                    if ends_draft(self.draft.as_ref().map(|d| d.utterance), sentence.utterance, meeting == self.session().meeting()) {
+                    let ours = meeting == self.pipeline.meeting_heard();
+                    if ends_draft(self.draft.as_ref().map(|d| d.utterance), sentence.utterance, ours) {
                         self.draft = None;
                     }
-                    if meeting == self.session().meeting() {
+                    if ours {
+                        // To the board as it is now, on whatever page.
+                        let meeting = self.session().meeting();
                         // Said while something is circled on the iPad: a command for it, never a line (item 7).
                         if self.circle_hears() {
                             self.lasso_heard(meeting, sentence, cx);
@@ -6118,6 +6171,9 @@ impl Workbench {
         if self.pipeline.listening() {
             self.toggle_mic();
         }
+        // Another meeting (`show` is only for that: a document added to this one is `reshow`): sound from now on is
+        // its, what came before still the one before's, however late it is heard.
+        self.pipeline.hear_for_another_meeting();
         self.paused = false;
         self.editing_title = false;
         // A saved meeting comes on screen quiet: a stray press just now does not start listening (ipad.rs).
@@ -6165,6 +6221,17 @@ impl Workbench {
         if let Some(store) = &self.store {
             let _ = store.remember_opened(self.live.id());
         }
+    }
+
+    /// The meeting on screen changed in place (a document added to it): the board model, the ink and the page are
+    /// given it again, as when a page is turned, while listening, a pause, who is speaking and what is being said go
+    /// on, and sound is still heard for it.
+    fn reshow(&mut self) {
+        let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        self.session().open(self.live.graph.clone(), history);
+        self.session().set_references(references_of(&self.live.boards()));
+        self.ink.borrow_mut().open(&self.live.graph, &self.live.memory);
+        self.show_page_image();
     }
 
     /// Leave the current meeting only if it is safely saved; otherwise stay and say why.
@@ -6704,10 +6771,21 @@ impl Workbench {
             return;
         }
         let Some(store) = self.store.clone() else { return };
-        if !matches!(self.import, ImportState::Ready(_)) || (fresh && !self.leave()) {
+        if !matches!(self.import, ImportState::Ready(_)) {
             cx.notify();
             return;
         }
+        if fresh {
+            // A new meeting: this one's last sentences come to it first, and the import is done by itself once they
+            // have (tail_wait.rs), the preview kept meanwhile.
+            if !self.leave_for(Some(tail_wait::Next::Import)) {
+                cx.notify();
+                return;
+            }
+        }
+        // Into this meeting it is like turning a page: listening, a pause, who is speaking and what is being said go on
+        // (`reshow`, not `show`), and nothing here stops listening while the meeting is taken out below, which would
+        // enter its time and audio in what stands in for it.
         let ImportState::Ready(preview) = std::mem::replace(&mut self.import, ImportState::Idle) else { return };
         let keep = if fresh { Live::new() } else { std::mem::take(&mut self.live) };
         let id = keep.id().to_string();
@@ -6752,7 +6830,12 @@ impl Workbench {
         }
         let added = preview.pages.into_iter().map(|p| p.graph).zip(stored).collect();
         live.add_document(added, &preview.note, Some((doc.as_str(), name.as_str())));
-        self.show(live);
+        if fresh {
+            self.show(live);
+        } else {
+            self.live = live;
+            self.reshow();
+        }
         // Arriving on the new pages, the way back is to the board the card was left on.
         self.trail = carded.then(|| (from, doc.clone()));
         self.live.changes += 1;
@@ -8632,13 +8715,11 @@ impl Workbench {
 
     /// On closing: save, and if that fails keep the window open once so the user can see why.
     fn closing(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.close_refused {
-            return true;
-        }
         // A key typed in Settings, its pause not yet over, is kept before the app goes.
         self.keep_typed_key(cx);
         // Listening stops before the meeting is saved, and its last sentences, still being heard, come to it first:
-        // the window stays, and the app quits by itself once they have (tail_wait.rs).
+        // the window stays, and the app quits by itself once they have (tail_wait.rs). So too after a save that
+        // failed was said: listening may have gone on since.
         if self.pipeline.listening() {
             self.toggle_mic();
         }
@@ -8647,13 +8728,15 @@ impl Workbench {
             return false;
         }
         self.count_listening();
-        if let Err(error) = self.flush() {
-            self.close_refused = true;
-            self.notice = Some(crate::ta!("not-saved-so-the-window", error = format!("{error}")));
-            cx.notify();
-            return false;
+        match closing_saved(self.flush(), self.close_refused) {
+            Closing::Go => true,
+            Closing::Stay(error) => {
+                self.close_refused = true;
+                self.notice = Some(crate::ta!("not-saved-so-the-window", error = format!("{error}")));
+                cx.notify();
+                false
+            }
         }
-        true
     }
 }
 
@@ -14255,10 +14338,19 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         .detach();
         theme::load_fonts(cx);
         theme::apply(cx);
+        // The usual size where the screen has room for it; on a smaller one (a 1280 × 800 laptop, its taskbar over the
+        // window's foot), what the screen leaves clear of the taskbar or the Dock: maximized on Windows, as its own
+        // maximize does, the size it is restored to fitting there too.
+        let visible = cx.primary_display().map(|display| {
+            let b = display.visible_bounds();
+            [f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height)]
+        });
+        let ([x, y, w, h], maximized) = if cfg!(target_os = "ios") { main_window_place(None, false) } else { main_window_place(visible, cfg!(target_os = "windows")) };
+        let main_bounds = Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(1360.), px(860.))))),
+            window_bounds: Some(if maximized { WindowBounds::Maximized(main_bounds) } else { WindowBounds::Windowed(main_bounds) }),
             // Under this, the board and the transcript beside it have no room left to be read.
-            window_min_size: Some(size(px(720.), px(480.))),
+            window_min_size: Some(size(px(MAIN_MIN.0), px(MAIN_MIN.1))),
             app_id: Some("app.alcyo.board".into()),
             // On a Mac and on Windows the system bar goes, and ours takes its place with the window buttons in it:
             // the toolkit draws Windows' buttons itself, so keeping the system bar there showed both. Linux keeps
@@ -14973,6 +15065,52 @@ mod tests {
         for key in ["recording-wav", "recording-wav-wait", "recording-wav-none", "ipad-recording-wav-none", "recording-wav-hint", "exp-wav-short"] {
             assert_ne!(crate::i18n::t(key), key, "{key} is said");
         }
+    }
+
+    #[test]
+    fn a_save_that_failed_once_is_tried_again_and_never_keeps_the_app_open_twice() {
+        use super::{closing_saved, Closing};
+        assert_eq!(closing_saved::<&str>(Ok(()), false), Closing::Go);
+        assert_eq!(closing_saved(Err("disk full"), false), Closing::Stay("disk full"), "said once");
+        assert_eq!(closing_saved::<&str>(Ok(()), true), Closing::Go, "saved this time");
+        assert_eq!(closing_saved(Err("disk full"), true), Closing::Go, "failing again, it still goes");
+    }
+
+    #[test]
+    fn the_main_window_fits_the_room_the_taskbar_leaves() {
+        use super::{main_window_place, MAIN_MIN, WINDOWS_FRAME};
+        let [left, top, right, bottom] = WINDOWS_FRAME;
+        // Windows, 1280 × 800 with its taskbar below (760 clear): maximized, restored to what the room holds with the
+        // border in it too, counted from the room's corner: the whole window, border and all, is the room.
+        let (b, maximized) = main_window_place(Some([0.0, 0.0, 1280.0, 760.0]), true);
+        assert!(maximized);
+        assert_eq!(b, [8.0, 4.0, 1264.0, 748.0]);
+        assert_eq!([b[0] - left, b[1] - top, b[0] + b[2] + right, b[1] + b[3] + bottom], [0.0, 0.0, 1280.0, 760.0]);
+        // The taskbar at the left of that screen: the same, counted from the room's corner, which the system puts
+        // right of the taskbar; the room narrower.
+        let (b, maximized) = main_window_place(Some([62.0, 0.0, 1218.0, 800.0]), true);
+        assert!(maximized);
+        assert_eq!(b, [8.0, 4.0, 1202.0, 788.0]);
+        assert_eq!([b[0] - left, b[1] - top, b[0] + b[2] + right, b[1] + b[3] + bottom], [0.0, 0.0, 1218.0, 800.0]);
+        // At the top.
+        assert_eq!(main_window_place(Some([0.0, 48.0, 1280.0, 752.0]), true), ([8.0, 4.0, 1264.0, 740.0], true));
+        // A big screen, the taskbar anywhere: the usual size at the room's corner, as it always was.
+        assert_eq!(main_window_place(Some([0.0, 0.0, 2560.0, 1400.0]), true), ([0.0, 0.0, 1360.0, 860.0], false));
+        assert_eq!(main_window_place(Some([62.0, 0.0, 2498.0, 1440.0]), true), ([0.0, 0.0, 1360.0, 860.0], false));
+        // Just room: the border right of and below it inside, as the corner leaves it; one pixel less is not room.
+        assert_eq!(main_window_place(Some([0.0, 0.0, 1368.0, 868.0]), true).1, false);
+        assert!(main_window_place(Some([0.0, 0.0, 1367.0, 868.0]), true).1);
+        // A Mac as it always was, its menu bar left to the system.
+        assert_eq!(main_window_place(Some([0.0, 25.0, 1512.0, 920.0]), false), ([0.0, 0.0, 1360.0, 860.0], false));
+        // A Mac or Linux screen too small: windowed, on the screen, in the middle of the room, nothing maximized.
+        assert_eq!(main_window_place(Some([0.0, 25.0, 1280.0, 775.0]), false), ([0.0, 25.0, 1280.0, 775.0], false));
+        assert_eq!(main_window_place(Some([100.0, 25.0, 1300.0, 800.0]), false), ([100.0, 25.0, 1300.0, 800.0], false));
+        // Never under the least the window may be.
+        let (b, _) = main_window_place(Some([0.0, 0.0, 640.0, 400.0]), true);
+        assert_eq!((b[2], b[3]), MAIN_MIN);
+        // Not known: as it always was.
+        assert_eq!(main_window_place(None, true), ([0.0, 0.0, 1360.0, 860.0], false));
+        assert_eq!(main_window_place(Some([0.0, 0.0, 0.0, 0.0]), true), ([0.0, 0.0, 1360.0, 860.0], false));
     }
 
     #[test]

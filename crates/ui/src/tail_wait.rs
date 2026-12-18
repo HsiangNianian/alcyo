@@ -18,6 +18,8 @@ pub(super) enum Next {
     Open(String),
     /// Closing the window, or quitting from the tray, the menu or the Dock: the app quits, saved.
     Quit,
+    /// What was read for import, as a new meeting.
+    Import,
 }
 
 pub(super) struct TailWait {
@@ -99,6 +101,7 @@ impl Workbench {
             Some(Next::NewFrom(topics)) => self.new_meeting_from(topics, cx),
             Some(Next::Open(id)) => self.open_meeting(&id, cx),
             Some(Next::Quit) => self.quit_app(cx),
+            Some(Next::Import) => self.place_read_import(true, cx),
             None => {}
         }
     }
