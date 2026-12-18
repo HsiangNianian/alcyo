@@ -150,6 +150,35 @@ impl EarWanted {
             self.pending = Some(self.chosen.clone());
         }
     }
+
+    /// The ear was let go ([`let_go`]): made again, for the latest choice, at the next sound.
+    fn let_go(&mut self) {
+        self.pending = Some(self.chosen.clone());
+    }
+}
+
+/// Once the ear is let go, give the heap it freed back to the system: glibc keeps freed memory in its arenas, resident
+/// though unused, and `malloc_trim(0)` returns the free pages of every arena. glibc only; elsewhere there is no such call.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn trim_heap() {
+    extern "C" {
+        /// glibc's own (malloc.h). Thread-safe: it takes each arena's lock in turn, as malloc and free do.
+        fn malloc_trim(pad: usize) -> std::ffi::c_int;
+    }
+    // SAFETY: no pointer is passed and no lock of ours is held; glibc returns only memory it holds free, so nothing
+    // allocated is touched. The result (whether any was returned) is not needed.
+    unsafe {
+        malloc_trim(0);
+    }
+}
+
+/// Whether the ear is let go, its models freed until the next sound makes one again ([`EarWanted`]): when the meeting
+/// it last heard (`heard_in`) was left for another (`shown`, as the last [`Input::Left`] said; None when none was
+/// left), and every listening it was given was heard to its end (`hearing` holds none). Asked where the queue says so,
+/// as a meeting is left and as a listening ends, never after a while: a listening paused and resumed in the same
+/// meeting keeps it, and so does one still being heard, the meeting left with its listening or its end still on the way.
+fn let_go(has_ear: bool, hearing: &Hearing, heard_in: u64, shown: Option<u64>) -> bool {
+    has_ear && hearing.now.is_none() && shown.is_some_and(|shown| shown != heard_in)
 }
 
 /// A piece of sound on its way to the ear, with the meeting its listening (or recording played) began in: what is
@@ -162,6 +191,9 @@ enum Input {
     /// That listening ended, in line after its last piece: what the ear still holds of it is heard, and it starts
     /// afresh.
     End { stream: u64 },
+    /// Another meeting is shown, `meeting` from now on, in line after the sound that came before: once the ear has
+    /// heard all of the one before's, it is let go ([`let_go`]).
+    Left { meeting: u64 },
 }
 
 /// Which listening the ear is hearing. A listening is the one meeting's it began in, so what the ear holds is
@@ -273,6 +305,8 @@ impl Pipeline {
             let mut wanted = EarWanted::new(speech);
             let mut ear: Option<Ear> = None;
             let mut hearing = Hearing::default();
+            // The meeting shown since one was last left ([`Input::Left`]).
+            let mut shown: Option<u64> = None;
             let said_by = clock.clone();
             let mut heard = |sentence: Sentence| {
                 let (said, speech) = match said_by.lock() {
@@ -329,8 +363,21 @@ impl Pipeline {
                             let _ = tx.send(Event::HeardToEnd { stream });
                         }
                     }
-                    Err(RecvTimeoutError::Timeout) => {}
+                    Ok(Input::Left { meeting }) => shown = Some(meeting),
+                    Err(RecvTimeoutError::Timeout) => continue,
                     Err(RecvTimeoutError::Disconnected) => return,
+                }
+                // The meeting it heard was left and all of its listening heard to the end, its last sentences said
+                // before this: the ear goes, as for another recognizer, so a meeting with nothing to hear holds no
+                // models, and the next sound makes a fresh one (and tells speakers apart again, if it had given up).
+                if let_go(ear.is_some(), &hearing, hearing_for.load(Ordering::SeqCst), shown) {
+                    drop(ear.take());
+                    // Only here, with the ear dropped and nothing being heard (`let_go`), before taking the clock's lock.
+                    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+                    trim_heap();
+                    clock.lock().expect("the sound clock").ear_gone();
+                    wanted.let_go();
+                    alcyo_diag::event("speech.ear", serde_json::json!({ "what": "let go, the meeting it heard left" }));
                 }
             }
         });
@@ -426,7 +473,9 @@ impl Pipeline {
 
     /// Another meeting is shown: sound from now on is its, what came before still the one before's.
     pub fn hear_for_another_meeting(&self) {
-        self.heard_for.fetch_add(1, Ordering::SeqCst);
+        let meeting = self.heard_for.fetch_add(1, Ordering::SeqCst) + 1;
+        // In line after the sound already sent, so the ear lets go only once it has heard that ([`let_go`]).
+        let _ = self.samples.send(Input::Left { meeting });
     }
 
     /// The window has taken in every sentence of `stream` ([`Event::HeardToEnd`]): it is no longer waited for, unless
@@ -722,7 +771,36 @@ mod tests {
         assert_eq!(wanted.for_sound(true), None);
         // Another recognizer chosen (a setting, a voice pack downloaded): made at the next sound.
         wanted.choose(models.clone());
+        assert_eq!(wanted.for_sound(false), Some(models.clone()));
+        // Let go as a meeting was left: made again at the next sound, for the latest choice, once.
+        wanted.let_go();
         assert_eq!(wanted.for_sound(false), Some(models));
+        assert_eq!(wanted.for_sound(true), None);
+    }
+
+    /// The ear is let go only once the meeting it heard was left and its listening heard to the end: not while paused
+    /// and resumed in the same meeting, not while the listening left with it is still on the way (its last sentences
+    /// to come), and not when the next meeting's sound came before the old listening's late end.
+    #[test]
+    fn the_ear_is_let_go_once_its_meeting_is_left_and_heard_to_the_end() {
+        let mut hearing = Hearing::default();
+        hearing.sound(1);
+        assert!(!let_go(true, &hearing, 1, None), "listening");
+        hearing.end(1);
+        assert!(!let_go(true, &hearing, 1, None), "paused, the meeting not left");
+        hearing.sound(2);
+        assert!(!let_go(true, &hearing, 1, Some(2)), "left, its listening still on the way");
+        assert!(hearing.end(2));
+        assert!(let_go(true, &hearing, 1, Some(2)), "left and heard to the end");
+        assert!(!let_go(false, &hearing, 1, Some(2)), "no ear to let go");
+        // Left, then the next meeting's listening begins before the old one's end: the ear is the new meeting's.
+        let mut hearing = Hearing::default();
+        hearing.sound(3);
+        assert!(hearing.sound(4), "the old listening is finished by the new one's sound");
+        assert!(!hearing.end(3), "its late end cuts nothing");
+        assert!(!let_go(true, &hearing, 2, Some(2)), "hearing the meeting shown");
+        assert!(hearing.end(4));
+        assert!(!let_go(true, &hearing, 2, Some(2)), "stopped in the meeting shown: kept for it");
     }
 
     #[test]
@@ -752,6 +830,7 @@ mod tests {
                         assert_eq!(writing.load(Ordering::SeqCst), 0, "the file is finished before the end is told");
                         break;
                     }
+                    Input::Left { .. } => panic!("listening never says a meeting was left"),
                 }
             }
             assert_eq!(pieces, 50, "every piece reaches the ear before the end does, keeping {keep:?}");
