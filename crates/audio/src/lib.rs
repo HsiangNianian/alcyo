@@ -892,6 +892,12 @@ impl Ear {
         self
     }
 
+    /// How many samples it has been given in all, the count a sentence's `start` is in: from when it was made, on
+    /// across every stream it has heard (each one's end made up to a whole window).
+    pub fn samples_given(&self) -> usize {
+        self.fed + self.pending.len()
+    }
+
     /// The time spent drafting so far, in seconds.
     pub fn drafting_seconds(&self) -> f64 {
         self.drafting.as_secs_f64()
