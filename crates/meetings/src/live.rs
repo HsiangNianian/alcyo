@@ -108,6 +108,9 @@ pub struct Snap {
     pub pages: Vec<(usize, Value)>,
     /// The edit this position comes before, which its redraw joins rather than making a step of its own.
     pub edit: Option<u64>,
+    /// The meeting's title at this position while the board named it (not `titled`), to be put back with the board.
+    /// None once the user named it: their name is never undone.
+    pub title: Option<String>,
 }
 
 impl Snap {
@@ -982,7 +985,9 @@ impl Live {
             self.touch();
             return;
         }
-        let before = Snap::board(std::mem::replace(&mut self.graph, graph), std::mem::replace(&mut self.memory, memory));
+        let title = self.auto_title();
+        let mut before = Snap::board(std::mem::replace(&mut self.graph, graph), std::mem::replace(&mut self.memory, memory));
+        before.title = title;
         self.undo.record(before);
         self.record_step(&from, None);
         self.refresh_title();
@@ -1016,6 +1021,7 @@ impl Live {
     /// `like` can come forward again.
     fn current(&self, like: Option<&Snap>) -> Snap {
         let mut now = Snap::board(self.graph.clone(), self.memory.clone());
+        now.title = self.auto_title();
         if let Some(like) = like {
             now.lines = like.lines.iter().filter_map(|(i, _)| Some((*i, self.lines.get(*i)?.clone()))).collect();
             now.pages = like.pages.iter().map(|(p, _)| (*p, self.page_graph(*p))).collect();
@@ -1037,6 +1043,11 @@ impl Live {
         }
         if !snap.lines.is_empty() {
             self.history = history_of(&self.lines);
+        }
+        // The title the board gave it there, as it was: not worked out again, which would take another topic's name
+        // or replace one it was opened with. A name the user gave since stays.
+        if let Some(title) = snap.title.as_ref().filter(|_| self.auto_title().is_some()) {
+            self.raw.insert("title".into(), json!(title));
         }
         self.record_step(&[], snap.edit);
         self.touch();
@@ -1097,6 +1108,7 @@ impl Live {
         self.edits += 1;
         let before: Vec<Value> = touched.iter().map(|i| self.lines[*i].clone()).collect();
         let mut snap = Snap::board(self.graph.clone(), self.memory.clone());
+        snap.title = self.auto_title();
         snap.lines = touched.iter().copied().zip(before.iter().cloned()).collect();
         snap.edit = Some(self.edits);
         self.undo.record(snap);
@@ -1282,7 +1294,9 @@ impl Live {
             self.refresh_title();
             self.touch();
         } else {
-            let before = Snap::board(std::mem::replace(&mut self.graph, graph), std::mem::replace(&mut self.memory, memory));
+            let title = self.auto_title();
+            let mut before = Snap::board(std::mem::replace(&mut self.graph, graph), std::mem::replace(&mut self.memory, memory));
+            before.title = title;
             self.undo.record(before);
             self.record_step(&[], Some(edit));
             self.touch();
@@ -1464,6 +1478,11 @@ impl Live {
         if !self.summary().is_empty() && self.summary_source().is_none() {
             self.raw.insert("summarySource".into(), json!(source));
         }
+    }
+
+    /// The title, while the board names the meeting rather than the user ([`Snap::title`]).
+    fn auto_title(&self) -> Option<String> {
+        (!self.raw.get("titled").and_then(Value::as_bool).unwrap_or(false)).then(|| self.title().to_string())
     }
 
     /// An unnamed meeting takes its title from the board: first topic, then first node, then first line.
@@ -2400,6 +2419,39 @@ mod tests {
         live.undo();
         live.change_board(with(&live.graph.clone(), "T 「新」"), json!("m3"));
         assert!(!live.can_redo(), "a new change ends what could be redone");
+    }
+
+    /// The board names the meeting: removing the first topic takes the second's name, and undo puts back the name
+    /// it had, not the second's again; redo the second's. A meeting opened under a name its board did not give keeps
+    /// it through undo. A name the user gave midway is never undone.
+    #[test]
+    fn undo_and_redo_put_back_the_title_the_board_gave() {
+        let mut live = Live::new();
+        let two = with(&live.graph, "T 「出行」\nT 「午餐」");
+        live.change_board(two.clone(), json!({}));
+        assert_eq!(live.title(), "出行");
+        let mut one = two.clone();
+        one.apply(&parse_ops("D n1"));
+        live.change_board(one, json!({}));
+        assert_eq!(live.title(), "午餐");
+        live.undo().unwrap();
+        assert_eq!((live.graph.clone(), live.title()), (two.clone(), "出行"));
+        live.redo().unwrap();
+        assert_eq!(live.title(), "午餐");
+        // Opened under a name of its own, not the first topic's: undo keeps it.
+        let mut opened = Live::build(json!({ "id": "t", "title": "周会" }).as_object().unwrap().clone(), Origin::Current, 1);
+        opened.change_board(with(&opened.graph, "T 「预算」"), json!({}));
+        let named_by_board = opened.title().to_string();
+        opened.undo().unwrap();
+        assert_eq!(opened.title(), "周会");
+        opened.redo().unwrap();
+        assert_eq!(opened.title(), named_by_board);
+        // Named by the user midway: undo and redo leave the name.
+        live.set_title("家庭出游");
+        live.undo().unwrap();
+        assert_eq!(live.title(), "家庭出游");
+        live.redo().unwrap();
+        assert_eq!(live.title(), "家庭出游");
     }
 
     #[test]

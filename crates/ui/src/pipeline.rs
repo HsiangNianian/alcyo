@@ -100,6 +100,45 @@ pub(crate) fn ear_for(models: &Models, speech: &Speech) -> Result<(Ear, String, 
     Ok((Ear::with(models, models_there)?, with, note))
 }
 
+/// When the ear is made: not as the window opens, but when there is sound to hear, so opening a meeting, typing or
+/// renaming never sets off the system's speech permission prompt (the iPad, and a Mac hearing with Apple's
+/// recognizer). Made once for the first sound; if that fails, not again for every piece of the same listening, but
+/// on the next one, or as soon as another recognizer is chosen (a setting, a voice pack downloaded).
+#[derive(Debug)]
+struct EarWanted {
+    /// The choice to make an ear for at the next sound, or None when one was made or tried for it.
+    pending: Option<Speech>,
+    /// The latest choice, tried again when a listening ends with no ear.
+    chosen: Speech,
+}
+
+impl EarWanted {
+    fn new(speech: Speech) -> Self {
+        Self { pending: Some(speech.clone()), chosen: speech }
+    }
+
+    /// Sound came and there is no ear: the choice to make one for, once.
+    fn for_sound(&mut self, has_ear: bool) -> Option<Speech> {
+        if has_ear {
+            return None;
+        }
+        self.pending.take()
+    }
+
+    /// Another recognizer chosen: made at the next sound.
+    fn choose(&mut self, speech: Speech) {
+        self.pending = Some(speech.clone());
+        self.chosen = speech;
+    }
+
+    /// A listening ended: with no ear, the next one tries again.
+    fn ended(&mut self, has_ear: bool) {
+        if !has_ear && self.pending.is_none() {
+            self.pending = Some(self.chosen.clone());
+        }
+    }
+}
+
 pub struct Script {
     pub turns: Vec<Utterance>,
     pub wav: Option<PathBuf>,
@@ -165,9 +204,13 @@ impl Pipeline {
                     None
                 }
             };
-            let mut ear = load(&speech);
+            // Made when there is sound to hear ([`EarWanted`]), never as the window opens.
+            let mut wanted = EarWanted::new(speech);
+            let mut ear: Option<Ear> = None;
+            // The meeting what queued while the ear loaded was heard in: said with it, not with one begun meanwhile.
+            let pin: std::cell::Cell<Option<u64>> = std::cell::Cell::new(None);
             let mut heard = |sentence: Sentence| {
-                let _ = tx.send(Event::Spoken { meeting: stamp.load(Ordering::SeqCst), sentence });
+                let _ = tx.send(Event::Spoken { meeting: pin.get().unwrap_or_else(|| stamp.load(Ordering::SeqCst)), sentence });
             };
             loop {
                 // A new choice replaces the ear; what the old one was hearing is finished first.
@@ -177,13 +220,25 @@ impl Pipeline {
                     }
                     // The old one goes first, so two sets of models are never loaded at once.
                     drop(ear.take());
-                    ear = load(&speech);
+                    wanted.choose(speech);
                 }
                 match samples_rx.recv_timeout(Duration::from_millis(100)) {
                     Ok(chunk) => {
                         let level = chunk.iter().fold(0.0_f32, |m, s| m.max(s.abs()));
                         let _ = tx.send(Event::Level(level));
-                        if let Some(ear) = ear.as_mut() {
+                        // The first sound makes the ear; what comes while it loads waits in the queue, so none is lost,
+                        // and is heard at once after, for the meeting it came in.
+                        if let Some(speech) = wanted.for_sound(ear.is_some()) {
+                            pin.set(Some(stamp.load(Ordering::SeqCst)));
+                            ear = load(&speech);
+                            if let Some(ear) = ear.as_mut() {
+                                ear.feed(&chunk, &mut heard);
+                                while let Ok(more) = samples_rx.try_recv() {
+                                    ear.feed(&more, &mut heard);
+                                }
+                            }
+                            pin.set(None);
+                        } else if let Some(ear) = ear.as_mut() {
                             ear.feed(&chunk, &mut heard);
                         }
                     }
@@ -191,15 +246,23 @@ impl Pipeline {
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
                 if finish_rx.try_recv().is_ok() {
-                    if let Some(ear) = ear.as_mut() {
-                        // The finish comes on its own channel, so the input can still be queued behind it, as
-                        // when a recording plays while the models load: all of it is heard first, or the last
-                        // sentence would wait for a finish that already went by.
-                        while let Ok(chunk) = samples_rx.try_recv() {
+                    // The finish comes on its own channel, so the input can still be queued behind it, as when a
+                    // recording plays while the models load: all of it is heard first (the first of it making the
+                    // ear, if none was yet), or the last sentence would wait for a finish that already went by.
+                    while let Ok(chunk) = samples_rx.try_recv() {
+                        if let Some(speech) = wanted.for_sound(ear.is_some()) {
+                            pin.set(Some(stamp.load(Ordering::SeqCst)));
+                            ear = load(&speech);
+                        }
+                        if let Some(ear) = ear.as_mut() {
                             ear.feed(&chunk, &mut heard);
                         }
+                    }
+                    if let Some(ear) = ear.as_mut() {
                         ear.finish(&mut heard);
                     }
+                    pin.set(None);
+                    wanted.ended(ear.is_some());
                 }
             }
         });
@@ -433,6 +496,30 @@ fn listen(capture: impl FnOnce(&Sender<Vec<f32>>) + Send + 'static, samples: Sen
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// No ear, and so no speech permission prompt, until there is sound: then one, once. Failing, not again for
+    /// each piece of that listening, but at the next listening or for another recognizer chosen.
+    #[test]
+    fn the_ear_is_made_for_sound_once_and_tried_again_later() {
+        let apple = Speech { helper: Some(PathBuf::from("built in")), system: true, language: "zh-CN".into() };
+        let models = Speech { system: false, ..apple.clone() };
+        let mut wanted = EarWanted::new(apple.clone());
+        // Opened, typed in, renamed: nothing asks for it. The first sound does.
+        assert_eq!(wanted.for_sound(false), Some(apple.clone()));
+        // It failed (refused): the rest of that listening does not ask again.
+        assert_eq!(wanted.for_sound(false), None);
+        assert_eq!(wanted.for_sound(false), None);
+        // The listening ended: the next one tries again.
+        wanted.ended(false);
+        assert_eq!(wanted.for_sound(false), Some(apple.clone()));
+        // Made this time: nothing more is asked for while it hears, nor after.
+        assert_eq!(wanted.for_sound(true), None);
+        wanted.ended(true);
+        assert_eq!(wanted.for_sound(true), None);
+        // Another recognizer chosen (a setting, a voice pack downloaded): made at the next sound.
+        wanted.choose(models.clone());
+        assert_eq!(wanted.for_sound(false), Some(models));
+    }
 
     #[test]
     fn listening_that_stops_tells_the_ear_after_its_last_piece() {
