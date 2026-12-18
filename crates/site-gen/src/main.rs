@@ -142,7 +142,7 @@ const PAGES: [Page; 12] = [
         slug: "",
         lang: Lang::En,
         title: "Alcyo · you talk, it draws",
-        description: "Alcyo is the whiteboard for meetings. It listens and draws the meeting as you talk: titles, boxes, arrows and to-dos, handwritten on a board, on your own computer. No account, no bot in the call. Free during beta.",
+        description: "Alcyo is the whiteboard for meetings. It listens and draws the meeting as you talk: titles, boxes, arrows and to-dos, handwritten on a board, on your own computer. No account, no bot in the call. Free to use.",
         content: include_str!("../pages/home.html"),
     },
     Page {
@@ -191,7 +191,7 @@ const PAGES: [Page; 12] = [
         slug: "zh",
         lang: Lang::Zh,
         title: "Alcyo · 你只管说，板书它来画",
-        description: "Alcyo 是开会用的白板。你们说着，它边听边把会议画出来：标题、方框、箭头和待办，手写在白板上，全部在你自己的电脑上。不用账号，不往会议里拉机器人。测试期间免费。",
+        description: "Alcyo 是开会用的白板。你们说着，它边听边把会议画出来：标题、方框、箭头和待办，手写在白板上，全部在你自己的电脑上。不用账号，不往会议里拉机器人。免费使用。",
         content: include_str!("../pages/zh/home.html"),
     },
     Page {
@@ -274,8 +274,8 @@ const DOWNLOADS: [(&str, &str); 3] = [
     ("linux", "https://github.com/HsiangNianian/alcyo/releases/latest"),
 ];
 
-/// The iPad app's App Store listing. Until it exists the site shows where the app is (in TestFlight, the App
-/// Store next) and no badge: Apple's guidelines allow its badge only for a live listing. Set this at launch and
+/// The iPad app's App Store listing. Until it exists the site shows where the app is (in TestFlight) and no
+/// badge: Apple's guidelines allow its badge only for a live listing. Set this at launch and
 /// the iPad section shows Apple's badge, linked to the listing, and the other mentions follow.
 const APP_STORE: Option<&str> = None;
 
@@ -364,7 +364,7 @@ fn app_store_badge(listing: Option<&str>, lang: Lang) -> String {
                 let badge = r##"<svg class="badge-art" viewBox="0 0 119.66407 40" role="img" aria-label="在 App Store 下载"><use href="#appstore-badge"/></svg>"##;
                 format!(r#"<div class="ipad-get"><a class="appstore" href="{url}">{badge}</a><span class="ipad-req">需要 iPadOS 17 或更高版本</span></div>"#)
             }
-            None => r##"<div class="ipad-status"><span class="sq"><svg class="ic"><use href="#i-ipad"/></svg></span><span><b>正在 TestFlight 测试 · 接下来上架 App Store</b><span>需要 iPadOS 17 或更高版本</span></span></div>
+            None => r##"<div class="ipad-status"><span class="sq"><svg class="ic"><use href="#i-ipad"/></svg></span><span><b>正在 TestFlight 测试</b><span>需要 iPadOS 17 或更高版本</span></span></div>
         <ol class="steps" aria-label="iPad 版进展到哪一步"><li class="done"><svg class="ic"><use href="#i-check"/></svg>已做好</li><li class="now" aria-current="step">TestFlight</li><li>App Store</li></ol>"##
                 .to_owned(),
         };
@@ -374,7 +374,7 @@ fn app_store_badge(listing: Option<&str>, lang: Lang) -> String {
             let badge = r##"<svg class="badge-art" viewBox="0 0 119.66407 40" role="img" aria-label="Download on the App Store"><use href="#appstore-badge"/></svg>"##;
             format!(r#"<div class="ipad-get"><a class="appstore" href="{url}">{badge}</a><span class="ipad-req">iPadOS 17 or later</span></div>"#)
         }
-        None => r##"<div class="ipad-status"><span class="sq"><svg class="ic"><use href="#i-ipad"/></svg></span><span><b>In TestFlight now · App Store next</b><span>iPadOS 17 or later</span></span></div>
+        None => r##"<div class="ipad-status"><span class="sq"><svg class="ic"><use href="#i-ipad"/></svg></span><span><b>In TestFlight now</b><span>iPadOS 17 or later</span></span></div>
         <ol class="steps" aria-label="Where the iPad app is"><li class="done"><svg class="ic"><use href="#i-check"/></svg>Built</li><li class="now" aria-current="step">TestFlight</li><li>App Store</li></ol>"##
             .to_owned(),
     }
@@ -385,9 +385,9 @@ fn app_store_badge(listing: Option<&str>, lang: Lang) -> String {
 fn ipad_mentions(listing: Option<&str>, lang: Lang) -> (&'static str, String) {
     match (listing, lang) {
         (Some(url), Lang::En) => ("iPad on the App Store", format!(r#"On iPad? <a href="{url}">Get it on the App Store.</a>"#)),
-        (None, Lang::En) => ("iPad in TestFlight", "On iPad? It’s in TestFlight; the App Store is next.".to_owned()),
+        (None, Lang::En) => ("iPad in TestFlight", "On iPad? It’s being tested in TestFlight.".to_owned()),
         (Some(url), Lang::Zh) => ("iPad 版已上架 App Store", format!(r#"用 iPad？<a href="{url}">在 App Store 下载。</a>"#)),
-        (None, Lang::Zh) => ("iPad 版正在 TestFlight 测试", "用 iPad？它正在 TestFlight 测试，接下来上架 App Store。".to_owned()),
+        (None, Lang::Zh) => ("iPad 版正在 TestFlight 测试", "用 iPad？它正在 TestFlight 测试。".to_owned()),
     }
 }
 
@@ -648,8 +648,8 @@ mod tests {
         assert!(home.contains(r#"favicon.svg" type="image/svg+xml""#) && !home.contains("favicon-32"));
         // No App Store badge without a listing (Apple allows it only for a live one): the status instead.
         assert!(!home.contains("Coming soon") && !home.contains(r##"<use href="#appstore-badge"/>"##));
-        assert!(home.contains("In TestFlight now · App Store next") && home.contains("iPadOS 17 or later") && home.contains("Free during beta · iPad in TestFlight"));
-        assert!(home.contains("On iPad? It’s in TestFlight; the App Store is next.") && !home.contains("testflight.apple.com"));
+        assert!(home.contains("<b>In TestFlight now</b>") && !home.contains("App Store next") && home.contains("iPadOS 17 or later") && home.contains("Free to use · iPad in TestFlight"));
+        assert!(home.contains("On iPad? It’s being tested in TestFlight.") && !home.contains("testflight.apple.com"));
         // One number for the board model, from the app's catalog, on the home page and in the FAQ.
         assert_eq!(board_model_size(), "2.5 GB");
         assert!(home.contains("The board model, 2.5 GB, once") && home.contains("the default board model is 2.5 GB."));
@@ -659,7 +659,7 @@ mod tests {
             assert!(home.contains(&format!(r#"<article class="dl-card" data-os="{os}" data-reveal>"#)), "a card for {os}");
         }
         assert!(home.contains("href=\"#download\"") && !home.contains("href=\"../#"));
-        assert!(home.contains("Free during beta") && !home.contains("class=\"facts\""));
+        assert!(home.contains("Free to use") && !home.contains("Free during beta") && !home.contains("class=\"facts\""));
         assert_eq!(home.matches(r#"<svg class="bfig" data-board=""#).count(), 6, "three scenes, two features and the languages' board, for the page's script to draw");
         // The languages the page names are the ones the app hears: a sentence SenseVoice writes in Hangul is read
         // again as Chinese, or left out (crates/audio), so Korean is not offered.
@@ -672,7 +672,7 @@ mod tests {
         let compare = page("compare");
         assert!(compare.contains(r#"<table class="cmp cmp-full">"#) && compare.contains("href=\"../#download\"") && !compare.contains("Bold marks"));
         let faq = page("faq");
-        assert!(faq.contains("href=\"../#download\"") && faq.contains("<details open>") && faq.contains("free during beta"));
+        assert!(faq.contains("href=\"../#download\"") && faq.contains("<details open>") && faq.contains("free to use"));
         assert!(faq.contains("the default board model is a 2.5 GB download."));
         // Away from the window: the floating board, the tray, Picture in Picture and the Lock Screen, in both languages;
         // the animated SVG and the silent video are gone from the exports.
@@ -696,7 +696,7 @@ mod tests {
         assert!(!listed.contains("TestFlight") && listed.contains("iPad on the App Store") && listed.contains(&format!(r#"<a href="{url}">Get it on the App Store.</a>"#)));
         let zh = include_str!("../pages/zh/home.html");
         let waiting = fill_listing(zh, None, Lang::Zh);
-        assert!(waiting.contains("测试期间免费 · iPad 版正在 TestFlight 测试") && waiting.contains("正在 TestFlight 测试 · 接下来上架 App Store") && !waiting.contains("appstore-badge"));
+        assert!(waiting.contains("免费使用 · iPad 版正在 TestFlight 测试") && waiting.contains("<b>正在 TestFlight 测试</b>") && !waiting.contains("接下来上架") && !waiting.contains("appstore-badge"));
         let listed = fill_listing(zh, Some(url), Lang::Zh);
         assert!(!listed.contains("TestFlight") && listed.contains("iPad 版已上架 App Store") && listed.contains(r##"<use href="#appstore-badge"/>"##));
     }
