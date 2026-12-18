@@ -220,6 +220,58 @@ fn main_window_place(visible: Option<[f32; 4]>, windows: bool) -> ([f32; 4], boo
     ([corner[0] + left + ((room_w - width) / 2.0).max(0.0), corner[1] + top + ((room_h - height) / 2.0).max(0.0), width, height], windows)
 }
 
+/// What was chosen of an import: its file (the preview's name) and the numbers of its pages wanted, in the document's
+/// order. Carried while leaving waits (tail_wait.rs), the preview itself left whole.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ImportChoice {
+    file: String,
+    pages: Vec<u32>,
+}
+
+/// The pages asked for by `wanted` (ranges; none: all), as places among pages `numbered` so: in the document's order,
+/// each once, however the ranges were written.
+fn chosen_pages(numbered: &[u32], wanted: &[(u32, u32)]) -> Vec<usize> {
+    (0..numbered.len()).filter(|&i| wanted.is_empty() || wanted.iter().any(|(a, b)| (*a..=*b).contains(&numbered[i]))).collect()
+}
+
+/// The places of the pages numbered as `pages` among those `numbered` so, in the document's order.
+fn picked_pages(numbered: impl Iterator<Item = u32>, pages: &[u32]) -> Vec<usize> {
+    numbered.enumerate().filter(|(_, n)| pages.contains(n)).map(|(i, _)| i).collect()
+}
+
+/// The pages at `picked` taken out of `all`, moved, not copied. A paper's references are kept on its first page, and
+/// stay with whichever page comes first now.
+fn take_pages(all: Vec<NewPage>, picked: &[usize]) -> Vec<NewPage> {
+    let references = all.first().and_then(|p| p.graph.extra.get("references").cloned());
+    let mut all: Vec<Option<NewPage>> = all.into_iter().map(Some).collect();
+    let mut pages: Vec<NewPage> = picked.iter().filter_map(|&i| all.get_mut(i).and_then(Option::take)).collect();
+    if let (Some(first), Some(references)) = (pages.first_mut(), references) {
+        first.graph.extra.entry("references").or_insert(references);
+    }
+    pages
+}
+
+/// The transcript's note for an import, saying how many boards came in: those chosen, the document's own page count
+/// (`pages`) as it was.
+fn note_with_boards(note: &alcyo_meetings::Note, boards: usize) -> alcyo_meetings::Note {
+    let id = note.message["id"].as_str();
+    match (id, note.message["args"].as_object()) {
+        (Some(id), Some(args)) if args.contains_key("boards") => {
+            let mut args = args.clone();
+            args.insert("boards".into(), serde_json::json!(boards));
+            crate::i18n::note(id, args)
+        }
+        _ => note.clone(),
+    }
+}
+
+/// Whether placing an import waits for the board model to draw the lines still waiting: only into this meeting,
+/// whose board the document's card goes on. As a new meeting it leaves this one as a new meeting does, its lines
+/// kept as they are: the last sentence, come while the import waited for it, still being drawn must not stop it.
+fn import_waits_for_drawing(fresh: bool, lines: &[serde_json::Value]) -> bool {
+    !fresh && lines.iter().any(|l| l["ms"].is_null() && !l["manual"].as_bool().unwrap_or(false))
+}
+
 /// Whether a sentence heard ends the draft shown: one of this meeting's, for the stretch drafted or a later one.
 fn ends_draft(draft: Option<usize>, sentence: usize, this_meeting: bool) -> bool {
     this_meeting && draft.is_some_and(|d| sentence >= d)
@@ -2624,6 +2676,8 @@ struct Workbench {
     tail_wait: Option<tail_wait::TailWait>,
     /// Switching now was chosen, so leaving does not wait.
     tail_switch_now: bool,
+    /// An import was kept: the pages typed for it are cleared on the next frame, which has the window to do it.
+    clear_import_pages: bool,
     /// A command being said over a circle on the iPad, and what became of it (feedback 1204, item 7). It is never a
     /// line: not in `live.lines`, a `Said`, or the model's history.
     lasso: Option<ipad_card::LassoCmd>,
@@ -6678,42 +6732,46 @@ impl Workbench {
             cx.notify();
             return;
         };
-        if let ImportState::Ready(preview) = &mut self.import {
-            if !wanted.is_empty() {
-                let asked = |p: &NewPage| wanted.iter().any(|(a, b)| (*a..=*b).contains(&page_number(&p.graph)));
-                if !preview.pages.iter().any(asked) {
-                    self.notice = Some(t("none-of-those-pages-are").into());
-                    cx.notify();
-                    return;
-                }
-                // The paper's references are kept on its first page, and stay with whichever page comes first now.
-                let references = preview.pages.first().and_then(|p| p.graph.extra.get("references").cloned());
-                preview.pages.retain(asked);
-                if let (Some(first), Some(references)) = (preview.pages.first_mut(), references) {
-                    first.graph.extra.insert("references".into(), references);
-                }
-            }
-        }
-        self.import_pages.update(cx, |state, cx| state.set_value("", window, cx));
-        self.place_read_import(fresh, cx);
+        let _ = window;
+        let ImportState::Ready(preview) = &self.import else {
+            cx.notify();
+            return;
+        };
+        // The pages asked for, by their numbers: the preview and what was typed stay as they are until the pages are
+        // kept, so a wait cancelled, a range that names none, the board still being drawn or a failed save leave any
+        // pages to be chosen again.
+        let numbers: Vec<u32> = preview.pages.iter().map(|p| page_number(&p.graph)).collect();
+        let pages: Vec<u32> = chosen_pages(&numbers, &wanted).into_iter().map(|i| numbers[i]).collect();
+        let choice = ImportChoice { file: preview.name.clone(), pages };
+        self.place_read_import(fresh, choice, cx);
     }
 
-    fn place_read_import(&mut self, fresh: bool, cx: &mut Context<Self>) {
+    fn place_read_import(&mut self, fresh: bool, choice: ImportChoice, cx: &mut Context<Self>) {
         self.exit_replay(cx);
-        if self.live.lines.iter().any(|l| l["ms"].is_null() && !l["manual"].as_bool().unwrap_or(false)) {
+        // Another file read meanwhile (while this waited): its preview waits for the person, not this choice.
+        let picked = match &self.import {
+            ImportState::Ready(preview) if preview.name == choice.file => picked_pages(preview.pages.iter().map(|p| page_number(&p.graph)), &choice.pages),
+            _ => {
+                cx.notify();
+                return;
+            }
+        };
+        if picked.is_empty() {
+            self.notice = Some(t("none-of-those-pages-are").into());
+            self.panel = Panel::Import;
+            cx.notify();
+            return;
+        }
+        if import_waits_for_drawing(fresh, &self.live.lines) {
             self.notice = Some(t("the-model-is-still-drawing").into());
             cx.notify();
             return;
         }
         let Some(store) = self.store.clone() else { return };
-        if !matches!(self.import, ImportState::Ready(_)) {
-            cx.notify();
-            return;
-        }
         if fresh {
             // A new meeting: this one's last sentences come to it first, and the import is done by itself once they
             // have (tail_wait.rs), the preview kept meanwhile.
-            if !self.leave_for(Some(tail_wait::Next::Import)) {
+            if !self.leave_for(Some(tail_wait::Next::Import(choice))) {
                 cx.notify();
                 return;
             }
@@ -6725,7 +6783,7 @@ impl Workbench {
         let keep = if fresh { Live::new() } else { std::mem::take(&mut self.live) };
         let id = keep.id().to_string();
         let mut stored = vec![];
-        for page in &preview.pages {
+        for page in picked.iter().map(|&i| &preview.pages[i]) {
             match store.put_image(&id, "image/jpeg", &page.jpeg) {
                 Ok(reference) => stored.push(reference),
                 Err(error) => {
@@ -6733,12 +6791,18 @@ impl Workbench {
                     if !fresh {
                         self.live = keep;
                     }
+                    // The preview back on screen, all its pages, to try again (after a wait it was put away).
                     self.import = ImportState::Ready(preview);
+                    self.panel = Panel::Import;
                     cx.notify();
                     return;
                 }
             }
         }
+        // Only now are the pages chosen taken out of the preview: moved, not copied.
+        let ImportPreview { name: file, pages: all, title, note, .. } = preview;
+        let preview = ImportPreview { name: file, pages: take_pages(all, &picked), title, note: note_with_boards(&note, picked.len()), details: vec![], ready: String::new() };
+        self.clear_import_pages = true;
         let mut live = keep;
         if fresh {
             if let Some(title) = &preview.title {
@@ -10137,6 +10201,9 @@ fn rss_mb() -> u64 {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.clear_import_pages) {
+            self.import_pages.update(cx, |state, cx| state.set_value("", window, cx));
+        }
         self.pump_imports(window, cx);
         self.sync_people_fields(window, cx);
         // Pencil handwriting in the text fields, on the iPad.
@@ -14430,6 +14497,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     draft: None,
                     tail_wait: None,
                     tail_switch_now: false,
+                    clear_import_pages: false,
                     lasso: None,
                     lasso_seq: 0,
                     draft_follow: false,
@@ -14921,6 +14989,50 @@ mod tests {
         // Not known: as it always was.
         assert_eq!(main_window_place(None, true), ([0.0, 0.0, 1360.0, 860.0], false));
         assert_eq!(main_window_place(Some([0.0, 0.0, 0.0, 0.0]), true), ([0.0, 0.0, 1360.0, 860.0], false));
+    }
+
+    /// Seen: pages 2 and 4 of four chosen, the note said four boards; and after a wait cancelled, the preview had only
+    /// those two and the field was empty, so 1, 3 were "not in it". The preview stays whole until the pages are kept.
+    #[test]
+    fn the_pages_chosen_of_an_import_come_in_order_once_and_the_rest_stay_to_choose_again() {
+        use super::{chosen_pages, note_with_boards, picked_pages, take_pages, NewPage};
+        let numbered = [1, 2, 3, 4];
+        assert_eq!(chosen_pages(&numbered, &[(2, 2), (4, 4)]), [1, 3]);
+        assert_eq!(chosen_pages(&numbered, &[(4, 4), (2, 2), (2, 4)]), [1, 2, 3], "in the document's order, each once");
+        assert_eq!(chosen_pages(&numbered, &[]), [0, 1, 2, 3], "none named: all");
+        assert!(chosen_pages(&numbered, &[(7, 9)]).is_empty());
+        // After a wait, chosen again from the whole preview, by number.
+        assert_eq!(picked_pages(numbered.into_iter(), &[1, 3]), [0, 2]);
+        let page = |n: u32| {
+            let mut graph = alcyo_board::graph::Graph::default();
+            graph.extra.insert("underlay".into(), serde_json::json!({ "no": n }));
+            if n == 1 {
+                graph.extra.insert("references".into(), serde_json::json!(["[1] A paper"]));
+            }
+            NewPage { graph, jpeg: vec![n as u8; 4] }
+        };
+        let taken = take_pages(numbered.iter().map(|&n| page(n)).collect(), &[1, 3]);
+        assert_eq!(taken.iter().map(|p| p.jpeg[0]).collect::<Vec<_>>(), [2, 4]);
+        assert_eq!(taken[0].graph.extra["references"], serde_json::json!(["[1] A paper"]), "the references go with the first page now");
+        assert!(!taken[1].graph.extra.contains_key("references"));
+        let read = crate::note!("note-imported-pdf", name = "a.pdf", pages = 4, boards = 4);
+        let note = note_with_boards(&read, 2);
+        assert_eq!(note.message["args"]["pages"], 4, "the document's own page count");
+        assert_eq!(note.message["args"]["boards"], 2, "the boards that came in");
+        assert_eq!(note.text, crate::note!("note-imported-pdf", name = "a.pdf", pages = 4, boards = 2).text, "the line's text says so too");
+        assert_ne!(note.text, read.text);
+    }
+
+    /// Seen: importing as a new meeting while listening waited for the last sentence, which came and was still being
+    /// drawn, and then the import stopped on that, the panel gone and nothing made.
+    #[test]
+    fn an_import_as_a_new_meeting_does_not_wait_for_this_ones_drawing() {
+        use super::import_waits_for_drawing;
+        let drawing = [serde_json::json!({ "text": "末句", "ms": null })];
+        let drawn = [serde_json::json!({ "text": "末句", "ms": 1200 }), serde_json::json!({ "text": "typed", "ms": null, "manual": true })];
+        assert!(!import_waits_for_drawing(true, &drawing), "a new meeting: this one's last line is kept as it is");
+        assert!(import_waits_for_drawing(false, &drawing), "into this meeting: its board is still being drawn");
+        assert!(!import_waits_for_drawing(false, &drawn));
     }
 
     #[test]
