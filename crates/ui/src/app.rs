@@ -225,6 +225,17 @@ fn main_window_place(visible: Option<[f32; 4]>, windows: bool) -> ([f32; 4], boo
     ([corner[0] + left + ((room_w - width) / 2.0).max(0.0), corner[1] + top + ((room_h - height) / 2.0).max(0.0), width, height], windows)
 }
 
+/// When a heard line was said, from `said` (where it lies in its listening's samples, the clock its kept file is on)
+/// when known: else, as lines were before, up to when the ear heard it end (`ago` before the line showed at `at`),
+/// which is late by however long the ear was behind (loading, recognising). A meeting on a clock of its own (a script)
+/// goes the old way, its `at` not the time of day.
+fn said_over(said: Option<[u64; 2]>, at: u64, ago: u64, seconds: f64) -> [u64; 2] {
+    said.unwrap_or_else(|| {
+        let to = at.saturating_sub(ago);
+        [to.saturating_sub((seconds * 1000.0) as u64), to]
+    })
+}
+
 /// Whether a sentence heard ends the draft shown: one of this meeting's, for the stretch drafted or a later one.
 fn ends_draft(draft: Option<usize>, sentence: usize, this_meeting: bool) -> bool {
     this_meeting && draft.is_some_and(|d| sentence >= d)
@@ -4275,7 +4286,7 @@ impl Workbench {
                         self.session().heard_speech();
                     }
                 }
-                Event::Spoken { meeting, sentence } => {
+                Event::Spoken { meeting, sentence, said } => {
                     // A sentence another meeting's sound gave, coming late, leaves this one's draft be.
                     let ours = meeting == self.pipeline.meeting_heard();
                     if ends_draft(self.draft.as_ref().map(|d| d.utterance), sentence.utterance, ours) {
@@ -4286,9 +4297,9 @@ impl Workbench {
                         let meeting = self.session().meeting();
                         // Said while something is circled on the iPad: a command for it, never a line (item 7).
                         if self.circle_hears() {
-                            self.lasso_heard(meeting, sentence, cx);
+                            self.lasso_heard(meeting, sentence, said, cx);
                         } else {
-                            self.hear_sentence(meeting, sentence, cx);
+                            self.hear_sentence(meeting, sentence, said, cx);
                         }
                     }
                 }
@@ -8383,7 +8394,7 @@ impl Workbench {
     }
 
     /// A sentence heard for the meeting: a line of the transcript, and what the board model hears next.
-    pub(super) fn hear_sentence(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, cx: &mut Context<Self>) {
+    pub(super) fn hear_sentence(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, said: Option<[u64; 2]>, cx: &mut Context<Self>) {
         let speaker = self.who_spoke(sentence.voiceprint.as_deref(), sentence.seconds, sentence.slot);
         let also = self.also_speaking(&sentence.also, speaker.as_deref());
         let mut sentence = sentence;
@@ -8394,12 +8405,10 @@ impl Workbench {
             "final": true, "chars": sentence.text.chars().count(),
         }));
         let id = self.add_heard_line(speaker.as_deref(), &sentence.text, Some(sentence.asr_ms));
-        // The stretch it was said over, for the replay's track: up to when the ear heard it end,
-        // however long recognising it and the window's own queue took since.
+        // The stretch it was said over, for the replay's track and the board's steps (steps.rs).
         if let Some(i) = self.live.line_index(&id) {
             if let Some(at) = self.live.lines[i]["at"].as_u64() {
-                let to = at.saturating_sub(sentence.ended.elapsed().as_millis() as u64);
-                self.live.lines[i]["said"] = serde_json::json!([to.saturating_sub((sentence.seconds * 1000.0) as u64), to]);
+                self.live.lines[i]["said"] = serde_json::json!(said_over(said.filter(|_| self.live.clock.is_none()), at, sentence.ended.elapsed().as_millis() as u64, sentence.seconds));
             }
         }
         // Names written the saved people's way reach the board as the transcript has them.
@@ -15111,6 +15120,18 @@ mod tests {
         // Not known: as it always was.
         assert_eq!(main_window_place(None, true), ([0.0, 0.0, 1360.0, 860.0], false));
         assert_eq!(main_window_place(Some([0.0, 0.0, 0.0, 0.0]), true), ([0.0, 0.0, 1360.0, 860.0], false));
+    }
+
+    /// Seen: the first sentence at 0.52 to 4.93 s into its listening was kept as 9.83 to 14.24 s, after the ear had
+    /// loaded, over the silence that followed it; the rest 1 to 2 s late. Where it lies in the samples is kept.
+    #[test]
+    fn a_line_is_said_when_its_samples_were_not_when_the_ear_got_to_it() {
+        use super::said_over;
+        let began = 1_800_000_000_000_u64;
+        let said = Some([began + 520, began + 4_928]);
+        assert_eq!(said_over(said, began + 14_300, 60, 4.408), [began + 520, began + 4_928]);
+        // Not known (an old way in, a meeting on its own clock): as before.
+        assert_eq!(said_over(None, 20_000, 1_000, 2.0), [17_000, 19_000]);
     }
 
     #[test]
