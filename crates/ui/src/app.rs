@@ -806,6 +806,9 @@ struct Ink {
     replaying: bool,
     /// Where on the board the last update added or changed something, for the automatic view to follow.
     changed: Option<Changed>,
+    /// Where the newest nodes are laid out ([`newest_area`]), found when first asked after the board was laid out (none,
+    /// with no node to find there: a page of only hand ink or notes), so the frames that ask find it at once.
+    newest: std::cell::OnceCell<Option<Changed>>,
     /// The name the page under the board is stored under, to show where a clip of it came from.
     page_src: Option<String>,
     zoom_test: Option<ZoomTest>,
@@ -988,9 +991,10 @@ fn latest_view(auto_reads: bool, fit_k: f32, changed: Option<&Changed>, free: [f
 
 /// Whether the board offers its way back to the latest: when the view was moved off the board's ink (`away`), or when
 /// a long board (whole below [`READABLE_ZOOM`]) is shown whole, too small to read, where the latest can be read by
-/// hand (`by_hand`: not a replay nor an imported page). A board readable whole, or one with nothing on it, offers none.
-fn offers_back(away: bool, whole: bool, fit_k: f32, by_hand: bool, has_ink: bool) -> bool {
-    away || (whole && by_hand && has_ink && fit_k < READABLE_ZOOM)
+/// hand (`by_hand`: not a replay nor an imported page) and there is something written to read (`located`: a node
+/// laid out, not only hand ink or notes), asked last as it may look. A board readable whole offers none.
+fn offers_back(away: bool, whole: bool, fit_k: f32, by_hand: bool, located: impl FnOnce() -> bool) -> bool {
+    away || (whole && by_hand && fit_k < READABLE_ZOOM && located())
 }
 
 /// Whether a closed shape holds a point, by counting crossings.
@@ -1071,6 +1075,7 @@ impl Ink {
         self.laid = Some(self.laid_for());
         self.defect_left = !report.hard.is_empty();
         self.targets = layout.targets();
+        self.newest.take();
         self.clips = layout.clips.iter().filter_map(|r| Some((r.clone(), graph.nodes.iter().find(|n| n.id == r.id)?.clip()?))).collect();
         self.ink_boxes = ink_boxes(&pieces);
         if let Some(id) = &self.selected {
@@ -1475,6 +1480,7 @@ impl Ink {
         self.drawn.clear();
         self.timings.clear();
         self.targets.clear();
+        self.newest.take();
         self.laid = None;
         self.live = 0.0;
         self.selected = None;
@@ -1679,7 +1685,12 @@ impl Ink {
     fn long_shown_whole(&self) -> bool {
         let e = &self.extent;
         let whole = self.view.is_none() && !self.reading && e.x1 > e.x0 && e.y1 > e.y0;
-        offers_back(false, whole, self.fit().k, self.reads_by_hand(), self.has_ink())
+        offers_back(false, whole, self.fit().k, self.reads_by_hand(), || self.latest_area().is_some())
+    }
+
+    /// What was last written: this update's, or with none recorded, the newest nodes ([`Ink::newest`]).
+    fn latest_area(&self) -> Option<Changed> {
+        self.changed.or_else(|| *self.newest.get_or_init(|| self.graph.as_ref().and_then(|g| newest_area(g, &self.targets))))
     }
 
     /// "Back to the latest", tapped: what was last written, readably, on a long board, on the desktop and the iPad, even
@@ -1688,12 +1699,11 @@ impl Ink {
     /// the newest few nodes, found only now. Only asked for: following the talk goes on as it always did, and the iPad
     /// is not zoomed by itself.
     fn back_to_latest(&mut self) {
-        let newest = if self.changed.is_none() { self.graph.as_ref().and_then(|g| newest_area(g, &self.targets)) } else { None };
-        let latest = self.changed.as_ref().or(newest.as_ref());
+        let latest = self.latest_area();
         self.glide_from_here();
         self.reading = false;
         self.overview = false;
-        self.view = latest_view(self.reads_by_hand(), self.fit().k, latest, self.free());
+        self.view = latest_view(self.reads_by_hand(), self.fit().k, latest.as_ref(), self.free());
         self.zoomed_at = Instant::now();
     }
 
@@ -14583,6 +14593,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 opened: false,
                 replaying: false,
                 changed: None,
+                newest: std::cell::OnceCell::new(),
                 clips: vec![],
                 clip_images: HashMap::new(),
                 page_src: None,
@@ -15774,18 +15785,23 @@ mod tests {
 
     /// A long board shown whole (0.37: 683 lines at 19% after Fit; the iPad's whole board) offers the way back, which
     /// reads what was last written there, by hand, on the desktop and the iPad alike; or, after a reply that changed
-    /// nothing or a tidy, the newest nodes. A board readable whole, an empty one, a replay or an imported page offers
-    /// nothing while shown whole; a view moved off the ink always does.
+    /// nothing or a tidy, the newest nodes. A board readable whole, one with only hand ink or notes (nowhere to read),
+    /// a replay or an imported page offers nothing while shown whole, the nodes not even looked for; a view moved off
+    /// the ink always does.
     #[test]
     fn a_long_board_shown_whole_offers_the_way_back_to_reading() {
         use super::{latest_view, newest_area, offers_back, shows, Rect, READING_ZOOM};
         use alcyo_board::graph::{parse_ops, Graph};
-        assert!(offers_back(false, true, 0.19, true, true), "long, whole, by hand");
-        assert!(!offers_back(false, true, 0.8, true, true), "readable whole: no jump for nothing");
-        assert!(!offers_back(false, false, 0.19, true, true), "already read where it was written");
-        assert!(!offers_back(false, true, 0.19, false, true), "a replay or an imported page stays whole");
-        assert!(!offers_back(false, true, 0.19, true, false), "nothing on it");
-        assert!(offers_back(true, false, 0.8, false, true), "moved off the ink, as before");
+        let never = || -> bool { unreachable!("not looked for") };
+        assert!(offers_back(false, true, 0.19, true, || true), "long, whole, by hand");
+        assert!(!offers_back(false, true, 0.8, true, never), "readable whole: no jump for nothing");
+        assert!(!offers_back(false, false, 0.19, true, never), "already read where it was written");
+        assert!(!offers_back(false, true, 0.19, false, never), "a replay or an imported page stays whole");
+        assert!(!offers_back(false, true, 0.19, true, || false), "only hand ink or notes: nothing to read there");
+        assert!(offers_back(true, false, 0.8, false, never), "moved off the ink, as before");
+        // A long page of only hand ink or notes: no node, so nowhere to go, and the way back is not offered for it.
+        assert_eq!(newest_area(&Graph::default(), &[]), None);
+        assert_eq!(latest_view(true, 0.19, None, [0.0, 0.0, 780.0, 760.0]), None);
         let mut g = Graph::default();
         g.apply(&parse_ops("T 「A」\nL n1 「a1」\nL n1 「a2」"));
         let rect = |id: &str, y: f64| Rect { id: id.into(), x: 0.0, y, w: 200.0, h: 24.0 };
