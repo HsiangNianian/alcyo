@@ -3,8 +3,11 @@
 //! paths, the Rename alert of the second of two made-up speakers is opened, the first's name typed in it with Return
 //! (no merge) and then a new one (a rename, the board given the keys back); then five made-up notes (`K`, the blue ↳
 //! notes) under one made-up topic are put on the board, those five alone circled, the circle's request field is
-//! opened, "合为一个主题「出门准备」" typed in it, and Return reads it (no model) into the one-topic alert, that is made
-//! as its button makes it (the board given the keys back), and one undo is taken. Everything typed, Return included,
+//! opened, "合为一个主题「出门准备」" typed in it, and Return reads it (no model) into the one-topic alert, which, named
+//! by the request, opens on its outline with the keyboard down and nothing made; its name field is then focused as a
+//! tap on it gives it, the keyboard comes up and the name is typed again; it is made as its button makes it (the board
+//! given the keys back), and one undo is taken. Last, the same five circled, the alert as the card's button opens it,
+//! with no name: its field types at once; the name typed, Cancel, nothing made. Everything typed, Return included,
 //! goes in as the software keyboard's Chinese input gives it: to UIKit's first responder, through its UITextInput,
 //! marked text (`setMarkedText:selectedRange:`) and then the text (`insertText:`), and Return as `insertText:` of a
 //! line break, each on a later turn of the main run loop, never inside a frame ([`type_keys`]). Nothing is set in a
@@ -41,15 +44,16 @@ const SETTLE: Duration = Duration::from_secs(3);
 /// How long a look waits for its screenshot before it is counted as missing and the check goes on, by the monotonic
 /// clock (`Instant`): a macOS runner was seen taking 14 to 32 seconds for one, and once 104 (iPadOS 17, 08-undo).
 const SHOT_WAIT: Duration = Duration::from_secs(210);
-/// How long, from its step, a look that wants the keyboard (01, 04) waits for it to be up: it looks as soon as it is,
-/// and never before `SETTLE`. A simulator was seen with none at 3.6 s and the keyboard in the screenshot at 7 s (run
+/// How long, from its step, a look that wants the keyboard (01, 04, 06b, 09) waits for it to be up, or 06 for it to be
+/// down: it looks as soon as it is, and never before `SETTLE`. A simulator was seen with none at 3.6 s and the keyboard in the screenshot at 7 s (run
 /// 50336887296). Past this it looks anyway and the check fails as it reads: waiting is never counted as passing.
 const KEYBOARD_WAIT: Duration = Duration::from_secs(15);
 /// The looks, each with its screenshot, in order: the workflow and the summary count them.
-const SHOTS: usize = 9;
-/// The checks besides the screenshots: the ten of the circle made one topic and undone, four of the rename, and four of
-/// the typing through UIKit (02, 03, 05, 06).
-const CHECKS: usize = 18;
+const SHOTS: usize = 13;
+/// The checks besides the screenshots: twelve of the circle made one topic and undone, four of the rename, four of
+/// the typing through UIKit (02, 03, 05, 06), three of the name typed again (06b, 06c), and four of the alert opened
+/// with no name (09, 10, cancelled).
+const CHECKS: usize = 27;
 
 /// Whether the workflow has taken `shot`: it leaves `shot-<name>` in the check's data folder once the picture is
 /// saved. Without the folder (not the workflow), only the wait.
@@ -367,7 +371,7 @@ impl Workbench {
         let mut check = CHECK.lock().expect("qa lock");
         let now = Instant::now();
         let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None });
-        if check.step >= 19 {
+        if check.step >= 28 {
             return;
         }
         window.request_animation_frame();
@@ -394,7 +398,7 @@ impl Workbench {
         let focused = self.qa_focused(window, cx);
         // The two looks the keyboard is asked for at: wait for it, up to KEYBOARD_WAIT from the step, and say how long
         // it took past SETTLE, and what was read first, when it was not up at once.
-        if matches!(check.step, 3 | 9) {
+        if matches!(check.step, 3 | 9 | 15 | 23) {
             let first = *check.first_ime.get_or_insert(ime);
             let waited = now - check.last;
             if ime <= 0.0 && waited < KEYBOARD_WAIT {
@@ -405,6 +409,10 @@ impl Workbench {
                 println!("{}", serde_json::json!({ "qa_keyboard": "keyboard wait", "step": check.step, "first_ime_bottom": first, "ime_bottom": ime, "focused": focused, "waited_s": r(waited.as_secs_f32()), "limit_s": KEYBOARD_WAIT.as_secs(), "timed_out": ime <= 0.0 }));
             }
             check.first_ime = None;
+        }
+        // The alert a request named: the keyboard going, waited for as its coming is; never counted as gone unless read so.
+        if check.step == 13 && ime > 0.0 && now - check.last < KEYBOARD_WAIT {
+            return;
         }
         // Every look has the window, the keyboard and the focus as they are, and names the screenshot to take of it.
         let look = |check: &mut Check, what: &str, shot: &'static str| {
@@ -477,21 +485,43 @@ impl Workbench {
             }
             // Return, as the keyboard gives it: a line break to the first responder, read as the Return key, so the
             // one-topic alert opens with the name.
-            12 => type_keys(vec![Key::Insert("\n")]),
+            12 => {
+                check.before_join = Some(self.live.graph.clone());
+                type_keys(vec![Key::Insert("\n")]);
+            }
             13 => {
                 look(check, "one-topic alert", "06-join");
                 ok(check, "06 Return given through UIKit", typed("06"));
                 let name = self.join_title.read(cx).value().to_string();
                 ok(check, "one-topic alert open with the name, by Return, asking no model", self.join.is_some() && self.circle_edit.is_none() && name == TOPIC && self.lasso_seq == check.asked_before);
-                ok(check, "topic name field focused with keyboard", focused == "topic name" && ime > 0.0);
+                // Named by the request: the outline to check, not the keyboard over it.
+                ok(check, "named: the software keyboard down, the topic name field not focused", ime <= 0.0 && focused != "topic name");
+                ok(check, "the alert made nothing: the board as before the Return", check.before_join.as_ref() == Some(&self.live.graph));
+                let notes = self.qa_notes();
+                let outline = self.live.graph.join_preview(TOPIC, &notes).unwrap_or_default();
+                let listed = NOTES.iter().all(|n| outline.iter().any(|(depth, label)| *depth > 0 && label == n));
+                ok(check, "the outline lists the topic and its five notes, the whole window above no keyboard", notes.len() == NOTES.len() && listed && outline.first().is_some_and(|(_, l)| l == TOPIC) && ime <= 0.0);
+            }
+            // The name field focused as a tap on it gives it: the keyboard comes up to edit it.
+            14 => self.join_title.update(cx, |state, cx| state.focus(window, cx)),
+            15 => {
+                look(check, "topic name tapped", "06b-name-tapped");
+                ok(check, "tapped: topic name field focused with keyboard, the alert still up", self.join.is_some() && focused == "topic name" && ime > 0.0);
+            }
+            // The name typed again over itself, as the Chinese keyboard gives it; no Return.
+            16 => type_keys(vec![Key::SelectAll, Key::Mark("chumenzhunbei"), Key::Insert(TOPIC)]),
+            17 => {
+                look(check, "topic name typed again", "06c-name-edited");
+                ok(check, "06c typed through UIKit: the name composed and committed", typed("06c"));
+                ok(check, "the name as typed, the alert up, nothing made, no model asked", self.join_title.read(cx).value().to_string() == TOPIC && self.join.is_some() && check.before_join.as_ref() == Some(&self.live.graph) && self.lasso_seq == check.asked_before);
             }
             // Made as the alert's button makes it: the change, then the board given the keys if no card is left up.
-            14 => {
+            18 => {
                 check.before_join = Some(self.live.graph.clone());
                 self.apply_join(cx);
                 self.ipad_card_closed(window, cx);
             }
-            15 => {
+            19 => {
                 look(check, "made one topic", "07-made");
                 let graph = &self.live.graph;
                 let parent = self.qa_parent();
@@ -505,10 +535,32 @@ impl Workbench {
                 ok(check, "the one-topic alert closed, the board has the keys", self.join.is_none() && focused == "board");
             }
             // One undo, as the undo button takes it.
-            16 => self.step(false, cx),
-            17 => {
+            20 => self.step(false, cx),
+            21 => {
                 look(check, "one undo", "08-undo");
                 ok(check, "one undo gives back the board as it was", check.before_join.as_ref() == Some(&self.live.graph));
+            }
+            // The same five circled again, and the alert as the card's button opens it: no name given, so it types.
+            22 => {
+                let notes = self.qa_notes();
+                self.ink.borrow_mut().pointed = notes.clone();
+                self.open_join(notes, None, window, cx);
+            }
+            23 => {
+                look(check, "one-topic alert, no name", "09-join-unnamed");
+                ok(check, "no name: topic name field focused with keyboard, empty, the board as it was", self.join.is_some() && focused == "topic name" && ime > 0.0 && self.join_title.read(cx).value().is_empty() && check.before_join.as_ref() == Some(&self.live.graph));
+            }
+            24 => type_keys(vec![Key::SelectAll, Key::Mark("chumenzhunbei"), Key::Insert(TOPIC)]),
+            25 => {
+                look(check, "no name, typed", "10-unnamed-typed");
+                ok(check, "10 typed through UIKit: the name composed and committed", typed("10"));
+                ok(check, "the name as typed, the alert up, nothing made, no model asked", self.join_title.read(cx).value().to_string() == TOPIC && self.join.is_some() && check.before_join.as_ref() == Some(&self.live.graph) && self.lasso_seq == check.asked_before);
+            }
+            // Cancel, as its button takes it.
+            26 => {
+                self.join = None;
+                self.ipad_card_closed(window, cx);
+                ok(check, "cancelled: the alert gone, the board as it was, the board has the keys", self.join.is_none() && check.before_join.as_ref() == Some(&self.live.graph) && self.focus.is_focused(window));
             }
             // Every step and screenshot counted: any one not verified, or the window not in landscape, and so is all.
             _ => {

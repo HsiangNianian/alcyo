@@ -149,12 +149,12 @@ jobs:
           # as the line is seen; once the picture is saved, "shot-<name>" is left in the app's data folder, and only
           # then (and at least three seconds after the look, by the app's own clock) does the app take its next step,
           # so a picture is of what was measured, never of the step after. A picture took 14 to 32 seconds on a macOS
-          # runner, once 104 (iPadOS 17): the app waits 210 for each, and this up to 35 minutes for all nine (9 × 210
+          # runner, once 104 (iPadOS 17): the app waits 210 for each, and this up to 50 minutes for all thirteen (13 × 210
           # and their steps). Each is said with when it was begun and saved, in seconds from here, and its ack. All by
           # the monotonic clock, as the app's: not the wall clock ($SECONDS), which may step.
           now() { python3 -I -c 'import time; print(int(time.monotonic()))'; }
           shots_from=$(now)
-          end=$((shots_from + 2100))
+          end=$((shots_from + 3000))
           while [ "$(now)" -lt $end ]; do
             sleep 1
             for shot in $(grep -o '"shot":"[^"]*"' keyboard.log | cut -d'"' -f4 | awk '!seen[$0]++'); do
@@ -177,9 +177,9 @@ jobs:
           grep '"geometry request refused"' keyboard.log && echo "::warning::the landscape request was refused (above)"
           # Any of these fails the step, after all is printed; the log and the pictures are uploaded either way.
           failed=0
-          # Exactly these nine looks, in this order, each once, and each with its picture; and the app's own word that
+          # Exactly these thirteen looks, in this order, each once, and each with its picture; and the app's own word that
           # it had each before its next step (its "shot ack" lines).
-          expected="00-start 01-rename 02-rename-taken 03-renamed 04-circle-field 05-typed 06-join 07-made 08-undo"
+          expected="00-start 01-rename 02-rename-taken 03-renamed 04-circle-field 05-typed 06-join 06b-name-tapped 06c-name-edited 07-made 08-undo 09-join-unnamed 10-unnamed-typed"
           asked=$(grep '"qa_keyboard"' keyboard.log | grep -v '"shot ack"' | grep -o '"shot":"[^"]*"' | cut -d'"' -f4 | tr '\n' ' ' | sed 's/ $//')
           [ "$asked" = "$expected" ] || { echo "::error::NOT VERIFIED: looks were \"$asked\", not \"$expected\""; failed=1; }
           for shot in $expected; do
