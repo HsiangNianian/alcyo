@@ -44,7 +44,9 @@ pub(super) enum Phase {
     /// Done: the toast says what, and whether Undo can take it back.
     Applied { said: String, undo: bool },
     /// Neither the verbs nor the model made anything of it; the circle stays.
-    Failed,
+    /// Not done, and why (a message id): neither the verbs nor the model made anything of it, or it would have taken
+    /// off something not circled. The circle stays.
+    Failed(&'static str),
 }
 
 /// The card's button a command is the same as, by its id.
@@ -600,7 +602,7 @@ impl Workbench {
                 .child(label)
         };
         let ids = pointed.clone();
-        let failed = command.is_some_and(|l| matches!(l.phase, Phase::Failed));
+        let failed = command.is_some_and(|l| matches!(l.phase, Phase::Failed(_)));
         let tint = if failed { danger } else { accent };
         let wave = |live: bool| {
             div().flex_none().flex().items_center().gap(px(2.5)).h(px(16.)).children((0..4).map(move |i| {
@@ -628,10 +630,15 @@ impl Workbench {
             Some((Phase::Listening, text)) if !text.is_empty() => well.child(wave(listening)).child(quote(text, true)).child(not_kept()),
             Some((Phase::Doing(verb), text)) => well.child(wave(false)).child(quote(text, false)).child(busy(doing(verb))),
             Some((Phase::Asking, text)) => well.child(wave(false)).child(quote(text, false)).child(busy(t("lasso-asking"))),
-            Some((Phase::Failed, text)) => well
+            // Said: the words, and that they were not understood. A button's refusal has no words: why, in full.
+            Some((Phase::Failed(why), text)) if !text.is_empty() => well
                 .child(div().flex_none().child(icon("ipad/warn").size(px(18.))))
                 .child(quote(text, false))
-                .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t("lasso-not-understood"))),
+                .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t(why))),
+            Some((Phase::Failed(why), _)) => well
+                .py(px(8.))
+                .child(div().flex_none().child(icon("ipad/warn").size(px(18.))))
+                .child(div().flex_1().min_w_0().text_size(px(14.)).line_height(gpui_kit::relative(1.35)).font_weight(FontWeight::SEMIBOLD).child(t(why))),
             _ => well
                 .child(wave(listening))
                 .child(div().flex_1().min_w_0().opacity(0.75).overflow_hidden().whitespace_nowrap().text_ellipsis().child(if listening { t("ipad-say-what-to-do") } else { t("ipad-listen-to-say") }))
@@ -639,14 +646,14 @@ impl Workbench {
         };
         // Under a command that failed, or one the model is still reading: the words it knows, and a way to put
         // someone else's speech, taken for a command, back in the transcript.
-        let escape = command.filter(|l| matches!(l.phase, Phase::Failed | Phase::Asking) && l.sentence.is_some()).map(|l| {
+        let escape = command.filter(|l| matches!(l.phase, Phase::Failed(_) | Phase::Asking) && l.sentence.is_some()).map(|l| {
             div()
                 .flex()
                 .items_start()
                 .gap(px(12.))
                 .mt(px(-6.))
                 .mx(px(2.))
-                .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(pal().muted)).when(matches!(l.phase, Phase::Failed), |d| d.child(t("lasso-try"))))
+                .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(pal().muted)).when(matches!(l.phase, Phase::Failed(_)), |d| d.child(t("lasso-try"))))
                 .child(to_transcript_button("ipad-lasso-to-transcript", cx))
         });
         let mut solid = card_fill();
@@ -824,10 +831,11 @@ impl Workbench {
     /// the lasso, and only while the circle is there. It is never a line of the meeting.
     pub(super) fn lasso_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let _ = cx;
-        let l = self.lasso.as_ref().filter(|l| !matches!(l.phase, Phase::Applied { .. }) && self.replay.is_none())?;
+        // A button's refusal is the card's to say, not a command in the transcript.
+        let l = self.lasso.as_ref().filter(|l| !matches!(l.phase, Phase::Applied { .. }) && !(matches!(l.phase, Phase::Failed(_)) && l.text.is_empty()) && self.replay.is_none())?;
         let p = pal();
         let dark = theme::is_dark();
-        let failed = matches!(l.phase, Phase::Failed);
+        let failed = matches!(l.phase, Phase::Failed(_));
         let tint = if failed { p.danger } else { p.accent };
         let foot = |glyph: &'static str, text: String, tint: u32| div().mt(px(5.)).flex().items_center().gap(px(5.)).text_size(px(12.)).text_color(rgb(tint)).child(icon(glyph).size(px(13.))).child(text);
         let words = if l.text.is_empty() {
@@ -856,7 +864,7 @@ impl Workbench {
                 match &l.phase {
                     Phase::Doing(verb) => Some(foot(button_icon(verb), format!("→ {}", action_name(verb)), p.accent)),
                     Phase::Asking => Some(foot("pen/lasso", t("lasso-asking").to_string(), p.accent)),
-                    Phase::Failed => Some(foot("ipad/warn", t("lasso-not-understood").to_string(), p.danger)),
+                    Phase::Failed(why) => Some(foot("ipad/warn", t(why).to_string(), p.danger)),
                     _ => None,
                 },
                 |d, foot| d.child(foot),
@@ -947,7 +955,7 @@ impl Workbench {
                     eprintln!("lasso command: {e}");
                 }
                 if let Some(l) = self.lasso.as_mut() {
-                    l.phase = Phase::Failed;
+                    l.phase = Phase::Failed("lasso-not-understood");
                     l.since = Instant::now();
                 }
                 cx.notify();
@@ -970,7 +978,9 @@ impl Workbench {
         let (said, undo) = match (verb, ops) {
             (_, Some(ops)) => {
                 let ops = self.session().name_command(ops, &text);
-                self.edit_board(&ops, cx);
+                if !self.edit_circled(ops, &pointed, cx) {
+                    return;
+                }
                 (t("lasso-done-other").to_string(), true)
             }
             (Verb::NewBoard, None) => {
@@ -980,7 +990,9 @@ impl Workbench {
             (verb, None) => {
                 let ops = alcyo_agent::lasso::Command { verb: verb.clone() }.ops(&pointed, t("ipad-group-name"), t("ipad-note-text"));
                 let ops = self.session().name_command(ops, &text);
-                self.edit_board(&ops, cx);
+                if !self.edit_circled(ops, &pointed, cx) {
+                    return;
+                }
                 (done(verb, n), true)
             }
         };
@@ -1037,12 +1049,57 @@ impl Workbench {
     /// A button on the circle card did its work: the board changes, and the circle goes, the Pencil still
     /// holding the circle tool for the next.
     fn ipad_circle_done(&mut self, ops: &[Op], cx: &mut Context<Self>) {
+        let pointed = self.ink.borrow().pointed.clone();
         self.lasso = None;
-        self.edit_board(ops, cx);
+        if !self.edit_circled(ops.to_vec(), &pointed, cx) {
+            return;
+        }
         let mut ink = self.ink.borrow_mut();
         ink.clear_circles();
         ink.circling = true;
         drop(ink);
         cx.notify();
+    }
+}
+
+impl Workbench {
+    /// A command over the circle, held to it as every way of giving one is and made under the board's own lock
+    /// (`Session::edit_circled`), so the check is of the board it changes. Whether it was made. One that would take
+    /// off something not circled is not done, any of it: the card says so, with the circle still there to circle the
+    /// rest too. One with nothing left to make changes nothing, and says so when it was said.
+    fn edit_circled(&mut self, ops: Vec<Op>, pointed: &[String], cx: &mut Context<Self>) -> bool {
+        if !self.editable() {
+            return false;
+        }
+        match self.session().edit_circled(ops, pointed) {
+            Ok(graph) => {
+                self.board_edited(graph, cx);
+                true
+            }
+            Err(alcyo_agent::lasso::Circled::Uncircled(_)) => {
+                let refused = Phase::Failed("circle-remove-uncircled");
+                match self.lasso.as_mut() {
+                    Some(l) => {
+                        l.phase = refused;
+                        l.since = Instant::now();
+                    }
+                    None => {
+                        self.lasso_seq += 1;
+                        let seq = self.lasso_seq;
+                        self.lasso = Some(LassoCmd { text: String::new(), phase: refused, since: Instant::now(), pointed: pointed.to_vec(), seq, sentence: None, finished: None, span: None, at: Cell::new(Default::default()) });
+                    }
+                }
+                cx.notify();
+                false
+            }
+            Err(_) => {
+                if let Some(l) = self.lasso.as_mut() {
+                    l.phase = Phase::Failed("lasso-not-understood");
+                    l.since = Instant::now();
+                }
+                cx.notify();
+                false
+            }
+        }
     }
 }
