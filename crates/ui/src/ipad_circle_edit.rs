@@ -130,6 +130,8 @@ impl Workbench {
                 self.close_circle_edit(window, cx);
                 self.open_join(pointed, None, window, cx);
             }
+            // A group over plain text would show nothing: said, with what to do instead.
+            Some(command) if command.verb == Verb::Group && super::ipad_card::group_is_plain(&self.live.graph, &pointed) => self.circle_edit_failed("circle-group-plain", cx),
             // A group (分组, 编组, group) is shown and made as the button makes it, under a name no group has yet.
             Some(command) => {
                 let group = lasso::fresh_group_name(&self.live.graph, t("ipad-group-name"));
@@ -227,6 +229,10 @@ impl Workbench {
         self.circle_edit = None;
         self.circle_request.update(cx, |state, cx| state.set_value("", window, cx));
         self.board_edited(graph, cx);
+        // Done, as a button's work is: the card goes with the circle, and the Pencil keeps the circle tool.
+        let mut ink = self.ink.borrow_mut();
+        ink.clear_circles();
+        ink.circling = true;
     }
 
     /// Put the request away; what was typed goes with it.

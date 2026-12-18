@@ -670,7 +670,9 @@ impl Workbench {
         let names: Vec<String> = pointed.iter().filter_map(|id| self.live.graph.nodes.iter().find(|n| &n.id == id)).map(|n| n.label.clone()).collect();
         let (w, labels, least, floor) = self.circle_card_room(f, &pointed);
         let join_label = labels[2];
-        let (top, rises, most) = circle_card_place(bounds.1, bounds.3, circle_card_h(w, &labels), least, floor);
+        // Over plain text, a line under the buttons says how to put it together.
+        let said = if group_is_plain(&self.live.graph, &pointed) { 36.0 } else { 0.0 };
+        let (top, rises, most) = circle_card_place(bounds.1, bounds.3, circle_card_h(w, &labels) + said, least, floor);
         let left = ((bounds.0 + bounds.2) / 2.0 - w / 2.0).clamp(f.margin, f.w - f.margin - w);
         let listening = self.pipeline.listening();
         let command = self.lasso.as_ref().filter(|l| l.pointed == pointed && !matches!(l.phase, Phase::Applied { .. }));
@@ -710,6 +712,7 @@ impl Workbench {
                 .child(label)
         };
         let ids = pointed.clone();
+        let plain = group_is_plain(&self.live.graph, &pointed);
         let key = self.circle_key();
         let voice = super::ipad_circle_edit::hears_voice(self.circle_voice, key, &pointed);
         // Speech as the command for this circle is chosen here, and only for it; chosen again, it is the meeting's.
@@ -870,7 +873,9 @@ impl Workbench {
                             this.ipad_circle_done(&ops, cx);
                         }
                     })))
-                    .child(button("ipad-circle-group", "group", t("ipad-group"), false).on_click(cx.listener({
+                    // Plain text shows no group: the button is not offered for it (One topic is), rather than make one
+                    // that shows nothing.
+                    .when(!plain, |d| d.child(button("ipad-circle-group", "group", t("ipad-group"), false).on_click(cx.listener({
                         let ids = ids.clone();
                         move |this, _, _, cx| {
                             // A group of its own each time: not the last one made, nor any of that name.
@@ -878,7 +883,7 @@ impl Workbench {
                             let ops = vec![Op::G(name, ids.iter().map(|id| Ref::Id(id.clone())).collect())];
                             this.ipad_circle_done(&ops, cx);
                         }
-                    })))
+                    }))))
                     // Two or more things of their own made one topic, named first, with an outline of what it makes.
                     // One thing of its own (a title and all under it) is renamed there instead.
                     .child(button("ipad-circle-join", "merge", join_label, false).on_click(cx.listener({
@@ -913,7 +918,8 @@ impl Workbench {
                             this.ipad_circle_done(&ops, cx);
                         }
                     }))),
-            );
+            )
+            .when(plain, |d| d.child(div().text_size(px(12.5)).line_height(gpui_kit::relative(1.35)).text_color(rgb(pal().muted)).child(t("circle-group-plain"))));
         Some(
             div()
                 .absolute()
@@ -1166,6 +1172,15 @@ impl Workbench {
                 cx.notify();
                 return;
             }
+            // A group said over plain text would show nothing: what to do instead is said, nothing is made.
+            (Verb::Group, None) if group_is_plain(&self.live.graph, &pointed) => {
+                if let Some(l) = self.lasso.as_mut() {
+                    l.phase = Phase::Failed("circle-group-plain");
+                    l.since = Instant::now();
+                }
+                cx.notify();
+                return;
+            }
             (verb, None) => {
                 let ops = alcyo_agent::lasso::Command { verb: verb.clone() }.ops(&pointed, t("ipad-group-name"), t("ipad-note-text"));
                 let ops = self.session().name_command(ops, &text);
@@ -1266,6 +1281,12 @@ impl Workbench {
     }
 }
 
+/// Whether nothing of what is circled would show being grouped (`board_layout::group_shows`): plain text only, for
+/// which the card offers One topic, not Group.
+pub(super) fn group_is_plain(graph: &alcyo_board::graph::Graph, pointed: &[String]) -> bool {
+    !pointed.is_empty() && !pointed.iter().any(|id| alcyo_board::board_layout::group_shows(graph, id))
+}
+
 /// Whether a command said over a circle may still be done when it is read: the same things circled in the same
 /// circle (not circled again, nor another page), and speech still turned on for it.
 pub(super) fn lasso_still_holds(said_over: &[String], said_in: super::ipad_circle_edit::CircleKey, pointed: &[String], now: super::ipad_circle_edit::CircleKey, voice: Option<super::ipad_circle_edit::CircleKey>) -> bool {
@@ -1274,7 +1295,19 @@ pub(super) fn lasso_still_holds(said_over: &[String], said_in: super::ipad_circl
 
 #[cfg(test)]
 mod tests {
-    use super::{circle_button_rows, circle_card_h, circle_card_place, lasso_still_holds, last_line_gives_way, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H};
+    use super::{circle_button_rows, circle_card_h, circle_card_place, group_is_plain, lasso_still_holds, last_line_gives_way, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H};
+
+    /// Five lines of plain text circled (tiny3): Group would show nothing, so it is not offered and not made when
+    /// said or typed; with a topic among them, it is as before.
+    #[test]
+    fn plain_text_is_not_offered_a_group_that_shows_nothing() {
+        let mut g = alcyo_board::graph::Graph::default();
+        g.apply(&alcyo_board::graph::parse_ops("T 「沿途提醒」\nL n1 「出门检查胎压」\nL n1 「留意桥面结冰」\nL n1 「水壶装满」\nL n1 「带上充电宝」\nL n1 「准备反光衣」"));
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(group_is_plain(&g, &ids(&["n2", "n3", "n4", "n5", "n6"])));
+        assert!(!group_is_plain(&g, &ids(&["n1", "n2"])), "a topic among them");
+        assert!(!group_is_plain(&g, &[]));
+    }
 
     /// Speech or the model's reading of it, arriving after the circle changed: circled again (the same ids, a new
     /// round), another page, closed, or speech turned off to type instead (or another meeting): nothing is written.
