@@ -1,8 +1,9 @@
 //! A request typed over what is circled: "改名为…", "备注…", "把这两项合为一个主题". Making one topic (or merging) goes
 //! straight to that alert, its name asked and its outline shown; renaming, a note and the card's marks are read
 //! without a model (`lasso::typed`, `lasso::command`); else the model is asked with only the circled things' own
-//! words (`lasso::ask_circled`). Nothing past the circle can be shown or made (`lasso::within_circle`): no group,
-//! which may join one of the same name, and nothing taken off with what is under it unless that was circled. What it
+//! words (`lasso::ask_circled`). Nothing past the circle can be shown or made (`lasso::within_circle`): a group only
+//! under a name no group has, so it joins none elsewhere, and nothing taken off with what is under it unless that was
+//! circled. What it
 //! would change is shown first, and only Apply changes the board, as one change one undo takes back, checked again
 //! under the session's lock. The request never goes into the transcript; the microphone is not touched, and while it
 //! is open what is said is the meeting's.
@@ -124,13 +125,15 @@ impl Workbench {
         }
         match lasso::command(&text, &pointed) {
             Some(command) if command.verb == Verb::NewBoard => self.circle_edit_failed("circle-edit-use-button", cx),
-            // Typed, merging is made one topic, not a group by a name.
-            Some(command) if command.verb == Verb::Group => {
+            // Merging is made one topic, its name asked and its outline shown first.
+            Some(command) if command.verb == Verb::Join => {
                 self.close_circle_edit(window, cx);
                 self.open_join(pointed, None, window, cx);
             }
+            // A group (分组, 编组, group) is shown and made as the button makes it, under a name no group has yet.
             Some(command) => {
-                let ops = command.ops(&pointed, t("ipad-group-name"), t("ipad-note-text"));
+                let group = lasso::fresh_group_name(&self.live.graph, t("ipad-group-name"));
+                let ops = command.ops(&pointed, &group, t("ipad-note-text"));
                 let ops = self.session().name_command(ops, &text);
                 self.circle_edit_preview(ops, cx);
             }

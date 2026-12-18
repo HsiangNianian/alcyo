@@ -53,6 +53,7 @@ fn button_for(verb: &Verb) -> Option<&'static str> {
     match verb {
         Verb::Mark("高亮") => Some("ipad-circle-highlight"),
         Verb::Group => Some("ipad-circle-group"),
+        Verb::Join => Some("ipad-circle-join"),
         Verb::Note(_) => Some("ipad-circle-note"),
         Verb::NewBoard => Some("ipad-circle-board"),
         Verb::Remove => Some("ipad-circle-remove"),
@@ -63,7 +64,8 @@ fn button_for(verb: &Verb) -> Option<&'static str> {
 fn button_icon(verb: &Verb) -> &'static str {
     match verb {
         Verb::Mark(_) => "ipad/mark",
-        Verb::Group => "ipad/tidy",
+        Verb::Group => "ipad/group",
+        Verb::Join => "ipad/merge",
         Verb::Note(_) => "ipad/transcript",
         Verb::NewBoard => "ipad/crop",
         Verb::Remove => "ipad/x",
@@ -75,6 +77,7 @@ fn action_name(verb: &Verb) -> &'static str {
     match verb {
         Verb::Mark("高亮") => t("ipad-highlight"),
         Verb::Group => t("ipad-group"),
+        Verb::Join => t("ipad-join"),
         Verb::Note(_) => t("ipad-note"),
         Verb::NewBoard => t("ipad-new-board"),
         Verb::Remove => t("ipad-remove"),
@@ -87,6 +90,7 @@ fn doing(verb: &Verb) -> &'static str {
         Verb::Mark("高亮") => t("lasso-doing-highlight"),
         Verb::Mark(_) => t("lasso-doing-mark"),
         Verb::Group => t("lasso-doing-group"),
+        Verb::Join => t("ipad-join"),
         Verb::Note(_) => t("lasso-doing-note"),
         Verb::NewBoard => t("lasso-doing-new-board"),
         Verb::Remove => t("lasso-doing-remove"),
@@ -98,6 +102,7 @@ fn done(verb: &Verb, n: usize) -> String {
         Verb::Mark("高亮") => ta!("lasso-done-highlight", n = n),
         Verb::Mark(_) => ta!("lasso-done-mark", n = n),
         Verb::Group => ta!("lasso-done-group", n = n),
+        Verb::Join => t("ipad-join").to_string(),
         Verb::Note(_) => t("lasso-done-note").to_string(),
         Verb::NewBoard => t("lasso-done-new-board").to_string(),
         Verb::Remove => ta!("lasso-done-remove", n = n),
@@ -177,6 +182,12 @@ pub(super) fn circle_button_rows(inner: f32, labels: &[&str]) -> usize {
     rows
 }
 
+/// Whether a narrow window's newest line gives way to the circle card: only while there is one, and only when the
+/// card would not have its whole height between the bars over it (`least`) and that line (`with_line`).
+pub(super) fn last_line_gives_way(card_up: bool, card_h: f32, least: f32, with_line: f32) -> bool {
+    card_up && with_line - least < card_h
+}
+
 /// How tall the circle card is `w` wide with these buttons.
 pub(super) fn circle_card_h(w: f32, labels: &[&str]) -> f32 {
     let rows = circle_button_rows(w - 32.0, labels) as f32;
@@ -241,6 +252,51 @@ impl Workbench {
                 detents.into_iter().min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs())).unwrap_or(detents[1])
             }
         }
+    }
+
+    /// The circle card's width, its buttons' words, and the room it has: under the bars, and clear of what is along
+    /// the bottom: the dock; in a narrow window its bar and, over it, the transcript's sheet when it is out, or its
+    /// newest line when it is away and leaves the card room ([`Workbench::last_line_hidden`]). The card is drawn over
+    /// the sheet too, so it is never hidden by it.
+    fn circle_card_room(&self, f: &Frame, pointed: &[String]) -> (f32, [&'static str; 6], f32, f32) {
+        let w = CIRCLE_CARD_W.min(f.w - 2.0 * f.margin);
+        let rename = self.live.graph.own_roots(pointed).is_ok_and(|r| r.len() == 1);
+        let labels = [t("ipad-highlight"), t("ipad-group"), t(if rename { "ipad-rename" } else { "ipad-join" }), t("ipad-note"), t("ipad-new-board"), t("ipad-remove")];
+        let least = f.top() + 70.0;
+        let floor = if matches!(f.mode, Mode::Compact { .. }) {
+            let bar = 68.0 + (f.dock_bottom() - 16.0).max(0.0);
+            let over_bar = if self.side_shown() {
+                self.ipad_sheet_height(f) + f.keyboard
+            } else if self.has_last_line() && !last_line_gives_way(true, circle_card_h(w, &labels), least, f.h - bar - COMPACT_LAST_H - 12.0) {
+                COMPACT_LAST_H
+            } else {
+                0.0
+            };
+            f.h - bar - over_bar - 12.0
+        } else {
+            f.h - f.dock_bottom() - DOCK_H - 12.0
+        };
+        (w, labels, least, floor)
+    }
+
+    /// Whether a narrow window has a newest line to show over its bar.
+    fn has_last_line(&self) -> bool {
+        self.draft.is_some() || self.live.lines.iter().any(|l| !l["manual"].as_bool().unwrap_or(false))
+    }
+
+    /// Whether a narrow window's newest line is put away for now: while the circle card is up on a screen too short
+    /// for both. Otherwise, and once the circle goes, it shows as ever.
+    pub(super) fn last_line_hidden(&self, f: &Frame) -> bool {
+        let pointed = {
+            let ink = self.ink.borrow();
+            if !ink.circling || ink.pointed.is_empty() || ink.loops.is_empty() {
+                return false;
+            }
+            ink.pointed.clone()
+        };
+        let (w, labels, least, _) = self.circle_card_room(f, &pointed);
+        let bar = 68.0 + (f.dock_bottom() - 16.0).max(0.0);
+        last_line_gives_way(true, circle_card_h(w, &labels), least, f.h - bar - COMPACT_LAST_H - 12.0)
     }
 
     /// Transcript, Summary and Speakers as the system's segmented control. Each part is a full 44 pt for a finger or
@@ -611,26 +667,9 @@ impl Workbench {
             ((x0, y0, x1, y1), ink.pointed.clone())
         };
         let names: Vec<String> = pointed.iter().filter_map(|id| self.live.graph.nodes.iter().find(|n| &n.id == id)).map(|n| n.label.clone()).collect();
-        let w = CIRCLE_CARD_W.min(f.w - 2.0 * f.margin);
-        let rename = self.live.graph.own_roots(&pointed).is_ok_and(|r| r.len() == 1);
-        let join_label = t(if rename { "ipad-rename" } else { "ipad-join" });
-        let labels = [t("ipad-highlight"), t("ipad-group"), join_label, t("ipad-note"), t("ipad-new-board"), t("ipad-remove")];
-        // Clear of what is along the bottom: the dock; in a narrow window its bar and, over it, the transcript's sheet
-        // when it is out or its newest line when it is away. The card is over the sheet too, so it is never hidden.
-        let floor = if matches!(f.mode, Mode::Compact { .. }) {
-            let bar = 68.0 + (f.dock_bottom() - 16.0).max(0.0);
-            let over_bar = if self.side_shown() {
-                self.ipad_sheet_height(f) + f.keyboard
-            } else if self.draft.is_some() || self.live.lines.iter().any(|l| !l["manual"].as_bool().unwrap_or(false)) {
-                COMPACT_LAST_H
-            } else {
-                0.0
-            };
-            f.h - bar - over_bar - 12.0
-        } else {
-            f.h - f.dock_bottom() - DOCK_H - 12.0
-        };
-        let (top, rises, most) = circle_card_place(bounds.1, bounds.3, circle_card_h(w, &labels), f.top() + 70.0, floor);
+        let (w, labels, least, floor) = self.circle_card_room(f, &pointed);
+        let join_label = labels[2];
+        let (top, rises, most) = circle_card_place(bounds.1, bounds.3, circle_card_h(w, &labels), least, floor);
         let left = ((bounds.0 + bounds.2) / 2.0 - w / 2.0).clamp(f.margin, f.w - f.margin - w);
         let listening = self.pipeline.listening();
         let command = self.lasso.as_ref().filter(|l| l.pointed == pointed && !matches!(l.phase, Phase::Applied { .. }));
@@ -1108,6 +1147,14 @@ impl Workbench {
                 self.circle_to_new_board(&pointed, cx);
                 (t("lasso-done-new-board").to_string(), false)
             }
+            // Merging said aloud is asked as the button asks it: the topic's name and its outline, then Make or
+            // Cancel. Nothing is done here; the alert opens with the next frame, which has the window it needs.
+            (Verb::Join, None) => {
+                self.lasso = None;
+                self.join_asked = Some(pointed);
+                cx.notify();
+                return;
+            }
             (verb, None) => {
                 let ops = alcyo_agent::lasso::Command { verb: verb.clone() }.ops(&pointed, t("ipad-group-name"), t("ipad-note-text"));
                 let ops = self.session().name_command(ops, &text);
@@ -1180,7 +1227,7 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::{circle_button_rows, circle_card_h, circle_card_place, CIRCLE_BUTTON_H, CIRCLE_CARD_W};
+    use super::{circle_button_rows, circle_card_h, circle_card_place, last_line_gives_way, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H};
 
     const ZH: [&str; 6] = ["高亮", "分组", "合为一个主题", "备注", "新白板", "删除"];
     const EN: [&str; 6] = ["Highlight", "Group", "One topic", "Note", "New board", "Remove"];
@@ -1230,6 +1277,17 @@ mod tests {
         assert!(fits(placed, 70.0, floor), "{placed:?}");
         let covered = |at: f32| ((at + placed.2).min(407.0) - at.max(287.0)).max(0.0);
         assert!(covered(placed.0) <= covered(floor - placed.2));
+        // 603 × 312, the transcript away: the newest line gives way while the card is up, and only then; the card then
+        // has the room down to the bar, and scrolls within it to its last button.
+        let (least, bar) = (70.0, 68.0);
+        let h = circle_card_h(card_w(603.0), &ZH);
+        let with_line = 312.0 - bar - COMPACT_LAST_H - 12.0;
+        assert!(last_line_gives_way(true, h, least, with_line));
+        assert!(!last_line_gives_way(false, h, least, with_line), "no circle, the line as ever");
+        assert!(!last_line_gives_way(true, h, least, 744.0 - bar - COMPACT_LAST_H - 12.0), "room enough at 744");
+        let floor = 312.0 - bar - 12.0;
+        let placed = circle_card_place(120.0, 200.0, h, least, floor);
+        assert!(placed.0 >= least && placed.0 + placed.2 <= floor && placed.2 < h, "{placed:?}");
         // Too short a screen for the whole card: as tall as the room, and it scrolls.
         let placed = circle_card_place(100.0, 200.0, 400.0, 70.0, 300.0);
         assert_eq!((placed.0, placed.2), (70.0, 230.0));

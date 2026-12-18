@@ -18,6 +18,8 @@ pub enum Verb {
     Mark(&'static str),
     /// Into one group.
     Group,
+    /// Made one topic: asked for its name and shown first, as the card's One topic button does, never done unseen.
+    Join,
     /// A note beside the first, in the words said after the verb, or none when nothing followed it.
     Note(Option<String>),
     /// Onto a board of their own.
@@ -41,7 +43,7 @@ impl Command {
             Verb::Mark(mark) => pointed.iter().map(|p| Op::M(id(p), (*mark).to_string(), None)).collect(),
             Verb::Group => vec![Op::G(group_name.to_string(), pointed.iter().map(id).collect())],
             Verb::Note(text) => pointed.first().map(|first| vec![Op::K(id(first), text.clone().unwrap_or_else(|| note.to_string()))]).unwrap_or_default(),
-            Verb::NewBoard => vec![],
+            Verb::NewBoard | Verb::Join => vec![],
             Verb::Remove => pointed.iter().map(|p| Op::D(id(p))).collect(),
         }
     }
@@ -56,13 +58,15 @@ struct Way {
     by_sound: bool,
 }
 
-const WAYS: [Way; 9] = [
+const WAYS: [Way; 10] = [
     Way { verb: || Verb::Mark("高亮"), zh: &["高亮", "标黄", "标亮", "加亮", "涂黄"], en: &["highlight", "mark yellow"], by_sound: true },
     Way { verb: || Verb::Mark("圈出"), zh: &["圈出", "圈起来"], en: &["circle"], by_sound: true },
     Way { verb: || Verb::Mark("下划线"), zh: &["下划线", "划线", "画线", "画横线"], en: &["underline"], by_sound: true },
     Way { verb: || Verb::Mark("星标"), zh: &["星标", "标星", "加星", "打星"], en: &["star"], by_sound: true },
     Way { verb: || Verb::Mark("划掉"), zh: &["划掉", "画掉", "叉掉", "删除线"], en: &["strike", "cross out"], by_sound: false },
-    Way { verb: || Verb::Group, zh: &["合并", "归一组", "放一组", "编组", "成一组", "分一组"], en: &["group", "merge"], by_sound: true },
+    Way { verb: || Verb::Group, zh: &["分组", "归一组", "放一组", "编组", "成一组", "分一组"], en: &["group"], by_sound: true },
+    // Merging is making one topic, as typing it is: only by its own characters, and only ever to be confirmed.
+    Way { verb: || Verb::Join, zh: &["合并", "合成一个", "合为一个"], en: &["merge"], by_sound: false },
     Way { verb: || Verb::Note(None), zh: &["备注", "批注", "写上", "注上", "加注"], en: &["note", "write"], by_sound: true },
     Way { verb: || Verb::NewBoard, zh: &["新白板", "单独一张", "新的白板", "单独拿出来", "另一张板"], en: &["new board", "separate board", "own board"], by_sound: true },
     Way { verb: || Verb::Remove, zh: &["删掉", "删除", "去掉", "拿掉", "不要了"], en: &["remove", "delete"], by_sound: false },
@@ -235,18 +239,28 @@ fn allowed(ops: Vec<Op>, pointed: &[String]) -> Vec<Op> {
         .collect()
 }
 
-/// What a request typed over a circle may do, before it is shown: nothing past the circle. A group (which may join
-/// one of the same name elsewhere) is not made; something is only taken off the board when all under it was
-/// circled too. Everything else is held to the circled ids as ever ([`allowed`]).
+/// What a request typed over a circle may do, before it is shown: nothing past the circle. A group is made only under
+/// a name no group has yet ([`fresh_group_name`]), so it never joins one elsewhere; something is only taken off the
+/// board when all under it was circled too. Everything else is held to the circled ids as ever ([`allowed`]).
 pub fn within_circle(graph: &Graph, ops: Vec<Op>, pointed: &[String]) -> Vec<Op> {
     allowed(ops, pointed)
         .into_iter()
         .filter(|op| match op {
-            Op::G(..) => false,
+            Op::G(name, _) => !graph.groups.iter().any(|g| &g.label == name),
             Op::D(Ref::Id(id)) => graph.subtree(id).iter().all(|d| pointed.contains(d)),
             _ => true,
         })
         .collect()
+}
+
+/// A group's name not yet used on `graph`: `base`, else `base 2`, `base 3` and on, so a group made of what is circled
+/// never joins one of the same name elsewhere.
+pub fn fresh_group_name(graph: &Graph, base: &str) -> String {
+    let taken = |name: &str| graph.groups.iter().any(|g| g.label == name);
+    if !taken(base) {
+        return base.to_string();
+    }
+    (2..).map(|n| format!("{base} {n}")).find(|name| !taken(name)).expect("some number is free")
 }
 
 /// A typed request that is plainly one of these, read without a model.
@@ -401,7 +415,12 @@ mod tests {
         let mut g = Graph::default();
         g.apply(&parse_ops("T 「发布」\nL 「发布」 「登录页」\nL 「登录页」 「验证码」\nL 「发布」 「旧接口」"));
         let ops = parse_ops("G 「组」 n2 n4\nD n2\nD n4\nM n2 高亮");
-        assert_eq!(within_circle(&g, ops.clone(), &["n2".into(), "n4".into()]), parse_ops("D n4\nM n2 高亮"));
+        assert_eq!(within_circle(&g, ops.clone(), &["n2".into(), "n4".into()]), parse_ops("G 「组」 n2 n4\nD n4\nM n2 高亮"), "a group of a new name");
+        // A group of a name already on the board would join it: not offered; a fresh name is.
+        g.apply(&parse_ops("G 「组」 n1"));
+        assert_eq!(within_circle(&g, parse_ops("G 「组」 n2 n4"), &["n2".into(), "n4".into()]), vec![]);
+        assert_eq!(fresh_group_name(&g, "组"), "组 2");
+        assert_eq!(fresh_group_name(&g, "分组"), "分组");
         assert_eq!(within_circle(&g, parse_ops("D n2"), &["n2".into(), "n3".into()]), parse_ops("D n2"), "all under it circled");
     }
 
@@ -438,7 +457,14 @@ mod tests {
     #[test]
     fn each_button_can_be_said() {
         assert_eq!(heard("把它标黄"), Some(Verb::Mark("高亮")));
-        assert_eq!(heard("这几个合并一下"), Some(Verb::Group));
+        assert_eq!(heard("这几个分组"), Some(Verb::Group));
+        assert_eq!(heard("编组一下"), Some(Verb::Group));
+        // Merging is one topic, to be confirmed: never a group.
+        assert_eq!(heard("这几个合并一下"), Some(Verb::Join));
+        assert_eq!(heard("合并成一个主题"), Some(Verb::Join));
+        assert_eq!(heard("merge these"), Some(Verb::Join));
+        assert_eq!(heard("不要合并"), None);
+        assert!(matches!(heard("备注：合并这两项"), Some(Verb::Note(_))));
         assert_eq!(heard("单独一张吧"), Some(Verb::NewBoard));
         assert_eq!(heard("放到新白板上"), Some(Verb::NewBoard));
         assert_eq!(heard("这个删掉"), Some(Verb::Remove));
