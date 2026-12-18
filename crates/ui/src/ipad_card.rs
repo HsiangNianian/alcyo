@@ -159,6 +159,24 @@ fn not_kept() -> gpui_kit::Div {
         .child(t("lasso-not-kept"))
 }
 
+/// "Type what to change…": opens the request, and the keyboard with it, only when tapped; never Voice. The card's own
+/// first offer, and again under a command that failed; `least` is how narrow it may get.
+fn circle_type_button(least: Pixels, cx: &Context<Workbench>) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id("ipad-circle-type")
+        .flex_1()
+        .min_w(least)
+        .h(px(44.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .text_color(rgb(pal().accent))
+        .cursor_pointer()
+        .child(div().flex_none().child(icon("ipad/keyboard").size(px(18.))))
+        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::SEMIBOLD).child(t("circle-edit-open")))
+        .on_click(cx.listener(|this, _, window, cx| this.open_circle_edit(window, cx)))
+}
+
 /// "Add to transcript": a command that was someone else's speech becomes a line after all.
 fn to_transcript_button(id: &'static str, cx: &mut Context<Workbench>) -> gpui_kit::Stateful<gpui_kit::Div> {
     div()
@@ -826,20 +844,7 @@ impl Workbench {
             // Else the first thing offered is to type what to do; the keyboard comes only when it is tapped, and what
             // anyone says goes on being the meeting's.
             _ => well
-                .child(
-                    div()
-                        .id("ipad-circle-type")
-                        .flex_1()
-                        .min_w_0()
-                        .h(px(44.))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .cursor_pointer()
-                        .child(div().flex_none().child(icon("ipad/keyboard").size(px(18.))))
-                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::SEMIBOLD).child(t("circle-edit-open")))
-                        .on_click(cx.listener(|this, _, window, cx| this.open_circle_edit(window, cx))),
-                )
+                .child(circle_type_button(px(0.), cx))
                 .child(voice_chip(false)),
         };
         // Under a command that failed: what can be done instead, typing what to change or Voice for the next sentence,
@@ -848,21 +853,8 @@ impl Workbench {
         let offer = circle_escape(failed, command.is_some_and(|l| matches!(l.phase, Phase::Asking)), voice, command.is_some_and(|l| l.sentence.is_some()));
         let retry = offer.is_some_and(|(retry, _)| retry);
         let chip = retry.then(|| voice_chip(false));
-        let type_button = retry.then(|| {
-            div()
-                .id("ipad-circle-type")
-                .flex_1()
-                .min_w(px(120.))
-                .h(px(44.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .text_color(rgb(accent))
-                .cursor_pointer()
-                .child(div().flex_none().child(icon("ipad/keyboard").size(px(18.))))
-                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::SEMIBOLD).child(t("circle-edit-open")))
-                .on_click(cx.listener(|this, _, window, cx| this.open_circle_edit(window, cx)))
-        });
+        // Under a failure, as wide as its words need at least, the row wrapping before it is any narrower.
+        let type_button = retry.then(|| circle_type_button(px(120.), cx));
         let escape = offer.map(|(_, said)| {
             div()
                 .flex()
