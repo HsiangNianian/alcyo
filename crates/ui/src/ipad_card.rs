@@ -670,9 +670,7 @@ impl Workbench {
         let names: Vec<String> = pointed.iter().filter_map(|id| self.live.graph.nodes.iter().find(|n| &n.id == id)).map(|n| n.label.clone()).collect();
         let (w, labels, least, floor) = self.circle_card_room(f, &pointed);
         let join_label = labels[2];
-        // Over plain text, a line under the buttons says how to put it together.
-        let said = if group_is_plain(&self.live.graph, &pointed) { 36.0 } else { 0.0 };
-        let (top, rises, most) = circle_card_place(bounds.1, bounds.3, circle_card_h(w, &labels) + said, least, floor);
+        let (top, rises, most) = circle_card_place(bounds.1, bounds.3, circle_card_h(w, &labels), least, floor);
         let left = ((bounds.0 + bounds.2) / 2.0 - w / 2.0).clamp(f.margin, f.w - f.margin - w);
         let listening = self.pipeline.listening();
         let command = self.lasso.as_ref().filter(|l| l.pointed == pointed && !matches!(l.phase, Phase::Applied { .. }));
@@ -918,8 +916,7 @@ impl Workbench {
                             this.ipad_circle_done(&ops, cx);
                         }
                     }))),
-            )
-            .when(plain, |d| d.child(div().text_size(px(12.5)).line_height(gpui_kit::relative(1.35)).text_color(rgb(pal().muted)).child(t("circle-group-plain"))));
+            );
         Some(
             div()
                 .absolute()
@@ -1175,8 +1172,9 @@ impl Workbench {
             }
             // A group said over plain text would show nothing: what to do instead is said, nothing is made.
             (Verb::Group, None) if group_is_plain(&self.live.graph, &pointed) => {
+                let why = plain_group_guide(&self.live.graph, &pointed);
                 if let Some(l) = self.lasso.as_mut() {
-                    l.phase = Phase::Failed("circle-group-plain");
+                    l.phase = Phase::Failed(why);
                     l.since = Instant::now();
                 }
                 cx.notify();
@@ -1305,6 +1303,22 @@ pub(super) fn group_is_plain(graph: &alcyo_board::graph::Graph, pointed: &[Strin
     !pointed.is_empty() && !pointed.iter().any(|id| alcyo_board::board_layout::group_shows(graph, id))
 }
 
+/// Asked for a group that would show nothing, what to do instead, by what is circled: one thing of its own can be
+/// renamed; several can be made one topic.
+pub(super) fn plain_group_guide(graph: &alcyo_board::graph::Graph, pointed: &[String]) -> &'static str {
+    if one_of_its_own(graph, pointed) { "circle-group-plain-one" } else { "circle-group-plain-many" }
+}
+
+/// Whether what is circled is one thing of its own (with what is under it): what renaming takes.
+pub(super) fn one_of_its_own(graph: &alcyo_board::graph::Graph, pointed: &[String]) -> bool {
+    graph.own_roots(pointed).is_ok_and(|r| r.len() == 1)
+}
+
+/// The example the request's field gives: renaming for one thing, one topic for several.
+pub(super) fn request_example(graph: &alcyo_board::graph::Graph, pointed: &[String]) -> &'static str {
+    if one_of_its_own(graph, pointed) { "circle-edit-placeholder-one" } else { "circle-edit-placeholder" }
+}
+
 /// Whether a command said over a circle may still be done when it is read: the same things circled in the same
 /// circle (not circled again, nor another page), and speech still turned on for it.
 pub(super) fn lasso_still_holds(said_over: &[String], said_in: super::ipad_circle_edit::CircleKey, pointed: &[String], now: super::ipad_circle_edit::CircleKey, voice: Option<super::ipad_circle_edit::CircleKey>) -> bool {
@@ -1325,6 +1339,12 @@ mod tests {
         assert!(group_is_plain(&g, &ids(&["n2", "n3", "n4", "n5", "n6"])));
         assert!(!group_is_plain(&g, &ids(&["n1", "n2"])), "a topic among them");
         assert!(!group_is_plain(&g, &[]));
+        // Asked for anyway, it says what does work: rename the one, or make the several one topic; and the field's
+        // example is the same.
+        assert_eq!(super::plain_group_guide(&g, &ids(&["n2"])), "circle-group-plain-one");
+        assert_eq!(super::plain_group_guide(&g, &ids(&["n2", "n3"])), "circle-group-plain-many");
+        assert_eq!(super::request_example(&g, &ids(&["n2"])), "circle-edit-placeholder-one");
+        assert_eq!(super::request_example(&g, &ids(&["n2", "n3", "n4"])), "circle-edit-placeholder");
     }
 
     /// Speech or the model's reading of it, arriving after the circle changed: circled again (the same ids, a new

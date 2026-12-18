@@ -58,6 +58,30 @@ Light mode uses whiteboard markers; when the system is dark, the board becomes a
 
 Click **Circle** in the tool bar under the board, then drag around things on the board. Draw as many loops as you like; everything with its middle inside a loop is taken in, up to eight. The next line, spoken or typed, carries those targets to the model, and the circles go away. `Esc` or the same button cancels. Circles never become part of the board or its exports.
 
+### On the iPad
+
+**Circle.** On the pen rail tap **Lasso**, then draw a loop with Pencil around what to change; draw another to add more. Whatever has its middle inside counts, up to eight. A card comes up saying how many are circled, with their words. With nothing circled, a tap on an empty spot puts the lasso down.
+
+**Tap a button.** The card has **Highlight**, **One topic**, **Note**, **New board** and **Remove**; with only one thing circled, **One topic** becomes **Rename**. **Group** is there when a topic's title or a diagram's box is circled, as only those show a group; plain lines don't. **Remove** takes what is under a thing too, so if something under it isn't circled, nothing is removed and the card asks you to circle that too.
+
+**Type a change.** Tap “Type what to change…” on the card and write one line, for example:
+
+- several circled: `one topic “Getting ready”`
+- one circled: `rename to “Getting ready”`
+- any time: `note: due Friday`
+
+Tap **Preview** to see what “This will:” lists, then **Apply**. **One topic** first opens a small alert: give the name, check the outline, then tap **Make**.
+
+**Cancel and undo.** The × at the card's corner puts the circle away and keeps the lasso in hand. Close a preview any time before you apply it. Anything applied comes back with one **Undo**: the undo button at the bottom, or a Pencil double tap set to Undo (below).
+
+**Say it.** Only after you tap **Voice** on the card is the next sentence a command for that circle, such as “highlight”, “group”, “one topic”, “note”, “new board” or “remove”. That sentence goes into neither the transcript nor the summary. Without it, speech stays part of the meeting. A spoken command still waiting is dropped when you circle again, switch to typing or close the card.
+
+**Pencil double tap.** In **Settings › General › Pencil & touch › Double-tap Pencil**, choose **Undo**, **Eraser**, **Show tools** or **Nothing**. A choice you made before is kept through updates; with none made, a double tap takes up the eraser and the next puts it back. **Only Pencil marks the board** is there too: with it on, fingers pan and zoom.
+
+**What changes.** The card changes the **board**, not the transcript. To fix the transcript itself, press and hold the line in the transcript and choose **Edit Text**: what was heard is kept (tap **Edited** to see it), and the board that line drew is redrawn to match. With no board model set up, the text is saved and the board catches up once you choose one.
+
+**Recording (WAV).** A meeting keeps its recording only if **Settings › Speech › Keep the sound with the meeting** was on while it ran. Once listening stops and the recording is saved, **Recording (WAV)** is offered in Export. If it was off, that row says why.
+
 ## Crop, inbox and mark
 
 **Crop.** On an imported page, click **Crop** in the same tool bar and drag a box over the part you want: a figure, a few table rows, a paragraph. It becomes a card beside the page, showing that part of the picture and carrying the text printed in it, so the model can read it and draw lines to it. Select the card to see where it was cut from, and drag it to put it anywhere on the board; it stays where you drop it, and only that card moves. Every export shows the card with its picture: SVG, PNG and PDF as it is, the GIF, video and replay page from the moment it was cut. Undo removes it; `Esc` or the same button stops cropping. The board model crops too: say "pull table 4 out" or "clip these two rows so we can compare them" and it cuts that block, or just the lines you quote, into a card.

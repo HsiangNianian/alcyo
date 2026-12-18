@@ -68,9 +68,12 @@ impl Workbench {
         }
         // Typing, speech is the meeting's again, and stays so.
         self.circle_voice = None;
-        // A new request starts empty: nothing typed over another circle is kept.
+        // A new request starts empty: nothing typed over another circle is kept. Its example is of what works on
+        // what is circled: renaming one thing, or making several one topic.
+        let example = t(super::ipad_card::request_example(&self.live.graph, &pointed));
         self.circle_request.update(cx, |state, cx| {
             state.set_value("", window, cx);
+            state.set_placeholder(example, window, cx);
             state.focus(window, cx);
         });
         self.circle_edit = Some(CircleEdit { seq: 0, meeting: self.session().meeting(), page: self.live.page(), pointed, before: self.live.graph.clone(), phase: EditPhase::Typing });
@@ -131,7 +134,10 @@ impl Workbench {
                 self.open_join(pointed, None, window, cx);
             }
             // A group over plain text would show nothing: said, with what to do instead.
-            Some(command) if command.verb == Verb::Group && super::ipad_card::group_is_plain(&self.live.graph, &pointed) => self.circle_edit_failed("circle-group-plain", cx),
+            Some(command) if command.verb == Verb::Group && super::ipad_card::group_is_plain(&self.live.graph, &pointed) => {
+                let why = super::ipad_card::plain_group_guide(&self.live.graph, &pointed);
+                self.circle_edit_failed(why, cx)
+            }
             // A group (分组, 编组, group) is shown and made as the button makes it, under a name no group has yet.
             Some(command) => {
                 let group = lasso::fresh_group_name(&self.live.graph, t("ipad-group-name"));

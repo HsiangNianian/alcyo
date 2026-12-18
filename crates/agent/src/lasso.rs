@@ -66,8 +66,8 @@ const WAYS: [Way; 10] = [
     Way { verb: || Verb::Mark("划掉"), zh: &["划掉", "画掉", "叉掉", "删除线"], en: &["strike", "cross out"], by_sound: false },
     Way { verb: || Verb::Group, zh: &["分组", "归一组", "放一组", "编组", "成一组", "分一组"], en: &["group"], by_sound: true },
     // Merging is making one topic, as typing it is: only by its own characters, and only ever to be confirmed.
-    Way { verb: || Verb::Join, zh: &["合并", "合成一个", "合为一个"], en: &["merge"], by_sound: false },
-    Way { verb: || Verb::Note(None), zh: &["备注", "批注", "写上", "注上", "加注"], en: &["note", "write"], by_sound: true },
+    Way { verb: || Verb::Join, zh: &["合并", "合成一个", "合为一个", "合併", "合成一個", "合為一個"], en: &["merge", "one topic"], by_sound: false },
+    Way { verb: || Verb::Note(None), zh: &["备注", "批注", "写上", "注上", "加注", "備註"], en: &["note", "write"], by_sound: true },
     Way { verb: || Verb::NewBoard, zh: &["新白板", "单独一张", "新的白板", "单独拿出来", "另一张板"], en: &["new board", "separate board", "own board"], by_sound: true },
     Way { verb: || Verb::Remove, zh: &["删掉", "删除", "去掉", "拿掉", "不要了"], en: &["remove", "delete"], by_sound: false },
 ];
@@ -324,15 +324,18 @@ pub fn typed(text: &str) -> Option<Typed> {
     // ASCII only, so each byte stays where it was in `t` and a place found in one is a place in the other.
     let lower = t.to_ascii_lowercase();
     // A note's words are its words, whatever they say ("备注：不要合并成一个主题"): [`command`] writes them.
-    if ["备注", "批注", "注上", "加注", "写上"].iter().any(|w| t.starts_with(w)) || ["note", "write"].iter().any(|w| lower.starts_with(w)) {
+    if ["备注", "批注", "注上", "加注", "写上", "備註"].iter().any(|w| t.starts_with(w)) || ["note", "write"].iter().any(|w| lower.starts_with(w)) {
         return None;
     }
     // Said not to before what it says ("不要改名为…", "don't make it one topic"): not done here. A name may hold
     // such words ("改名为不锈钢"): only what comes before counts.
     let negated = |before: &str| NOT_ZH.iter().any(|c| before.contains(*c)) || before.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric() && c != '\'').any(|w| NOT_EN.contains(&w));
-    let quoted = || t.split_once('「').and_then(|(_, rest)| rest.split_once('」')).map(|(q, _)| q.trim().to_string()).filter(|q| !q.is_empty());
-    let topic_at = ["一个主题", "一个话题", "同一个主题", "一个标题下"].iter().filter_map(|w| t.find(w)).min();
-    let joined_at = ["合", "并", "归", "放", "变", "成"].iter().filter_map(|w| t.find(w)).min();
+    // The name in 「」, or in English quotes (“Getting ready”).
+    let quoted = || {
+        [('「', '」'), ('“', '”'), ('"', '"')].iter().find_map(|(open, close)| t.split_once(*open).and_then(|(_, rest)| rest.split_once(*close)).map(|(q, _)| q.trim().to_string()).filter(|q| !q.is_empty()))
+    };
+    let topic_at = ["一个主题", "一个话题", "同一个主题", "一个标题下", "一個主題", "一個話題", "同一個主題", "一個標題下"].iter().filter_map(|w| t.find(w)).min();
+    let joined_at = ["合", "并", "併", "归", "歸", "放", "变", "變", "成"].iter().filter_map(|w| t.find(w)).min();
     let one_topic = match (topic_at, joined_at) {
         (Some(a), Some(b)) => Some(a.min(b)),
         _ => ["one topic", "single topic", "under a topic", "into a topic"].iter().filter_map(|w| lower.find(w)).min(),
@@ -340,7 +343,7 @@ pub fn typed(text: &str) -> Option<Typed> {
     if let Some(at) = one_topic {
         return (!negated(&t[..at])).then(|| Typed::OneTopic(quoted()));
     }
-    for lead in ["改名为", "改名成", "改名叫", "重命名为", "改叫", "名字改成", "名字改为"] {
+    for lead in ["改名为", "改名成", "改名叫", "重命名为", "改叫", "名字改成", "名字改为", "改名為", "重新命名為", "名字改為"] {
         if let Some((before, rest)) = t.split_once(lead) {
             if negated(before) {
                 return None;
@@ -354,7 +357,7 @@ pub fn typed(text: &str) -> Option<Typed> {
             if negated(&t[..at]) {
                 return None;
             }
-            let name = t[at + lead.len()..].trim().trim_matches(['"', '.']).trim().to_string();
+            let name = quoted().unwrap_or_else(|| t[at + lead.len()..].trim().trim_matches(['"', '“', '”', '.']).trim().to_string());
             return (!name.is_empty()).then_some(Typed::Rename(name));
         }
     }
@@ -541,6 +544,26 @@ mod tests {
 
     fn heard(text: &str) -> Option<Verb> {
         command(text, &["n7".to_string()]).map(|c| c.verb)
+    }
+
+    /// The examples the request's field and its guidance give are read as they say, in each language they are in.
+    #[test]
+    fn the_examples_shown_are_read_as_they_say() {
+        let topic = |name: &str| Some(Typed::OneTopic(Some(name.into())));
+        let rename = |name: &str| Some(Typed::Rename(name.into()));
+        assert_eq!(typed("合为一个主题「出门准备」"), topic("出门准备"));
+        assert_eq!(typed("改名为「出门准备」"), rename("出门准备"));
+        assert_eq!(typed("合為一個主題「出門準備」"), topic("出門準備"));
+        assert_eq!(typed("改名為「出門準備」"), rename("出門準備"));
+        assert_eq!(typed("one topic “Getting ready”"), topic("Getting ready"));
+        assert_eq!(typed("rename to “Getting ready”"), rename("Getting ready"));
+        assert_eq!(heard("备注：周五前完成"), Some(Verb::Note(Some("周五前完成".into()))));
+        assert_eq!(heard("備註：週五前完成"), Some(Verb::Note(Some("週五前完成".into()))));
+        assert_eq!(heard("note: due Friday"), Some(Verb::Note(Some("due Friday".into()))));
+        // Said: one topic, as the card's words name it, to be confirmed.
+        assert_eq!(heard("合为一个主题"), Some(Verb::Join));
+        assert_eq!(heard("make them one topic"), Some(Verb::Join));
+        assert_eq!(typed("備註：不要合為一個主題"), None, "a note's words are its words");
     }
 
     /// A circled title with lines two levels under it, not circled: Remove would take all three (`Op::D` takes all
