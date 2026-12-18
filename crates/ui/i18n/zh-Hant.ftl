@@ -1028,3 +1028,24 @@ vp-next = 下一步
 # RC flows: keeping the meeting's sound
 ipad-keep-sound = 隨會議保存聲音
 ipad-keep-sound-hint = 每小時約 10 MB，用於回放和匯出。從不上傳。
+
+# RC flows: speakers, renaming and merging
+ppl-saved-just-now = 剛剛儲存
+ppl-recognised-by-voice = 依聲紋認出
+ppl-save-as-person = 存為人員…
+ppl-not-saved = 未儲存
+speaker-merge-heading = 把 { $name } 併入…
+speaker-mark-on-board = 在板上標出
+speaker-rename-dots = 重新命名…
+speaker-merge-into = 併入
+ppl-in-this-meeting = 本場會議
+speaker-list-foot = 標出某位說話人時，板上會標出這個人的內容。
+speaker-move-line = 把這一句改給…
+speaker-rename-title = 為 { $name } 重新命名
+merge = 合併
+speaker-merge-title = 把 { $from } 併入 { $to }？
+speaker-merge-message = { $from } 會併入 { $to }，聲紋也一起合併。這一步無法復原。
+ppl-has-voiceprint = 有聲紋
+ppl-no-voiceprint-yet = 尚無聲紋
+ppl-expected = 已勾選，尚未發言
+ppl-no-voiceprint-short = 無聲紋

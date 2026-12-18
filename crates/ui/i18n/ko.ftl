@@ -1024,3 +1024,24 @@ vp-next = 다음
 # RC flows: keeping the meeting's sound
 ipad-keep-sound = 회의와 함께 소리 보관
 ipad-keep-sound-hint = 시간당 약 10MB, 다시 보기와 내보내기에 씁니다. 업로드하지 않습니다.
+
+# RC flows: speakers, renaming and merging
+ppl-saved-just-now = 방금 저장됨
+ppl-recognised-by-voice = 목소리로 알아봄
+ppl-save-as-person = 사람으로 저장…
+ppl-not-saved = 저장 안 됨
+speaker-merge-heading = { $name }을(를) 합칠 대상…
+speaker-mark-on-board = 보드에 표시
+speaker-rename-dots = 이름 변경…
+speaker-merge-into = 합치기
+ppl-in-this-meeting = 이 회의
+speaker-list-foot = 화자를 표시하는 동안 그 사람의 말이 보드에서 눈에 띕니다.
+speaker-move-line = 이 문장을 다른 화자로…
+speaker-rename-title = { $name } 이름 변경
+merge = 합치기
+speaker-merge-title = { $from }을(를) { $to }에 합칠까요?
+speaker-merge-message = { $from }은(는) 목소리까지 { $to }에 합쳐집니다. 되돌릴 수 없습니다.
+ppl-has-voiceprint = 성문 있음
+ppl-no-voiceprint-yet = 아직 성문 없음
+ppl-expected = 참석 예정, 아직 발언 없음
+ppl-no-voiceprint-short = 성문 없음

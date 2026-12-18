@@ -1128,3 +1128,24 @@ vp-next = Próximo
 # RC flows: keeping the meeting's sound
 ipad-keep-sound = Guardar o som com a reunião
 ipad-keep-sound-hint = Cerca de 10 MB por hora, para reprodução e exportação. Nunca é enviado.
+
+# RC flows: speakers, renaming and merging
+ppl-saved-just-now = salvo agora
+ppl-recognised-by-voice = reconhecido pela voz
+ppl-save-as-person = Salvar como pessoa…
+ppl-not-saved = não salvo
+speaker-merge-heading = Mesclar { $name } com…
+speaker-mark-on-board = Marcar no quadro
+speaker-rename-dots = Renomear…
+speaker-merge-into = Mesclar com
+ppl-in-this-meeting = Nesta reunião
+speaker-list-foot = Enquanto alguém está marcado, as falas dessa pessoa se destacam no quadro.
+speaker-move-line = Passar esta fala para…
+speaker-rename-title = Renomear { $name }
+merge = Mesclar
+speaker-merge-title = Mesclar { $from } com { $to }?
+speaker-merge-message = { $from } passa a fazer parte de { $to }, com a voz. Não dá para desfazer.
+ppl-has-voiceprint = tem impressão de voz
+ppl-no-voiceprint-yet = ainda sem impressão de voz
+ppl-expected = Esperado, ainda não ouvido
+ppl-no-voiceprint-short = sem impressão de voz

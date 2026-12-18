@@ -1024,3 +1024,24 @@ vp-next = 次へ
 # RC flows: keeping the meeting's sound
 ipad-keep-sound = 会議と一緒に音声を保存
 ipad-keep-sound-hint = 1 時間あたり約 10 MB。再生と書き出しに使い、アップロードはしません。
+
+# RC flows: speakers, renaming and merging
+ppl-saved-just-now = 保存したばかり
+ppl-recognised-by-voice = 声で識別
+ppl-save-as-person = 人物として保存…
+ppl-not-saved = 未保存
+speaker-merge-heading = { $name } を統合する先…
+speaker-mark-on-board = ボード上で示す
+speaker-rename-dots = 名前を変更…
+speaker-merge-into = 統合先
+ppl-in-this-meeting = この会議
+speaker-list-foot = 話者を示している間は、その人の発言がボード上で目立ちます。
+speaker-move-line = この発言の話者を変更…
+speaker-rename-title = { $name } の名前を変更
+merge = 統合
+speaker-merge-title = { $from } を { $to } に統合しますか？
+speaker-merge-message = { $from } は声紋ごと { $to } に統合されます。元に戻せません。
+ppl-has-voiceprint = 声紋あり
+ppl-no-voiceprint-yet = 声紋はまだありません
+ppl-expected = 参加予定、まだ発言なし
+ppl-no-voiceprint-short = 声紋なし
