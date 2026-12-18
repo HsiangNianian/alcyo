@@ -66,6 +66,13 @@ pub(super) fn circle_gap(last: Option<&CircleTail>, now: &CircleTail, start: f64
     (same && ear_gap > -2.0 && said_gap > 0.0 && (said_gap - ear_gap).abs() <= 20.0).then_some(last.said_end)
 }
 
+impl LassoCmd {
+    /// Only a draft's words so far: no sentence heard, nothing done.
+    pub(super) fn drafted_only(&self) -> bool {
+        self.sentence.is_none() && matches!(self.phase, Phase::Listening)
+    }
+}
+
 pub(super) enum Phase {
     /// The words are arriving.
     Listening,
@@ -744,7 +751,8 @@ impl Workbench {
         let ids = pointed.clone();
         let plain = group_is_plain(&self.live.graph, &pointed);
         let key = self.circle_key();
-        let voice = super::ipad_circle_edit::hears_voice(self.circle_voice, key, &pointed);
+        // On while it waits for the command; off again once it has had it, tapped again for another.
+        let voice = super::ipad_circle_edit::hears_voice(self.circle_voice, key, &pointed) && self.voice_take.armed();
         // Speech as the command for this circle is chosen here, and only for it; chosen again, it is the meeting's.
         let voice_chip = |on: bool| {
             div()
@@ -764,6 +772,8 @@ impl Workbench {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.circle_voice = if on { None } else { Some(key) };
+                    // From now, by when speech was said: none said before counts, queued or late.
+                    this.voice_take = if on { super::ipad_circle_edit::VoiceTake::Off } else { super::ipad_circle_edit::VoiceTake::Armed { at: this.live.now() } };
                     cx.notify();
                 }))
         };

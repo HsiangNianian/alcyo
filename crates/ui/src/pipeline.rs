@@ -23,7 +23,8 @@ pub enum Event {
     /// ([`SoundClock`]); none when that cannot be told.
     Spoken { meeting: u64, sentence: Sentence, said: Option<[u64; 2]> },
     /// What is being said, while it is said (#291): shown until the sentence it belongs to arrives.
-    Draft { meeting: u64, draft: alcyo_audio::Draft },
+    /// `said_from`: when its speech began on the meeting's clock, as a sentence's `said` is, when known.
+    Draft { meeting: u64, draft: alcyo_audio::Draft, said_from: Option<u64> },
     /// The file kept for a stretch of listening is finished: its name, how long it really is, and how long after it
     /// was begun the first sound came, in milliseconds ([`alcyo_meetings::Live::audio_kept`]).
     Kept { file: String, ms: f64, late_ms: f64 },
@@ -242,13 +243,17 @@ impl Pipeline {
             // The meeting of the sound the ear is hearing now: its sentences and drafts are said with it, whatever
             // meeting is open by the time they come.
             let hearing_for = Arc::new(AtomicU64::new(0));
+            // Where what the ear hears lies in its listening's samples, so a sentence is said when it was said, not
+            // when the ear got to it (loading, or behind); a draft too, which comes on the ear's own thread.
+            let clock = Arc::new(std::sync::Mutex::new(SoundClock::default()));
             let load = |speech: &Speech| match ear_for(&voice_models, speech) {
                 Ok((ear, with, note)) => {
                     let _ = tx.send(Event::Hearing { with, note });
-                    let (drafts, hearing_for) = (tx.clone(), hearing_for.clone());
+                    let (drafts, hearing_for, placed) = (tx.clone(), hearing_for.clone(), clock.clone());
                     let draft_with = alcyo_audio::DraftWith::ByLanguage(voice_models.folder_of(&format!("{}/encoder.int8.onnx", alcyo_audio::DRAFT_MODEL)));
                     Some(ear.drafts(draft_with, Box::new(move |draft| {
-                        let _ = drafts.send(Event::Draft { meeting: hearing_for.load(Ordering::SeqCst), draft });
+                        let said_from = placed.lock().ok().and_then(|c| c.said(draft.spoken_from, 0.0)).map(|[from, _]| from);
+                        let _ = drafts.send(Event::Draft { meeting: hearing_for.load(Ordering::SeqCst), draft, said_from });
                     })))
                 }
                 // Before any voice pack is here, that is said where listening starts, not as an error.
@@ -265,12 +270,9 @@ impl Pipeline {
             let mut wanted = EarWanted::new(speech);
             let mut ear: Option<Ear> = None;
             let mut hearing = Hearing::default();
-            // Where what the ear hears lies in its listening's samples, so a sentence is said when it was said, not
-            // when the ear got to it (loading, or behind).
-            let clock = std::rc::Rc::new(std::cell::RefCell::new(SoundClock::default()));
             let said_by = clock.clone();
             let mut heard = |sentence: Sentence| {
-                let said = said_by.borrow().said(sentence.start, sentence.seconds);
+                let said = said_by.lock().ok().and_then(|c| c.said(sentence.start, sentence.seconds));
                 let _ = tx.send(Event::Spoken { meeting: hearing_for.load(Ordering::SeqCst), sentence, said });
             };
             loop {
@@ -281,7 +283,7 @@ impl Pipeline {
                     }
                     // The old one goes first, so two sets of models are never loaded at once.
                     drop(ear.take());
-                    clock.borrow_mut().ear_gone();
+                    clock.lock().expect("the sound clock").ear_gone();
                     wanted.choose(speech);
                 }
                 match samples_rx.recv_timeout(Duration::from_millis(100)) {
@@ -296,17 +298,17 @@ impl Pipeline {
                             }
                         }
                         hearing_for.store(meeting, Ordering::SeqCst);
-                        clock.borrow_mut().listening(stream, began_ms);
+                        clock.lock().expect("the sound clock").listening(stream, began_ms);
                         // The first sound makes the ear; what comes while it loads waits in the queue, each piece with
                         // its meeting, so none is lost or heard as another meeting's.
                         if let Some(speech) = wanted.for_sound(ear.is_some()) {
                             ear = load(&speech);
                         }
                         if let Some(ear) = ear.as_mut() {
-                            clock.borrow_mut().ear_at(ear.samples_given());
+                            clock.lock().expect("the sound clock").ear_at(ear.samples_given());
                             ear.feed(&chunk, &mut heard);
                         }
-                        clock.borrow_mut().heard(chunk.len());
+                        clock.lock().expect("the sound clock").heard(chunk.len());
                     }
                     Ok(Input::End { stream }) => {
                         if hearing.end(stream) {
