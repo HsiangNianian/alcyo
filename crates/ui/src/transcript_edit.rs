@@ -400,6 +400,7 @@ impl Workbench {
             let nodes = if req.page == self.live.page() { req.traced.nodes.clone() } else { vec![] };
             let pending = Pending { edit: edit.edit, line: edit.line, page: req.page, scope: req.scope.clone(), nodes, items: req.traced.len(), before: req.board.clone() };
             if let Some(graph) = redraw::without_model(&req) {
+                let _owner = alcyo_diag::Owner::of(self.live.id()).enter();
                 alcyo_diag::event("board.redraw", serde_json::json!({ "ok": true, "edit": req.edit, "page": req.page, "change": format!("{:?}", req.change), "scope": req.scope.name(), "traced": req.traced.len(), "model": false, "before": req.board, "after": graph }));
                 self.board_followed(&pending, graph, false, cx);
                 continue;
