@@ -3327,6 +3327,7 @@ impl Workbench {
         self.live.change_board(graph.clone(), memory.clone());
         self.ink.borrow_mut().open(&graph, &memory);
         let history: Vec<alcyo_board::graph::Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        alcyo_diag::set_meeting(Some(self.live.id()));
         self.session().open(graph, history);
     }
 }
