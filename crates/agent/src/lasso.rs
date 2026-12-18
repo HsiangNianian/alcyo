@@ -315,12 +315,46 @@ pub enum Typed {
     OneTopic(Option<String>),
     /// Give the one circled thing this name.
     Rename(String),
-    /// A note beside the first circled, in these words exactly as typed: its prefix and a colon said it is one.
+    /// A note beside the first circled, in these words exactly as typed: its prefix said it is one.
     Note(String),
 }
 
-/// What says a typed request is a note, before a colon: the card's own words for one, in each script it knows.
+/// What says a typed request is a note, before its words: the card's own words for one, in each script it knows.
 const NOTE_LEADS: [&str; 8] = ["备注", "批注", "注上", "加注", "写上", "備註", "note", "write"];
+
+/// The words of a note typed with its lead (`NOTE_LEADS`): what follows it, past a colon or spaces, exactly as typed.
+/// An English lead is a word of its own ("note that…", "note: …", not "notebook"); a Chinese one may run straight on
+/// ("备注说明书…"). None when it is not such a lead, or nothing with a letter or digit follows.
+fn typed_note(t: &str, lower: &str) -> Option<Option<String>> {
+    let lead = NOTE_LEADS.iter().find(|lead| lower.starts_with(**lead))?;
+    let rest = &t[lead.len()..];
+    if lead.is_ascii() && rest.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '\'' || c == '-') {
+        return None;
+    }
+    let words = rest.trim_start();
+    let words = words.strip_prefix(['：', ':']).unwrap_or(words).trim();
+    Some(words.chars().any(char::is_alphanumeric).then(|| words.to_string()))
+}
+
+/// The one name quoted in `rest` (「」, “” or ""), if there is just one: more, and which is meant is not guessed.
+fn one_quoted(rest: &str) -> Result<Option<String>, ()> {
+    let mut found = vec![];
+    for (open, close) in [('「', '」'), ('“', '”'), ('"', '"')] {
+        let mut from = rest;
+        while let Some((_, after)) = from.split_once(open) {
+            let Some((q, next)) = after.split_once(close) else { break };
+            if !q.trim().is_empty() {
+                found.push(q.trim().to_string());
+            }
+            from = next;
+        }
+    }
+    match found.len() {
+        0 => Ok(None),
+        1 => Ok(found.pop()),
+        _ => Err(()),
+    }
+}
 
 /// Read a typed request that says to make the circled one topic ("把这两项合为一个主题", "make it one topic") or to
 /// rename it ("改名为登录与注册", "rename to Sign-in"). None for anything else, for [`command`] and the model.
@@ -328,14 +362,11 @@ pub fn typed(text: &str) -> Option<Typed> {
     let t = text.trim();
     // ASCII only, so each byte stays where it was in `t` and a place found in one is a place in the other.
     let lower = t.to_ascii_lowercase();
-    // A note typed as one, "备注：" or "note:": its words exactly as typed, whatever they say ("备注：不要合并成一个主题",
-    // "备注：删掉旧版"), nothing taken off their start or end nor cut short, as speech's words are (note_words would
-    // make 说明书 明书). Without the colon, a note's words are still its words: [`command`] writes them, as said.
-    for lead in NOTE_LEADS {
-        if lower.starts_with(lead) {
-            let words = t[lead.len()..].trim_start().strip_prefix(['：', ':']).map(str::trim);
-            return words.filter(|w| !w.is_empty()).map(|w| Typed::Note(w.to_string()));
-        }
+    // A note typed as one, "备注：", "备注 ", "备注…" or "note that…": its words exactly as typed, whatever they say
+    // ("备注：不要合并成一个主题", "备注：删掉旧版"), nothing taken off their start or end nor cut short, as speech's words
+    // are (note_words would make 说明书 明书). A lead with nothing after it is the card's Note: [`command`] writes it.
+    if let Some(note) = typed_note(t, &lower) {
+        return note.map(Typed::Note);
     }
     // Said not to before what it says ("不要改名为…", "don't make it one topic"): not done here. A name may hold
     // such words ("改名为不锈钢"): only what comes before counts.
@@ -350,28 +381,26 @@ pub fn typed(text: &str) -> Option<Typed> {
         (Some(a), Some(b)) => Some(a.min(b)),
         _ => ["one topic", "single topic", "under a topic", "into a topic"].iter().filter_map(|w| lower.find(w)).min(),
     };
-    if let Some(at) = one_topic {
+    // Renaming, where it is said before any one topic: the new name may be those words (改名为「合为一个主题」).
+    const RENAME_ZH: [&str; 10] = ["改名为", "改名成", "改名叫", "重命名为", "改叫", "名字改成", "名字改为", "改名為", "重新命名為", "名字改為"];
+    const RENAME_EN: [&str; 3] = ["rename to ", "rename it to ", "call it "];
+    let rename = RENAME_ZH.iter().filter_map(|lead| t.find(lead).map(|at| (at, at + lead.len()))).chain(RENAME_EN.iter().filter_map(|lead| lower.find(lead).map(|at| (at, at + lead.len())))).min();
+    if let Some(at) = one_topic.filter(|at| rename.is_none_or(|(r, _)| *at < r)) {
         return (!negated(&t[..at])).then(|| Typed::OneTopic(quoted()));
     }
-    for lead in ["改名为", "改名成", "改名叫", "重命名为", "改叫", "名字改成", "名字改为", "改名為", "重新命名為", "名字改為"] {
-        if let Some((before, rest)) = t.split_once(lead) {
-            if negated(before) {
-                return None;
-            }
-            let name = quoted().unwrap_or_else(|| rest.trim().trim_matches(['：', ':', '“', '”', '"', '。']).trim().to_string());
-            return (!name.is_empty()).then_some(Typed::Rename(name));
-        }
+    let (at, end) = rename?;
+    if negated(&t[..at]) {
+        return None;
     }
-    for lead in ["rename to ", "rename it to ", "call it "] {
-        if let Some(at) = lower.find(lead) {
-            if negated(&t[..at]) {
-                return None;
-            }
-            let name = quoted().unwrap_or_else(|| t[at + lead.len()..].trim().trim_matches(['"', '“', '”', '.']).trim().to_string());
-            return (!name.is_empty()).then_some(Typed::Rename(name));
-        }
-    }
-    None
+    // The name after the lead: the one quoted there, whatever was quoted before it (「A」改名为「B」); more than one
+    // there, none is guessed; else its words, without the colon, quotes or full stop round them.
+    let rest = &t[end..];
+    let name = match one_quoted(rest) {
+        Ok(Some(name)) => name,
+        Ok(None) => rest.trim().trim_matches(['：', ':', '“', '”', '"', '。', '.']).trim().to_string(),
+        Err(()) => return None,
+    };
+    (!name.is_empty()).then_some(Typed::Rename(name))
 }
 
 /// What a command over a circle, said or typed, is asked with: the circled things' own words and the request, nothing else of
@@ -477,6 +506,42 @@ mod tests {
     /// A note typed as one keeps its words as typed (a note_words of them made 说明书 明书): no lead word, end mark or
     /// length taken, in Chinese, either script, English; one telling to delete or merge is a note, not done. Without
     /// a colon, or with nothing after it, it is read as before.
+    /// A note's lead with a space or nothing after it (a Chinese one), or an English one as a word, keeps the words as
+    /// typed as the colon does: no 说 or that taken, no end mark, nothing cut. Not "notebook", not nothing but spaces
+    /// or marks after it, which are the card's Note as ever.
+    #[test]
+    fn a_typed_note_without_a_colon_keeps_its_words_too() {
+        let note = |t: &str| typed(t);
+        assert_eq!(note("备注 说明书要放在抽屉里。"), Some(Typed::Note("说明书要放在抽屉里。".into())));
+        assert_eq!(note("备注说明书要放在抽屉里"), Some(Typed::Note("说明书要放在抽屉里".into())));
+        assert_eq!(note("備註說明書放抽屜"), Some(Typed::Note("說明書放抽屜".into())));
+        assert_eq!(note("note that is the manual, in the drawer."), Some(Typed::Note("that is the manual, in the drawer.".into())));
+        assert_eq!(note("Write saying hi"), Some(Typed::Note("saying hi".into())));
+        let long = "说明书和保修卡都要放在第二个抽屉里，钥匙交给前台，周五之前再核对一遍型号与数量，缺的找采购补齐。";
+        assert_eq!(note(&format!("备注 {long}")), Some(Typed::Note(long.into())), "not cut at 40");
+        assert_eq!(note("notebook on the shelf"), None, "not the word note");
+        assert_eq!(note("noted"), None);
+        assert_eq!(note("备注"), None, "nothing after it: the card's Note");
+        assert_eq!(note("备注 。。"), None);
+        assert_eq!(note("note :"), None);
+        assert!(matches!(command("备注", &["n2".into()]).map(|c| c.verb), Some(Verb::Note(None))));
+    }
+
+    /// A rename takes the name after its lead: one quoted there, even words that make one topic, and not an old name
+    /// quoted before it; two quoted after it, none is guessed. One topic said first is still one topic.
+    #[test]
+    fn a_typed_rename_takes_the_name_after_its_lead() {
+        assert_eq!(typed("改名为「合为一个主题」"), Some(Typed::Rename("合为一个主题".into())));
+        assert_eq!(typed("改名为「说明书」"), Some(Typed::Rename("说明书".into())));
+        assert_eq!(typed("「A」改名为「B」"), Some(Typed::Rename("B".into())));
+        assert_eq!(typed("把“旧版”改名为“新版”。"), Some(Typed::Rename("新版".into())));
+        assert_eq!(typed("「A」改名为B"), Some(Typed::Rename("B".into())));
+        assert_eq!(typed("rename to “One topic”"), Some(Typed::Rename("One topic".into())));
+        assert_eq!(typed("改名为「B」或「C」"), None, "two names: not guessed");
+        assert_eq!(typed("合为一个主题，改名为「出门准备」"), Some(Typed::OneTopic(Some("出门准备".into()))), "one topic said first");
+        assert_eq!(typed("不要改名为「合为一个主题」"), None);
+    }
+
     #[test]
     fn a_typed_note_keeps_its_words_as_typed() {
         let note = |t: &str| typed(t);
@@ -491,7 +556,7 @@ mod tests {
         assert_eq!(note("NOTE:remove the old one"), Some(Typed::Note("remove the old one".into())));
         let long = "说明书和保修卡都要放在第二个抽屉里，钥匙交给前台，周五之前再核对一遍型号与数量，缺的找采购补齐。";
         assert_eq!(note(&format!("备注：{long}")), Some(Typed::Note(long.into())), "not cut at 40");
-        assert_eq!(note("备注说明书"), None, "no colon: as said");
+        assert_eq!(note("备注说明书"), Some(Typed::Note("说明书".into())), "no colon: its words too");
         assert!(matches!(command("备注说明书", &["n2".into()]).map(|c| c.verb), Some(Verb::Note(_))));
         assert_eq!(note("备注："), None, "nothing after it");
         assert_eq!(note("notes: x"), None);
