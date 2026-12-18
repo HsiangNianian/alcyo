@@ -2135,6 +2135,27 @@ pub(super) fn row_key<T: std::hash::Hash>(value: &T) -> u64 {
     hasher.finish()
 }
 
+/// The transcript's list, noting in `scrolled` each time the reader scrolls it ([`Workbench::transcript_scrolled`]).
+fn transcript_list(scrolled: &Rc<Cell<bool>>) -> gpui_kit::ListState {
+    let list = gpui_kit::ListState::new(0, gpui_kit::ListAlignment::Top, px(240.));
+    let scrolled = scrolled.clone();
+    list.set_scroll_handler(move |_, _, _| scrolled.set(true));
+    list
+}
+
+/// Whether the transcript follows its newest line, from whether it did (`follow`), its rows, whether the reader has
+/// scrolled it since (`scrolled`) and, if so, how far it then sits from its end (`gap`, none until laid out); and
+/// whether that scroll was taken into account. Nothing but the reader's own scrolling changes it.
+fn transcript_follows(follow: bool, items: usize, scrolled: bool, gap: Option<Pixels>) -> (bool, bool) {
+    if items <= 1 {
+        return (true, scrolled);
+    }
+    match (scrolled, gap) {
+        (true, Some(gap)) => (gap <= px(24.), true),
+        _ => (follow, false),
+    }
+}
+
 fn scroll_list() -> gpui_kit::ListState {
     gpui_kit::ListState::new(0, gpui_kit::ListAlignment::Top, px(240.))
 }
@@ -2296,6 +2317,12 @@ struct Workbench {
     /// The speaker under the pointer, whose contributions stand out on the board.
     speaker_hovered: Option<String>,
     transcript_scroll: gpui_kit::ListState,
+    /// The reader scrolled the transcript themselves (a wheel, a touch or a drag: the list's own scroll events) since
+    /// whether it follows was last decided. Only that moves it off the newest line: a line typed in, a draft growing or
+    /// lines coming faster than the list is laid out make the gap to the end grow too, and once taken for the reader
+    /// scrolling back, the transcript stopped following for good with nobody touching it (a long meeting heard from a
+    /// file, 2026-12-18: the file at L196, the screen at L73 for six minutes).
+    transcript_scrolled: Rc<Cell<bool>>,
     transcript_focus_row: Option<usize>,
     /// Whether new transcript lines should keep the list at the tail, preserved while the list is hidden.
     transcript_follow: bool,
@@ -2974,13 +3001,17 @@ impl Workbench {
         Some((footer.bottom() + padding - list.viewport_bounds().bottom()).max(px(0.)))
     }
 
+    /// Whether the transcript keeps its newest line in view: decided anew from where it sits only when the reader has
+    /// scrolled it since ([`Workbench::transcript_scrolled`]), so they are never pulled back from reading, and follow
+    /// again once they scroll to the end themselves.
     fn near_transcript_tail(&mut self) -> bool {
-        if self.transcript_scroll.item_count() <= 1 {
-            self.transcript_follow = true;
-        } else if let Some(gap) = self.transcript_tail_gap() {
-            self.transcript_follow = gap <= px(24.);
+        let scrolled = self.transcript_scrolled.get();
+        let (follow, decided) = transcript_follows(self.transcript_follow, self.transcript_scroll.item_count(), scrolled, if scrolled { self.transcript_tail_gap() } else { None });
+        self.transcript_follow = follow;
+        if decided {
+            self.transcript_scrolled.set(false);
         }
-        self.transcript_follow
+        follow
     }
 
     fn follow_transcript(&self, reduce_motion: bool) -> bool {
@@ -3002,7 +3033,7 @@ impl Workbench {
         }
     }
 
-    fn reveal_transcript_line(&self, line: usize) {
+    fn reveal_transcript_line(&mut self, line: usize) {
         if line < self.transcript_scroll.item_count()
             && !self.transcript_scroll.bounds_for_item(line).is_some_and(|bounds| {
                 let viewport = self.transcript_scroll.viewport_bounds();
@@ -3011,6 +3042,8 @@ impl Workbench {
         {
             // The target can be outside the measured part of the list.
             self.transcript_scroll.scroll_to(gpui_kit::ListOffset { item_ix: line, offset_in_item: px(0.) });
+            // Taken there to read an earlier line: the next lines do not take the reader away from it.
+            self.transcript_follow = line + 2 >= self.transcript_scroll.item_count();
         }
     }
 
@@ -3767,6 +3800,11 @@ impl Workbench {
             changed = true;
         }
         changed |= self.lasso_tick();
+        // The reader scrolled back while a line was being typed in or a draft grew: neither pulls them down again.
+        if !self.near_transcript_tail() {
+            self.draft_follow = false;
+            self.typing.iter_mut().for_each(|t| t.follow = false);
+        }
         if self.draft.is_some() && self.draft_follow && self.typing.is_empty() {
             changed |= self.follow_transcript(cx.reduce_motion());
         }
@@ -5405,6 +5443,7 @@ impl Workbench {
         self.transcript_scroll.reset(0);
         self.transcript_focus_row = None;
         self.transcript_follow = true;
+        self.transcript_scrolled.set(false);
         self.live = live;
         self.live.adopt_summary_source(&fingerprint_of(&self.live));
         self.show_page_image();
@@ -11087,6 +11126,9 @@ impl Workbench {
             if follow && self.typing.is_empty() {
                 self.transcript_scroll.scroll_to_end();
             }
+        } else if follow && self.typing.is_empty() && self.draft.is_none() && self.transcript_tail_gap().is_some_and(|gap| gap > px(1.)) {
+            // Following, and a line grew below the fold (its drawing note, its timing) or the panel came back: to the end.
+            self.transcript_scroll.scroll_to_end();
         }
         let focus_row = self.edit.editing.as_ref().filter(|(i, _)| ipad && editable && *i < shown_lines);
         let focused_index = focus_row.map(|(i, _)| *i);
@@ -13452,6 +13494,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 if let Some(store) = &store {
                     let _ = store.remember_opened(live.id());
                 }
+                let transcript_scrolled = Rc::new(Cell::new(false));
                 let mut workbench = Workbench {
                     people,
                     scenes,
@@ -13540,7 +13583,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     map_moved: false,
                     speaker_hovered: None,
                     library_scroll: VirtualList::new(),
-                    transcript_scroll: gpui_kit::ListState::new(0, gpui_kit::ListAlignment::Top, px(240.)),
+                    transcript_scroll: transcript_list(&transcript_scrolled),
+                    transcript_scrolled,
                     transcript_focus_row: None,
                     transcript_follow: true,
                     jumped_line: None,
@@ -13932,6 +13976,34 @@ mod switch_tests {
 #[cfg(test)]
 mod tests {
     use super::{bar_speakers, dock_plan, encloses, erased, owner_of, page_ranges, zoomed, Mic, View, MAX_ZOOM};
+
+    /// A long meeting heard from a file stopped following at L73 while the file went on to L196, nobody touching it
+    /// (2026-12-18): lines typed in and coming fast made the gap to the end grow, which was taken for the reader
+    /// scrolling back. Only the reader's own scrolling decides now.
+    #[test]
+    fn only_the_reader_scrolling_stops_the_transcript_following() {
+        use super::transcript_follows;
+        use gpui_kit::px;
+        // Lines arriving fast, typed in, the list not yet laid out or far behind: it keeps following.
+        let mut follow = true;
+        for gap in [None, Some(px(300.)), Some(px(2000.)), Some(px(0.))] {
+            let (now, decided) = transcript_follows(follow, 120, false, gap);
+            assert!(now && !decided, "{gap:?}");
+            follow = now;
+        }
+        // The reader scrolls up: it stops, and stays put however much comes after.
+        let (follow, decided) = transcript_follows(follow, 120, true, Some(px(800.)));
+        assert!(!follow && decided);
+        for gap in [Some(px(900.)), None, Some(px(10.))] {
+            assert_eq!(transcript_follows(follow, 140, false, gap), (false, false), "{gap:?}");
+        }
+        // Their scroll counts once the list is laid out (a hidden panel has no gap yet).
+        assert_eq!(transcript_follows(false, 140, true, None), (false, false));
+        // Scrolled back to the end themselves: it follows again.
+        assert_eq!(transcript_follows(false, 140, true, Some(px(12.))), (true, true));
+        // A new or reopened meeting, with a line or none: it follows.
+        assert_eq!(transcript_follows(false, 1, false, None), (true, false));
+    }
 
     #[test]
     fn desktop_map_avoids_writing_in_the_zoomed_view() {
