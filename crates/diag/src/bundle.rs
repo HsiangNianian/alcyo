@@ -633,7 +633,7 @@ mod tests {
     #[test]
     fn a_bundle_holds_the_whole_meeting() {
         let dir = scratch("whole");
-        let (input, _) = sample(&dir);
+        let (input, t0) = sample(&dir);
         let out = dir.join("out.zip");
         let written = write(&input, &Options::default(), &out).unwrap();
         // To look at one, or try `alcyo-tools diag` on it.
