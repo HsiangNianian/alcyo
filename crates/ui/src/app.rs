@@ -14454,7 +14454,13 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 }
                 cx.subscribe_in(&speaker_name, window, |this: &mut Workbench, _, event, window, cx| {
                     if matches!(event, InputEvent::PressEnter { .. }) {
-                        this.rename_speaker(window, cx);
+                        // On the iPad the field is the Rename alert's: Return is its own rename, never the speaker
+                        // chosen on the panel, never a merge. The desktop's panel as ever.
+                        if crate::platform::ipad_layout() {
+                            this.speaker_alert_return(window, cx);
+                        } else {
+                            this.rename_speaker(window, cx);
+                        }
                     }
                 })
                 .detach();

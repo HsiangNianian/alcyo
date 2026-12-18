@@ -46,6 +46,15 @@ pub(crate) fn rename_answer(names: &[String], from: &str, typed: &str) -> Rename
     }
 }
 
+/// Return in the Rename alert's field: whom it renames, only when the alert's Rename would (`rename_answer`), and only
+/// the speaker that alert is for, still in the meeting, and only while it can be edited. A name someone already has
+/// is a merge, made only by tapping Merge; an empty or the same name, no alert, or a Merge alert: nothing. Never the
+/// speaker chosen on the desktop's panel, whom Return there renames.
+pub(crate) fn return_renames(names: &[String], alert: Option<&SpeakerAlert>, typed: &str, editable: bool) -> Option<String> {
+    let Some(SpeakerAlert::Rename(from)) = alert else { return None };
+    (editable && names.contains(from) && rename_answer(names, from, typed) == RenameAnswer::Rename).then(|| from.clone())
+}
+
 /// Whom `from` can be merged into: everyone else, in the order they first spoke.
 pub(crate) fn merge_targets(names: &[String], from: &str) -> Vec<String> {
     names.iter().filter(|n| *n != from).cloned().collect()
@@ -115,6 +124,28 @@ impl Workbench {
             cx.notify();
         } else {
             self.choose_speaker(name, window, cx);
+        }
+    }
+
+    /// The alert's answer, tapped, or Return in its field for a plain rename (`return_renames`): the alert goes and
+    /// the change is made, as one.
+    fn speaker_alert_answer(&mut self, go: &SpeakerAlert, window: &mut Window, cx: &mut Context<Self>) {
+        self.speaker_alert = None;
+        match go {
+            SpeakerAlert::Rename(from) => {
+                let to = self.speaker_name.read(cx).value().to_string();
+                self.rename_speaker_to(from, &to, window, cx);
+            }
+            SpeakerAlert::Merge(from, to) => self.rename_speaker_to(from, to, window, cx),
+        }
+        cx.notify();
+    }
+
+    /// Return in the iPad's speaker name field: the Rename alert's own rename, or nothing (`return_renames`).
+    pub(super) fn speaker_alert_return(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.speaker_name.read(cx).value().to_string();
+        if let Some(from) = return_renames(&self.live.speakers(), self.speaker_alert.as_ref(), &typed, self.editable()) {
+            self.speaker_alert_answer(&SpeakerAlert::Rename(from), window, cx);
         }
     }
 
@@ -430,17 +461,7 @@ impl Workbench {
                     .child(answer("speaker-alert-cancel", t("cancel"), p.accent, false).on_click(close))
                     .child(div().w(px(1.)).bg(rgb(p.line)))
                     .child(answer("speaker-alert-go", action, if danger { p.danger } else { p.accent }, true).when(!enabled, |d| d.opacity(0.35)).when(enabled, |d| {
-                        d.on_click(cx.listener(move |this, _, window, cx| {
-                            this.speaker_alert = None;
-                            match &go {
-                                SpeakerAlert::Rename(from) => {
-                                    let to = this.speaker_name.read(cx).value().to_string();
-                                    this.rename_speaker_to(from, &to, window, cx);
-                                }
-                                SpeakerAlert::Merge(from, to) => this.rename_speaker_to(from, to, window, cx),
-                            }
-                            cx.notify();
-                        }))
+                        d.on_click(cx.listener(move |this, _, window, cx| this.speaker_alert_answer(&go, window, cx)))
                     })),
             );
         Some(
@@ -537,6 +558,25 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
+    /// Return in the Rename alert's field renames the speaker the alert is for, as its Rename does, and nothing else:
+    /// not a name someone has (Merge is only tapped), not an empty or the same name, not with no alert or a Merge
+    /// alert up, not a speaker gone meanwhile, not when the meeting cannot be edited.
+    #[test]
+    fn return_renames_only_the_alerts_speaker_and_never_merges() {
+        use super::{return_renames, SpeakerAlert};
+        let names: Vec<String> = ["Speaker 1", "Speaker 2", "Ann"].iter().map(|s| s.to_string()).collect();
+        let rename = SpeakerAlert::Rename("Speaker 1".into());
+        assert_eq!(return_renames(&names, Some(&rename), " Bo ", true), Some("Speaker 1".into()));
+        assert_eq!(return_renames(&names, Some(&rename), "Ann", true), None, "a merge: only by tapping Merge");
+        assert_eq!(return_renames(&names, Some(&rename), "Speaker 2", true), None);
+        assert_eq!(return_renames(&names, Some(&rename), "  ", true), None, "empty");
+        assert_eq!(return_renames(&names, Some(&rename), "Speaker 1", true), None, "the same name");
+        assert_eq!(return_renames(&names, Some(&rename), "Bo", false), None, "read only");
+        assert_eq!(return_renames(&names, None, "Bo", true), None, "no alert: never the panel's chosen speaker");
+        assert_eq!(return_renames(&names, Some(&SpeakerAlert::Merge("Speaker 1".into(), "Ann".into())), "Bo", true), None);
+        assert_eq!(return_renames(&names, Some(&SpeakerAlert::Rename("Speaker 9".into())), "Bo", true), None, "gone meanwhile");
+    }
+
     use super::*;
 
     fn names(list: &[&str]) -> Vec<String> {
