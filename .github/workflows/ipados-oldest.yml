@@ -5,8 +5,24 @@ name: iPadOS 17 launch
 # iOS 17.4 simulator, the newest without UIKit's 17.5 additions. The hosted runners carry no iOS 17 simulator, so it
 # is downloaded (some 7 GB), and this is run by hand, after a change to the iPad platform code or to what it links:
 #   gh workflow run ipados-oldest.yml --ref <branch>
+#
+# With wav: true (qa/ipad-wav-rc only, never merged, run by hand), it instead checks the WAV export on an iPad mini 6
+# in landscape (1133×744), the interface in Simplified Chinese: in the simulator's sandbox, a made-up meeting with a
+# made-up recording (a 3 s tone, kept as listening keeps sound; no microphone, no real meeting), the export panel's
+# WAV row, the export started as tapping it starts it (start_export(Wav)) and the system's share sheet it brings up.
+# No share target is chosen and no permission granted. The app's own check (crates/ui/src/qa_wav.rs, simulator
+# builds only) reads the WAV back and names three screenshots: the WAV row before the tap, the sheet twice after.
+#   gh workflow run ipados-oldest.yml --ref qa/ipad-wav-rc -f wav=true
 on:
   workflow_dispatch:
+    inputs:
+      wav:
+        description: Check the WAV export and its share sheet on an iPad simulator, in landscape, in Simplified Chinese
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   launch:
@@ -56,8 +72,10 @@ jobs:
           codesign --force --sign - "$app/Frameworks/SherpaOnnxC.framework"
           codesign --force --sign - "$app"
       - name: Get an iOS 17.4 simulator
+        if: ${{ !inputs.wav }}
         run: xcrun simctl list runtimes | grep -q 'iOS 17\.4' || xcodebuild -downloadPlatform iOS -buildVersion 17.4
       - name: Start the app on it
+        if: ${{ !inputs.wav }}
         run: |
           udid=$(xcrun simctl create oldest com.apple.CoreSimulator.SimDeviceType.iPad-mini-6th-generation com.apple.CoreSimulator.SimRuntime.iOS-17-4)
           xcrun simctl boot "$udid"
@@ -77,6 +95,110 @@ jobs:
             xcrun simctl spawn "$udid" log show --last 2m --style compact --predicate 'process == "alcyo"' | grep -iE 'exception|selector|terminat|abort|panic|dyld' | head -40 || true
             exit 1
           fi
+      - name: The WAV export and its share sheet, in landscape
+        if: ${{ inputs.wav }}
+        run: |
+          # The newest iOS 17 or later the runner has; else 17.4, fetched as the launch check fetches it.
+          pick() { xcrun simctl list runtimes | grep -E '^iOS (1[7-9]|2[0-9])\.' | grep -v unavailable | tail -1 | sed 's/.* - //'; }
+          runtime=$(pick)
+          if [ -z "$runtime" ]; then xcodebuild -downloadPlatform iOS -buildVersion 17.4; runtime=$(pick); fi
+          echo "runtime: $runtime"
+          udid=$(xcrun simctl create qa-wav com.apple.CoreSimulator.SimDeviceType.iPad-mini-6th-generation "$runtime")
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b > /dev/null
+          xcrun simctl spawn "$udid" defaults write -g AppleLanguages -array zh-Hans en
+          xcrun simctl spawn "$udid" defaults write -g AppleLocale zh_CN
+          # This run's copy only, never the package: landscape alone and full screen, so the app opens at 1133×744.
+          app=sim/Payload/Alcyo.app
+          /usr/libexec/PlistBuddy -c 'Delete :UISupportedInterfaceOrientations~ipad' \
+            -c 'Add :UISupportedInterfaceOrientations~ipad array' \
+            -c 'Add :UISupportedInterfaceOrientations~ipad:0 string UIInterfaceOrientationLandscapeLeft' \
+            -c 'Add :UISupportedInterfaceOrientations~ipad:1 string UIInterfaceOrientationLandscapeRight' "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Delete :UIRequiresFullScreen' "$app/Info.plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c 'Add :UIRequiresFullScreen bool true' "$app/Info.plist"
+          codesign --force --sign - "$app"
+          xcrun simctl install "$udid" "$app"
+          # Nothing is granted: microphone and speech recognition stay as a new simulator has them, so a prompt, if the
+          # app asked, would be in the screenshots and the system's log.
+          # Its own data folder, new and empty but for the note that the first run is done; the made-up meeting is made
+          # there by the check. Its own settings folder, with the interface in Simplified Chinese and nothing else.
+          data="$(xcrun simctl get_app_container "$udid" app.alcyo.board data)/Library/Application Support/qa-wav"
+          mkdir -p "$data" && touch "$data/first-run-done"
+          config="$(dirname "$data")/qa-wav-config"
+          mkdir -p "$config" && echo '{"interfaceLanguage":"zh-Hans"}' > "$config/remote.json"
+          SIMCTL_CHILD_ALCYO_QA_WAV=1 SIMCTL_CHILD_ALCYO_DATA="$data" SIMCTL_CHILD_ALCYO_CONFIG="$config" \
+            xcrun simctl launch --console-pty "$udid" app.alcyo.board > wav.log 2>&1 &
+          for _ in $(seq 60); do grep -qE '"qa_wav"|app\.alcyo\.board: [0-9]' wav.log && break; sleep 5; done
+          # Each look names a screenshot, taken here as soon as it is seen; "shot-<name>" is then left in the data
+          # folder, and only then (and at least three seconds after the look, by the app's clock) does the app take
+          # its next step. Up to 210 s for each picture and 90 s for the sheet: 15 minutes in all, by the monotonic clock.
+          now() { python3 -I -c 'import time; print(int(time.monotonic()))'; }
+          shots_from=$(now)
+          end=$((shots_from + 900))
+          while [ "$(now)" -lt $end ]; do
+            sleep 1
+            for shot in $(grep -o '"shot":"[^"]*"' wav.log | cut -d'"' -f4 | awk '!seen[$0]++'); do
+              [ -f "wav-$shot.png" ] && continue
+              begun=$(($(now) - shots_from))
+              if xcrun simctl io "$udid" screenshot "wav-$shot.png" > /dev/null 2>&1 && [ -s "wav-$shot.png" ]; then
+                touch "$data/shot-$shot"
+                echo "screenshot $shot: begun ${begun}s, saved $(($(now) - shots_from))s, ack shot-$shot written"
+              else
+                rm -f "wav-$shot.png"
+                echo "screenshot $shot: begun ${begun}s, failed at $(($(now) - shots_from))s, no ack; tried again"
+              fi
+            done
+            grep -q '"qa_wav":"done"' wav.log && break
+          done
+          echo "screenshots: $(($(now) - shots_from))s in all"
+          echo "--- measured at each step ---"
+          grep '"qa_wav"' wav.log || true
+          # The files to look at again: the WAV exported, the recording kept (Opus), the tone as made; with SHA-256.
+          python3 -I - wav.log <<'PY'
+          import json, shutil, sys
+          for line in open(sys.argv[1], errors="replace"):
+              line = line.strip()
+              if not line.startswith('{"qa_wav"'):
+                  continue
+              try:
+                  said = json.loads(line)
+              except ValueError:
+                  continue
+              found = said.get("found") or {}
+              for key, name in (("kept", "wav-kept.opus"),):
+                  if said.get(key):
+                      shutil.copyfile(said[key], name)
+              if found.get("exported"):
+                  shutil.copyfile(found["exported"], "wav-exported.wav")
+          PY
+          cp "$data/qa-wav-tone-as-made.wav" wav-tone-as-made.wav 2>/dev/null || true
+          shasum -a 256 wav-exported.wav wav-kept.opus wav-tone-as-made.wav 2>&1 | tee wav-files.txt || true
+          afinfo wav-exported.wav 2>&1 | tee -a wav-files.txt || true
+          failed=0
+          expected="01-wav-row 02-sheet 03-sheet-settled"
+          asked=$(grep '"qa_wav"' wav.log | grep -v '"shot ack"' | grep -o '"shot":"[^"]*"' | cut -d'"' -f4 | tr '\n' ' ' | sed 's/ $//')
+          [ "$asked" = "$expected" ] || { echo "::error::NOT VERIFIED: looks were \"$asked\", not \"$expected\""; failed=1; }
+          for shot in $expected; do
+            [ -s "wav-$shot.png" ] || { echo "::error::NOT VERIFIED: no screenshot for step $shot"; failed=1; }
+            grep '"shot ack"' wav.log | grep "\"shot\":\"$shot\"" | grep -q '"ack":true' || { echo "::error::NOT VERIFIED: the app did not have screenshot $shot before its next step"; failed=1; }
+          done
+          [ -s wav-exported.wav ] || { echo "::error::NOT VERIFIED: no exported WAV to keep"; failed=1; }
+          # Neither the microphone nor speech recognition asked for while a meeting was only made and exported.
+          xcrun simctl spawn "$udid" log show --last 20m --style compact --predicate 'subsystem == "com.apple.TCC"' > tcc.log 2>&1 || true
+          if grep -iE 'Microphone|SpeechRecognition' tcc.log | grep -iE 'alcyo' | grep -qviE 'preflight'; then
+            echo "::error::the microphone or speech recognition was asked for"
+            grep -iE 'Microphone|SpeechRecognition' tcc.log | head -20
+            failed=1
+          fi
+          if ! grep -q '"qa_wav":"done"' wav.log; then
+            echo "::error::NOT VERIFIED: the check did not finish; see wav.log and the screenshots"
+            failed=1
+          elif ! grep '"qa_wav":"done"' wav.log | grep -q '"all":"verified"'; then
+            echo "::error::$(grep '"qa_wav":"done"' wav.log)"
+            failed=1
+          fi
+          echo "::notice::simulated: the export was started as tapping the WAV row starts it; the share sheet was left with no target chosen"
+          exit $failed
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -84,5 +206,12 @@ jobs:
           path: |
             launch.log
             shot.png
+            wav.log
+            wav-*.png
+            wav-exported.wav
+            wav-kept.opus
+            wav-tone-as-made.wav
+            wav-files.txt
+            tcc.log
           if-no-files-found: ignore
           retention-days: 7

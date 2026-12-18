@@ -1,0 +1,357 @@
+//! A one-off check on the iOS simulator only, never in an app anyone installs (qa/ipad-wav-rc, never merged): with
+//! `ALCYO_QA_WAV=1` set (the ipados-oldest workflow's wav run), in the sandbox's own data folder, a made-up meeting is
+//! made as New meeting makes it, given made-up lines and a recording kept as listening keeps one (the app's own
+//! `Keeper`), but of a made-up tone of a fixed length, nobody's voice and no microphone; the export panel is opened,
+//! its WAV row looked at, and the export started as tapping that row starts it (`start_export(Wav)`): the path iOS
+//! answers, the WAV written from the kept file, and the system's share sheet (UIActivityViewController) presented over
+//! the window. No share target is chosen: the sheet is looked at twice and left as it is.
+//!
+//! Each look prints what it found and names the screenshot taken of it; the next step waits for the workflow to have
+//! saved that picture (`shot-<name>` in the data folder), as the keyboard and Pencil checks do. The WAV is read back:
+//! its header, its length against the tone's, that it is not silent; the kept file is compared, byte for byte, with
+//! itself before the export. Nothing of the product's paths is changed here.
+
+use super::*;
+use std::sync::Mutex;
+
+struct Check {
+    started: Instant,
+    step: u8,
+    last: Instant,
+    shot: Option<(&'static str, f32)>,
+    /// The kept recording and its bytes and time, before the export.
+    kept: Option<(PathBuf, Vec<u8>, Option<std::time::SystemTime>)>,
+    /// When the export was started, for how long the sheet took.
+    exported_at: Option<Instant>,
+    results: Vec<(String, bool)>,
+}
+
+const SETTLE: Duration = Duration::from_secs(3);
+/// As the keyboard check (run 50336887296): once a screenshot took 104 s.
+const SHOT_WAIT: Duration = Duration::from_secs(210);
+/// How long the export may take to write the WAV and bring up the share sheet, by the monotonic clock: past this it
+/// is looked at anyway, and the check fails as it reads. Waiting is never counted as passing.
+const SHEET_WAIT: Duration = Duration::from_secs(90);
+const SHOTS: usize = 3;
+const CHECKS: usize = 12;
+
+/// The made-up tone: 3 s of 440 Hz at a third of full scale, at the rate sound is kept.
+const TONE_MS: u64 = 3000;
+const TONE_HZ: f32 = 440.0;
+const TONE_LEVEL: f32 = 0.33;
+const RATE: u64 = alcyo_audio::SAMPLE_RATE as u64;
+/// What the WAV may differ from the tone by: one 20 ms Opus frame.
+const FRAME_SAMPLES: u64 = RATE / 50;
+const TITLE: &str = "示例会议 · WAV 导出";
+const LINES: [&str; 2] = ["这是一条虚构的示例发言。", "录音是一段合成的固定时长音调。"];
+
+static CHECK: Mutex<Option<Check>> = Mutex::new(None);
+
+fn on() -> bool {
+    std::env::var("ALCYO_QA_WAV").is_ok_and(|v| v == "1")
+}
+
+fn data_dir() -> Option<PathBuf> {
+    std::env::var_os("ALCYO_DATA").map(PathBuf::from)
+}
+
+fn shot_taken(shot: &str) -> Option<bool> {
+    Some(data_dir()?.join(format!("shot-{shot}")).exists())
+}
+
+fn tone() -> Vec<f32> {
+    let n = RATE * TONE_MS / 1000;
+    (0..n).map(|i| TONE_LEVEL * (2.0 * std::f32::consts::PI * TONE_HZ * i as f32 / RATE as f32).sin()).collect()
+}
+
+/// A 16-bit PCM WAV of `samples`, mono at the kept rate: the tone as made, for comparing by ear with the export.
+fn pcm_wav(samples: &[f32]) -> Vec<u8> {
+    let data = (samples.len() * 2) as u32;
+    let mut out = Vec::with_capacity(44 + data as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16_u32.to_le_bytes());
+    out.extend_from_slice(&1_u16.to_le_bytes());
+    out.extend_from_slice(&1_u16.to_le_bytes());
+    out.extend_from_slice(&(RATE as u32).to_le_bytes());
+    out.extend_from_slice(&(RATE as u32 * 2).to_le_bytes());
+    out.extend_from_slice(&2_u16.to_le_bytes());
+    out.extend_from_slice(&16_u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data.to_le_bytes());
+    for s in samples {
+        out.extend_from_slice(&((s.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes());
+    }
+    out
+}
+
+/// What a WAV file says of itself: format, channels, rate, bits, and its samples' count and loudness (RMS, 0..1).
+struct Wav {
+    format: u16,
+    channels: u16,
+    rate: u32,
+    bits: u16,
+    samples: u64,
+    rms: f64,
+}
+
+fn read_wav(bytes: &[u8]) -> Option<Wav> {
+    if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let u16_at = |i: usize| Some(u16::from_le_bytes(bytes.get(i..i + 2)?.try_into().ok()?));
+    let u32_at = |i: usize| Some(u32::from_le_bytes(bytes.get(i..i + 4)?.try_into().ok()?));
+    let (mut at, mut fmt, mut data) = (12, None, None);
+    while at + 8 <= bytes.len() {
+        let size = u32_at(at + 4)? as usize;
+        match &bytes[at..at + 4] {
+            b"fmt " => fmt = Some((u16_at(at + 8)?, u16_at(at + 10)?, u32_at(at + 12)?, u16_at(at + 22)?)),
+            b"data" => data = Some(bytes.get(at + 8..at + 8 + size)?),
+            _ => {}
+        }
+        at += 8 + size + size % 2;
+    }
+    let (format, channels, rate, bits) = fmt?;
+    let data = data?;
+    let n = data.len() / 2;
+    let sum: f64 = data.chunks_exact(2).map(|b| f64::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0).map(|v| v * v).sum();
+    Some(Wav { format, channels, rate, bits, samples: n as u64, rms: if n == 0 { 0.0 } else { (sum / n as f64).sqrt() } })
+}
+
+/// The view controller presented over the app's window now, topmost, and its class: what the system shows over it.
+fn presented() -> Option<(String, bool)> {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    // SAFETY: plain UIKit reads on the main thread (a frame is drawn there), each on what the one before gave.
+    unsafe {
+        let app: *mut AnyObject = msg_send![AnyClass::get(c"UIApplication")?, sharedApplication];
+        let scenes: *mut AnyObject = msg_send![app, connectedScenes];
+        let scenes: *mut AnyObject = msg_send![scenes, allObjects];
+        let count: usize = msg_send![scenes, count];
+        let window_scene = AnyClass::get(c"UIWindowScene")?;
+        for i in 0..count {
+            let scene: *mut AnyObject = msg_send![scenes, objectAtIndex: i];
+            let is: Bool = msg_send![scene, isKindOfClass: window_scene];
+            if !is.as_bool() {
+                continue;
+            }
+            let windows: *mut AnyObject = msg_send![scene, windows];
+            let n: usize = msg_send![windows, count];
+            for w in 0..n {
+                let window: *mut AnyObject = msg_send![windows, objectAtIndex: w];
+                let key: Bool = msg_send![window, isKeyWindow];
+                if !key.as_bool() {
+                    continue;
+                }
+                let mut top: *mut AnyObject = msg_send![window, rootViewController];
+                let mut over = false;
+                loop {
+                    if top.is_null() {
+                        return None;
+                    }
+                    let next: *mut AnyObject = msg_send![top, presentedViewController];
+                    if next.is_null() {
+                        break;
+                    }
+                    top = next;
+                    over = true;
+                }
+                if !over {
+                    return None;
+                }
+                let class: &AnyClass = msg_send![top, class];
+                let sheet: Bool = msg_send![top, isKindOfClass: AnyClass::get(c"UIActivityViewController")?];
+                return Some((class.name().to_string_lossy().into_owned(), sheet.as_bool()));
+            }
+        }
+        None
+    }
+}
+
+fn ask_for_landscape() {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject};
+    const LANDSCAPE: usize = (1 << 3) | (1 << 4);
+    let (Some(app), Some(prefs)) = (AnyClass::get(c"UIApplication"), AnyClass::get(c"UIWindowSceneGeometryPreferencesIOS")) else { return };
+    // SAFETY: plain UIKit calls on the main thread, each on what the one before gave.
+    unsafe {
+        let app: *mut AnyObject = msg_send![app, sharedApplication];
+        let scenes: *mut AnyObject = msg_send![app, connectedScenes];
+        let scene: *mut AnyObject = msg_send![scenes, anyObject];
+        if scene.is_null() {
+            return;
+        }
+        let made: *mut AnyObject = msg_send![prefs, alloc];
+        let wanted: *mut AnyObject = msg_send![made, initWithInterfaceOrientations: LANDSCAPE];
+        let refused = block2::RcBlock::new(|_error: *mut AnyObject| println!("{{\"qa_wav\":\"geometry request refused\"}}"));
+        let _: () = msg_send![scene, requestGeometryUpdateWithPreferences: wanted, errorHandler: &*refused];
+    }
+}
+
+impl Workbench {
+    /// The made-up meeting, made as New meeting makes it, with its lines and a recording of the tone kept as listening
+    /// keeps one; saved. Says where the recording is, and writes the tone as made beside the data for the artifact.
+    fn qa_wav_meeting(&mut self, cx: &mut Context<Self>) -> Result<(PathBuf, f64), String> {
+        self.new_meeting(cx);
+        self.live.set_title(TITLE);
+        for (i, text) in LINES.iter().enumerate() {
+            self.live.add_line(Some(["Sample Speaker A", "Sample Speaker B"][i % 2]), text, None);
+        }
+        let store = self.store.clone().ok_or("no meeting store (a --synthetic run has none)")?;
+        let start = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        let name = format!("audio-{start}.opus");
+        let path = store.audio_path(self.live.id(), &name).map_err(|e| format!("{e:#}"))?;
+        let samples = tone();
+        let seconds = (|| {
+            let mut keeper = alcyo_audio::keep::Keeper::create(&path)?;
+            keeper.write(&samples)?;
+            keeper.finish()
+        })()
+        .map_err(|e| format!("{e:#}"))?;
+        self.live.add_audio(&name, start as f64, TONE_MS as f64);
+        self.flush()?;
+        if let Some(data) = data_dir() {
+            let _ = std::fs::write(data.join("qa-wav-tone-as-made.wav"), pcm_wav(&samples));
+        }
+        Ok((path, seconds))
+    }
+
+    pub(super) fn qa_wav(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !on() {
+            return;
+        }
+        let mut check = CHECK.lock().expect("qa lock");
+        let now = Instant::now();
+        let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, kept: None, exported_at: None, results: vec![] });
+        if check.step >= 7 {
+            return;
+        }
+        window.request_animation_frame();
+        if now < check.last + SETTLE || (check.step == 0 && now < check.started + Duration::from_secs(4)) {
+            return;
+        }
+        if let Some((shot, asked)) = check.shot {
+            match shot_taken(shot) {
+                Some(false) if now < check.last + SHOT_WAIT => return,
+                Some(taken) => {
+                    let seen = check.started.elapsed().as_secs_f32();
+                    let r = |x: f32| (x * 10.0).round() / 10.0;
+                    println!("{}", serde_json::json!({ "qa_wav": "shot ack", "shot": shot, "asked_s": r(asked), "ack_seen_s": r(seen), "waited_s": r(seen - asked), "ack": taken }));
+                    check.results.push((format!("screenshot {shot} taken"), taken));
+                }
+                None => {}
+            }
+            check.shot = None;
+        }
+        // The export's look waits for the WAV and the sheet, up to SHEET_WAIT from the tap.
+        if check.step == 4 {
+            let up = presented().is_some_and(|(_, sheet)| sheet);
+            if !(up && self.exporting.is_none() && self.exported.is_some()) && check.exported_at.is_some_and(|at| at.elapsed() < SHEET_WAIT) {
+                return;
+            }
+        }
+        let at = check.started.elapsed().as_secs_f32();
+        let size = window.viewport_size();
+        let (w, h) = (f32::from(size.width), f32::from(size.height));
+        let ok = |check: &mut Check, what: &str, passed: bool| check.results.push((what.to_string(), passed));
+        let look = |check: &mut Check, what: &str, shot: &'static str, extra: serde_json::Value| {
+            println!("{}", serde_json::json!({ "qa_wav": what, "shot": shot, "at_s": (at * 10.0).round() / 10.0, "window_w": w, "window_h": h, "language": crate::i18n::code(), "found": extra }));
+            check.shot = Some((shot, at));
+        };
+        match check.step {
+            0 => {
+                ask_for_landscape();
+                // The voice packs' first question, in this empty sandbox, is put aside as Later puts it: nothing is
+                // downloaded, chosen or granted.
+                if self.packs.asking {
+                    self.packs.asking = false;
+                    println!("{{\"qa_wav\":\"voice packs question put aside (sandbox)\"}}");
+                }
+                match self.qa_wav_meeting(cx) {
+                    Ok((path, seconds)) => {
+                        let bytes = std::fs::read(&path).unwrap_or_default();
+                        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                        println!("{}", serde_json::json!({ "qa_wav": "set up", "meeting": self.live.id(), "title": self.live.title(), "kept": path, "kept_bytes": bytes.len(), "kept_seconds": seconds, "tone_ms": TONE_MS, "tone_hz": TONE_HZ }));
+                        ok(check, "a made-up meeting with one kept recording of the tone", self.live.audio().len() == 1 && !bytes.is_empty());
+                        ok(check, "the recording kept is as long as the tone", (seconds * 1000.0 - TONE_MS as f64).abs() < 0.5);
+                        check.kept = Some((path, bytes, modified));
+                    }
+                    Err(error) => {
+                        println!("{}", serde_json::json!({ "qa_wav": "set up failed", "error": error }));
+                        ok(check, "a made-up meeting with one kept recording of the tone", false);
+                        ok(check, "the recording kept is as long as the tone", false);
+                    }
+                }
+            }
+            // The export panel, as its button opens it.
+            1 => {
+                self.panel = Panel::Export;
+                cx.notify();
+            }
+            2 => {
+                let blocked = self.wav_blocked();
+                look(check, "export panel, WAV row", "01-wav-row", serde_json::json!({ "panel": format!("{:?}", self.panel), "wav_blocked": blocked, "wav_row": t("recording-wav"), "exporting": self.exporting.is_some() }));
+                ok(check, "the export panel is up with its WAV row offered", self.panel == Panel::Export && blocked.is_none() && self.exporting.is_none());
+                ok(check, "the interface is in Simplified Chinese", crate::i18n::code() == "zh-Hans");
+            }
+            // The WAV row, as a tap starts it.
+            3 => {
+                check.exported_at = Some(Instant::now());
+                self.start_export(ExportKind::Wav, cx);
+            }
+            4 => {
+                let took = check.exported_at.map(|at| (at.elapsed().as_secs_f32() * 10.0).round() / 10.0);
+                let sheet = presented();
+                let path = match &self.exported {
+                    Some(Exported::Saved { path, .. }) => Some(path.clone()),
+                    _ => None,
+                };
+                let failed = match &self.exported {
+                    Some(Exported::Failed(why)) => Some(why.clone()),
+                    _ => None,
+                };
+                let bytes = path.as_ref().and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
+                let wav = read_wav(&bytes);
+                let want = RATE * TONE_MS / 1000;
+                let kept = check.kept.as_ref().map(|(p, before, modified)| {
+                    let now = std::fs::read(p).ok();
+                    let modified_now = std::fs::metadata(p).and_then(|m| m.modified()).ok();
+                    (now.as_deref() == Some(before.as_slice()), modified_now == *modified, p.clone())
+                });
+                let found = serde_json::json!({
+                    "took_s": took, "exported": path, "failed": failed, "wav_bytes": bytes.len(),
+                    "wav": wav.as_ref().map(|w| serde_json::json!({ "format": w.format, "channels": w.channels, "rate": w.rate, "bits": w.bits, "samples": w.samples, "ms": w.samples as f64 * 1000.0 / f64::from(w.rate.max(1)), "rms": (w.rms * 1000.0).round() / 1000.0 })),
+                    "want_samples": want, "kept_same_bytes": kept.as_ref().map(|k| k.0), "kept_same_time": kept.as_ref().map(|k| k.1),
+                    "presented": sheet.as_ref().map(|s| s.0.clone()), "presented_is_activity_sheet": sheet.as_ref().map(|s| s.1),
+                });
+                look(check, "share sheet presented", "02-sheet", found);
+                ok(check, "the export was written, not failed", path.is_some() && failed.is_none() && self.exporting.is_none());
+                ok(check, "the file written is a .wav outside the meeting's folder", path.as_ref().is_some_and(|p| p.extension().is_some_and(|e| e == "wav") && kept.as_ref().is_none_or(|k| k.2.parent() != p.parent())));
+                ok(check, "the WAV is 16-bit PCM, mono, 16 kHz", wav.as_ref().is_some_and(|w| w.format == 1 && w.channels == 1 && w.rate == RATE as u32 && w.bits == 16));
+                ok(check, "the WAV is as long as the tone, within one 20 ms frame", wav.as_ref().is_some_and(|w| w.samples.abs_diff(want) <= FRAME_SAMPLES));
+                ok(check, "the WAV is not silent", wav.as_ref().is_some_and(|w| w.rms > 0.1));
+                ok(check, "the kept recording is as it was, byte for byte and in time", kept.as_ref().is_some_and(|k| k.0 && k.1));
+                ok(check, "the presented view controller is a UIActivityViewController", sheet.as_ref().is_some_and(|s| s.1));
+            }
+            5 => {
+                let sheet = presented();
+                let path = match &self.exported {
+                    Some(Exported::Saved { path, .. }) => Some(path.clone()),
+                    _ => None,
+                };
+                look(check, "share sheet, left as it is", "03-sheet-settled", serde_json::json!({ "presented": sheet.as_ref().map(|s| s.0.clone()), "presented_is_activity_sheet": sheet.as_ref().map(|s| s.1), "exported_still_there": path.as_ref().map(|p| p.is_file()) }));
+                ok(check, "the sheet is still up, no target chosen, the file still there", sheet.as_ref().is_some_and(|s| s.1) && path.is_some_and(|p| p.is_file()));
+            }
+            _ => {
+                let failed = check.results.iter().filter(|r| !r.1).count();
+                let expected = CHECKS + if data_dir().is_some() { SHOTS } else { 0 };
+                let steps: serde_json::Map<String, serde_json::Value> = check.results.iter().map(|(what, ok)| (what.clone(), (if *ok { "verified" } else { "NOT VERIFIED" }).into())).collect();
+                let all = if w > h && failed == 0 && check.results.len() == expected { "verified" } else { "NOT VERIFIED" };
+                println!("{}", serde_json::json!({ "qa_wav": "done", "window_w": w, "window_h": h, "landscape": w > h, "language": crate::i18n::code(), "steps": steps, "checked": check.results.len(), "expected": expected, "failed": failed, "all": all }));
+            }
+        }
+        check.step += 1;
+        check.last = Instant::now();
+    }
+}
