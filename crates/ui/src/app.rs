@@ -479,7 +479,26 @@ struct Rebuilt {
 }
 
 /// Everything the canvas needs while painting. Finished strokes live in textures.
+/// What a board was laid out for besides the board itself: the canvas, the controls over it, and whether the user
+/// was reading somewhere or drawing by hand (both keep it from being packed or tidied).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LaidFor {
+    size: (f32, f32),
+    insets: [f32; 4],
+    reading: bool,
+    by_hand: bool,
+}
+
+/// Whether taking `graph` again would change nothing: it is the board shown, equal in full (a mark said twice is one
+/// mark, #436), laid out for the same as now, and no defect was left then for a tidy to put right.
+fn board_unchanged(shown: Option<&Graph>, laid: Option<LaidFor>, now: LaidFor, defect_left: bool, graph: &Graph) -> bool {
+    !defect_left && laid == Some(now) && shown == Some(graph)
+}
+
 struct Ink {
+    /// What the board shown was last laid out for, and whether a defect was left on it ([`board_unchanged`]).
+    laid: Option<LaidFor>,
+    defect_left: bool,
     glyphs: Glyphs,
     board: StableLayout,
     /// The whole board at the sharpness of the fit view. Cheap, and always ready when panning.
@@ -853,6 +872,8 @@ impl Ink {
             report = check(graph, &layout, &unclear);
         }
         self.hints = report.hint();
+        self.laid = Some(self.laid_for());
+        self.defect_left = !report.hard.is_empty();
         self.targets = layout.targets();
         self.clips = layout.clips.iter().filter_map(|r| Some((r.clone(), graph.nodes.iter().find(|n| n.id == r.id)?.clip()?))).collect();
         self.ink_boxes = ink_boxes(&pieces);
@@ -966,6 +987,23 @@ impl Ink {
         }
         self.jump = false;
         added
+    }
+
+    /// What the board would be laid out for now ([`LaidFor`]).
+    fn laid_for(&self) -> LaidFor {
+        LaidFor { size: (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height)), insets: self.insets, reading: self.reading, by_hand: self.by_hand }
+    }
+
+    /// The model's board, when it is the one shown and nothing it was laid out for has changed: what [`Ink::update`]
+    /// would do with it is done without laying it out, composing or checking it again (nothing written since, the
+    /// next board not jumping), and true is given. Else false, and nothing is done.
+    fn keep_if_unchanged(&mut self, graph: &Graph) -> bool {
+        if !board_unchanged(self.graph.as_ref(), self.laid, self.laid_for(), self.defect_left, graph) {
+            return false;
+        }
+        self.changed = None;
+        self.jump = false;
+        true
     }
 
     /// Forget every position and lay the board out again in one go.
@@ -1238,6 +1276,7 @@ impl Ink {
         self.drawn.clear();
         self.timings.clear();
         self.targets.clear();
+        self.laid = None;
         self.live = 0.0;
         self.selected = None;
         self.hints = None;
@@ -4082,7 +4121,9 @@ impl Workbench {
                         graph
                     };
                     let mut ink = self.ink.borrow_mut();
-                    let strokes = ink.update(&graph, id);
+                    // The same board again (about half the replies in a long meeting, most of them "-"): not laid out
+                    // anew. Everything else below goes on as for any reply.
+                    let strokes = if ink.keep_if_unchanged(&graph) { 0 } else { ink.update(&graph, id) };
                     if strokes > 0 {
                         ink.timings.push(Timing { id, text, asr_ms, llm_ms, batch: lines.len(), ended, arrived, first_ink: None, strokes });
                     }
@@ -13760,6 +13801,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             let mut state = Ink {
                 glyphs,
                 board: StableLayout::default(),
+                laid: None,
+                defect_left: false,
                 base: Tier::new(1.0),
                 detail: None,
                 mini: None,
@@ -14632,6 +14675,32 @@ mod tests {
 
     /// A long meeting's board read live (2026-12-18: 38 nodes at 300 s fit at 48% on 1360×860, 29% at 11 minutes):
     /// the view goes to what was just written, at a reading scale, rather than shrinking the whole board out of reading.
+    /// A reply that leaves the board as it was is not laid out again: a "-", or a mark said twice (#436: the second
+    /// is no change, and no step), as the meeting heard live on 2026-12-18 had it. Anything that changes the board,
+    /// the room it is laid out in, or the reading, or a defect left for a tidy, lays it out as before.
+    #[test]
+    fn the_same_board_again_is_not_laid_out_again() {
+        use super::{board_unchanged, LaidFor};
+        use alcyo_board::graph::{parse_ops, Graph};
+        let mut shown = Graph::default();
+        shown.apply(&parse_ops("T 「发布」\nL n1 「灰度」\nM n2 星标"));
+        let mut again = shown.clone();
+        again.apply(&parse_ops("M n2 星标"));
+        assert_eq!(again, shown, "a mark said twice is one mark");
+        assert!(alcyo_board::steps::diff(&shown, &again).is_none(), "and no step");
+        let now = LaidFor { size: (1200.0, 800.0), insets: [0.0, 48.0, 0.0, 72.0], reading: false, by_hand: false };
+        assert!(board_unchanged(Some(&shown), Some(now), now, false, &again));
+        let mut changed = shown.clone();
+        changed.apply(&parse_ops("M n2 圈出"));
+        assert!(!board_unchanged(Some(&shown), Some(now), now, false, &changed), "another mark");
+        assert!(!board_unchanged(None, Some(now), now, false, &again), "nothing shown yet");
+        assert!(!board_unchanged(Some(&shown), None, now, false, &again), "never laid out");
+        for moved in [LaidFor { size: (900.0, 800.0), ..now }, LaidFor { insets: [0.0, 48.0, 320.0, 72.0], ..now }, LaidFor { reading: true, ..now }, LaidFor { by_hand: true, ..now }] {
+            assert!(!board_unchanged(Some(&shown), Some(now), moved, false, &again), "{moved:?}");
+        }
+        assert!(!board_unchanged(Some(&shown), Some(now), now, true, &again), "a defect waits for a tidy");
+    }
+
     #[test]
     fn a_long_board_is_read_where_it_was_just_written() {
         use super::{auto_view, changed_area, reading_view, shows, Changed, Rect, READABLE_ZOOM, READING_ZOOM};
