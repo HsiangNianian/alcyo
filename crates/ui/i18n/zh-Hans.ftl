@@ -1520,3 +1520,4 @@ line-already-on-the-board = 板上已有
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = 收音前需要先下载语音包：语音包负责听写，板书模型负责上板。
+vp-board-model-apart = 板书模型另需下载，约 { $size }，在 设置 › 板书模型 中选择。

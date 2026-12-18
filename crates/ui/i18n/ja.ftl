@@ -834,3 +834,4 @@ line-already-on-the-board = すでにボードにあります
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = 聞き取るには、先に音声パックが必要です。
+vp-board-model-apart = ボードモデルは別にダウンロードします（約 { $size }）。設定 › ボードモデル から選べます。

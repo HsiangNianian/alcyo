@@ -935,3 +935,4 @@ line-already-on-the-board = Ya está en la pizarra
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Para escuchar hace falta primero un paquete de voz.
+vp-board-model-apart = El modelo de pizarra se descarga aparte, unos { $size }, en Ajustes › Modelo de pizarra.

@@ -1135,7 +1135,7 @@ impl Workbench {
                 _ if active => div().flex_none().flex().items_center().gap(px(6.)).text_size(px(13.5)).text_color(rgb(p.accent)).child(icon("ipad/check").size(px(16.))).child(t("in-use")).into_any_element(),
                 _ if installed => pill_button(name("ipad-use-model", i), t("use"), false, None).on_click(cx.listener(move |this, _, _, cx| this.use_model(&choose, cx))).into_any_element(),
                 _ if busy.is_some() => div().into_any_element(),
-                _ => pill_button(name("ipad-get-model", i), t("download"), true, Some("download")).on_click(cx.listener(move |this, _, _, cx| this.start_download(fetch.clone(), cx))).into_any_element(),
+                _ => pill_button(name("ipad-get-model", i), if self.download_failed.as_deref() == Some(model.id) { t("vp-retry") } else { t("download") }, true, Some("download")).on_click(cx.listener(move |this, _, _, cx| this.start_download(fetch.clone(), cx))).into_any_element(),
             };
             row()
                 .min_h(px(62.))

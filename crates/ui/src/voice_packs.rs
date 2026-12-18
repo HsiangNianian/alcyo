@@ -990,7 +990,10 @@ impl Workbench {
                 Some(free) => format!("{} · {}", ta!("vp-need", size = mb(need)), ta!("vp-free", size = mb(free))),
                 None => ta!("vp-need", size = mb(need)),
             }))
-            .child(div().text_meta().text_color(rgb(p.faint)).child(ta!("vp-bundled", size = search)));
+            .child(div().text_meta().text_color(rgb(p.faint)).child(ta!("vp-bundled", size = search)))
+            // What is to download here is speech only: the board model, much bigger, comes apart (2026-12-18: 539 MB
+            // read as all there was to get).
+            .when_some(self.board_model_to_get(), |d, size| d.child(div().text_meta().text_color(rgb(p.faint)).child(ta!("vp-board-model-apart", size = size))));
         let nothing = ticks.is_empty();
         let later = if apple {
             Quiet::new("vp-first-apple").outline().label(t("vp-apple-use")).on_click(cx.listener(|this, _, _, cx| this.packs_skip(cx)))

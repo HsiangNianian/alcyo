@@ -938,3 +938,4 @@ line-already-on-the-board = Steht schon auf der Tafel
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Zum Zuhören wird zuerst ein Sprachpaket benötigt.
+vp-board-model-apart = Das Tafelmodell wird separat geladen, etwa { $size }, unter Einstellungen › Tafelmodell.

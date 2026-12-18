@@ -1712,3 +1712,4 @@ line-already-on-the-board = Already on the board
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Listening needs a voice pack first: the voice pack hears what is said, the board model draws it.
+vp-board-model-apart = The board model is a separate download of about { $size }, in Settings › Board model.

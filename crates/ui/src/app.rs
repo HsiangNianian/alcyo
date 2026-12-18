@@ -2636,6 +2636,8 @@ struct Workbench {
     data: PathBuf,
     /// Nothing can draw yet, so opening the app leads to choosing a model.
     needs_model: bool,
+    /// The model whose download failed last, whose row offers to retry it.
+    download_failed: Option<String>,
     notice: Option<String>,
     /// The iPad's floating board (Picture in Picture).
     ipad_float: ipad_float::Float,
@@ -5299,7 +5301,11 @@ impl Workbench {
                 }
             }
             Ok(Outcome::Cancelled) => self.form.note = Some(t("paused-download-again-to-continue").into()),
-            Err(error) => self.form.note = Some(error),
+            Err(error) => {
+                self.form.note = Some(error);
+                // Its row says Retry, which goes on from what was downloaded.
+                self.download_failed = Some(id.to_string());
+            }
         }
     }
 
@@ -5510,7 +5516,17 @@ impl Workbench {
         cx.notify();
     }
 
+    /// The size of the board model still to get, when none is here and no remote model draws: the recommended one's.
+    pub(super) fn board_model_to_get(&self) -> Option<String> {
+        let remote = self.form.saved.enabled && self.form.saved.is_complete();
+        if remote || alcyo_models::current(&self.models).is_some() {
+            return None;
+        }
+        alcyo_models::catalog().into_iter().find(|m| m.id == alcyo_models::recommended()).map(|m| gigabytes(m.size))
+    }
+
     fn start_download(&mut self, model: Model, cx: &mut Context<Self>) {
+        self.download_failed = None;
         self.begin_download(model);
         cx.notify();
     }
@@ -11908,7 +11924,8 @@ impl Workbench {
                     d.child(button(("use-model", i), t("use")).on_click(cx.listener(move |this, _, _, cx| this.use_model(&action, cx))))
                 })
                 .when(!installed && !busy, |d| {
-                    d.child(button(("get-model", i), t("download")).on_click(cx.listener(move |this, _, _, cx| this.start_download(fetch.clone(), cx))))
+                    let label = if self.download_failed.as_deref() == Some(model.id) { t("vp-retry") } else { t("download") };
+                    d.child(button(("get-model", i), label).on_click(cx.listener(move |this, _, _, cx| this.start_download(fetch.clone(), cx))))
                 })
         }).collect::<Vec<_>>();
         let forced = self.forced_backend;
@@ -14120,6 +14137,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     check_at,
                     data: update_data,
                     needs_model: false,
+                    download_failed: None,
                     notice: None,
                     ipad_float: ipad_float::Float::default(),
                     info: None,

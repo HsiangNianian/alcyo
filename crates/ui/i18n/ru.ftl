@@ -927,3 +927,4 @@ line-already-on-the-board = Уже есть на доске
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Чтобы слушать, сначала нужен голосовой пакет.
+vp-board-model-apart = Модель доски загружается отдельно, около { $size }, в Настройки › Модель доски.

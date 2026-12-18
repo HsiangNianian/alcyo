@@ -934,3 +934,4 @@ line-already-on-the-board = Já está no quadro
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Para ouvir, é preciso primeiro um pacote de voz.
+vp-board-model-apart = O modelo do quadro é baixado à parte, cerca de { $size }, em Configurações › Modelo do quadro.

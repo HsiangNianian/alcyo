@@ -935,3 +935,4 @@ line-already-on-the-board = Già sulla lavagna
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Per ascoltare serve prima un pacchetto vocale.
+vp-board-model-apart = Il modello della lavagna si scarica a parte, circa { $size }, in Impostazioni › Modello della lavagna.

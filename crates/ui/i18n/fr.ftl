@@ -935,3 +935,4 @@ line-already-on-the-board = Déjà au tableau
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = L’écoute nécessite d’abord un pack vocal.
+vp-board-model-apart = Le modèle de tableau se télécharge à part, environ { $size }, dans Réglages › Modèle de tableau.
