@@ -48,6 +48,12 @@ pub(crate) fn top_card(covered: bool, speaker: bool, join: bool, circle: bool) -
     [(speaker, Card::Speaker), (join, Card::Join), (circle, Card::Circle)].into_iter().find(|(up, _)| *up).map(|(_, card)| card)
 }
 
+/// Whether the board takes the keys back once a card has closed by its own answer: only with no card left up
+/// (`top_card`), so one opened by that answer keeps them.
+pub(crate) fn board_gets_keys(speaker: bool, join: bool, circle: bool) -> bool {
+    top_card(false, speaker, join, circle).is_none()
+}
+
 /// How a request was given: Return in its field, or the card's button tapped.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Press {
@@ -382,6 +388,8 @@ impl Workbench {
         let mut ink = self.ink.borrow_mut();
         ink.clear_circles();
         ink.circling = true;
+        drop(ink);
+        self.ipad_card_closed(window, cx);
     }
 
     /// The card over the board that has the keys, if any: under the wait for the last sentence or a dialog page, none.
@@ -400,6 +408,15 @@ impl Workbench {
         }
         window.focus(&self.focus, cx);
         cx.notify();
+    }
+
+    /// A card closed by its own answer (Cancel, the dimmed screen, Apply or Done made): the board has the keys again,
+    /// as after Escape, so ⌘Z and the board's other keys reach it and the field's keyboard goes. Not while another card
+    /// is up, which has them now (the one-topic alert a request opened, a Merge a rename asked).
+    pub(super) fn ipad_card_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if board_gets_keys(self.speaker_alert.is_some(), self.join.is_some(), self.circle_edit.is_some()) {
+            window.focus(&self.focus, cx);
+        }
     }
 
     /// Put the request away; what was typed goes with it.
@@ -500,7 +517,10 @@ impl Workbench {
                     .flex_none()
                     .border_t_1()
                     .border_color(rgb(p.line))
-                    .child(answer("circle-edit-cancel", t("cancel"), p.accent, false).on_click(cx.listener(|this, _, window, cx| this.close_circle_edit(window, cx))))
+                    .child(answer("circle-edit-cancel", t("cancel"), p.accent, false).on_click(cx.listener(|this, _, window, cx| {
+                        this.close_circle_edit(window, cx);
+                        this.ipad_card_closed(window, cx);
+                    })))
                     .child(div().w(px(1.)).bg(rgb(p.line)))
                     .child(answer("circle-edit-go", go, p.accent, true).when(!enabled, |d| d.opacity(0.35)).when(enabled, |d| {
                         d.on_click(cx.listener(move |this, _, window, cx| {
@@ -527,7 +547,10 @@ impl Workbench {
                 .items_center()
                 .justify_center()
                 .bg(shade(if dark { 0.45 } else { 0.2 }))
-                .on_click(cx.listener(|this, _, window, cx| this.close_circle_edit(window, cx)))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.close_circle_edit(window, cx);
+                    this.ipad_card_closed(window, cx);
+                }))
                 .child(card)
                 .into_any_element(),
         )
@@ -766,6 +789,20 @@ mod tests {
         assert_eq!(top_card(false, true, true, true), Some(Card::Speaker));
         assert_eq!(top_card(true, false, false, true), None, "under the wait or a dialog page");
         assert_eq!(top_card(false, false, false, false), None, "no card: the board's own Escape");
+    }
+
+    /// Seen with aff9ac6: a note applied, Ctrl+Z did nothing until the board was tapped, the request's field still
+    /// holding the keys. A card closed by its answer (Apply, Cancel, Done, the dimmed screen) gives them back to the
+    /// board, as Escape does; not when its answer opened another card, which keeps them (the one-topic alert a request
+    /// opens, a Merge a rename asks), nor when it stayed up (a change refused).
+    #[test]
+    fn a_card_closed_by_its_answer_gives_the_board_the_keys_unless_another_is_up() {
+        use super::board_gets_keys;
+        assert!(board_gets_keys(false, false, false), "closed, nothing left");
+        assert!(!board_gets_keys(false, true, false), "the request made one topic: its alert");
+        assert!(!board_gets_keys(true, false, false), "a rename asks to merge");
+        assert!(!board_gets_keys(false, false, true), "the request still up, its change refused");
+        assert!(!board_gets_keys(false, true, true));
     }
 
     #[test]
