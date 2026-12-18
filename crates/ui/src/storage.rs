@@ -76,7 +76,9 @@ pub struct Item {
 
 impl Item {
     pub fn deletable(&self) -> bool {
-        !self.built_in && self.bytes > 0
+        // An empty model file is still removable: left behind, it blocked its model from being set up again.
+        let empty_model = matches!(self.kind, Kind::BoardModel(_) | Kind::ImageReader(_) | Kind::SearchModel | Kind::Unfinished(_)) && self.paths.iter().any(|p| p.is_file());
+        !self.built_in && (self.bytes > 0 || empty_model)
     }
 }
 
@@ -267,6 +269,20 @@ mod tests {
         assert!(find(&Kind::Logs).bytes == 100 && find(&Kind::Logs).deletable(), "the logs are a row of their own, to delete");
         assert!(items.iter().any(|i| i.kind == Kind::CompileCache(compile_cache::Kind::Model("some-future-model.gguf".into()))));
         assert!(!items.iter().any(|i| i.paths.iter().any(|p| p.ends_with("selected.txt"))), "the choice of model is not an item");
+        let _ = std::fs::remove_dir_all(p.data.parent().unwrap());
+    }
+
+    /// An empty model file, which was not installed but blocked its model, can still be removed (fail-storage.png).
+    #[test]
+    fn an_empty_model_file_can_be_removed() {
+        let p = scratch("empty");
+        write(&p.models.join("a.gguf"), 0);
+        let items = survey(&p);
+        let empty = items.iter().find(|i| i.kind == Kind::BoardModel("a.gguf".into())).expect("listed");
+        assert_eq!(empty.bytes, 0);
+        assert!(empty.deletable());
+        assert_eq!(delete(empty).unwrap(), 0);
+        assert!(!p.models.join("a.gguf").exists());
         let _ = std::fs::remove_dir_all(p.data.parent().unwrap());
     }
 
