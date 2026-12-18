@@ -138,6 +138,16 @@ impl Workbench {
         true
     }
 
+    /// The transcript put away on the desktop: a line's menu and picking close, as nothing on screen holds them now. A
+    /// line being edited stays, its words as typed, to go on with when the transcript is out again.
+    pub(super) fn transcript_put_away(&mut self) {
+        if self.edit.menu.take().is_some() || self.edit.selecting {
+            self.ipad.menu = None;
+        }
+        self.edit.selecting = false;
+        self.edit.picked.clear();
+    }
+
     // ---- holding a line ----
 
     pub(super) fn line_pressed(&mut self, i: usize, at: Point<Pixels>) {

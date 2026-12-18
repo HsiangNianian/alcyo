@@ -7490,6 +7490,9 @@ impl Workbench {
             if self.panel.beside_board() {
                 self.panel = Panel::Transcript;
             }
+            if !crate::platform::ipad_layout() {
+                self.transcript_put_away();
+            }
         } else {
             self.transcript_open = true;
         }
@@ -10777,7 +10780,8 @@ impl Workbench {
         // What a line's menu, its editing or the lines picked drew, and what is being redrawn, glows on the board, on the
         // desktop as on the iPad; folded away, the row that opens its list does (Ink::node_areas). None with nothing
         // open, so the board is not searched then.
-        self.ink.borrow_mut().glow = self.edit_glow();
+        // With the transcript put away on the desktop, nothing glows for it.
+        self.ink.borrow_mut().glow = if crate::platform::ipad_layout() || self.transcript_shown() { self.edit_glow() } else { None };
         let toolbar = {
             let ink = self.ink.borrow();
             ink.toolbar_at().zip(ink.selected.clone())
