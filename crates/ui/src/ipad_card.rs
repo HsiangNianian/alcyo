@@ -978,8 +978,9 @@ impl Workbench {
         let (said, undo) = match (verb, ops) {
             (_, Some(ops)) => {
                 let ops = self.session().name_command(ops, &text);
-                let Some(ops) = self.held_to_circle(ops, &pointed, cx) else { return };
-                self.edit_board(&ops, cx);
+                if !self.edit_circled(ops, &pointed, cx) {
+                    return;
+                }
                 (t("lasso-done-other").to_string(), true)
             }
             (Verb::NewBoard, None) => {
@@ -989,8 +990,9 @@ impl Workbench {
             (verb, None) => {
                 let ops = alcyo_agent::lasso::Command { verb: verb.clone() }.ops(&pointed, t("ipad-group-name"), t("ipad-note-text"));
                 let ops = self.session().name_command(ops, &text);
-                let Some(ops) = self.held_to_circle(ops, &pointed, cx) else { return };
-                self.edit_board(&ops, cx);
+                if !self.edit_circled(ops, &pointed, cx) {
+                    return;
+                }
                 (done(verb, n), true)
             }
         };
@@ -1049,8 +1051,9 @@ impl Workbench {
     fn ipad_circle_done(&mut self, ops: &[Op], cx: &mut Context<Self>) {
         let pointed = self.ink.borrow().pointed.clone();
         self.lasso = None;
-        let Some(ops) = self.held_to_circle(ops.to_vec(), &pointed, cx) else { return };
-        self.edit_board(&ops, cx);
+        if !self.edit_circled(ops.to_vec(), &pointed, cx) {
+            return;
+        }
         let mut ink = self.ink.borrow_mut();
         ink.clear_circles();
         ink.circling = true;
@@ -1060,13 +1063,20 @@ impl Workbench {
 }
 
 impl Workbench {
-    /// A command over the circle held to it as every way of giving one is (`lasso::held_to_circle`). One that would
-    /// take off something not circled is not done, any of it: the card says so, with the circle still there to
-    /// circle the rest too.
-    fn held_to_circle(&mut self, ops: Vec<Op>, pointed: &[String], cx: &mut Context<Self>) -> Option<Vec<Op>> {
-        match alcyo_agent::lasso::held_to_circle(&self.live.graph, ops, pointed) {
-            Ok(ops) => Some(ops),
-            Err(_) => {
+    /// A command over the circle, held to it as every way of giving one is and made under the board's own lock
+    /// (`Session::edit_circled`), so the check is of the board it changes. Whether it was made. One that would take
+    /// off something not circled is not done, any of it: the card says so, with the circle still there to circle the
+    /// rest too. One with nothing left to make changes nothing, and says so when it was said.
+    fn edit_circled(&mut self, ops: Vec<Op>, pointed: &[String], cx: &mut Context<Self>) -> bool {
+        if !self.editable() {
+            return false;
+        }
+        match self.session().edit_circled(ops, pointed) {
+            Ok(graph) => {
+                self.board_edited(graph, cx);
+                true
+            }
+            Err(alcyo_agent::lasso::Circled::Uncircled(_)) => {
                 let refused = Phase::Failed("circle-remove-uncircled");
                 match self.lasso.as_mut() {
                     Some(l) => {
@@ -1080,7 +1090,15 @@ impl Workbench {
                     }
                 }
                 cx.notify();
-                None
+                false
+            }
+            Err(_) => {
+                if let Some(l) = self.lasso.as_mut() {
+                    l.phase = Phase::Failed("lasso-not-understood");
+                    l.since = Instant::now();
+                }
+                cx.notify();
+                false
             }
         }
     }

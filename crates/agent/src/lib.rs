@@ -2793,6 +2793,16 @@ impl Session {
         graph.clone()
     }
 
+    /// A command over a circle, held to it and made under the one lock ([`lasso::make_circled`]): the board as it is
+    /// when changed, not as the view last saw it. The board when made; else why nothing was.
+    pub fn edit_circled(&self, ops: Vec<alcyo_board::graph::Op>, pointed: &[String]) -> std::result::Result<Graph, lasso::Circled> {
+        let mut graph = self.graph.lock().expect("graph lock");
+        match lasso::make_circled(&mut graph, ops, pointed) {
+            lasso::Circled::Made => Ok(graph.clone()),
+            other => Err(other),
+        }
+    }
+
     /// Put a clip cut from the imported page on the board, and give back the board and the clip's id.
     pub fn add_clip(&self, label: &str, text: &str, clip: &alcyo_board::graph::Clip) -> (Graph, String) {
         let mut graph = self.graph.lock().expect("graph lock");

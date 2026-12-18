@@ -260,6 +260,31 @@ pub fn held_to_circle(graph: &Graph, ops: Vec<Op>, pointed: &[String]) -> Result
     }
 }
 
+/// What came of a command over a circle made on the board itself ([`make_circled`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Circled {
+    /// Made, as one change.
+    Made,
+    /// Nothing of it was left to make: nothing is changed, so there is nothing to undo.
+    Nothing,
+    /// It would have taken off this many things not circled: nothing is changed.
+    Uncircled(usize),
+}
+
+/// Make a command over a circle on `graph`, held to the circle ([`held_to_circle`]) against `graph` itself: the board
+/// the change is made to, under the lock it is made in (`Session::edit_circled`), not a view of it that may be a batch
+/// behind. A line drawn under something circled since it was circled is not taken with it. All of it or none.
+pub fn make_circled(graph: &mut Graph, ops: Vec<Op>, pointed: &[String]) -> Circled {
+    match held_to_circle(graph, ops, pointed) {
+        Err(n) => Circled::Uncircled(n),
+        Ok(ops) if ops.is_empty() => Circled::Nothing,
+        Ok(ops) => {
+            graph.apply(&ops);
+            Circled::Made
+        }
+    }
+}
+
 /// The model's reading of a command no verb matched ("rename it to 鉴权"): one turn on its own, never in the
 /// meeting's history, held to [`grammar`]. Empty when it heard nothing to do.
 pub fn ask(provider: &Provider, graph: &Graph, text: &str, pointed: &[String]) -> Result<Vec<Op>> {
@@ -329,6 +354,30 @@ mod tests {
         assert_eq!(held_to_circle(&g, parse_ops("M n2 高亮\nK n2 「备注」"), &circled(&["n2"])), Ok(parse_ops("M n2 高亮\nK n2 「备注」")));
         // The model's removal of something not circled is left out as ever, and what is left is done.
         assert_eq!(held_to_circle(&g, parse_ops("D n5\nM n4 高亮"), &circled(&["n4"])), Ok(parse_ops("M n4 高亮")));
+    }
+
+    /// The check is made on the board the change is made to, not on the view it was circled in: a line drawn under
+    /// the circled title meanwhile (or a board a batch ahead of the view) is not removed with it, and nothing at all is
+    /// changed, so there is no empty undo and no "done".
+    #[test]
+    fn a_removal_is_checked_on_the_board_it_is_made_to() {
+        let mut view = Graph::default();
+        view.apply(&parse_ops("T 「发布」\nT 「人事」"));
+        let circled = vec!["n1".to_string()];
+        // As the view saw it, the title stood alone: removing it took nothing else.
+        assert_eq!(held_to_circle(&view, parse_ops("D n1"), &circled), Ok(parse_ops("D n1")));
+        // The board itself has a line under it by now.
+        let mut board = view.clone();
+        board.apply(&parse_ops("L n1 「登录页」"));
+        let before = board.clone();
+        assert_eq!(make_circled(&mut board, parse_ops("D n1"), &circled), Circled::Uncircled(1));
+        assert_eq!(board, before, "nothing changed");
+        // Nothing left to make: nothing changed either.
+        assert_eq!(make_circled(&mut board, parse_ops("D n9\nR n2 「越界」"), &circled), Circled::Nothing);
+        assert_eq!(board, before);
+        // As it is, with what is under it circled too: made.
+        assert_eq!(make_circled(&mut board, parse_ops("D n1"), &["n1".to_string(), "n3".to_string()]), Circled::Made);
+        assert!(board.nodes.iter().all(|n| n.label != "发布" && n.label != "登录页"));
     }
 
     #[test]
