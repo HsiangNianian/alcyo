@@ -23,6 +23,9 @@ pub enum Event {
     /// What is being said, while it is said (#291): shown until the sentence it belongs to arrives.
     Draft { meeting: u64, draft: alcyo_audio::Draft },
     Failed(String),
+    /// The file kept for a stretch of listening is finished: its name, how long it really is, and how long after it
+    /// was begun the first sound came, in milliseconds ([`alcyo_meetings::Live::audio_kept`]).
+    Kept { file: String, ms: f64, late_ms: f64 },
     /// What recognizes speech now, and why it isn't what was chosen, if it isn't.
     Hearing { with: String, note: Option<String> },
     /// Nothing can recognize speech yet: no voice pack is here and the platform has no recognizer of its own.
@@ -384,6 +387,10 @@ fn listen(capture: impl FnOnce(&Sender<Vec<f32>>) + Send + 'static, samples: Sen
         Some(path) => {
             let (tee, heard) = channel::<Vec<f32>>();
             thread::spawn(move || {
+                let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let begun = Instant::now();
+                // When the first sound came, less its own length: how long the microphone took to give any.
+                let mut late_ms = None;
                 let mut keeper = match alcyo_audio::keep::Keeper::create(&path) {
                     Ok(k) => Some(k),
                     Err(e) => {
@@ -392,6 +399,10 @@ fn listen(capture: impl FnOnce(&Sender<Vec<f32>>) + Send + 'static, samples: Sen
                     }
                 };
                 for chunk in heard {
+                    if late_ms.is_none() {
+                        let length = chunk.len() as f64 * 1000.0 / f64::from(alcyo_audio::SAMPLE_RATE);
+                        late_ms = Some((begun.elapsed().as_secs_f64() * 1000.0 - length).max(0.0));
+                    }
                     if let Some(k) = keeper.as_mut() {
                         if let Err(e) = k.write(&chunk) {
                             let _ = failed.send(Event::Failed(crate::ta!("the-meeting-s-audio-stopped", error = format!("{e:#}"))));
@@ -401,8 +412,13 @@ fn listen(capture: impl FnOnce(&Sender<Vec<f32>>) + Send + 'static, samples: Sen
                     let _ = samples.send(chunk);
                 }
                 if let Some(k) = keeper {
-                    if let Err(e) = k.finish() {
-                        let _ = failed.send(Event::Failed(crate::ta!("the-meeting-s-audio-could", error = format!("{e:#}"))));
+                    match k.finish() {
+                        Ok(seconds) => {
+                            let _ = failed.send(Event::Kept { file, ms: seconds * 1000.0, late_ms: late_ms.unwrap_or(0.0) });
+                        }
+                        Err(e) => {
+                            let _ = failed.send(Event::Failed(crate::ta!("the-meeting-s-audio-could", error = format!("{e:#}"))));
+                        }
                     }
                 }
                 // The file's thread passes on the last piece, once the capture has stopped.
@@ -440,7 +456,14 @@ mod tests {
             finished.recv_timeout(Duration::from_secs(10)).expect("the ear is told the stream ended");
             assert_eq!(heard.try_iter().count(), 50, "every piece reaches the ear before the end does, keeping {keep:?}");
             assert!(finished.try_recv().is_err(), "the end is told once");
-            assert!(events.try_recv().is_err(), "nothing failed");
+            let events: Vec<Event> = events.try_iter().collect();
+            assert!(!events.iter().any(|e| matches!(e, Event::Failed(_))), "nothing failed");
+            // Kept: told how long the file really is, from its samples (50 pieces of 30 ms).
+            let kept: Vec<(f64, f64)> = events.iter().filter_map(|e| match e { Event::Kept { ms, late_ms, .. } => Some((*ms, *late_ms)), _ => None }).collect();
+            match &keep {
+                Some(_) => assert!(matches!(kept.as_slice(), [(ms, late)] if (ms - 1500.0).abs() < 1.0 && *late >= 0.0), "{kept:?}"),
+                None => assert!(kept.is_empty()),
+            }
         }
         let _ = std::fs::remove_file(kept);
     }

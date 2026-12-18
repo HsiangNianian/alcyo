@@ -1400,6 +1400,33 @@ impl Live {
         self.touch();
     }
 
+    /// The file kept for one stretch of listening is finished: how long it really is (`ms`, from its samples) and how
+    /// long after its `start` the first of them came (`late_ms`: the microphone opening, or opening again after it
+    /// was lost). Its entry, entered by the clock when listening stopped, is put right: it starts when the sound
+    /// does and lasts as long, so the sound lines up with the meeting's times, and the time counted as listened
+    /// loses what the file never heard (1.8 s after a microphone came back, 2026-12-18). Nothing is added to the
+    /// sound for the time it did not hear. Only this entry changes, once; older meetings and their times are left
+    /// as they are. False when this meeting has no such file (yet).
+    pub fn audio_kept(&mut self, file: &str, ms: f64, late_ms: f64) -> bool {
+        let mut all = array(&self.raw, "audio");
+        let Some(entry) = all.iter_mut().find(|a| a["file"] == file) else { return false };
+        let (Some(start), Some(was)) = (entry["start"].as_f64(), entry["ms"].as_f64()) else { return false };
+        if entry["heard"].as_bool() == Some(true) {
+            return true;
+        }
+        let late = late_ms.clamp(0.0, was);
+        let ms = ms.max(0.0);
+        entry["start"] = json!((start + late).round());
+        entry["ms"] = json!(ms.round());
+        entry["heard"] = json!(true);
+        self.raw.insert("audio".into(), Value::Array(all));
+        let unheard = (was - ms).max(0.0);
+        let recorded = (self.recorded_ms() - unheard).max(0.0);
+        self.raw.insert("recordedMs".into(), json!(recorded.round()));
+        self.touch();
+        true
+    }
+
     /// Stretches of the kept sound that are not part of the meeting, from and to in milliseconds on the clock the
     /// audio's `start` is on: what was said over a circle on the iPad, a command (feedback 1204). A replay and a
     /// video with sound play silence there. Only when it was said is kept, never what.
@@ -1571,6 +1598,29 @@ mod tests {
             live.model_drew(&[Spoken { id: Some(id), speaker: Some(who.to_string()), text: text.to_string() }], g, Value::Null, "N", 5);
         }
         live
+    }
+
+    /// The microphone lost and back: 5 s counted by the clock, 3.2 s kept, the first of it 1.8 s after the file began.
+    /// The entry starts and lasts as the sound does, the time listened loses what was not heard, and that once.
+    #[test]
+    fn a_kept_file_puts_its_entry_and_the_time_listened_right() {
+        let mut live = Live::new();
+        live.add_audio("old.opus", 0.0, 4000.0);
+        live.add_recorded(4000.0);
+        live.add_audio("a.opus", 10_000.0, 5000.0);
+        live.add_recorded(5000.0);
+        assert!(live.audio_kept("a.opus", 3200.0, 1800.0));
+        assert_eq!(live.audio(), vec![("old.opus".to_string(), 0.0, 4000.0), ("a.opus".to_string(), 11_800.0, 3200.0)]);
+        assert_eq!(live.recorded_ms(), 7200.0);
+        assert!(live.audio_kept("a.opus", 1000.0, 0.0), "told twice");
+        assert_eq!(live.recorded_ms(), 7200.0, "counted once");
+        assert!(!live.audio_kept("b.opus", 1000.0, 0.0), "another meeting's, or not entered yet");
+        // Heard to the end and from the start: nothing changes but the mark.
+        let mut live = Live::new();
+        live.add_audio("c.opus", 0.0, 3000.0);
+        live.add_recorded(3000.0);
+        assert!(live.audio_kept("c.opus", 3000.0, 0.0));
+        assert_eq!((live.audio(), live.recorded_ms()), (vec![("c.opus".to_string(), 0.0, 3000.0)], 3000.0));
     }
 
     #[test]

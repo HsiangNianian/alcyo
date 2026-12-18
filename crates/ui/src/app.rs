@@ -2520,6 +2520,9 @@ struct Workbench {
     speech_helper: Option<PathBuf>,
     /// When the microphone went on, so the title bar can count the time; none while paused.
     listening_since: Option<Instant>,
+    /// Kept files finished before listening stopped had entered them: name, length and how late their sound began
+    /// ([`alcyo_meetings::Live::audio_kept`]).
+    kept_early: Vec<(String, f64, f64)>,
     /// Listening was paused, to go on, and the meeting's time stands still: from the floating window, the tray or
     /// the Dock on a desktop, where the microphone goes off, or from the iPad's Lock Screen, where it stays open and
     /// passes silence (Pipeline::set_paused), as listening could not start again from the background.
@@ -3498,6 +3501,10 @@ impl Workbench {
         let span = std::mem::take(&mut self.span_ms) + ms.unwrap_or(0.0) + paused;
         if let Some((name, start)) = self.keeping.take() {
             self.live.add_audio(&name, start, span);
+            if let Some(at) = self.kept_early.iter().position(|(f, ..)| *f == name) {
+                let (file, ms, late_ms) = self.kept_early.remove(at);
+                self.live.audio_kept(&file, ms, late_ms);
+            }
         }
     }
 
@@ -4172,6 +4179,13 @@ impl Workbench {
                 }
                 Event::Session(event) => self.session_changed(event),
                 Event::ResumeFailed { attempt, error } => self.resume_failed(attempt, error),
+                Event::Kept { file, ms, late_ms } => {
+                    // Usually after listening stopped and entered the file; if not yet, when it does.
+                    if !self.live.audio_kept(&file, ms, late_ms) {
+                        self.kept_early.retain(|(f, ..)| f != &file);
+                        self.kept_early.push((file, ms, late_ms));
+                    }
+                }
                 Event::Done => {
                     if self.session().wrap_up_now() {
                         self.script_waiting_for_board = Some(self.session().meeting());
@@ -14075,6 +14089,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     hearing: None,
                     speech_helper: Speech::helper_path(),
                     listening_since: None,
+                    kept_early: Vec::new(),
                     paused: false,
                     float: float::Float { prefs: float::Prefs::load(), ..Default::default() },
                     system_tray: tray::Tray::default(),
