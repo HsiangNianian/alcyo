@@ -1577,6 +1577,25 @@ mod tests {
         assert!(live.drawn_on_any_board());
     }
 
+    /// Two topics put under a new one are one change: replayed as made, taken back whole by one undo and put back by
+    /// redo, the ids and what is under them as they were each time.
+    #[test]
+    fn topics_made_one_are_one_change_to_replay_and_undo() {
+        let mut live = Live::new();
+        let before = with(&Graph::default(), "T 「前端」\nL 「前端」 「登录页」\nT 「后端」\nL 「后端」 「鉴权」");
+        live.change_board(before.clone(), Value::Null);
+        let mut joined = before.clone();
+        let id = joined.join_topic("发布计划", &["n1".into(), "n3".into()]).unwrap();
+        live.change_board(joined.clone(), Value::Null);
+        assert_eq!(replay(&live.steps).nodes, joined.nodes);
+        live.undo().unwrap();
+        assert_eq!(live.graph, before);
+        assert_eq!(replay(&live.steps).nodes, before.nodes);
+        live.redo().unwrap();
+        assert_eq!(live.graph, joined);
+        assert!(live.graph.nodes.iter().any(|n| n.id == id));
+    }
+
     fn with(graph: &Graph, ops: &str) -> Graph {
         let mut g = graph.clone();
         g.apply(&parse_ops(ops));

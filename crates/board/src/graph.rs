@@ -208,6 +208,21 @@ pub struct Group {
     pub label: String,
 }
 
+/// Why things could not be put under one topic ([`Graph::join_topic`]); the id is the one that stood in the way.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JoinRefused {
+    /// The topic needs a name.
+    NoTitle,
+    /// Fewer than two things of their own were chosen (one inside another goes with it).
+    TooFew,
+    /// It is no longer on the board.
+    Gone(String),
+    /// A box of a diagram: its place is in the diagram.
+    Diagram(String),
+    /// A page's block, a clip, a question, a note or a formula: not something a topic holds as a point.
+    Unsupported(String),
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Graph {
     #[serde(default)]
@@ -550,6 +565,96 @@ impl Graph {
                 Op::G(_, members) => members.iter().all(&ours),
             })
             .collect()
+    }
+
+    /// Put the things `ids` names under a new topic called `title`, and give its id: each keeps its id, what is under
+    /// it, its marks and its links, and only these move. Everything is by id, never by name, so a topic of the same
+    /// name, or an alias of one, is never taken for the new one. One circled with what it is under goes with it, not
+    /// on its own. They must be two or more, each a topic, a point or a plain node (not part of a diagram, a page's
+    /// block, a clip, a question, a note or a formula). Under one same topic they make a point there; else the new
+    /// topic stands on its own, in the place of the first of them.
+    pub fn join_topic(&mut self, title: &str, ids: &[String]) -> Result<String, JoinRefused> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(JoinRefused::NoTitle);
+        }
+        let mut roots: Vec<usize> = vec![];
+        for id in ids {
+            let i = self.index(id).ok_or_else(|| JoinRefused::Gone(id.clone()))?;
+            let n = &self.nodes[i];
+            if crate::board_layout::is_diagram(self, n) {
+                return Err(JoinRefused::Diagram(id.clone()));
+            }
+            if !matches!(n.kind, Kind::Topic | Kind::Item | Kind::Node) {
+                return Err(JoinRefused::Unsupported(id.clone()));
+            }
+            // Under another of them: it goes with that one.
+            let mut up = n.parent.clone();
+            let mut seen = HashSet::new();
+            let mut inside = false;
+            while let Some(p) = up.filter(|p| seen.insert(p.clone())) {
+                if ids.contains(&p) {
+                    inside = true;
+                    break;
+                }
+                up = self.index(&p).and_then(|j| self.nodes[j].parent.clone());
+            }
+            if !inside && !roots.contains(&i) {
+                roots.push(i);
+            }
+        }
+        if roots.len() < 2 {
+            return Err(JoinRefused::TooFew);
+        }
+        roots.sort_unstable();
+        let parents: HashSet<Option<String>> = roots.iter().map(|&i| self.nodes[i].parent.clone().filter(|p| self.index(p).is_some())).collect();
+        let shared = parents.into_iter().next().filter(|_| roots.iter().map(|&i| self.nodes[i].parent.clone().filter(|p| self.index(p).is_some())).collect::<HashSet<_>>().len() == 1).flatten();
+        let id = format!("n{}", self.next_node);
+        self.next_node += 1;
+        let kind = if shared.is_some() { Kind::Item } else { Kind::Topic };
+        let made = Ordered::new(NodeData { id: id.clone(), label: title.to_string(), aliases: vec![], kind, parent: shared, group: None, marks: vec![], icon: None, ink: ink(), extra: Map::new() });
+        let at = roots[0];
+        self.nodes.insert(at, made);
+        for &i in &roots {
+            let n = &mut self.nodes[i + 1];
+            n.parent = Some(id.clone());
+            if matches!(n.kind, Kind::Node | Kind::Topic) {
+                n.kind = Kind::Item;
+            }
+        }
+        Ok(id)
+    }
+
+    /// Whether each of `ids` and everything under it is here, and just as it is in `other`: what was circled has not
+    /// changed in a way that matters since `other` was taken.
+    pub fn same_for(&self, other: &Graph, ids: &[String]) -> bool {
+        let under = |g: &Graph| -> Option<Vec<Node>> {
+            let mut all: HashSet<String> = HashSet::new();
+            for id in ids {
+                g.index(id)?;
+                all.extend(g.subtree(id));
+            }
+            Some(g.nodes.iter().filter(|n| all.contains(&n.id)).cloned().collect())
+        };
+        under(self).is_some_and(|mine| under(other) == Some(mine))
+    }
+
+    /// What [`Graph::join_topic`] would make, as an outline: the new topic and everything under it, each with how deep
+    /// it is. The board itself is not changed.
+    pub fn join_preview(&self, title: &str, ids: &[String]) -> Result<Vec<(usize, String)>, JoinRefused> {
+        let mut after = self.clone();
+        let id = after.join_topic(title, ids)?;
+        let mut out = vec![];
+        fn walk(g: &Graph, id: &str, depth: usize, out: &mut Vec<(usize, String)>) {
+            if let Some(i) = g.index(id) {
+                out.push((depth, g.nodes[i].label.clone()));
+                for c in g.children(id).map(|c| c.id.clone()).collect::<Vec<_>>() {
+                    walk(g, &c, depth + 1, out);
+                }
+            }
+        }
+        walk(&after, &id, 0, &mut out);
+        Ok(out)
     }
 
     /// A hand-made mark from the board's toolbar: on if absent, off if present.
@@ -1772,6 +1877,70 @@ mod pen_tests {
 
 #[cfg(test)]
 mod tests {
+
+    fn node<'a>(g: &'a Graph, id: &str) -> &'a Node {
+        g.nodes.iter().find(|n| n.id == id).unwrap()
+    }
+
+    /// Two topics made one: a new topic over both, each keeping its id, its points, its marks and its links, the
+    /// rest of the board where it was. A topic already called so is not the new one, nor is one with it as an alias.
+    #[test]
+    fn two_topics_go_under_a_new_one_by_their_ids() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「前端」\nL 「前端」 「登录页」\nL 「登录页」 「验证码」\nT 「后端」\nL 「后端」 「鉴权」\nT 「发布」\nM n2 星标\nE 「登录页」 -> 「鉴权」\nT 「上线」\nA 「上线」 「发布计划」"));
+        let before = g.clone();
+        let preview = g.join_preview("发布计划", &["n1".into(), "n4".into()]).unwrap();
+        assert_eq!(g, before, "a preview changes nothing");
+        assert_eq!(preview, vec![(0, "发布计划".into()), (1, "前端".into()), (2, "登录页".into()), (3, "验证码".into()), (1, "后端".into()), (2, "鉴权".into())]);
+        let id = g.join_topic("  发布计划 ", &["n4".into(), "n1".into()]).unwrap();
+        let made = node(&g, &id);
+        assert_eq!((made.label.as_str(), made.kind, made.parent.as_deref()), ("发布计划", Kind::Topic, None));
+        assert!(!["n1", "n2", "n3", "n4", "n5", "n6", "n7"].contains(&id.as_str()), "a new id");
+        assert_eq!((node(&g, "n1").parent.as_deref(), node(&g, "n4").parent.as_deref()), (Some(id.as_str()), Some(id.as_str())));
+        assert_eq!((node(&g, "n1").kind, node(&g, "n4").kind), (Kind::Item, Kind::Item));
+        assert_eq!((node(&g, "n2").parent.as_deref(), node(&g, "n3").parent.as_deref()), (Some("n1"), Some("n2")), "what is under them stays");
+        assert_eq!(node(&g, "n2").marks, before.nodes.iter().find(|n| n.id == "n2").unwrap().marks);
+        assert_eq!(g.edges, before.edges);
+        for other in g.nodes.iter().filter(|n| !["n1", "n4", id.as_str()].contains(&n.id.as_str())) {
+            assert_eq!(Some(other), before.nodes.iter().find(|b| b.id == other.id), "{} not moved", other.id);
+        }
+        let order: Vec<&str> = g.children(&id).map(|n| n.id.as_str()).collect();
+        assert_eq!(order, ["n1", "n4"], "in the board's order");
+        assert_eq!(g.nodes.iter().position(|n| n.id == id), Some(0), "where the first of them was");
+        // Saved and read back, as the meeting keeps it, and a step of its own for the replay.
+        let kept: Graph = serde_json::from_value(serde_json::to_value(&g).unwrap()).unwrap();
+        assert_eq!(kept, g);
+        assert!(crate::steps::diff(&before, &g).is_some());
+    }
+
+    /// Points under one topic make a point there; one circled with what it is under goes with it; and what cannot be
+    /// made into one topic says why, changing nothing.
+    #[test]
+    fn what_cannot_be_one_topic_says_why() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「议题」\nL 「议题」 「一」\nL 「一」 「一的细节」\nL 「议题」 「二」\nQ 「议题」 「谁负责？」\nE 「网关」 -> 「鉴权」"));
+        let before = g.clone();
+        let ids = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let id = g.clone().join_topic("小结", &ids(&["n2", "n4"])).unwrap();
+        let mut under = g.clone();
+        under.join_topic("小结", &ids(&["n2", "n4"])).unwrap();
+        let made = node(&under, &id);
+        assert_eq!((made.kind, made.parent.as_deref()), (Kind::Item, Some("n1")), "a point of the same topic");
+        assert_eq!(g.join_topic("   ", &ids(&["n2", "n4"])), Err(JoinRefused::NoTitle));
+        assert_eq!(g.join_topic("x", &ids(&["n2"])), Err(JoinRefused::TooFew));
+        assert_eq!(g.join_topic("x", &ids(&["n2", "n3"])), Err(JoinRefused::TooFew), "the detail goes with its point");
+        assert_eq!(g.join_topic("x", &ids(&["n2", "n99"])), Err(JoinRefused::Gone("n99".into())));
+        let question = g.nodes.iter().find(|n| n.kind == Kind::Question).unwrap().id.clone();
+        assert_eq!(g.join_topic("x", &[question.clone(), "n2".into()]), Err(JoinRefused::Unsupported(question)));
+        let gateway = g.nodes.iter().find(|n| n.label == "网关").unwrap().id.clone();
+        assert_eq!(g.join_topic("x", &[gateway.clone(), "n2".into()]), Err(JoinRefused::Diagram(gateway)));
+        assert_eq!(g, before, "refused, nothing changed");
+        // A topic circled with one of its points: the point goes with it, and with another topic they make two.
+        g.apply(&parse_ops("T 「另一个」"));
+        let other = g.nodes.iter().find(|n| n.label == "另一个").unwrap().id.clone();
+        let id = g.join_topic("合并", &[other.clone(), "n1".into(), "n2".into()]).unwrap();
+        assert_eq!((node(&g, "n1").parent.as_deref(), node(&g, "n2").parent.as_deref()), (Some(id.as_str()), Some("n1")));
+    }
 
     #[test]
     fn a_partial_redraw_keeps_only_operations_on_its_items() {

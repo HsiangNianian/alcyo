@@ -83,6 +83,7 @@ mod ipad_panels;
 mod ipad_float;
 // The Speakers tab on the iPad: one list, a menu on each row.
 #[path = "ipad_speakers.rs"]
+mod ipad_join;
 mod ipad_speakers;
 #[path = "transcript_edit.rs"]
 mod transcript_edit;
@@ -2556,6 +2557,9 @@ struct Workbench {
     speaker_line: Option<usize>,
     /// Rename… or Merge, asked as an alert over the iPad's Speakers tab.
     speaker_alert: Option<ipad_speakers::SpeakerAlert>,
+    /// What is circled being made one topic, with the field its name is typed in (ipad_join.rs).
+    join: Option<ipad_join::Joining>,
+    join_title: Entity<InputState>,
     speaker_name: Entity<InputState>,
     /// Editing the transcript: a line's menu, the line edited in place, Select mode, redraws on their way (#362).
     edit: transcript_edit::EditState,
@@ -7032,7 +7036,12 @@ impl Workbench {
         if !self.editable() {
             return;
         }
-        let mut graph = self.session().edit(ops);
+        let graph = self.session().edit(ops);
+        self.board_edited(graph, cx);
+    }
+
+    /// The session's board, changed by hand: shown, and kept in the meeting as one change, which one undo takes back.
+    fn board_edited(&mut self, mut graph: Graph, cx: &mut Context<Self>) {
         if graph.has_loose_anchors() {
             let before = self.ink.borrow().targets.clone();
             graph = self.session().settle_anchors(&before);
@@ -13380,7 +13389,7 @@ impl Workbench {
                 offers: offers.into_any_element(),
                 notices: notices.map(IntoElement::into_any_element),
                 page,
-                dialog: overlay.take_if(|_| in_dialog).or_else(|| self.ipad_speaker_alert(&alert_frame, cx)).or_else(|| self.ipad_edit_dialog(&alert_frame, cx)),
+                dialog: overlay.take_if(|_| in_dialog).or_else(|| self.ipad_speaker_alert(&alert_frame, cx)).or_else(|| self.ipad_join_alert(&alert_frame, cx)).or_else(|| self.ipad_edit_dialog(&alert_frame, cx)),
                 preparing: preparing_page.map(IntoElement::into_any_element),
                 replay_bar: replay_bar.map(IntoElement::into_any_element),
                 shortcuts: self.shortcuts_shown.then(|| self.shortcuts_window(cx)),
@@ -14000,6 +14009,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             let arxiv_input = cx.new(|cx| InputState::new(window, cx).placeholder("arxiv.org/abs/2401.12345"));
             let import_pages = cx.new(|cx| InputState::new(window, cx).placeholder(t("all-pages-or-e-g")));
             let speaker_name = cx.new(|cx| InputState::new(window, cx));
+            let join_title = cx.new(|cx| InputState::new(window, cx).placeholder(t("join-placeholder")));
             let people = people_ui::PeopleUi::new(store.as_ref().map(|s| s.root().to_path_buf()), window, cx);
             let scenes = scenes_ui::ScenesUi::new(window, cx);
             let people_alias = people.alias.clone();
@@ -14084,6 +14094,13 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     })
                     .detach();
                 }
+                cx.subscribe_in(&join_title, window, |this: &mut Workbench, _, event, _, cx| match event {
+                    InputEvent::PressEnter { .. } => this.apply_join(cx),
+                    // The outline below the field follows what is typed.
+                    InputEvent::Change => cx.notify(),
+                    _ => {}
+                })
+                .detach();
                 cx.subscribe_in(&speaker_name, window, |this: &mut Workbench, _, event, window, cx| {
                     if matches!(event, InputEvent::PressEnter { .. }) {
                         this.rename_speaker(window, cx);
@@ -14208,6 +14225,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     speaker_chosen: None,
                     speaker_line: None,
                     speaker_alert: None,
+                    join: None,
+                    join_title,
                     speaker_name,
                     edit: Default::default(),
                     title_input,

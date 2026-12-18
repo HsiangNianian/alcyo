@@ -714,6 +714,13 @@ impl Workbench {
                             this.ipad_circle_done(&ops, cx);
                         }
                     })))
+                    // Two or more things of their own made one topic, named first, with an outline of what it makes.
+                    .when(ids.len() >= 2, |d| {
+                        d.child(button("ipad-circle-join", "tidy", t("ipad-join"), false).on_click(cx.listener({
+                            let ids = ids.clone();
+                            move |this, _, window, cx| this.open_join(ids.clone(), window, cx)
+                        })))
+                    })
                     .child(button("ipad-circle-note", "transcript", t("ipad-note"), false).on_click(cx.listener({
                         let ids = ids.clone();
                         move |this, _, window, cx| {

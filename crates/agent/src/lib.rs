@@ -2793,6 +2793,13 @@ impl Session {
         graph.clone()
     }
 
+    /// Put the things `ids` names under a new topic called `title` ([`Graph::join_topic`]), and give back the board.
+    pub fn join_topic(&self, title: &str, ids: &[String]) -> Result<Graph, alcyo_board::graph::JoinRefused> {
+        let mut graph = self.graph.lock().expect("graph lock");
+        graph.join_topic(title, ids)?;
+        Ok(graph.clone())
+    }
+
     /// Put a clip cut from the imported page on the board, and give back the board and the clip's id.
     pub fn add_clip(&self, label: &str, text: &str, clip: &alcyo_board::graph::Clip) -> (Graph, String) {
         let mut graph = self.graph.lock().expect("graph lock");

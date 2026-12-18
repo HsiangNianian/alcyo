@@ -1,0 +1,201 @@
+//! What is circled made one topic: an alert over the board asks the topic's name, shows the outline it will make as
+//! the name is typed, says why when it cannot be made, and puts it on the board as one change, which one undo takes
+//! back. All by the circled things' ids (alcyo_board::graph::Graph::join_topic), never by their names.
+
+use super::ipad_dialogs;
+use super::*;
+use alcyo_board::graph::JoinRefused;
+use gpui_kit::{AnyElement, BoxShadow, FontWeight};
+
+/// What is being made one topic, and what it was made from: the meeting, the page and the board as they were when
+/// it was asked, so nothing is done to anything that has changed since.
+pub(crate) struct Joining {
+    ids: Vec<String>,
+    meeting: u64,
+    page: usize,
+    before: Graph,
+}
+
+/// The most of the outline shown: the rest is said as a count.
+const OUTLINE_ROWS: usize = 12;
+
+/// What is said when it cannot be made, as the key of the words.
+pub(crate) fn refused_key(why: &JoinRefused) -> &'static str {
+    match why {
+        JoinRefused::NoTitle => "join-no-title",
+        JoinRefused::TooFew => "join-too-few",
+        JoinRefused::Gone(_) => "join-changed",
+        JoinRefused::Diagram(_) => "join-diagram",
+        JoinRefused::Unsupported(_) => "join-unsupported",
+    }
+}
+
+impl Workbench {
+    /// Ask for the name of the topic the circled `ids` go under.
+    pub(super) fn open_join(&mut self, ids: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() || self.replay.is_some() {
+            return;
+        }
+        self.join_title.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+            state.focus(window, cx);
+        });
+        self.join = Some(Joining { ids, meeting: self.session().meeting(), page: self.live.page(), before: self.live.graph.clone() });
+        cx.notify();
+    }
+
+    /// The meeting or the page changed, or what was circled did, since it was asked: it is not done.
+    fn join_stale(&self, joining: &Joining) -> bool {
+        joining.meeting != self.session().meeting() || joining.page != self.live.page() || !self.live.graph.same_for(&joining.before, &joining.ids)
+    }
+
+    /// Make it, if it still can be: the board changes as one change and the circle goes. Else the alert stays, saying
+    /// why, with what was typed.
+    pub(super) fn apply_join(&mut self, cx: &mut Context<Self>) {
+        let Some(joining) = self.join.as_ref() else { return };
+        if !self.editable() || self.join_stale(joining) {
+            cx.notify();
+            return;
+        }
+        let title = self.join_title.read(cx).value().to_string();
+        let ids = joining.ids.clone();
+        let Ok(graph) = self.session().join_topic(&title, &ids) else {
+            cx.notify();
+            return;
+        };
+        self.join = None;
+        self.lasso = None;
+        let mut ink = self.ink.borrow_mut();
+        ink.clear_circles();
+        ink.circling = true;
+        drop(ink);
+        self.board_edited(graph, cx);
+    }
+
+    pub(super) fn ipad_join_alert(&self, f: &super::ipad::Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let joining = self.join.as_ref()?;
+        let p = pal();
+        let dark = theme::is_dark();
+        let room = f.alert_room(320.0);
+        let title = self.join_title.read(cx).value().trim().to_string();
+        // The outline as it will be: with no name yet, its shape under a stand-in, the name asked for.
+        let outline = self.live.graph.join_preview(if title.is_empty() { "…" } else { title.as_str() }, &joining.ids);
+        let why = if self.join_stale(joining) {
+            Some(t("join-changed"))
+        } else {
+            match (&outline, title.is_empty()) {
+                (Err(why), _) => Some(t(refused_key(why))),
+                (Ok(_), true) => Some(t("join-no-title")),
+                (Ok(_), false) => None,
+            }
+        };
+        let enabled = why.is_none();
+        let rows = outline.unwrap_or_default();
+        let more = rows.len().saturating_sub(OUTLINE_ROWS);
+        let shown = rows.into_iter().take(OUTLINE_ROWS).map(|(depth, label)| {
+            div()
+                .pl(px(depth as f32 * 14.0))
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(px(if depth == 0 { 14. } else { 13. }))
+                .when(depth == 0, |d| d.font_weight(FontWeight::SEMIBOLD))
+                .text_color(rgb(if depth == 0 { p.text } else { p.muted }))
+                .child(if depth == 0 { label } else { format!("· {label}") })
+        });
+        let close = cx.listener(|this, _, _, cx| {
+            this.join = None;
+            cx.notify();
+        });
+        let answer = |id: &'static str, text: &'static str, color: u32, bold: bool| {
+            div().id(id).flex_1().h(px(44.)).flex().items_center().justify_center().text_size(px(16.)).text_color(rgb(color)).when(bold, |d| d.font_weight(FontWeight::SEMIBOLD)).cursor_pointer().active(|d| d.bg(ipad_dialogs::well())).child(text)
+        };
+        let card = div()
+            .id("join-alert")
+            .occlude()
+            .w(px(room.width))
+            .max_h(px(room.height))
+            .flex()
+            .flex_col()
+            .rounded(px(16.))
+            .overflow_hidden()
+            .bg(if dark { rgb(0x2c_2c_2e).into() } else { gpui_kit::Hsla::from(rgb(p.surface)) })
+            .shadow(vec![BoxShadow { color: shade(if dark { 0.6 } else { 0.25 }), offset: point(px(0.), px(18.)), blur_radius: px(50.), spread_radius: px(0.), inset: false }])
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(
+                div()
+                    .id("join-alert-words")
+                    // Its own height, given up only as far as the card's most allows.
+                    .flex_shrink_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .px(px(18.))
+                    .pt(px(20.))
+                    .pb(px(16.))
+                    .child(div().text_center().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(t("join-title")))
+                    .child(div().text_center().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(p.muted)).child(t("join-message")))
+                    .child(div().w_full().h(px(34.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().child(crate::scribble::field(&self.join_title, Input::new(&self.join_title).appearance(false)))))
+                    .child(div().flex().flex_col().gap(px(3.)).pt(px(4.)).children(shown).when(more > 0, |d| d.child(div().text_size(px(12.)).text_color(rgb(p.faint)).child(ta!("join-more", n = more)))))
+                    .when_some(why, |d, why| d.child(div().text_size(px(13.)).text_color(rgb(p.warning)).child(why))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .border_t_1()
+                    .border_color(rgb(p.line))
+                    .child(answer("join-cancel", t("cancel"), p.accent, false).on_click(close))
+                    .child(div().w(px(1.)).bg(rgb(p.line)))
+                    .child(answer("join-go", t("join-apply"), p.accent, true).when(!enabled, |d| d.opacity(0.35)).when(enabled, |d| d.on_click(cx.listener(|this, _, _, cx| this.apply_join(cx))))),
+            );
+        Some(
+            div()
+                .id("join-alert-veil")
+                .occlude()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .pt(px(room.top))
+                .pb(px(room.bottom))
+                .px(px(room.side))
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(shade(if dark { 0.45 } else { 0.2 }))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.join = None;
+                    cx.notify();
+                }))
+                .child(card)
+                .into_any_element(),
+        )
+    }
+}
+
+fn shade(a: f32) -> gpui_kit::Hsla {
+    let mut c: gpui_kit::Hsla = rgb(0).into();
+    c.a = a;
+    c
+}
+
+#[cfg(test)]
+mod tests {
+    use super::refused_key;
+    use alcyo_board::graph::JoinRefused;
+
+    /// Every reason it cannot be made is said, in words of its own.
+    #[test]
+    fn every_refusal_is_said() {
+        for why in [JoinRefused::NoTitle, JoinRefused::TooFew, JoinRefused::Gone("n1".into()), JoinRefused::Diagram("n2".into()), JoinRefused::Unsupported("n3".into())] {
+            let key = refused_key(&why);
+            assert_ne!(crate::i18n::t(key), key, "{why:?}");
+        }
+        for key in ["join-title", "join-message", "join-apply", "join-placeholder", "join-changed", "ipad-join"] {
+            assert_ne!(crate::i18n::t(key), key);
+        }
+    }
+}

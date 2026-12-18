@@ -844,3 +844,14 @@ line-already-on-the-board = 板上已有
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = 收音前需要先下載語音包：語音包負責聽寫，板書模型負責上板。
 vp-board-model-apart = 板書模型另需下載，約 { $size }，在 設定 › 板書模型 中選擇。
+ipad-join = 合為一個主題
+join-title = 合為一個主題
+join-message = 會在它們上面加一個新主題，各自下面的內容、標記和連線都保留。撤銷一次即可還原。
+join-apply = 合併
+join-placeholder = 例如：發布計畫
+join-no-title = 給新主題取個名字。
+join-too-few = 至少圈兩項各自獨立的內容：圈在某項裡面的會跟著它一起。
+join-changed = 圈中的內容已經變了，請重新圈選。
+join-diagram = 流程圖裡的方框要留在圖裡。
+join-unsupported = 頁面區塊、剪下的卡片、問題、備註和公式不能放進主題。
+join-more = 還有 { $n } 項
