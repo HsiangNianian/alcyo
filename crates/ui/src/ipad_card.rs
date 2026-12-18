@@ -72,6 +72,20 @@ pub(super) enum Phase {
     Failed(&'static str),
 }
 
+/// What the model may be asked about at once: as many things as a line can point at (`graph::MAX_POINTED`).
+pub(crate) fn model_may_take(circled: usize) -> bool {
+    circled <= alcyo_board::graph::MAX_POINTED
+}
+
+/// What a closed circle keeps of what it took in, in the order taken: on the desktop, where the next line points at
+/// it, the latest eight; on the iPad, where the card acts on it, all of it.
+pub(crate) fn keep_circled(pointed: &mut Vec<String>, ipad: bool) {
+    if !ipad {
+        let over = pointed.len().saturating_sub(alcyo_board::graph::MAX_POINTED);
+        pointed.drain(..over);
+    }
+}
+
 /// Why a spoken command that would remove was refused: only the card's Remove, tapped, removes.
 const SPOKEN_REMOVE: &str = "lasso-remove-tap";
 
@@ -593,7 +607,8 @@ impl Workbench {
             }
             ((x0, y0, x1, y1), ink.pointed.clone())
         };
-        let names: Vec<String> = pointed.iter().filter_map(|id| self.live.graph.nodes.iter().find(|n| &n.id == id)).map(|n| n.label.clone()).collect();
+        // The first few names: the line shows no more, however many are circled.
+        let names: Vec<String> = pointed.iter().take(12).filter_map(|id| self.live.graph.nodes.iter().find(|n| &n.id == id)).map(|n| n.label.clone()).collect();
         let w = CIRCLE_CARD_W.min(f.w - 2.0 * f.margin);
         let floor = f.h - f.dock_bottom() - DOCK_H - 12.0;
         let below = bounds.3 + 16.0;
@@ -964,9 +979,17 @@ impl Workbench {
         // A removal said is refused at once, never shown as being done; the circle and the way back to the transcript
         // stay, and the card's Remove can be tapped.
         let refused = command.as_ref().is_some_and(|c| spoken_removes(&c.verb, None));
+        // No verb in it, and more circled than the model may be asked about: said, not sent cut down.
+        let too_many = command.is_none() && !model_may_take(pointed.len());
         self.lasso = Some(LassoCmd {
             text: text.clone(),
-            phase: if refused { Phase::Failed(SPOKEN_REMOVE) } else { command.as_ref().map_or(Phase::Asking, |c| Phase::Doing(c.verb.clone())) },
+            phase: if too_many {
+                Phase::Failed("circle-too-many-for-model")
+            } else if refused {
+                Phase::Failed(SPOKEN_REMOVE)
+            } else {
+                command.as_ref().map_or(Phase::Asking, |c| Phase::Doing(c.verb.clone()))
+            },
             since: Instant::now(),
             pointed: pointed.clone(),
             seq,
@@ -985,6 +1008,7 @@ impl Workbench {
                 })
                 .detach();
             }
+            None if too_many => {}
             None => self.session().command(seq, text, pointed),
         }
         cx.notify();
@@ -1166,6 +1190,23 @@ mod tests {
 
     /// Seen: "不要把这项删除" removed what was circled, unasked. Spoken, no removal is done: not the word for it, not
     /// a removal the model read, alone or with other changes. Everything else said is done as before.
+    /// A topic and ten notes circled at once on the iPad (QA, 3cc2c43): all eleven stay circled for the card, none
+    /// dropped; the model is not asked about them, and nothing is cut to make it fit. On the desktop, where the
+    /// next line points at what is circled, the latest eight as before.
+    #[test]
+    fn a_circle_on_the_ipad_keeps_all_it_took_in() {
+        let eleven: Vec<String> = (1..=11).map(|i| format!("n{i}")).collect();
+        let mut ipad = eleven.clone();
+        keep_circled(&mut ipad, true);
+        assert_eq!(ipad, eleven);
+        assert!(!model_may_take(ipad.len()));
+        let mut desktop = eleven.clone();
+        keep_circled(&mut desktop, false);
+        assert_eq!(desktop, eleven[3..].to_vec());
+        assert!(model_may_take(desktop.len()) && model_may_take(1) && !model_may_take(9));
+        assert_ne!(crate::i18n::t("circle-too-many-for-model"), "circle-too-many-for-model");
+    }
+
     #[test]
     fn a_removal_spoken_is_never_done() {
         let d = |id: &str| Op::D(Ref::Id(id.into()));
