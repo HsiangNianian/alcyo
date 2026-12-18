@@ -2730,23 +2730,14 @@ impl Session {
     /// Ask the model what a command said over a circle means, when no verb in it was known (`lasso::command`). It
     /// is asked on its own, beside any turn: the command never reaches the meeting's history, a consolidation or a
     /// redraw. The answer comes as [`Update::Commanded`] with `seq`; a meeting opened meanwhile drops it.
+    /// The model is given only what is circled ([`lasso::ask`]), nothing else of the board or the meeting.
     pub fn command(&self, seq: u64, text: String, pointed: Vec<String>) {
-        self.ask_command(seq, text, pointed, false);
-    }
-
-    /// As [`Session::command`], for a request typed over a circle: the model is given only what is circled
-    /// ([`lasso::ask_circled`]), nothing else of the board or the meeting.
-    pub fn command_circled(&self, seq: u64, text: String, pointed: Vec<String>) {
-        self.ask_command(seq, text, pointed, true);
-    }
-
-    fn ask_command(&self, seq: u64, text: String, pointed: Vec<String>, circled_only: bool) {
         let (graph, meeting, model, updates) = (self.graph.clone(), self.meeting.clone(), self.model.clone(), self.updates.clone());
         let asked_in = meeting.load(Ordering::SeqCst);
         thread::spawn(move || {
             let board = graph.lock().expect("graph lock").clone();
             let started = Instant::now();
-            let (_, result) = model.ask(|| meeting.load(Ordering::SeqCst) == asked_in, |provider| if circled_only { lasso::ask_circled(provider, &board, &text, &pointed) } else { lasso::ask(provider, &board, &text, &pointed) });
+            let (_, result) = model.ask(|| meeting.load(Ordering::SeqCst) == asked_in, |provider| lasso::ask(provider, &board, &text, &pointed));
             alcyo_diag::event("lasso.model", json!({ "ok": result.is_ok(), "ops": result.as_ref().map_or(0, Vec::len), "ms": started.elapsed().as_millis() as u64 }));
             if meeting.load(Ordering::SeqCst) == asked_in {
                 let _ = updates.send(Update::Commanded { meeting: asked_in, seq, ops: result.map_err(|e| format!("{e:#}")) });

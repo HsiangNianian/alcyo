@@ -1,7 +1,7 @@
 //! A request typed over what is circled: "改名为…", "备注…", "把这两项合为一个主题". Making one topic (or merging) goes
 //! straight to that alert, its name asked and its outline shown; renaming, a note and the card's marks are read
 //! without a model (`lasso::typed`, `lasso::command`); else the model is asked with only the circled things' own
-//! words (`lasso::ask_circled`). Nothing past the circle can be shown or made (`lasso::within_circle`): a group only
+//! words (`lasso::ask`). Nothing past the circle can be shown or made (`lasso::within_circle`): a group only
 //! under a name no group has, so it joins none elsewhere, and nothing taken off with what is under it unless that was
 //! circled. What it
 //! would change is shown first, and only Apply changes the board, as one change one undo takes back, checked again
@@ -25,6 +25,9 @@ pub(crate) struct CircleEdit {
     pointed: Vec<String>,
     before: Graph,
     phase: EditPhase,
+    /// Where a request for the model goes has been put in front of the user: the first Preview or Enter that would
+    /// send one only says so, the next sends it.
+    told: bool,
 }
 
 pub(crate) enum EditPhase {
@@ -76,7 +79,7 @@ impl Workbench {
             state.set_placeholder(example, window, cx);
             state.focus(window, cx);
         });
-        self.circle_edit = Some(CircleEdit { seq: 0, meeting: self.session().meeting(), page: self.live.page(), pointed, before: self.live.graph.clone(), phase: EditPhase::Typing });
+        self.circle_edit = Some(CircleEdit { seq: 0, meeting: self.session().meeting(), page: self.live.page(), pointed, before: self.live.graph.clone(), phase: EditPhase::Typing, told: false });
         cx.notify();
     }
 
@@ -147,6 +150,13 @@ impl Workbench {
             }
             // More than the model may be asked about at once: said, not cut down to what fits.
             None if !model_may_take(pointed.len()) => self.circle_edit_failed("circle-too-many-for-model", cx),
+            // The first time this card would send to a model, where it goes is said and nothing is sent yet.
+            None if self.circle_edit.as_ref().is_some_and(|e| !e.told) && self.circle_edit_goes(cx).is_some() => {
+                if let Some(edit) = self.circle_edit.as_mut() {
+                    edit.told = true;
+                }
+                cx.notify();
+            }
             None => {
                 self.lasso_seq += 1;
                 let seq = self.lasso_seq;
@@ -154,7 +164,7 @@ impl Workbench {
                     edit.seq = seq;
                     edit.phase = EditPhase::Asking;
                 }
-                self.session().command_circled(seq, text, pointed);
+                self.session().command(seq, text, pointed);
                 cx.notify();
             }
         }
@@ -263,16 +273,16 @@ impl Workbench {
         }
     }
 
-    /// Where a request that is not read here goes, said before it is sent: the remote board model by its host, or
-    /// the one on this device. None when it is read here, or there is no model to send it to.
+    /// Where a request that is not read here goes, said before it is sent: the built-in model on this device only
+    /// when the session runs it (`Session::local`); any service set up in Settings, 127.0.0.1 too (it may pass it
+    /// on), by its host alone. None when it is read here, or there is no model to send it to.
     fn circle_edit_goes(&self, cx: &Context<Self>) -> Option<String> {
         let edit = self.circle_edit.as_ref()?;
         let text = self.circle_request.read(cx).value().trim().to_string();
         if text.is_empty() || read_here(&text, &edit.pointed) || self.needs_model || !model_may_take(edit.pointed.len()) {
             return None;
         }
-        let url = &self.form.saved.base_url;
-        Some(if !self.session().local() && !alcyo_models::net::is_local(url) { ta!("circle-edit-goes-remote", host = host_of(url).to_string()) } else { t("circle-edit-goes-local").to_string() })
+        Some(if self.session().local() { t("circle-edit-goes-local").to_string() } else { ta!("circle-edit-goes-remote", host = host_of(&self.form.saved.base_url).to_string()) })
     }
 
     pub(super) fn ipad_circle_edit_alert(&self, f: &super::ipad::Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -291,7 +301,9 @@ impl Workbench {
         let answer = |id: &'static str, text: &'static str, color: u32, bold: bool| {
             div().id(id).flex_1().h(px(44.)).flex().items_center().justify_center().text_size(px(16.)).text_color(rgb(color)).when(bold, |d| d.font_weight(FontWeight::SEMIBOLD)).cursor_pointer().active(|d| d.bg(ipad_dialogs::well())).child(text)
         };
-        let go = if preview { t("circle-edit-apply") } else { t("circle-edit-send") };
+        // Once where it goes has been said, the button sends it there.
+        let told = edit.told && goes.is_some();
+        let go = if preview { t("circle-edit-apply") } else if told { t("circle-edit-send-model") } else { t("circle-edit-send") };
         let enabled = !asking && (!preview || holds);
         let card = div()
             .id("circle-edit")
@@ -320,7 +332,7 @@ impl Workbench {
                     .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(ta!("ipad-circled", n = edit.pointed.len())))
                     .child(div().w_full().min_h(px(36.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().child(crate::scribble::field(&self.circle_request, Input::new(&self.circle_request).appearance(false)))))
                     // Not one of the common changes: where it will go, before Preview sends it.
-                    .when_some(goes, |d, goes| d.child(div().text_size(px(12.5)).line_height(gpui_kit::relative(1.35)).text_color(rgb(p.muted)).child(goes)))
+                    .when_some(goes, |d, goes| d.child(div().text_size(px(12.5)).line_height(gpui_kit::relative(1.35)).text_color(rgb(if told { p.warning } else { p.muted })).child(goes)))
                     .when(asking, |d| d.child(div().text_size(px(13.)).text_color(rgb(p.muted)).child(t("circle-edit-asking"))))
                     .when(preview, |d| d.child(div().text_size(px(12.5)).text_color(rgb(p.muted)).child(t("circle-edit-preview"))))
                     .children(lines.into_iter().map(|line| div().text_size(px(14.)).text_color(rgb(p.text)).child(line)))
@@ -429,6 +441,8 @@ mod tests {
         assert_eq!(host_of("https://api.example.com/v1/chat"), "api.example.com");
         assert_eq!(host_of("http://user:secret@10.0.0.5:8080/v1"), "10.0.0.5:8080");
         assert_eq!(host_of("api.example.com"), "api.example.com");
+        // A service set up on this machine may pass it on: said by its host as any other.
+        assert_eq!(host_of("http://127.0.0.1:8080/v1/chat/completions"), "127.0.0.1:8080");
     }
 
     /// A topic and ten notes circled at once on the iPad (QA, 3cc2c43): all eleven stay circled for the card, none

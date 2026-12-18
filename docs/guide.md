@@ -70,7 +70,7 @@ Click **Circle** in the tool bar under the board, then drag around things on the
 - one circled: `rename to “Getting ready”`
 - any time: `note: due Friday`
 
-Tap **Preview** to see what “This will:” lists, then **Apply**. The buttons and the kinds of line above are handled on the iPad, for any number circled; anything else goes to the board model, and the card first says where (a remote model by its address), sending only the line and the words of what is circled. The model takes eight at most: with more circled you are asked to circle fewer, and none of it is sent cut short. **One topic** first opens a small alert: give the name, check the outline, then tap **Make**.
+Tap **Preview** to see what “This will:” lists, then **Apply**. The buttons and the kinds of line above are handled on the iPad, for any number circled; anything else goes to the board model: the first **Preview** or Return sends nothing yet and the card says where it will go, and **Send** then sends it. Only the built-in model on this device is said to keep it there; a model service set up in Settings is named by its host, even at 127.0.0.1 (no path, no key). What goes is the line and the ids and words of what is circled, nothing not circled and none of the links between things; a spoken command too. The model takes eight at most: with more circled you are asked to circle fewer, and none of it is sent cut short. **One topic** first opens a small alert: give the name, check the outline, then tap **Make**.
 
 **Cancel and undo.** The × at the card's corner puts the circle away and keeps the lasso in hand. Close a preview any time before you apply it. Anything applied comes back with one **Undo**: the undo button at the bottom, or a Pencil double tap set to Undo (below).
 

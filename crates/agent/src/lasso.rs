@@ -364,8 +364,8 @@ pub fn typed(text: &str) -> Option<Typed> {
     None
 }
 
-/// What a typed request over a circle is asked with: the circled things' own words and the request, nothing else of
-/// the board and nothing of the meeting ([`ask_circled`]).
+/// What a command over a circle, said or typed, is asked with: the circled things' own words and the request, nothing else of
+/// the board and nothing of the meeting ([`ask`]).
 pub fn circled_request(graph: &Graph, text: &str, pointed: &[String]) -> String {
     let circled: Vec<String> = pointed
         .iter()
@@ -373,15 +373,6 @@ pub fn circled_request(graph: &Graph, text: &str, pointed: &[String]) -> String 
         .map(|n| format!("{}（{}）", n.id, n.label.chars().take(80).collect::<String>()))
         .collect();
     format!("圈中的：{}\n指令：{text}", circled.join("、"))
-}
-
-/// As [`ask`], for a request typed over a circle: the model is given only what is circled ([`circled_request`]),
-/// and what comes back is held to the circled ids as ever.
-pub fn ask_circled(provider: &Provider, graph: &Graph, text: &str, pointed: &[String]) -> Result<Vec<Op>> {
-    let english = !text.chars().any(sound::is_han);
-    let messages: Vec<Value> = vec![json!({ "role": "system", "content": SYSTEM }), json!({ "role": "user", "content": circled_request(graph, text, pointed) })];
-    let reply = provider.call_held(messages, grammar(pointed, english))?;
-    Ok(allowed(parse_ops(strip_thinking(message(&reply)?)), pointed))
 }
 
 /// What came of a command over a circle made on the board itself ([`make_circled`]).
@@ -409,20 +400,12 @@ pub fn make_circled(graph: &mut Graph, ops: Vec<Op>, pointed: &[String]) -> Circ
     }
 }
 
-/// The model's reading of a command no verb matched ("rename it to 鉴权"): one turn on its own, never in the
-/// meeting's history, held to [`grammar`]. Empty when it heard nothing to do.
+/// The model's reading of a command no verb matched ("rename it to 鉴权"), said or typed over a circle: one turn on
+/// its own, never in the meeting's history, given the command and what is circled alone ([`circled_request`]), no
+/// other part of the board nor how it is linked; held to [`grammar`]. Empty when it heard nothing to do.
 pub fn ask(provider: &Provider, graph: &Graph, text: &str, pointed: &[String]) -> Result<Vec<Op>> {
     let english = !text.chars().any(sound::is_han);
-    let circled: Vec<String> = pointed
-        .iter()
-        .filter_map(|id| graph.nodes.iter().find(|n| &n.id == id))
-        .map(|n| format!("{}（{}）", n.id, n.label.chars().take(24).collect::<String>()))
-        .collect();
-    let board = graph.describe_within(1500, text, pointed);
-    let messages: Vec<Value> = vec![
-        json!({ "role": "system", "content": SYSTEM }),
-        json!({ "role": "user", "content": format!("白板：\n{board}\n圈中的：{}\n指令：{text}", circled.join("、")) }),
-    ];
+    let messages: Vec<Value> = vec![json!({ "role": "system", "content": SYSTEM }), json!({ "role": "user", "content": circled_request(graph, text, pointed) })];
     let reply = provider.call_held(messages, grammar(pointed, english))?;
     Ok(allowed(parse_ops(strip_thinking(message(&reply)?)), pointed))
 }
@@ -674,7 +657,7 @@ mod tests {
     #[test]
     fn the_model_is_asked_alone_and_held_to_the_circled_ids() {
         let mut board = Graph::default();
-        board.apply(&parse_ops("T 「后端」\nL 「后端」 「健全」\nL 「后端」 「限流」"));
+        board.apply(&parse_ops("T 「后端」\nL 「后端」 「健全」\nL 「后端」 「限流」\nT 「前端」\nK n3 「周五上线」"));
         let pointed = vec!["n2".to_string()];
         let asked = Arc::new(Mutex::new(String::new()));
         let seen = asked.clone();
@@ -687,6 +670,10 @@ mod tests {
         assert_eq!(ops, vec![Op::R(Ref::Id("n2".into()), "鉴权".into())]);
         let said = asked.lock().unwrap().clone();
         assert!(said.contains("圈中的：n2（健全）") && said.contains("指令：把它改名叫鉴权"), "{said}");
+        // What goes is the command and what is circled: no other topic, line or note of the board, nor its links.
+        for not_circled in ["后端", "限流", "前端", "周五上线", "n1", "n3", "n4", "->"] {
+            assert!(!said.contains(not_circled), "{not_circled} went with it: {said}");
+        }
         let nothing = Provider::Scripted(Arc::new(|_: &str| Ok("-".into())));
         assert!(ask(&nothing, &board, "那个再看看", &pointed).unwrap().is_empty());
         let g = grammar(&pointed, false);
