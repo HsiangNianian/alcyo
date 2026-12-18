@@ -25,7 +25,7 @@ pub(super) struct LassoCmd {
     pub(super) pointed: Vec<String>,
     pub(super) seq: u64,
     /// The sentence and its meeting, to be a line after all when someone else's speech was taken for a command.
-    sentence: Option<(u64, alcyo_audio::Sentence)>,
+    sentence: Option<(u64, alcyo_audio::Sentence, Option<[u64; 2]>)>,
     /// The stretch of speech whose sentence was heard: a late draft of it is not a new command.
     finished: Option<usize>,
     /// When it was said, on the meeting's clock, kept out of the replay's sound.
@@ -903,11 +903,12 @@ impl Workbench {
     /// A sentence said over a circle: read as a command and done, or asked of the model, but never written in the
     /// transcript, sent to the board model as a line, or kept in its history. Only when it was said is kept, so
     /// a replay and a video with sound are silent there.
-    pub(super) fn lasso_heard(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, cx: &mut Context<Self>) {
+    pub(super) fn lasso_heard(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, said: Option<[u64; 2]>, cx: &mut Context<Self>) {
         let pointed = self.ink.borrow().pointed.clone();
         let text = sentence.text.trim().to_string();
-        let to = (self.live.now() as f64 - sentence.ended.elapsed().as_millis() as f64).max(0.0);
-        let span = ((to - sentence.seconds * 1000.0).max(0.0), to);
+        // Kept out of the replay's sound where it was said in the samples (said_over), not when the ear got to it.
+        let [from, to] = super::said_over(said.filter(|_| self.live.clock.is_none()), self.live.now(), sentence.ended.elapsed().as_millis() as u64, sentence.seconds);
+        let span = (from as f64, to as f64);
         self.live.hush(span.0, span.1, true);
         self.lasso_seq += 1;
         let seq = self.lasso_seq;
@@ -924,7 +925,7 @@ impl Workbench {
             since: Instant::now(),
             pointed: pointed.clone(),
             seq,
-            sentence: Some((meeting, sentence)),
+            sentence: Some((meeting, sentence, said)),
             finished: Some(utterance),
             span: Some(span),
             at: Cell::new(at),
@@ -1022,9 +1023,9 @@ impl Workbench {
         ink.clear_circles();
         ink.circling = true;
         drop(ink);
-        if let Some((meeting, sentence)) = l.sentence.take() {
+        if let Some((meeting, sentence, said)) = l.sentence.take() {
             alcyo_diag::event("lasso.to_transcript", serde_json::json!({ "utterance": sentence.utterance }));
-            self.hear_sentence(meeting, sentence, cx);
+            self.hear_sentence(meeting, sentence, said, cx);
         }
         cx.notify();
     }
