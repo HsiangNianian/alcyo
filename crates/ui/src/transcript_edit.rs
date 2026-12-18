@@ -114,6 +114,40 @@ impl Workbench {
         self.editable() && self.live.lines.get(i).is_some_and(lines_edit::editable)
     }
 
+    /// Escape on the desktop: closes the topmost part of editing the transcript, one a press (a question or the merge
+    /// sheet, the menu, the line being edited, then picking), and true if it closed one. With none open it is not
+    /// taken, so Escape does what it did before, and it never reaches the meeting.
+    pub(super) fn escape_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let menu = self.edit.menu.is_some() || (self.edit.selecting && self.ipad.menu.is_some());
+        let Some(layer) = top_layer(self.edit.ask.is_some() || self.edit.merge.is_some(), menu, self.edit.editing.is_some(), self.edit.selecting) else {
+            return false;
+        };
+        match layer {
+            Layer::Sheet => {
+                self.close_merge(window, cx);
+                self.answer_ask(None, cx);
+            }
+            Layer::Menu => {
+                self.edit.menu = None;
+                self.ipad.menu = None;
+            }
+            Layer::Editing => self.cancel_editing(window, cx),
+            Layer::Picking => self.leave_select(cx),
+        }
+        cx.notify();
+        true
+    }
+
+    /// The transcript put away on the desktop: a line's menu and picking close, as nothing on screen holds them now. A
+    /// line being edited stays, its words as typed, to go on with when the transcript is out again.
+    pub(super) fn transcript_put_away(&mut self) {
+        if self.edit.menu.take().is_some() || self.edit.selecting {
+            self.ipad.menu = None;
+        }
+        self.edit.selecting = false;
+        self.edit.picked.clear();
+    }
+
     // ---- holding a line ----
 
     pub(super) fn line_pressed(&mut self, i: usize, at: Point<Pixels>) {
@@ -258,17 +292,39 @@ impl Workbench {
         cx.notify();
     }
 
-    pub(super) fn finish_editing(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn finish_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((i, field)) = self.edit.editing.take() else { return };
         let text = field.read(cx).value().to_string();
+        self.field_going(&field, window, cx);
         if let Some(edit) = self.live.edit_text(i, &text) {
             self.after_edit(edit, true, cx);
         }
         cx.notify();
     }
 
-    pub(super) fn cancel_editing(&mut self, cx: &mut Context<Self>) {
-        self.edit.editing = None;
+    pub(super) fn cancel_editing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((_, field)) = self.edit.editing.take() {
+            self.field_going(&field, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// A field of the transcript's editing goes (the line's words, the merged line's): where it had the keys, the
+    /// workbench has them again, so its shortcuts (Ctrl+Z, Escape) work at once, without a click on the board first.
+    /// Where something else has them (another field, another dialog), they stay there. On the iPad this also puts its
+    /// keyboard away, as the field it typed into is gone.
+    fn field_going(&mut self, field: &Entity<InputState>, window: &mut Window, cx: &mut Context<Self>) {
+        let held = gpui_kit::Focusable::focus_handle(field.read(cx), cx).is_focused(window);
+        if keys_back(held, self.focus.is_focused(window)) {
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    /// The merge sheet closes, its words not used.
+    fn close_merge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((_, field, _)) = self.edit.merge.take() {
+            self.field_going(&field, window, cx);
+        }
         cx.notify();
     }
 
@@ -342,9 +398,10 @@ impl Workbench {
         cx.notify();
     }
 
-    fn confirm_merge(&mut self, cx: &mut Context<Self>) {
+    fn confirm_merge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((picked, field, speaker)) = self.edit.merge.take() else { return };
         let text = field.read(cx).value().to_string();
+        self.field_going(&field, window, cx);
         if let Some(edit) = self.live.merge_lines(&picked, speaker.as_deref(), Some(&text)) {
             self.leave_select(cx);
             self.after_edit(edit, true, cx);
@@ -395,7 +452,12 @@ impl Workbench {
         if !redraw {
             return;
         }
-        let planned = redraw::plan(&self.live.lines, &self.edit_boards(), change_of(edit.kind), edit.line, &edit.lines, &edit.before, self.live.page(), self.session().meeting(), edit.edit);
+        let boards = self.edit_boards();
+        let planned = redraw::plan(&self.live.lines, &boards, change_of(edit.kind), edit.line, &edit.lines, &edit.before, self.live.page(), self.session().meeting(), edit.edit);
+        // A board kept before steps were: left as it is, and said so; the edit itself stands and undoes as any other.
+        if !redraw::unrecorded_pages(&self.live.lines, &boards, &edit.lines).is_empty() {
+            self.edit.toast = Some((t("edit-board-unrecorded").to_string(), Instant::now() + TOAST));
+        }
         for req in planned {
             let nodes = if req.page == self.live.page() { req.traced.nodes.clone() } else { vec![] };
             let pending = Pending { edit: edit.edit, line: edit.line, page: req.page, scope: req.scope.clone(), nodes, items: req.traced.len(), before: req.board.clone() };
@@ -485,6 +547,11 @@ impl Workbench {
             (Some(graph), _) => self.board_followed(&pending, graph, true, cx),
             (None, Some(message)) => {
                 eprintln!("redrawing after an edit failed: {message}");
+                // No board model at all is said as a line that could not be drawn says it (`line_failure`): kept to
+                // redraw once one is chosen, not offered again as it is.
+                if alcyo_agent::no_model(&message) {
+                    self.needs_model = true;
+                }
                 self.edit.failed.push(pending);
             }
             _ => {}
@@ -602,39 +669,37 @@ impl Workbench {
         if self.edit.deferred.iter().any(|(x, _)| x.line == i) {
             return Some(div().pl(px(32.)).text_size(px(12.5)).text_color(rgb(p.faint)).child(t("redraw-waits")).into_any_element());
         }
-        if let Some(pending) = self.edit.failed.iter().find(|x| x.line == i) {
-            let edit = pending.edit;
-            return Some(
-                div()
-                    .pl(px(32.))
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(6.))
-                    .text_size(px(12.5))
-                    .text_color(rgb(p.danger))
-                    .child(t("redraw-failed"))
-                    .child(div().id(("redraw-again", i)).text_color(rgb(p.accent)).font_weight(FontWeight::SEMIBOLD).cursor_pointer().child(t("redraw-try-again")).on_click(cx.listener(move |this, _, _, cx| this.retry_redraw(edit, cx))))
-                    .into_any_element(),
-            );
+        // A redraw that failed, or a board still behind the line's edit from before the meeting was opened again: said
+        // the same way. With no board model set up, trying again would fail the same way (No board model is set up):
+        // the words are kept, the board follows once one is chosen, and the way there is offered instead.
+        let failed = self.edit.failed.iter().find(|x| x.line == i).map(|x| x.edit);
+        let behind = self.live.lines.get(i).is_some_and(|l| !lines_edit::behind(l).is_empty());
+        if failed.is_none() && !behind {
+            return None;
         }
-        // A board still behind the line's edit, from before the meeting was opened again: said the same way.
-        if self.live.lines.get(i).is_some_and(|l| !lines_edit::behind(l).is_empty()) {
-            return Some(
-                div()
-                    .pl(px(32.))
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(6.))
-                    .text_size(px(12.5))
-                    .text_color(rgb(p.danger))
-                    .child(t("redraw-failed"))
-                    .child(div().id(("redraw-behind", i)).text_color(rgb(p.accent)).font_weight(FontWeight::SEMIBOLD).cursor_pointer().child(t("redraw-try-again")).on_click(cx.listener(move |this, _, _, cx| this.retry_behind(i, cx))))
-                    .into_any_element(),
-            );
-        }
-        None
+        let offer = behind_offer(self.needs_model);
+        let (id, look) = match (offer, failed) {
+            (BehindOffer::ChooseModel, _) => (("redraw-model", i), p.warning),
+            (BehindOffer::TryAgain, Some(_)) => (("redraw-again", i), p.danger),
+            (BehindOffer::TryAgain, None) => (("redraw-behind", i), p.danger),
+        };
+        Some(
+            div()
+                .pl(px(32.))
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(12.5))
+                .text_color(rgb(look))
+                .child(t(offer.said()))
+                .child(div().id(id).text_color(rgb(p.accent)).font_weight(FontWeight::SEMIBOLD).cursor_pointer().child(t(offer.action())).on_click(cx.listener(move |this, _, _, cx| match (offer, failed) {
+                    (BehindOffer::ChooseModel, _) => this.open_model_settings(cx),
+                    (BehindOffer::TryAgain, Some(edit)) => this.retry_redraw(edit, cx),
+                    (BehindOffer::TryAgain, None) => this.retry_behind(i, cx),
+                })))
+                .into_any_element(),
+        )
     }
 
     /// "Edited" after an edited line's words, which shows what was heard.
@@ -762,7 +827,7 @@ impl Workbench {
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(side("edit-cancel", t("cancel").into(), false).on_click(cx.listener(move |this, _, _, cx| if editing { this.cancel_editing(cx) } else { this.leave_select(cx) })))
+                .child(side("edit-cancel", t("cancel").into(), false).on_click(cx.listener(move |this, _, window, cx| if editing { this.cancel_editing(window, cx) } else { this.leave_select(cx) })))
                 .child(div().text_size(px(15.5)).font_weight(FontWeight::SEMIBOLD).child(title))
                 .child(div().min_w(px(80.)).flex().justify_end().child(side("edit-done", right, editing).on_click(cx.listener(move |this, _, window, cx| if editing { this.finish_editing(window, cx) } else { this.pick_all(cx) })))),
         )
@@ -924,12 +989,9 @@ impl Workbench {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(div().id("merge-cancel").min_w(px(70.)).text_size(px(16.)).text_color(rgb(p.accent)).cursor_pointer().child(t("cancel")).on_click(cx.listener(|this, _, _, cx| {
-                            this.edit.merge = None;
-                            cx.notify();
-                        })))
+                        .child(div().id("merge-cancel").min_w(px(70.)).text_size(px(16.)).text_color(rgb(p.accent)).cursor_pointer().child(t("cancel")).on_click(cx.listener(|this, _, window, cx| this.close_merge(window, cx))))
                         .child(div().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(ta!("merge-title", count = lines.len())))
-                        .child(div().min_w(px(70.)).flex().justify_end().child(div().id("merge-go").text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(p.accent)).cursor_pointer().child(t("lines-merge")).on_click(cx.listener(|this, _, _, cx| this.confirm_merge(cx))))),
+                        .child(div().min_w(px(70.)).flex().justify_end().child(div().id("merge-go").text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(p.accent)).cursor_pointer().child(t("lines-merge")).on_click(cx.listener(|this, _, window, cx| this.confirm_merge(window, cx))))),
                 )
                 .child(section(t("merge-line").into()))
                 .child(group().px(px(14.)).py(px(10.)).child(crate::scribble::field(field, Input::new(field).appearance(false))))
@@ -990,8 +1052,8 @@ impl Workbench {
                 .items_center()
                 .justify_center()
                 .bg(alpha(0, if dark { 0.45 } else { 0.2 }))
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.edit.merge = None;
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.close_merge(window, cx);
                     this.answer_ask(None, cx);
                 }))
                 .child(body)
@@ -1024,5 +1086,94 @@ fn speaker_name(name: &str) -> String {
         ta!("speaker-letter", name = name.to_string())
     } else {
         name.to_string()
+    }
+}
+
+/// A part of editing the transcript that Escape closes, the topmost first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Layer {
+    /// A question asked first, or the merge sheet: over everything.
+    Sheet,
+    Menu,
+    Editing,
+    Picking,
+}
+
+/// What a line whose board did not follow its edit offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BehindOffer {
+    /// Try again: the board model is there, and only failed this time.
+    TryAgain,
+    /// No board model is set up: the words are saved, the board waits; the board model's settings.
+    ChooseModel,
+}
+
+impl BehindOffer {
+    pub(crate) fn said(self) -> &'static str {
+        match self {
+            BehindOffer::TryAgain => "redraw-failed",
+            BehindOffer::ChooseModel => "redraw-no-model",
+        }
+    }
+
+    pub(crate) fn action(self) -> &'static str {
+        match self {
+            BehindOffer::TryAgain => "redraw-try-again",
+            BehindOffer::ChooseModel => "open-board-model-settings",
+        }
+    }
+}
+
+/// What is offered under such a line, by whether a board model is set up (the workbench's `needs_model`).
+pub(crate) fn behind_offer(needs_model: bool) -> BehindOffer {
+    if needs_model { BehindOffer::ChooseModel } else { BehindOffer::TryAgain }
+}
+
+/// Whether the workbench takes the keys back as a field of editing goes: only from that field, when it had them.
+pub(crate) fn keys_back(field_held: bool, workbench_holds: bool) -> bool {
+    field_held && !workbench_holds
+}
+
+/// The part Escape closes now, if any.
+pub(crate) fn top_layer(sheet: bool, menu: bool, editing: bool, picking: bool) -> Option<Layer> {
+    [(sheet, Layer::Sheet), (menu, Layer::Menu), (editing, Layer::Editing), (picking, Layer::Picking)].into_iter().find(|(open, _)| *open).map(|(_, layer)| layer)
+}
+
+#[cfg(test)]
+mod escape_tests {
+    use super::{behind_offer, keys_back, top_layer, BehindOffer, Layer};
+
+    /// With no board model, a line's failed redraw says its words are saved and offers the model's settings, never a
+    /// try again that cannot work; with one set up (failing only this time), trying again is offered as before.
+    #[test]
+    fn no_board_model_offers_its_settings_not_another_try() {
+        assert_eq!(behind_offer(true), BehindOffer::ChooseModel);
+        assert_eq!((BehindOffer::ChooseModel.said(), BehindOffer::ChooseModel.action()), ("redraw-no-model", "open-board-model-settings"));
+        assert_eq!(behind_offer(false), BehindOffer::TryAgain);
+        assert_eq!((BehindOffer::TryAgain.said(), BehindOffer::TryAgain.action()), ("redraw-failed", "redraw-try-again"));
+        // The message the board model gives when none is set up is the one read as such.
+        assert!(alcyo_agent::no_model("No board model is set up. Download one or add a remote model in Settings."));
+        assert!(!alcyo_agent::no_model("connection reset"));
+    }
+
+    /// Done, Enter, Cancel or Escape on the line being edited (or the merge sheet): the keys come back from the field
+    /// that had them, so Ctrl+Z works next; never taken from another field or dialog that has them.
+    #[test]
+    fn a_closed_field_gives_the_keys_back_and_takes_none() {
+        assert!(keys_back(true, false));
+        assert!(!keys_back(false, false), "another field or dialog has them");
+        assert!(!keys_back(true, true));
+    }
+
+    /// Escape closes one part a press, the topmost first, and none when nothing is open.
+    #[test]
+    fn escape_steps_back_one_part_at_a_time() {
+        assert_eq!(top_layer(false, false, false, false), None);
+        assert_eq!(top_layer(true, true, true, true), Some(Layer::Sheet));
+        assert_eq!(top_layer(false, true, true, true), Some(Layer::Menu));
+        assert_eq!(top_layer(false, false, true, true), Some(Layer::Editing));
+        assert_eq!(top_layer(false, false, false, true), Some(Layer::Picking));
+        // Picking with a sheet asked from it: the sheet goes first, then picking.
+        assert_eq!(top_layer(true, false, false, true), Some(Layer::Sheet));
     }
 }

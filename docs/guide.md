@@ -56,7 +56,35 @@ Light mode uses whiteboard markers; when the system is dark, the board becomes a
 
 ## Circle, then say it
 
-Click **Circle** in the tool bar under the board, then drag around things on the board. Draw as many loops as you like; everything with its middle inside a loop is taken in, up to eight. The next line, spoken or typed, carries those targets to the model, and the circles go away. `Esc` or the same button cancels. Circles never become part of the board or its exports. On the iPad, nothing is removed by what is said over a circle: tap **Remove** on its card.
+### On a computer
+
+Click **Circle** in the tool bar under the board, then drag around things on the board. Draw as many loops as you like; everything with its middle inside a loop is taken in, up to eight. The next line, spoken or typed, carries those targets to the model, and the circles go away. `Esc` or the same button cancels. Circles never become part of the board or its exports.
+
+### On the iPad
+
+**Circle.** On the pen rail tap **Lasso**, then draw a loop with Pencil around what to change; draw another to add more. Whatever has its middle inside counts, however many there are. A card comes up saying how many are circled, with their words. With nothing circled, a tap on an empty spot puts the lasso down.
+
+**Tap a button.** The card has **Highlight**, **One topic**, **Note**, **New board** and **Remove**; with only one thing circled, **One topic** becomes **Rename**. **Group** is there when a topic's title or a diagram's box is circled, as only those show a group; plain lines don't. **Remove** takes what is under a thing too, so if something under it isn't circled, nothing is removed and the card asks you to circle that too.
+
+**Type a change.** Tap “Type what to change…” on the card and write one line, for example:
+
+- several circled: `one topic “Getting ready”`
+- one circled: `rename to “Getting ready”`
+- any time: `note: due Friday`
+
+A line that starts with `note:` is written as a note word for word, nothing changed or cut short.
+
+Nothing typed takes effect by itself: tap **Preview** to see what “This will:” lists, and only **Apply** makes the change. The buttons and the kinds of line above are handled on the iPad, for any number circled; anything else goes to the board model: the first **Preview** or Return sends nothing yet and the card says where it will go, and only tapping **Send** then sends it. Return never sends to the model and never applies a preview. If you change the words, or it fails, the card says where it goes again before anything is sent. Only the built-in model on this device is said to keep it there; a model service set up in Settings is named by its host, even at 127.0.0.1 (no path, no key). What goes is the line and the ids and words of what is circled, nothing not circled and none of the links between things; a spoken command too. The model takes eight at most: with more circled you are asked to circle fewer, and none of it is sent cut short. **One topic** first opens a small alert: give the name, check the outline, then tap **Make**.
+
+**Cancel and undo.** The × at the card's corner puts the circle away and keeps the lasso in hand. Close a preview any time before you apply it. Anything applied comes back with one **Undo**: the undo button at the bottom, or a Pencil double tap set to Undo (below).
+
+**Say it.** Only after you tap **Voice** on the card is the next sentence a command for that circle, and only that one: speech begun before the tap, even if it is heard later, stays part of the meeting, and once the command is heard **Voice** is off again (also when it fails or is not understood), so tap it again for another. You can say things like “highlight”, “group”, “one topic”, “note” or “new board”. Nothing is ever removed by voice: if the sentence asks to remove, or the model reads a removal into it, none of it is done, and the card says so: *Not removed. To remove, check what is circled, then tap “Remove”.* Check what is circled, then tap **Remove** on the card. When a command isn't understood or can't be done, tap **Type what to change…** to type it instead, or **Voice** to say it again; if the sentence was really part of the meeting, tap **Add to transcript** to put it back. That sentence goes into neither the transcript nor the summary; a command the model has to read takes eight at most here too. Without it, speech stays part of the meeting and the circle stays on its card; so does a line typed beside the transcript. A spoken command still waiting is dropped when you circle again, switch to typing or close the card.
+
+**Pencil double tap.** In **Settings › General › Pencil & touch › Double-tap Pencil**, choose **Undo**, **Eraser**, **Show tools** or **Nothing**. A choice you made before is kept through updates; with none made, a double tap takes up the eraser and the next puts it back. **Only Pencil marks the board** is there too: with it on, fingers pan and zoom.
+
+**What changes.** The card changes the **board**, not the transcript. To fix the transcript itself, press and hold the line in the transcript and choose **Edit Text**: what was heard is kept (tap **Edited** to see it), and the board that line drew is redrawn to match. With no board model set up, the text is saved and the board catches up once you choose one.
+
+**Recording (WAV).** A meeting keeps its recording only if **Settings › Speech › Keep the sound with the meeting** was on while it ran. Once listening stops and the recording is saved, **Recording (WAV)** is offered in Export. If it was off, that row says why.
 
 ## Crop, inbox and mark
 

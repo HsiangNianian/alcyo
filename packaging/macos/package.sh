@@ -38,7 +38,11 @@ mkdir -p "$app/MacOS" "$lib/pdfium" "$lib/licenses"
 install -m755 target/release/alcyo "$app/MacOS/alcyo"
 strip "$app/MacOS/alcyo"
 install -m755 "$speech" "$app/MacOS/alcyo-speech"
-sed "s/@VERSION@/$version/g" packaging/macos/Info.plist.in > "$app/Info.plist"
+# Apple's versions are numbers only: 1.0.0, and a build number of its own (apple-version.sh).
+. packaging/apple-version.sh
+short=$(apple_short "$version")
+build=$(apple_build)
+sed -e "s/@VERSION@/$short/g" -e "s/@BUILD@/$build/g" packaging/macos/Info.plist.in > "$app/Info.plist"
 cp packaging/icons/icon.icns "$app/Resources/icon.icns"
 
 cp "$glyphs" "$lib/glyphs.pack"

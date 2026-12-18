@@ -2797,6 +2797,7 @@ impl Session {
     /// Ask the model what a command said over a circle means, when no verb in it was known (`lasso::command`). It
     /// is asked on its own, beside any turn: the command never reaches the meeting's history, a consolidation or a
     /// redraw. The answer comes as [`Update::Commanded`] with `seq`; a meeting opened meanwhile drops it.
+    /// The model is given only what is circled ([`lasso::ask`]), nothing else of the board or the meeting.
     pub fn command(&self, seq: u64, text: String, pointed: Vec<String>) {
         let (graph, meeting, model, updates) = (self.graph.clone(), self.meeting.clone(), self.model.clone(), self.updates.clone());
         let asked_in = meeting.load(Ordering::SeqCst);
@@ -2858,6 +2859,29 @@ impl Session {
         let mut graph = self.graph.lock().expect("graph lock");
         graph.apply(ops);
         graph.clone()
+    }
+
+    /// Put the things `ids` names under a new topic called `title` ([`Graph::join_topic`]), and give back the board;
+    /// only if they, and all under them, are still as in `before`, checked under the same lock the change is made
+    /// in, so nothing that came in meanwhile is undone or built on unseen.
+    pub fn join_topic(&self, title: &str, ids: &[String], before: &Graph) -> Result<Graph, alcyo_board::graph::JoinRefused> {
+        let mut graph = self.graph.lock().expect("graph lock");
+        if !graph.same_for(before, ids) {
+            return Err(alcyo_board::graph::JoinRefused::Changed);
+        }
+        graph.join_topic(title, ids)?;
+        Ok(graph.clone())
+    }
+
+    /// Make `ops` to what `ids` names, only if those and all under them are still as in `before`, checked under the
+    /// lock the change is made in. None, and nothing done, when they changed.
+    pub fn edit_if_same(&self, ids: &[String], before: &Graph, ops: &[alcyo_board::graph::Op]) -> Option<Graph> {
+        let mut graph = self.graph.lock().expect("graph lock");
+        if !graph.same_for(before, ids) {
+            return None;
+        }
+        graph.apply(ops);
+        Some(graph.clone())
     }
 
     /// A command over a circle, held to it and made under the one lock ([`lasso::make_circled`]): the board as it is

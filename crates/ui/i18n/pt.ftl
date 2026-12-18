@@ -622,6 +622,8 @@ line-drew =
        *[other] Esta linha desenhou { $items } itens no quadro
     }
 line-edit-text = Editar texto
+line-menu-hint = Corrigir esta linha (ou clique com o botão direito)
+edit-board-unrecorded = Este quadro não tem registro linha a linha, então só a transcrição foi alterada.
 line-change-speaker = Mudar orador
 line-select-lines = Selecionar linhas
 line-delete = Apagar linha
@@ -685,6 +687,7 @@ redrawing-section = Redesenhando “{ $name }”…
 redrawing-board = Redesenhando o quadro…
 redraw-waits = O quadro inteiro é redesenhado quando parar de ouvir.
 redraw-failed = Não foi possível redesenhar: o texto está corrigido, o quadro ainda não.
+redraw-no-model = O texto está salvo; o quadro acompanha quando houver um modelo de quadro configurado.
 redraw-try-again = Tentar de novo
 board-updated =
     { $items ->
@@ -950,3 +953,11 @@ tail-wait-quit = Salvando as últimas linhas da transcrição desta reunião. O 
 tail-quit-now = Sair agora (a transcrição não concluída não será salva)
 tail-wait-long-quit = Está demorando mais que o normal. Você pode continuar esperando ou sair agora.
 tail-wait-long-plain = Está demorando mais que o normal.
+circle-edit-send-model = Enviar
+circle-edit-send = Pré-visualizar
+circle-edit-apply = Aplicar
+circle-change-removed = Remover “{ $label }”
+circle-edit-goes-remote = Ao tocar em “Enviar”, este pedido e o ID e o texto de cada item circulado (até 80 caracteres cada) vão para { $host }.
+circle-edit-goes-local = Este pedido é processado pelo modelo do quadro neste dispositivo e não é enviado a serviços externos.
+lasso-remove-tap = Nada foi removido. Para remover, confira o que está circulado e toque em “Remover”.
+ipad-remove = Remover

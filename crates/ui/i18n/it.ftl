@@ -623,6 +623,8 @@ line-drew =
        *[other] Questa riga ha disegnato { $items } elementi sulla lavagna
     }
 line-edit-text = Modifica testo
+line-menu-hint = Correggi questa riga (o clic destro)
+edit-board-unrecorded = Questa lavagna non ha una registrazione riga per riga, quindi è cambiata solo la trascrizione.
 line-change-speaker = Cambia oratore
 line-select-lines = Seleziona righe
 line-delete = Elimina riga
@@ -686,6 +688,7 @@ redrawing-section = Ridisegno di «{ $name }»…
 redrawing-board = Ridisegno della lavagna…
 redraw-waits = Tutta la lavagna verrà ridisegnata quando smetti di ascoltare.
 redraw-failed = Impossibile ridisegnare: il testo è corretto, la lavagna non ancora.
+redraw-no-model = Il testo è salvato; la lavagna seguirà quando sarà impostato un modello di lavagna.
 redraw-try-again = Riprova
 board-updated =
     { $items ->
@@ -951,3 +954,11 @@ tail-wait-quit = Salvataggio delle ultime righe della trascrizione di questa riu
 tail-quit-now = Esci ora (la trascrizione non finita non verrà salvata)
 tail-wait-long-quit = Ci sta mettendo più del solito. Puoi continuare ad aspettare o uscire ora.
 tail-wait-long-plain = Ci sta mettendo più del solito.
+circle-edit-send-model = Invia
+circle-edit-send = Anteprima
+circle-edit-apply = Applica
+circle-change-removed = Rimuovi «{ $label }»
+circle-edit-goes-remote = Toccando «Invia», questa richiesta e l’ID e il testo di ogni elemento cerchiato (fino a 80 caratteri ciascuno) vanno a { $host }.
+circle-edit-goes-local = Questa richiesta è elaborata dal modello della lavagna su questo dispositivo e non va a servizi esterni.
+lasso-remove-tap = Non rimosso. Per rimuovere, controlla cosa è cerchiato e tocca «Rimuovi».
+ipad-remove = Rimuovi

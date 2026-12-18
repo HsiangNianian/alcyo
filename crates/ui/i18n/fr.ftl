@@ -623,6 +623,8 @@ line-drew =
        *[other] Cette ligne a dessiné { $items } éléments au tableau
     }
 line-edit-text = Modifier le texte
+line-menu-hint = Corriger cette ligne (ou clic droit)
+edit-board-unrecorded = Ce tableau n’a pas d’historique ligne par ligne : seule la transcription a été modifiée.
 line-change-speaker = Changer d’intervenant
 line-select-lines = Sélectionner des lignes
 line-delete = Supprimer la ligne
@@ -686,6 +688,7 @@ redrawing-section = Redessin de « { $name } »…
 redrawing-board = Redessin du tableau…
 redraw-waits = Tout le tableau sera redessiné à l’arrêt de l’écoute.
 redraw-failed = Redessin impossible : le texte est corrigé, pas encore le tableau.
+redraw-no-model = Le texte est enregistré ; le tableau suivra une fois un modèle de tableau configuré.
 redraw-try-again = Réessayer
 board-updated =
     { $items ->
@@ -951,3 +954,11 @@ tail-wait-quit = Enregistrement des dernières lignes de la transcription de cet
 tail-quit-now = Quitter maintenant (la transcription inachevée ne sera pas enregistrée)
 tail-wait-long-quit = C’est plus long que d’habitude. Vous pouvez continuer d’attendre ou quitter maintenant.
 tail-wait-long-plain = C’est plus long que d’habitude.
+circle-edit-send-model = Envoyer
+circle-edit-send = Aperçu
+circle-edit-apply = Appliquer
+circle-change-removed = Supprimer « { $label } »
+circle-edit-goes-remote = Toucher « Envoyer » transmet à { $host } cette demande, ainsi que l’identifiant et le texte de chaque élément entouré (80 caractères au plus chacun).
+circle-edit-goes-local = Cette demande est traitée par le modèle de tableau de cet appareil et n’est envoyée à aucun service extérieur.
+lasso-remove-tap = Rien n’a été supprimé. Pour supprimer, vérifiez ce qui est entouré, puis touchez « Supprimer ».
+ipad-remove = Supprimer

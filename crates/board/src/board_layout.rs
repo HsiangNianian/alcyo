@@ -225,6 +225,12 @@ pub fn is_head(g: &Graph, n: &Node) -> bool {
     n.kind == Kind::Topic || (n.kind == Kind::Node && g.children(&n.id).any(|c| c.kind == Kind::Item))
 }
 
+/// Whether being put in a group shows on the board for `id`: as compose.rs draws groups, a dashed box round a topic
+/// (its head) or a box in a diagram. A line of text under a topic, a note or a question shows nothing of it.
+pub fn group_shows(g: &Graph, id: &str) -> bool {
+    g.nodes.iter().find(|n| n.id == id).is_some_and(|n| is_head(g, n) || is_diagram(g, n))
+}
+
 pub fn is_diagram(g: &Graph, n: &Node) -> bool {
     n.kind == Kind::Node && !is_head(g, n) && !has_parent(g, n)
 }
@@ -941,6 +947,22 @@ mod wrap_tests {
 mod tests {
     use super::*;
     use crate::graph::parse_ops;
+
+    /// A group shows round a topic and in a diagram, and on nothing else: five lines of plain text grouped show no
+    /// change, so the circle card offers One topic for them instead.
+    #[test]
+    fn a_group_shows_only_round_a_topic_or_in_a_diagram() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「沿途提醒」\nL n1 「出门检查胎压」\nL n1 「水壶装满」\nE 「前端」 -> 「后端」\nQ 「几点出发？」\nK n2 「带上充电宝」"));
+        let id = |label: &str| g.nodes.iter().find(|n| n.label == label).map(|n| n.id.clone()).unwrap_or_default();
+        let shows = |label: &str| group_shows(&g, &id(label));
+        assert!(shows("沿途提醒"), "a topic");
+        assert!(!shows("出门检查胎压") && !shows("水壶装满"), "lines of text under it");
+        assert!(shows("前端") && shows("后端"), "boxes of a diagram");
+        assert!(!shows("几点出发？"), "a question");
+        assert!(!shows("带上充电宝"), "a note");
+        assert!(!group_shows(&g, "n99"), "gone");
+    }
 
     #[test]
     fn a_status_is_shown_in_front_of_the_words_and_an_opinion_with_its_owner() {

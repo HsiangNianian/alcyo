@@ -623,6 +623,8 @@ line-drew =
        *[other] Esta línea dibujó { $items } elementos en la pizarra
     }
 line-edit-text = Editar texto
+line-menu-hint = Corregir esta línea (o clic derecho)
+edit-board-unrecorded = Esta pizarra no tiene registro línea a línea, así que solo se cambió la transcripción.
 line-change-speaker = Cambiar hablante
 line-select-lines = Seleccionar líneas
 line-delete = Eliminar línea
@@ -686,6 +688,7 @@ redrawing-section = Redibujando «{ $name }»…
 redrawing-board = Redibujando la pizarra…
 redraw-waits = Toda la pizarra se redibuja cuando deje de escuchar.
 redraw-failed = No se pudo redibujar: el texto está corregido, la pizarra aún no.
+redraw-no-model = El texto está guardado; la pizarra se actualizará cuando haya un modelo de pizarra.
 redraw-try-again = Reintentar
 board-updated =
     { $items ->
@@ -951,3 +954,11 @@ tail-wait-quit = Guardando las últimas líneas de la transcripción de esta reu
 tail-quit-now = Salir ahora (la transcripción sin terminar no se guardará)
 tail-wait-long-quit = Está tardando más de lo habitual. Puedes seguir esperando o salir ahora.
 tail-wait-long-plain = Está tardando más de lo habitual.
+circle-edit-send-model = Enviar
+circle-edit-send = Vista previa
+circle-edit-apply = Aplicar
+circle-change-removed = Eliminar «{ $label }»
+circle-edit-goes-remote = Al tocar «Enviar», esta petición y el ID y el texto de cada elemento rodeado (hasta 80 caracteres cada uno) se envían a { $host }.
+circle-edit-goes-local = Esta petición la procesa el modelo de pizarra de este dispositivo y no se envía a ningún servicio externo.
+lasso-remove-tap = No se ha eliminado. Para eliminar, comprueba lo que está rodeado y toca «Eliminar».
+ipad-remove = Eliminar

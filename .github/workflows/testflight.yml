@@ -61,9 +61,15 @@ jobs:
         with:
           path: resources/search
           key: search-${{ hashFiles('crates/models/src/lib.rs') }}
-      # package.sh would take the time itself; it is taken here so the notes below can name the build.
+      # package.sh would number the build itself; it is numbered here, the same way (apple_build: the UTC time to the
+      # second, or BUILD_NUMBER when set), so the notes below name the build package.sh sends. Numbered to the minute,
+      # as this was, a build sent later the same day came out smaller than one numbered to the second (20261218.1530
+      # against 20261218.152959).
       - name: Number the build
-        run: echo "BUILD_NUMBER=$(date -u +%Y%m%d.%H%M)" >> "$GITHUB_ENV"
+        run: |
+          . packaging/apple-version.sh
+          build=$(apple_build)
+          echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
       - run: sh packaging/ios/package.sh
         env:
           UPLOAD: 1

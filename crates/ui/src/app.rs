@@ -84,6 +84,11 @@ mod ipad_float;
 // The Speakers tab on the iPad: one list, a menu on each row.
 #[path = "ipad_speakers.rs"]
 mod ipad_speakers;
+// What is circled made one topic, and a request typed over a circle, on the iPad.
+#[path = "ipad_join.rs"]
+mod ipad_join;
+#[path = "ipad_circle_edit.rs"]
+mod ipad_circle_edit;
 #[path = "transcript_edit.rs"]
 mod transcript_edit;
 #[path = "tail_wait.rs"]
@@ -281,6 +286,14 @@ fn said_over(said: Option<[u64; 2]>, at: u64, ago: u64, seconds: f64) -> [u64; 2
         let to = at.saturating_sub(ago);
         [to.saturating_sub((seconds * 1000.0) as u64), to]
     })
+}
+
+/// Say `text` over the board as information (`Workbench::info`), unless something else is being said there: it is
+/// never joined to another message, and said again it is still said once.
+fn say_info(info: &mut Option<String>, text: &str) {
+    if info.as_deref().is_none_or(|said| said == text) {
+        *info = Some(text.to_string());
+    }
 }
 
 /// Whether a sentence heard ends the draft shown: one of this meeting's, for the stretch drafted or a later one.
@@ -759,6 +772,9 @@ struct Ink {
     hand_rub: Option<(Vec<[f32; 2]>, f32)>,
     /// The next update is a hand drawing or rubbing out on the board in view: the view stays where it is.
     by_hand: bool,
+    /// Counts each circle: a new one, one added to, or the circles cleared. What was chosen for one circle (speech as
+    /// its command) is not for the next, even over the same things.
+    circle_round: u64,
     /// The user asked for the whole board (Fit): it is fitted however small, until they move the view.
     overview: bool,
     /// A meeting was just opened and not yet shown: once the canvas has its size, a long board is read where it was
@@ -1205,6 +1221,7 @@ impl Ink {
             if crate::platform::ipad_layout() {
                 self.loops.clear();
                 self.pointed.clear();
+                self.circle_round += 1;
             }
             self.drawing = Some(vec![start]);
         } else {
@@ -1289,9 +1306,10 @@ impl Ink {
         }
         // On the desktop the next line points at what is circled, and a line points at eight at most: the latest are
         // kept. On the iPad the card acts on what is circled itself, so all of it is kept; only what goes to the model
-        // is held to eight, and asking it with more is refused, never cut short (`ipad_card::model_may_take`).
-        ipad_card::keep_circled(&mut self.pointed, crate::platform::ipad_layout());
+        // is held to eight, and asking it with more is refused, never cut short (`ipad_circle_edit::model_may_take`).
+        ipad_circle_edit::keep_circled(&mut self.pointed, crate::platform::ipad_layout());
         self.loops.push(shape);
+        self.circle_round += 1;
         self.closed_at = Some(Instant::now());
     }
 
@@ -1343,6 +1361,7 @@ impl Ink {
     }
 
     fn clear_circles(&mut self) {
+        self.circle_round += 1;
         self.circling = false;
         self.loops.clear();
         self.drawing = None;
@@ -2548,6 +2567,12 @@ fn transcript_follows(follow: bool, items: usize, scrolled: bool, gap: Option<Pi
     }
 }
 
+/// Whether the transcript offers the way back to its newest line: only when it stopped following and something came
+/// at the end since, and not while a line is being edited or a replay plays (each moves the list on its own).
+fn transcript_offers_latest(follow: bool, unseen: bool, editing: bool, replaying: bool) -> bool {
+    !follow && unseen && !editing && !replaying
+}
+
 /// How two boards differ, for whether an undo keeps the view ([`board_difference`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Difference {
@@ -2720,6 +2745,18 @@ struct Workbench {
     speaker_line: Option<usize>,
     /// Rename… or Merge, asked as an alert over the iPad's Speakers tab.
     speaker_alert: Option<ipad_speakers::SpeakerAlert>,
+    /// What is circled being made one topic, with the field its name is typed in (ipad_join.rs).
+    join: Option<ipad_join::Joining>,
+    join_title: Entity<InputState>,
+    /// A request typed over what is circled, with its field (ipad_circle_edit.rs).
+    circle_edit: Option<ipad_circle_edit::CircleEdit>,
+    circle_request: Entity<InputState>,
+    /// What a spoken "merge" was said over, to be asked as one topic at the next frame (ipad_card.rs).
+    join_asked: Option<Vec<String>>,
+    /// The circle speech was asked to be a command for, by its ids; none, and what is said is the meeting's.
+    circle_voice: Option<ipad_circle_edit::CircleKey>,
+    /// What Voice takes for it: the next stretch of speech begun after it was tapped, and no more.
+    voice_take: ipad_circle_edit::VoiceTake,
     speaker_name: Entity<InputState>,
     /// Editing the transcript: a line's menu, the line edited in place, Select mode, redraws on their way (#362).
     edit: transcript_edit::EditState,
@@ -2732,6 +2769,9 @@ struct Workbench {
     speech_helper: Option<PathBuf>,
     /// When the microphone went on, so the title bar can count the time; none while paused.
     listening_since: Option<Instant>,
+    /// The file being kept now, finished before listening stopped had entered it: name, length and how late its sound
+    /// began ([`alcyo_meetings::Live::audio_kept`]). One at most, and only that file.
+    kept_early: Option<(String, f64, f64)>,
     /// Listening was paused, to go on, and the meeting's time stands still: from the floating window, the tray or
     /// the Dock on a desktop, where the microphone goes off, or from the iPad's Lock Screen, where it stays open and
     /// passes silence (Pipeline::set_paused), as listening could not start again from the background.
@@ -2790,6 +2830,8 @@ struct Workbench {
     transcript_focus_row: Option<usize>,
     /// Whether new transcript lines should keep the list at the tail, preserved while the list is hidden.
     transcript_follow: bool,
+    /// Something came at the transcript's end while it was not following: the way back to it is offered.
+    transcript_unseen: bool,
     /// The line just jumped to, shown for a moment.
     jumped_line: Option<(usize, Instant)>,
     /// The Tidy button's model pass, while it runs.
@@ -3611,9 +3653,13 @@ impl Workbench {
     /// A line was just added: type it in if it was heard, and keep the newest line in view unless the reader
     /// has scrolled back through the meeting.
     fn line_arrived(&mut self, animate: bool) {
+        self.line_arrived_at(self.live.lines.len().saturating_sub(1), animate);
+    }
+
+    /// The same for the line at `line`: the last, or one put back in its place.
+    fn line_arrived_at(&mut self, line: usize, animate: bool) {
         self.transcript_grew();
         let follow = self.near_transcript_tail();
-        let line = self.live.lines.len().saturating_sub(1);
         self.typing.retain(|t| t.line != line);
         self.typing.push(Typing { line, started: Instant::now(), animate, follow });
     }
@@ -3656,6 +3702,16 @@ impl Workbench {
                 frame
             }
         }
+    }
+
+    /// Back to the transcript's newest line, following it again: what the offer and Ctrl+End do.
+    fn transcript_to_latest(&mut self, cx: &mut Context<Self>) {
+        self.transcript_follow = true;
+        self.transcript_unseen = false;
+        self.transcript_scrolled.set(false);
+        self.transcript_grew();
+        self.transcript_scroll.scroll_to_end();
+        cx.notify();
     }
 
     /// New content to follow (a line, a draft that changed): the easing may start again.
@@ -3754,6 +3810,9 @@ impl Workbench {
         let span = std::mem::take(&mut self.span_ms) + ms.unwrap_or(0.0) + paused;
         if let Some((name, start)) = self.keeping.take() {
             self.live.add_audio(&name, start, span);
+            if let Some((file, ms, late_ms)) = self.kept_early.take().filter(|(file, ..)| *file == name) {
+                self.live.audio_kept(&file, ms, late_ms);
+            }
         }
     }
 
@@ -4284,7 +4343,7 @@ impl Workbench {
                         self.line_arrived(true);
                     }
                 }
-                Event::Draft { meeting, draft } => {
+                Event::Draft { meeting, draft, said_from } => {
                     // A draft of a meeting left, coming late, is neither shown nor noted as this one's. The meeting is
                     // the one sound is heard for, which a page turned while listening does not change.
                     if meeting != self.pipeline.meeting_heard() {
@@ -4294,8 +4353,8 @@ impl Workbench {
                         self.diag.drafted = Some(draft.utterance);
                         alcyo_diag::event("speech.draft", serde_json::json!({ "utterance": draft.utterance }));
                     }
-                    if self.circle_hears() {
-                        // Said while something is circled on the iPad: the command's words, never the draft line.
+                    if self.circle_hears() && ipad_circle_edit::voice_hears_draft(self.voice_take, draft.utterance, said_from) {
+                        // Said over a circle on the iPad after Voice: the command's words, never the draft line.
                         self.lasso_draft(draft);
                     } else if self.editable() {
                         self.draft_follow = self.near_transcript_tail();
@@ -4315,10 +4374,21 @@ impl Workbench {
                     if ours {
                         // To the board as it is now, on whatever page.
                         let meeting = self.session().meeting();
-                        // Said while something is circled on the iPad: a command for it, never a line (item 7).
-                        if self.circle_hears() {
+                        // Said over a circle on the iPad after Voice was tapped: a command for it, never a line (item 7). Only
+                        // the next stretch of speech begun since, by its samples, with its other slices (voice_takes).
+                        let takes = self.circle_hears() && {
+                            let (takes, after) = ipad_circle_edit::voice_takes(self.voice_take, meeting, speech, sentence.utterance, said);
+                            self.voice_take = after;
+                            takes
+                        };
+                        if takes {
                             self.lasso_heard(meeting, sentence, said, speech, cx);
                         } else {
+                            // Words a draft showed as the command, after all the meeting's: they go, the card of a
+                            // command heard before (and its Add to transcript) staying.
+                            if self.lasso.as_ref().is_some_and(|l| l.drafted_only()) {
+                                self.lasso = None;
+                            }
                             self.hear_sentence(meeting, sentence, said, cx);
                         }
                     }
@@ -4396,7 +4466,11 @@ impl Workbench {
                 }
                 Event::Agent(Update::Commanded { meeting, seq, ops }) => {
                     if meeting == self.session().meeting() {
-                        self.lasso_answered(seq, ops, cx);
+                        if self.circle_edit_asked(seq) {
+                            self.circle_edit_answered(ops, cx);
+                        } else {
+                            self.lasso_answered(seq, ops, cx);
+                        }
                     }
                 }
                 Event::Agent(Update::Tidying { meeting, done, total }) => {
@@ -4440,6 +4514,13 @@ impl Workbench {
                 }
                 Event::Session(event) => self.session_changed(event),
                 Event::ResumeFailed { attempt, error } => self.resume_failed(attempt, error),
+                Event::Kept { file, ms, late_ms } => {
+                    // Usually after listening stopped and entered the file in this meeting. Before that, only the file
+                    // still being kept now waits for it; another meeting's file changes nothing here.
+                    if !self.live.audio_kept(&file, ms, late_ms) && self.keeping.as_ref().is_some_and(|(name, _)| *name == file) {
+                        self.kept_early = Some((file, ms, late_ms));
+                    }
+                }
                 Event::HeardToEnd { stream } => self.tail_heard(stream, cx),
                 Event::Done => {
                     if self.session().wrap_up_now() {
@@ -6208,12 +6289,20 @@ impl Workbench {
         self.speaker_chosen = None;
         self.speaker_line = None;
         self.speaker_hovered = None;
+        // Nothing asked over a circle of the last meeting stays: no request, no topic being named, no speech taken
+        // for a command.
+        self.circle_edit = None;
+        self.join = None;
+        self.circle_voice = None;
+        self.voice_take = Default::default();
+        self.join_asked = None;
         self.jumped_line = None;
         self.typing.clear();
         self.typed.clear();
         self.transcript_scroll.reset(0);
         self.transcript_focus_row = None;
         self.transcript_follow = true;
+        self.transcript_unseen = false;
         self.transcript_scrolled.set(false);
         // Redraws on their way, failed or put off belong to the meeting left: none shows against this one's lines,
         // whose own boards still behind are kept with them ([`alcyo_meetings::edit::behind`]).
@@ -7545,6 +7634,23 @@ impl Workbench {
             self.finish_label(false, window, cx);
             return;
         }
+        // A card over the iPad's board (the circle's request, naming one topic, renaming a speaker) has the keys: Escape
+        // closes it, as its Cancel does, the circle kept; the board's own keys (Undo, Delete, Space to listen, Escape
+        // clearing the circle) are not reached under it, whether its field has the keys or not. The field's own keys,
+        // the input method's and Return, are the field's.
+        if let Some(card) = self.ipad_card_up() {
+            let keys = &event.keystroke.modifiers;
+            if event.keystroke.key == "escape" && !(keys.control || keys.platform || keys.alt || keys.shift) {
+                self.escape_ipad_card(card, window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
+        // Editing the transcript on the desktop: Escape closes its topmost part, and goes no further.
+        if event.keystroke.key == "escape" && !crate::platform::ipad_layout() && self.escape_edit(window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let keys = &event.keystroke;
         // Escape in a text field, such as a setting or the line being typed, leaves it: a page or a dialog
         // closes, and the board has the keys again.
@@ -7559,6 +7665,12 @@ impl Workbench {
         }
         // Text fields keep their own undo.
         if !self.focus.is_focused(window) {
+            return;
+        }
+        // Ctrl+End (⌘↓ on a Mac): the transcript back to its newest line, as its offer does.
+        if ((keys.key == "end" && keys.modifiers.control) || (keys.key == "down" && keys.modifiers.platform)) && self.transcript_shown() && transcript_offers_latest(self.transcript_follow, true, self.edit.editing.is_some(), self.replay.is_some()) {
+            self.transcript_to_latest(cx);
+            cx.stop_propagation();
             return;
         }
         // A replay keeps its own keys, which cannot be changed: Escape, Space and the arrows.
@@ -7881,6 +7993,9 @@ impl Workbench {
             self.transcript_open = false;
             if self.panel.beside_board() {
                 self.panel = Panel::Transcript;
+            }
+            if !crate::platform::ipad_layout() {
+                self.transcript_put_away();
             }
         } else {
             self.transcript_open = true;
@@ -8392,6 +8507,14 @@ impl Workbench {
 
     /// A sentence heard for the meeting: a line of the transcript, and what the board model hears next.
     pub(super) fn hear_sentence(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, said: Option<[u64; 2]>, cx: &mut Context<Self>) {
+        self.hear_line(meeting, sentence, said, None, cx);
+    }
+
+    /// A sentence heard, as a line: at the end, or, once taken for a command over a circle and now added to the
+    /// transcript, in the place `held` kept for it (`Live::into_held`), with the stretch it was said over then. It
+    /// is added as any line is (who said it, names put right, what was heard, who else spoke), then put there; on
+    /// another page than its place's it stays at the end, as before.
+    pub(super) fn hear_line(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, said: Option<[u64; 2]>, held: Option<&ipad_card::Held>, cx: &mut Context<Self>) {
         // A line between: the next command is no slice of the last one's sentence.
         self.circle_tail = None;
         let speaker = self.who_spoke(sentence.voiceprint.as_deref(), sentence.seconds, sentence.slot);
@@ -8403,11 +8526,12 @@ impl Workbench {
             "engine": format!("{:?}", sentence.engine), "asr_ms": sentence.asr_ms as u64, "speaker": speaker, "slot": sentence.slot, "also": also,
             "final": true, "chars": sentence.text.chars().count(),
         }));
-        let id = self.add_heard_line(speaker.as_deref(), &sentence.text, Some(sentence.asr_ms));
+        let mut id = self.add_heard_line(speaker.as_deref(), &sentence.text, Some(sentence.asr_ms));
         // The stretch it was said over, for the replay's track and the board's steps (steps.rs).
         if let Some(i) = self.live.line_index(&id) {
             if let Some(at) = self.live.lines[i]["at"].as_u64() {
-                self.live.lines[i]["said"] = serde_json::json!(said_over(said.filter(|_| self.live.clock.is_none()), at, sentence.ended.elapsed().as_millis() as u64, sentence.seconds));
+                let over = held.map_or_else(|| said_over(said.filter(|_| self.live.clock.is_none()), at, sentence.ended.elapsed().as_millis() as u64, sentence.seconds), |h| h.said);
+                self.live.lines[i]["said"] = serde_json::json!(over);
             }
         }
         // Names written the saved people's way reach the board as the transcript has them.
@@ -8415,30 +8539,46 @@ impl Workbench {
             sentence.text = written;
         }
         self.live.mark_also(&also);
-        self.line_arrived(true);
         self.keep_heard_text();
-        if self.follow_pages(&sentence.text, cx) {
-            return;
+        // Back in its place, it asks nothing of the pages: it was said before what came since.
+        let placed = held.filter(|h| h.live == self.live.id()).and_then(|h| Some((h, self.live.into_held(&h.id, h.page)?)));
+        match placed {
+            Some((h, i)) => {
+                id = h.id.clone();
+                self.line_arrived_at(i, true);
+                // Something was said after it meanwhile: written as said then, heard by the model in its place, and no
+                // new turn for the board, which a decision since may have overtaken. Said so as information, never
+                // joined to the notice (an earlier failure, a save error, undo's warning), which stays as it is.
+                if self.live.written_late(i) {
+                    self.sync_history();
+                    say_info(&mut self.info, t("lasso-written-late"));
+                    cx.notify();
+                    return;
+                }
+            }
+            None => {
+                self.line_arrived(true);
+                if self.follow_pages(&sentence.text, cx) {
+                    return;
+                }
+            }
         }
         let renames = self.session().renames_seen();
         let line = Utterance { speaker, text: sentence.text, pointing: self.take_pointing() };
         let _ = self.pipeline.said.send(Said { id: Some(id), line, ended: sentence.ended, asr_ms: Some(sentence.asr_ms), meeting, renames, span: Some((sentence.start, sentence.start + sentence.seconds)) });
     }
 
-    /// What is circled goes with the next line, and the circles go away. The iPad's lasso stays in hand while the
-    /// rail has it (feedback 1204, 318.png): only picking another tool puts it down.
+    /// On the desktop, what is circled goes with the next line, spoken or typed, and the circles go away. On the iPad
+    /// the circle is its card's alone: a line of the meeting, heard or typed beside the transcript, points at
+    /// nothing and leaves the circle, and a request being typed over it, as they were. What is said or typed as the
+    /// circle's own command goes by its own way (`lasso_heard`, `send_circle_edit`).
     fn take_pointing(&mut self) -> Vec<String> {
-        let mut ink = self.ink.borrow_mut();
-        // More circled on the iPad than a line can point at: the line goes as a line, pointing at nothing, and the
-        // circle stays for the card, rather than send the model part of it.
-        if crate::platform::ipad_layout() && !ipad_card::model_may_take(ink.pointed.len()) {
+        if !ipad_circle_edit::line_takes_circle(crate::platform::ipad_layout()) {
             return vec![];
         }
+        let mut ink = self.ink.borrow_mut();
         let pointed = std::mem::take(&mut ink.pointed);
         ink.clear_circles();
-        if crate::platform::ipad_layout() && self.ipad.pens.tool == ipad_rail::Tool::Lasso {
-            ink.circling = true;
-        }
         pointed
     }
 
@@ -10253,6 +10393,10 @@ impl Render for Workbench {
         self.sync_people_fields(window, cx);
         // Pencil handwriting in the text fields, on the iPad.
         crate::scribble::install(window, cx);
+        // A spoken "merge": asked now, over what is still circled.
+        if let Some(ids) = self.join_asked.take().filter(|ids| *ids == self.ink.borrow().pointed) {
+            self.open_join(ids, None, window, cx);
+        }
         let main = self.render_main(window, cx);
         // People and imports lay their dialogs, sheets and toasts over everything (round 8).
         let mut over = self.people_overlays(cx);
@@ -11199,7 +11343,11 @@ impl Workbench {
             );
         let speakers = self.live.speakers();
         self.ink.borrow_mut().trace = self.traced_speaker().map(|who| (who.clone(), speaker_marker(&speakers, who)));
-        self.ink.borrow_mut().glow = if crate::platform::ipad_layout() { self.edit_glow() } else { None };
+        // What a line's menu, its editing or the lines picked drew, and what is being redrawn, glows on the board, on the
+        // desktop as on the iPad; folded away, the row that opens its list does (Ink::node_areas). None with nothing
+        // open, so the board is not searched then.
+        // With the transcript put away on the desktop, nothing glows for it.
+        self.ink.borrow_mut().glow = if crate::platform::ipad_layout() || self.transcript_shown() { self.edit_glow() } else { None };
         let toolbar = {
             let ink = self.ink.borrow();
             ink.toolbar_at().zip(ink.selected.clone())
@@ -12006,6 +12154,14 @@ impl Workbench {
         let follow = self.near_transcript_tail();
         let item_count = shown_lines + 1;
         let old_count = self.transcript_scroll.item_count();
+        // Lines, or someone speaking, at the end while the reader is elsewhere: noted, so the way back is offered.
+        // Following again, by scrolling there or by the offer, there is nothing unseen.
+        if follow {
+            self.transcript_unseen = false;
+        } else if self.replay.is_none() && ((item_count > old_count && old_count > 0) || self.draft.is_some()) {
+            self.transcript_unseen = true;
+        }
+        let offers_latest = transcript_offers_latest(follow, self.transcript_unseen, self.edit.editing.is_some(), self.replay.is_some());
         if old_count != item_count {
             let first_changed = old_count.min(item_count).saturating_sub(1);
             self.transcript_scroll.splice(first_changed..old_count, item_count - first_changed);
@@ -12020,7 +12176,7 @@ impl Workbench {
                 self.transcript_scroll.scroll_to_end();
             }
         }
-        let focus_row = self.edit.editing.as_ref().filter(|(i, _)| ipad && editable && *i < shown_lines);
+        let focus_row = self.edit.editing.as_ref().filter(|(i, _)| editable && *i < shown_lines);
         let focused_index = focus_row.map(|(i, _)| *i);
         if self.transcript_focus_row != focused_index {
             if let Some(i) = self.transcript_focus_row.filter(|&i| i < shown_lines) {
@@ -12085,8 +12241,11 @@ impl Workbench {
                 let before = this.live.lines[..i].iter().rposition(|p| !alcyo_meetings::is_gone(p));
                 let same_as_before = speaker.is_some() && before.is_some_and(|b| this.live.lines[b]["speaker"].as_str() == speaker) && !l["manual"].as_bool().unwrap_or(false);
                 // Editing the transcript on the iPad (transcript_edit.rs): held for a menu, edited in place, picked.
-                let edits = ipad && editable;
+                // Editing the transcript, as on the iPad (#362), on the desktop too (v0.38): a line's menu by its right button.
+                let edits = editable;
                 let picked = edits && this.edit.picked.contains(&i);
+                // The desktop's menu button for this line (below): only where it can be corrected and nothing else is open.
+                let more = !ipad && edits && !manual && !this.edit.selecting && this.edit.menu.is_none() && this.edit.editing.is_none() && this.line_editable(i);
                 let field = if edits { this.line_field(i) } else { None };
                 let row = div()
                     .flex()
@@ -12132,13 +12291,43 @@ impl Workbench {
                     // Grey while it is being written out, then settling to ink once it is all there.
                     .child({
                         let line = div().id(("line-text", i)).text_body().when(ipad, |d| d.text_size(px(15.))).line_height(gpui_kit::relative(1.5)).when(speaker.is_some() || imported_from.is_some() || !manual, |d| d.pl(column)).when(manual, |d| d.text_color(rgb(pal().faint))).child(Self::names_marked(l, text)).when_some(line_timing(l), |d, tip| d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)));
+                        // On the desktop, a way in that shows: a small menu button in the empty column left of the words, seen
+                        // while the pointer is over the line; laid over that column, so no word is covered or moved and the
+                        // list keeps its heights. Its tip says right-click works too.
+                        let line = line.when(more, |d| {
+                            d.relative().child(
+                                div()
+                                    .id(("line-more", i))
+                                    .absolute()
+                                    .left(px(3.))
+                                    .top(px(1.))
+                                    .size(px(20.))
+                                    .rounded(px(6.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .opacity(0.)
+                                    .group_hover("line-row", |s| s.opacity(1.))
+                                    .hover(|s| s.bg(rgb(pal().selected)))
+                                    .child(icon("ipad/more").size(px(14.)).text_color(rgb(pal().muted)))
+                                    .tooltip(|window, cx| Tooltip::new(t("line-menu-hint")).build(window, cx))
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                    .on_click(cx.listener(move |this, _, _, cx| this.open_line_menu(i, cx))),
+                            )
+                        });
+                        // A press held opens the menu on the iPad; with a mouse the right button does, and a click picks a
+                        // line only while picking, so it never takes a click meant for anything else.
+                        let selecting = this.edit.selecting;
                         let line = line.when(edits && !manual, |d| {
-                            d.on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, _| this.line_pressed(i, event.position)))
-                                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, _| this.line_moved(event.position)))
-                                .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.line_released()))
-                                .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.line_released()))
-                                .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| this.open_line_menu(i, cx)))
-                                .on_click(cx.listener(move |this, _, _, cx| this.line_tapped(i, cx)))
+                            d.when(ipad, |d| {
+                                d.on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, _| this.line_pressed(i, event.position)))
+                                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, _| this.line_moved(event.position)))
+                                    .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.line_released()))
+                                    .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.line_released()))
+                            })
+                            .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| this.open_line_menu(i, cx)))
+                            .when(ipad || selecting, |d| d.on_click(cx.listener(move |this, _, _, cx| this.line_tapped(i, cx))))
                         });
                         if let Some(field) = field {
                             field
@@ -12163,6 +12352,7 @@ impl Workbench {
                     .when_some(editable.then(|| this.heard_note(i, cx)).flatten(), |d, note| d.child(note))
                     .when_some(edits.then(|| this.line_status(i, cx)).flatten(), |d, status| d.child(status))
                     .when_some(edits.then(|| this.line_menu(i, cx)).flatten(), |d, menu| d.child(menu))
+                    .when(more, |d| d.group("line-row"))
                     // Someone heard under this line: their words are lost, but not that they spoke (#295).
                     .when_some(also_note(l).filter(|_| !manual), |d, also| d.child(div().pl(px(28.)).text_small().text_color(rgb(pal().faint)).child(also)))
                     .when(!note.is_empty() && !manual, |d| {
@@ -12188,7 +12378,32 @@ impl Workbench {
         .min_h_0()
         .flex_1()
         .map(|d| if ipad { d.px(px(18.)).pt(px(6.)).pb(px(12.)) } else { d.p_4() });
-        let transcript = div().id("transcript").relative().flex().flex_col().flex_1().min_h_0().child(rows)
+        // On the desktop, what the iPad's card bar and select bar show while a line is edited or lines are picked.
+        let edit_header = if ipad { None } else { self.ipad_edit_header(cx) };
+        let select_bar = if ipad { None } else { self.ipad_select_bar(cx) };
+        // The way back to the newest line, in a row of its own under the list: over no line and no field.
+        let latest = offers_latest.then(|| {
+            div().flex_none().flex().justify_center().pt_1().pb_2().child(
+                div()
+                    .id("transcript-latest")
+                    .h(px(if ipad { 32. } else { 28. }))
+                    .px_3()
+                    .flex()
+                    .items_center()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(rgb(pal().line))
+                    .bg(rgb(pal().surface))
+                    .cursor_pointer()
+                    .text_small()
+                    .whitespace_nowrap()
+                    .text_color(rgb(pal().accent))
+                    .hover(|d| d.border_color(rgb(pal().accent)))
+                    .child(t("back-to-latest"))
+                    .on_click(cx.listener(|this, _, _, cx| this.transcript_to_latest(cx))),
+            )
+        });
+        let transcript = div().id("transcript").relative().flex().flex_col().flex_1().min_h_0().when_some(edit_header, |d, header| d.child(header)).child(rows).when_some(latest, |d, latest| d.child(latest)).when_some(select_bar, |d, bar| d.child(div().flex_none().flex().justify_center().p_2().child(bar)))
             .when(shown_lines == 0 && self.draft.is_none(), |d| {
                 d.child(
                     div()
@@ -13728,7 +13943,7 @@ impl Workbench {
                 notices: notices.map(IntoElement::into_any_element),
                 page,
                 // The wait for a meeting's last sentences first: it must be seen and answered (tail_wait.rs).
-                dialog: self.ipad_tail_alert(&alert_frame, cx).or_else(|| overlay.take_if(|_| in_dialog)).or_else(|| self.ipad_speaker_alert(&alert_frame, cx)).or_else(|| self.ipad_edit_dialog(&alert_frame, cx)),
+                dialog: self.ipad_tail_alert(&alert_frame, cx).or_else(|| overlay.take_if(|_| in_dialog)).or_else(|| self.ipad_speaker_alert(&alert_frame, cx)).or_else(|| self.ipad_join_alert(&alert_frame, cx)).or_else(|| self.ipad_circle_edit_alert(&alert_frame, cx)).or_else(|| self.ipad_edit_dialog(&alert_frame, cx)),
                 preparing: preparing_page.map(IntoElement::into_any_element),
                 replay_bar: replay_bar.map(IntoElement::into_any_element),
                 shortcuts: self.shortcuts_shown.then(|| self.shortcuts_window(cx)),
@@ -13778,6 +13993,15 @@ impl Workbench {
                 )
             })
             .when_some(notices, |d, notices| d.child(notices))
+            // After an edit of the transcript: what the board did, with Undo, over the tools; and a question asked first.
+            .when_some(self.ipad_edit_toast(TOOLS_GAP + TOOLS_H + 12.0, (0.0, 0.0), cx), |d, toast| d.child(toast))
+            // Sized to the board it shows over, not the whole window: no keyboard or safe area to keep out of here.
+            .when_some(
+                {
+                    let board = self.ink.borrow().canvas.size;
+                    self.ipad_edit_dialog(&ipad::Frame::of(window).within(f32::from(board.width), f32::from(board.height)), cx)
+                },
+                |d, card| d.child(div().absolute().size_full().occlude().flex().items_center().justify_center().bg(gpui_kit::hsla(0., 0., 0., 0.18)).child(card)))
             // A recording being imported: its card, its pill, and its replay bar in place of the tools (round 8).
             // The import's progress shows beside the title (round 8, desktop); what it says goes at the top.
             .when_some(self.import_card(cx), |d, card| d.child(div().absolute().top(px(150.)).left_0().right_0().flex().justify_center().child(card)))
@@ -14269,6 +14493,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 hand_ink: vec![],
                 hand_rub: None,
                 by_hand: false,
+                circle_round: 0,
                 overview: false,
                 opened: false,
                 replaying: false,
@@ -14375,6 +14600,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             let arxiv_input = cx.new(|cx| InputState::new(window, cx).placeholder("arxiv.org/abs/2401.12345"));
             let import_pages = cx.new(|cx| InputState::new(window, cx).placeholder(t("all-pages-or-e-g")));
             let speaker_name = cx.new(|cx| InputState::new(window, cx));
+            let join_title = cx.new(|cx| InputState::new(window, cx).placeholder(t("join-placeholder")));
+            let circle_request = cx.new(|cx| InputState::new(window, cx).placeholder(t("circle-edit-placeholder")));
             let people = people_ui::PeopleUi::new(store.as_ref().map(|s| s.root().to_path_buf()), window, cx);
             let scenes = scenes_ui::ScenesUi::new(window, cx);
             let people_alias = people.alias.clone();
@@ -14459,6 +14686,23 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     })
                     .detach();
                 }
+                cx.subscribe_in(&join_title, window, |this: &mut Workbench, _, event, window, cx| match event {
+                    InputEvent::PressEnter { .. } => {
+                        this.apply_join(cx);
+                        this.ipad_card_closed(window, cx);
+                    }
+                    // The outline below the field follows what is typed.
+                    InputEvent::Change => cx.notify(),
+                    _ => {}
+                })
+                .detach();
+                cx.subscribe_in(&circle_request, window, |this: &mut Workbench, _, event, window, cx| match event {
+                    InputEvent::PressEnter { .. } => this.send_circle_edit(ipad_circle_edit::Press::Key, window, cx),
+                    // A preview is of what was sent: typing again asks again.
+                    InputEvent::Change => this.circle_request_changed(cx),
+                    _ => {}
+                })
+                .detach();
                 cx.subscribe_in(&speaker_name, window, |this: &mut Workbench, _, event, window, cx| {
                     if matches!(event, InputEvent::PressEnter { .. }) {
                         // On the iPad the field is the Rename alert's: Return is its own rename, never the speaker
@@ -14593,6 +14837,13 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     speaker_chosen: None,
                     speaker_line: None,
                     speaker_alert: None,
+                    join: None,
+                    join_title,
+                    circle_edit: None,
+                    circle_request,
+                    circle_voice: None,
+                    voice_take: Default::default(),
+                    join_asked: None,
                     speaker_name,
                     edit: Default::default(),
                     title_input,
@@ -14600,6 +14851,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     hearing: None,
                     speech_helper: Speech::helper_path(),
                     listening_since: None,
+                    kept_early: None,
                     paused: false,
                     float: float::Float { prefs: float::Prefs::load(), ..Default::default() },
                     system_tray: tray::Tray::default(),
@@ -14628,6 +14880,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     transcript_end_gap: None,
                     transcript_focus_row: None,
                     transcript_follow: true,
+                    transcript_unseen: false,
                     jumped_line: None,
                     tidying: None,
                     tidied_by_rule: None,
@@ -15019,6 +15272,20 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// A sentence written late is said as information: on its own, said once however often, and never in place of
+    /// something else being said; the notice, where failures and undo's warning are, is another field and untouched.
+    #[test]
+    fn a_sentence_written_late_is_said_as_information_on_its_own() {
+        let late = "Added to the transcript at the time it was said. The board is unchanged.";
+        let mut info = None;
+        super::say_info(&mut info, late);
+        super::say_info(&mut info, late);
+        assert_eq!(info.as_deref(), Some(late));
+        let mut info = Some("Sharing stopped.".to_string());
+        super::say_info(&mut info, late);
+        assert_eq!(info.as_deref(), Some("Sharing stopped."));
+    }
+
     /// The recording is offered whatever the board: on a blank one too, and held back only while it is being kept or
     /// when there is none, saying which.
     #[test]
@@ -15233,6 +15500,19 @@ mod tests {
     /// A long meeting heard from a file stopped following at L73 while the file went on to L196, nobody touching it
     /// (2026-12-18): lines typed in and coming fast made the gap to the end grow, which was taken for the reader
     /// scrolling back. Only the reader's own scrolling decides now.
+    /// The way back to the newest line is offered only when the transcript stopped following and something came at
+    /// its end; not while a line is edited or a replay plays, which move the list themselves.
+    #[test]
+    fn the_way_back_to_the_latest_line_is_offered_only_when_needed() {
+        use super::transcript_offers_latest as offers;
+        assert!(offers(false, true, false, false));
+        assert!(!offers(true, true, false, false), "following");
+        assert!(!offers(false, false, false, false), "nothing new at the end");
+        assert!(!offers(false, true, true, false), "a line being edited");
+        assert!(!offers(false, true, false, true), "a replay");
+        assert_ne!(crate::i18n::t("back-to-latest"), "back-to-latest");
+    }
+
     #[test]
     fn only_the_reader_scrolling_stops_the_transcript_following() {
         use super::transcript_follows;

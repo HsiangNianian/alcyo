@@ -626,6 +626,8 @@ line-drew =
        *[other] Diese Zeile hat { $items } Elemente auf die Tafel gezeichnet
     }
 line-edit-text = Text bearbeiten
+line-menu-hint = Diese Zeile korrigieren (oder Rechtsklick)
+edit-board-unrecorded = Diese Tafel hat keine zeilenweise Aufzeichnung, daher wurde nur das Transkript geändert.
 line-change-speaker = Sprecher ändern
 line-select-lines = Zeilen auswählen
 line-delete = Zeile löschen
@@ -689,6 +691,7 @@ redrawing-section = „{ $name }“ wird neu gezeichnet…
 redrawing-board = Die Tafel wird neu gezeichnet…
 redraw-waits = Die ganze Tafel wird neu gezeichnet, sobald das Zuhören endet.
 redraw-failed = Neuzeichnen fehlgeschlagen: Der Text ist korrigiert, die Tafel noch nicht.
+redraw-no-model = Der Text ist gespeichert; die Tafel folgt, sobald ein Tafelmodell eingerichtet ist.
 redraw-try-again = Erneut versuchen
 board-updated =
     { $items ->
@@ -954,3 +957,11 @@ tail-wait-quit = Die letzten Zeilen des Transkripts dieses Meetings werden gespe
 tail-quit-now = Jetzt beenden (unfertige Transkription wird nicht gespeichert)
 tail-wait-long-quit = Das dauert länger als üblich. Du kannst weiter warten oder jetzt beenden.
 tail-wait-long-plain = Das dauert länger als üblich.
+circle-edit-send-model = Senden
+circle-edit-send = Vorschau
+circle-edit-apply = Übernehmen
+circle-change-removed = „{ $label }“ entfernen
+circle-edit-goes-remote = Mit „Senden“ gehen diese Anweisung sowie ID und Text jedes eingekreisten Elements (je bis zu 80 Zeichen) an { $host }.
+circle-edit-goes-local = Diese Anweisung verarbeitet das Tafelmodell auf diesem Gerät. Sie geht an keinen externen Dienst.
+lasso-remove-tap = Nicht entfernt. Zum Entfernen prüfen, was eingekreist ist, und dann auf „Entfernen“ tippen.
+ipad-remove = Entfernen
