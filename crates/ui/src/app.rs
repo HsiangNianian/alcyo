@@ -7646,6 +7646,18 @@ impl Workbench {
             self.finish_label(false, window, cx);
             return;
         }
+        // A card over the iPad's board (the circle's request, naming one topic, renaming a speaker) has the keys: Escape
+        // closes it, as its Cancel does, the circle kept; the board's own keys (Undo, Delete, Space to listen, Escape
+        // clearing the circle) are not reached under it, whether its field has the keys or not. The field's own keys,
+        // the input method's and Return, are the field's.
+        if let Some(card) = self.ipad_card_up() {
+            let keys = &event.keystroke.modifiers;
+            if event.keystroke.key == "escape" && !(keys.control || keys.platform || keys.alt || keys.shift) {
+                self.escape_ipad_card(card, window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
         // Editing the transcript on the desktop: Escape closes its topmost part, and goes no further.
         if event.keystroke.key == "escape" && !crate::platform::ipad_layout() && self.escape_edit(window, cx) {
             cx.stop_propagation();
