@@ -91,6 +91,8 @@ mod ipad_join;
 mod ipad_circle_edit;
 #[path = "transcript_edit.rs"]
 mod transcript_edit;
+#[path = "tail_wait.rs"]
+mod tail_wait;
 // Settings › Storage, on the iPad and the desktop.
 #[path = "storage_page.rs"]
 mod storage_page;
@@ -174,6 +176,11 @@ enum Mic {
 }
 
 /// Where sound comes from, named in a word or two.
+/// Whether a sentence heard ends the draft shown: one of this meeting's, for the stretch drafted or a later one.
+fn ends_draft(draft: Option<usize>, sentence: usize, this_meeting: bool) -> bool {
+    this_meeting && draft.is_some_and(|d| sentence >= d)
+}
+
 fn listen_name(listen: Listen) -> &'static str {
     match listen {
         Listen::Microphone => t("microphone-2"),
@@ -2622,6 +2629,10 @@ struct Workbench {
     speaker: Option<String>,
     /// What is being said now, shown faint under the transcript until its sentence arrives (#291).
     draft: Option<alcyo_audio::Draft>,
+    /// Leaving this meeting, waiting for the last of its kept sound to be heard (tail_wait.rs).
+    tail_wait: Option<tail_wait::TailWait>,
+    /// Switching now was chosen, so leaving does not wait.
+    tail_switch_now: bool,
     /// A command being said over a circle on the iPad, and what became of it (feedback 1204, item 7). It is never a
     /// line: not in `live.lines`, a `Said`, or the model's history.
     lasso: Option<ipad_card::LassoCmd>,
@@ -3658,6 +3669,9 @@ impl Workbench {
             return;
         }
         self.draft = None;
+        if !was_listening {
+            self.tail_stays();
+        }
         let path = if was_listening { None } else { self.keep_for_listening() };
         self.pipeline.toggle_mic(self.sources(), path);
         self.paused = false;
@@ -4230,14 +4244,18 @@ impl Workbench {
                     }
                 }
                 Event::Draft { meeting, draft } => {
+                    // A draft of a meeting left, coming late, is neither shown nor noted as this one's.
+                    if meeting != self.session().meeting() {
+                        continue;
+                    }
                     if self.diag.drafted != Some(draft.utterance) {
                         self.diag.drafted = Some(draft.utterance);
                         alcyo_diag::event("speech.draft", serde_json::json!({ "utterance": draft.utterance }));
                     }
-                    if meeting == self.session().meeting() && self.circle_hears() {
+                    if self.circle_hears() {
                         // Said while something is circled on the iPad: the command's words, never the draft line.
                         self.lasso_draft(draft);
-                    } else if meeting == self.session().meeting() && self.editable() {
+                    } else if self.editable() {
                         self.draft_follow = self.near_transcript_tail();
                         self.transcript_grew();
                         self.draft = Some(draft);
@@ -4247,7 +4265,8 @@ impl Workbench {
                     }
                 }
                 Event::Spoken { meeting, sentence } => {
-                    if self.draft.as_ref().is_some_and(|d| sentence.utterance >= d.utterance) {
+                    // A sentence another meeting's sound gave, coming late, leaves this one's draft be.
+                    if ends_draft(self.draft.as_ref().map(|d| d.utterance), sentence.utterance, meeting == self.session().meeting()) {
                         self.draft = None;
                     }
                     if meeting == self.session().meeting() {
@@ -4389,6 +4408,7 @@ impl Workbench {
                         self.kept_early = Some((file, ms, late_ms));
                     }
                 }
+                Event::HeardToEnd { stream } => self.tail_heard(stream, cx),
                 Event::Done => {
                     if self.session().wrap_up_now() {
                         self.script_waiting_for_board = Some(self.session().meeting());
@@ -6190,9 +6210,19 @@ impl Workbench {
 
     /// Leave the current meeting only if it is safely saved; otherwise stay and say why.
     fn leave(&mut self) -> bool {
-        // Listening stops before the meeting is saved, so audio kept of it is noted in it.
-        if self.pipeline.listening() && self.keeping.is_some() {
+        self.leave_for(None)
+    }
+
+    /// Leaving, for `next`, which is done by itself if the meeting's sound must be heard to its end first.
+    fn leave_for(&mut self, next: Option<tail_wait::Next>) -> bool {
+        // Listening stops before the meeting is saved, so its time and audio kept of it are noted in it, and its last
+        // sentences come to it (the next meeting opens quiet: `show`).
+        if self.pipeline.listening() {
             self.toggle_mic();
+        }
+        // Its last sentences, still being heard, are this meeting's: the window stays for them (tail_wait.rs).
+        if self.tail_holds(next) {
+            return false;
         }
         self.count_listening();
         match self.flush() {
@@ -6205,7 +6235,7 @@ impl Workbench {
     }
 
     fn new_meeting(&mut self, cx: &mut Context<Self>) {
-        if self.leave() {
+        if self.leave_for(Some(tail_wait::Next::NewMeeting)) {
             self.show(Live::new());
             self.panel = Panel::Transcript;
             self.rail_on_open(true);
@@ -6240,7 +6270,7 @@ impl Workbench {
 
     /// A new meeting with a template's topics already on the board, for the model to fill.
     fn new_meeting_from(&mut self, topics: Vec<String>, cx: &mut Context<Self>) {
-        if self.leave() {
+        if self.leave_for(Some(tail_wait::Next::NewFrom(topics.clone()))) {
             let mut live = Live::new();
             let ops: String = topics.iter().map(|t| format!("T 「{t}」\n")).collect();
             let mut graph = Graph::default();
@@ -6263,7 +6293,7 @@ impl Workbench {
                 self.panel = Panel::Transcript;
                 self.start_side();
             }
-        } else if self.leave() {
+        } else if self.leave_for(Some(tail_wait::Next::Open(id.to_string()))) {
             match store.load(id) {
                 Ok(Some(loaded)) => {
                     self.show(Live::from_loaded(loaded));
@@ -8648,8 +8678,14 @@ impl Workbench {
         }
         // A key typed in Settings, its pause not yet over, is kept before the app goes.
         self.keep_typed_key(cx);
-        if self.pipeline.listening() && self.keeping.is_some() {
+        // Listening stops before the meeting is saved, and its last sentences, still being heard, come to it first:
+        // the window stays, and the app quits by itself once they have (tail_wait.rs).
+        if self.pipeline.listening() {
             self.toggle_mic();
+        }
+        if self.tail_holds(Some(tail_wait::Next::Quit)) {
+            cx.notify();
+            return false;
         }
         self.count_listening();
         if let Err(error) = self.flush() {
@@ -13216,7 +13252,8 @@ impl Workbench {
         let info = self.info.clone();
         // On the desktop the tidy's details open under the title bar, as information (the iPad's under its pill).
         let tidied_more = (!crate::platform::ipad_layout() && self.tidying.is_none() && self.tidied_by_rule == Some(true)).then(|| self.tidy_said.details());
-        let away_notices = self.away_notices(float, cx);
+        let mut away_notices = self.away_notices(&float, cx);
+        away_notices.extend(self.tail_notice(&float, cx));
         let notices = (view_only.is_some() || banner.is_some() || info.is_some() || tidied_more.is_some() || !away_notices.is_empty()).then(|| {
             div()
                 .absolute()
@@ -13677,7 +13714,8 @@ impl Workbench {
                 offers: offers.into_any_element(),
                 notices: notices.map(IntoElement::into_any_element),
                 page,
-                dialog: overlay.take_if(|_| in_dialog).or_else(|| self.ipad_speaker_alert(&alert_frame, cx)).or_else(|| self.ipad_join_alert(&alert_frame, cx)).or_else(|| self.ipad_circle_edit_alert(&alert_frame, cx)).or_else(|| self.ipad_edit_dialog(&alert_frame, cx)),
+                // The wait for a meeting's last sentences first: it must be seen and answered (tail_wait.rs).
+                dialog: self.ipad_tail_alert(&alert_frame, cx).or_else(|| overlay.take_if(|_| in_dialog)).or_else(|| self.ipad_speaker_alert(&alert_frame, cx)).or_else(|| self.ipad_join_alert(&alert_frame, cx)).or_else(|| self.ipad_circle_edit_alert(&alert_frame, cx)).or_else(|| self.ipad_edit_dialog(&alert_frame, cx)),
                 preparing: preparing_page.map(IntoElement::into_any_element),
                 replay_bar: replay_bar.map(IntoElement::into_any_element),
                 shortcuts: self.shortcuts_shown.then(|| self.shortcuts_window(cx)),
@@ -14523,6 +14561,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     speaker: None,
                     slots: HashMap::new(),
                     draft: None,
+                    tail_wait: None,
+                    tail_switch_now: false,
                     lasso: None,
                     lasso_seq: 0,
                     draft_follow: false,
@@ -14976,6 +15016,16 @@ mod tests {
         for key in ["recording-wav", "recording-wav-wait", "recording-wav-none", "ipad-recording-wav-none", "recording-wav-hint", "exp-wav-short"] {
             assert_ne!(crate::i18n::t(key), key, "{key} is said");
         }
+    }
+
+    #[test]
+    fn a_late_sentence_of_another_meeting_leaves_the_draft_be() {
+        use super::ends_draft;
+        assert!(ends_draft(Some(3), 3, true), "its own sentence ends it");
+        assert!(ends_draft(Some(3), 4, true));
+        assert!(!ends_draft(Some(3), 2, true), "an earlier stretch's");
+        assert!(!ends_draft(Some(3), 5, false), "the meeting left, its last sentence coming late");
+        assert!(!ends_draft(None, 5, true));
     }
 
     /// Undoing or redoing a stroke, or a rub, changes only the hand's ink: the view is kept for it. A change to what
