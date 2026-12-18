@@ -4090,6 +4090,40 @@ exit 1
         assert_eq!(lines.len(), 2);
     }
 
+    /// A turn held for its speaker when another meeting opens (2026-12-18): the next meeting's first line, heard live
+    /// from the same speaker at once (its recording starts over, so the gap reads as none), was joined to the held turn,
+    /// and the whole of it dropped as the old meeting's. Each turn handed on is of one meeting, the new meeting's first
+    /// line in exactly one, and the old line on its own, for the loop to drop, never reaching the new meeting.
+    #[test]
+    fn a_turn_held_for_a_closed_meeting_never_takes_the_next_meeting_s_lines() {
+        let piece = |meeting: u64, who: &str, text: &str, span: (f64, f64)| Said {
+            id: None,
+            line: Utterance { speaker: Some(who.into()), text: text.into(), pointing: vec![] },
+            ended: Instant::now(),
+            asr_ms: Some(80),
+            meeting,
+            renames: 0,
+            span: Some(span),
+        };
+        let mut assembler: turns::Assembler<Said> = turns::Assembler::default();
+        let mut out: Vec<turns::Ready<Said>> = vec![];
+        out.extend(assembler.push(piece(1, "B", "旧会还没说完的话", (610.0, 612.0))));
+        assert!(out.is_empty() && assembler.holding(), "held for its speaker");
+        out.extend(assembler.push(piece(2, "B", "新会议的第一句话", (0.2, 1.6))));
+        out.extend(assembler.push(piece(2, "C", "对", (1.7, 1.9))));
+        out.extend(assembler.flush());
+        for r in &out {
+            let meetings: std::collections::BTreeSet<u64> = r.pieces.iter().map(|p| p.meeting).collect();
+            assert_eq!(meetings.len(), 1, "one meeting a turn: {:?}", r.pieces.iter().map(|p| (p.meeting, p.line.text.as_str())).collect::<Vec<_>>());
+        }
+        let first = out.iter().filter(|r| r.pieces.iter().any(|p| p.line.text == "新会议的第一句话")).collect::<Vec<_>>();
+        assert_eq!(first.len(), 1, "the new meeting's first line, once");
+        assert_eq!(first[0].turn.as_ref().map(|t| t.text.as_str()), Some("新会议的第一句话"));
+        let old = out.iter().filter(|r| r.pieces.iter().any(|p| p.meeting == 1)).collect::<Vec<_>>();
+        assert_eq!(old.len(), 1);
+        assert_eq!(old[0].pieces.len(), 1, "the old line alone");
+    }
+
     #[test]
     fn lines_queued_for_an_old_meeting_are_dropped() {
         let seen = Arc::new(Mutex::new(vec![]));
