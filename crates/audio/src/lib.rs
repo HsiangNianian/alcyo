@@ -1288,15 +1288,104 @@ impl Ear {
     }
 }
 
-/// Feed a mono WAV in real time, so timings resemble a live meeting.
+/// Feed a mono WAV in real time, so timings resemble a live meeting: 20 ms pieces, each followed by a wait until the
+/// sound sent so far is due by the monotonic clock ([`wav_pace`]), so the time a send and a wake-up take does not add
+/// up over a long file, and the last, shorter piece counts for its own length.
 pub fn play_wav(path: &Path, samples: &Sender<Vec<f32>>) -> Result<()> {
     let wave = Wave::read(&path.to_string_lossy()).with_context(|| format!("cannot read {}", path.display()))?;
+    let mut start = Instant::now();
+    let mut sent = 0;
     for chunk in wave.samples().chunks(320) {
         let _ = samples.send(chunk.to_vec());
-        thread::sleep(Duration::from_millis(20));
+        sent += chunk.len();
+        let (wait, shift) = wav_pace(sent, start.elapsed());
+        start += shift;
+        if !wait.is_zero() {
+            thread::sleep(wait);
+        }
     }
     let _ = samples.send(vec![0.0; SAMPLE_RATE as usize]);
     Ok(())
+}
+
+/// How far behind its sound's own time a real-time WAV feed may fall and still catch up, sending what is due without
+/// waiting, as a microphone's buffer hands over what built up in a short stall. Further behind (the process stopped,
+/// or starved of the CPU for longer), it counts its time from then on instead, rather than sending seconds of sound
+/// at once; no sound is dropped either way.
+const WAV_CATCH_UP: Duration = Duration::from_secs(1);
+
+/// After `sent` samples, `elapsed` since the feed's start (at [`SAMPLE_RATE`]): how long to wait before the next
+/// piece, none when it is already due, and how much later to count the start from, past [`WAV_CATCH_UP`].
+fn wav_pace(sent: usize, elapsed: Duration) -> (Duration, Duration) {
+    // In whole nanoseconds, exact at 16 kHz (62 500 a sample), so nothing drifts by rounding either.
+    let due = Duration::from_nanos(sent as u64 * 1_000_000_000 / SAMPLE_RATE as u64);
+    match elapsed.checked_sub(due) {
+        None => (due - elapsed, Duration::ZERO),
+        Some(late) if late > WAV_CATCH_UP => (Duration::ZERO, late),
+        Some(_) => (Duration::ZERO, Duration::ZERO),
+    }
+}
+
+#[cfg(test)]
+mod wav_pace_tests {
+    use super::*;
+
+    /// A feed on a made-up clock: each send takes `send`, each wait wakes `late` after it was asked to, and `stall`
+    /// stops it once, for that long, after the piece at its index. When each piece was sent, as the clock read then,
+    /// and when the feed finished.
+    fn feed(len: usize, send: Duration, late: Duration, stall: Option<(usize, Duration)>) -> (Vec<Duration>, Duration) {
+        let (mut now, mut start, mut sent, mut at) = (Duration::ZERO, Duration::ZERO, 0, vec![]);
+        let pieces = len.div_ceil(320);
+        for i in 0..pieces {
+            at.push(now);
+            now += send;
+            sent += (len - i * 320).min(320);
+            if let Some((_, gap)) = stall.filter(|(after, _)| *after == i) {
+                now += gap;
+            }
+            let (wait, shift) = wav_pace(sent, now - start);
+            start += shift;
+            if !wait.is_zero() {
+                now += wait + late;
+            }
+        }
+        (at, now)
+    }
+
+    /// A minute and a hundred samples, each wake-up 3 ms late and each send 1 ms: the feed ends within one piece's
+    /// slip of the sound's own length, where waiting 20 ms after each piece ends four minutes' worth of 4 ms later.
+    #[test]
+    fn a_slow_wake_up_does_not_add_up_and_the_last_piece_counts_its_own_length() {
+        let len = 60 * SAMPLE_RATE as usize + 100;
+        let sound = Duration::from_nanos(len as u64 * 1_000_000_000 / SAMPLE_RATE as u64);
+        let (at, end) = feed(len, Duration::from_millis(1), Duration::from_millis(3), None);
+        assert_eq!(at.len(), 3001, "3000 whole pieces and the last, of 100");
+        assert!(end >= sound && end - sound <= Duration::from_millis(4), "ended {:?} after the sound", end - sound);
+        // Each piece is sent no later than one slip after its own time.
+        for (i, t) in at.iter().enumerate() {
+            let due = Duration::from_millis(20 * i as u64);
+            assert!(*t >= due && *t - due <= Duration::from_millis(4), "piece {i} at {t:?}");
+        }
+        // The last piece waits 100 samples' worth (6.25 ms), not 20 ms: the feed is not held for sound it lacks.
+        assert_eq!(wav_pace(len, sound - Duration::from_micros(6250)).0, Duration::from_micros(6250));
+    }
+
+    /// Stopped for half a second, the feed sends what came due at once and is back on time; stopped for five, it does
+    /// not send five seconds at once, but carries on at its pace from then, every piece still sent.
+    #[test]
+    fn a_short_stall_is_caught_up_and_a_long_one_is_not_sent_in_one_burst() {
+        let len = 10 * SAMPLE_RATE as usize;
+        let sound = Duration::from_secs(10);
+        let (at, end) = feed(len, Duration::ZERO, Duration::ZERO, Some((100, Duration::from_millis(500))));
+        assert_eq!(at.len(), 500);
+        assert_eq!(end, sound, "caught up");
+        assert_eq!(at.iter().filter(|t| **t == at[101]).count(), 25, "the half second's pieces sent at once");
+        let (at, end) = feed(len, Duration::ZERO, Duration::ZERO, Some((100, Duration::from_secs(5))));
+        assert_eq!(at.len(), 500, "nothing dropped");
+        // Behind by the stall less the 20 ms it would have waited anyway, and counted on from there.
+        assert_eq!(end, sound + Duration::from_millis(4980), "counted on from the stall");
+        assert!(at.windows(2).skip(101).all(|w| w[1] - w[0] == Duration::from_millis(20)), "no burst after it");
+    }
 }
 
 #[cfg(test)]
