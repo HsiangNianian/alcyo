@@ -13550,7 +13550,13 @@ impl Workbench {
             .when_some(notices, |d, notices| d.child(notices))
             // After an edit of the transcript: what the board did, with Undo, over the tools; and a question asked first.
             .when_some(self.ipad_edit_toast(TOOLS_GAP + TOOLS_H + 12.0, (0.0, 0.0), cx), |d, toast| d.child(toast))
-            .when_some(self.ipad_edit_dialog(cx), |d, card| d.child(div().absolute().size_full().occlude().flex().items_center().justify_center().bg(gpui_kit::hsla(0., 0., 0., 0.18)).child(card)))
+            // Sized to the board it shows over, not the whole window: no keyboard or safe area to keep out of here.
+            .when_some(
+                {
+                    let board = self.ink.borrow().canvas.size;
+                    self.ipad_edit_dialog(&ipad::Frame::of(window).within(f32::from(board.width), f32::from(board.height)), cx)
+                },
+                |d, card| d.child(div().absolute().size_full().occlude().flex().items_center().justify_center().bg(gpui_kit::hsla(0., 0., 0., 0.18)).child(card)))
             // A recording being imported: its card, its pill, and its replay bar in place of the tools (round 8).
             // The import's progress shows beside the title (round 8, desktop); what it says goes at the top.
             .when_some(self.import_card(cx), |d, card| d.child(div().absolute().top(px(150.)).left_0().right_0().flex().justify_center().child(card)))

@@ -308,6 +308,15 @@ impl Frame {
         (f32::from(self.safe.bottom) + if self.big { 6.0 } else { 2.0 }).max(16.0)
     }
 
+    /// The same, held within a part of the window `w` × `h`: the desktop's board, where its alerts show over it.
+    pub(super) fn within(mut self, w: f32, h: f32) -> Self {
+        if w > 0.0 && h > 0.0 {
+            self.w = self.w.min(w);
+            self.h = self.h.min(h);
+        }
+        self
+    }
+
     /// Where an alert or sheet over the screen goes: above the keyboard and inside the safe area ([`alert_room`]).
     pub(super) fn alert_room(&self, wanted_w: f32) -> AlertRoom {
         let s = &self.safe;
