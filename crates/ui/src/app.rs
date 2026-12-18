@@ -5845,6 +5845,9 @@ impl Workbench {
         self.transcript_focus_row = None;
         self.transcript_follow = true;
         self.transcript_scrolled.set(false);
+        // Redraws on their way, failed or put off belong to the meeting left: none shows against this one's lines,
+        // whose own boards still behind are kept with them ([`alcyo_meetings::edit::behind`]).
+        self.edit = Default::default();
         self.live = live;
         self.live.adopt_summary_source(&fingerprint_of(&self.live));
         self.show_page_image();
