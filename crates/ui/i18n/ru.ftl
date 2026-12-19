@@ -1188,6 +1188,7 @@ ipad-circled = Обведено: { $n }
 ipad-group-name = Группа
 ipad-note-text = Заметка
 ipad-note-for = Заметка к «{ $label }»
+note-already-on-board = Это уже есть на доске. Сформулируйте иначе.
 lasso-still-in-hand = Лассо всё ещё выбрано: обведите следующее
 lasso-panel-tag = Команда обводки
 lasso-panel-off = не попадает ни в расшифровку, ни в сводку

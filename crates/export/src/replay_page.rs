@@ -162,8 +162,12 @@ fn board_data(page: &Page, glyphs: &mut Glyphs, heard: Option<&[f64]>) -> Value 
     }
     graphs.push(final_graph);
 
+    // Each step starts from where things are kept: laying out forgets what is not on the board yet, and keeps where a
+    // column was pushed to by one grown beside it, so both are put back first (`StableLayout::return_to`) and the
+    // last frame is the board as kept.
+    let mut kept = StableLayout::default();
+    kept.restore(&page.memory);
     let mut layout = StableLayout::default();
-    layout.restore(&page.memory);
     let mut known: HashMap<String, usize> = HashMap::new();
     let mut pieces: Vec<Value> = vec![];
     let mut shapes = Shapes::default();
@@ -172,6 +176,7 @@ fn board_data(page: &Page, glyphs: &mut Glyphs, heard: Option<&[f64]>) -> Value 
     let mut area: Option<[f64; 4]> = None;
     let mut cuts = HashMap::new();
     for (i, g) in graphs.iter().enumerate() {
+        layout.return_to(&kept);
         let laid = layout.layout(g, &mut first_diagram);
         let (composed, _) = compose(g, &laid, glyphs);
         // A clip's picture goes with its frame, so it shows when the frame is drawn and goes when it does.
@@ -231,9 +236,9 @@ fn html_text(text: &str) -> String {
 /// The page's own words, in the meeting's interface language.
 fn words(english: bool) -> Value {
     if english {
-        json!({ "play": "Play", "pause": "Pause", "end": "Skip to end", "replay": "Alcyo replay", "summary": "Summary", "transcript": "Transcript", "count": "{} lines", "board": "Board", "boardN": "Board {}", "live": "Live", "lost": "Reconnecting…", "ended": "Sharing has stopped" })
+        json!({ "play": "Play", "pause": "Pause", "end": "Skip to end", "replay": "Alcyo replay", "summary": "Summary", "transcript": "Transcript", "count": "{} lines", "board": "Board", "boardN": "Board {}", "live": "Live", "lost": "Reconnecting…", "ended": "Sharing has stopped", "position": "Replay position", "steps": "Step {at} of {n}", "timeOf": "{now} of {all}", "speed": "Speed {}×", "look": "Follow this step", "whole": "Whole board" })
     } else {
-        json!({ "play": "播放", "pause": "暂停", "end": "跳到结尾", "replay": "Alcyo 回放", "summary": "摘要", "transcript": "会议记录", "count": "{} 句", "board": "板书", "boardN": "第 {} 张板", "live": "直播中", "lost": "正在重新连接…", "ended": "已停止共享" })
+        json!({ "play": "播放", "pause": "暂停", "end": "跳到结尾", "replay": "Alcyo 回放", "summary": "摘要", "transcript": "会议记录", "count": "{} 句", "board": "板书", "boardN": "第 {} 张板", "live": "直播中", "lost": "正在重新连接…", "ended": "已停止共享", "position": "回放进度", "steps": "第 {at} / {n} 步", "timeOf": "{now}，共 {all}", "speed": "速度 {}×", "look": "看这一步", "whole": "全览" })
     }
 }
 
@@ -343,6 +348,33 @@ fn page_html(doc: &Doc, data: &Value) -> String {
 mod tests {
     /// The page shows every line only at the meeting's true end (the board it ends on, its last step, the sound played
     /// out), not at the end of any board or when the last step is heard with sound still to come.
+    /// The replay's bar, which the page's own script fills: without sound its slider goes by step and says which of
+    /// how many, never the steps' times (a word changed the next day made a 14-second meeting 27:24:12 long); with
+    /// sound, the sound's time. The slider and the speed are named in both languages, and on a narrow screen the
+    /// slider takes a row of its own, as wide as the bar, the buttons wrapping under it rather than cut off.
+    #[test]
+    fn the_bar_counts_steps_without_sound_and_is_named_and_usable_narrow() {
+        let bar = &TEMPLATE[TEMPLATE.find("function showBar").unwrap()..];
+        let bar = &bar[..bar.find("\n  }\n").unwrap()];
+        let silent = &bar[bar.find("const n = total()").unwrap()..];
+        assert!(!silent.contains("clock(") && !silent.contains(".t "), "no time from the steps: {silent}");
+        assert!(silent.contains("W.steps") && silent.contains("aria-valuetext"));
+        assert!(bar.contains("clock(sound.currentTime * 1000)") && bar.contains("W.timeOf"), "with sound, its time");
+        assert!(TEMPLATE.contains("seekBar.setAttribute('aria-label', W.position)"));
+        for english in [true, false] {
+            let w = words(english);
+            for key in ["position", "steps", "timeOf", "speed"] {
+                assert!(w[key].as_str().is_some_and(|t| !t.is_empty()), "{key}");
+            }
+            assert!(["{at}", "{n}"].iter().all(|k| w["steps"].as_str().unwrap().contains(k)));
+            assert!(["{now}", "{all}"].iter().all(|k| w["timeOf"].as_str().unwrap().contains(k)));
+        }
+        assert_eq!(words(true)["steps"], "Step {at} of {n}");
+        assert_eq!(words(false)["steps"], "第 {at} / {n} 步");
+        assert!(TEMPLATE.contains("@media (max-width:600px){#bar{flex-wrap:wrap;row-gap:4px}#seek{order:-1;flex:1 0 100%}"));
+        assert!(TEMPLATE.contains("@media (pointer:coarse){#bar button{min-height:44px;min-width:44px}#seek{height:44px}}"));
+    }
+
     #[test]
     fn the_page_shows_every_line_only_at_the_meeting_s_end() {
         let show = &super::TEMPLATE[super::TEMPLATE.find("function showLines").unwrap()..];
@@ -683,6 +715,130 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// Two columns side by side, as kept; a long formula under the left one pushed the right one down, was taken
+    /// off, and a short one went under the right one. The page's last frame is the board as kept, as a page with
+    /// nothing to replay shows it (and the board and its pictures), not the right column still pushed down.
+    #[test]
+    fn the_last_frame_is_the_board_as_kept_after_a_column_was_pushed_down() {
+        let mut glyphs = glyphs();
+        let mut history = page(&[
+            "T 「Reminders」\nL n1 「Check tyres」\nL n1 「Fill bottles」",
+            "T 「Lunch」\nL n4 「Noodles in town」",
+            "F n1 「1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 13 + 14 + 15 = \\boxed{120}」",
+            "D n6",
+            "F n5 「2 \\times 20 = \\boxed{40}」",
+        ]);
+        history.memory = json!({ "regionAt": [["n1", { "x": 0.0, "y": 0.0 }], ["n4", { "x": 400.0, "y": 0.0 }]] });
+        let kept = Page { steps: vec![], ..history.clone_page() };
+        let last = |board: &Value| -> Vec<Drawn> {
+            let all = drawn(board);
+            board["frames"].as_array().unwrap().last().unwrap()["p"].as_array().unwrap().iter().map(|i| all[i.as_u64().unwrap() as usize].clone()).collect()
+        };
+        let (replayed, still) = (last(&board_data(&history, &mut glyphs, None)), last(&board_data(&kept, &mut glyphs, None)));
+        assert_eq!(replayed.len(), still.len());
+        assert!(!still.is_empty(), "the board draws some ink to compare");
+        for (i, (a, b)) in replayed.iter().zip(&still).enumerate() {
+            assert_eq!((&a.0, &a.1, &a.2, a.3.len()), (&b.0, &b.1, &b.2, b.3.len()), "piece {i}");
+            for (s, t) in a.3.iter().zip(&b.3) {
+                for (p, q) in s.0.iter().chain(&s.1).zip(t.0.iter().chain(&t.1)) {
+                    assert!((p[0] - q[0]).abs() <= 0.16 && (p[1] - q[1]).abs() <= 0.16, "piece {i}: {p:?}, kept at {q:?}");
+                }
+            }
+        }
+    }
+
+    /// Following a long board's steps (an experiment): a step's new writing is the pieces whose drawing no earlier
+    /// frame showed. A row moved down by one put above it is a piece put down elsewhere with a drawing already shown,
+    /// so it is never taken for new; the row put in is. Offered only as the page decides, hidden until then, in both
+    /// languages, the whole view staying the first.
+    #[test]
+    fn a_step_s_new_writing_is_what_no_earlier_frame_drew() {
+        let board = board_data(&moving_page(), &mut glyphs(), None);
+        let (pieces, frames) = (board["pieces"].as_array().unwrap(), board["frames"].as_array().unwrap());
+        let shape = |i: &Value| pieces[i.as_u64().unwrap() as usize][3].as_u64().unwrap();
+        let mut seen = std::collections::HashSet::new();
+        let (mut moved, mut new) = (0, vec![]);
+        for (f, frame) in frames.iter().enumerate() {
+            let before: Vec<&Value> = f.checked_sub(1).map_or(vec![], |b| frames[b]["p"].as_array().unwrap().iter().collect());
+            let mut fresh = 0;
+            for i in frame["p"].as_array().unwrap() {
+                if seen.insert(shape(i)) {
+                    fresh += 1;
+                } else if !before.contains(&i) {
+                    moved += 1;
+                }
+            }
+            new.push(fresh);
+        }
+        assert!(moved > 0, "a row moved down is drawn again with the drawing it had");
+        assert!(new[1] > 0 && new[0] == 0, "the first step's writing is new, the empty board's nothing: {new:?}");
+        let look = &TEMPLATE[TEMPLATE.find("function canFollow").unwrap()..];
+        let look = &look[..look.find("\n  }\n").unwrap()];
+        assert!(look.contains("LIVE || b.page") && look.contains("READABLE / 2"), "{look}");
+        assert!(TEMPLATE.contains("const READABLE = 0.9, LEAST = 0.75, MARGIN = 12"));
+        assert!(TEMPLATE.contains(r#"<button id="look" type="button" aria-pressed="false" hidden></button>"#), "hidden until offered");
+        assert!(TEMPLATE.contains("let following = false"), "the whole view first");
+        for (english, look, whole) in [(true, "Follow this step", "Whole board"), (false, "看这一步", "全览")] {
+            assert_eq!((words(english)["look"].as_str(), words(english)["whole"].as_str()), (Some(look), Some(whole)));
+        }
+    }
+
+    /// The follow button says what it does: moved or zoomed by hand from the whole view, it offers the whole board
+    /// again, which is what a press then gives, not Follow; moving by hand stops following; and moving measures
+    /// nothing, writing the button only when its words change.
+    #[test]
+    fn the_follow_button_says_what_a_press_does_after_the_board_is_moved() {
+        let part = |from: &str| {
+            let rest = &TEMPLATE[TEMPLATE.find(from).unwrap()..];
+            &rest[..rest.find("\n  }\n").unwrap()]
+        };
+        let (say, moved, zoom) = (part("function sayLook"), part("function moved"), part("function zoom"));
+        assert!(say.contains("following || view ? W.whole : W.look"), "{say}");
+        assert!(say.contains("=== says) return"), "written only when it changes: {say}");
+        assert!(TEMPLATE.contains("if (following || view) { following = false; view = null; showView(true) }"), "a press when it says Whole board");
+        assert!(moved.contains("following = false") && moved.contains("sayLook()"), "{moved}");
+        assert!(!moved.contains("canFollow") && !moved.contains("getBoundingClientRect") && !moved.contains("showLook"), "nothing measured: {moved}");
+        assert!(zoom.contains("moved()"), "{zoom}");
+        let drag = &TEMPLATE[TEMPLATE.find("svg.addEventListener('pointermove'").unwrap()..];
+        let drag = &drag[..drag.find("\n  })\n").unwrap()];
+        assert!(drag.contains("moved()") && !drag.contains("showLook"), "{drag}");
+        assert!(!TEMPLATE.contains("stopFollowing"));
+    }
+
+    /// Following frames a step's new writing all together at the reading size with a small margin, smaller as it
+    /// needs down to 0.75; past that, the new piece with the most writing for its height (a line of words, never a
+    /// long dashed frame round far-apart columns), by the same rule, and only past that again from its top left.
+    #[test]
+    fn following_frames_the_new_writing_or_its_densest_piece() {
+        let part = |from: &str| {
+            let rest = &TEMPLATE[TEMPLATE.find(from).unwrap()..];
+            &rest[..rest.find("\n  }\n").unwrap()]
+        };
+        let (pieces, framing, look) = (part("function stepPieces"), part("function framing"), part("function lookAtStep"));
+        assert!(pieces.contains("strokesOf(piece).length / Math.max(1, r.height)"), "{pieces}");
+        assert!(framing.contains("Math.min(READABLE, (rect.width - 2 * MARGIN) / box[2], (rect.height - 2 * MARGIN) / box[3])") && framing.contains("if (!(k >= LEAST)) return null"), "{framing}");
+        assert!(look.contains("p.dense > a.dense"), "{look}");
+        let order = ["framing([all[0]", "|| framing(anchor, rect)", "|| [anchor[0] - MARGIN / LEAST"];
+        let at: Vec<usize> = order.iter().map(|o| look.find(o).unwrap_or_else(|| panic!("{o}: {look}"))).collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "all together, then the densest piece, then its top left");
+        assert!(!look.contains("querySelector") && !pieces.contains("querySelector"), "only the new pieces are measured");
+    }
+
+    /// On a narrow screen the header leaves the title room beside the boards and the follow button, the boards' row
+    /// scrolling within a third of it, every button there 44 px tall; and the bar's second row holds "Step 169 of 169"
+    /// with its buttons, so stepping on does not wrap it and move the board. The desktop's rules stay as they were.
+    #[test]
+    fn the_narrow_header_and_bar_leave_room_and_do_not_jump() {
+        let narrow = "@media (max-width:480px){header{padding:0 8px;gap:6px}#pages{max-width:34%}#pages button{min-height:44px}#look{padding:2px 8px}#bar{padding:8px;column-gap:6px}#bar button{padding:2px 6px}}";
+        assert!(TEMPLATE.contains(narrow));
+        assert!(TEMPLATE.contains("@media (pointer:coarse){#look,#pages button{min-height:44px}}"));
+        assert!(TEMPLATE.contains("@media (pointer:coarse){#bar button{min-height:44px;min-width:44px}#seek{height:44px}}"), "44 px on touch, as before");
+        assert!(TEMPLATE.contains("@media (max-width:600px){#bar{flex-wrap:wrap;row-gap:4px}"), "a long time still wraps");
+        for rule in ["header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 16px;", "#pages{margin-left:auto;display:flex;gap:4px;overflow-x:auto;flex-shrink:0;max-width:50%}", "#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;"] {
+            assert!(TEMPLATE.contains(rule), "the desktop's: {rule}");
         }
     }
 

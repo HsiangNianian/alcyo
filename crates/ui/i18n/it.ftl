@@ -1194,6 +1194,7 @@ ipad-circled = { $n } cerchiati
 ipad-group-name = Gruppo
 ipad-note-text = Nota
 ipad-note-for = Nota per «{ $label }»
+note-already-on-board = È già sulla lavagna. Prova a dirlo in un altro modo.
 lasso-still-in-hand = Il lazo è ancora attivo: cerchia il prossimo
 lasso-panel-tag = Comando cerchio
 lasso-panel-off = né nella trascrizione né nel riepilogo

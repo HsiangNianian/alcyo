@@ -813,6 +813,7 @@ ipad-rename = Rename
 ipad-note = Note
 ipad-note-text = Note
 ipad-note-for = Note for “{ $label }”
+note-already-on-board = This is already on the board. Try putting it another way.
 ipad-new-board = New board
 ipad-remove = Remove
 # The iPad's meetings page: its search field, filters, the card that starts a meeting, and each card's line.

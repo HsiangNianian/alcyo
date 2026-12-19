@@ -263,6 +263,11 @@ const COMPACT_LAST_H: f32 = 80.0;
 /// A button on the circle card: a whole finger's height, and the space between two.
 const CIRCLE_BUTTON_H: f32 = 44.0;
 const CIRCLE_BUTTON_GAP: f32 = 8.0;
+/// The row under a failed command ([`circle_escape`]) after the card's gap less the row's pull up: typing what to
+/// change, a finger's height, or Add to transcript alone.
+const CIRCLE_ESCAPE_GAP: f32 = 14.0 - 6.0;
+const CIRCLE_ESCAPE_RETRY_H: f32 = 44.0;
+const CIRCLE_ESCAPE_SAID_H: f32 = 32.0;
 
 /// How wide a button on the circle card is with `label`: its padding, icon and gap, and the words at 14 pt
 /// semibold, a Han or kana character as a square, other letters at about six tenths of one. A little wider than
@@ -293,10 +298,17 @@ pub(super) fn last_line_gives_way(card_up: bool, card_h: f32, least: f32, with_l
     card_up && with_line - least < card_h
 }
 
-/// How tall the circle card is `w` wide with these buttons.
-pub(super) fn circle_card_h(w: f32, labels: &[&str]) -> f32 {
+/// How tall the circle card is `w` wide with these buttons, and the row under a failed command when it offers one
+/// (`offer`, as [`circle_escape`] gives it): without it the buttons were pushed out of a card no taller, to be scrolled
+/// to though there was room under it.
+pub(super) fn circle_card_h(w: f32, labels: &[&str], offer: Option<(bool, bool)>) -> f32 {
     let rows = circle_button_rows(w - 32.0, labels) as f32;
-    CIRCLE_CARD_BASE + rows * CIRCLE_BUTTON_H + (rows - 1.0) * CIRCLE_BUTTON_GAP
+    let escape = match offer {
+        Some((true, _)) => CIRCLE_ESCAPE_GAP + CIRCLE_ESCAPE_RETRY_H,
+        Some((false, true)) => CIRCLE_ESCAPE_GAP + CIRCLE_ESCAPE_SAID_H,
+        _ => 0.0,
+    };
+    CIRCLE_CARD_BASE + rows * CIRCLE_BUTTON_H + (rows - 1.0) * CIRCLE_BUTTON_GAP + escape
 }
 
 /// What the circle card offers under its command: to try again (type what to change, the words said taken into it once,
@@ -313,16 +325,17 @@ pub(super) fn circle_escape(failed: bool, voice: bool, said: bool) -> Option<(bo
 /// bars) and `floor` (above the dock, the transcript sheet or its newest line): under the circle where it fits, else
 /// over it, else at the top or the foot of the room, whichever covers less of the circle. Its top, which way it rises
 /// in, and the most it may be tall: less than `h` only on a screen too short for it, where it scrolls.
+/// A circle partly or wholly outside the room (the board zoomed or the window made smaller) still has the card in it.
 pub(super) fn circle_card_place(top: f32, bottom: f32, h: f32, least: f32, floor: f32) -> (f32, f32, f32) {
     let room = (floor - least).max(CIRCLE_BUTTON_H * 2.0);
     let h = h.min(room);
+    let (high, low) = (least, (floor - h).max(least));
     if bottom + 16.0 + h <= floor {
-        return (bottom + 16.0, 18.0, h);
+        return ((bottom + 16.0).clamp(high, low), 18.0, h);
     }
     if top - 16.0 - h >= least {
-        return (top - 16.0 - h, -18.0, h);
+        return ((top - 16.0 - h).clamp(high, low), -18.0, h);
     }
-    let (high, low) = (least, (floor - h).max(least));
     let covered = |at: f32| ((at + h).min(bottom) - at.max(top)).max(0.0);
     if covered(low) < covered(high) { (low, 18.0, h) } else { (high, -18.0, h) }
 }
@@ -369,25 +382,35 @@ impl Workbench {
     /// The height the transcript's sheet rests at, at the detent nearest where it was left, whether or not it is being
     /// dragged now: what the board makes room for, so a drag does not fit it again at every frame.
     pub(super) fn ipad_sheet_rest(&self, f: &Frame) -> f32 {
-        let detents = f.detents();
-        let at = self.ipad.sheet;
-        detents.into_iter().min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs())).unwrap_or(detents[1])
+        super::ipad::sheet_rest(self.ipad.sheet, f.detents())
     }
 
-    /// The circle card's width, its buttons' words, and the room it has: under the bars, and clear of what is along
+    /// What the circle card offers under a failed command for what is circled ([`circle_escape`]): as it draws it, and
+    /// as tall as it is made for it.
+    fn circle_offer(&self, pointed: &[String]) -> Option<(bool, bool)> {
+        let command = self.lasso.as_ref().filter(|l| l.pointed == pointed && !matches!(l.phase, Phase::Applied { .. }));
+        let failed = command.is_some_and(|l| matches!(l.phase, Phase::Failed(_)));
+        let voice = super::ipad_circle_edit::hears_voice(self.circle_voice, self.circle_key(), pointed) && self.voice_take.armed();
+        circle_escape(failed, voice, command.is_some_and(|l| l.sentence.is_some()))
+    }
+
+    /// The circle card's width, its buttons' words, how tall it is, and the room it has: under the bars, and clear of what is along
     /// the bottom: the dock; in a narrow window its bar and, over it, the transcript's sheet when it is out, or its
     /// newest line when it is away and leaves the card room ([`Workbench::last_line_hidden`]). The card is drawn over
-    /// the sheet too, so it is never hidden by it.
-    fn circle_card_room(&self, f: &Frame, pointed: &[String]) -> (f32, [&'static str; 6], f32, f32) {
+    /// the sheet too, so it is never hidden by it: where above the sheet is too short for it whole, it comes down over
+    /// the sheet as far as the bar or the keyboard, its words and buttons shown rather than a sliver of it.
+    fn circle_card_room(&self, f: &Frame, pointed: &[String]) -> (f32, [&'static str; 6], f32, f32, f32) {
         let w = CIRCLE_CARD_W.min(f.w - 2.0 * f.margin);
         let rename = self.live.graph.own_roots(pointed).is_ok_and(|r| r.len() == 1);
         let labels = [t("ipad-highlight"), t("ipad-group"), t(if rename { "ipad-rename" } else { "ipad-join" }), t("ipad-note"), t("ipad-new-board"), t("ipad-remove")];
+        let h = circle_card_h(w, &labels, self.circle_offer(pointed));
         let least = f.top() + 70.0;
         let floor = if matches!(f.mode, Mode::Compact { .. }) {
             let bar = 68.0 + (f.dock_bottom() - 16.0).max(0.0);
             let over_bar = if self.side_shown() {
-                self.ipad_sheet_height(f) + f.keyboard
-            } else if self.has_last_line() && !last_line_gives_way(true, circle_card_h(w, &labels), least, f.h - bar - COMPACT_LAST_H - 12.0) {
+                let sheet = self.ipad_sheet_height(f) + f.keyboard;
+                if f.h - bar - sheet - 12.0 - least >= h { sheet } else { f.keyboard }
+            } else if self.has_last_line() && !last_line_gives_way(true, h, least, f.h - bar - COMPACT_LAST_H - 12.0) {
                 COMPACT_LAST_H
             } else {
                 0.0
@@ -396,7 +419,7 @@ impl Workbench {
         } else {
             f.h - f.dock_bottom() - DOCK_H - 12.0
         };
-        (w, labels, least, floor)
+        (w, labels, h, least, floor)
     }
 
     /// Whether a narrow window has a newest line to show over its bar.
@@ -417,9 +440,9 @@ impl Workbench {
             }
             ink.pointed.clone()
         };
-        let (w, labels, least, _) = self.circle_card_room(f, &pointed);
+        let (_, _, h, least, _) = self.circle_card_room(f, &pointed);
         let bar = 68.0 + (f.dock_bottom() - 16.0).max(0.0);
-        last_line_gives_way(true, circle_card_h(w, &labels), least, f.h - bar - COMPACT_LAST_H - 12.0)
+        last_line_gives_way(true, h, least, f.h - bar - COMPACT_LAST_H - 12.0)
     }
 
     /// Transcript, Summary and Speakers as the system's segmented control. Each part is a full 44 pt for a finger or
@@ -795,9 +818,9 @@ impl Workbench {
         };
         // The first few names: the line shows no more, however many are circled.
         let names: Vec<String> = pointed.iter().take(12).filter_map(|id| self.live.graph.nodes.iter().find(|n| &n.id == id)).map(|n| n.label.clone()).collect();
-        let (w, labels, least, floor) = self.circle_card_room(f, &pointed);
+        let (w, labels, h, least, floor) = self.circle_card_room(f, &pointed);
         let join_label = labels[2];
-        let (top, rises, most) = circle_card_place(bounds.1, bounds.3, circle_card_h(w, &labels), least, floor);
+        let (top, rises, most) = circle_card_place(bounds.1, bounds.3, h, least, floor);
         let left = ((bounds.0 + bounds.2) / 2.0 - w / 2.0).clamp(f.margin, f.w - f.margin - w);
         let listening = self.pipeline.listening();
         let command = self.lasso.as_ref().filter(|l| l.pointed == pointed && !matches!(l.phase, Phase::Applied { .. }));
@@ -919,7 +942,7 @@ impl Workbench {
         // Under a command that failed: what can be done instead, typing what to change or Voice for the next sentence,
         // each only when tapped (the keyboard, a request); and under one the model is still reading too, a way to
         // put someone else's speech, taken for a command, back in the transcript. No more saying what to say.
-        let offer = circle_escape(failed, voice, command.is_some_and(|l| l.sentence.is_some()));
+        let offer = self.circle_offer(&pointed);
         let retry = offer.is_some_and(|(retry, _)| retry);
         let chip = retry.then(|| voice_chip(false));
         // Under a failure, as wide as its words need at least, the row wrapping before it is any narrower.
@@ -1598,7 +1621,7 @@ mod tests {
             let tiny = circle_button_rows(card_w(402.0) - 32.0, &labels);
             assert!(wide <= split && split <= tiny && tiny <= 6, "{labels:?}: {wide} {split} {tiny}");
             assert!(tiny >= 2, "{labels:?} at 402 does not fit one row");
-            assert!(circle_card_h(card_w(402.0), &labels) >= 144.0 + tiny as f32 * CIRCLE_BUTTON_H);
+            assert!(circle_card_h(card_w(402.0), &labels, None) >= 144.0 + tiny as f32 * CIRCLE_BUTTON_H);
         }
         // One word wider than the card still has a row of its own, not none.
         assert_eq!(circle_button_rows(100.0, &["Zusammenfassungsknopf"]), 1);
@@ -1616,12 +1639,12 @@ mod tests {
         let placed = circle_card_place(420.0, 600.0, 182.0, 70.0, 656.0);
         assert!(placed.0 + placed.2 <= 404.0 && placed.1 < 0.0);
         // A 603 × 744 split view, the transcript sheet out at half: above the sheet, over the circle's top least.
-        let h = circle_card_h(card_w(603.0), &ZH);
+        let h = circle_card_h(card_w(603.0), &ZH, None);
         let floor = 744.0 - 68.0 - 335.0 - 12.0;
         let placed = circle_card_place(265.0, 440.0, h, 70.0, floor);
         assert!(fits(placed, 70.0, floor), "{placed:?}");
         // 402 × 744 with the newest line over the bar: the card covers less of the circle at the top than at the foot.
-        let h = circle_card_h(card_w(402.0), &ZH);
+        let h = circle_card_h(card_w(402.0), &ZH, None);
         let floor = 744.0 - 68.0 - 80.0 - 12.0;
         let placed = circle_card_place(287.0, 407.0, h, 70.0, floor);
         assert!(fits(placed, 70.0, floor), "{placed:?}");
@@ -1630,7 +1653,7 @@ mod tests {
         // 603 × 312, the transcript away: the newest line gives way while the card is up, and only then; the card then
         // has the room down to the bar, and scrolls within it to its last button.
         let (least, bar) = (70.0, 68.0);
-        let h = circle_card_h(card_w(603.0), &ZH);
+        let h = circle_card_h(card_w(603.0), &ZH, None);
         let with_line = 312.0 - bar - COMPACT_LAST_H - 12.0;
         assert!(last_line_gives_way(true, h, least, with_line));
         assert!(!last_line_gives_way(false, h, least, with_line), "no circle, the line as ever");
@@ -1641,6 +1664,36 @@ mod tests {
         // Too short a screen for the whole card: as tall as the room, and it scrolls.
         let placed = circle_card_place(100.0, 200.0, 400.0, 70.0, 300.0);
         assert_eq!((placed.0, placed.2), (70.0, 230.0));
+        // The circle partly or wholly out of the room, the window made smaller: the card is still all in it.
+        let placed = circle_card_place(315.0, 614.0, 240.0, 70.0, 220.0);
+        assert_eq!((placed.0, placed.2), (70.0, 150.0), "not 149 to 299, past the floor at 220");
+        for (top, bottom) in [(-300.0, -100.0), (-50.0, 40.0), (500.0, 700.0), (60.0, 900.0)] {
+            let placed = circle_card_place(top, bottom, 180.0, 70.0, 400.0);
+            assert!(placed.0 >= 70.0 && placed.0 + placed.2 <= 400.0 + 0.01, "{top}..{bottom}: {placed:?}");
+        }
+    }
+
+    /// A failed command's row under the card (type what to change, Voice, or Add to transcript) is in its height, so
+    /// with room under the circle the card is placed whole, its buttons on it, not scrolled to (1133 × 744, 经费
+    /// circled, a note already there given again); as before with nothing failed; and on a screen too short it still
+    /// scrolls within the room.
+    #[test]
+    fn a_failed_command_s_row_is_made_room_for() {
+        let w = card_w(1133.0);
+        let plain = circle_card_h(w, &ZH, None);
+        let rows = circle_button_rows(w - 32.0, &ZH) as f32;
+        assert_eq!(plain, CIRCLE_CARD_BASE + rows * CIRCLE_BUTTON_H + (rows - 1.0) * CIRCLE_BUTTON_GAP, "nothing failed: as before");
+        assert_eq!(circle_card_h(w, &ZH, circle_escape(false, false, false)), plain);
+        let retry = circle_card_h(w, &ZH, circle_escape(true, false, false));
+        assert_eq!(retry, plain + CIRCLE_ESCAPE_GAP + CIRCLE_ESCAPE_RETRY_H, "a button refused: type or Voice under it");
+        assert_eq!(circle_card_h(w, &ZH, circle_escape(true, false, true)), retry, "said: Add to transcript beside them");
+        assert_eq!(circle_card_h(w, &ZH, circle_escape(true, true, true)), plain + CIRCLE_ESCAPE_GAP + CIRCLE_ESCAPE_SAID_H, "Voice on again: Add to transcript alone");
+        let floor = 744.0 - 16.0 - 60.0 - 12.0;
+        let placed = circle_card_place(260.0, 312.0, retry, 70.0, floor);
+        assert_eq!(placed.2, retry, "whole, with room under the circle: {placed:?}");
+        assert!(placed.0 >= 312.0 && placed.0 + placed.2 <= floor, "{placed:?}");
+        let placed = circle_card_place(100.0, 200.0, retry, 70.0, 260.0);
+        assert!(placed.2 < retry && placed.0 >= 70.0 && placed.0 + placed.2 <= 260.0, "too short: it scrolls in the room: {placed:?}");
     }
 
     /// Seen: a removal said, refused, its reason ran past the card and the transcript panel. A long reason is never put
