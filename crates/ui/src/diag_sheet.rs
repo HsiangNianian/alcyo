@@ -271,6 +271,10 @@ impl Workbench {
                     bundle::write(&input, &options, &target)
                 })
                 .await;
+            // The place held is let go whether or not the window is still there to say so.
+            if claimed && written.is_err() {
+                super::let_go(&path);
+            }
             let _ = this.update(cx, |this, cx| {
                 let result = match written {
                     Ok(written) => {
@@ -280,9 +284,6 @@ impl Workbench {
                     }
                     Err(error) => {
                         eprintln!("diagnostic bundle failed: {error:#}");
-                        if claimed {
-                            super::let_go(&path);
-                        }
                         Exported::Failed(format!("{error:#}"))
                     }
                 };
