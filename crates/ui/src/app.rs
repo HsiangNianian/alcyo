@@ -6386,8 +6386,9 @@ impl Workbench {
         alcyo_diag::set_meeting(Some(live.id()));
         self.session().open(live.graph.clone(), history);
         self.session().set_references(references_of(&live.boards()));
-        self.ink.borrow_mut().open(&live.graph, &live.memory);
+        // Quiet before the new board is laid out: open() lays it out, and a tidy there would be said.
         self.ink.borrow_mut().tells = self.tells();
+        self.ink.borrow_mut().open(&live.graph, &live.memory);
         self.summary.reset();
         self.speaker = None;
         self.slots.clear();
