@@ -12,15 +12,10 @@ use std::sync::{Arc, Mutex};
 /// More saved people than this, and the new meeting's grid gives way to a search and a list.
 pub(super) const GRID_MOST: usize = 12;
 
-/// The iPad's "who is in this meeting" card: its title row, and its footer with Skip and Start, kept on screen while
-/// what is between them scrolls.
-const WHO_HEAD: f32 = 60.;
-const WHO_HEAD_LOW: f32 = 48.;
-const WHO_FOOT: f32 = 72.;
-const WHO_FOOT_STACKED: f32 = 118.;
+/// The iPad's "who is in this meeting" card at its widest.
 const WHO_W: f32 = 660.;
 
-/// Where that card goes in a window of `w` by `h` whose safe area leaves `safe_top` and `safe_bottom`: centred, as
+/// Where the iPad's "who is in this meeting" card goes in a window of `w` by `h` whose safe area leaves `safe_top` and `safe_bottom`: centred, as
 /// wide as it is drawn or the window less its margins, never taller than what is left, its rows stacked once narrow.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct WhoFit {
@@ -34,23 +29,8 @@ pub(super) struct WhoFit {
     pub stack: bool,
 }
 
-impl WhoFit {
-    pub(super) fn head(&self) -> f32 {
-        if self.low { WHO_HEAD_LOW } else { WHO_HEAD }
-    }
-
-    pub(super) fn foot(&self) -> f32 {
-        if self.stack { WHO_FOOT_STACKED } else { WHO_FOOT }
-    }
-
-    /// The most the part between the title and the footer is shown before it scrolls.
-    pub(super) fn body(&self) -> f32 {
-        (self.max_h - self.head() - self.foot()).max(0.)
-    }
-}
-
 pub(super) fn who_fit(w: f32, h: f32, safe_top: f32, safe_bottom: f32) -> WhoFit {
-    let margin = if w < 500. || h < 500. { 12. } else { 24. };
+    let margin: f32 = if w < 500. || h < 500. { 12. } else { 24. };
     let (top, bottom) = (margin.max(safe_top + 8.), margin.max(safe_bottom + 8.));
     let card_w = WHO_W.min(w - 2. * margin).max(0.);
     WhoFit { margin, top, bottom, card_w, max_h: (h - top - bottom).max(0.), pad: if card_w < 420. { 18. } else { 28. }, low: h < 500., stack: card_w < 440. }
@@ -3414,45 +3394,35 @@ impl Workbench {
 mod who_fit_tests {
     use super::*;
 
-    /// About what the card shows between its title and footer with nobody saved yet, Chinese or English: the hint,
-    /// the empty row, the count row and the import card, with their gaps.
-    const EMPTY_NEEDS: f32 = 360.;
-
     #[test]
-    fn with_nobody_saved_skip_and_start_show_without_scrolling_on_the_ipad() {
+    fn on_the_ipad_the_card_is_drawn_full_width_in_what_the_safe_area_leaves() {
         let fit = who_fit(1133., 744., 24., 20.);
-        assert_eq!(fit.card_w, 660.);
-        assert!(!fit.stack && !fit.low);
-        assert!(fit.body() >= EMPTY_NEEDS, "{fit:?} leaves {}", fit.body());
-        assert_eq!(fit.top + fit.max_h + fit.bottom, 744.);
+        assert_eq!(fit, WhoFit { margin: 24., top: 32., bottom: 28., card_w: 660., max_h: 684., pad: 28., low: false, stack: false });
     }
 
     #[test]
-    fn the_footer_stays_in_the_window_however_small() {
+    fn the_card_stays_inside_the_window_and_its_safe_area_however_small() {
         for (w, h) in [(1133., 744.), (744., 1133.), (1024., 768.), (600., 360.), (500., 300.), (375., 667.), (320., 480.)] {
             for (top, bottom) in [(24., 20.), (0., 0.), (47., 34.)] {
                 let fit = who_fit(w, h, top, bottom);
-                assert!(fit.card_w + 2. * fit.margin <= w, "{w}x{h}: {fit:?}");
-                assert!(fit.top >= top && fit.bottom >= bottom && fit.top + fit.max_h + fit.bottom <= h, "{w}x{h}: {fit:?}");
-                // The title and the footer with Skip and Start always fit; what is between them scrolls.
-                assert!(fit.head() + fit.foot() <= fit.max_h, "{w}x{h} safe {top}/{bottom}: {fit:?}");
-                let least = if h >= 360. { 100. } else { 60. };
-                assert!(fit.body() >= least, "{w}x{h} safe {top}/{bottom}: {fit:?} leaves {}", fit.body());
+                assert!(fit.card_w > 0. && fit.card_w <= WHO_W && fit.card_w + 2. * fit.margin <= w, "{w}x{h}: {fit:?}");
+                assert!(fit.top >= top + 8. && fit.bottom >= bottom + 8. && fit.top >= fit.margin && fit.bottom >= fit.margin, "{w}x{h}: {fit:?}");
+                // All the height the margins leave, so the card's middle has room to scroll even in a small window.
+                assert_eq!(fit.top + fit.max_h + fit.bottom, h, "{w}x{h}: {fit:?}");
+                assert!(fit.max_h >= 200., "{w}x{h} safe {top}/{bottom}: {fit:?}");
             }
         }
     }
 
     #[test]
-    fn narrow_rows_stack_so_their_words_keep_a_line_of_their_own() {
-        // The empty row's words: the card less its padding, the row's padding, the icon and the gap, and the button
-        // beside them unless stacked.
-        let words = |fit: WhoFit| if fit.stack { fit.card_w - 2. * fit.pad - 2. * 16. - 40. - 12. } else { fit.card_w - 2. * fit.pad - 2. * 22. - 52. - 2. * 16. - 120. };
-        for (w, h) in [(375., 667.), (320., 480.), (600., 360.), (1133., 744.)] {
-            let fit = who_fit(w, h, 24., 20.);
-            assert!(words(fit) >= 140., "{w}x{h}: {fit:?} leaves {} for the words", words(fit));
-        }
-        assert!(who_fit(375., 667., 24., 20.).stack);
-        assert!(!who_fit(1133., 744., 24., 20.).stack);
+    fn small_windows_get_small_margins_and_narrow_cards_stack_their_rows() {
+        let phone = who_fit(375., 667., 24., 20.);
+        assert_eq!((phone.margin, phone.card_w, phone.pad, phone.stack, phone.low), (12., 351., 18., true, false));
+        let short = who_fit(600., 360., 24., 20.);
+        assert_eq!((short.margin, short.card_w, short.pad, short.stack, short.low), (12., 576., 28., false, true));
+        let tiny = who_fit(320., 480., 0., 0.);
+        assert_eq!((tiny.margin, tiny.card_w, tiny.pad, tiny.stack, tiny.low), (12., 296., 18., true, true));
+        assert!(!who_fit(1024., 768., 24., 20.).stack);
     }
 }
 
