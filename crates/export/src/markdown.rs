@@ -238,11 +238,19 @@ fn board(g: &Graph, h: &str, w: &Words, english: bool, out: &mut Vec<String>) {
     // heading, where the flow starts, ends or runs through it; drawn there as well as under its heading. An arrow
     // between a heading and a topic stays a link.
     let boxes: HashSet<&str> = g.nodes.iter().filter(|n| live(n) && is_diagram(g, n)).map(|n| n.id.as_str()).collect();
-    let flat = |id: &str| g.nodes.iter().any(|n| n.id == id && live(n) && n.kind == Kind::Node && (is_diagram(g, n) || is_head(g, n)));
-    let in_flow = |n: &Node| {
-        g.edges.iter().any(|e| e.ink != "draft" && e.from != e.to && ((e.from == n.id && flat(&e.to)) || (e.to == n.id && flat(&e.from))))
-    };
-    let dia: Vec<&Node> = g.nodes.iter().filter(|n| boxes.contains(n.id.as_str()) || (flat(&n.id) && in_flow(n))).collect();
+    let headings: HashSet<&str> = g.nodes.iter().filter(|n| live(n) && n.kind == Kind::Node && is_head(g, n)).map(|n| n.id.as_str()).collect();
+    let mut joined: HashSet<&str> = HashSet::new();
+    for e in g.edges.iter().filter(|e| e.ink != "draft" && e.from != e.to) {
+        let (a, b) = (e.from.as_str(), e.to.as_str());
+        let flat = |id: &str| boxes.contains(id) || headings.contains(id);
+        if headings.contains(a) && flat(b) {
+            joined.insert(a);
+        }
+        if headings.contains(b) && flat(a) {
+            joined.insert(b);
+        }
+    }
+    let dia: Vec<&Node> = g.nodes.iter().filter(|n| boxes.contains(n.id.as_str()) || joined.contains(n.id.as_str())).collect();
     let ids: HashSet<&str> = dia.iter().map(|n| n.id.as_str()).collect();
     if !dia.is_empty() {
         out.extend([format!("{h} {}", w.flow), String::new(), "```mermaid".into(), "flowchart LR".into()]);
@@ -414,17 +422,22 @@ mod tests {
     #[test]
     fn a_heading_the_flow_runs_through_is_drawn_in_it() {
         let mut g = Graph::default();
-        let ops = "T 「备忘」\nE 「客户」 -> 「网关」\nE 「网关」 -> 「订单」\nL 「订单」 「通知」\nK 「订单」 「状态改为已付」\nM 「订单」 星标\nE 「订单」 -> 「库存」\nE 「订单」 -> 「备忘」\nE 「库存」 -> 「客户」\nE 「周报」 -> 「备忘」\nL 「周报」 「汇总」";
+        let ops = "T 「备忘」\nE 「客户」 -> 「网关」\nE 「网关」 -> 「订单」\nL 「订单」 「通知」\nK 「订单」 「状态改为已付」\nM 「订单」 星标\nE 「订单」 -> 「库存」\nE 「订单」 -> 「备忘」\nE 「库存」 -> 「客户」\nE 「周报」 -> 「备忘」\nL 「周报」 「汇总」\nE 「订单」 -> 「结算」\nL 「结算」 「对账」\nE 「月报」 -> 「库存」\nL 「月报」 「月度回顾」\nG 「后端」 「订单」 「库存」";
         g.apply(&alcyo_board::graph::parse_ops(ops));
         let id = |label: &str| g.nodes.iter().find(|n| n.label == label).map(|n| n.id.clone()).unwrap();
-        let (client, gate, order, stock) = (id("客户"), id("网关"), id("订单"), id("库存"));
-        g.edges.iter_mut().filter(|e| e.from == stock && e.to == client).for_each(|e| e.ink = "draft".into());
+        let (client, gate, order, stock, settle, month) = (id("客户"), id("网关"), id("订单"), id("库存"), id("结算"), id("月报"));
+        g.edges.iter_mut().filter(|e| (e.from == stock && e.to == client) || e.from == month).for_each(|e| e.ink = "draft".into());
         g.nodes.iter_mut().filter(|n| n.id == order).for_each(|n| n.label = "订单 <A&B>".into());
         let doc = Doc { title: "t".into(), exported: String::new(), began: String::new(), summary: String::new(), boards: vec![g], lines: vec![], english: false, omits_visuals: false };
         let md = markdown(&doc, 0);
-        for line in [format!("  {order}[\"订单 #60;A#38;B#62;\"]"), format!("  {gate} --> {order}"), format!("  {order} --> {stock}")] {
-            assert!(md.lines().any(|l| l == line), "{line}\n{md}");
+        // One heading after another is a flow too; in a group, a heading is drawn there, once.
+        for line in [format!("{order}[\"订单 #60;A#38;B#62;\"]"), format!("{gate} --> {order}"), format!("{order} --> {stock}"), format!("{order} --> {settle}"), format!("{settle}[\"结算\"]")] {
+            assert!(md.lines().any(|l| l.trim_start() == line), "{line}\n{md}");
         }
+        assert_eq!(md.matches(&format!("{order}[\"")).count(), 1, "{md}");
+        assert!(md.contains("subgraph ") && md.lines().any(|l| l.starts_with("    ") && l.trim_start().starts_with(&format!("{order}["))), "{md}");
+        // A heading joined to the flow only by a draft arrow stays out of it, and the draft arrow is not a link.
+        assert!(!md.contains("[\"月报\"]") && !md.contains("月报 → "), "{md}");
         assert!(md.lines().any(|l| l.starts_with("- 订单") && l.ends_with("→ 备忘")) && md.lines().any(|l| l == "- 周报 → 备忘"), "{md}");
         assert!(!md.contains("[\"周报\"]") && !md.contains(" → 库存") && !md.contains("网关 → "), "{md}");
         assert!(!md.contains(&format!("{stock} --> {client}")) && !md.contains("库存 → 客户"), "{md}");
