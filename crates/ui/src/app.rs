@@ -2598,6 +2598,37 @@ enum UpdateState {
     Failed(String),
 }
 
+/// What the title bar's update chip does when clicked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ChipAction {
+    Install,
+    /// Downloading, verifying or installing: shown, not clickable, so nothing starts twice or restarts early.
+    Wait,
+    Restart,
+    /// An install or restart the user asked for did not finish: Settings › About says why and can try again.
+    Details,
+}
+
+/// The title bar's update chip, where there is one: its words and what a click does. It stays in place from the
+/// offer to the restart, with how far the download is, and after a failed install or restart (`install_failed`)
+/// it leads to the details; a check failing, asked for or not, puts nothing there. Never the raw error.
+fn update_chip(state: &UpdateState, install_failed: bool) -> Option<(String, ChipAction)> {
+    match state {
+        UpdateState::Available(release) => Some((ta!("update-to-version", version = release.version.to_string()), ChipAction::Install)),
+        UpdateState::Installing { progress: None, .. } => Some((t("starting").to_string(), ChipAction::Wait)),
+        UpdateState::Installing { progress: Some(p), .. } if p.total == 0 => Some((t("starting").to_string(), ChipAction::Wait)),
+        UpdateState::Installing { progress: Some(p), .. } if p.done >= p.total => Some((t("verifying-and-installing").to_string(), ChipAction::Wait)),
+        // Short of 100 until the whole package is in: it is verified after.
+        UpdateState::Installing { progress: Some(p), .. } => {
+            let percent = (p.done.saturating_mul(100) / p.total).min(99);
+            Some((ta!("updating-percent", percent = percent.to_string()), ChipAction::Wait))
+        }
+        UpdateState::ReadyToRestart(_) => Some((t("restart-to-update").to_string(), ChipAction::Restart)),
+        UpdateState::Failed(_) if install_failed => Some((t("update-failed").to_string(), ChipAction::Details)),
+        _ => None,
+    }
+}
+
 enum UpdateEvent {
     Checked(Result<Option<Release>, String>),
     Progress(Progress),
@@ -3095,6 +3126,8 @@ struct Workbench {
     key_generation: u64,
     update: UpdateState,
     silent_check: bool,
+    /// The failure shown is of an install or restart asked for, not of a check: the title bar points to it.
+    update_install_failed: bool,
     update_events: Option<Receiver<UpdateEvent>>,
     /// The folder this copy is installed in; updates only apply to an installed copy.
     prefix: Option<PathBuf>,
@@ -5882,6 +5915,7 @@ impl Workbench {
             return;
         }
         let (tx, rx) = channel();
+        self.update_install_failed = false;
         std::thread::spawn(move || {
             let _ = tx.send(UpdateEvent::Checked(alcyo_update::check().map_err(|e| format!("{e:#}"))));
         });
@@ -5927,7 +5961,10 @@ impl Workbench {
                         self.update = UpdateState::ReadyToRestart(release.clone());
                     }
                 }
-                UpdateEvent::Installed(Err(error)) => self.update = UpdateState::Failed(error),
+                UpdateEvent::Installed(Err(error)) => {
+                    self.update = UpdateState::Failed(error);
+                    self.update_install_failed = true;
+                }
             }
         }
         if ended {
@@ -5974,7 +6011,10 @@ impl Workbench {
         }
         match std::process::Command::new(alcyo_update::program(&prefix)).spawn() {
             Ok(_) => cx.quit(),
-            Err(e) => self.update = UpdateState::Failed(crate::ta!("could-not-start-the-new", error = format!("{e}"))),
+            Err(e) => {
+                self.update = UpdateState::Failed(crate::ta!("could-not-start-the-new", error = format!("{e}")));
+                self.update_install_failed = true;
+            }
         }
         cx.notify();
     }
@@ -12225,18 +12265,26 @@ impl Workbench {
             .gap_1()
             .pr_2()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .when_some(match &self.update {
-                UpdateState::Available(release) => Some(ta!("update-to-version", version = release.version.to_string())),
-                UpdateState::ReadyToRestart(_) => Some(t("restart-to-update").to_string()),
-                _ => None,
-            }, |d, label| {
-                d.child(Quiet::new("update-chip").outline().label(label).on_click(cx.listener(|this, _, _, cx| {
-                    if matches!(this.update, UpdateState::ReadyToRestart(_)) {
-                        this.restart(cx);
-                    } else {
-                        this.install_update(cx);
-                    }
-                })))
+            // The update, from its offer to the restart, in one place: a narrow window cuts its words short rather
+            // than the buttons beside it.
+            .when_some(update_chip(&self.update, self.update_install_failed), |d, (label, action)| {
+                let chip = Quiet::new("update-chip").outline().label(label).disabled(action == ChipAction::Wait);
+                let chip = match action {
+                    ChipAction::Wait => chip,
+                    ChipAction::Details => chip.tooltip(t("update-failed-tip").to_string()).on_click(cx.listener(|this, _, _, cx| {
+                        this.panel = Panel::Settings;
+                        this.settings_tab = SettingsTab::About;
+                        cx.notify();
+                    })),
+                    // Each acts only from the state it was offered in, so a late click cannot start or restart twice.
+                    ChipAction::Install => chip.on_click(cx.listener(|this, _, _, cx| this.install_update(cx))),
+                    ChipAction::Restart => chip.on_click(cx.listener(|this, _, _, cx| {
+                        if matches!(this.update, UpdateState::ReadyToRestart(_)) {
+                            this.restart(cx);
+                        }
+                    })),
+                };
+                d.child(div().flex_shrink(1.).min_w_0().max_w(px(200.)).overflow_hidden().whitespace_nowrap().child(chip))
             })
             .when(page_open.is_none(), |d| {
                 d.child(
@@ -15454,6 +15502,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     key_generation: 0,
                     update: UpdateState::Idle,
                     silent_check: false,
+                    update_install_failed: false,
                     update_events: None,
                     prefix,
                     check_at,
@@ -15819,6 +15868,28 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// The title bar's update chip stays from the offer to the restart, with the download's percent, never
+    /// clickable while it works; a failed install or restart leads to the details, a failed check shows nothing.
+    #[test]
+    fn the_update_chip_stays_through_the_update() {
+        use super::{update_chip, ChipAction, UpdateState};
+        let release = alcyo_update::Release { version: "0.37.2".into(), notes: String::new(), url: String::new(), size: 1000, sha256: String::new(), signature: String::new() };
+        let progress = |done, total| Some(alcyo_models::Progress { done, total, speed: 0, source: None, verifying: false, testing: false });
+        let action = |s: UpdateState, failed| update_chip(&s, failed).map(|(_, a)| a);
+        assert_eq!(action(UpdateState::Available(release.clone()), false), Some(ChipAction::Install));
+        for p in [None, progress(0, 0), progress(5, 100), progress(100, 100)] {
+            assert_eq!(action(UpdateState::Installing { release: release.clone(), progress: p }, false), Some(ChipAction::Wait));
+        }
+        let at = |done| update_chip(&UpdateState::Installing { release: release.clone(), progress: progress(done, 1000) }, false).unwrap().0;
+        assert!(at(425).contains("42") && at(999).contains("99") && !at(999).contains("100"), "{} {}", at(425), at(999));
+        assert_eq!(action(UpdateState::ReadyToRestart(release.clone()), false), Some(ChipAction::Restart));
+        assert_eq!(action(UpdateState::Failed("disk full".into()), true), Some(ChipAction::Details));
+        assert!(!update_chip(&UpdateState::Failed("disk full".into()), true).unwrap().0.contains("disk full"), "never the raw error");
+        for quiet in [UpdateState::Failed("offline".into()), UpdateState::Idle, UpdateState::Checking, UpdateState::UpToDate] {
+            assert_eq!(action(quiet, false), None);
+        }
+    }
+
     /// The iPad's card for words being written fits the board with 8 clear on either side, at 320 and 378 points
     /// as on a full iPad, its field and check side by side within it; on a board too narrow for even the smallest
     /// field the field stays usable.
