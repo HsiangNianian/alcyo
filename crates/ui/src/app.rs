@@ -529,7 +529,7 @@ impl Tier {
     }
 
     fn fill(&mut self, stroke: &Stroke) {
-        let [_, r, g, b] = pal().ink(stroke.style.rgb).to_be_bytes();
+        let [_, r, g, b] = theme::board().ink(stroke.style.rgb).to_be_bytes();
         let target = if stroke.style.under { &mut self.under } else { &mut self.layer };
         target.fill(&stroke.shape, [r, g, b], (stroke.style.alpha * 255.0) as u8);
     }
@@ -546,7 +546,7 @@ impl Tier {
         let Some(reach) = self.layer.area_of_tiles(&tiles) else { return };
         for stroke in strokes.iter().filter(|s| meets(s.area, reach)) {
             let target = if stroke.style.under { &mut self.under } else { &mut self.layer };
-            let [_, r, g, b] = pal().ink(stroke.style.rgb).to_be_bytes();
+            let [_, r, g, b] = theme::board().ink(stroke.style.rgb).to_be_bytes();
             target.fill_on(&stroke.shape, [r, g, b], (stroke.style.alpha * 255.0) as u8, &tiles);
         }
     }
@@ -1016,7 +1016,7 @@ fn fill_builder() -> PathBuilder {
 }
 
 fn color(style: Style) -> Hsla {
-    let mut c: Hsla = rgb(pal().ink(style.rgb)).into();
+    let mut c: Hsla = rgb(theme::board().ink(style.rgb)).into();
     c.a = style.alpha;
     c
 }
@@ -11070,7 +11070,8 @@ impl Workbench {
             .absolute()
             .size_full()
             .overflow_hidden()
-            .bg(rgb(pal().paper))
+            // The board's own paper, white for white paper and black ink whatever the theme.
+            .bg(rgb(theme::board().paper))
             .on_drop(cx.listener(|this, card: &TrayCard, window, cx| this.bring(&card.id, window.mouse_position(), cx)))
             .on_scroll(cx.listener(move |_, e: &ScrollEvent, window, cx| {
                 // On the iPad a finger pans the board; two pinch it.
@@ -11234,6 +11235,8 @@ impl Workbench {
                 canvas(
                     |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| window.insert_hitbox(bounds, gpui_kit::HitboxBehavior::Normal),
                     move |bounds: Bounds<Pixels>, hitbox: gpui_kit::Hitbox, window: &mut Window, _: &mut App| {
+                        // All of it is drawn on the board's paper, in the board's colours.
+                        let pal = theme::board;
                         // A finger dragging the board moves it, unless a tool is in hand: then, claimed as it
                         // starts, the drag draws the tool's stroke, as the mouse does. Only the iPad sends these.
                         window.on_mouse_event(move |e: &gpui_kit::TouchDragEvent, phase, window, cx| {
@@ -13376,7 +13379,7 @@ impl Workbench {
                             div()
                                 .px_4()
                                 .py_3()
-                                .bg(rgb(pal().paper))
+                                .bg(rgb(theme::board().paper))
                                 .child(crate::splash::written(sample_strokes, sample_w, sample_h, sample_started, HAND_SAMPLE_WRITING, window))
                                 .into_any_element(),
                             div().px_4().child(self.shouji_license_view("shouji-license", cx)).into_any_element(),
@@ -13895,6 +13898,8 @@ impl Workbench {
         let board_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if side_shown { SIDE_W } else { 0. };
         let pack_words = ipad || (board_w * 0.92).min(WELCOME_W) >= 220.;
         let welcome = (blank && self.open_import().is_none()).then(|| {
+            // Written on the board, so in the board's colours.
+            let pal = theme::board;
             let starts: Vec<(String, Vec<String>)> = if scene == alcyo_agent::scene::Scene::General {
                 templates().into_iter().map(|(name, topics)| (name.to_string(), topics)).chain(self.form.saved.templates.iter().cloned()).take(6).collect()
             } else {
@@ -14051,6 +14056,8 @@ impl Workbench {
             let painter = canvas(
                 |_, _, _| (),
                 move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
+                    // The board in small, on its paper.
+                    let pal = theme::board;
                     let mut b = shown.borrow_mut();
                     b.keep_mini();
                     // The map shows everything on the board. The view is marked where it lies over that, and
@@ -14082,7 +14089,7 @@ impl Workbench {
                         for around in [rect(left, top, left + w, t), rect(left, u, left + w, top + h), rect(left, t, l, u), rect(r, t, left + w, u)] {
                             window.paint_quad(gpui_kit::fill(around, veil));
                         }
-                        window.paint_quad(gpui_kit::outline(rect(l, t, r, u), rgb(if theme::is_dark() { pal().muted } else { pal().text }), gpui_kit::BorderStyle::default()));
+                        window.paint_quad(gpui_kit::outline(rect(l, t, r, u), rgb(if theme::is_dark() && !theme::mono() { pal().muted } else { pal().text }), gpui_kit::BorderStyle::default()));
                     });
                 },
             )
@@ -14168,7 +14175,7 @@ impl Workbench {
                     lift_out.borrow_mut().map_drag = false;
                 }))
                 .child(painter);
-            let map = float().id("minimap").group("minimap").flex_col().w(px(MAP_PANEL_W)).h(px(MAP_PANEL_H)).bg(rgb(pal().paper)).overflow_hidden().child(grip).child(body);
+            let map = float().id("minimap").group("minimap").flex_col().w(px(MAP_PANEL_W)).h(px(MAP_PANEL_H)).bg(rgb(theme::board().paper)).overflow_hidden().child(grip).child(body);
             div().absolute().map(|d| if right { d.right(px(x)) } else { d.left(px(x)) }).map(|d| if bottom { d.bottom(px(y)) } else { d.top(px(y)) }).child(map)
         });
         let replaying = replay_bar.is_some();

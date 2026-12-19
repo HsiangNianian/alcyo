@@ -283,7 +283,7 @@ impl Workbench {
         let pack = scene.pack()?;
         let graph = pack.example(english);
         let (glyphs, hanzi) = (self.home.glyphs.clone(), self.hanzi.clone());
-        let inks = [0x1e_1e_1e, 0xe0_31_31, 0x19_71_c2, alcyo_board::compose::MONO_INK].map(|c| (c, pal().ink(c)));
+        let inks = [0x1e_1e_1e, 0xe0_31_31, 0x19_71_c2, alcyo_board::compose::MONO_INK].map(|c| (c, theme::board().ink(c)));
         cx.spawn(async move |this, cx| {
             let picture = cx
                 .background_executor()

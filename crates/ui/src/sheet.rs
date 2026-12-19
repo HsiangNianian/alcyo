@@ -1459,7 +1459,7 @@ impl Workbench {
             .child(group(vec![
                 hand_choice(!saved.shouji, "ipad-chinese-hand-standard", t("chinese-hand-standard"), |this, cx| this.choose_shouji(false, cx), cx).into_any_element(),
                 hand_choice(saved.shouji, "ipad-chinese-hand-shouji", t("chinese-hand-shouji"), |this, cx| this.choose_shouji(true, cx), cx).into_any_element(),
-                div().px(px(16.)).py(px(12.)).bg(rgb(pal().paper)).child(crate::splash::written(sample, sample_w, sample_h, sample_started, super::HAND_SAMPLE_WRITING, window)).into_any_element(),
+                div().px(px(16.)).py(px(12.)).bg(rgb(crate::theme::board().paper)).child(crate::splash::written(sample, sample_w, sample_h, sample_started, super::HAND_SAMPLE_WRITING, window)).into_any_element(),
             ]))
             .child(hint(t("chinese-handwriting-hint")))
             .child(div().px(px(4.)).child(self.shouji_license_view("ipad-shouji-license", cx)));

@@ -22,6 +22,8 @@
 //! A child of `app`, so it reaches the workbench's state directly.
 
 use super::*;
+// The presenter shows the board, so all of it is in the board's colours: white paper and black ink whatever the theme.
+use crate::theme::board as pal;
 use gpui_kit::{linear_color_stop, linear_gradient, AnyElement, AnyWindowHandle, BoxShadow, FontWeight, WeakEntity};
 
 /// The surround, dark whatever the theme, so the iPad never glares beside the projector.

@@ -297,6 +297,12 @@ pub(super) fn picture_of(drawn: &alcyo_export::ink::Drawn, most: (f32, f32), pad
     let (x, y, w, h) = drawn.frame(pad);
     let scale = (f64::from(most.0) / w).min(f64::from(most.1) / h).min(1.5) as f32;
     let mut canvas = Pixmap::new((w as f32 * scale).round().max(1.) as u32, (h as f32 * scale).round().max(1.) as u32)?;
+    // White paper and black ink is drawn on its white paper, so the picture reads on a dark card too; a board in
+    // colour stays clear, on the card's own colour.
+    if drawn.paper != alcyo_board::compose::PAPER {
+        let [_, r, g, b] = drawn.paper.to_be_bytes();
+        canvas.fill(tiny_skia::Color::from_rgba8(r, g, b, 255));
+    }
     let at = Transform::from_translate(-x as f32, -y as f32).post_scale(scale, scale);
     // tiny-skia keeps its colours multiplied by their alpha.
     let pixmap = |image: &alcyo_meetings::PageImage| -> Option<Pixmap> {
@@ -360,7 +366,7 @@ impl Workbench {
     fn want_thumbs(&mut self, entries: &[Entry], cx: &mut Context<Self>) {
         let Some(store) = self.store.clone() else { return };
         let dark = theme::is_dark();
-        let inks = INKS.map(|c| (c, pal().ink(c)));
+        let inks = INKS.map(|c| (c, theme::board().ink(c)));
         for e in entries.iter().take(PICTURES) {
             let writing = self.hanzi.writing();
             let fresh = self.home.thumbs.get(&e.id).is_some_and(|t| t.updated == e.updated && t.dark == dark && t.writing == writing);
