@@ -126,7 +126,7 @@ The model takes eight things at most. With more circled, you are asked to circle
 
 **What changes.** The card changes the **board**, not the transcript. To fix the transcript itself, press and hold the line in the transcript and choose **Edit Text**: what was heard is kept (tap **Edited** to see it), and the board that line drew is redrawn to match. With no board model set up, the text is saved and the board catches up once you choose one.
 
-**Recording (WAV).** A meeting keeps its recording only if **Settings › Speech › Keep the sound with the meeting** was on while it ran. Once listening stops and the recording is saved, **Recording (WAV)** is offered in Export. If it was off, that row says why.
+**Recording (WAV).** A meeting keeps its recording only if **Settings › Speech › Keep the sound with the meeting** was on while it ran. Once listening stops and the recording is saved, **Recording (WAV)** is offered in Export. If it was off, that row says why. A new install has the setting on. Turn it off before you start listening if you want no sound kept. Recordings already kept stay as they are, whichever way it is set.
 
 ## Formulas
 
