@@ -477,24 +477,36 @@ pub(super) fn glass<E: gpui_kit::Styled>(el: E, card: bool) -> E {
     el.bg(fill).border(px(0.5)).border_color(if dark { alpha(0, 0.6) } else { alpha(0, 0.08) }).shadow(shadows)
 }
 
-/// What a meeting says, as one lowercase text to look for words in: every string in it (the transcript's
-/// lines, the boards' labels, the summary, the title), and none of its names for things, its numbers, or the
-/// pictures kept in it as data.
-pub(super) fn words_of(meeting: &serde_json::Value) -> String {
-    fn gather(value: &serde_json::Value, out: &mut String) {
-        match value {
-            serde_json::Value::String(text) if !text.starts_with("data:") => {
-                out.push_str(&text.to_lowercase());
-                out.push('\n');
-            }
-            serde_json::Value::Array(items) => items.iter().for_each(|v| gather(v, out)),
-            serde_json::Value::Object(map) => map.values().for_each(|v| gather(v, out)),
-            _ => {}
-        }
+/// Whether one string, a line or a label, holds all that was searched for (`query`), in either case, with or without
+/// the spaces in either ([`found_at`](super::found_at)): 第048项 finds 第 048 项 and the other way round. Never
+/// across two strings, so the end of one line and the start of the next are not taken for it.
+pub(super) fn holds_words(text: &str, query: &str) -> bool {
+    super::found_at(&text.to_lowercase(), &query.to_lowercase()).is_some()
+}
+
+/// Whether a meeting says `query` ([`holds_words`]) in one of its strings (the transcript's lines, the boards'
+/// labels, the summary, the title), not in its names for things, its numbers, or the pictures kept in it as data.
+pub(super) fn says(meeting: &serde_json::Value, query: &str) -> bool {
+    match meeting {
+        serde_json::Value::String(text) => !text.starts_with("data:") && holds_words(text, query),
+        serde_json::Value::Array(items) => items.iter().any(|v| says(v, query)),
+        serde_json::Value::Object(map) => map.values().any(|v| says(v, query)),
+        _ => false,
     }
-    let mut out = String::new();
-    gather(meeting, &mut out);
-    out
+}
+
+/// Where an open meeting says `query` ([`holds_words`]): the first of its lines still there saying it as it reads
+/// now, else as it was heard; and the first of the board's `labels` (id, label) saying it. None for either where it
+/// is not said, never the first line in its place; nothing for nothing searched for.
+pub(super) fn words_found<'a>(lines: &[serde_json::Value], labels: impl IntoIterator<Item = (&'a str, &'a str)>, query: &str) -> (Option<usize>, Option<String>) {
+    if query.trim().is_empty() {
+        return (None, None);
+    }
+    let now = alcyo_meetings::shown(lines).find(|(_, l)| l["text"].as_str().is_some_and(|t| holds_words(t, query)));
+    let heard = || alcyo_meetings::shown(lines).find(|(_, l)| alcyo_meetings::edit::heard(l).is_some_and(|(t, _)| holds_words(t, query)));
+    let line = now.or_else(heard).map(|(i, _)| i);
+    let node = labels.into_iter().find(|(_, label)| holds_words(label, query)).map(|(id, _)| id.to_string());
+    (line, node)
 }
 
 #[derive(Clone, PartialEq)]
@@ -705,7 +717,7 @@ impl Workbench {
                 cx.background_executor().timer(Duration::from_millis(150)).await;
                 let hits = cx.background_executor().spawn(async move {
                     ids.into_iter()
-                        .filter(|id| store.load(id).ok().flatten().is_some_and(|loaded| words_of(&serde_json::Value::Object(loaded.raw)).contains(&query)))
+                        .filter(|id| store.load(id).ok().flatten().is_some_and(|loaded| says(&serde_json::Value::Object(loaded.raw), &query)))
                         .collect()
                 }).await;
                 let _ = this.update(cx, |this, cx| {
@@ -722,11 +734,31 @@ impl Workbench {
         if self.live.lines.iter().filter_map(|l| l["text"].as_str())
             .chain(self.live.graph.nodes.iter().map(|n| n.label.as_str()))
             .chain([self.live.summary(), self.live.title()])
-            .any(|text| text.to_lowercase().contains(query))
+            .any(|text| holds_words(text, query))
         {
             hits.push(id.to_owned());
         }
         hits
+    }
+
+    /// A meeting just opened from the iPad's meetings page while words are searched for there: the transcript at the
+    /// first line saying them, marked a moment, and the first thing on the board in view saying them, shown readably
+    /// and glowing a moment ([`words_found`]), as a passage found by meaning is opened. Nothing more when it did not
+    /// open (still listening to another, say), nothing is searched for, or only its title says it: it opens as always.
+    pub(super) fn show_words_found(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !crate::platform::ipad_layout() || self.searching_by_meaning() || self.live.id() != id || self.panel == Panel::Library {
+            return;
+        }
+        let query = self.library_query.read(cx).value().trim().to_string();
+        let (line, node) = words_found(&self.live.lines, self.live.graph.nodes.iter().map(|n| (n.id.as_str(), n.label.as_str())), &query);
+        if let Some(line) = line {
+            self.panel = Panel::Transcript;
+            self.transcript_open = true;
+            self.jumped_line = Some((line, Instant::now()));
+        }
+        if let Some(node) = node {
+            self.ink.borrow_mut().sought = Some(super::Sought { ids: vec![node], asked: Instant::now(), shown: None });
+        }
     }
 
     /// The bars along the top (the meeting's card, the model chip, the actions), which only a floating rail or the
@@ -2679,7 +2711,7 @@ fn dashes(pb: &mut PathBuilder, points: &[Point<Pixels>]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{alert_room, compact_bottom, sheet_detents, sheet_rest, welcome_band, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, LISTEN_SETTLE, listen_press_counts, words_of, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
+    use super::{alert_room, compact_bottom, holds_words, says, sheet_detents, sheet_rest, welcome_band, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
     use std::time::Duration;
 
     /// The empty board's welcome keeps below the bars and the status pill and above the dock or the transcript's sheet,
@@ -2818,11 +2850,37 @@ mod tests {
             "image": "data:image/png;base64,QUJD",
             "updatedAt": 17
         });
-        let words = words_of(&meeting);
-        assert!(words.contains("weekly sync"));
-        assert!(words.contains("上线 beta"));
-        assert!(words.contains("launch plan"));
-        assert!(!words.contains("speaker"), "field names are not what was said");
-        assert!(!words.contains("base64"), "pictures are not searched");
+        assert!(says(&meeting, "weekly sync"));
+        assert!(says(&meeting, "上线 beta"));
+        assert!(says(&meeting, "launch plan"));
+        assert!(!says(&meeting, "speaker"), "field names are not what was said");
+        assert!(!says(&meeting, "base64"), "pictures are not searched");
+    }
+
+    /// Found on a 216-line meeting: 第048项 did not find 第 048 项. Spaces and case aside, in one line or label alone.
+    #[test]
+    fn words_are_found_spaces_and_case_aside_in_one_string_alone() {
+        assert!(holds_words("第 048 项：检查", "第048项"));
+        assert!(holds_words("第048项", "第 048 项"));
+        assert!(holds_words("We ship BETA", "ship beta"));
+        assert!(!holds_words("第 047 项", "第048项"));
+        assert!(!holds_words("anything", "   "));
+        let meeting = serde_json::json!({ "lines": [{ "text": "最后是第" }, { "text": "048 项" }] });
+        assert!(!says(&meeting, "第048项"), "not across two lines");
+    }
+
+    /// Opened from that search: at the line saying it (as now, else as heard; not deleted), and the label saying it;
+    /// never the first line in its place, and nothing for nothing searched for or what only the title says.
+    #[test]
+    fn an_opened_meeting_is_shown_where_its_words_are() {
+        let mut lines: Vec<serde_json::Value> = (0..216).map(|i| serde_json::json!({ "text": format!("第 {i:03} 项") })).collect();
+        let labels = [("n1", "第 047 项"), ("n2", "第 048 项 跟进")];
+        assert_eq!(words_found(&lines, labels, "第048项"), (Some(48), Some("n2".to_string())));
+        assert_eq!(words_found(&lines, labels, "第 048 项"), (Some(48), Some("n2".to_string())));
+        assert_eq!(words_found(&lines, labels, "第999项"), (None, None), "said nowhere: no first line in its place");
+        assert_eq!(words_found(&lines, labels, "  "), (None, None));
+        lines[48]["deleted"] = serde_json::json!(true);
+        lines[100] = serde_json::json!({ "text": "改过的", "heard": { "text": "第048项 原话" } });
+        assert_eq!(words_found(&lines, [], "第048项").0, Some(100), "deleted: not there; as heard, where it was said");
     }
 }

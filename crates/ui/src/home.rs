@@ -448,6 +448,8 @@ impl Workbench {
             // It could not be opened, and the page stays.
             self.home.zoom = None;
         }
+        // Opened while its words are searched for: where they are.
+        self.show_words_found(id, cx);
     }
 
     /// Start a meeting and listen at once.
