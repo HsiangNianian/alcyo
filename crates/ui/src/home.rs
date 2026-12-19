@@ -1345,7 +1345,9 @@ impl Workbench {
         // Imported but for a stretch that failed: the card keeps the import's look, in orange, with Retry.
         let missing = if e.open { super::import_ui::first_missing(&self.live.lines).map(|(_, a, b)| (a, b)) } else { meta.missing };
         let failed_part = missing.filter(|_| imported);
-        let imported = imported && failed_part.is_none();
+        // Not imported at all: said so, as the import said it when it failed, never as imported.
+        let import_failed = imported && failed_part.is_none() && !super::import_ui::came_in(&recording["state"]);
+        let imported = imported && failed_part.is_none() && !import_failed;
         let progress = progress.or_else(|| {
             failed_part.map(|(a, b)| {
                 let total = recording["seconds"].as_f64().unwrap_or(0.0).max(1.0);
@@ -1354,6 +1356,7 @@ impl Workbench {
         });
         let detail = match () {
             _ if self.import_badge(&e.id).is_some() => self.import_badge(&e.id),
+            _ if import_failed => Some(ta!("imp-failed", name = e.title.clone(), error = recording["error"].as_str().unwrap_or_default().to_string())),
             _ if imported => Some(if recording["state"] == "later" { ta!("imp-sub-later", n = e.speakers.len()) } else { ta!("imp-sub-done", n = e.speakers.len()) }),
             _ if e.open && pages > 1 => Some(ta!("home-board-of", page = page + 1, pages = pages)),
             _ if meta.imported.is_some() => Some(ta!("home-imported-pages", n = meta.imported.unwrap_or(1))),
@@ -1361,7 +1364,7 @@ impl Workbench {
             _ => None,
         };
         let line = match detail {
-            Some(detail) if progress.is_some() || imported => detail,
+            Some(detail) if progress.is_some() || imported || import_failed => detail,
             _ if failed_part.is_some() => String::new(),
             Some(detail) if !when.is_empty() => format!("{when} · {detail}"),
             Some(detail) => detail,

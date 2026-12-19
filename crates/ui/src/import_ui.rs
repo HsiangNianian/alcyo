@@ -220,6 +220,12 @@ pub(super) fn pack_to_offer(languages: &[&str]) -> (&'static str, Pack) {
     LANGUAGES.iter().filter(|(id, ..)| languages.contains(id)).find_map(|(_, label, pack)| pack.map(|pack| (*label, pack))).unwrap_or(chinese)
 }
 
+/// Whether an import, as saved (`state`), came in: done, or heard with its board still to draw. Failed or stopped, it
+/// did not, and is never shown as imported.
+pub(super) fn came_in(state: &serde_json::Value) -> bool {
+    matches!(state.as_str(), Some("done" | "later"))
+}
+
 /// The form before an import.
 pub(super) struct Form {
     pub(super) files: Vec<Recording>,
@@ -2152,7 +2158,7 @@ impl Workbench {
         }
         let info = self.live.import_info();
         let seconds = info["seconds"].as_f64()?;
-        if info["state"] == "importing" {
+        if !came_in(&info["state"]) {
             return None;
         }
         Some((ta!("imp-chip-done", dur = imp::clock(seconds), n = self.live.speakers().len()), false))
@@ -2547,6 +2553,13 @@ mod tests {
                 Item::Kept(i, _) => format!("kept {i}"),
             })
             .collect()
+    }
+
+    #[test]
+    fn only_an_import_that_came_in_is_shown_as_imported() {
+        use serde_json::json;
+        assert!(came_in(&json!("done")) && came_in(&json!("later")));
+        assert!(!came_in(&json!("failed")) && !came_in(&json!("stopped")) && !came_in(&json!("importing")) && !came_in(&json!(null)));
     }
 
     #[test]
