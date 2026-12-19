@@ -1076,14 +1076,33 @@ struct Sought {
     shown: Option<(String, Instant)>,
 }
 
+/// Where all that was searched for (`query`) is in `text`, as [`said_line`] reads it (trimmed, ASCII letters in either
+/// case), as a byte range of `text`: as typed; else with no space in either, so 第048项 finds 第 048 项. None
+/// for nothing searched for.
+fn found_at(text: &str, query: &str) -> Option<std::ops::Range<usize>> {
+    let query = query.trim().to_ascii_lowercase();
+    if query.is_empty() {
+        return None;
+    }
+    if let Some(at) = text.to_ascii_lowercase().find(&query) {
+        return Some(at..at + query.len());
+    }
+    let want: Vec<char> = query.chars().filter(|c| !c.is_whitespace()).collect();
+    let kept: Vec<(usize, char)> = text.char_indices().filter(|(_, c)| !c.is_whitespace()).map(|(i, c)| (i, c.to_ascii_lowercase())).collect();
+    let at = kept.windows(want.len()).position(|w| w.iter().map(|(_, c)| *c).eq(want.iter().copied()))?;
+    let (last, c) = kept[at + want.len() - 1];
+    Some(kept[at].0..last + c.len_utf8())
+}
+
 /// The item of a found board block (`node`, indexed with its items and theirs under a topic,
 /// [`alcyo_search::chunk::board`]) to show for what was searched for (`query`), ASCII letters in either case, as
-/// [`said_line`] does for what was said: an item or an item's item holding all of it, then the block itself holding all
-/// of it; only then one holding any word of it of two characters or more, items first; else, as when it was found by
-/// meaning and not by its words, the block. None when the block is no longer on the board, as for an index older
-/// than it: then nothing is shown as found.
+/// [`said_line`] does for what was said: an item or an item's item holding all of it as typed, then the block itself
+/// so; then, the same way, one holding all of it with no space in either ([`found_at`]); only then one holding any word
+/// of it of two characters or more, items first; else, as when it was found by meaning and not by its words, the
+/// block. None when the block is no longer on the board, as for an index older than it: then nothing is shown as found.
 fn found_item(graph: &Graph, node: &str, query: &str) -> Option<String> {
     let block = graph.nodes.iter().find(|n| n.id == node)?;
+    let asked = query;
     let query = query.trim().to_ascii_lowercase();
     let words: Vec<&str> = query.split_whitespace().filter(|w| w.chars().count() >= 2).collect();
     let under = |id: &str| graph.nodes.iter().filter(|n| n.parent.as_deref() == Some(id)).collect::<Vec<_>>();
@@ -1096,9 +1115,10 @@ fn found_item(graph: &Graph, node: &str, query: &str) -> Option<String> {
     }
     items.push(block);
     let whole = |text: &str| !query.is_empty() && text.contains(query.as_str());
+    let spaceless = |text: &str| found_at(text, asked).is_some();
     let any = |text: &str| words.iter().any(|w| text.contains(w));
     let find = |holds: &dyn Fn(&str) -> bool| items.iter().find(|n| holds(&n.label.to_ascii_lowercase())).map(|n| n.id.clone());
-    Some(find(&whole).or_else(|| find(&any)).unwrap_or_else(|| block.id.clone()))
+    Some(find(&whole).or_else(|| find(&spaceless)).or_else(|| find(&any)).unwrap_or_else(|| block.id.clone()))
 }
 
 /// The first of `ids` laid out (`targets`), with where it is: None when none of them is, or when the view was moved by
@@ -1111,15 +1131,22 @@ fn found_area(ids: &[String], targets: &[Rect], asked: Instant, touched: Instant
 }
 
 /// Where the view goes to show what search found (`area`): nowhere when the view going on (`cur`) already shows it
-/// readably; else at the scale it is at when that is readable and it fits so, or else at [`READING_ZOOM`], never
-/// zoomed in further for a small thing; centred when it fits, else from its start.
+/// readably; else at the scale it is at when that is readable, no more than [`READING_ZOOM`], and it fits so with its
+/// margin; else at the largest scale from [`READABLE_ZOOM`] to [`READING_ZOOM`] it fits at, never zoomed in further for
+/// a small thing, nor cut off where it could fit readably; centred then. Only something too big to fit readably is
+/// shown at [`READABLE_ZOOM`] from its start.
 fn found_view(cur: View, area: Area, free: [f32; 4]) -> Option<View> {
     let readable = cur.k >= READABLE_ZOOM;
     if readable && shows(cur, free, area) {
         return None;
     }
-    let k = if readable && cur.k <= READING_ZOOM && fits(area, free, cur.k) { cur.k } else { READING_ZOOM };
-    Some(reading_view(area, free, k, false))
+    if readable && cur.k <= READING_ZOOM && fits(area, free, cur.k) {
+        return Some(reading_view(area, free, cur.k, false));
+    }
+    // The scale it just fits at with its margin, a hair under, so it is taken as fitting.
+    let room = |side: f32, size: f32| if size > 0.0 { (side - 2.0 * READING_MARGIN) / size } else { f32::INFINITY };
+    let just = room(free[2], area[2] - area[0]).min(room(free[3], area[3] - area[1])) * (1.0 - 1e-4);
+    Some(reading_view(area, free, just.clamp(READABLE_ZOOM, READING_ZOOM), false))
 }
 
 /// Whether a closed shape holds a point, by counting crossings.
@@ -7007,6 +7034,8 @@ impl Workbench {
 
     fn open_meeting(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(store) = self.store.clone() else { return };
+        // Coming into a meeting again is no search: what one found and did not show yet is not shown over it now.
+        self.ink.borrow_mut().sought = None;
         if id == self.live.id() {
             // Already open: come back to it from whatever page covers it, opened again as it starts; from the iPad's
             // list of meetings, the list put away, the panel beside the board as it was.
@@ -17077,6 +17106,31 @@ mod tests {
         assert_eq!(found("n1", "").as_deref(), Some("n1"));
         assert_eq!(found("n7", "转化高").as_deref(), Some("n7"), "not a topic: itself, its neighbours not looked in");
         assert_eq!(found("n9", "直播带货"), None, "no longer on the board");
+        assert_eq!(found("n1", "直播带货转化高").as_deref(), Some("n4"), "all of it with no space, before a word of it");
+        assert_eq!(found("n5", "直播 带货").as_deref(), Some("n5"), "all of it with no space: the topic, not the item with 直播");
+    }
+
+    /// All that was searched for, as typed, else with no space in either, where it is: a long board of 200 rows
+    /// written 第 001 项 to 第 200 项 is found row by row either way, never by a row holding a part of it.
+    #[test]
+    fn what_was_searched_for_is_found_as_typed_or_without_its_spaces() {
+        use super::{found_at, found_item};
+        use alcyo_board::graph::{parse_ops, Graph};
+        assert_eq!(found_at("第 048 项", "第048项"), Some(0..11));
+        assert_eq!(found_at("说 第 048 项。", " 第 048 项 "), Some(4..15));
+        assert_eq!(found_at("Plan API 预案", "api预案"), Some(5..15));
+        assert_eq!(found_at("第 048 项", "第049项"), None);
+        assert_eq!(found_at("第 048 项", "  "), None);
+        let mut g = Graph::default();
+        let rows: String = (1..=200).map(|i| format!("L n1 「第 {i:03} 项」\n")).collect();
+        g.apply(&parse_ops(&format!("T 「长清单」\n{rows}")));
+        let id = |label: &str| g.nodes.iter().find(|n| n.label == label).map(|n| n.id.clone());
+        for i in 1..=200 {
+            let label = format!("第 {i:03} 项");
+            assert!(id(&label).is_some(), "{label} on the board");
+            assert_eq!(found_item(&g, "n1", &label), id(&label), "{label} as written");
+            assert_eq!(found_item(&g, "n1", &format!("第{i:03}项")), id(&label), "{label} with no space");
+        }
     }
 
     /// What search found is shown readably wherever it is, from a long board's end too, in a narrow window as in a
@@ -17119,6 +17173,29 @@ mod tests {
         assert_eq!(found_view(here, area, free), None, "already showing it readably, as a short board whole");
         let whole_small = View { k: 0.3, x: 0.0, y: 0.0 };
         assert_eq!(found_view(whole_small, area, free).map(|v| v.k), Some(READING_ZOOM), "shown but too small to read");
+        // Whatever can fit readably, with its margin, in [READABLE_ZOOM, READING_ZOOM], is shown whole there, from the
+        // board's end or zoomed in far elsewhere, in narrow and wide windows; only what cannot is read from its start.
+        let mut tried = 0;
+        for fw in (200..=1400).step_by(40) {
+            for fh in (160..=900).step_by(40) {
+                let free = [12.0, 48.0, fw as f32, fh as f32];
+                for aw in (40..=1600).step_by(60) {
+                    for ah in [24.0, 80.0, 300.0, 700.0] {
+                        let area = [100.0, 6000.0, 100.0 + aw as f32, 6000.0 + ah];
+                        let fits_readably = (aw as f32) * READABLE_ZOOM + 48.0 <= fw as f32 && ah * READABLE_ZOOM + 48.0 <= fh as f32;
+                        for cur in [View { k: 0.12, x: 0.0, y: 0.0 }, View { k: 3.0, x: 0.0, y: 0.0 }, View { k: 0.8, x: 0.0, y: 0.0 }] {
+                            let v = found_view(cur, area, free).unwrap();
+                            assert!((READABLE_ZOOM..=READING_ZOOM).contains(&v.k), "{free:?} {area:?} {v:?}");
+                            if fits_readably {
+                                tried += 1;
+                                assert!(shows(v, free, area), "cut off though it fits readably: {free:?} {area:?} {cur:?} {v:?}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(tried > 10_000, "{tried}");
     }
 
     /// A long board shown whole (0.37: 683 lines at 19% after Fit; the iPad's whole board) offers the way back, which
