@@ -11,7 +11,7 @@ use alcyo_board::sugiyama::first_diagram;
 use alcyo_agent::settings::Settings;
 use alcyo_audio::{Listen, Sources};
 use alcyo_agent::{propose, Backend, Guidance, LocalServer, Provider, Said, Update};
-use alcyo_meetings::{Inbox, Tucked, default_dir, Info, Live, Origin, Spoken, Store, ViewOnly};
+use alcyo_meetings::{Inbox, Tucked, default_dir, Info, Live, Loaded, Origin, Spoken, Store, ViewOnly};
 use alcyo_board::pen::{marker, outline, Inked, Rng};
 use crate::i18n::t;
 use crate::ta;
@@ -220,6 +220,40 @@ const WINDOWS_FRAME: [f32; 4] = [8.0, 4.0, 8.0, 8.0];
 /// meeting New until it lands; what changed meanwhile is written after it.
 fn worth_writing(has_content: bool, origin: &Origin) -> bool {
     has_content || !matches!(origin, Origin::New)
+}
+
+/// [`worth_writing`] for the meeting itself: sound it kept counts as well as what is in it, so a new meeting that only
+/// listened, nothing heard as words, is saved with its recording and found in the list. Sound only entered when
+/// listening stopped, its file not finished, or finished with no samples, does not; nor is it content anywhere else.
+fn worth_writing_live(live: &Live) -> bool {
+    worth_writing(live.has_content() || live.kept_sound(), &live.origin)
+}
+
+/// A new meeting left with nothing in it but sound whose file was not finished yet: as it was, to be saved once the
+/// file is told finished with sound in it (`Event::Kept`, which can come after the meeting was left).
+struct LeftSound {
+    files: Vec<String>,
+    raw: serde_json::Map<String, serde_json::Value>,
+    revision: u64,
+}
+
+/// The meeting left that a finished file was kept for, the file entered in it: given back to be saved when it now has
+/// sound; held again while another file of it is still to come; let go when neither. A file of no meeting left finds
+/// none, so one meeting's sound never goes to another.
+fn left_sound_kept(left: &mut Vec<LeftSound>, file: &str, ms: f64, late_ms: f64) -> Option<Live> {
+    let at = left.iter().position(|l| l.files.iter().any(|f| f == file))?;
+    let held = left.remove(at);
+    let mut live = Live::from_loaded(Loaded { raw: held.raw, origin: Origin::New, revision: held.revision });
+    live.audio_kept(file, ms, late_ms);
+    if live.kept_sound() {
+        return Some(live);
+    }
+    let files = live.sound_to_come();
+    if !files.is_empty() {
+        let revision = live.revision;
+        left.insert(at, LeftSound { files, raw: live.snapshot(), revision });
+    }
+    None
 }
 
 fn main_window_place(visible: Option<[f32; 4]>, windows: bool) -> ([f32; 4], bool) {
@@ -3251,6 +3285,8 @@ struct Workbench {
     /// The file being kept now, finished before listening stopped had entered it: name, length and how late its sound
     /// began ([`alcyo_meetings::Live::audio_kept`]). One at most, and only that file.
     kept_early: Option<(String, f64, f64)>,
+    /// New meetings left with nothing but sound still being finished (`hold_left_sound`), saved once it is.
+    left_sound: Vec<LeftSound>,
     /// Listening was paused, to go on, and the meeting's time stands still: from the floating window, the tray or
     /// the Dock on a desktop, where the microphone goes off, or from the iPad's Lock Screen, where it stays open and
     /// passes silence (Pipeline::set_paused), as listening could not start again from the background.
@@ -4817,7 +4853,7 @@ impl Workbench {
     }
 
     fn dirty(&self) -> bool {
-        self.store.is_some() && self.live.read_only.is_none() && worth_writing(self.live.has_content(), &self.live.origin) && self.live.changes != self.saved_changes
+        self.store.is_some() && self.live.read_only.is_none() && worth_writing_live(&self.live) && self.live.changes != self.saved_changes
     }
 
     fn pump(&mut self, cx: &mut Context<Self>) {
@@ -4894,7 +4930,8 @@ impl Workbench {
                 Event::Agent(Update::NoModel) => {
                     self.preparing = None;
                     self.needs_model = true;
-                    if !self.live.has_content() {
+                    // Not over a meeting with something in it, its kept sound included: that can be replayed and exported.
+                    if !self.live.has_content() && !self.live.kept_sound() {
                         self.panel = Panel::Settings;
                         self.settings_tab = SettingsTab::Model;
                     }
@@ -5083,9 +5120,14 @@ impl Workbench {
                 Event::ResumeFailed { attempt, error } => self.resume_failed(attempt, error),
                 Event::Kept { file, ms, late_ms } => {
                     // Usually after listening stopped and entered the file in this meeting. Before that, only the file
-                    // still being kept now waits for it; another meeting's file changes nothing here.
-                    if !self.live.audio_kept(&file, ms, late_ms) && self.keeping.as_ref().is_some_and(|(name, _)| *name == file) {
+                    // still being kept now waits for it. Another meeting's file changes nothing here: only a new
+                    // meeting left with nothing but that sound to come is saved with it now (`hold_left_sound`).
+                    if self.live.audio_kept(&file, ms, late_ms) {
+                        self.left_sound.retain(|held| !held.files.contains(&file));
+                    } else if self.keeping.as_ref().is_some_and(|(name, _)| *name == file) {
                         self.kept_early = Some((file, ms, late_ms));
+                    } else if let Some(mut live) = left_sound_kept(&mut self.left_sound, &file, ms, late_ms) {
+                        self.save_left_sound(&mut live);
                     }
                 }
                 Event::HeardToEnd { stream } => self.tail_heard(stream, cx),
@@ -5151,7 +5193,7 @@ impl Workbench {
         }
         // A meeting with something in it is never covered while the model gets ready; looked at only until it is.
         if let Some(preparing) = &mut self.preparing {
-            preparing.step_aside_for(|| self.live.has_content());
+            preparing.step_aside_for(|| self.live.has_content() || self.live.kept_sound());
         }
         // The bar has to keep moving even while nothing is reported.
         changed |= self.preparing.as_ref().is_some_and(Preparing::showing);
@@ -6807,9 +6849,37 @@ impl Workbench {
             let result = store.save(&id, self.live.snapshot(), &origin, revision).map_err(|e| format!("{e:#}"));
             self.finish_save(result, covers);
         }
+        self.hold_left_sound();
         match &self.save {
             SaveState::Failed(error) if self.dirty() => Err(error.clone()),
             _ => Ok(()),
+        }
+    }
+
+    /// A new meeting with nothing in it but sound whose file is still being finished, as when it is left before the
+    /// last of it is heard: held as it is, so it is saved once the file is told finished with sound in it, after
+    /// another meeting is shown or this one left (`Event::Kept`). Anything else, or sound kept off, holds nothing.
+    fn hold_left_sound(&mut self) {
+        let id = self.live.id().to_string();
+        self.left_sound.retain(|held| held.raw.get("id").and_then(serde_json::Value::as_str) != Some(id.as_str()));
+        let files = self.live.sound_to_come();
+        if self.store.is_some() && self.live.read_only.is_none() && matches!(self.live.origin, Origin::New) && !self.live.has_content() && !self.live.kept_sound() && !files.is_empty() {
+            let revision = self.live.revision;
+            self.left_sound.push(LeftSound { files, raw: self.live.snapshot(), revision });
+        }
+    }
+
+    /// A meeting left before its sound was finished, now with it: saved, and the list read again so it is there.
+    fn save_left_sound(&mut self, live: &mut Live) {
+        let Some(store) = self.store.clone() else { return };
+        let (id, revision) = (live.id().to_string(), live.revision);
+        if let Err(e) = store.save(&id, live.snapshot(), &Origin::New, revision) {
+            eprintln!("save failed: {e:#}");
+            self.notice = Some(format!("{e:#}"));
+            return;
+        }
+        if let Ok(list) = store.list() {
+            self.library = list;
         }
     }
 
@@ -14487,7 +14557,7 @@ impl Workbench {
             _ => None,
         };
         // Never over a meeting with something in it, even in the frame before `pump` has seen it (`Preparing::covers`).
-        let preparing_page = self.preparing.as_ref().filter(|p| p.covers(|| self.live.has_content())).map(|p| {
+        let preparing_page = self.preparing.as_ref().filter(|p| p.covers(|| self.live.has_content() || self.live.kept_sound())).map(|p| {
             let fraction = p.fraction();
             let (title, detail) = if p.first_time {
                 (
@@ -15972,6 +16042,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     speech_helper: Speech::helper_path(),
                     listening_since: None,
                     kept_early: None,
+                    left_sound: Vec::new(),
                     paused: false,
                     float: float::Float { prefs: float::Prefs::load(), ..Default::default() },
                     system_tray: tray::Tray::default(),
@@ -16505,6 +16576,68 @@ mod tests {
         let origin = opened.origin.clone();
         store.save(&id, opened.snapshot(), &origin, opened.revision).unwrap();
         assert_eq!(Live::from_loaded(store.load(&id).unwrap().unwrap()).import_info()["state"], "failed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A new meeting that only listened, nothing heard as words and nothing drawn, is saved once its file is finished
+    /// with sound in it, listed, and opens again with its recording and still nothing else in it. Blank, with sound kept
+    /// off (listening counted, no file), with its file entered but not finished, or finished with no samples, it is not.
+    #[test]
+    fn a_new_meeting_that_only_kept_sound_is_saved_and_found_again() {
+        use super::worth_writing_live;
+        use alcyo_meetings::{Live, Store};
+        let dir = std::env::temp_dir().join(format!("alcyo-sound-only-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::new(dir.clone());
+        let mut live = Live::new();
+        assert!(!worth_writing_live(&live), "blank");
+        live.add_recorded(32_000.0);
+        assert!(!worth_writing_live(&live), "listened with sound kept off");
+        live.add_audio("audio-1797516000000.opus", 1_797_516_000_000.0, 32_000.0);
+        assert!(!worth_writing_live(&live), "its file not finished yet");
+        let mut silent = Live::new();
+        silent.add_audio("audio-1797516100000.opus", 1_797_516_100_000.0, 2_000.0);
+        assert!(silent.audio_kept("audio-1797516100000.opus", 0.0, 0.0) && !worth_writing_live(&silent), "no samples");
+        assert!(live.audio_kept("audio-1797516000000.opus", 511_999.0 / 16.0, 0.0));
+        assert!(worth_writing_live(&live) && !live.has_content(), "sound kept, and still nothing said or drawn");
+        let (id, origin) = (live.id().to_string(), live.origin.clone());
+        store.save(&id, live.snapshot(), &origin, live.revision).unwrap();
+        assert_eq!(store.list().unwrap().iter().map(|m| m.id.clone()).collect::<Vec<_>>(), [id.clone()]);
+        let opened = Live::from_loaded(store.load(&id).unwrap().unwrap());
+        assert!(opened.kept_sound() && opened.has_recording() && !opened.has_content() && opened.audio().len() == 1);
+        assert!(worth_writing_live(&opened), "on disk now: written when it changes");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file finished after its new meeting was left goes to that meeting alone, which is then saved: not to another
+    /// left meanwhile, nor when the file is of no meeting left; one finished with no samples saves nothing, and a
+    /// meeting with another file still to come waits for it.
+    #[test]
+    fn a_file_finished_after_its_meeting_was_left_goes_to_that_meeting_alone() {
+        use super::{left_sound_kept, LeftSound};
+        use alcyo_meetings::{Live, Store};
+        let held = |live: &mut Live| LeftSound { files: live.sound_to_come(), raw: live.snapshot(), revision: live.revision };
+        let (mut a, mut b, mut c) = (Live::new(), Live::new(), Live::new());
+        a.add_audio("audio-1.opus", 1.0, 32_000.0);
+        b.add_audio("audio-2.opus", 2.0, 32_000.0);
+        c.add_audio("audio-3.opus", 3.0, 1_000.0);
+        c.add_audio("audio-4.opus", 4.0, 1_000.0);
+        let mut left = vec![held(&mut a), held(&mut b), held(&mut c)];
+        assert!(left_sound_kept(&mut left, "audio-9.opus", 32_000.0, 0.0).is_none() && left.len() == 3, "no meeting's");
+        assert!(left_sound_kept(&mut left, "audio-2.opus", 0.0, 0.0).is_none() && left.len() == 2, "no samples: let go");
+        assert!(left_sound_kept(&mut left, "audio-3.opus", 0.0, 0.0).is_none());
+        assert_eq!(left.iter().map(|l| l.files.clone()).collect::<Vec<_>>(), [vec!["audio-1.opus".to_string()], vec!["audio-4.opus".to_string()]], "another file to come");
+        let mut found = left_sound_kept(&mut left, "audio-1.opus", 31_999.94, 0.0).expect("its own meeting");
+        assert_eq!(found.id(), a.id());
+        assert!(found.kept_sound() && !found.has_content() && left.len() == 1);
+        let dir = std::env::temp_dir().join(format!("alcyo-sound-left-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::new(dir.clone());
+        let (id, origin) = (found.id().to_string(), found.origin.clone());
+        store.save(&id, found.snapshot(), &origin, found.revision).unwrap();
+        assert_eq!(store.list().unwrap().len(), 1);
+        assert!(store.load(b.id()).unwrap().is_none() && store.load(c.id()).unwrap().is_none());
+        assert!(Live::from_loaded(store.load(&id).unwrap().unwrap()).kept_sound());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
