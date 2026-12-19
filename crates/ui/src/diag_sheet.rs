@@ -377,13 +377,14 @@ impl Workbench {
             .flex()
             .flex_col()
             .gap_3()
-            .child(div().text_small().text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.4)).child(t("diag-intro")))
-            .child(choices)
-            .child(always)
-            .child(label(t("diag-time")))
-            .child(minutes)
-            .child(footer)
-            .when_some(result, |d, result| d.child(result))
+            // Each part keeps its height and the sheet scrolls, so no words are squeezed out.
+            .child(div().flex_none().text_small().text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.4)).child(t("diag-intro")))
+            .child(choices.flex_none())
+            .child(always.flex_none())
+            .child(label(t("diag-time")).flex_none())
+            .child(minutes.flex_none())
+            .child(footer.flex_none())
+            .when_some(result, |d, result| d.child(div().flex_none().child(result)))
     }
 }
 

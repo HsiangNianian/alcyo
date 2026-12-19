@@ -126,8 +126,24 @@ const PRIVATE: [&str; 5] = ["prompt", "response", "thinking", "outline", "error_
 const PLAIN: [&str; 5] = ["t", "mono", "kind", "meeting", "owned"];
 /// The others kept there, any words of them as their length ([`quiet`]): how long, how big, whether it failed.
 const MEASURES: [&str; 8] = ["ms", "attempt", "ok", "before_nodes", "after_nodes", "avail_mem", "purpose", "error"];
-/// The settings kept as they are in a bundle of the last minutes: the app's own choices, not names, addresses or files.
-const PLAIN_SETTINGS: [&str; 15] = ["participants", "speakers_heard", "speech_language", "system_speech", "listen", "diarize", "keep_audio", "turn_pages", "glossary_lines", "remote_enabled", "remote_provider", "remote_api", "interface_language", "appearance", "ipad_layout"];
+/// The settings kept as they are in a bundle of the last minutes: the app's own choices, words only as one of those it
+/// offers (a settings file edited by hand may say anything), not names, addresses, hosts or files.
+const PLAIN_SETTINGS: [(&str, &[&str]); 14] = [
+    ("participants", &[]),
+    ("speakers_heard", &[]),
+    ("speech_language", &["auto", "zh-CN", "en-US", "ja-JP"]),
+    ("system_speech", &[]),
+    ("listen", &["microphone", "computer", "both"]),
+    ("diarize", &[]),
+    ("keep_audio", &[]),
+    ("turn_pages", &[]),
+    ("glossary_lines", &[]),
+    ("remote_enabled", &[]),
+    ("remote_api", &["openai", "anthropic"]),
+    ("interface_language", &["auto", "en", "zh", "zh-Hans", "zh-Hant", "ja", "ko", "es", "fr", "de", "pt", "ru", "it"]),
+    ("appearance", &["auto", "light", "dark"]),
+    ("ipad_layout", &[]),
+];
 /// What the bundle's app log says first.
 const LOG_NOTE: &str = "# For privacy, the app log's words are left out: it says no meeting, and an error may quote what the model was told or said. Each line: when it was written, and how long it was.";
 /// The largest settings file carried.
@@ -451,7 +467,8 @@ fn entries(input: &Input, options: &Options) -> Vec<Entry> {
     let mut settings = input.settings.clone();
     if let Some(map) = settings.as_object_mut().filter(|_| !whole) {
         for (key, value) in map.iter_mut() {
-            if !PLAIN_SETTINGS.contains(&key.as_str()) {
+            let offered = PLAIN_SETTINGS.iter().find(|(k, _)| *k == key.as_str()).map(|(_, offered)| *offered);
+            if !offered.is_some_and(|offered| value.as_str().map_or(!value.is_array() && !value.is_object(), |v| offered.contains(&v))) {
                 quiet(value);
             }
         }
@@ -557,7 +574,7 @@ fn manifest(input: &Input, options: &Options, entries: &[Entry]) -> String {
         left_out.push("prompts: only with the whole meeting");
     }
     if !options.whole() {
-        left_out.push("the last minutes alone: not the meeting as kept, its title, the boards as they are or look, whole boards of a rewrite, settings files, sound, the model's words; events keep their kind, times, sizes and whether they failed; settings the app's own choices, the rest as its length");
+        left_out.push("the last minutes alone: not the meeting as kept, its title, the boards as they are or look, whole boards of a rewrite, settings files, sound, the model's words; events keep their kind, times, sizes and whether they failed; settings only the choices the app offers, the rest as its length");
     }
     let title = if options.whole() { m["title"].clone() } else { Value::Null };
     let mut manifest = json!({
@@ -960,9 +977,13 @@ mod tests {
         let config = dir.join("glossary.txt");
         std::fs::write(&config, outside).unwrap();
         input.configs.push(("glossary.txt".into(), config));
-        for key in ["remote_base_url", "proxy_user", "input", "remote_model"] {
+        for key in ["proxy_user", "input", "remote_model", "speech_language", "appearance"] {
             input.settings[key] = json!(outside);
         }
+        // A service of one's own is named by its host.
+        input.settings["remote_base_url"] = json!(format!("https://{outside}.example/v1"));
+        input.settings["remote_provider"] = json!(format!("{outside}.example"));
+        input.settings["remote_api"] = json!("openai");
         input.settings["proxy"] = json!({ outside: [outside] });
         let stamp = day(t0).unwrap().format("%Y%m%d").to_string();
         let events = input.logs.join(format!("events-{stamp}.jsonl"));
@@ -1006,7 +1027,8 @@ mod tests {
         assert!(at(7002)["before_nodes"] == 1 && at(7002).get("before").is_none());
         assert!(events.iter().all(|e| (from..=from + 5 * minute).contains(&e["t"].as_u64().unwrap())) && !events.iter().any(|e| e.get("prompt").is_some()));
         let settings: Value = serde_json::from_str(text_of(&files, "meeting/settings.json")).unwrap();
-        assert_eq!((settings["participants"].as_u64(), settings["listen"].as_str(), settings["input"].as_str()), (Some(2), Some("microphone"), Some("(12 characters)")), "the app's own choices as they are, the rest as its length");
+        assert_eq!((settings["participants"].as_u64(), settings["listen"].as_str(), settings["remote_api"].as_str()), (Some(2), Some("microphone"), Some("openai")), "the app's own choices as they are");
+        assert_eq!((settings["input"].as_str(), settings["speech_language"].as_str(), settings["remote_provider"].as_str()), (Some("(12 characters)"), Some("(12 characters)"), Some("(20 characters)")), "anything else as its length");
         let manifest: Value = serde_json::from_str(text_of(&files, "manifest.json")).unwrap();
         assert_eq!(manifest["options"], json!({ "audio": false, "prompts": false, "last_minutes": 5 }), "what went in, not what was asked");
         assert_eq!((manifest["range"]["from"].as_u64(), manifest["range"]["to"].as_u64()), (Some(from), Some(from + 5 * minute)), "to the meeting's end, no further");
