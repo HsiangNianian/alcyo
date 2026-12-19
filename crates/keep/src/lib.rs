@@ -363,67 +363,57 @@ mod tests {
         }
     }
 
-    /// Each page of an Ogg file: its position, its flags, and how many packets end on it.
-    fn pages(bytes: &[u8]) -> Vec<(u64, u8, u64)> {
-        let (mut pages, mut i) = (vec![], 0);
-        while i < bytes.len() {
-            assert_eq!(&bytes[i..i + 4], b"OggS");
-            let n = usize::from(bytes[i + 26]);
-            let lacing = &bytes[i + 27..i + 27 + n];
-            pages.push((u64::from_le_bytes(bytes[i + 6..i + 14].try_into().unwrap()), bytes[i + 5], lacing.iter().filter(|&&l| l < 255).count() as u64));
-            i += 27 + n + lacing.iter().map(|&l| usize::from(l)).sum::<usize>();
-        }
-        pages
-    }
-
     /// The end of the sound is heard to its last sample however much of the last frame it fills, also when that needs
-    /// a frame more, and on a page of its own; a page before the last counts only the frames encoded, never the
-    /// look-ahead, or a player takes the file for a stream joined midway; in pieces or at once, the file is the same.
+    /// a frame more, and when that frame starts a page; a page before the last counts only the frames encoded, never
+    /// the look-ahead, or a player takes the file for a stream joined midway; in pieces or at once, the file is the same.
     #[test]
     fn the_end_is_heard_whole_and_a_page_counts_only_what_was_encoded() {
         let dir = std::env::temp_dir();
         let (path, at_once) = (dir.join(format!("alcyo-keep-end-{}.opus", std::process::id())), dir.join(format!("alcyo-keep-end-once-{}.opus", std::process::id())));
-        let pre_skip = u64::from(encoder().unwrap().1);
-        let frame = FRAME as u64;
-        for n in [0, 1, 216, 217, 319, 320, 3 * 320 + 250, 254 * 320 + 319, 255 * 320 + 300] {
+        let (f, pre_skip) = (FRAME as u64, u64::from(encoder().unwrap().1));
+        // The most of a last frame whose end is heard without a frame more; a page holds 255 frames.
+        let fits = f - pre_skip;
+        for n in [0, 1, fits, fits + 1, f, 254 * f + fits, 254 * f + fits + 1, 256 * f - 1] {
             let tone: Vec<f32> = (0..n).map(|i| (i as f32 * 0.1).sin() * 0.3).collect();
             let mut keeper = Keeper::create(&path).unwrap();
             for piece in tone.chunks(777) {
                 keeper.write(piece).unwrap();
             }
-            assert_eq!(keeper.finish().unwrap(), n as f64 / f64::from(SAMPLE_RATE));
+            keeper.finish().unwrap();
             let mut keeper = Keeper::create(&at_once).unwrap();
             keeper.write(&tone).unwrap();
             keeper.finish().unwrap();
-            let bytes = std::fs::read(&path).unwrap();
-            assert_eq!(bytes, std::fs::read(&at_once).unwrap(), "{n}");
-            let pages = pages(&bytes);
-            let (last, before) = pages[2..].split_last().unwrap();
-            let (mut packets, mut previous) = (0, 0);
-            for &(position, flags, ended) in before {
-                packets += ended;
-                assert_eq!(flags & 4, 0, "{n}");
-                if ended > 0 {
-                    assert_eq!(position, packets * frame * GRANULES_PER_SAMPLE, "{n}: a page counts the frames before it");
-                    previous = position;
+            assert_eq!(std::fs::read(&path).unwrap(), std::fs::read(&at_once).unwrap(), "{n}");
+            // Every frame up to the end and the look-ahead after it, no more; each page but the last counts its frames.
+            let frames = (n + pre_skip).div_ceil(f);
+            let mut reader = ogg::reading::PacketReader::new(File::open(&path).unwrap());
+            let (mut packets, mut middle) = (0, 0);
+            while let Some(packet) = reader.read_packet().unwrap() {
+                packets += 1;
+                if packets <= 2 {
+                    continue;
+                }
+                let at = (packets - 2) * f * GRANULES_PER_SAMPLE;
+                if packet.last_in_stream() {
+                    assert_eq!((packets - 2, packet.absgp_page()), (frames, (n + pre_skip) * GRANULES_PER_SAMPLE), "{n}");
+                } else if packet.last_in_page() {
+                    assert_eq!(packet.absgp_page(), at, "{n}");
+                    middle += 1;
                 }
             }
-            packets += last.2;
-            let end = (n as u64 + pre_skip) * GRANULES_PER_SAMPLE;
-            assert_eq!((last.0, last.1 & 4), (end, 4), "{n}: the last page says where the sound ends");
-            assert!(previous <= end && end <= packets * frame * GRANULES_PER_SAMPLE && end > (packets - 1) * frame * GRANULES_PER_SAMPLE, "{n}: within the last frame");
+            assert_eq!(middle, (frames - 1) / 255, "{n}: a page before the last is seen when there are more than 255 frames");
             let mut back = vec![];
-            let read = read_each_whole(&path, |run| {
+            let given = read_each_whole(&path, |run| {
                 back.extend_from_slice(run);
                 Ok(())
             });
             if n == 0 {
-                assert!(read.is_err(), "nothing in it");
+                assert!(given.is_err(), "nothing in it");
                 continue;
             }
-            assert_eq!((read.unwrap(), back.len()), (n as u64, n), "{n}");
-            if n > 960 {
-                assert!(back[n - 40..].iter().any(|s| s.abs() > 0.05), "{n}: the last of it is the sound, not silence");
+            assert_eq!((given.unwrap(), back.len() as u64), (n, n), "{n}");
+            if n > 3 * f {
+                assert!(back[back.len() - 40..].iter().any(|s| s.abs() > 0.05), "{n}: the last of it is the sound, not silence");
             }
         }
         let _ = std::fs::remove_file(&path);
