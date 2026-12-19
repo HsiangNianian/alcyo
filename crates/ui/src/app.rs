@@ -5412,7 +5412,8 @@ impl Workbench {
         let board_steps: Vec<Vec<serde_json::Value>> =
             self.live.board_steps().into_iter().enumerate().map(|(i, steps)| match boards.get(i) { Some(now) => alcyo_board::hand::with_untimed_strokes(&steps, now), None => steps }).collect();
         let timeline = alcyo_board::steps::timeline(&board_steps);
-        let steps: Vec<serde_json::Value> = timeline.iter().map(|(_, s)| s.clone()).collect();
+        // Each step's lines as said by then, not as many as there were when it was saved (a meeting drawn later).
+        let steps = alcyo_board::steps::with_lines_said(timeline.iter().map(|(_, s)| s.clone()).collect(), &self.live.lines);
         let total = steps.len();
         // A meeting with a recording replays even with nothing drawn: its sound, with the transcript following.
         if total == 0 && !self.live.has_recording() {
