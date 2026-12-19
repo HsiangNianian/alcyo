@@ -1094,6 +1094,25 @@ fn found_at(text: &str, query: &str) -> Option<std::ops::Range<usize>> {
     Some(kept[at].0..last + c.len_utf8())
 }
 
+/// What a found passage shows on its card, `chars` characters of it: from its start when all that was searched for
+/// (`query`, [`found_at`]), or else a word of it of two characters or more, is there; else a little before it on,
+/// cut with "…", so what was found is seen (第 048 项 in 200 rows showed only the first 14). Found by meaning alone:
+/// from its start, as before.
+fn found_excerpt(text: &str, query: &str, chars: usize) -> String {
+    let lower = text.to_ascii_lowercase();
+    let query_lower = query.trim().to_ascii_lowercase();
+    let word = || query_lower.split_whitespace().filter(|w| w.chars().count() >= 2).find_map(|w| lower.find(w).map(|at| at..at + w.len()));
+    let Some(hit) = found_at(text, query).or_else(word) else { return text.chars().take(chars).collect() };
+    let (before, upto) = (text[..hit.start].chars().count(), text[..hit.end].chars().count());
+    if upto <= chars {
+        return text.chars().take(chars).collect();
+    }
+    let from = before - (chars / 4).min(before);
+    let body: String = text.chars().skip(from).take(chars.saturating_sub(1)).collect();
+    let more = text.chars().count() > from + body.chars().count();
+    format!("…{body}{}", if more { "…" } else { "" })
+}
+
 /// The item of a found board block (`node`, indexed with its items and theirs under a topic,
 /// [`alcyo_search::chunk::board`]) to show for what was searched for (`query`), ASCII letters in either case, as
 /// [`said_line`] does for what was said: an item or an item's item holding all of it as typed, then the block itself
@@ -6494,11 +6513,18 @@ impl Workbench {
 
     /// Open a found passage: its meeting, at its line (the one saying what was searched for, `query`, the words these
     /// results were found for), its board or the summary.
-    fn open_found(&mut self, found: &alcyo_search::service::Found, query: &str, cx: &mut Context<Self>) {
+    fn open_found(&mut self, found: &alcyo_search::service::Found, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         use alcyo_search::Source;
         self.open_meeting(&found.meeting, cx);
         if self.live.id() != found.meeting {
             return;
+        }
+        // Out of the search, the board has the keys again (Ctrl+K, Escape), as after a card closes; not taken from a
+        // line or a label still being written in its own field.
+        let held = |field: &Entity<InputState>| gpui_kit::Focusable::focus_handle(field.read(cx), cx).is_focused(window);
+        let writing = self.edit.editing.as_ref().is_some_and(|(_, field)| held(field)) || (self.ink.borrow().editing && held(&self.label_input));
+        if !writing {
+            window.focus(&self.focus, cx);
         }
         match &found.source {
             Source::Transcript { first, last } => {
@@ -11422,10 +11448,10 @@ impl Workbench {
             alcyo_search::Source::Board { .. } => t("board-2"),
             alcyo_search::Source::Summary { .. } => t("summary"),
         };
-        let snippet: String = found.text.split('\n').map(|l| l.trim()).collect::<Vec<_>>().join("  ").chars().take(180).collect();
         let open = found.clone();
         // The words these results were found for, not what may be typed by the time this is tapped.
         let query = self.search.as_ref().map(|s| s.asked.clone()).unwrap_or_default();
+        let snippet = found_excerpt(&found.text.split('\n').map(|l| l.trim()).collect::<Vec<_>>().join("  "), &query, 180);
         div()
             .flex()
             .flex_col()
@@ -11453,7 +11479,7 @@ impl Workbench {
                             .child(div().font_family(theme::MONO).text_small().text_color(rgb(pal().faint)).child(place)),
                     )
                     .child(div().text_small().text_color(rgb(pal().muted)).child(snippet))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_found(&open, &query, cx))),
+                    .on_click(cx.listener(move |this, _, window, cx| this.open_found(&open, &query, window, cx))),
             )
             .into_any_element()
     }
@@ -17108,6 +17134,28 @@ mod tests {
         assert_eq!(found("n9", "直播带货"), None, "no longer on the board");
         assert_eq!(found("n1", "直播带货转化高").as_deref(), Some("n4"), "all of it with no space, before a word of it");
         assert_eq!(found("n5", "直播 带货").as_deref(), Some("n5"), "all of it with no space: the topic, not the item with 直播");
+    }
+
+    /// A found passage's card shows what was found: from its start when that is within it, else a little before it
+    /// on, cut with "…" (200 rows: 第048项 showed only the first 14); found by meaning alone, from its start as before.
+    #[test]
+    fn a_found_card_shows_the_words_found_with_a_little_around_them() {
+        use super::found_excerpt;
+        let rows: String = (1..=200).map(|i| format!("第 {i:03} 项")).collect::<Vec<_>>().join("  ");
+        let start: String = rows.chars().take(60).collect();
+        for query in ["第048项", "第 048 项", " 第 048 项 "] {
+            let shown = found_excerpt(&rows, query, 60);
+            assert!(shown.starts_with('…') && shown.ends_with('…'), "{shown}");
+            assert!(shown.contains("第 048 项"), "{query}: {shown}");
+            assert_eq!(shown.chars().count(), 61, "{shown}");
+        }
+        assert_eq!(found_excerpt(&rows, "第002项", 60), start, "within the start: as before");
+        assert_eq!(found_excerpt(&rows, "清单里排第几", 60), start, "by meaning alone: as before");
+        assert_eq!(found_excerpt(&rows, "", 60), start);
+        let end = found_excerpt(&rows, "第200项", 60);
+        assert!(end.starts_with('…') && !end.ends_with('…') && end.ends_with("第 200 项"), "{end}");
+        assert!(found_excerpt(&rows, "048 不在", 60).contains("048"), "a word of it, when not all of it");
+        assert_eq!(found_excerpt("短", "短", 60), "短");
     }
 
     /// All that was searched for, as typed, else with no space in either, where it is: a long board of 200 rows

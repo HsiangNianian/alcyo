@@ -1050,7 +1050,7 @@ impl Workbench {
                 alcyo_search::Source::Transcript { .. } => l.split_once(": ").map_or(l, |(_, said)| said).trim(),
                 _ => l.trim(),
             }).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
-            let text: String = text.chars().take(240).collect();
+            let text = super::found_excerpt(&text, &asked, 240);
             let ranges = marked(&text, &terms);
             let words = gpui_kit::StyledText::new(text).with_highlights(ranges.into_iter().map(|r| (r, mark)));
             let who = said.and_then(|(who, _)| who.clone());
@@ -1081,7 +1081,7 @@ impl Workbench {
                         .when_some(when, |d, when| d.child(div().flex_none().font_family(theme::MONO).child(when))),
                 )
                 .child(div().text_size(px(14.)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).child(words))
-                .on_click(cx.listener(move |this, _, _, cx| this.open_found(&open, &asked, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.open_found(&open, &asked, window, cx)))
         };
         let said = self.home.said.1.clone();
         let heading = |text: &'static str| div().px(px(14.)).pt(px(14.)).pb(px(4.)).text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(p.faint)).child(text.to_uppercase());
