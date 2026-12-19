@@ -47,6 +47,17 @@ A file someone converted (to ONNX, or to int8) names that conversion apart: what
 - **Remote by choice**: under **Remote**, pick OpenAI, Anthropic, Google Gemini, Mistral, xAI, Groq, OpenRouter or DeepSeek, or Custom for any OpenAI-compatible address (Ollama, LM Studio, vLLM or a company gateway), enter the key, and type a model or pick one from the list the provider returns; then **Test** and **Save**. Lines, speaker names and board text go to that service only; audio does not. The local model stays the default.
 - **Key storage**: the API key and the proxy password are kept in the system keychain (the macOS Keychain, the Windows Credential Manager, or GNOME Keyring / KWallet on Linux), never in the settings file, and never logged. On a Linux desktop without a keychain they go to `secrets.json` in the settings folder, readable only by you and encrypted with a key tied to this computer, so a copy of the file is useless elsewhere.
 
+## Diagnostic bundle
+
+**Export diagnostic bundle** in a meeting makes one .zip for you to send to the developers:
+
+- By default it holds the meeting's transcript with its timing (including what was heard before an edit, and deleted lines), the board step by step and as it looks, and the model prompts and replies known to be this meeting's.
+- **Model prompts and replies** can be turned off, keeping only their sizes and times; **Recorded sound** is a choice of its own, there only when the meeting kept sound.
+- API keys, passwords and tokens are never included. Model text not known to be this meeting's, and the app log's words, are left out; the log keeps only when each line was written and how long it was.
+- Check it before you share it.
+
+Bundles exported before are not cleaned up for you. One exported by a version before 0.37.1 may hold other meetings' words: delete it and export again with 0.37.1 or later.
+
 ## Where your data is
 
 | | Meetings and models | Settings (`remote.json`) |
