@@ -6711,7 +6711,7 @@ impl Workbench {
         let id = self.live.id().to_string();
         let now = chrono::Local::now().timestamp_millis() as f64;
         let lines = self.live.lines.iter().filter(|l| !l["manual"].as_bool().unwrap_or(false) && !alcyo_meetings::is_gone(l)).count();
-        let entry = Info { id: id.clone(), title: self.live.title().to_string(), created_at: self.live.created_at().unwrap_or(now), updated_at: now, lines, pages: self.live.pages(), speakers: alcyo_meetings::speakers_of(&self.live.lines), read_error: None };
+        let entry = Info { id: id.clone(), title: self.live.title().to_string(), created_at: self.live.created_at().unwrap_or(now), updated_at: now, lines, pages: self.live.pages(), speakers: alcyo_meetings::speakers_of(&self.live.lines), read_error: None, import_failed: alcyo_meetings::import_failure(&self.live.import_info(), &self.live.lines) };
         self.library.retain(|m| m.id != id);
         self.library.insert(0, entry);
     }
@@ -11562,10 +11562,15 @@ impl Workbench {
         let (pin_id, delete_id, sure_id, folder_id) = (id.clone(), id.clone(), id.clone(), id.clone());
         // When, as the group says it: the time today and yesterday, the date before; then how long.
         let when = if group == 1 || group == 2 { local_time(m.updated_at).split(' ').nth(1).unwrap_or_default().to_string() } else { local_time(m.updated_at).split(' ').next().unwrap_or_default().to_string() };
-        let detail = match &m.read_error {
-            Some(error) => crate::ta!("could-not-be-read-and", error = format!("{error}")),
-            None if m.pages > 1 => format!("{when} · {} · {}", ta!("line-count", n = m.lines), ta!("board-count", n = m.pages)),
-            None => format!("{when} · {}", ta!("line-count", n = m.lines)),
+        // Unreadable first; then an import that failed as a whole, said first so a long reason or name never hides it;
+        // a stretch missing from one that came in is not that.
+        let failed = m.read_error.is_some() || m.import_failed.is_some();
+        let detail = match (&m.read_error, &m.import_failed) {
+            (Some(error), _) => crate::ta!("could-not-be-read-and", error = format!("{error}")),
+            (None, Some(why)) if why.is_empty() => format!("{} · {when}", crate::i18n::t("lib-import-failed")),
+            (None, Some(why)) => format!("{} · {when}", ta!("lib-import-failed-why", error = why.clone())),
+            (None, None) if m.pages > 1 => format!("{when} · {} · {}", ta!("line-count", n = m.lines), ta!("board-count", n = m.pages)),
+            (None, None) => format!("{when} · {}", ta!("line-count", n = m.lines)),
         };
         // A row of a list: the name with when and how long under it, its actions on the right.
         let row = div()
@@ -11590,7 +11595,7 @@ impl Workbench {
                     .gap(px(2.))
                     .min_w_0()
                     .child(div().text_body().overflow_hidden().whitespace_nowrap().text_ellipsis().when(m.read_error.is_some(), |d| d.text_color(rgb(pal().muted))).child(m.title.clone()))
-                    .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(theme::MONO).text_meta().text_color(rgb(if m.read_error.is_some() { pal().danger } else { pal().faint })).child(detail)),
+                    .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(theme::MONO).text_meta().text_color(rgb(if failed { pal().danger } else { pal().faint })).child(detail)),
             )
             // A pinned meeting asks first, in its own row.
             .when(confirming, |d| {
