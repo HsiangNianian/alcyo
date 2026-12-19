@@ -384,11 +384,22 @@ impl Frozen {
 /// for a meeting with no title. What a file name cannot hold is left out of the title.
 pub fn file_name(kind: Kind, title: &str) -> String {
     let mut stem: String = title.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
-    stem = stem.trim_start_matches('.').chars().take(80).collect::<String>().trim().to_string();
+    stem = stem.trim_start_matches('.').chars().take(80).collect::<String>();
+    // 80 characters of four bytes are more than a file name holds (255 bytes), with an extension of five.
+    stem = within(&stem, STEM_BYTES).trim().to_string();
     if stem.is_empty() {
         stem = format!("alcyo-{}", chrono::Local::now().format("%Y%m%d-%H%M"));
     }
     format!("{stem}.{}", kind.extension())
+}
+
+/// The most bytes of a title a file name is given: 80 Chinese characters, and room for any extension.
+const STEM_BYTES: usize = 240;
+
+/// `text` cut to at most `bytes` bytes, at the end of a character.
+fn within(text: &str, bytes: usize) -> &str {
+    let end = text.char_indices().map(|(i, c)| i + c.len_utf8()).take_while(|&end| end <= bytes).last().unwrap_or(0);
+    &text[..end]
 }
 
 /// Where the share sheet's copy of `path` in another format goes: beside it, with the same name.
@@ -412,15 +423,59 @@ pub fn with_extension(path: PathBuf, kind: Kind) -> PathBuf {
     }
 }
 
+/// Where a save panel's answer is written, for a file ending in `.{extension}`.
+#[derive(Debug, PartialEq)]
+pub enum Target {
+    /// As the panel gave it, ending so: the panel asked before a file there is replaced.
+    Chosen(PathBuf),
+    /// With the extension added, a name nobody was asked about: taken now by an empty file of the app's own, so that
+    /// nothing comes there before it is written over. Removed if the export fails.
+    Claimed(PathBuf),
+    /// With the extension added, something is already there: not replaced, nothing written.
+    Taken(PathBuf),
+}
+
+/// Where to write `chosen`, the path a save panel gave for a file ending in `.{extension}` ([`Target`]).
+pub fn target_for(chosen: PathBuf, extension: &str) -> std::io::Result<Target> {
+    if chosen.to_str().is_some_and(|p| p.to_ascii_lowercase().ends_with(&format!(".{}", extension.to_ascii_lowercase()))) {
+        return Ok(Target::Chosen(chosen));
+    }
+    let mut name = chosen.into_os_string();
+    name.push(".");
+    name.push(extension);
+    let path = PathBuf::from(name);
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        Ok(_) => Ok(Target::Claimed(path)),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(Target::Taken(path)),
+        Err(e) => Err(e),
+    }
+}
+
+/// A new file beside `target` to write it in, under a short name nothing has, however long the target's: made only if
+/// no file or link is there, else tried under another. Only this file is ever removed after.
+pub fn temporary_beside(target: &Path) -> Result<(std::fs::File, PathBuf)> {
+    target.file_name().context("the path has no file name")?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    for attempt in 0..100_u32 {
+        let path = target.with_file_name(format!(".alcyo-{}-{stamp}-{attempt}.part", std::process::id()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((file, path)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e).with_context(|| format!("writing {}", target.display())),
+        }
+    }
+    bail!("Could not find a free name to write {} under.", target.display())
+}
+
 /// Written beside the target and moved into place, so a failure never leaves half a file behind.
 pub fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
-    let name = path.file_name().context("the path has no file name")?.to_string_lossy();
-    let temporary = path.with_file_name(format!(".{name}.part"));
-    std::fs::write(&temporary, bytes).with_context(|| format!("writing {}", path.display()))?;
-    std::fs::rename(&temporary, path).inspect_err(|_| {
+    use std::io::Write as _;
+    let (mut file, temporary) = temporary_beside(path)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all()).with_context(|| format!("writing {}", path.display()));
+    drop(file);
+    written.and_then(|()| Ok(std::fs::rename(&temporary, path)?)).inspect_err(|_| {
         let _ = std::fs::remove_file(&temporary);
-    })?;
-    Ok(())
+    })
 }
 
 #[cfg(test)]
@@ -463,6 +518,9 @@ mod tests {
         assert_eq!(file_name(Kind::Png, "Weekly sync"), "Weekly sync.png");
         assert_eq!(file_name(Kind::Mp4, "  a/b: c?  "), "a b c.mp4");
         assert_eq!(file_name(Kind::Svg, "周会"), "周会.svg");
+        assert_eq!(file_name(Kind::Png, &"汉".repeat(80)), format!("{}.png", "汉".repeat(80)), "80 Chinese characters, as they were");
+        let four = file_name(Kind::LiveVideo, &"😀".repeat(80));
+        assert!(four.len() <= 255 && four == format!("{}.webm", "😀".repeat(60)), "{}", four.len());
         assert!(file_name(Kind::Pdf, "").starts_with("alcyo-") && file_name(Kind::Pdf, "..").starts_with("alcyo-"));
         assert_eq!(beside(Path::new("/t/Export/Weekly sync.svg"), Kind::Png), PathBuf::from("/t/Export/Weekly sync.png"));
         assert_eq!(beside(Path::new("/t/v1.2.webm"), Kind::Mp4), PathBuf::from("/t/v1.2.mp4"));
@@ -477,6 +535,31 @@ mod tests {
         write_file(&path, b"two").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"two");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// "qa-pre" given where qa-pre.wav is: not written over, as the panel asked only about "qa-pre". A name as given,
+    /// with its extension, is the panel's to have asked about. A file named as the old temporary one stays.
+    #[test]
+    fn an_added_extension_never_replaces_a_file() {
+        let dir = std::env::temp_dir().join(format!("alcyo-export-target-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("qa-pre.wav"), b"3 s").unwrap();
+        assert_eq!(target_for(dir.join("qa-pre"), "wav").unwrap(), Target::Taken(dir.join("qa-pre.wav")));
+        assert_eq!(std::fs::read(dir.join("qa-pre.wav")).unwrap(), b"3 s");
+        assert_eq!(target_for(dir.join("qa-pre.WAV"), "wav").unwrap(), Target::Chosen(dir.join("qa-pre.WAV")));
+        assert_eq!(target_for(dir.join("qa-old.test"), "zip").unwrap(), Target::Claimed(dir.join("qa-old.test.zip")));
+        assert_eq!(std::fs::read(dir.join("qa-old.test.zip")).unwrap(), b"", "held, empty, until written");
+        std::fs::write(dir.join(".note.png.part"), b"mine").unwrap();
+        write_file(&dir.join("note.png"), b"png").unwrap();
+        assert_eq!(std::fs::read(dir.join(".note.png.part")).unwrap(), b"mine");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 4);
+        // A long Chinese title's file (232 bytes) is written, its temporary file named short whatever it is.
+        let long = dir.join(file_name(Kind::Png, &"汉".repeat(76)));
+        write_file(&long, b"png").unwrap();
+        assert_eq!(std::fs::read(&long).unwrap(), b"png");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 5);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
