@@ -74,6 +74,8 @@ struct Check {
     /// Settings: the Model field's top before the page was scrolled, and its words as typed there.
     settings_y: Option<f32>,
     draft: Option<String>,
+    /// Before the new meeting's dialog: the meeting open, how many meetings, and the panel.
+    who_before: Option<(String, usize, Panel)>,
 }
 
 /// How long a step's result is left on screen before it is looked at, and a look before the next step: at least this,
@@ -87,7 +89,7 @@ const SHOT_WAIT: Duration = Duration::from_secs(210);
 /// 50336887296). Past this it looks anyway and the check fails as it reads: waiting is never counted as passing.
 const KEYBOARD_WAIT: Duration = Duration::from_secs(15);
 /// The looks, each with its screenshot, in order: the workflow and the summary count them.
-const SHOTS: usize = 39;
+const SHOTS: usize = 41;
 /// The checks besides the screenshots: twelve of the circle made one topic and undone, four of the rename, four of
 /// the typing through UIKit (02, 03, 05, 06), three of the name typed again (06b, 06c), and four of the alert opened
 /// with no name (09, 10, cancelled), and eight of two titles made one ([`TWO`]: on the board, the preview, made,
@@ -108,7 +110,10 @@ const SHOTS: usize = 39;
 /// header clear of the keyboard, the field shown above it; scrolled, still typing; General tapped, the keys given up
 /// to nothing, the keyboard down and the sheet whole again, the draft kept; Board model tapped back, the draft there;
 /// focused again; the keyboard put away, the draft kept; Done tapped, the board with the keys, the draft kept).
-const CHECKS: usize = 130;
+/// And three of the new meeting's "who is in it" dialog, opened as its New meeting buttons open it (up, as it starts,
+/// the meeting as it was; nothing listening; closed by a tap beside it, no meeting made). Its Start and Skip are not
+/// tapped: where they are depends on what the card holds, which nothing here can read without guessing.
+const CHECKS: usize = 133;
 
 /// Whether the workflow has taken `shot`: it leaves `shot-<name>` in the check's data folder once the picture is
 /// saved. Without the folder (not the workflow), only the wait.
@@ -667,8 +672,8 @@ impl Workbench {
         }
         let mut check = CHECK.lock().expect("qa lock");
         let now = Instant::now();
-        let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None, left: None, applied: false, settings_y: None, draft: None });
-        if check.step >= 115 {
+        let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None, left: None, applied: false, settings_y: None, draft: None, who_before: None });
+        if check.step >= 119 {
             return;
         }
         window.request_animation_frame();
@@ -1403,6 +1408,29 @@ impl Workbench {
                 look(check, "settings Done tapped", "36-settings-closed");
                 ok(check, "settings: Done tapped, the sheet gone, the board has the keys", self.panel != Panel::Settings && focused == "board");
                 ok(check, "settings: the draft still in the Model field", check.draft.as_deref() == Some(&*self.form.model.read(cx).value()));
+            }
+            // The new meeting's dialog, as New meeting (the drawer's, the meetings page's) opens it: nothing else.
+            114 => {
+                check.who_before = Some((self.live.id().to_string(), self.library.len(), self.panel));
+                self.ask_who(cx);
+            }
+            115 => {
+                look(check, "new meeting dialog", "37-who-open");
+                let same = check.who_before.as_ref().is_some_and(|(id, n, panel)| id == self.live.id() && *n == self.library.len() && *panel == self.panel);
+                let fresh = self.people.who.as_ref().is_some_and(|who| who.ticked.is_empty() && !who.exact && who.others == 2);
+                ok(check, "who: the dialog up as New meeting opens it, nobody ticked, Auto, the meeting as it was", fresh && same);
+                ok(check, "who: nothing listening, no meeting started", !self.pipeline.listening() && same);
+            }
+            // A tap on the dimmed window beside the card, halfway down: what puts it away without a meeting.
+            116 => {
+                let safe = crate::platform::safe_area(window);
+                let fit = super::people_ui::who_fit(w, h, f32::from(safe.top), f32::from(safe.bottom));
+                tap(window, cx, point(px(((w - fit.card_w) / 4.0).max(4.0)), px(h / 2.0)));
+            }
+            117 => {
+                look(check, "new meeting dialog closed", "38-who-closed");
+                let same = check.who_before.as_ref().is_some_and(|(id, n, panel)| id == self.live.id() && *n == self.library.len() && *panel == self.panel);
+                ok(check, "who: a tap beside it put it away, no meeting made, the same meeting open, nothing listening", self.people.who.is_none() && same && !self.pipeline.listening());
             }
             // Every step and screenshot counted: any one not verified, or the window not in landscape, and so is all.
             _ => {
