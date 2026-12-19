@@ -276,6 +276,31 @@ lib-import-failed = Importazione non riuscita
 lib-import-failed-why = Importazione non riuscita: { $error }
 import-recording-unreadable = impossibile leggere la registrazione. Verifica che si riproduca o convertila in WAV e riprova.
 home-import-unreadable = Illeggibile · Prova in WAV
+home-search = Cerca ciò che è stato detto
+home-all = Tutte
+home-with-summary = Con riepilogo
+home-imported = Importate
+home-week = Settimana { $n }
+home-weeks = Settimane { $from }–{ $to }
+home-mic-ready = Microfono dell’iPad · pronto
+home-new-hint = La lavagna disegna mentre si parla
+home-board-of = lavagna { $page } di { $pages }
+home-minutes = { $n } min
+home-imported-pages = importato, { $n ->
+        [one] { $n } pagina
+       *[other] { $n } pagine
+    }
+home-pin = Fissa
+home-nothing-here = Ancora niente qui.
+home-nothing-found = Nessuna riunione ha questo nel nome o in ciò che è stato detto.
+home-found-passages = { $n ->
+        [one] { $n } passaggio trovato
+       *[other] { $n } passaggi trovati
+    }
+home-word-search = Parole in ciò che è stato detto · { $n ->
+        [one] { $n } riunione
+       *[other] { $n } riunioni
+    }
 imp-failed = Impossibile importare { $name }: { $error }
 delete-this-pinned-meeting = Eliminare questa riunione fissata?
 unpin = Sblocca

@@ -276,6 +276,37 @@ lib-import-failed = Не удалось импортировать
 lib-import-failed-why = Не удалось импортировать: { $error }
 import-recording-unreadable = не удаётся прочитать запись. Проверьте, воспроизводится ли она, или преобразуйте её в WAV и попробуйте снова.
 home-import-unreadable = Ошибка · Попробуйте WAV
+home-search = Искать сказанное
+home-all = Все
+home-with-summary = Со сводкой
+home-imported = Импортированные
+home-week = Неделя { $n }
+home-weeks = Недели { $from }–{ $to }
+home-mic-ready = Микрофон iPad · готов
+home-new-hint = Доска рисует, пока говорят
+home-board-of = доска { $page } из { $pages }
+home-minutes = { $n } мин
+home-imported-pages = импорт, { $n ->
+        [one] { $n } страница
+        [few] { $n } страницы
+        [many] { $n } страниц
+       *[other] { $n } страницы
+    }
+home-pin = Закрепить
+home-nothing-here = Здесь пока ничего нет.
+home-nothing-found = Нет встреч, где это есть в названии или в сказанном.
+home-found-passages = { $n ->
+        [one] Найден { $n } фрагмент
+        [few] Найдено { $n } фрагмента
+        [many] Найдено { $n } фрагментов
+       *[other] Найдено { $n } фрагмента
+    }
+home-word-search = Слова в сказанном · { $n ->
+        [one] { $n } встреча
+        [few] { $n } встречи
+        [many] { $n } встреч
+       *[other] { $n } встречи
+    }
 imp-failed = Не удалось импортировать { $name }: { $error }
 delete-this-pinned-meeting = Удалить эту закреплённую встречу?
 unpin = Открепить
