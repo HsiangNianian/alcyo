@@ -39,14 +39,18 @@
 # The import must start within a minute, say done, every line heard drawn and none failed, waiting or unheard, and the
 # meeting unchanged for 20 seconds; then the window gets WM_DELETE_WINDOW and the program, its model server and all they
 # started must be gone. Started again with --open <the meeting>, closed the same way after 45 seconds (or, while its
-# transcript is not yet seen, looked at again at 90 and 120 and closed then), the meeting must be as it was and its
-# transcript to be seen beside the board. Throughout: resident memory and CPU time of all of it, read once a second,
-# under their limits; the run within its time. One meeting imported and no other with lines, its recording there and
-# read to its end by ffmpeg, 30 to 33 seconds; the WAV given unchanged; the pack and the choice unchanged; no model or
-# large file come; within 300 MB. To tell why a transcript is not seen, the screen at the first close and at 15, 45, 90
-# and 120 seconds after the second start is kept as numbers: its grey grid, the transcript's dark ink in 16 rows, the
-# window's own grey and its focus; and what the second start was given (the file there, nothing of the first left
-# running). A Chinese font is installed and must be there.
+# transcript is not yet seen, looked at again to 180 seconds and closed once it is), the meeting must be as it was and
+# the very transcript the import showed seen again beside the board: the import's writing in that column as it closed,
+# kept in memory only, found again stroke for stroke (moved a little at most, on paper a little lighter or darker), most
+# of its lines over most of its height, as clearly, on undimmed paper, with no dialog over it and not much other
+# writing; at least three lines of it to compare, else it fails too. Throughout: resident memory and CPU time of all of
+# it, read once a second, under their limits; the run within its time. One meeting imported and no other with lines, its
+# recording there and read to its end by ffmpeg, 30 to 33 seconds; the WAV given unchanged; the pack and the choice
+# unchanged; no model or large file come; within 300 MB. To tell why a transcript is not seen, the screen at the first
+# close and after the second start is kept as numbers: its grey grid, the transcript's dark ink in 16 rows, how much of
+# the import's writing is found again and how much else (lines, span, contrast, paper, shift), the window's own grey and
+# its focus; and what the second start was given (the file there, nothing of the first left running). A Chinese font is
+# installed and must be there.
 #
 # Everything is written in one folder made new for the run (mktemp), and only there is anything removed. Nothing of
 # the project's is built, signed, published or installed. No secret is used: the token reads the Release's asset list
@@ -396,8 +400,17 @@ jobs:
           # Opened again, the screen is looked at after these seconds; past 45 (when it closed before) it stays open, to 120 at
           # most, only while its transcript is not yet seen. Each look: the screen's grey grid, the transcript's dark ink in
           # BANDS rows top to bottom, the window's own grey and whether it has the focus. Numbers only, to tell why.
-          REOPEN_LOOKS = (15, 45, 90, 120)
+          REOPEN_LOOKS = (15, 45, 60, 75, 90, 105, 120, 150, 180)
           BANDS = 16
+          # The same transcript, seen twice: its ink where the import closed is the mask the reopened one must match. Ink is
+          # what is TEXT_CONTRAST darker than the column's own paper; its edges (MASK_TRIM, the scroll bar's MASK_TRIM_RIGHT),
+          # rows or columns inked across most of it (rules, borders) are not writing. Matched within MAX_SHIFT points and one
+          # point either way, at any brightness of paper; the rest as SAME says. Kept in memory only, never written.
+          TEXT_CONTRAST = 60
+          MASK_TRIM, MASK_TRIM_RIGHT = 6, 16
+          MAX_SHIFT = 12
+          SAME = {"min_ink": 300, "min_lines": 3, "min_span": 60, "min_contrast": 80, "paper_min": 225, "paper_diff": 20, "ink_share": 0.5,
+                  "recall": 0.85, "precision": 0.7, "line_recall": 0.7, "lines": 0.8, "span": 0.8, "contrast": 0.6}
           # Words of the demo's topic, chosen beforehand (as qa/released-voice): at least one must be heard. Counted only.
           TOPIC_WORDS = ["手机", "产品"]
           # Settled: the import said done, no line waiting, and its file unchanged this long.
@@ -888,11 +901,116 @@ jobs:
               return [sum(1 for y in range(box[1] + k * h, box[1] + (k + 1) * h, 2) for x in range(box[0], box[2], 2) if dark(px, width, x, y)) for k in range(bands)]
 
 
-          def look_at(screen, win, at):
-              # What the screen and the window show now, as numbers.
+          def transcript_mask(px, width, box=TRANSCRIPT, at=(0, 0)):
+              # The transcript column's writing as a set of points (relative to the column), with its paper, its ink's
+              # brightness and its lines (bands of rows with ink). For comparing, in memory; never written out.
+              l, t, r, b = shifted(box, at)
+              l, t, r, b = l + MASK_TRIM, t + MASK_TRIM, r - MASK_TRIM_RIGHT, b - MASK_TRIM
+              w, h = r - l, b - t
+              luma = []
+              for y in range(t, b):
+                  row = px[(y * width + l) * 4:(y * width + r) * 4]
+                  luma.append([(299 * row[i + 2] + 587 * row[i + 1] + 114 * row[i]) // 1000 for i in range(0, len(row), 4)])
+              sample = sorted(v for row in luma[::4] for v in row[::4])
+              paper = sample[len(sample) // 2]
+              ink = {(x, y) for y in range(h) for x in range(w) if luma[y][x] <= paper - TEXT_CONTRAST}
+              # A row or column inked across most of the column is a rule or a border: not writing.
+              rows, cols = [0] * h, [0] * w
+              for x, y in ink:
+                  rows[y] += 1
+                  cols[x] += 1
+              ink = {(x, y) for x, y in ink if rows[y] <= w // 2 and cols[x] <= h // 2}
+              rows = [0] * h
+              for x, y in ink:
+                  rows[y] += 1
+              lines, start, last = [], None, None
+              for y in range(h):
+                  if rows[y] >= 2:
+                      if start is None or y - last > 4:
+                          if start is not None and last - start >= 3:
+                              lines.append((start, last))
+                          start = y
+                      last = y
+              if start is not None and last - start >= 3:
+                  lines.append((start, last))
+              dark_ = sorted(luma[y][x] for x, y in list(ink)[:20000])
+              ink_luma = dark_[len(dark_) // 2] if dark_ else paper
+              return {"ink": ink, "paper": paper, "contrast": paper - ink_luma, "lines": lines, "size": (w, h)}
+
+
+          def mask_summary(m):
+              # Numbers only: how much writing, how many lines over how tall, its paper and contrast.
+              span = m["lines"][-1][1] - m["lines"][0][0] if m["lines"] else 0
+              return {"ink": len(m["ink"]), "lines": len(m["lines"]), "span": span, "paper": m["paper"], "contrast": m["contrast"]}
+
+
+          def compare_transcripts(ref, now, covered=False):
+              # Whether `now` shows the very writing of `ref`: the same strokes where they were (moved a little at most, on
+              # paper a little lighter or darker), most of its lines over most of its height, as clearly, on clear paper and
+              # nothing over it. Numbers and the first reason it is not, if it is not; nothing of what it says.
+              R, N = ref["ink"], now["ink"]
+              out = {"ref": mask_summary(ref), "now": mask_summary(now), "shift": None, "recall": 0.0, "precision": 0.0, "lines_matched": 0, "span_matched": 0, "same": False, "why": None}
+              rs = out["ref"]
+
+              def no(why):
+                  out["why"] = why
+                  return out
+
+              if len(R) < SAME["min_ink"] or rs["lines"] < SAME["min_lines"] or rs["span"] < SAME["min_span"] or ref["contrast"] < SAME["min_contrast"]:
+                  return no("import-transcript-too-little-to-compare")
+              if covered:
+                  return no("dialog-over-it")
+              if now["paper"] < SAME["paper_min"] or abs(now["paper"] - ref["paper"]) > SAME["paper_diff"]:
+                  return no("paper-dimmed-or-other")
+              if len(N) < SAME["ink_share"] * len(R):
+                  return no("too-little-ink")
+              # Moved: rows and columns lined up first, then the point either way that matches best.
+              w, h = ref["size"]
+
+              def profile(points, axis, n):
+                  c = [0] * n
+                  for p in points:
+                      if 0 <= p[axis] < n:
+                          c[p[axis]] += 1
+                  return c
+
+              def best(a, b):
+                  return max(range(-MAX_SHIFT, MAX_SHIFT + 1), key=lambda d: sum(a[i] * b[i + d] for i in range(len(a)) if 0 <= i + d < len(b)))
+
+              dx0, dy0 = best(profile(R, 0, w), profile(N, 0, w)), best(profile(R, 1, h), profile(N, 1, h))
+              near = lambda points: {(x + i, y + j) for x, y in points for i in (-1, 0, 1) for j in (-1, 0, 1)}
+              N1 = near(N)
+              # Best by points within one of a stroke, then by points exactly on one.
+              dx, dy = max(((dx0 + i, dy0 + j) for i in (-1, 0, 1) for j in (-1, 0, 1)), key=lambda d: (sum(1 for x, y in R if (x + d[0], y + d[1]) in N1), sum(1 for x, y in R if (x + d[0], y + d[1]) in N)))
+              R1 = near((x + dx, y + dy) for x, y in R)
+              out["shift"] = [dx, dy]
+              out["recall"] = round(sum(1 for x, y in R if (x + dx, y + dy) in N1) / len(R), 3)
+              out["precision"] = round(sum(1 for q in N if q in R1) / len(N), 3)
+              matched = [(a, b) for a, b in ref["lines"] if (lambda pts: pts and sum(1 for x, y in pts if (x + dx, y + dy) in N1) / len(pts) >= SAME["line_recall"])([q for q in R if a <= q[1] <= b])]
+              out["lines_matched"] = len(matched)
+              out["span_matched"] = matched[-1][1] - matched[0][0] if matched else 0
+              if out["recall"] < SAME["recall"]:
+                  return no("strokes-not-where-they-were")
+              if out["precision"] < SAME["precision"]:
+                  return no("other-writing")
+              if len(matched) < max(SAME["min_lines"], SAME["lines"] * rs["lines"]) or out["span_matched"] < SAME["span"] * rs["span"]:
+                  return no("lines-missing")
+              if now["contrast"] < SAME["contrast"] * ref["contrast"]:
+                  return no("faint")
+              out["same"] = True
+              return out
+
+
+          def look_at(screen, win, at, reference=None):
+              # What the screen and the window show now, as numbers; with the import's transcript, whether it is that one shown
+              # again. Its mask goes back with it, for the caller to keep in memory.
               px = screen.pixels()
               grid, shares, reading = screen_digest(px, SCREEN[0], SCREEN[1])
-              return {"ink": ink_in(px, SCREEN[0], at=at), "transcript_rows": ink_rows(px, SCREEN[0], at=at), "reading": reading, "shares": shares, "grid": grid, "image": getattr(screen, "image", None), "window_grey": screen.window_grey(win), "focused": screen.has_focus(win)}
+              mask = transcript_mask(px, SCREEN[0], at=at)
+              look = {"ink": ink_in(px, SCREEN[0], at=at), "transcript_rows": ink_rows(px, SCREEN[0], at=at), "transcript": mask_summary(mask), "reading": reading, "shares": shares, "grid": grid, "image": getattr(screen, "image", None), "window_grey": screen.window_grey(win), "focused": screen.has_focus(win)}
+              if reference is not None:
+                  look["same_as_import"] = compare_transcripts(reference, mask, covered=dialog_in(px, SCREEN[0], SCREEN[1]) is not None)
+              return look, mask
 
 
           def meeting_files(data, mid):
@@ -987,6 +1105,8 @@ jobs:
                       result["why"].append("screen-unreadable:" + type(e).__name__)
                       finish()
                   result["import"] = run(program, package, [program, "--import", given], root, env, held_inode, screen, data, first=True)
+                  # The import's transcript as it closed, kept in memory only, to be found again after the second start.
+                  reference = result["import"].pop("_reference", None)
                   found, _ = meetings_in(data)
                   ids = [i for i, m in found.items() if isinstance(m.get("imported"), dict)]
                   before = content_of(found[ids[0]]) if len(ids) == 1 else None
@@ -995,9 +1115,7 @@ jobs:
                       # first start still running. Counts only; the id is not written out.
                       files = meeting_files(data, ids[0])
                       result["reopen_input"] = {"argv": ["<program>", "--open", "<meeting id>"], "files": len(files), "kb": [round(os.path.getsize(f) / 1024) for f in files], "package_processes_before": len(ours(-1, package))}
-                      empty = (result.get("import") or {}).get("ink_before")
-                      needed = max(1000, 3 * empty) if isinstance(empty, int) else None
-                      result["reopen"] = run(program, package, [program, "--open", ids[0]], root, env, held_inode, screen, data, first=False, needed=needed)
+                      result["reopen"] = run(program, package, [program, "--open", ids[0]], root, env, held_inode, screen, data, first=False, reference=reference)
                       result["reopen_input"]["files_after"] = len(meeting_files(data, ids[0]))
               finally:
                   stop(x)
@@ -1010,10 +1128,11 @@ jobs:
               if "reopen" not in result:
                   result["why"].append("not-reopened")
               else:
-                  # Opened again, its transcript is there to read: far more ink beside the board than the empty one had.
-                  empty, shown_ink = (result.get("import") or {}).get("ink_before"), result["reopen"].get("ink_at_close")
-                  if not isinstance(empty, int) or not isinstance(shown_ink, int) or shown_ink < max(1000, 3 * empty):
-                      result["why"].append("reopened-transcript-not-seen")
+                  # Opened again, the very transcript the import showed is there to read, as the window closed
+                  # (`compare_transcripts`); else why not, as its first reason.
+                  same = ((result["reopen"].get("looks") or {}).get("close") or {}).get("same_as_import") or {}
+                  if not same.get("same"):
+                      result["why"].append("reopened-transcript-not-seen:%s" % (same.get("why") or "not-compared"))
               if others:
                   result["why"].append("port-%d-listened-on-after" % HELD)
               read_back(result, data, config, look, skip, placed_voice, before)
@@ -1023,7 +1142,7 @@ jobs:
               finish()
 
 
-          def run(program, package, argv, root, env, held_inode, screen, data, first, needed=None):
+          def run(program, package, argv, root, env, held_inode, screen, data, first, reference=None):
               # One start of the program, watched once a second; on the first, the form's button found and clicked once, the
               # import followed to its end; on both, the window closed as a window manager closes it, and the program gone.
               r = {"why": []}
@@ -1152,16 +1271,18 @@ jobs:
                                   looks = r.setdefault("looks", {})
                                   due = [t for t in REOPEN_LOOKS if now >= t and "%ds" % t not in looks]
                                   if due:
-                                      looks["%ds" % due[-1]] = look_at(screen, win, at)
-                                  # Closed at 45 as before once its transcript shows; else looked at again, to 120 at most.
+                                      looks["%ds" % due[-1]], _ = look_at(screen, win, at, reference)
+                                  # Closed at 45 as before once its transcript shows again; else looked at again, to 180 at most.
                                   if now > 45:
-                                      latest = looks[max(looks, key=lambda k: int(k[:-1]))]["ink"] if looks else 0
-                                      if needed is None or latest >= needed or now >= REOPEN_LOOKS[-1]:
+                                      latest = looks[max(looks, key=lambda k: int(k[:-1]))] if looks else {}
+                                      if reference is None or (latest.get("same_as_import") or {}).get("same") or now >= REOPEN_LOOKS[-1]:
                                           phase = "close"
                           if phase == "close" and win is not None:
-                              look = look_at(screen, win, at)
+                              look, mask = look_at(screen, win, at, None if first else reference)
                               r.setdefault("looks", {})["close"] = look
                               r["ink_at_close"] = look["ink"]
+                              if first:
+                                  r["_reference"] = mask
                               if not screen.close(win):
                                   r["why"].append("window-takes-no-wm-delete")
                                   break
@@ -1333,7 +1454,10 @@ jobs:
               f.write("reopen_input %s\n" % (r.get("reopen_input"),))
               for name, run_ in (("import", i), ("reopen", o)):
                   for when, look in sorted((run_.get("looks") or {}).items(), key=lambda kv: (kv[0] == "close", kv[0].zfill(5))):
-                      f.write("look %s %s ink=%s rows=%s reading=%s shares=%s window_grey=%s focused=%s\n" % (name, when, look.get("ink"), look.get("transcript_rows"), look.get("reading"), look.get("shares"), look.get("window_grey"), look.get("focused")))
+                      f.write("look %s %s ink=%s rows=%s transcript=%s reading=%s shares=%s window_grey=%s focused=%s\n" % (name, when, look.get("ink"), look.get("transcript_rows"), look.get("transcript"), look.get("reading"), look.get("shares"), look.get("window_grey"), look.get("focused")))
+                      same = look.get("same_as_import")
+                      if same:
+                          f.write("same %s %s same=%s why=%s recall=%s precision=%s lines=%s/%s span=%s/%s shift=%s contrast=%s/%s paper=%s/%s\n" % (name, when, same["same"], same["why"], same["recall"], same["precision"], same["lines_matched"], same["ref"]["lines"], same["span_matched"], same["ref"]["span"], same["shift"], same["now"]["contrast"], same["ref"]["contrast"], same["now"]["paper"], same["ref"]["paper"]))
           def mem(x):
               return x["memory"].get("peak_mb") if isinstance(x.get("memory"), dict) else "not-observed"
           with open(result, "a", encoding="utf-8") as f:
