@@ -15127,6 +15127,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 })
                 .detach();
                 cx.subscribe_in(&label_input, window, |this: &mut Workbench, input, event, window, cx| {
+                    use gpui_kit::EntityInputHandler as _;
                     // A formula is put on the board by Return or the check, and not while a word is still being
                     // composed; leaving the field drops it.
                     let formula = this.formula_under.is_some();
