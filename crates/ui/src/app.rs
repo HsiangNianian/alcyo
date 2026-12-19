@@ -7849,6 +7849,22 @@ impl Workbench {
         cx.notify();
     }
 
+    /// The words or formula being written, when the board they were for went (another meeting or board opened, which
+    /// closes the edit) and the field still has the keys: nothing typed stays, the input method's composition
+    /// included, and the keys go back to the board. An edit still open, or the keys elsewhere, are left alone.
+    fn drop_stale_label(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !stale_label(self.ink.borrow().editing, gpui_kit::Focusable::focus_handle(self.label_input.read(cx), cx).is_focused(window)) {
+            return;
+        }
+        use gpui_kit::EntityInputHandler as _;
+        self.formula_under = None;
+        self.label_input.update(cx, |state, cx| {
+            state.unmark_text(window, cx);
+            state.set_value("", window, cx);
+        });
+        window.focus(&self.focus, cx);
+    }
+
     /// Put the new label on the board, or leave the old one when `keep` is false or nothing changed.
     fn finish_label(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
         let formula = self.formula_under.take();
@@ -10749,6 +10765,12 @@ fn meeting_when(ms: i64) -> Option<String> {
     Some(format!("{day} {}", at.format("%H:%M")))
 }
 
+/// Whether the field labels and formulas are written in is left over from an edit that was closed under it: it has the
+/// keys with no edit open.
+fn stale_label(editing: bool, field_focused: bool) -> bool {
+    field_focused && !editing
+}
+
 /// What a formula can be added under by hand: a topic, an item or a box.
 fn takes_formula(n: &alcyo_board::graph::Node) -> bool {
     matches!(n.kind, Kind::Topic | Kind::Item | Kind::Node)
@@ -10944,6 +10966,7 @@ impl Render for Workbench {
         if std::mem::take(&mut self.clear_import_pages) {
             self.import_pages.update(cx, |state, cx| state.set_value("", window, cx));
         }
+        self.drop_stale_label(window, cx);
         self.pump_imports(window, cx);
         self.sync_people_fields(window, cx);
         // Pencil handwriting in the text fields, on the iPad.
@@ -16070,6 +16093,17 @@ mod tests {
         assert_eq!(bar_y((20.0, 50.0), 52.0, top, floor), 80.0, "under it would start over the top bar");
         // A room shorter than the bar (a short window, the keyboard up): at its top, not over the top bar.
         assert_eq!(bar_y((100.0, 130.0), 72.0, top, 120.0), top);
+    }
+
+    /// The field is cleared and gives the board its keys back only when an edit was closed under it (another meeting
+    /// or board) and it still has them: not while an edit is open, a new one included, nor when the keys are elsewhere.
+    #[test]
+    fn only_a_field_left_with_the_keys_and_no_edit_is_cleared() {
+        use super::stale_label;
+        assert!(stale_label(false, true), "the meeting changed while composing");
+        assert!(!stale_label(true, true), "writing, or a new edit opened");
+        assert!(!stale_label(false, false), "the keys are elsewhere");
+        assert!(!stale_label(true, false));
     }
 
     /// A formula typed in the selection's bar is one change under what it was asked for, as typed, in that meeting
