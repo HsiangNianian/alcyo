@@ -24,6 +24,13 @@ pub(crate) struct DiagState {
     info: bool,
 }
 
+impl DiagState {
+    /// Another meeting is shown: the last bundle, made or failed, was the one before's.
+    pub(super) fn forget_result(&mut self) {
+        self.result = None;
+    }
+}
+
 impl Workbench {
     /// How the meeting is set up. Secrets are here by their names only to show whether they are set: the bundle masks
     /// them ([`alcyo_diag::redact`]).
@@ -204,7 +211,7 @@ impl Workbench {
         });
         // The last minutes' file is not named for the meeting, whose title may be from before them.
         let name = bundle::file_name(if whole { self.live.title() } else { "" }, chrono::Local::now());
-        let meeting = self.live.id().to_string();
+        let made_for = self.pipeline.meeting_heard();
         let directory = self.export_dir.clone().unwrap_or_else(|| {
             let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map_or_else(|| self.data.clone(), PathBuf::from);
             Some(home.join("Documents")).filter(|d| d.is_dir()).unwrap_or(home)
@@ -218,13 +225,13 @@ impl Workbench {
             let chosen = match answer.await {
                 Ok(Ok(chosen)) => chosen,
                 Ok(Err(error)) => {
-                    let _ = this.update(cx, |this, cx| this.finish_diag(Some(Exported::Failed(format!("{error:#}"))), cx));
+                    let _ = this.update(cx, |this, cx| this.finish_diag(made_for, Some(Exported::Failed(format!("{error:#}"))), cx));
                     return;
                 }
                 Err(_) => None,
             };
             let Some(path) = chosen else {
-                let _ = this.update(cx, |this, cx| this.finish_diag(None, cx));
+                let _ = this.update(cx, |this, cx| this.finish_diag(made_for, None, cx));
                 return;
             };
             let path = if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) { path } else { path.with_extension("zip") };
@@ -245,7 +252,6 @@ impl Workbench {
                     Ok(written) => {
                         alcyo_diag::event("diag.exported", json!({ "bytes": written.bytes, "files": written.files }));
                         this.export_dir = path.parent().map(PathBuf::from);
-                        crate::platform::share_file(&path);
                         Exported::Saved { path, text_left_out: false }
                     }
                     Err(error) => {
@@ -253,18 +259,20 @@ impl Workbench {
                         Exported::Failed(format!("{error:#}"))
                     }
                 };
-                // Done after another meeting was opened: not said as this one's.
-                let ours = this.live.id() == meeting;
-                this.finish_diag(ours.then_some(result), cx);
+                this.finish_diag(made_for, Some(result), cx);
             });
         })
         .detach();
         cx.notify();
     }
 
-    fn finish_diag(&mut self, result: Option<Exported>, cx: &mut Context<Self>) {
+    /// As [`Workbench::finish_export`]: shared and said only on the meeting it was made from, done either way.
+    fn finish_diag(&mut self, made_for: u64, result: Option<Exported>, cx: &mut Context<Self>) {
         self.diag.busy = false;
-        self.diag.result = result;
+        self.diag.result = super::landed(made_for, self.pipeline.meeting_heard(), result);
+        if let Some(Exported::Saved { path, .. }) = &self.diag.result {
+            crate::platform::share_file(path);
+        }
         cx.notify();
     }
 
