@@ -1,71 +1,35 @@
-# QA only (qa/rc3-import-check, never merged): not the project's workflow. Run by hand, once, with no inputs:
-#   gh workflow run rust.yml --ref qa/rc3-import-check
+# QA only (qa/sound-only-device, never merged): not the project's workflow. Run by hand, once, with no inputs:
+#   gh workflow run rust.yml --ref qa/sound-only-device
 #
-# A candidate, not a release: checks, read only on ubuntu-22.04, that the Linux package built for pull request #498 of
-# this repository (v1.0.0-rc.3, branch fix/keep-opus-end at 421a0a57c604b1881d2cc93ecd4fe8608058100f) imports a
-# recording through its own form, as a person does on a desktop: heard on this computer with the Chinese voice pack,
-# drawn while importing by the real 4B board model, the recording kept with the meeting; closed as a window manager
-# closes it, then opened again, unchanged. The package is taken from that one CI run alone (run 50531872354, attempt 1, of
-# .github/workflows/rust.yml, workflow 409394801, a pull_request run of this repository, not a fork): its "linux
-# package" job succeeded, its one "alcyo-linux" artifact (17327707134) unexpired, the zip checked against the size and SHA-256 digest
-# GitHub recorded, and only the entry alcyo-1.0.0-rc.3-x86_64-linux.tar.gz taken out of it, bounded, its SHA-256 said
-# in the result; then its entries (all under one root, no absolute or parent paths; files, folders, and links that stay
-# inside); --version and --self-check as before. The result and its name are the released check's, with the source
-# said in both.
+# A candidate, not a release: checks, on ubuntu-22.04, that the Linux package built for pull request #500 of this
+# repository (v1.0.0-rc.3, branch fix/sound-only-meeting at the head pinned below) keeps a meeting that only listened,
+# nothing said in it. The package is taken from that one CI run alone (the run and attempt pinned below, of
+# .github/workflows/rust.yml, workflow 409394801, a pull_request run of this repository, not a fork): the whole run
+# completed, its "linux package" job succeeded, its one "alcyo-linux" artifact the one pinned below by id and SHA-256
+# (the head, the run and the artifact are not known yet: until all are filled in by hand, the run stops before anything
+# is downloaded), unexpired, the zip as GitHub
+# recorded it, and only alcyo-1.0.0-rc.3-x86_64-linux.tar.gz taken out of it, bounded; then its entries (all under one
+# root, no absolute or parent paths); --version and --self-check. Only the Chinese SenseVoice pack is fetched, from where
+# crates/models/src/voice/catalogue.rs says, at the size and SHA-256 it pins. No board model, no speech, no microphone.
 #
-# The board model, Qwen3-4B-Instruct-2507-Q4_K_M.gguf, comes from the eval workflow's fixed address, else its fallback,
-# and is kept only at 2497281120 bytes with the SHA-256 that crates/models/src/lib.rs pins (as on qa/released-board).
-# The Chinese SenseVoice pack (sense-voice/model.int8.onnx, tokens.txt) comes from where crates/models/src/voice/
-# catalogue.rs says, Hugging Face then ModelScope, at the size and SHA-256 it pins (as on qa/released-voice). The
-# first 32 seconds of the repository's public demo (landing/public/media/zh-phone-product.mp3, credited in
-# assets/demos/zh-phone-product.json) are made a 16 kHz mono WAV by ffmpeg.
-#
-# One run, in a network namespace with loopback alone (nothing reachable beyond this machine; the program and its local
-# model server still talk over 127.0.0.1), on an Xvfb screen of 1280 x 800 drawn with Mesa's software OpenGL (llvmpipe;
-# the program's Vulkan loader, by both its names, pointed at an empty folder made for the run, as lavapipe showed Xvfb
-# only black), its window focused and made active once placed, with new empty data and settings folders: the model
-# linked where the app keeps the one it downloaded, the pack where it keeps the packs, chosen and told (packs.json:
-# Chinese alone, nothing more wanted, so nothing is fetched); English, light, speech in Chinese (the form then ticks
-# Chinese and English, both heard by that pack), the recording kept, no speakers told apart, white paper and black ink
-# with Shouji's hand. 127.0.0.1:18765 is held by a socket that never accepts: the run must not use it, and its model
-# server must listen elsewhere.
-#
-# The program is started with --import <the WAV>, a first run done before (first-run-done; onboarded, less motion,
-# no meeting search), its window put at 0,0 and 1280 x 800 as a window manager would (its corner within 4 points).
-# Its desktop form comes up over the board, and its Import button is found by what it is, not by one desktop's
-# coordinates (measured there at x 897..978, y 620..651): the dialog is the one block of pure white, 600 to 760 wide,
-# with the window dimmed by its veil all round it; the button the one dark, filled, labelled box in its lower right,
-# 26 to 44 high, of any width, about as far inside the dialog's right and bottom as measured (20 and 16), white
-# beside and under it. Seen alike twice, within 10 minutes (the model may still be loading), it is clicked once,
-# never again; no single such box, no click. The same screen with no dialog on it for 90 seconds, past the first 100,
-# ends the run there. To tell why when none is found, the screen is also read as 64 x 40 cells of grey in ten steps
-# (first, after a minute, last), with its shares of white, dark and veil grey, and what the search for the dialog saw
-# (white rows, the white block's edges, the veil round it, why not): numbers only, of a synthetic first screen.
-# The import must start within a minute, say done, every line heard drawn and none failed, waiting or unheard, and the
-# meeting unchanged for 20 seconds; then the window gets WM_DELETE_WINDOW and the program, its model server and all they
-# started must be gone. Started again with --open <the meeting>, closed the same way after 45 seconds (or, while its
-# transcript is not yet seen, looked at again to 180 seconds and closed once it is), the meeting must be as it was and
-# the very transcript the import showed seen again beside the board: the import's writing in that column as it closed,
-# kept in memory only, found again stroke for stroke (moved a little at most, on paper a little lighter or darker), most
-# of its lines over most of its height, as clearly, on undimmed paper, with no dialog over it and not much other
-# writing; at least three lines of it to compare, else it fails too. Throughout: resident memory and CPU time of all of
-# it, read once a second, under their limits; the run within its time. One meeting imported and no other with lines, its
-# recording there and read to its end by ffmpeg, 30 to 33 seconds (for v1.0.0-rc.3 and v1.0.0 also: the clip cut to
-# exactly 511999 samples, a last frame of 319, where a kept file could lose its last 103, and the kept file decoded by
-# ffmpeg's own Opus decoder to mono 48 kHz s16, which must give exactly three times as many, no fewer, no more, and no
-# decoding error; only the two counts are reported); the WAV given unchanged; the pack and the choice
-# unchanged; no model or large file come; within 300 MB. To tell why a transcript is not seen, the screen at the first
-# close and after the second start is kept as numbers: its grey grid, the transcript's dark ink in 16 rows, how much of
-# the import's writing is found again and how much else (lines, span, contrast, paper, shift), the window's own grey and
-# its focus; and what the second start was given (the file there, nothing of the first left running). A Chinese font is
-# installed and must be there.
+# In a network namespace with loopback alone, as this runner's own user, on an Xvfb screen of 1280 x 800 drawn with
+# Mesa's software OpenGL, with a PulseAudio server of the run's own: a null sink whose monitor is the only microphone,
+# fed a quiet 440 Hz tone, and ALSA's default routed to it. Listening is started and stopped by Space, as a person
+# does, after Escape puts the board-model page away, and told by the server: a recording stream while it listens, none
+# after. Two runs, each in folders made new and empty:
+#   B, "Keep the sound with the meeting" off: listened to, closed: no meeting saved, no sound kept.
+#   A, as a new install has it, on: listened to, closed: exactly one meeting, no line and nothing drawn in it, one sound
+#     entry finished (heard, more than 0 ms), its one file beside it decoded by ffmpeg's own Opus decoder to about as
+#     long; opened again on its Export panel, which stays and does not look like B's page asking for a board model; and
+#     opened again to replay, which plays (a stream on the server).
+# Every run closed as a window manager closes it, gone within two minutes with all it started.
 #
 # Everything is written in one folder made new for the run (mktemp), and only there is anything removed. Nothing of
 # the project's is built, signed, published or installed. No secret is used: the run's own token, read only (contents
 # and actions), reads that run, its jobs, its artifact and the pull request, and downloads the artifact, in that one
-# step only, and no token, key or password reaches the program. Only five files of the repository are
-# checked out, without credentials kept. Only a short result and one small JSON of counts, times and why it failed
-# are uploaded: no screen, meeting, word heard, recording, label, environment, path or log.
+# step only, and no token, key or password reaches the program. Only the voice pack's catalogue is checked out, without
+# credentials kept. Uploaded: a short result, one small JSON of counts and why it failed, and screenshots of the
+# synthetic meetings (no one's words, no sound, no path, no log).
 name: Rust
 
 on:
@@ -76,50 +40,58 @@ permissions:
   actions: read
 
 concurrency:
-  group: released-import
+  group: sound-only-device
   cancel-in-progress: false
 
 jobs:
-  released-import:
-    name: Released Linux package imports a recording through its form, hears it, draws it, keeps it
+  sound-only-device:
+    name: A meeting that only listened is kept, found again, exported and replayed; none with the sound off
     runs-on: ubuntu-22.04
-    timeout-minutes: 170
+    timeout-minutes: 25
     env:
-      # The one candidate, fixed here: no input, no other source.
+      # The one candidate, fixed here: no input, no other source. #500's new head, its Rust run and that run's artifact
+      # (by id and SHA-256) are filled in by hand once they exist; until then these placeholders stop the run (first step).
       TAG: v1.0.0-rc.3
-      PR_NUMBER: "498"
-      RUN_ID: "50531872354"
+      PR_NUMBER: "500"
+      RUN_ID: "PENDING"
       RUN_ATTEMPT: "1"
-      ARTIFACT_ID: "17327707134"
+      ARTIFACT_ID: "PENDING"
+      ARTIFACT_SHA256: "PENDING"
       WORKFLOW_ID: "409394801"
       WORKFLOW_PATH: .github/workflows/rust.yml
-      PR_BRANCH: fix/keep-opus-end
-      HEAD_SHA: 421a0a57c604b1881d2cc93ecd4fe8608058100f
+      PR_BRANCH: fix/sound-only-meeting
+      HEAD_SHA: "PENDING"
       ARTIFACT: alcyo-linux
-      SOURCE: "pr-candidate (not a release): pull request #498, run 50531872354 attempt 1, job linux package, artifact alcyo-linux 17327707134, head 421a0a57c604b1881d2cc93ecd4fe8608058100f"
+      SOURCE: "pr-candidate (not a release): pull request #500, the pinned run and attempt, job linux package, artifact alcyo-linux (pinned id and SHA-256), the pinned head"
     defaults:
       run:
         shell: bash
     steps:
-      - name: The tag, one of the three, and room for the model
+      - name: The candidate pinned, and a folder of the run's own
         run: |
           set -euo pipefail
-          case "$TAG" in v1.0.0-rc.2 | v1.0.0-rc.3 | v1.0.0) ;; *) echo "::error::not one of the three released tags"; exit 1 ;; esac
+          # The head, the run and its artifact by id and SHA-256, all filled in by hand: never one learned from the run.
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::HEAD_SHA is not pinned yet"; exit 1; }
+          [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::RUN_ID is not pinned yet"; exit 1; }
+          [[ "$RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]] || { echo "::error::RUN_ATTEMPT is not pinned"; exit 1; }
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::ARTIFACT_ID is not pinned yet"; exit 1; }
+          [[ "$ARTIFACT_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::ARTIFACT_SHA256 is not pinned yet"; exit 1; }
+          [ "$TAG" = v1.0.0-rc.3 ] || { echo "::error::not the candidate's version"; exit 1; }
           version=${TAG#v}
           # A folder of this run's own, new and unique: nothing outside it is written or removed.
-          root=$(mktemp -d "$RUNNER_TEMP/alcyo-import.XXXXXX")
-          mkdir "$root/download" "$root/unpacked" "$root/model" "$root/voice" "$root/tmp" "$root/result"
+          root=$(mktemp -d "$RUNNER_TEMP/alcyo-sound.XXXXXX")
+          mkdir "$root/download" "$root/unpacked" "$root/voice" "$root/result" "$root/result/shots"
           {
             echo "VERSION=$version"
             echo "ROOT=$root"
             echo "ASSET=alcyo-$version-x86_64-linux.tar.gz"
             echo "TOP=alcyo-$version-x86_64-linux"
             echo "RESULT=$root/result/linux-x86_64.txt"
-            echo "IMPORT_JSON=$root/result/released-import.json"
+            echo "SOUND_JSON=$root/result/sound-only.json"
+            echo "SHOTS=$root/result/shots"
           } >> "$GITHUB_ENV"
-          # The model (2.4 GiB), the voice pack, the package and one run.
           free=$(df -Pk "$root" | awk 'NR == 2 { print int($4 / 1048576) }')
-          if [ "$free" -lt 8 ]; then echo "::error::only ${free} GiB free"; exit 1; fi
+          if [ "$free" -lt 3 ]; then echo "::error::only ${free} GiB free"; exit 1; fi
           echo "disk_free_gib=$free" >> "$root/result/linux-x86_64.txt"
 
       - name: The pull request's candidate, from its one CI run
@@ -171,6 +143,8 @@ jobs:
           wr = a.get("workflow_run") or {}
           if a.get("id") != int(e["ARTIFACT_ID"]):
               fail("the %s artifact is not %s" % (e["ARTIFACT"], e["ARTIFACT_ID"]))
+          if a.get("digest") != "sha256:" + e["ARTIFACT_SHA256"]:
+              fail("the %s artifact's digest is not the one pinned here" % e["ARTIFACT"])
           if a.get("expired") is not False or wr.get("id") != int(e["RUN_ID"]) or wr.get("head_sha") != e["HEAD_SHA"] or wr.get("head_branch") != e["PR_BRANCH"] or wr.get("repository_id") != (run.get("repository") or {}).get("id") or wr.get("head_repository_id") != (run.get("repository") or {}).get("id"):
               fail("the artifact is expired, or not this run's at the head")
           digest, size = a.get("digest"), a.get("size_in_bytes")
@@ -272,20 +246,19 @@ jobs:
           echo "EXE=$exe" >> "$GITHUB_ENV"
           echo "PACKAGE=$ROOT/unpacked/$TOP" >> "$GITHUB_ENV"
 
-      # What a desktop has that a runner may not: an X server, Mesa's software drivers and the libraries the program
-      # opens; ffmpeg, and python3-xlib to see the screen, click and close. Ubuntu's own packages, nothing of the project's.
-      - name: Screen, software drawing, ffmpeg and Xlib
+      # What a desktop has that a runner may not: an X server, Mesa's software drivers, the libraries the program opens,
+      # PulseAudio and ALSA's plugin for it, ffmpeg, and python3-xlib to see the screen and press keys. Ubuntu's own
+      # packages, nothing of the project's.
+      - name: Screen, sound server, software drawing, ffmpeg and Xlib
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends xvfb xauth ffmpeg python3-xlib mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libegl1 \
-            libxkbcommon0 libxkbcommon-x11-0 libx11-xcb1 libxcb1 libwayland-client0 libasound2 libfontconfig1 libfreetype6 \
-            fontconfig fonts-noto-cjk > /dev/null
+            libxkbcommon0 libxkbcommon-x11-0 libx11-xcb1 libxcb1 libwayland-client0 libasound2 libasound2-plugins libfontconfig1 libfreetype6 \
+            fontconfig pulseaudio pulseaudio-utils > /dev/null
+          for tool in pulseaudio pactl paplay ffmpeg Xvfb; do command -v "$tool" > /dev/null || { echo "system=MISSING-$tool" >> "$RESULT"; exit 1; }; done
+          [ -f /usr/lib/x86_64-linux-gnu/alsa-lib/libasound_module_pcm_pulse.so ] || { echo "system=MISSING-alsa-pulse" >> "$RESULT"; exit 1; }
           echo "system=packages-installed" >> "$RESULT"
-          # The transcript is in Chinese: without a font for it, its lines draw nothing. Counted, and must be there.
-          cjk=$(fc-list :lang=zh family | wc -l)
-          echo "cjk_fonts=$cjk" >> "$RESULT"
-          [ "$cjk" -gt 0 ] || { echo "::error::No Chinese font after installing fonts-noto-cjk"; exit 1; }
 
       - name: --version and --self-check
         env:
@@ -317,112 +290,15 @@ jobs:
           rm -rf -- "${ROOT:?}/selfcheck"
           [ "$code" = 0 ] && [ "$parsed" = 0 ]
 
-      # The demo and its credit, where the model and the pack come from, and what they must be; no credentials kept.
+      # Where the voice pack comes from, and what it must be; no credentials kept.
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           path: repo
           sparse-checkout: |
-            landing/public/media/zh-phone-product.mp3
-            assets/demos/zh-phone-product.json
             crates/models/src/voice/catalogue.rs
-            crates/models/src/lib.rs
-            .github/workflows/eval.yml
           sparse-checkout-cone-mode: false
 
-      - name: The 4B board model, as the eval workflow fetches it and the catalogue pins it
-        timeout-minutes: 45
-        run: |
-          set -euo pipefail
-          python3 -I - repo/.github/workflows/eval.yml repo/crates/models/src/lib.rs "$ROOT/model" "$RESULT" "$GITHUB_ENV" <<'PY'
-          import hashlib, os, re, subprocess, sys
-          eval_yml, catalogue, into, result, env = sys.argv[1:6]
-          FILE = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
-          SIZE = 2497281120
-          SHA = "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
-          DEFAULT = "https://models.alcyo.app/board/3605803b982cb64a/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
-          FALLBACK = "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
-          def fail(why):
-              open(result, "a", encoding="utf-8").write("model=FAILED (%s)\n" % why)
-              sys.exit("::error::" + why)
-          # The addresses are the eval workflow's own, and the catalogue pins this size and hash for this file.
-          workflow = open(eval_yml, encoding="utf-8").read()
-          if not re.search(r"(?m)^\s*MODEL_DEFAULT: %s\s*$" % re.escape(DEFAULT), workflow) or not re.search(r"(?m)^\s*MODEL_FALLBACK: %s\s*$" % re.escape(FALLBACK), workflow):
-              fail("the eval workflow's addresses are not these")
-          text = open(catalogue, encoding="utf-8").read()
-          if not re.search(r'"%s",\s*2_497_281_120,\s*"%s"' % (re.escape(FILE), SHA), text):
-              fail("the catalogue does not pin this size and SHA-256 for %s" % FILE)
-          path = os.path.join(into, FILE)
-          got = None
-          for source, url in (("eval-default", DEFAULT), ("eval-fallback", FALLBACK)):
-              part = path + ".part"
-              done = subprocess.run(["curl", "-fsSL", "--retry", "3", "--proto", "=https", "--proto-redir", "=https", "--max-filesize", str(SIZE), "--max-time", "1500", "-o", part, url]).returncode == 0
-              if done and os.path.getsize(part) == SIZE:
-                  h = hashlib.sha256()
-                  with open(part, "rb") as f:
-                      for block in iter(lambda: f.read(1 << 20), b""):
-                          h.update(block)
-                  if h.hexdigest() == SHA:
-                      os.replace(part, path)
-                      got = source
-                      break
-              if os.path.exists(part):
-                  os.remove(part)
-          if not got:
-              fail("no source gave %d bytes with the pinned SHA-256" % SIZE)
-          os.chmod(path, 0o444)
-          open(result, "a", encoding="utf-8").write("model=%s size=%d sha256=matches-catalogue source=%s\n" % (FILE, SIZE, got))
-          open(env, "a", encoding="utf-8").write("MODEL=%s\nMODEL_SOURCE=%s\n" % (path, got))
-          PY
-
-      - name: The first 32 seconds of the demo, 16 kHz mono
-        run: |
-          set -euo pipefail
-          mp3=repo/landing/public/media/zh-phone-product.mp3
-          credit=repo/assets/demos/zh-phone-product.json
-          if [ ! -f "$mp3" ] || [ ! -f "$credit" ]; then echo "audio=MISSING" >> "$RESULT"; exit 1; fi
-          # The recording is credited where it is kept; its words are not read here.
-          python3 -I -c 'import json, sys; c = json.load(open(sys.argv[1], encoding="utf-8")).get("credit"); sys.exit(0 if isinstance(c, str) and c.strip() else 1)' "$credit" \
-            || { echo "audio_credit=MISSING" >> "$RESULT"; exit 1; }
-          timeout 120 ffmpeg -nostdin -hide_banner -loglevel error -i "$mp3" -t 32 -ac 1 -ar 16000 -c:a pcm_s16le -y "$ROOT/tmp/clip.wav" \
-            || { echo "audio=FFMPEG-FAILED" >> "$RESULT"; exit 1; }
-          python3 -I - "$ROOT/tmp/clip.wav" "$RESULT" <<'PY'
-          import sys, wave
-          path, result = sys.argv[1:3]
-          with wave.open(path) as w:
-              channels, rate, width, secs = w.getnchannels(), w.getframerate(), w.getsampwidth(), w.getnframes() / w.getframerate()
-          good = channels == 1 and rate == 16000 and width == 2 and 31.5 <= secs <= 32.05
-          open(result, "a", encoding="utf-8").write("audio=%s secs=%.2f rate=%d channels=%d credit=present\n" % ("ok" if good else "WRONG", secs, rate, channels))
-          sys.exit(0 if good else 1)
-          PY
-          wav=$ROOT/tmp/clip.wav
-          # For v1.0.0-rc.3 and v1.0.0, the clip cut to exactly 511999 samples (1599 frames of 320 and 319 more, the most a
-          # last frame holds before Opus's look-ahead of 104 overruns it), in a file of its own; v1.0.0-rc.2 as before.
-          if [ "$TAG" != v1.0.0-rc.2 ]; then
-            python3 -I - "$ROOT/tmp/clip.wav" "$ROOT/tmp/clip-511999.wav" "$RESULT" <<'PY'
-          import sys, wave
-          source, target, result = sys.argv[1:4]
-          N = 511999
-          with wave.open(source) as w:
-              good = w.getnchannels() == 1 and w.getframerate() == 16000 and w.getsampwidth() == 2 and w.getnframes() >= N
-              frames = w.readframes(N) if good else b""
-          if not good or len(frames) != 2 * N:
-              open(result, "a", encoding="utf-8").write("audio=SHORT-OF-511999\n")
-              sys.exit(1)
-          with wave.open(target, "wb") as w:
-              w.setnchannels(1)
-              w.setframerate(16000)
-              w.setsampwidth(2)
-              w.writeframes(frames)
-          with wave.open(target) as w:
-              sys.exit(0 if (w.getnchannels(), w.getframerate(), w.getsampwidth(), w.getnframes()) == (1, 16000, 2, N) else 1)
-          PY
-            wav=$ROOT/tmp/clip-511999.wav
-          fi
-          echo "WAV=$wav" >> "$GITHUB_ENV"
-
-      # From where the repository's catalogue says, checked against its size and SHA-256, into a folder of its own; put
-      # in the run's data folder as the app downloads it.
       - name: The Chinese voice pack, as the catalogue pins it
         run: |
           set -euo pipefail
@@ -461,160 +337,68 @@ jobs:
           PY
           echo "VOICE=$ROOT/voice" >> "$GITHUB_ENV"
 
-      # One Python script (stdlib and python3-xlib): it holds the old port, starts Xvfb and the released program, finds
-      # and clicks the form's Import button once, follows the import, closes the window, opens the meeting again,
-      # reads what was saved, and writes one small JSON, with no word heard, label, path or output. It runs in a
-      # network namespace of its own with loopback up and nothing else, as this runner's own user.
-      - name: One recording imported through the form, drawn, closed, opened again
-        timeout-minutes: 45
+      # One Python script (stdlib, python3-xlib, PulseAudio's tools and ffmpeg), in a network namespace of its own with
+      # loopback up and nothing else, as this runner's own user. It writes one small JSON and the screenshots.
+      - name: A meeting that only listened, kept or not, found again, exported and replayed
+        timeout-minutes: 12
         run: |
           set -uo pipefail
-          cat > "$ROOT/import_check.py" <<'PY'
-          # QA only (qa/released-import): the released program imports a recording through its own form, hears it with the
-          # Chinese voice pack, draws it with the 4B model, keeps the recording, closes, and opens the meeting again unchanged.
-          # python3 -I import_check.py <program> <package> <wav> <voice pack folder> <model> <display> <run folder, not there
-          #   yet> <result json> [<tag>]: exit 0 only when it all holds. Python stdlib, and python3-xlib for the screen.
-          import hashlib, json, os, shutil, signal, socket, subprocess, sys, tempfile, time, wave
+          cat > "$ROOT/sound_check.py" <<'PY'
+          # QA only (qa/sound-only-device): a meeting that only listens, nothing said in it, as the candidate keeps it.
+          # python3 -I sound_check.py <program> <package> <voice pack folder> <display> <run folder, not there yet> <result json>
+          #   <screenshots folder>: exit 0 only when it all holds. Python stdlib, python3-xlib, PulseAudio's own tools and ffmpeg.
+          #
+          # One private PulseAudio server (a null sink, its monitor the only microphone; ALSA's default routed to it), one Xvfb
+          # screen, and two runs in folders of their own, each new and empty:
+          #   B, the sound not kept (Settings: keepAudio off): started, its board-model page put away with Escape, listened to
+          #     with Space for some seconds of a quiet tone and stopped with Space, closed: no meeting saved and no sound kept.
+          #   A, as a new install has it (keepAudio on): the same; then exactly one meeting, nothing said or drawn in it, one
+          #     sound file entered as finished with samples, decoded by ffmpeg to about as long; opened again on its Export panel
+          #     (`--open <id> --panel export`), which must stay there, not look like B's no-model page, and close; and opened
+          #     again to replay (`--replay`), which must play: a stream on the private server.
+          # Listening is told by the server, not the screen: a recording stream while it listens, none once it stopped.
+          import array, json, os, shutil, signal, socket, struct, subprocess, sys, tempfile, time, zlib
 
-          # The import, heard and drawn, then the save; then the second opening.
-          LIMIT = 1500
-          REOPEN = 300
-          MEMORY_MB = 10240
-          DATA_MB = 300
-          HELD = 18765
-          MODEL_FILE = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
           SCREEN = (1280, 800)
-          # The form's Import button, found by what it is rather than where one desktop drew it (there, English, light,
-          # 1280 x 800: the dialog 720 wide, x 280..999, over the window its veil dims; Import x 897..978, y 620..651, 20 inside
-          # the dialog's right and 16 above its bottom; Cancel left of it, the board's choices above). Fonts and words move it.
-          # The dialog: the one block of pure white, 600 to 760 wide, with the dimmed window all round it. The button: one dark,
-          # filled, labelled box in its lower right, 26 to 44 high and of any width, its right and bottom edges about as far
-          # inside the dialog's as measured, white right of it and under it. Seen alike twice, it is clicked; once.
-          WHITE = 250
-          VEIL = (120, 240)
-          DIALOG_W = (600, 760)
-          BUTTON_H = (26, 44)
-          BUTTON_W = (40, 260)
-          BUTTON_RIGHT = (12, 32)
-          BUTTON_FOOT = (8, 28)
-          # The transcript beside the board, right of the sidebar and the board; dark ink there is said lines.
-          TRANSCRIPT = (944, 84, 1276, 740)
-          # Opened again, the screen is looked at after these seconds; past 45 (when it closed before) it stays open, to 120 at
-          # most, only while its transcript is not yet seen. Each look: the screen's grey grid, the transcript's dark ink in
-          # BANDS rows top to bottom, the window's own grey and whether it has the focus. Numbers only, to tell why.
-          REOPEN_LOOKS = (15, 45, 60, 75, 90, 105, 120, 150, 180)
-          BANDS = 16
-          # The same transcript, seen twice: its ink where the import closed is the mask the reopened one must match. Ink is
-          # what is TEXT_CONTRAST darker than the column's own paper; its edges (MASK_TRIM, the scroll bar's MASK_TRIM_RIGHT),
-          # rows or columns inked across most of it (rules, borders) are not writing. Matched within MAX_SHIFT points and one
-          # point either way, at any brightness of paper; the rest as SAME says. Kept in memory only, never written.
-          TEXT_CONTRAST = 60
-          MASK_TRIM, MASK_TRIM_RIGHT = 6, 16
-          MAX_SHIFT = 12
-          SAME = {"min_ink": 300, "min_lines": 3, "min_span": 60, "min_contrast": 80, "paper_min": 225, "paper_diff": 20, "ink_share": 0.5,
-                  "recall": 0.85, "precision": 0.7, "line_recall": 0.7, "lines": 0.8, "span": 0.8, "contrast": 0.6}
-          # Words of the demo's topic, chosen beforehand (as qa/released-voice): at least one must be heard. Counted only.
-          TOPIC_WORDS = ["手机", "产品"]
-          # Settled: the import said done, no line waiting, and its file unchanged this long.
-          QUIET = 20
-          # The window, put at 0,0 and 1280 x 800 (with no window manager the program's own place is a few points off): its
-          # corner may be off by this much once settled, and every place on screen is read from where it is.
           SLACK = 4
-          # The form's button looked for this long after the window is in place; not seen by then, it is not there.
-          FORM_LIMIT = 600
-          # The same screen, no dialog on it, this long, and the program this long up: it is not coming; said, and stopped.
-          FORM_STILL = 90
-          FORM_STILL_AFTER = 100
-          # The program's window looked for this long from its start.
+          GRID = (64, 40)
+          # The program's window looked for this long; once there, this long left alone before anything is pressed.
           WINDOW_LIMIT = 180
+          SETTLE = 8
+          # Listening asked for (Space) up to this many times, each given this long to show a recording stream; then listened to
+          # for LISTEN seconds of the tone, and given STOP_LIMIT to stop once Space is pressed again.
+          ASKS, ASK_WAIT = 3, 20
+          LISTEN = 8
+          STOP_LIMIT = 30
+          # After the close is sent, this long to be gone; one run in all, at most RUN_LIMIT.
+          CLOSE_LIMIT = 120
+          RUN_LIMIT = 300
+          # Opened again: the Export panel looked at after EARLY and LATE seconds; at most this share of the grid's cells may
+          # change between them, and at least this share must differ from B's page asking for a board model.
+          EARLY, LATE = 6, 30
+          STILL, APART = 0.05, 0.05
+          # Replay: a playback stream within this long.
+          REPLAY_LIMIT = 45
+          # The kept file decoded is this close to its length as entered, in seconds.
+          LENGTH_SLACK = 1.5
+          TONE_HZ, TONE_AMP, TONE_SECS = 440, 0.1, 30
 
 
-          def proc_pids():
-              return [int(p) for p in os.listdir("/proc") if p.isdigit()]
-
-
-          def ours(sid, package):
-              # The program's session, and anything run from the package wherever it went (its model server).
+          def pids_of(sid, package):
               found = set()
-              for pid in proc_pids():
+              for p in os.listdir("/proc"):
+                  if not p.isdigit():
+                      continue
+                  pid = int(p)
                   try:
                       with open("/proc/%d/stat" % pid) as f:
                           if f.read().rsplit(")", 1)[1].split()[0] == "Z":
                               continue
-                      if os.getsid(pid) == sid:
-                          found.add(pid)
-                          continue
-                      if os.path.realpath("/proc/%d/exe" % pid).startswith(package + os.sep):
+                      if os.getsid(pid) == sid or os.path.realpath("/proc/%d/exe" % pid).startswith(package + os.sep):
                           found.add(pid)
                   except (OSError, IndexError):
                       pass
               return found
-
-
-          def model_servers(pids, package, main):
-              found = set()
-              for pid in pids:
-                  if pid == main:
-                      continue
-                  try:
-                      if os.path.realpath("/proc/%d/exe" % pid).startswith(package + os.sep):
-                          found.add(pid)
-                  except OSError:
-                      pass
-              return found
-
-
-          def rss_mb(pids):
-              total = 0
-              for pid in pids:
-                  try:
-                      with open("/proc/%d/statm" % pid) as f:
-                          total += int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
-                  except (OSError, ValueError, IndexError):
-                      pass
-              return total >> 20
-
-
-          def cpu_s(pids):
-              total = 0
-              for pid in pids:
-                  try:
-                      with open("/proc/%d/stat" % pid) as f:
-                          fields = f.read().rsplit(")", 1)[1].split()
-                      total += int(fields[11]) + int(fields[12])
-                  except (OSError, ValueError, IndexError):
-                      pass
-              return total / os.sysconf("SC_CLK_TCK")
-
-
-          def socket_inodes(pids):
-              found = set()
-              for pid in pids:
-                  try:
-                      for fd in os.listdir("/proc/%d/fd" % pid):
-                          try:
-                              link = os.readlink("/proc/%d/fd/%s" % (pid, fd))
-                          except OSError:
-                              continue
-                          if link.startswith("socket:["):
-                              found.add(link[8:-1])
-                  except OSError:
-                      pass
-              return found
-
-
-          def tcp():
-              rows = []
-              for name in ("tcp", "tcp6"):
-                  try:
-                      lines = open("/proc/net/" + name).read().splitlines()[1:]
-                  except OSError:
-                      continue
-                  for line in lines:
-                      f = line.split()
-                      if len(f) >= 10:
-                          rows.append((int(f[1].rsplit(":", 1)[1], 16), int(f[2].rsplit(":", 1)[1], 16), f[3], f[9]))
-              return rows
 
 
           def stop(p):
@@ -631,62 +415,15 @@ jobs:
                   pass
 
 
-          def du_mb(top, skip):
-              total = 0
-              for d, _, names in os.walk(top):
-                  for n in names:
-                      try:
-                          st = os.lstat(os.path.join(d, n))
-                      except OSError:
-                          continue
-                      if (st.st_dev, st.st_ino) not in skip:
-                          total += st.st_size
-              return total >> 20
-
-
-          def drawing_of(lines):
-              # As the product counts them (crates/meetings edit.rs, live.rs): a line typed by hand is never the model's;
-              # one is done once it has its time (ms), all of a merged batch alike though only its last keeps the ops;
-              # waiting while it has none; failed when it says so or names why (boardFailure).
-              model = [l for l in lines if not l.get("manual")]
-              return {
-                  "lines": len(lines),
-                  "manual": len(lines) - len(model),
-                  "settled": sum(1 for l in model if l.get("ms") is not None),
-                  "waiting": sum(1 for l in model if l.get("ms") is None),
-                  "with_ops": sum(1 for l in model if isinstance(l.get("ops"), str) and l["ops"].strip()),
-                  "failed": sum(1 for l in model if l.get("failed") is True or l.get("boardFailure") not in (None, "")),
-              }
-
-
-          def files_of(tops, skip):
-              # What the run left in its folders, by kind: how many and how big, nothing named; what was placed aside.
-              kinds = {}
-              for top in tops:
-                  for d, _, names in os.walk(top):
-                      for n in names:
-                          st = os.lstat(os.path.join(d, n))
-                          if (st.st_dev, st.st_ino) in skip:
-                              continue
-                          ext = os.path.splitext(n)[1].lower()
-                          kind = {".json": "json", ".gguf": "model", ".onnx": "speech-model", ".bin": "speech-model", ".wav": "audio", ".opus": "audio", ".m4a": "audio", ".log": "log", ".png": "image", ".jpg": "image"}.get(ext, "other")
-                          count, size = kinds.get(kind, (0, 0))
-                          kinds[kind] = (count + 1, size + st.st_size)
-              return {k: {"files": c, "mb": round(b / 1048576, 1)} for k, (c, b) in sorted(kinds.items())}
-
-
-          def board_of(meeting):
-              graph = meeting.get("graph")
-              if not isinstance(graph, dict):
-                  pages = meeting.get("pages")
-                  graph = pages[0].get("graph") if isinstance(pages, list) and pages and isinstance(pages[0], dict) else {}
-              nodes = [n for n in graph.get("nodes", []) if isinstance(n, dict) and isinstance(n.get("label"), str)]
-              edges = [e for e in graph.get("edges", []) if isinstance(e, dict)]
-              return nodes, edges
+          def offline():
+              try:
+                  socket.create_connection(("1.1.1.1", 443), timeout=3).close()
+                  return False
+              except OSError:
+                  return True
 
 
           def meetings_in(data):
-              # Every meeting saved, by id; files that could not be read counted.
               found, bad = {}, 0
               for sub in ("meetings", os.path.join("meetings", "v2")):
                   folder = os.path.join(data, sub)
@@ -702,35 +439,75 @@ jobs:
               return found, bad
 
 
-          def shown(m):
-              return [l for l in m.get("lines", []) if isinstance(l, dict) and not l.get("deleted") and l.get("mergedInto") is None]
+          def sound_files(data):
+              # The run's own data folder only, made new for it.
+              return sorted(os.path.join(d, n) for d, _, names in os.walk(data) for n in names if n.endswith(".opus"))
 
 
-          def content_of(m):
-              # What the meeting says, as a digest: its lines, board, pages, title and import, never written out.
-              keep = {k: m.get(k) for k in ("title", "lines", "graph", "pages", "imported", "summary")}
-              return hashlib.sha256(json.dumps(keep, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+          class Pulse:
+              # A PulseAudio server of this run's own: a null sink, its monitor the default source, so what is played into it
+              # is all the program hears; nothing of the machine's sound. Counted through pactl.
+              def __init__(self, root):
+                  self.home = os.path.join(root, "pulse")
+                  self.runtime = os.path.join(self.home, "run")
+                  os.makedirs(os.path.join(self.runtime, "pulse"))
+                  self.socket = os.path.join(self.runtime, "pulse", "native")
+                  self.env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": self.home, "XDG_RUNTIME_DIR": self.runtime, "PULSE_SERVER": "unix:" + self.socket, "LANG": "C.UTF-8"}
+                  self.p = subprocess.Popen(["pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1", "--system=no", "--use-pid-file=no", "--disable-shm=yes", "--log-target=stderr", "--log-level=error",
+                                             "-L", "module-native-protocol-unix socket=%s auth-anonymous=1" % self.socket,
+                                             "-L", "module-null-sink sink_name=qa_null rate=48000 channels=1",
+                                             "-L", "module-always-sink"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=open(os.path.join(self.home, "log.txt"), "wb"), env=self.env, start_new_session=True)
+                  for _ in range(100):
+                      if os.path.exists(self.socket) and self.pactl("info") is not None:
+                          break
+                      time.sleep(0.2)
+                  self.ok = self.pactl("set-default-sink", "qa_null") is not None and self.pactl("set-default-source", "qa_null.monitor") is not None
+                  self.tone = os.path.join(self.home, "tone.wav")
+                  n = 48000 * TONE_SECS
+                  import math
+                  samples = array.array("h", (int(32767 * TONE_AMP * math.sin(2 * math.pi * TONE_HZ * i / 48000)) for i in range(n)))
+                  import wave
+                  with wave.open(self.tone, "wb") as w:
+                      w.setnchannels(1)
+                      w.setsampwidth(2)
+                      w.setframerate(48000)
+                      w.writeframes(samples.tobytes())
+                  self.player = None
 
+              def pactl(self, *args):
+                  try:
+                      done = subprocess.run(["pactl"] + list(args), capture_output=True, text=True, timeout=10, env=self.env)
+                  except (OSError, subprocess.TimeoutExpired):
+                      return None
+                  return done.stdout if done.returncode == 0 else None
 
-          def sha_of(path):
-              h = hashlib.sha256()
-              with open(path, "rb") as f:
-                  for block in iter(lambda: f.read(1 << 20), b""):
-                      h.update(block)
-              return h.hexdigest()
+              def count(self, kind):
+                  # Streams now: "source-outputs" (something recording), "sink-inputs" (something playing). None if not read.
+                  out = self.pactl("list", "short", kind)
+                  return None if out is None else len([l for l in out.splitlines() if l.strip()])
+
+              def play(self):
+                  self.player = subprocess.Popen(["paplay", "--device=qa_null", self.tone], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=self.env, start_new_session=True)
+
+              def quiet(self):
+                  if self.player is not None:
+                      stop(self.player)
+                      self.player = None
+
+              def close(self):
+                  self.quiet()
+                  stop(self.p)
 
 
           class Screen:
-              # The X screen, through python3-xlib: the program's window, its pixels, one click, and a polite close.
               def __init__(self, display):
-                  from Xlib import X, display as xdisplay
+                  from Xlib import X, XK, display as xdisplay
                   from Xlib.ext import xtest
-                  self.X, self.xtest = X, xtest
+                  self.X, self.XK, self.xtest = X, XK, xtest
                   self.d = xdisplay.Display(display)
                   self.root = self.d.screen().root
 
               def window(self, pids):
-                  # The program's own top window, mapped: by its _NET_WM_PID, else the only one named Alcyo.
                   pid_atom = self.d.intern_atom("_NET_WM_PID")
                   named = []
                   for w in self.root.query_tree().children:
@@ -752,15 +529,12 @@ jobs:
                   return (-at.x, -at.y, g.width, g.height)
 
               def fit(self, w):
-                  # At 0,0 and the screen's size, as a window manager would place it; then read again once it has settled.
                   w.configure(x=0, y=0, width=SCREEN[0], height=SCREEN[1])
                   self.d.sync()
                   time.sleep(2)
                   return self.place(w)
 
               def focus(self, w):
-                  # Raised, given the keyboard and said to be the active window, as a window manager would on opening it. True when
-                  # X took it, and the window has the focus after.
                   try:
                       w.configure(stack_mode=self.X.Above)
                       w.set_input_focus(self.X.RevertToParent, self.X.CurrentTime)
@@ -774,47 +548,21 @@ jobs:
                   except Exception:
                       return False
 
-              def has_focus(self, w):
-                  try:
-                      focus = self.d.get_input_focus().focus
-                      return getattr(focus, "id", focus) == w.id
-                  except Exception:
-                      return None
-
-              def window_grey(self, w):
-                  # The window's own pixels, read once, as the range of grey in them (every fourth pixel each way): whether it
-                  # draws at all, apart from what the screen shows. Numbers only.
-                  try:
-                      g = w.get_geometry()
-                      image = w.get_image(0, 0, g.width, g.height, self.X.ZPixmap, 0xFFFFFFFF)
-                      raw = image.data if isinstance(image.data, bytes) else bytes(image.data, "latin-1")
-                      if len(raw) != g.width * g.height * 4:
-                          return {"depth": image.depth, "bytes": len(raw)}
-                      greys = [(299 * raw[i + 2] + 587 * raw[i + 1] + 114 * raw[i]) // 1000 for y in range(0, g.height, 4) for i in range((y * g.width) * 4, (y * g.width + g.width) * 4, 16)]
-                      return {"size": [g.width, g.height], "min": min(greys), "max": max(greys), "mean": round(sum(greys) / len(greys))}
-                  except Exception as e:
-                      return {"error": type(e).__name__}
+              def key(self, name):
+                  # A key pressed and let go, as from a keyboard (XTest): "space", "Escape".
+                  code = self.d.keysym_to_keycode(self.XK.string_to_keysym(name))
+                  for kind in (self.X.KeyPress, self.X.KeyRelease):
+                      self.xtest.fake_input(self.d, kind, code)
+                      self.d.sync()
+                      time.sleep(0.1)
 
               def pixels(self):
-                  # Four bytes a pixel, blue, green, red and one unused, as a 24-bit screen gives them; anything else is said
-                  # (`image`) and read as nothing rather than misread.
                   w, h = SCREEN
                   image = self.root.get_image(0, 0, w, h, self.X.ZPixmap, 0xFFFFFFFF)
                   raw = image.data if isinstance(image.data, bytes) else bytes(image.data, "latin-1")
-                  self.image = {"depth": image.depth, "bytes": len(raw), "per_pixel": round(len(raw) / (w * h), 2)}
-                  return raw if len(raw) == w * h * 4 else bytes(w * h * 4)
-
-              def click(self, x, y):
-                  for kind, arg in ((self.X.MotionNotify, None), (self.X.ButtonPress, 1), (self.X.ButtonRelease, 1)):
-                      if arg is None:
-                          self.xtest.fake_input(self.d, kind, x=x, y=y)
-                      else:
-                          self.xtest.fake_input(self.d, kind, arg)
-                      self.d.sync()
-                      time.sleep(0.15)
+                  return raw if len(raw) == w * h * 4 else None
 
               def close(self, w):
-                  # WM_DELETE_WINDOW, as a window manager's close button sends it; only if the window asks for it.
                   from Xlib import protocol
                   protocols, delete = self.d.intern_atom("WM_PROTOCOLS"), self.d.intern_atom("WM_DELETE_WINDOW")
                   if delete not in (w.get_wm_protocols() or []):
@@ -824,313 +572,218 @@ jobs:
                   return True
 
 
-          def dark(px, width, x, y):
-              i = (y * width + x) * 4
-              return max(px[i], px[i + 1], px[i + 2]) < 70
-
-
-          def shifted(box, at):
-              return (box[0] + at[0], box[1] + at[1], box[2] + at[0], box[3] + at[1])
-
-
-          def placed_well(place):
-              return abs(place[0]) <= SLACK and abs(place[1]) <= SLACK and tuple(place[2:]) == SCREEN
-
-
-          def white(px, width, x, y):
-              i = (y * width + x) * 4
-              return min(px[i], px[i + 1], px[i + 2]) >= WHITE
-
-
-          def veiled(px, width, x, y):
-              i = (y * width + x) * 4
-              return VEIL[0] <= min(px[i], px[i + 1], px[i + 2]) and max(px[i], px[i + 1], px[i + 2]) < VEIL[1]
-
-
-          def dialog_probe(px, width, height):
-              # The rows that are mostly white, in their longest run (a hairline or two across it allowed); its left and right
-              # where the white ends, alike on most rows; the dimmed window round it. Returns the dialog (left, top, right,
-              # bottom) or None, and what was seen on the way, numbers only: why none, the white block, its veil.
-              seen = {"white_rows": 0, "white_block": None, "veil_share": None, "why": None}
-              rows = [y for y in range(height) if sum(1 for x in range(0, width, 2) if white(px, width, x, y)) >= DIALOG_W[0] // 4]
-              seen["white_rows"] = len(rows)
-              runs, start, last = [], None, None
-              for y in rows:
-                  if start is None or y - last > 4:
-                      if start is not None:
-                          runs.append((start, last))
-                      start = y
-                  last = y
-              if start is not None:
-                  runs.append((start, last))
-              if not runs:
-                  seen["why"] = "no-white-rows"
-                  return None, seen
-              top, bottom = max(runs, key=lambda r: r[1] - r[0])
-              seen["white_block"] = [None, top, None, bottom]
-              if bottom - top < 150:
-                  seen["why"] = "white-too-short"
-                  return None, seen
-              lefts, rights = [], []
-              for k in range(1, 10):
-                  y = top + (bottom - top) * k // 10
-                  xs = [x for x in range(width) if white(px, width, x, y)]
-                  if xs:
-                      lefts.append(xs[0])
-                      rights.append(xs[-1])
-              if len(lefts) < 7:
-                  seen["why"] = "white-rows-uneven"
-                  return None, seen
-              left, right = sorted(lefts)[len(lefts) // 2], sorted(rights)[len(rights) // 2]
-              seen["white_block"] = [left, top, right, bottom]
-              if bottom - top + 1 > 0.95 * height:
-                  seen["why"] = "white-full-height"
-              if sum(1 for a, b in zip(lefts, rights) if abs(a - left) <= 2 and abs(b - right) <= 2) < 7:
-                  seen["why"] = seen["why"] or "white-edges-uneven"
-                  return None, seen
-              if not DIALOG_W[0] <= right - left + 1 <= DIALOG_W[1]:
-                  seen["why"] = seen["why"] or ("white-too-narrow" if right - left + 1 < DIALOG_W[0] else "white-too-wide")
-                  return None, seen
-              around = [(left - 12, top + (bottom - top) * k // 10) for k in range(1, 10)] + [(right + 12, top + (bottom - top) * k // 10) for k in range(1, 10)]
-              around += [(left + (right - left) * k // 10, y) for k in range(1, 10) for y in (top - 12, bottom + 12)]
-              around = [(x, y) for x, y in around if 0 <= x < width and 0 <= y < height]
-              share = sum(1 for x, y in around if veiled(px, width, x, y)) / len(around) if around else 0.0
-              seen["veil_share"] = round(share, 2)
-              if share < 0.8:
-                  seen["why"] = "no-veil-round-it"
-                  return None, seen
-              seen["why"] = None
-              return (left, top, right, bottom), seen
-
-
-          def dialog_in(px, width, height):
-              return dialog_probe(px, width, height)[0]
-
-
-          GRID = (64, 40)
-
-
-          def screen_digest(px, width, height):
-              # The screen as GRID cells of grey, each its mean brightness in ten steps ("0" black .. "9" white), one string a
-              # row: a synthetic screen's shape, no picture. With it, shares of white, dark and veil grey, and a reading.
+          def grid(px):
+              # The screen as GRID cells of grey in ten steps: its shape, no picture.
+              width, height = SCREEN
               cw, ch = width // GRID[0], height // GRID[1]
-              rows, white_n, dark_n, veil_n, total, luma_sum = [], 0, 0, 0, 0, 0
+              rows = []
               for gy in range(GRID[1]):
                   row = []
                   for gx in range(GRID[0]):
-                      cell = 0
-                      n = 0
+                      cell = n = 0
                       for y in range(gy * ch, gy * ch + ch, 4):
                           for x in range(gx * cw, gx * cw + cw, 4):
                               i = (y * width + x) * 4
-                              b, g, r = px[i], px[i + 1], px[i + 2]
-                              lo, hi = min(b, g, r), max(b, g, r)
-                              luma = (299 * r + 587 * g + 114 * b) // 1000
-                              cell += luma
+                              cell += (299 * px[i + 2] + 587 * px[i + 1] + 114 * px[i]) // 1000
                               n += 1
-                              white_n += lo >= WHITE
-                              dark_n += hi < 70
-                              veil_n += VEIL[0] <= lo and hi < VEIL[1]
-                      luma_sum += cell
-                      total += n
                       row.append(str(min(9, cell // n * 10 // 256)))
                   rows.append("".join(row))
-              mean = luma_sum / total
-              shares = {"white": round(white_n / total, 3), "dark": round(dark_n / total, 3), "veil": round(veil_n / total, 3), "mean_luma": round(mean)}
-              reading = "all-black" if mean < 8 else "all-white" if mean > 250 else "mostly-dark" if shares["dark"] > 0.5 else "no-white" if shares["white"] < 0.01 else "light"
-              return rows, shares, reading
+              return rows
 
 
-          def same_screen(a, b):
-              # Alike but for a few cells (a blinking caret, a spinner).
-              return a is not None and b is not None and sum(1 for ra, rb in zip(a, b) for ca, cb in zip(ra, rb) if ca != cb) <= GRID[0] * GRID[1] // 100
+          def apart(a, b):
+              # The share of cells that differ; 1 when either is missing.
+              if not a or not b:
+                  return 1.0
+              return sum(1 for ra, rb in zip(a, b) for ca, cb in zip(ra, rb) if ca != cb) / (GRID[0] * GRID[1])
 
 
-          def find_form(px, width, height):
-              # The dialog, and in its lower right the dark boxes there: those like the Import button kept. The boxes near in
-              # size are said too (their edges only), to tell why none or several were taken.
-              dialog, probe = dialog_probe(px, width, height)
-              found = {"dialog": dialog, "probe": probe, "candidates": [], "button": None}
-              if not found["dialog"]:
-                  return found
-              left, top, right, bottom = found["dialog"]
-              x0, y0, x1, y1 = max(left, right - 300), max(top, bottom - 90), right, bottom
-              seen, kept = set(), []
-              for y in range(y0, y1 + 1):
-                  for x in range(x0, x1 + 1):
-                      if (x, y) in seen or not dark(px, width, x, y):
-                          continue
-                      todo, part = [(x, y)], []
-                      seen.add((x, y))
-                      while todo:
-                          a, b = todo.pop()
-                          part.append((a, b))
-                          for c, e in ((a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)):
-                              if x0 <= c <= x1 and y0 <= e <= y1 and (c, e) not in seen and dark(px, width, c, e):
-                                  seen.add((c, e))
-                                  todo.append((c, e))
-                      l, t, r, btm = min(p[0] for p in part), min(p[1] for p in part), max(p[0] for p in part), max(p[1] for p in part)
-                      w, h = r - l + 1, btm - t + 1
-                      if h < 16 or w < 24:
-                          continue
-                      found["candidates"].append((l, t, r, btm))
-                      fill = len(part) / (w * h)
-                      if (
-                          BUTTON_H[0] <= h <= BUTTON_H[1]
-                          and BUTTON_W[0] <= w <= BUTTON_W[1]
-                          and BUTTON_RIGHT[0] <= right - r <= BUTTON_RIGHT[1]
-                          and BUTTON_FOOT[0] <= bottom - btm <= BUTTON_FOOT[1]
-                          and 0.6 <= fill <= 0.97
-                          and white(px, width, r + 4, (t + btm) // 2)
-                          and white(px, width, (l + r) // 2, btm + 4)
-                      ):
-                          kept.append((l, t, r, btm))
-              if len(kept) == 1:
-                  found["button"] = kept[0]
-              found["matches"] = len(kept)
-              return found
+          def png(path, px):
+              # The screen as a PNG, made here (zlib): only a synthetic meeting is on it, nothing said, no one's words.
+              width, height = SCREEN
+              raw = bytearray()
+              for y in range(height):
+                  row = px[y * width * 4:(y + 1) * width * 4]
+                  rgb = bytearray(width * 3)
+                  rgb[0::3], rgb[1::3], rgb[2::3] = row[2::4], row[1::4], row[0::4]
+                  raw += b"\x00" + rgb
+              def chunk(kind, data):
+                  return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+              with open(path, "wb") as f:
+                  f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(raw), 6)) + chunk(b"IEND", b""))
 
 
-          def ink_in(px, width, box=TRANSCRIPT, at=(0, 0)):
-              box = shifted(box, at)
-              return sum(1 for y in range(box[1], box[3], 2) for x in range(box[0], box[2], 2) if dark(px, width, x, y))
-
-
-          def ink_rows(px, width, box=TRANSCRIPT, at=(0, 0), bands=BANDS):
-              # The transcript's dark ink in `bands` rows, top to bottom: where lines are, not what they say.
-              box = shifted(box, at)
-              h = (box[3] - box[1]) // bands
-              return [sum(1 for y in range(box[1] + k * h, box[1] + (k + 1) * h, 2) for x in range(box[0], box[2], 2) if dark(px, width, x, y)) for k in range(bands)]
-
-
-          def transcript_mask(px, width, box=TRANSCRIPT, at=(0, 0)):
-              # The transcript column's writing as a set of points (relative to the column), with its paper, its ink's
-              # brightness and its lines (bands of rows with ink). For comparing, in memory; never written out.
-              l, t, r, b = shifted(box, at)
-              l, t, r, b = l + MASK_TRIM, t + MASK_TRIM, r - MASK_TRIM_RIGHT, b - MASK_TRIM
-              w, h = r - l, b - t
-              luma = []
-              for y in range(t, b):
-                  row = px[(y * width + l) * 4:(y * width + r) * 4]
-                  luma.append([(299 * row[i + 2] + 587 * row[i + 1] + 114 * row[i]) // 1000 for i in range(0, len(row), 4)])
-              sample = sorted(v for row in luma[::4] for v in row[::4])
-              paper = sample[len(sample) // 2]
-              ink = {(x, y) for y in range(h) for x in range(w) if luma[y][x] <= paper - TEXT_CONTRAST}
-              # A row or column inked across most of the column is a rule or a border: not writing.
-              rows, cols = [0] * h, [0] * w
-              for x, y in ink:
-                  rows[y] += 1
-                  cols[x] += 1
-              ink = {(x, y) for x, y in ink if rows[y] <= w // 2 and cols[x] <= h // 2}
-              rows = [0] * h
-              for x, y in ink:
-                  rows[y] += 1
-              lines, start, last = [], None, None
-              for y in range(h):
-                  if rows[y] >= 2:
-                      if start is None or y - last > 4:
-                          if start is not None and last - start >= 3:
-                              lines.append((start, last))
-                          start = y
-                      last = y
-              if start is not None and last - start >= 3:
-                  lines.append((start, last))
-              dark_ = sorted(luma[y][x] for x, y in list(ink)[:20000])
-              ink_luma = dark_[len(dark_) // 2] if dark_ else paper
-              return {"ink": ink, "paper": paper, "contrast": paper - ink_luma, "lines": lines, "size": (w, h)}
-
-
-          def mask_summary(m):
-              # Numbers only: how much writing, how many lines over how tall, its paper and contrast.
-              span = m["lines"][-1][1] - m["lines"][0][0] if m["lines"] else 0
-              return {"ink": len(m["ink"]), "lines": len(m["lines"]), "span": span, "paper": m["paper"], "contrast": m["contrast"]}
-
-
-          def compare_transcripts(ref, now, covered=False):
-              # Whether `now` shows the very writing of `ref`: the same strokes where they were (moved a little at most, on
-              # paper a little lighter or darker), most of its lines over most of its height, as clearly, on clear paper and
-              # nothing over it. Numbers and the first reason it is not, if it is not; nothing of what it says.
-              R, N = ref["ink"], now["ink"]
-              out = {"ref": mask_summary(ref), "now": mask_summary(now), "shift": None, "recall": 0.0, "precision": 0.0, "lines_matched": 0, "span_matched": 0, "same": False, "why": None}
-              rs = out["ref"]
-
-              def no(why):
-                  out["why"] = why
-                  return out
-
-              if len(R) < SAME["min_ink"] or rs["lines"] < SAME["min_lines"] or rs["span"] < SAME["min_span"] or ref["contrast"] < SAME["min_contrast"]:
-                  return no("import-transcript-too-little-to-compare")
-              if covered:
-                  return no("dialog-over-it")
-              if now["paper"] < SAME["paper_min"] or abs(now["paper"] - ref["paper"]) > SAME["paper_diff"]:
-                  return no("paper-dimmed-or-other")
-              if len(N) < SAME["ink_share"] * len(R):
-                  return no("too-little-ink")
-              # Moved: rows and columns lined up first, then the point either way that matches best.
-              w, h = ref["size"]
-
-              def profile(points, axis, n):
-                  c = [0] * n
-                  for p in points:
-                      if 0 <= p[axis] < n:
-                          c[p[axis]] += 1
-                  return c
-
-              def best(a, b):
-                  return max(range(-MAX_SHIFT, MAX_SHIFT + 1), key=lambda d: sum(a[i] * b[i + d] for i in range(len(a)) if 0 <= i + d < len(b)))
-
-              dx0, dy0 = best(profile(R, 0, w), profile(N, 0, w)), best(profile(R, 1, h), profile(N, 1, h))
-              near = lambda points: {(x + i, y + j) for x, y in points for i in (-1, 0, 1) for j in (-1, 0, 1)}
-              N1 = near(N)
-              # Best by points within one of a stroke, then by points exactly on one.
-              dx, dy = max(((dx0 + i, dy0 + j) for i in (-1, 0, 1) for j in (-1, 0, 1)), key=lambda d: (sum(1 for x, y in R if (x + d[0], y + d[1]) in N1), sum(1 for x, y in R if (x + d[0], y + d[1]) in N)))
-              R1 = near((x + dx, y + dy) for x, y in R)
-              out["shift"] = [dx, dy]
-              out["recall"] = round(sum(1 for x, y in R if (x + dx, y + dy) in N1) / len(R), 3)
-              out["precision"] = round(sum(1 for q in N if q in R1) / len(N), 3)
-              matched = [(a, b) for a, b in ref["lines"] if (lambda pts: pts and sum(1 for x, y in pts if (x + dx, y + dy) in N1) / len(pts) >= SAME["line_recall"])([q for q in R if a <= q[1] <= b])]
-              out["lines_matched"] = len(matched)
-              out["span_matched"] = matched[-1][1] - matched[0][0] if matched else 0
-              if out["recall"] < SAME["recall"]:
-                  return no("strokes-not-where-they-were")
-              if out["precision"] < SAME["precision"]:
-                  return no("other-writing")
-              if len(matched) < max(SAME["min_lines"], SAME["lines"] * rs["lines"]) or out["span_matched"] < SAME["span"] * rs["span"]:
-                  return no("lines-missing")
-              if now["contrast"] < SAME["contrast"] * ref["contrast"]:
-                  return no("faint")
-              out["same"] = True
-              return out
-
-
-          def look_at(screen, win, at, reference=None):
-              # What the screen and the window show now, as numbers; with the import's transcript, whether it is that one shown
-              # again. Its mask goes back with it, for the caller to keep in memory.
-              px = screen.pixels()
-              grid, shares, reading = screen_digest(px, SCREEN[0], SCREEN[1])
-              mask = transcript_mask(px, SCREEN[0], at=at)
-              look = {"ink": ink_in(px, SCREEN[0], at=at), "transcript_rows": ink_rows(px, SCREEN[0], at=at), "transcript": mask_summary(mask), "reading": reading, "shares": shares, "grid": grid, "image": getattr(screen, "image", None), "window_grey": screen.window_grey(win), "focused": screen.has_focus(win)}
-              if reference is not None:
-                  look["same_as_import"] = compare_transcripts(reference, mask, covered=dialog_in(px, SCREEN[0], SCREEN[1]) is not None)
-              return look, mask
-
-
-          def meeting_files(data, mid):
-              # The meeting's own files, by its id, where the program keeps them.
-              return [f for f in (os.path.join(data, sub, mid + ".json") for sub in ("meetings", os.path.join("meetings", "v2"))) if os.path.isfile(f)]
-
-
-          def offline():
-              # Nothing but this machine: no route out (the step runs this in a network namespace with loopback alone).
+          def decode(path):
+              # ffmpeg's own Opus decoder, mono 48 kHz s16: samples, and their loudness (RMS); None when it fails or says why.
               try:
-                  socket.create_connection(("1.1.1.1", 443), timeout=3).close()
-                  return False
-              except OSError:
-                  return True
+                  done = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-c:a", "opus", "-i", path, "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", "-f", "s16le", "-"], capture_output=True, timeout=120)
+              except (OSError, subprocess.TimeoutExpired):
+                  return None
+              if done.returncode != 0 or done.stderr.strip() or len(done.stdout) % 2:
+                  return None
+              s = array.array("h")
+              s.frombytes(done.stdout)
+              rms = (sum(v * v for v in s[::16]) / max(1, len(s[::16]))) ** 0.5 / 32768 if s else 0.0
+              return {"samples": len(s), "secs": round(len(s) / 48000, 3), "rms": round(rms, 4)}
+
+
+          def prepare(root, voice, keep):
+              # Folders new for the run: the Chinese pack where the app keeps packs, chosen and told; English, light, Chinese
+              # heard, the sound kept or not; a first run done; ALSA's default routed to the run's PulseAudio.
+              data, config, home = os.path.join(root, "data"), os.path.join(root, "config"), os.path.join(root, "home")
+              for d in (os.path.join(data, "models"), config, home):
+                  os.makedirs(d)
+              shutil.copytree(voice, os.path.join(data, "models", "voice"))
+              with open(os.path.join(data, "models", "voice", "packs.json"), "w", encoding="utf-8") as f:
+                  json.dump({"wanted": ["zh"], "decided": True, "restoring": [], "told": True}, f)
+              look = {"enabled": False, "interfaceLanguage": "en", "appearance": "light", "speechLanguage": "zh", "keepAudio": keep, "diarize": False, "onboarded": True, "reduceMotion": True, "searchMeetings": False, "listen": "microphone"}
+              with open(os.path.join(config, "remote.json"), "w", encoding="utf-8") as f:
+                  json.dump(look, f)
+              open(os.path.join(data, "first-run-done"), "w").close()
+              with open(os.path.join(home, ".asoundrc"), "w") as f:
+                  f.write("pcm.!default { type pulse }\nctl.!default { type pulse }\n")
+              return data, config, home
+
+
+          def run(name, argv, package, env, screen, pulse, shots, logs, plan, reference=None):
+              # One start of the program: its window found and put at 0,0; then `plan` ("listen", "export" or "replay"); then
+              # closed as a window manager closes it, and gone with all it started.
+              r = {"why": []}
+              started = time.monotonic()
+              # What the program says stays in the run's folder, removed with it; never uploaded.
+              with open(os.path.join(logs, "out-%s.txt" % name), "wb") as out:
+                  p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+                  win, stopped, left = None, False, set()
+                  try:
+                      while p.poll() is None and win is None:
+                          if time.monotonic() - started > WINDOW_LIMIT:
+                              r["why"].append("no-window-in-%ds" % WINDOW_LIMIT)
+                              break
+                          try:
+                              win = screen.window(pids_of(p.pid, package))
+                          except Exception:
+                              win = None
+                          time.sleep(1)
+                      if win is not None:
+                          r["window"] = list(screen.fit(win))
+                          r["window_s"] = round(time.monotonic() - started)
+                          if abs(r["window"][0]) > SLACK or abs(r["window"][1]) > SLACK or tuple(r["window"][2:]) != SCREEN:
+                              r["why"].append("window-not-placed")
+                          r["focused"] = screen.focus(win)
+                          time.sleep(SETTLE)
+                          # Streams the program has open by itself, before anything is pressed: what listening and replay add to.
+                          r["streams_at_start"] = {"recording": pulse.count("source-outputs"), "playing": pulse.count("sink-inputs")}
+                          px = screen.pixels()
+                          r["grid_start"] = grid(px) if px else None
+                          if px:
+                              png(os.path.join(shots, "%s-start.png" % name), px)
+                          if plan == "listen":
+                              listen(r, screen, win, pulse)
+                          elif plan == "export":
+                              time.sleep(max(0, EARLY - SETTLE))
+                              early = screen.pixels()
+                              time.sleep(LATE - max(EARLY, SETTLE))
+                              late = screen.pixels()
+                              if late:
+                                  png(os.path.join(shots, "%s-%ds.png" % (name, LATE)), late)
+                              ge, gl = grid(early) if early else None, grid(late) if late else None
+                              r["export"] = {"changed_share": round(apart(ge, gl), 3), "apart_from_no_model_page": round(apart(gl, reference), 3)}
+                              if r["export"]["changed_share"] > STILL:
+                                  r["why"].append("export-panel-changed")
+                              if reference is None:
+                                  r["why"].append("no-model-page-not-seen-to-compare")
+                              elif r["export"]["apart_from_no_model_page"] < APART:
+                                  r["why"].append("export-looks-like-the-model-page")
+                          elif plan == "replay":
+                              seen = None
+                              while time.monotonic() - started < r["window_s"] + SETTLE + REPLAY_LIMIT and p.poll() is None:
+                                  if (pulse.count("sink-inputs") or 0) > (r["streams_at_start"]["playing"] or 0):
+                                      seen = round(time.monotonic() - started)
+                                      px = screen.pixels()
+                                      if px:
+                                          png(os.path.join(shots, "%s-playing.png" % name), px)
+                                      break
+                                  time.sleep(1)
+                              r["replay_playing_s"] = seen
+                              if seen is None:
+                                  r["why"].append("replay-not-heard")
+                          if p.poll() is None:
+                              if not screen.close(win):
+                                  r["why"].append("window-takes-no-wm-delete")
+                              else:
+                                  sent = time.monotonic()
+                                  while p.poll() is None and time.monotonic() - sent < CLOSE_LIMIT and time.monotonic() - started < RUN_LIMIT:
+                                      time.sleep(1)
+                                  r["close_s"] = round(time.monotonic() - sent)
+                                  if p.poll() is None:
+                                      r["why"].append("still-running-after-close")
+                      stopped = p.poll() is None
+                      if not stopped:
+                          time.sleep(3)
+                          left = pids_of(p.pid, package)
+                  finally:
+                      pulse.quiet()
+                      stop(p)
+                      for pid in pids_of(p.pid, package):
+                          try:
+                              os.kill(pid, signal.SIGKILL)
+                          except OSError:
+                              pass
+              code = p.returncode
+              r["exit"] = "stopped-by-check" if stopped else code if code is not None and code >= 0 else "signal-%d" % -(code or 0)
+              r["secs"] = round(time.monotonic() - started)
+              r["left_behind"] = len(left)
+              if not stopped and code != 0:
+                  r["why"].append("exit-%s" % r["exit"])
+              if left:
+                  r["why"].append("processes-left-behind")
+              return r
+
+
+          def listen(r, screen, win, pulse):
+              # The board-model page put away (Escape); Space to listen, told by a recording stream on the server; the tone for
+              # LISTEN seconds; Space again, and no stream.
+              screen.focus(win)
+              screen.key("Escape")
+              time.sleep(1)
+              base = r["recording_before"] = pulse.count("source-outputs") or 0
+              pulse.play()
+              began = None
+              for ask in range(1, ASKS + 1):
+                  if (pulse.count("source-outputs") or 0) > base:
+                      began = time.monotonic()
+                      break
+                  screen.focus(win)
+                  screen.key("space")
+                  r["asks"] = ask
+                  t = time.monotonic()
+                  while time.monotonic() - t < ASK_WAIT:
+                      if (pulse.count("source-outputs") or 0) > base:
+                          began = time.monotonic()
+                          break
+                      time.sleep(0.5)
+                  if began:
+                      break
+              if not began:
+                  r["why"].append("listening-not-started")
+                  return
+              time.sleep(LISTEN)
+              r["listened_s"] = round(time.monotonic() - began, 1)
+              screen.focus(win)
+              screen.key("space")
+              t = time.monotonic()
+              while time.monotonic() - t < STOP_LIMIT and (pulse.count("source-outputs") or 0) > base:
+                  time.sleep(0.5)
+              r["stopped_in_s"] = round(time.monotonic() - t, 1)
+              pulse.quiet()
+              if (pulse.count("source-outputs") or 0) > base:
+                  r["why"].append("listening-not-stopped")
+              # The last of it heard before the close (the program waits for it too).
+              time.sleep(5)
 
 
           def main():
-              program, package, wav, voice, model, display, root, out_json = sys.argv[1:9]
+              program, package, voice, display, root, out_json, shots = sys.argv[1:8]
               package = os.path.realpath(package)
               result = {"ok": False, "why": []}
 
@@ -1138,61 +791,22 @@ jobs:
                   result["ok"] = not result["why"]
                   with open(out_json, "w", encoding="utf-8") as f:
                       json.dump(result, f, ensure_ascii=False, indent=1)
-                  print("import %s" % ("ok" if result["ok"] else "FAILED " + ",".join(result["why"])))
+                  print("sound-only %s" % ("ok" if result["ok"] else "FAILED " + ",".join(result["why"])))
                   sys.exit(0 if result["ok"] else 1)
 
               result["offline"] = offline()
               if not result["offline"]:
                   result["why"].append("network-reachable")
                   finish()
-              data, config, home = os.path.join(root, "data"), os.path.join(root, "config"), os.path.join(root, "home")
-              for d in (os.path.join(data, "models"), config, home):
-                  os.makedirs(d)
-              # The Chinese pack where the app keeps the packs it downloads, chosen and told: nothing more is wanted, nothing
-              # fetched (crates/models voice/mod.rs: Choice in packs.json; a file there of the catalogue's size is usable).
-              shutil.copytree(voice, os.path.join(data, "models", "voice"))
-              with open(os.path.join(data, "models", "voice", "packs.json"), "w", encoding="utf-8") as f:
-                  json.dump({"wanted": ["zh"], "decided": True, "restoring": [], "told": True}, f)
-              placed_voice = {os.path.join(d, n): sha_of(os.path.join(d, n)) for d, _, names in os.walk(os.path.join(data, "models", "voice")) for n in names if not n.endswith(".json")}
-              placed = os.path.join(data, "models", MODEL_FILE)
-              try:
-                  os.link(model, placed)
-              except OSError:
-                  shutil.copyfile(model, placed)
-              skip = {(os.stat(placed).st_dev, os.stat(placed).st_ino)} | {(os.stat(p).st_dev, os.stat(p).st_ino) for p in placed_voice}
-              # The recording, in a folder of its own outside the app's; checked unchanged at the end.
-              given = os.path.join(root, "in", "qa-public-voice32.wav")
-              os.makedirs(os.path.dirname(given))
-              shutil.copyfile(wav, given)
-              given_sha = sha_of(given)
-              # English, light, the local model, white paper and black ink, Shouji's hand; Chinese heard (with English, which
-              # the same pack hears); the recording kept; no speakers told apart (that pack is not here, and not wanted).
-              look = {"enabled": False, "interfaceLanguage": "en", "appearance": "light", "speechLanguage": "zh", "keepAudio": True, "diarize": False, "boardLook": "mono", "chineseHand": "shouji", "onboarded": True, "reduceMotion": True, "searchMeetings": False}
-              with open(os.path.join(config, "remote.json"), "w", encoding="utf-8") as f:
-                  json.dump(look, f)
-              # A first run done before, as on the desktop the button was measured on (crates/ui app.rs: first-run-done).
-              open(os.path.join(data, "first-run-done"), "w").close()
-              # Sound played goes nowhere: ALSA's null device, in this run's own home.
-              with open(os.path.join(home, ".asoundrc"), "w") as f:
-                  f.write("pcm.!default { type null }\nctl.!default { type hw card 0 }\n")
-              env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "TZ")}
-              env.update(HOME=home, ALCYO_DATA=data, ALCYO_CONFIG=config, DISPLAY=display, LANG="C.UTF-8", LIBGL_ALWAYS_SOFTWARE="1", GALLIUM_DRIVER="llvmpipe", XDG_RUNTIME_DIR=home)
-              # Drawn with Mesa's software OpenGL (llvmpipe), as on the desktop the form was seen on, not lavapipe's Vulkan, which
-              # wgpu prefers and which showed Xvfb nothing but black (run 50507859609): the program's Vulkan loader is pointed,
-              # by both its old and new names, at a folder of no drivers made new for this run. Nothing of the system's changed.
-              no_vulkan = tempfile.mkdtemp(prefix="no-vulkan.", dir=home)
-              env.update(VK_ICD_FILENAMES=no_vulkan, VK_DRIVER_FILES=no_vulkan)
-              result["graphics"] = {"opengl": "mesa-llvmpipe", "vulkan_drivers": len(os.listdir(no_vulkan))}
-              holder = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-              try:
-                  holder.bind(("127.0.0.1", HELD))
-                  holder.listen(8)
-              except OSError:
-                  result["why"].append("port-%d-not-free-to-hold" % HELD)
-                  finish()
-              held_inode = socket_inodes([os.getpid()])
+              os.makedirs(root)
+              os.makedirs(shots, exist_ok=True)
+              pulse = Pulse(root)
               x = subprocess.Popen(["Xvfb", display, "-screen", "0", "%dx%dx24" % SCREEN, "-nolisten", "tcp"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
               try:
+                  result["pulse"] = {"ready": pulse.ok, "recording_streams": pulse.count("source-outputs"), "playing_streams": pulse.count("sink-inputs")}
+                  if not pulse.ok:
+                      result["why"].append("pulseaudio-not-ready")
+                      finish()
                   for _ in range(100):
                       if os.path.exists("/tmp/.X11-unix/X" + display.lstrip(":")):
                           break
@@ -1201,336 +815,80 @@ jobs:
                       result["why"].append("no-x-server")
                       finish()
                   time.sleep(1)
-                  try:
-                      screen = Screen(display)
-                  except Exception as e:
-                      result["why"].append("screen-unreadable:" + type(e).__name__)
-                      finish()
-                  result["import"] = run(program, package, [program, "--import", given], root, env, held_inode, screen, data, first=True)
-                  # The import's transcript as it closed, kept in memory only, to be found again after the second start.
-                  reference = result["import"].pop("_reference", None)
-                  found, _ = meetings_in(data)
-                  ids = [i for i, m in found.items() if isinstance(m.get("imported"), dict)]
-                  before = content_of(found[ids[0]]) if len(ids) == 1 else None
-                  if len(ids) == 1:
-                      # What the second start is given and finds: the id as its file is named, the file there, and nothing of the
-                      # first start still running. Counts only; the id is not written out.
-                      files = meeting_files(data, ids[0])
-                      result["reopen_input"] = {"argv": ["<program>", "--open", "<meeting id>"], "files": len(files), "kb": [round(os.path.getsize(f) / 1024) for f in files], "package_processes_before": len(ours(-1, package))}
-                      result["reopen"] = run(program, package, [program, "--open", ids[0]], root, env, held_inode, screen, data, first=False, reference=reference)
-                      result["reopen_input"]["files_after"] = len(meeting_files(data, ids[0]))
+                  screen = Screen(display)
+
+                  def env_for(data, config, home):
+                      env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+                      env.update(HOME=home, ALCYO_DATA=data, ALCYO_CONFIG=config, DISPLAY=display, LANG="C.UTF-8", LIBGL_ALWAYS_SOFTWARE="1", GALLIUM_DRIVER="llvmpipe", XDG_RUNTIME_DIR=pulse.runtime, PULSE_SERVER=pulse.env["PULSE_SERVER"])
+                      # Mesa's software OpenGL, as the import check found Xvfb black with lavapipe's Vulkan.
+                      no_vulkan = tempfile.mkdtemp(prefix="no-vulkan.", dir=home)
+                      env.update(VK_ICD_FILENAMES=no_vulkan, VK_DRIVER_FILES=no_vulkan)
+                      return env
+
+                  # B: the sound not kept. Its first screen, the empty meeting with no board model, is the page A must not show.
+                  b_data, b_config, b_home = prepare(os.path.join(root, "b"), voice, keep=False)
+                  result["b"] = run("b", [program], package, env_for(b_data, b_config, b_home), screen, pulse, shots, root, "listen")
+                  no_model_page = result["b"].pop("grid_start", None)
+                  found, bad = meetings_in(b_data)
+                  result["b"]["meetings"], result["b"]["unreadable"], result["b"]["sound_files"] = len(found), bad, len(sound_files(b_data))
+                  if found or bad:
+                      result["b"]["why"].append("meeting-saved-with-sound-off")
+                  if result["b"]["sound_files"]:
+                      result["b"]["why"].append("sound-kept-with-sound-off")
+
+                  # A: as a new install has it, the sound kept.
+                  a_data, a_config, a_home = prepare(os.path.join(root, "a"), voice, keep=True)
+                  a_env = env_for(a_data, a_config, a_home)
+                  result["a"] = run("a", [program], package, a_env, screen, pulse, shots, root, "listen")
+                  result["a"].pop("grid_start", None)
+                  found, bad = meetings_in(a_data)
+                  files = sound_files(a_data)
+                  a = result["a"]
+                  a.update(meetings=len(found), unreadable=bad, sound_files=len(files))
+                  if len(found) != 1 or bad:
+                      a["why"].append("not-one-meeting")
+                  else:
+                      (mid, m), = found.items()
+                      lines = [l for l in m.get("lines") or [] if isinstance(l, dict) and not l.get("deleted") and l.get("mergedInto") is None]
+                      graph = m.get("graph") if isinstance(m.get("graph"), dict) else {}
+                      audio = [e for e in m.get("audio") or [] if isinstance(e, dict)]
+                      a["meeting"] = {"lines": len(lines), "nodes": len(graph.get("nodes") or []), "audio_entries": len(audio), "heard": [e.get("heard") for e in audio], "ms": [e.get("ms") for e in audio], "recorded_ms": m.get("recordedMs")}
+                      if lines:
+                          a["why"].append("lines-heard-in-a-tone")
+                      if graph.get("nodes"):
+                          a["why"].append("board-drawn")
+                      if len(audio) != 1 or audio[0].get("heard") is not True or not (isinstance(audio[0].get("ms"), (int, float)) and audio[0]["ms"] > 0):
+                          a["why"].append("sound-not-entered-as-kept")
+                      own = os.path.join(a_data, "meetings", "v2", mid)
+                      if len(files) != 1 or os.path.dirname(files[0]) != own or (audio and os.path.basename(files[0]) != audio[0].get("file")):
+                          a["why"].append("not-one-sound-file-of-the-meeting")
+                      elif audio:
+                          d = decode(files[0])
+                          a["decoded"] = d
+                          if d is None or d["samples"] == 0:
+                              a["why"].append("sound-not-decoded")
+                          elif isinstance(audio[0].get("ms"), (int, float)) and abs(d["secs"] - audio[0]["ms"] / 1000) > LENGTH_SLACK:
+                              a["why"].append("decoded-length-not-as-entered")
+                      if not a["why"]:
+                          # Opened again: its Export panel stays, and the model's page does not cover it.
+                          result["a_export"] = run("a-export", [program, "--open", mid, "--panel", "export"], package, a_env, screen, pulse, shots, root, "export", reference=no_model_page)
+                          result["a_export"].pop("grid_start", None)
+                          # And again to replay it: the sound plays.
+                          result["a_replay"] = run("a-replay", [program, "--open", mid, "--replay"], package, a_env, screen, pulse, shots, root, "replay")
+                          result["a_replay"].pop("grid_start", None)
+                          still, _ = meetings_in(a_data)
+                          result["a_after"] = {"meetings": len(still), "sound_files": len(sound_files(a_data))}
+                          if len(still) != 1 or len(sound_files(a_data)) != 1:
+                              result["why"].append("a:changed-by-reopening")
+                  for name in ("b", "a", "a_export", "a_replay"):
+                      if isinstance(result.get(name), dict):
+                          result["why"] += ["%s:%s" % (name, w) for w in result[name].pop("why")]
+                  if "a_export" not in result:
+                      result["why"].append("a:not-reopened")
               finally:
                   stop(x)
-                  holder.close()
-              others = [r for r in tcp() if r[0] == HELD and r[2] == "0A"]
-              for name in ("import", "reopen"):
-                  r = result.get(name)
-                  if isinstance(r, dict):
-                      result["why"] += ["%s:%s" % (name, w) for w in r.pop("why")]
-              if "reopen" not in result:
-                  result["why"].append("not-reopened")
-              else:
-                  # Opened again, the very transcript the import showed is there to read, as the window closed
-                  # (`compare_transcripts`); else why not, as its first reason.
-                  same = ((result["reopen"].get("looks") or {}).get("close") or {}).get("same_as_import") or {}
-                  if not same.get("same"):
-                      result["why"].append("reopened-transcript-not-seen:%s" % (same.get("why") or "not-compared"))
-                  # And soon: seen alike at the look of 15 or of 45 seconds; the later looks are kept to tell why not.
-                  early = [(((result["reopen"].get("looks") or {}).get(k) or {}).get("same_as_import") or {}) for k in ("15s", "45s")]
-                  if not any(e.get("same") for e in early):
-                      result["why"].append("reopened-transcript-not-seen-by-45s:%s" % "/".join(e.get("why") or "not-looked" for e in early))
-              if others:
-                  result["why"].append("port-%d-listened-on-after" % HELD)
-              read_back(result, data, config, look, skip, placed_voice, before)
-              result["recording_given_unchanged"] = os.path.exists(given) and sha_of(given) == given_sha
-              if not result["recording_given_unchanged"]:
-                  result["why"].append("recording-given-changed")
+                  pulse.close()
               finish()
-
-
-          def run(program, package, argv, root, env, held_inode, screen, data, first, reference=None):
-              # One start of the program, watched once a second; on the first, the form's button found and clicked once, the
-              # import followed to its end; on both, the window closed as a window manager closes it, and the program gone.
-              r = {"why": []}
-              started = time.monotonic()
-              limit = LIMIT if first else REOPEN
-              peak, samples, cpu = 0, 0, 0.0
-              ports, touched = set(), 0
-              phase = "form" if first else "open"
-              seen_button, clicked_at, began_at, settled_at, close_sent, placed_at = None, None, None, None, None, None
-              last_digest, quiet_since, state = None, None, None
-              win, at = None, (0, 0)
-              stopped_by_check = False
-              still_grid, still_since = None, 0.0
-              with open(os.path.join(root, "out-%s.txt" % ("import" if first else "reopen")), "wb") as out:
-                  p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=root, env=env, start_new_session=True)
-                  try:
-                      while p.poll() is None:
-                          pids = ours(p.pid, package)
-                          mb = rss_mb(pids)
-                          if mb:
-                              samples += 1
-                              cpu = max(cpu, cpu_s(pids))
-                          peak = max(peak, mb)
-                          inodes = socket_inodes(pids)
-                          served = socket_inodes(model_servers(pids, package, p.pid))
-                          for lport, rport, st, inode in tcp():
-                              if inode in served and st == "0A":
-                                  ports.add(lport)
-                              if inode in inodes and st == "0A" and lport == HELD:
-                                  ports.add(lport)
-                              if (lport == HELD and st != "0A" and inode not in held_inode) or (rport == HELD and inode in inodes):
-                                  touched += 1
-                          now = time.monotonic() - started
-                          if peak > MEMORY_MB:
-                              r["why"].append("memory-over-%dMB,stopped" % MEMORY_MB)
-                              break
-                          if now > limit and phase != "closing":
-                              r["why"].append("%s-not-done-after-%ds,stopped" % (phase, limit))
-                              break
-                          if close_sent is not None and now - close_sent > 120:
-                              r["why"].append("still-running-120s-after-close,stopped")
-                              break
-                          if win is None and now > WINDOW_LIMIT:
-                              r["why"].append("no-window-in-%ds" % WINDOW_LIMIT)
-                              break
-                          if win is None:
-                              try:
-                                  win = screen.window(pids)
-                              except Exception:
-                                  win = None
-                              if win is not None:
-                                  r["window_as_opened"] = list(screen.place(win))
-                                  r["window"] = list(screen.fit(win))
-                                  r["focused"] = screen.focus(win)
-                                  if not placed_well(r["window"]):
-                                      r["why"].append("window-not-%dx%d-at-0-0" % SCREEN)
-                                      break
-                                  at, placed_at = tuple(r["window"][:2]), time.monotonic() - started
-                          elif phase == "form" and now - placed_at > FORM_LIMIT:
-                              r["why"].append("import-button-not-found-in-%ds" % FORM_LIMIT)
-                              break
-                          elif phase == "form":
-                              px = screen.pixels()
-                              form = find_form(px, SCREEN[0], SCREEN[1])
-                              # Numbers only, for why: how often looked, the dialog's and the boxes' edges as last seen.
-                              r["form_looks"] = r.get("form_looks", 0) + 1
-                              r["dialogs_seen"] = r.get("dialogs_seen", 0) + bool(form["dialog"])
-                              r["dialog"] = list(form["dialog"]) if form["dialog"] else r.get("dialog")
-                              r["button_candidates"] = [list(c) for c in form["candidates"][:6]]
-                              r["button_matches"] = form.get("matches", 0)
-                              r["dialog_probe"] = form["probe"]
-                              r["image"] = getattr(screen, "image", None)
-                              digest, shares, reading = screen_digest(px, SCREEN[0], SCREEN[1])
-                              r["screen"] = {"shares": shares, "reading": reading}
-                              # The screen as a grid of grey, when first looked at, a minute on and as last seen.
-                              grids = r.setdefault("screen_grids", {})
-                              grids.setdefault("first", digest)
-                              if now - placed_at >= 60 and "minute" not in grids:
-                                  grids["minute"] = digest
-                                  r["window_grey"] = screen.window_grey(win)
-                              grids["last"] = digest
-                              if form["dialog"] is None and same_screen(digest, still_grid):
-                                  if now - still_since >= FORM_STILL and now >= FORM_STILL_AFTER:
-                                      r["why"].append("form-not-shown-screen-still-%ds" % FORM_STILL)
-                                      break
-                              else:
-                                  still_grid, still_since = digest, now
-                              look_now = (form["dialog"], form["button"]) if form["button"] else None
-                              if look_now is not None and look_now == seen_button:
-                                  r["ink_before"] = ink_in(px, SCREEN[0], at=at)
-                                  l, t, rr, b = form["button"]
-                                  r["button"] = list(form["button"])
-                                  screen.click((l + rr) // 2, (t + b) // 2)
-                                  clicked_at, phase = now, "starting"
-                                  r["clicked_s"] = round(now)
-                              seen_button = look_now
-                          elif phase in ("starting", "importing", "open"):
-                              found, bad = meetings_in(data)
-                              ids = [i for i, m in found.items() if isinstance(m.get("imported"), dict)]
-                              m = found[ids[0]] if len(ids) == 1 else None
-                              if phase == "starting":
-                                  if m is not None:
-                                      phase, began_at = "importing", now
-                                  elif now - clicked_at > 60:
-                                      r["why"].append("no-import-60s-after-the-click")
-                                      break
-                              elif phase == "importing" and m is not None:
-                                  state = m["imported"].get("state")
-                                  d = drawing_of(shown(m))
-                                  digest = content_of(m)
-                                  if state in ("failed", "stopped", "later") or m["imported"].get("error"):
-                                      r["why"].append("import-%s" % (state if state in ("stopped", "later") else "failed"))
-                                      phase = "close"
-                                  elif state == "done" and not d["lines"]:
-                                      r["why"].append("import-done-with-nothing-heard")
-                                      phase = "close"
-                                  elif state == "done" and d["lines"] and not d["waiting"]:
-                                      if digest != last_digest or quiet_since is None:
-                                          quiet_since = now
-                                      elif now - quiet_since >= QUIET:
-                                          settled_at, phase = now, "close"
-                                  else:
-                                      quiet_since = None
-                                  last_digest = digest
-                              elif phase == "open":
-                                  looks = r.setdefault("looks", {})
-                                  due = [t for t in REOPEN_LOOKS if now >= t and "%ds" % t not in looks]
-                                  if due:
-                                      looks["%ds" % due[-1]], _ = look_at(screen, win, at, reference)
-                                  # Closed at 45 as before once its transcript shows again; else looked at again, to 180 at most.
-                                  if now > 45:
-                                      latest = looks[max(looks, key=lambda k: int(k[:-1]))] if looks else {}
-                                      if reference is None or (latest.get("same_as_import") or {}).get("same") or now >= REOPEN_LOOKS[-1]:
-                                          phase = "close"
-                          if phase == "close" and win is not None:
-                              look, mask = look_at(screen, win, at, None if first else reference)
-                              r.setdefault("looks", {})["close"] = look
-                              r["ink_at_close"] = look["ink"]
-                              if first:
-                                  r["_reference"] = mask
-                              if not screen.close(win):
-                                  r["why"].append("window-takes-no-wm-delete")
-                                  break
-                              close_sent, phase = now, "closing"
-                          time.sleep(1)
-                      # Still running here: the check stopped it (its reason is said); else it left by itself, and what it left is
-                      # looked at once the rest had time to go.
-                      stopped_by_check = p.poll() is None
-                      left, left_ports = set(), []
-                      if not stopped_by_check:
-                          time.sleep(3)
-                          left = ours(p.pid, package)
-                          left_ports = sorted({row[0] for row in tcp() if row[3] in socket_inodes(left) and row[2] == "0A"})
-                  finally:
-                      stop(p)
-                      # Nothing of it stays running, however the run ended: its model server too.
-                      rest = ours(p.pid, package)
-                      for pid in rest:
-                          try:
-                              os.kill(pid, signal.SIGKILL)
-                          except OSError:
-                              pass
-                      r["killed_after"] = len(rest)
-              code = p.returncode
-              r.update(exit="stopped-by-check" if stopped_by_check else code if code is not None and code >= 0 else "signal-%d" % -(code or 0), secs=round(time.monotonic() - started))
-              r["timing"] = {"click_s": clicked_at and round(clicked_at), "import_seen_s": began_at and round(began_at), "settled_s": settled_at and round(settled_at), "close_s": close_sent and round(close_sent)}
-              r["state_last_seen"] = state
-              r["memory"] = {"peak_mb": peak, "samples": samples} if samples else "not-observed"
-              r["cpu_s"] = round(cpu)
-              r["model_server_ports"] = sorted(q for q in ports if q != HELD)
-              r["port_18765"] = {"held": True, "connections_seen": touched, "listened_by_run": HELD in ports}
-              r["left_behind"] = {"processes": len(left), "listening": left_ports}
-              # Stopped by the check, its reason is said already; what follows from the stop is not said again.
-              if "window" not in r and not stopped_by_check:
-                  r["why"].append("no-window")
-              if first and clicked_at is None and not r["why"]:
-                  r["why"].append("import-button-not-confirmed")
-              if first and settled_at is None and not r["why"]:
-                  r["why"].append("import-not-settled")
-              if close_sent is None and not r["why"]:
-                  r["why"].append("not-closed")
-              if stopped_by_check:
-                  pass
-              elif isinstance(r["exit"], str):
-                  r["why"].append("crashed")
-              elif code != 0:
-                  r["why"].append("exit-code")
-              if touched or HELD in ports:
-                  r["why"].append("port-%d-used" % HELD)
-              if first and not r["model_server_ports"] and not stopped_by_check:
-                  r["why"].append("model-server-not-seen-on-another-port")
-              if left:
-                  r["why"].append("processes-left-behind")
-              return r
-
-
-          def read_back(result, data, config, look, skip, placed_voice, before):
-              found, bad = meetings_in(data)
-              imported = [m for m in found.values() if isinstance(m.get("imported"), dict)]
-              result["meetings"] = len(found)
-              result["meetings_unreadable"] = bad
-              result["other_meetings_with_lines"] = sum(1 for m in found.values() if not isinstance(m.get("imported"), dict) and shown(m))
-              if len(imported) != 1 or bad or result["other_meetings_with_lines"]:
-                  result["why"].append("meetings-saved")
-              m = imported[0] if len(imported) == 1 else {}
-              info = m.get("imported") or {}
-              result["imported"] = {"state": info.get("state"), "mode": info.get("mode"), "error": bool(info.get("error")), "seconds": info.get("seconds")}
-              if info.get("state") != "done" or info.get("error"):
-                  result["why"].append("import-not-done")
-              # Drawn while importing, the form's default with a board model (crates/ui import_audio.rs: Mode "draw").
-              if info.get("mode") != "draw":
-                  result["why"].append("not-drawn-while-importing")
-              lines = shown(m)
-              texts = [l.get("text") for l in lines if isinstance(l.get("text"), str)]
-              heard = "".join(texts)
-              result["transcript"] = {"lines": len(texts), "chars": len(heard), "topic_words_heard": sum(1 for w in TOPIC_WORDS if w in heard), "missing_spans": sum(1 for l in lines if l.get("missing") is not None or l.get("skipped"))}
-              if not texts or not result["transcript"]["topic_words_heard"]:
-                  result["why"].append("not-heard")
-              if result["transcript"]["missing_spans"]:
-                  result["why"].append("parts-not-heard")
-              result["drawing"] = drawing_of(lines)
-              if result["drawing"]["waiting"]:
-                  result["why"].append("lines-not-drawn")
-              if result["drawing"]["failed"]:
-                  result["why"].append("lines-failed")
-              nodes, edges = board_of(m)
-              result["board"] = {"nodes": len(nodes), "edges": len(edges), "pages": len(m.get("pages") or []) or 1}
-              if not nodes:
-                  result["why"].append("empty-board")
-              after = content_of(m) if m else None
-              result["unchanged_by_reopening"] = before is not None and after == before
-              if not result["unchanged_by_reopening"]:
-                  result["why"].append("meeting-changed-on-reopen")
-              # The recording kept with the meeting: there, and read to its end by ffmpeg, about as long as given.
-              kept = [os.path.join(d, n) for d, _, names in os.walk(os.path.join(data, "meetings")) for n in names if n.endswith(".opus") and m.get("id", "\0") in os.path.join(d, n)]
-              secs = None
-              if len(kept) == 1:
-                  probe = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", kept[0], "-f", "null", "-"], capture_output=True, timeout=120)
-                  dur = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", kept[0]], capture_output=True, text=True, timeout=60)
-                  try:
-                      secs = round(float(dur.stdout.strip()), 2) if probe.returncode == 0 and not probe.stderr.strip() else None
-                  except ValueError:
-                      secs = None
-              result["recording_kept"] = {"files": len(kept), "decoded_secs": secs}
-              if secs is None or not 30.0 <= secs <= 33.0:
-                  result["why"].append("recording-not-kept-whole")
-              # v1.0.0-rc.3 and v1.0.0: every sample given is in the kept file. ffmpeg's own Opus decoder, its look-ahead
-              # and end as the file's pages say, mono 48 kHz s16: exactly three times the 16 kHz samples given.
-              if len(sys.argv) > 9 and sys.argv[9] in ("v1.0.0-rc.3", "v1.0.0"):
-                  with wave.open(wav) as w:
-                      given_samples = w.getnframes() if (w.getnchannels(), w.getframerate(), w.getsampwidth()) == (1, 16000, 2) else None
-                  decoded = None
-                  if len(kept) == 1:
-                      pcm = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-c:a", "opus", "-i", kept[0], "-map", "0:a:0", "-ac", "1", "-ar", "48000", "-c:a", "pcm_s16le", "-f", "s16le", "-"], capture_output=True, timeout=120)
-                      if pcm.returncode == 0 and not pcm.stderr.strip() and len(pcm.stdout) % 2 == 0:
-                          decoded = len(pcm.stdout) // 2
-                  result["recording_kept"].update(input_samples_16k=given_samples, decoded_samples_48k=decoded)
-                  if given_samples is None or decoded is None or decoded != 3 * given_samples:
-                      result["why"].append("recording-decoded-not-3x-given")
-              try:
-                  kept_look = json.load(open(os.path.join(config, "remote.json"), encoding="utf-8"))
-              except (OSError, ValueError):
-                  kept_look = {}
-              result["look"] = {k: kept_look.get(k) for k in ("interfaceLanguage", "appearance", "boardLook", "chineseHand")}
-              if any(kept_look.get(k) != look[k] for k in result["look"]):
-                  result["why"].append("look-not-kept")
-              try:
-                  choice = json.load(open(os.path.join(data, "models", "voice", "packs.json"), encoding="utf-8"))
-              except (OSError, ValueError):
-                  choice = {}
-              result["voice_packs_wanted"] = choice.get("wanted") if isinstance(choice, dict) else None
-              if result["voice_packs_wanted"] != ["zh"]:
-                  result["why"].append("voice-choice-changed")
-              if any(not os.path.exists(p) or sha_of(p) != s for p, s in placed_voice.items()):
-                  result["why"].append("voice-pack-changed")
-              large = sum(1 for top in (data, config) for d, _, names in os.walk(top) for n in names if (os.lstat(os.path.join(d, n)).st_dev, os.lstat(os.path.join(d, n)).st_ino) not in skip and (n.endswith(".gguf") or n.endswith(".onnx") or os.path.getsize(os.path.join(d, n)) > 50 << 20))
-              result["data_mb"] = du_mb(data, skip) + du_mb(config, skip)
-              result["files"] = files_of((data, config), skip)
-              if large:
-                  result["why"].append("a-model-or-large-file-kept")
-              if result["data_mb"] > DATA_MB:
-                  result["why"].append("data-over-%dMB" % DATA_MB)
 
 
           if __name__ == "__main__":
@@ -1539,70 +897,52 @@ jobs:
               except SystemExit:
                   raise
               except Exception as e:
-                  out = sys.argv[8] if len(sys.argv) > 8 else None
+                  out = sys.argv[6] if len(sys.argv) > 6 else None
                   if out:
                       with open(out, "w", encoding="utf-8") as f:
                           json.dump({"ok": False, "why": ["checker-error:" + type(e).__name__]}, f)
-                  print("import FAILED checker-error:%s" % type(e).__name__)
+                  print("sound-only FAILED checker-error:%s" % type(e).__name__)
                   sys.exit(1)
           PY
           # The run's folders in a new folder of the run's own, made here, unique; the checker makes its own inside.
           mkdir "$ROOT/run"
-          work=$(mktemp -d "$ROOT/run/import.XXXXXX")
-          # Its exit kept, not ended on (the step's shell stops at the first failure): the result is completed and
-          # written below either way, and the step then fails with it.
+          work=$(mktemp -d "$ROOT/run/sound.XXXXXX")
           code=0
           sudo unshare --net -- sh -c 'ip link set lo up && u=$1 && g=$2 && shift 2 && exec setpriv --reuid="$u" --regid="$g" --init-groups -- env -i PATH=/usr/bin:/bin LANG=C.UTF-8 /usr/bin/python3 -I "$@"' \
-            sh "$(id -u)" "$(id -g)" "$ROOT/import_check.py" "$EXE" "$PACKAGE" "$WAV" "$VOICE" "$MODEL" ":99" "$work/run" "$IMPORT_JSON" "$TAG" >> "$RESULT" || code=$?
-          echo "import_check_exit=$code" >> "$RESULT"
-          # The run's counts in lines: nothing heard, no label, no path.
-          python3 -I - "$IMPORT_JSON" "$TAG" "${MODEL_SOURCE:-none}" "$RESULT" <<'PY'
+            sh "$(id -u)" "$(id -g)" "$ROOT/sound_check.py" "$EXE" "$PACKAGE" "$VOICE" ":99" "$work/run" "$SOUND_JSON" "$SHOTS" >> "$RESULT" || code=$?
+          echo "sound_check_exit=$code" >> "$RESULT"
+          # The run's counts in lines: no word, no path.
+          python3 -I - "$SOUND_JSON" "$TAG" "$RESULT" <<'PY'
           import json, os, sys
-          path, tag, source, result = sys.argv[1:5]
+          path, tag, result = sys.argv[1:4]
           r = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {"ok": False, "why": ["no-result"]}
-          r = {"tag": tag, "source": os.environ["SOURCE"], "runner": "ubuntu-22.04", "model": {"file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "bytes": 2497281120, "source": source}, **r}
+          r = {"tag": tag, "runner": "ubuntu-22.04", **r}
           json.dump(r, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-          i, o, t = r.get("import") or {}, r.get("reopen") or {}, r.get("transcript") or {}
-          # Where the window opened and was put, the dialog and the dark boxes in its corner as last seen: numbers only.
+          pick = lambda d, *keys: " ".join("%s=%s" % (k, (d or {}).get(k)) for k in keys)
           with open(result, "a", encoding="utf-8") as f:
-              f.write("form window_as_opened=%s window=%s looks=%s dialogs_seen=%s dialog=%s button_matches=%s candidates=%s killed_after=%s/%s\n" % (
-                  i.get("window_as_opened"), i.get("window"), i.get("form_looks"), i.get("dialogs_seen"), i.get("dialog"), i.get("button_matches"), i.get("button_candidates"), i.get("killed_after"), o.get("killed_after")))
-              f.write("screen image=%s reading=%s shares=%s dialog_probe=%s\n" % (i.get("image"), (i.get("screen") or {}).get("reading"), (i.get("screen") or {}).get("shares"), i.get("dialog_probe")))
-              f.write("drawing graphics=%s focused=%s window_grey=%s\n" % (r.get("graphics"), i.get("focused"), i.get("window_grey")))
-              # The screen at the first close and after the second start: numbers only (the grids are in the JSON).
-              f.write("reopen_input %s\n" % (r.get("reopen_input"),))
-              for name, run_ in (("import", i), ("reopen", o)):
-                  for when, look in sorted((run_.get("looks") or {}).items(), key=lambda kv: (kv[0] == "close", kv[0].zfill(5))):
-                      f.write("look %s %s ink=%s rows=%s transcript=%s reading=%s shares=%s window_grey=%s focused=%s\n" % (name, when, look.get("ink"), look.get("transcript_rows"), look.get("transcript"), look.get("reading"), look.get("shares"), look.get("window_grey"), look.get("focused")))
-                      same = look.get("same_as_import")
-                      if same:
-                          f.write("same %s %s same=%s why=%s recall=%s precision=%s lines=%s/%s span=%s/%s shift=%s contrast=%s/%s paper=%s/%s\n" % (name, when, same["same"], same["why"], same["recall"], same["precision"], same["lines_matched"], same["ref"]["lines"], same["span_matched"], same["ref"]["span"], same["shift"], same["now"]["contrast"], same["ref"]["contrast"], same["now"]["paper"], same["ref"]["paper"]))
-          def mem(x):
-              return x["memory"].get("peak_mb") if isinstance(x.get("memory"), dict) else "not-observed"
-          with open(result, "a", encoding="utf-8") as f:
-              f.write("import %s offline=%s button=%s click_s=%s settled_s=%s secs=%s exit=%s memory_peak_mb=%s cpu_s=%s ports=%s port_18765_connections=%s left_behind=%s\n" % (
-                  "ok" if r.get("ok") else "FAILED", r.get("offline"), i.get("button"), (i.get("timing") or {}).get("click_s"), (i.get("timing") or {}).get("settled_s"), i.get("secs"), i.get("exit"), mem(i), i.get("cpu_s"),
-                  i.get("model_server_ports"), (i.get("port_18765") or {}).get("connections_seen"), (i.get("left_behind") or {}).get("processes")))
-              f.write("heard lines=%s chars=%s topic_words=%s unheard_spans=%s drawing=%s board=%s state=%s recording=%s\n" % (
-                  t.get("lines"), t.get("chars"), t.get("topic_words_heard"), t.get("missing_spans"), r.get("drawing"), r.get("board"), (r.get("imported") or {}).get("state"), r.get("recording_kept")))
-              f.write("reopen exit=%s secs=%s unchanged=%s transcript_ink=%s/%s memory_peak_mb=%s left_behind=%s meetings=%s data_mb=%s files=%s voice_wanted=%s%s\n" % (
-                  o.get("exit"), o.get("secs"), r.get("unchanged_by_reopening"), o.get("ink_at_close"), i.get("ink_before"), mem(o), (o.get("left_behind") or {}).get("processes"),
-                  r.get("meetings"), r.get("data_mb"), r.get("files"), r.get("voice_packs_wanted"), "" if r.get("ok") else " why=" + ",".join(r.get("why", []))))
+              f.write("sound-only %s offline=%s pulse=%s\n" % ("ok" if r.get("ok") else "FAILED", r.get("offline"), r.get("pulse")))
+              f.write("b_sound_off %s\n" % pick(r.get("b"), "window_s", "asks", "listened_s", "stopped_in_s", "close_s", "exit", "meetings", "sound_files", "left_behind"))
+              f.write("a_sound_kept %s meeting=%s decoded=%s\n" % (pick(r.get("a"), "window_s", "asks", "listened_s", "stopped_in_s", "close_s", "exit", "meetings", "sound_files", "left_behind"), (r.get("a") or {}).get("meeting"), (r.get("a") or {}).get("decoded")))
+              f.write("a_export %s export=%s\n" % (pick(r.get("a_export"), "window_s", "close_s", "exit", "left_behind"), (r.get("a_export") or {}).get("export")))
+              f.write("a_replay %s\n" % pick(r.get("a_replay"), "window_s", "replay_playing_s", "close_s", "exit", "left_behind"))
+              f.write("a_after %s\n" % r.get("a_after"))
+              if not r.get("ok"):
+                  f.write("why=%s\n" % ",".join(r.get("why", [])))
           PY
-          [ "$code" = 0 ] || { echo "::error::the import check failed (exit $code)"; exit 1; }
+          [ "$code" = 0 ] || { echo "::error::the sound-only check failed (exit $code)"; exit 1; }
 
       - name: The result
         if: always()
         run: |
           set -u
-          # Nothing of the run stays past it, all in its own folder: the model, the pack, the clip, the package, what was
-          # saved, any output. Only the result folder is left, for the upload.
-          if [ -n "${ROOT:-}" ]; then rm -rf -- "${ROOT:?}/run" "${ROOT:?}/model" "${ROOT:?}/voice" "${ROOT:?}/tmp" "${ROOT:?}/unpacked" "${ROOT:?}/download" "${ROOT:?}/selfcheck" "${ROOT:?}/import_check.py"; fi
+          # Nothing of the run stays past it, all in its own folder: the pack, the package, what was saved, any output.
+          # Only the result folder is left, for the upload.
+          if [ -n "${ROOT:-}" ]; then rm -rf -- "${ROOT:?}/run" "${ROOT:?}/voice" "${ROOT:?}/unpacked" "${ROOT:?}/download" "${ROOT:?}/selfcheck" "${ROOT:?}/sound_check.py"; fi
           rm -rf repo
           [ -f "${RESULT:-}" ] || exit 0
           # The runner's folders and account out of it, should any have crept in: plain text replaced, no patterns. In the
           # JSON only its string values, never its keys (the account on this runner is named runner).
-          python3 -I - "$RESULT" "${IMPORT_JSON:-}" "$TAG" "${ROOT:-}" "${RUNNER_TEMP:-}" "${HOME:-}" "${USER:-}" <<'PY'
+          python3 -I - "$RESULT" "${SOUND_JSON:-}" "$TAG" "${ROOT:-}" "${RUNNER_TEMP:-}" "${HOME:-}" "${USER:-}" <<'PY'
           import json, os, sys
           path, board, tag = sys.argv[1:4]
           marks = [(found, mark) for found, mark in zip(sys.argv[4:], ["<qa>", "<temp>", "<home>", "<user>"]) if len(found) > 2]
@@ -1629,15 +969,18 @@ jobs:
               with open(board, "w", encoding="utf-8", newline="\n") as f:
                   json.dump(data, f, ensure_ascii=False, indent=1)
           PY
+          # Only the screenshots the checker made, by name: nothing else that could have come into that folder.
+          if [ -n "${SHOTS:-}" ] && [ -d "$SHOTS" ]; then find "$SHOTS" -mindepth 1 ! -name '*.png' -exec rm -rf -- {} + ; echo "screenshots=$(find "$SHOTS" -name '*.png' | wc -l)" >> "$RESULT"; fi
           cat "$RESULT"
           { echo "### ubuntu-22.04"; echo '```'; cat "$RESULT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: released-import-linux-x86_64
+          name: sound-only-device-linux-x86_64
           path: |
             ${{ env.RESULT }}
-            ${{ env.IMPORT_JSON }}
+            ${{ env.SOUND_JSON }}
+            ${{ env.SHOTS }}/*.png
           if-no-files-found: ignore
           retention-days: 7
