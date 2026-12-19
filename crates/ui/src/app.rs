@@ -449,27 +449,30 @@ const IPAD_EDIT_H: f32 = 52.0;
 
 /// The selection's bar: its width and rows. What it offers first (`first`: the marks, and the speaker, the document
 /// or how much to mark where there are) and its actions (formula, change, remove) share a row where the board has
-/// `room`; otherwise the actions go on a second row, under them, the bar as wide as the room so the marks keep
-/// theirs whole.
+/// `room`; otherwise the bar is as wide as the room and wraps: what it offers first takes as many rows as it needs
+/// (a speaker's or imported text's two), the actions one more under them.
 fn bar_rows(first: f32, actions: f32, room: f32) -> (f32, usize) {
     if first + actions <= room {
-        (first + actions, 1)
-    } else {
-        (first.max(actions).max(room), 2)
+        return (first + actions, 1);
     }
+    let room = room.max(1.0);
+    (room, ((first / room).ceil() as usize).max(1) + usize::from(actions > 0.0))
 }
 
-/// Where a bar `height` tall goes for a node from `node.0` to `node.1` down the board: under it where it fits above
-/// `floor`, else over it where it fits under `top`, else as near under it as there is room for, never past either.
+/// Where a bar `height` tall goes for a node from `node.0` to `node.1` down the board: under it where it fits between
+/// `top` and `floor`, else over it where it fits, else as near under it as the room allows, the node off the board
+/// too. Always within the room; where the room is shorter than the bar (a short window, the keyboard up), at its top.
 fn bar_y(node: (f32, f32), height: f32, top: f32, floor: f32) -> f32 {
     let (below, above) = (node.1 + 8.0, node.0 - height - 8.0);
-    if below + height <= floor {
+    let fits = |y: f32| y >= top && y + height <= floor;
+    let y = if fits(below) {
         below
-    } else if above >= top {
+    } else if fits(above) {
         above
     } else {
-        below.min(floor - height).max(top)
-    }
+        below
+    };
+    y.min(floor - height).max(top)
 }
 const PREPARING_PAGE_AFTER: Duration = Duration::from_secs(5);
 /// How much of the progress bar is estimated, ahead of the part that counts real tokens.
@@ -15800,6 +15803,10 @@ mod tests {
             assert!(TOOLBAR_W <= room && actions <= room, "{room}: each row within it");
         }
         assert_eq!(bar_rows(TOOLBAR_W, 0.0, 304.0), (TOOLBAR_W, 1), "imported text: no actions, one row");
+        // Wider than the room, it wraps within it, a row more for what it offers first.
+        assert_eq!(bar_rows(TOOLBAR_W + super::TOOLBAR_W_SPEAKER, actions, 304.0), (304.0, 3), "a speaker's node");
+        assert_eq!(bar_rows(super::TOOLBAR_W_WITH_UNITS, actions, 304.0), (304.0, 3), "an imported line");
+        assert_eq!(bar_rows(super::TOOLBAR_W_WITH_UNITS, 0.0, 304.0), (304.0, 2), "an imported block");
     }
 
     /// The bar goes under the node where it fits above what the board keeps clear at the bottom (a keyboard
@@ -15813,6 +15820,12 @@ mod tests {
         assert_eq!(bar_y((300.0, 330.0), 52.0, top, floor), 338.0, "the card fits under");
         let squeezed = bar_y((90.0, 360.0), 72.0, top, floor);
         assert!(squeezed >= top && squeezed + 72.0 <= floor, "neither side: within the room, {squeezed}");
+        // The node scrolled off the board, above or below: the bar stays in the room.
+        assert_eq!(bar_y((-500.0, -470.0), 72.0, top, floor), top, "off the top");
+        assert_eq!(bar_y((900.0, 930.0), 72.0, top, floor), floor - 72.0, "off the bottom");
+        assert_eq!(bar_y((20.0, 50.0), 52.0, top, floor), 80.0, "under it would start over the top bar");
+        // A room shorter than the bar (a short window, the keyboard up): at its top, not over the top bar.
+        assert_eq!(bar_y((100.0, 130.0), 72.0, top, 120.0), top);
     }
 
     /// A formula typed in the selection's bar is one change under what it was asked for, as typed, in that meeting
