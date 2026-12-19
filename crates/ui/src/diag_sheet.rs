@@ -16,8 +16,9 @@ pub(crate) struct DiagState {
     /// About how big the bundle will be, and for which choices.
     estimate: Option<(Options, u64)>,
     estimating: bool,
-    busy: bool,
-    result: Option<Exported>,
+    // Open to the simulator's check here only (qa/ipad-wav-rc, never merged), as are start_diag_export and diag_choose.
+    pub(crate) busy: bool,
+    pub(crate) result: Option<Exported>,
     /// The stretch of speech whose drafts were last noted, so a draft is noted once, not as it grows.
     pub(crate) drafted: Option<usize>,
     /// On the iPad's popover, what is always in the bundle is shown (its ⓘ was tapped). Open to the simulator's
@@ -159,7 +160,7 @@ impl Workbench {
         .detach();
     }
 
-    fn diag_choose(&mut self, change: impl FnOnce(&mut Options), cx: &mut Context<Self>) {
+    pub(crate) fn diag_choose(&mut self, change: impl FnOnce(&mut Options), cx: &mut Context<Self>) {
         change(&mut self.diag.options);
         self.diag.new_round();
         self.diag_estimate(cx);
@@ -196,7 +197,7 @@ impl Workbench {
 
     /// Write the bundle: where the person chooses on a desktop, aside and then to the share sheet on the iPad. The
     /// meeting is captured on the click, as an export is.
-    fn start_diag_export(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn start_diag_export(&mut self, cx: &mut Context<Self>) {
         if self.diag.busy {
             return;
         }

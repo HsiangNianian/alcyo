@@ -15,7 +15,9 @@
 //! sheet, though A's WAV was written where iOS gave it, and A's recording is as it was. Then A is opened again as its
 //! card opens it, an export started there, B' made and A opened again, all before the main thread is given back:
 //! back on A, nothing of that export is said or shared (04b). After the sheet of the export proper, it is put away as
-//! a tap beside it does, and New meeting made over A's result: B'' is shown without it (05).
+//! a tap beside it does, and New meeting made over A's result: B'' is shown without it (05). Between, on A, the
+//! diagnostic bundle is asked for as its button asks (`start_diag_export`) and its time changed to the last 5 minutes
+//! in the same turn: the path iOS gives is not written to, and neither the bundle nor a share sheet comes (04c).
 //!
 //! Each look prints what it found and names the screenshot taken of it; the next step waits for the workflow to have
 //! saved that picture (`shot-<name>` in the data folder), as the keyboard and Pencil checks do. The WAV is read back:
@@ -50,12 +52,12 @@ const SHOT_WAIT: Duration = Duration::from_secs(210);
 /// How long the export may take to write the WAV and bring up the share sheet, by the monotonic clock: past this it
 /// is looked at anyway, and the check fails as it reads. Waiting is never counted as passing.
 const SHEET_WAIT: Duration = Duration::from_secs(90);
-const SHOTS: usize = 10;
-const CHECKS: usize = 30;
+const SHOTS: usize = 11;
+const CHECKS: usize = 34;
 /// The step whose look waits for the WAV and the sheet.
-const SHEET_STEP: u8 = 17;
+const SHEET_STEP: u8 = 19;
 /// The step that says how it all went.
-const DONE_STEP: u8 = 22;
+const DONE_STEP: u8 = 24;
 
 /// The made-up tone: 3 s of 440 Hz at a third of full scale, at the rate sound is kept.
 const TONE_MS: u64 = 3000;
@@ -157,6 +159,19 @@ fn a_wav_written(asked: Option<std::time::SystemTime>) -> (bool, serde_json::Val
     let want = RATE * TONE_MS / 1000;
     let good = fresh && wav.as_ref().is_some_and(|w| w.format == 1 && w.channels == 1 && w.rate == RATE as u32 && w.bits == 16 && w.samples.abs_diff(want) <= FRAME_SAMPLES && w.rms > 0.1);
     (good, serde_json::json!({ "path": path, "bytes": bytes.len(), "written_since_asked": fresh, "samples": wav.as_ref().map(|w| w.samples), "rms": wav.as_ref().map(|w| (w.rms * 1000.0).round() / 1000.0) }))
+}
+
+/// Diagnostic bundles in iOS's export folder written since `asked`: by their name's start and end.
+fn bundles_since(asked: Option<std::time::SystemTime>) -> Vec<String> {
+    let Ok(list) = std::fs::read_dir(std::env::temp_dir().join("Export")) else { return vec![] };
+    list.filter_map(Result::ok)
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let since = e.metadata().and_then(|m| m.modified()).ok().zip(asked).is_some_and(|(m, a)| m >= a);
+            name.starts_with("alcyo-diag-") && name.ends_with(".zip") && since
+        })
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect()
 }
 
 /// The key window's root view controller, as UIKit has it now.
@@ -336,7 +351,7 @@ impl Workbench {
         }
         // An export left to finish on another meeting: done, up to SHEET_WAIT from the tap, and SETTLE more.
         if check.wait_export {
-            if self.exporting.is_some() && check.exported_at.is_some_and(|at| at.elapsed() < SHEET_WAIT) {
+            if (self.exporting.is_some() || self.diag.busy) && check.exported_at.is_some_and(|at| at.elapsed() < SHEET_WAIT) {
                 return;
             }
             let idle = *check.idle_at.get_or_insert(now);
@@ -476,29 +491,53 @@ impl Workbench {
                 ok(check, "A → B' → A: no share sheet presented", sheet.is_none());
                 ok(check, "A → B' → A: the WAV was written all the same, as the tone", written);
             }
-            // The export panel, as its button opens it.
+            // On A, the diagnostic sheet as its button opens it, the bundle asked for as its Export asks, and the last 5
+            // minutes chosen from its menu before the main thread is given back: the bundle asked for is no longer the
+            // sheet's.
             12 => {
-                self.panel = Panel::Export;
+                self.toggle_panel(Panel::Diagnostics, cx);
+                check.asked_at = Some(std::time::SystemTime::now());
+                check.exported_at = Some(Instant::now());
+                self.start_diag_export(cx);
+                let busy = self.diag.busy;
+                self.diag_choose(|o| o.choose_time(Some(5)), cx);
+                println!("{}", serde_json::json!({ "qa_wav": "diagnostic bundle asked for, the last 5 minutes chosen at once", "meeting": self.live.id(), "busy_when_changed": busy, "last_minutes": self.diag.options.last_minutes }));
+                check.wait_export = true;
                 cx.notify();
             }
             13 => {
+                let sheet = presented();
+                let written = bundles_since(check.asked_at);
+                let o = self.diag.options;
+                look(check, "diagnostic sheet, its bundle asked for before the time changed", "04c-diag-stale", serde_json::json!({ "panel": format!("{:?}", self.panel), "busy": self.diag.busy, "result": self.diag.result.is_some(), "last_minutes": o.last_minutes, "audio": o.audio, "presented": sheet.as_ref().map(|s| s.0.clone()), "bundles_written": written }));
+                ok(check, "the bundle asked for, then chosen otherwise: no longer busy", !self.diag.busy);
+                ok(check, "the sheet, now on the last 5 minutes, says no bundle and offers no Share again", self.panel == Panel::Diagnostics && self.diag.result.is_none() && o.last_minutes == Some(5) && !o.audio);
+                ok(check, "no share sheet presented over the diagnostic sheet", sheet.is_none());
+                ok(check, "no bundle written for the older choice", written.is_empty());
+            }
+            // The export panel, as its button opens it.
+            14 => {
+                self.panel = Panel::Export;
+                cx.notify();
+            }
+            15 => {
                 let blocked = self.wav_blocked();
                 look(check, "export panel, WAV row", "01-wav-row", serde_json::json!({ "panel": format!("{:?}", self.panel), "wav_blocked": blocked, "wav_row": t("recording-wav"), "exporting": self.exporting.is_some() }));
                 ok(check, "the export panel is up with its WAV row offered", self.panel == Panel::Export && blocked.is_none() && self.exporting.is_none());
                 ok(check, "the interface is in Simplified Chinese", crate::i18n::code() == "zh-Hans");
             }
             // More formats, as a tap opens it.
-            14 => {
+            16 => {
                 self.export_more = true;
                 cx.notify();
             }
-            15 => {
+            17 => {
                 let blocked = self.wav_blocked();
                 look(check, "export panel, More formats open, WAV row", "01b-more-open", serde_json::json!({ "panel": format!("{:?}", self.panel), "more_open": self.export_more, "wav_blocked": blocked, "exporting": self.exporting.is_some() }));
                 ok(check, "More formats is open with the WAV row still offered", self.panel == Panel::Export && self.export_more && blocked.is_none() && self.exporting.is_none());
             }
             // The WAV row, as a tap starts it, with More formats open.
-            16 => {
+            18 => {
                 check.exported_at = Some(Instant::now());
                 self.start_export(ExportKind::Wav, cx);
             }
@@ -536,7 +575,7 @@ impl Workbench {
                 ok(check, "the kept recording is as it was, byte for byte and in time", kept.as_ref().is_some_and(|k| k.0 && k.1));
                 ok(check, "the presented view controller is a UIActivityViewController", sheet.as_ref().is_some_and(|s| s.1));
             }
-            18 => {
+            20 => {
                 let sheet = presented();
                 let path = match &self.exported {
                     Some(Exported::Saved { path, .. }) => Some(path.clone()),
@@ -546,20 +585,20 @@ impl Workbench {
                 ok(check, "the sheet is still up, no target chosen, the file still there", sheet.as_ref().is_some_and(|s| s.1) && path.is_some_and(|p| p.is_file()));
             }
             // The sheet put away as a tap beside it does, nothing chosen.
-            19 => {
+            21 => {
                 let was = put_away();
                 println!("{}", serde_json::json!({ "qa_wav": "share sheet put away", "was_up": was }));
                 cx.notify();
             }
             // A with its result and Share again; New meeting over it, its export panel opened.
-            20 => {
+            22 => {
                 ok(check, "the sheet is put away, nothing over A", presented().is_none());
                 ok(check, "A says its WAV, with Share again, before New meeting", self.live.id() == check.meeting_a && matches!(self.exported, Some(Exported::Saved { .. })));
                 self.new_meeting(cx);
                 self.panel = Panel::Export;
                 cx.notify();
             }
-            21 => {
+            23 => {
                 let sheet = presented();
                 look(check, "B''s export panel, after A's result", "05-b-after-a-result", serde_json::json!({ "meeting": self.live.id(), "panel": format!("{:?}", self.panel), "result": self.exported.is_some(), "wav_blocked": self.wav_blocked(), "presented": sheet.as_ref().map(|s| s.0.clone()) }));
                 ok(check, "B'' has its export panel up with no result of A's, no Share again", self.live.id() != check.meeting_a && self.panel == Panel::Export && self.exported.is_none() && self.live.audio().is_empty());
