@@ -396,7 +396,7 @@ pub fn node_w(n: &Node) -> f64 {
 
 /// A flow node's width on its board: [`node_w`], or wider for the formula written under its name.
 pub fn node_width(g: &Graph, n: &Node) -> f64 {
-    let formula = boxed_formula(g, n).map_or(0.0, |f| text_width(&f.label, BOX_FORMULA) + 36.0 + if n.icon.is_some() { 40.0 } else { 0.0 });
+    let formula = boxed_formula(g, n).map_or(0.0, |f| text_width(&crate::formula::shown(&f.label), BOX_FORMULA) + 36.0 + if n.icon.is_some() { 40.0 } else { 0.0 });
     node_w(n).max(formula)
 }
 
