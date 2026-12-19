@@ -1,6 +1,6 @@
 //! A request typed over what is circled: "改名为…", "备注…", "把这两项合为一个主题". Making one topic (or merging) goes
 //! straight to that alert, its name asked and its outline shown; renaming, a note and the card's marks are read
-//! without a model (`lasso::typed`, `lasso::command`); else the model is asked with only the circled things' own
+//! without a model (`lasso::request`), and one said not to is neither done nor sent; else the model is asked with only the circled things' own
 //! words (`lasso::ask`). Nothing past the circle can be shown or made (`lasso::within_circle`): a group only
 //! under a name no group has, so it joins none elsewhere, and nothing taken off with what is under it unless that was
 //! circled. What it
@@ -13,7 +13,7 @@
 
 use super::ipad_dialogs;
 use super::*;
-use alcyo_agent::lasso::{self, Typed, Verb};
+use alcyo_agent::lasso::{self, Request, Typed, Verb};
 use alcyo_board::graph::Change;
 use gpui_kit::{AnyElement, BoxShadow, FontWeight};
 
@@ -229,15 +229,16 @@ impl Workbench {
             return;
         }
         let pointed = edit.pointed.clone();
-        match lasso::typed(&text) {
+        // Read as the "goes where" note reads it (read_here): one reading, here, with no model.
+        let command = match lasso::request(&text, &pointed) {
             // One topic: its own alert, named if the request named it, its outline shown before it is made.
-            Some(Typed::OneTopic(title)) => {
+            Request::Typed(Typed::OneTopic(title)) => {
                 self.close_circle_edit(window, cx);
                 self.open_join(pointed, title, window, cx);
                 return;
             }
             // A name and a note typed as such are written as typed: no one is named from them, as from what was said.
-            Some(Typed::Rename(name)) => {
+            Request::Typed(Typed::Rename(name)) => {
                 match self.live.graph.own_roots(&pointed) {
                     Ok(roots) if roots.len() == 1 => self.circle_edit_preview(vec![Op::R(Ref::Id(roots[0].clone()), name)], cx),
                     _ => self.circle_edit_failed("circle-edit-rename-one", cx),
@@ -245,14 +246,21 @@ impl Workbench {
                 return;
             }
             // Beside the first circled, as the card's Note is.
-            Some(Typed::Note(words)) => {
+            Request::Typed(Typed::Note(words)) => {
                 let ops = pointed.first().map(|first| vec![Op::K(Ref::Id(first.clone()), words)]).unwrap_or_default();
                 self.circle_edit_preview(ops, cx);
                 return;
             }
-            None => {}
-        }
-        match lasso::command(&text, &pointed) {
+            // Said not to, or not plainly: nothing done and nothing sent; the words stay, to change, or the card's
+            // buttons do it.
+            Request::Unclear => {
+                self.circle_edit_failed("circle-edit-unclear", cx);
+                return;
+            }
+            Request::Command(command) => Some(command),
+            Request::Model => None,
+        };
+        match command {
             Some(command) if command.verb == Verb::NewBoard => self.circle_edit_failed("circle-edit-use-button", cx),
             // Merging is made one topic, its name asked and its outline shown first.
             Some(command) if command.verb == Verb::Join => {
@@ -569,10 +577,11 @@ pub(crate) fn line_takes_circle(ipad: bool) -> bool {
     !ipad
 }
 
-/// Whether a request typed over a circle is read here, with no model: one topic, a rename, or what the card's
-/// buttons do (`lasso::typed`, `lasso::command`). Anything else goes to the board model, which is said first.
+/// Whether a request typed over a circle is read here, with no model: one topic, a rename, what the card's buttons
+/// do, or one not plain enough to do, which is said and sent nowhere (`lasso::request`, as `send_circle_edit` reads
+/// it). Anything else goes to the board model, which is said first.
 pub(crate) fn read_here(text: &str, pointed: &[String]) -> bool {
-    lasso::typed(text).is_some() || lasso::command(text, pointed).is_some()
+    !matches!(lasso::request(text, pointed), Request::Model)
 }
 
 /// The host a remote board model is reached at, from its base URL, to say where a request goes.
@@ -617,6 +626,10 @@ mod tests {
             assert!(read_here(here, &one), "{here}");
         }
         assert!(!read_here("link these to Lunch", &one));
+        // Said not to: read here, said, never sent to a model (f71f61f's iPad, 2026-12-19).
+        for not in ["请不要把这些内容删除", "不要把它们合为一个主题", "don't make it one topic"] {
+            assert!(read_here(not, &one), "{not}");
+        }
         assert_eq!(host_of("https://api.example.com/v1/chat"), "api.example.com");
         assert_eq!(host_of("http://user:secret@10.0.0.5:8080/v1"), "10.0.0.5:8080");
         assert_eq!(host_of("api.example.com"), "api.example.com");
