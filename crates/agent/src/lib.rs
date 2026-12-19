@@ -910,33 +910,36 @@ fn grounded_attachments(ops: &str, said: &str, graph: &Graph) -> String {
     // under the one thing the reply puts this line's amounts on. Only from a settled line, for a clause with one
     // amount in a unit those have and a number the reply does not give at all, when every amount of the reply is one
     // the line says or the board has, the reply opens no topic, and nothing written already says it.
-    let settled = !still_open && !asks_a_question(said) && !takes_back(said) && !CONDITION_OPENERS.iter().any(|cue| said.contains(cue));
-    let (mut targets, mut units, mut doubt) = (vec![], vec![], false);
-    for line in ops.lines() {
-        let (target, label) = match parse_ops(line.trim_start()).pop() {
-            Some(Op::T(_)) => {
-                doubt = true;
-                continue;
-            }
-            Some(Op::L(target, label) | Op::K(target, label)) => (Some(target), label),
-            Some(Op::Attached(Kind::Formula, target, label)) => (target, label),
-            _ => continue,
-        };
-        let found = amounts(&label);
-        doubt |= found.iter().any(|(n, _)| !known(n));
-        if !found.is_empty() {
-            targets.push(place(target));
-            units.extend(found.into_iter().map(|(_, unit)| unit));
-        }
-    }
+    // The usual line has no such clause: its own words are checked first, and only then the reply's.
     let last = clauses(said).last().copied().unwrap_or_default();
-    if let ([(sum, unit)], [Some(target), ..]) = (amounts(last).as_slice(), targets.as_slice()) {
-        let lower = last.to_lowercase();
-        if settled && !doubt && targets.iter().all(|t| t.as_ref() == Some(target)) && units.contains(unit)
-            && TOTAL_CUES.iter().any(|cue| lower.contains(cue)) && !ops.lines().any(|l| digit_numbers(l).contains(sum)) && !written(last) && !total_given(sum)
-        {
-            if let Some(text) = atomic(last) {
-                out.push(Cow::Owned(format!("L {target} 「{text}」")));
+    let lower = last.to_lowercase();
+    if let [(sum, unit)] = amounts(last).as_slice() {
+        let settled = !still_open && !asks_a_question(said) && !takes_back(said) && !CONDITION_OPENERS.iter().any(|cue| said.contains(cue));
+        if settled && TOTAL_CUES.iter().any(|cue| lower.contains(cue)) && !ops.lines().any(|l| digit_numbers(l).contains(sum)) {
+            let (mut targets, mut units, mut doubt) = (vec![], vec![], false);
+            for line in ops.lines() {
+                let (target, label) = match parse_ops(line.trim_start()).pop() {
+                    Some(Op::T(_)) => {
+                        doubt = true;
+                        continue;
+                    }
+                    Some(Op::L(target, label) | Op::K(target, label)) => (Some(target), label),
+                    Some(Op::Attached(Kind::Formula, target, label)) => (target, label),
+                    _ => continue,
+                };
+                let found = amounts(&label);
+                doubt |= found.iter().any(|(n, _)| !known(n));
+                if !found.is_empty() {
+                    targets.push(place(target));
+                    units.extend(found.into_iter().map(|(_, unit)| unit));
+                }
+            }
+            if let [Some(target), ..] = targets.as_slice() {
+                if !doubt && targets.iter().all(|t| t.as_ref() == Some(target)) && units.contains(unit) && !written(last) && !total_given(sum) {
+                    if let Some(text) = atomic(last) {
+                        out.push(Cow::Owned(format!("L {target} 「{text}」")));
+                    }
+                }
             }
         }
     }
