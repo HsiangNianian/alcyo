@@ -2348,6 +2348,11 @@ fn hand_sample(glyphs: &mut Glyphs) -> (Vec<Inked>, f32, f32) {
     if [title, first, second].iter().flat_map(|s| s.chars()).any(|c| !c.is_whitespace() && glyphs.get(c).is_none()) {
         (title, first, second) = ("Weekly sync", "ship the beta on Friday", "ask Mia about the docs");
     }
+    // Shouji's hand only writes Chinese, so with it chosen there is some Chinese to see it in.
+    let han = |s: &str| s.chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c));
+    if glyphs.shouji() && ![title, first, second].iter().any(|s| han(s)) {
+        second = "手记：会议板书";
+    }
     g.apply(&parse_ops(&format!("T 「{title}」\nL 「{title}」 「{first}」\nL 「{title}」 「{second}」")));
     let laid = StableLayout::default().layout(&g, &mut first_diagram);
     let (pieces, _) = compose(&g, &laid, glyphs);
@@ -2776,7 +2781,7 @@ struct Workbench {
     welcome_line: Option<(String, Vec<Inked>, f32, f32, Instant)>,
     /// A few words in the board's hand for Settings: the hand they were written in, their strokes, how wide
     /// and tall they are, and when the writing began, so a new hand writes them out again.
-    hand_sample: Option<((f32, &'static str), Vec<Inked>, f32, f32, Instant)>,
+    hand_sample: Option<((f32, bool, &'static str), Vec<Inked>, f32, f32, Instant)>,
     /// The file the audio is being kept in while listening, and when it began.
     keeping: Option<(String, f64)>,
     /// The board a document was opened from, and which document, for the way back.
@@ -4983,7 +4988,7 @@ impl Workbench {
             *changed = true;
             return;
         }
-        sharing.offer(&self.live, self.store.as_ref(), !crate::i18n::chinese());
+        sharing.offer(&self.live, self.store.as_ref(), !crate::i18n::chinese(), self.form.saved.shouji);
         let watching = sharing.share().viewers();
         if watching != self.watching {
             self.watching = watching;
@@ -8308,6 +8313,7 @@ impl Workbench {
             computer: self.form.saved.computer.clone(),
             meeting_search: self.form.saved.meeting_search,
             messy: self.form.saved.messy,
+            shouji: self.form.saved.shouji,
             sidebar_hidden: self.form.saved.sidebar_hidden,
             minimap_hidden: self.form.saved.minimap_hidden,
             minimap_at: self.form.saved.minimap_at,
@@ -8363,8 +8369,8 @@ impl Workbench {
     /// The Settings sample in the board's hand as it is now, written again from the start when the hand changed.
     fn hand_sample(&mut self) -> (Vec<Inked>, f32, f32, Instant) {
         // Written again in a new hand, or in the words of a new language.
-        let made = (self.form.saved.messy, crate::i18n::code());
-        let fresh = self.hand_sample.as_ref().is_some_and(|((m, code), ..)| (*m - made.0).abs() < 0.001 && *code == made.1);
+        let made = (self.form.saved.messy, self.form.saved.shouji, crate::i18n::code());
+        let fresh = self.hand_sample.as_ref().is_some_and(|((m, shouji, code), ..)| (*m - made.0).abs() < 0.001 && *shouji == made.1 && *code == made.2);
         if !fresh {
             let (strokes, w, h) = hand_sample(&mut self.ink.borrow_mut().glyphs);
             self.hand_sample = Some((made, strokes, w, h, Instant::now()));
@@ -8385,6 +8391,30 @@ impl Workbench {
         let mut ink = self.ink.borrow_mut();
         ink.glyphs.set_messy(messy);
         // A replay writes each step afresh, in whatever hand is chosen by then.
+        if self.replay.is_none() {
+            let (view, reading) = (ink.view, ink.reading);
+            ink.open(&self.live.graph, &self.live.memory);
+            (ink.view, ink.reading) = (view, reading);
+        }
+        drop(ink);
+        cx.notify();
+    }
+
+    /// Write Chinese in Shouji's hand (手记) from now on, or in the standard strokes. What is on the board is
+    /// written again at once, as with the messiness; the meetings' pictures, the scenes' examples, exports and
+    /// sharing take their strokes from `hanzi`, so they follow. No meeting's file changes.
+    fn choose_shouji(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.form.saved.shouji == on {
+            return;
+        }
+        self.form.saved.shouji = on;
+        if let Err(e) = self.form.saved.save() {
+            self.form.note = Some(format!("{e:#}"));
+        }
+        self.hanzi = self.hanzi.clone().with_shouji(on);
+        self.welcome_line = None;
+        let mut ink = self.ink.borrow_mut();
+        ink.glyphs.set_shouji(on);
         if self.replay.is_none() {
             let (view, reading) = (ink.view, ink.reading);
             ink.open(&self.live.graph, &self.live.memory);
@@ -13268,6 +13298,14 @@ impl Workbench {
                                     .child(div().text_small().text_color(rgb(pal().muted)).child(t("messy"))),
                             )
                             .into_any_element(),
+                            row(t("chinese-handwriting"), Some(t("chinese-handwriting-hint")))
+                                .child(segmented(
+                                    [(false, "chinese-hand-standard", t("chinese-hand-standard")), (true, "chinese-hand-shouji", t("chinese-hand-shouji"))]
+                                        .into_iter()
+                                        .map(|(on, id, label)| choice(gpui_kit::ElementId::Name(id.into()), label, self.form.saved.shouji == on).on_click(cx.listener(move |this, _, _, cx| this.choose_shouji(on, cx))))
+                                        .collect(),
+                                ))
+                                .into_any_element(),
                             // The hand itself, on a strip of the board's paper, written out again as it changes.
                             div()
                                 .px_4()
@@ -14583,7 +14621,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         backend_from(&settings, false, &binaries, &models)
     };
     let guidance = skill.then_some(Guidance { rules: true, hint: true, ..Default::default() });
-    let hanzi = resources.hanzi.clone();
+    // Shouji's hand is a layer over the standard strokes, chosen in Settings.
+    let hanzi = resources.hanzi.clone().with_shouji(settings.shouji);
     let pdfium = resources.pdfium.clone();
     let search_dir = resources.search.clone();
     let voice_dir = resources.voice.clone();
@@ -14622,7 +14661,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     // Everything slow happens away from the window, which has to appear straight away.
     let (startup, starting) = channel::<Startup>();
     let messy = settings.messy;
-    let hanzi_source = resources.hanzi;
+    let hanzi_source = resources.hanzi.with_shouji(settings.shouji);
     std::thread::spawn(move || {
         let prepared = (|| -> Result<Prepared> {
             let dark = theme::is_dark();

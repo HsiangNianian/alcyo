@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -51,6 +52,55 @@ pub enum HanziSource {
     Directory(PathBuf),
     /// A pack already in memory, as a web page carries a few characters of one.
     PackBytes(&'static [u8]),
+    /// Shouji's hand (手记) for the Chinese characters it has, and the source inside for the rest.
+    Shouji(Box<HanziSource>),
+}
+
+impl HanziSource {
+    /// This source with Shouji's hand chosen, or not.
+    pub fn with_shouji(self, on: bool) -> Self {
+        let mut plain = self;
+        while let Self::Shouji(inner) = plain {
+            plain = *inner;
+        }
+        if on { Self::Shouji(Box::new(plain)) } else { plain }
+    }
+
+    /// Whether Shouji's hand is chosen.
+    pub fn shouji(&self) -> bool {
+        matches!(self, Self::Shouji(_))
+    }
+
+    /// The source the standard strokes come from, whether Shouji's hand is chosen or not.
+    pub fn plain(&self) -> &Self {
+        match self {
+            Self::Shouji(inner) => inner.plain(),
+            other => other,
+        }
+    }
+}
+
+/// Shouji (手记): Chinese handwriting traced from LXGW's Yozai by scripts/shouji-strokes.py, its license in
+/// assets/licenses/handwritten-shouji-OFL.txt. Built into the program with the `shouji` feature, and read
+/// where it lies, the first time it is wanted: nothing is copied, and choosing the standard strokes never
+/// touches it.
+#[cfg(feature = "shouji")]
+fn shouji() -> Option<&'static Pack> {
+    use std::sync::OnceLock;
+    static PACK: OnceLock<Option<Pack>> = OnceLock::new();
+    PACK.get_or_init(|| match Pack::parse_static(include_bytes!("../../../assets/glyphs/shouji.pack")) {
+        Ok(pack) => Some(pack),
+        Err(e) => {
+            eprintln!("the Shouji strokes are damaged, so the standard ones are used: {e:#}");
+            None
+        }
+    })
+    .as_ref()
+}
+
+#[cfg(not(feature = "shouji"))]
+fn shouji() -> Option<&'static Pack> {
+    None
 }
 
 enum Hanzi {
@@ -64,6 +114,8 @@ pub struct Glyphs {
     punct: HashMap<char, Arc<Glyph>>,
     kana: HashMap<char, Arc<Glyph>>,
     source: Hanzi,
+    /// Shouji's strokes, written in place of the standard ones where it has the character.
+    shouji: Option<&'static Pack>,
     hanzi: HashMap<char, Option<Arc<Glyph>>>,
     messy: f32,
 }
@@ -87,12 +139,34 @@ impl Glyphs {
             .iter()
             .map(|(c, strokes, advance)| (*c, Arc::new(Glyph { strokes: strokes.iter().map(|s| s.to_vec()).collect(), advance: *advance, latin: false })))
             .collect();
-        let source = match source {
+        let in_shouji = matches!(source, HanziSource::Shouji(_));
+        let source = match source.with_shouji(false) {
             HanziSource::Pack(path) => Hanzi::Pack(Pack::read(&path)?),
             HanziSource::Directory(path) => Hanzi::Directory(path),
-            HanziSource::PackBytes(bytes) => Hanzi::Pack(Pack::parse(bytes).context("the glyph pack is damaged")?),
+            HanziSource::PackBytes(bytes) => Hanzi::Pack(Pack::parse_static(bytes).context("the glyph pack is damaged")?),
+            HanziSource::Shouji(_) => unreachable!("taken off above"),
         };
-        Ok(Self { latin, cursive, punct, kana, source, hanzi: HashMap::new(), messy: 0.0 })
+        let mut glyphs = Self { latin, cursive, punct, kana, source, shouji: None, hanzi: HashMap::new(), messy: 0.0 };
+        glyphs.set_shouji(in_shouji);
+        Ok(glyphs)
+    }
+
+    /// Write Chinese characters in Shouji's hand where it has them, or all in the standard strokes. Every
+    /// other character, and the messiness, stay as they are. Without the built-in strokes nothing changes.
+    pub fn set_shouji(&mut self, on: bool) {
+        self.use_shouji(if on { shouji() } else { None });
+    }
+
+    pub fn shouji(&self) -> bool {
+        self.shouji.is_some()
+    }
+
+    fn use_shouji(&mut self, pack: Option<&'static Pack>) {
+        if pack.map(std::ptr::from_ref) != self.shouji.map(std::ptr::from_ref) {
+            // The characters looked up so far are in the other hand.
+            self.hanzi.clear();
+        }
+        self.shouji = pack;
     }
 
     /// An Alcyo checkout with `assets/hanzi` generated.
@@ -136,10 +210,10 @@ impl Glyphs {
         if let Some(g) = self.hanzi.get(&ch) {
             return g.clone();
         }
-        let medians = match &self.source {
+        let medians = self.shouji.and_then(|pack| pack.get(ch)).or_else(|| match &self.source {
             Hanzi::Pack(pack) => pack.get(ch),
             Hanzi::Directory(dir) => read_medians(dir, ch),
-        };
+        });
         let g = medians.map(|strokes| Arc::new(glyph_from(strokes)));
         self.hanzi.insert(ch, g.clone());
         g
@@ -163,30 +237,58 @@ const PACK_MAGIC: &[u8; 8] = b"BCGLYPH1";
 
 /// Every character in one file: a sorted index followed by the strokes as little-endian numbers.
 /// A folder of eleven thousand small files is slow to install and wasteful on disk.
+/// The index is searched where it lies, so a pack built into the program is never copied.
 struct Pack {
-    index: Vec<(u32, u32)>,
-    data: Vec<u8>,
+    bytes: Cow<'static, [u8]>,
+    count: usize,
 }
 
 impl Pack {
     fn read(path: &Path) -> Result<Self> {
         let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-        Self::parse(&bytes).with_context(|| format!("{} is damaged", path.display()))
+        Self::check(Cow::Owned(bytes)).with_context(|| format!("{} is damaged", path.display()))
     }
 
+    #[cfg(test)]
     fn parse(bytes: &[u8]) -> Result<Self> {
+        Self::check(Cow::Owned(bytes.to_vec()))
+    }
+
+    fn parse_static(bytes: &'static [u8]) -> Result<Self> {
+        Self::check(Cow::Borrowed(bytes))
+    }
+
+    fn check(bytes: Cow<'static, [u8]>) -> Result<Self> {
         let header = bytes.get(..12).context("too short")?;
         anyhow::ensure!(&header[..8] == PACK_MAGIC, "not a glyph pack");
         let count = u32::from_le_bytes(header[8..12].try_into()?) as usize;
-        let table_end = 12 + count * 8;
-        let table = bytes.get(12..table_end).context("index cut short")?;
-        let index = table.chunks_exact(8).map(|e| (u32::from_le_bytes([e[0], e[1], e[2], e[3]]), u32::from_le_bytes([e[4], e[5], e[6], e[7]]))).collect();
-        Ok(Self { index, data: bytes[table_end..].to_vec() })
+        let table_end = count.checked_mul(8).and_then(|n| n.checked_add(12)).context("index cut short")?;
+        anyhow::ensure!(bytes.len() >= table_end, "index cut short");
+        Ok(Self { bytes, count })
+    }
+
+    /// The character and where its strokes start, of entry `k` in the index.
+    fn entry(&self, k: usize) -> (u32, usize) {
+        let e = &self.bytes[12 + k * 8..12 + k * 8 + 8];
+        (u32::from_le_bytes([e[0], e[1], e[2], e[3]]), u32::from_le_bytes([e[4], e[5], e[6], e[7]]) as usize)
     }
 
     fn get(&self, ch: char) -> Option<Vec<Vec<[f32; 2]>>> {
-        let at = self.index.binary_search_by_key(&(ch as u32), |e| e.0).ok()?;
-        let mut cursor = self.data.get(self.index[at].1 as usize..)?;
+        let (mut low, mut high) = (0, self.count);
+        let mut at = None;
+        while low < high {
+            let middle = low + (high - low) / 2;
+            let (code, start) = self.entry(middle);
+            match code.cmp(&(ch as u32)) {
+                std::cmp::Ordering::Less => low = middle + 1,
+                std::cmp::Ordering::Greater => high = middle,
+                std::cmp::Ordering::Equal => {
+                    at = Some(start);
+                    break;
+                }
+            }
+        }
+        let mut cursor = self.bytes.get(12 + self.count * 8 + at?..)?;
         let take_u16 = |c: &mut &[u8]| -> Option<u16> {
             let (head, rest) = c.split_first_chunk::<2>()?;
             *c = rest;
@@ -279,6 +381,86 @@ mod tests {
         assert!(Pack::parse(&[b"BCGLYPH1".as_slice(), &[0xff; 4]].concat()).is_err());
         assert!(Pack::parse(b"nonsense").is_err());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Shouji's strokes stand in for the standard ones only where it has the character, read in place;
+    /// everything else stays as it was, and turning it off writes the standard strokes again.
+    #[test]
+    fn shouji_writes_only_the_chinese_it_has_and_turns_off_cleanly() {
+        let dir = std::env::temp_dir().join(format!("alcyo-shouji-{}", std::process::id()));
+        let (standard_dir, shouji_dir) = (dir.join("standard"), dir.join("shouji"));
+        std::fs::create_dir_all(&standard_dir).unwrap();
+        std::fs::create_dir_all(&shouji_dir).unwrap();
+        std::fs::write(standard_dir.join("甲.json"), "[[[100,800],[900,800]],[[500,850],[500,0]]]").unwrap();
+        std::fs::write(standard_dir.join("乙.json"), "[[[100,800],[800,700],[300,100]]]").unwrap();
+        std::fs::write(shouji_dir.join("甲.json"), "[[[120,780],[500,820],[880,760]]]").unwrap();
+        let (standard_pack, shouji_pack) = (dir.join("standard.pack"), dir.join("shouji.pack"));
+        write_pack(&standard_dir, &standard_pack).unwrap();
+        write_pack(&shouji_dir, &shouji_pack).unwrap();
+        let bytes: &'static [u8] = Box::leak(std::fs::read(&shouji_pack).unwrap().into_boxed_slice());
+        let pack: &'static Pack = Box::leak(Box::new(Pack::parse_static(bytes).unwrap()));
+        assert!(matches!(pack.bytes, Cow::Borrowed(_)), "read where it lies, not copied");
+
+        let mut glyphs = Glyphs::load(HanziSource::Pack(standard_pack.clone())).unwrap();
+        glyphs.set_messy(0.4);
+        let standard = glyphs.get('甲').unwrap();
+        let plain_yi = glyphs.get('乙').unwrap();
+        assert_eq!(standard.strokes.len(), 2);
+        glyphs.use_shouji(Some(pack));
+        assert!(glyphs.shouji());
+        let hand = glyphs.get('甲').unwrap();
+        assert_eq!((hand.strokes.len(), hand.strokes[0].len()), (1, 3), "Shouji's 甲, not the one looked up before");
+        assert_eq!((hand.advance, hand.latin), (standard.advance, standard.latin), "as wide as the standard one");
+        assert_eq!(glyphs.get('乙').unwrap().strokes, plain_yi.strokes, "a character Shouji lacks keeps its strokes");
+        assert!(glyphs.get('A').unwrap().latin && glyphs.get('，').is_some() && glyphs.get('あ').is_some());
+        assert_eq!(glyphs.messy(), 0.4, "the messiness stays");
+        glyphs.use_shouji(None);
+        assert_eq!(glyphs.get('甲').unwrap().strokes, standard.strokes);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn choosing_shouji_wraps_the_source_once_and_takes_it_off_again() {
+        let on = HanziSource::Directory("hanzi".into()).with_shouji(true).with_shouji(true);
+        assert!(on.shouji());
+        assert!(matches!(&on, HanziSource::Shouji(inner) if matches!(**inner, HanziSource::Directory(_))));
+        assert!(matches!(on.plain(), HanziSource::Directory(_)));
+        let off = on.with_shouji(false);
+        assert!(!off.shouji() && matches!(off, HanziSource::Directory(_)));
+        // These tests are built without the strokes in the program: then the standard ones are used.
+        #[cfg(not(feature = "shouji"))]
+        {
+            let glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_shouji(true)).unwrap();
+            assert!(!glyphs.shouji());
+        }
+    }
+
+    /// The pack built into the app (`cargo test -p alcyo-board --features shouji`): sorted, every character
+    /// with strokes of two points or more inside its square, and the common characters there.
+    #[cfg(feature = "shouji")]
+    #[test]
+    fn the_built_in_shouji_pack_is_whole() {
+        let pack = shouji().expect("assets/glyphs/shouji.pack reads");
+        assert!(matches!(pack.bytes, Cow::Borrowed(_)));
+        assert!(pack.count >= 6000, "{} characters", pack.count);
+        let mut last = 0;
+        for k in 0..pack.count {
+            let (code, _) = pack.entry(k);
+            assert!(code > last && (0x3400..=0x9fff).contains(&code), "U+{code:04X} out of order or not Chinese");
+            last = code;
+            let ch = char::from_u32(code).unwrap();
+            let strokes = pack.get(ch).unwrap_or_else(|| panic!("{ch} cut short"));
+            assert!(!strokes.is_empty(), "{ch} has no strokes");
+            for s in &strokes {
+                assert!(s.len() >= 2, "{ch} has a stroke of one point");
+                assert!(s.iter().all(|p| (-40.0..=1064.0).contains(&p[0]) && (-164.0..=940.0).contains(&p[1])), "{ch} leaves its square");
+            }
+        }
+        let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_shouji(true)).unwrap();
+        assert!(glyphs.shouji());
+        for ch in "会议板书手记會議書記".chars() {
+            assert!(glyphs.get(ch).is_some_and(|g| !g.strokes.is_empty()), "{ch}");
+        }
     }
 
     /// The English strokes run as a hand writes them (scripts/excalifont-strokes.py puts them so): a line

@@ -75,7 +75,7 @@ pub(super) struct ScenesUi {
     pub name: Entity<InputState>,
     pub heard: Entity<InputState>,
     /// Each example board's picture, for its scene, language and palette; None while it is drawn.
-    examples: HashMap<(Scene, bool, bool), Option<Arc<RenderImage>>>,
+    examples: HashMap<(Scene, bool, bool, bool), Option<Arc<RenderImage>>>,
 }
 
 impl ScenesUi {
@@ -275,7 +275,7 @@ impl Workbench {
     /// A pack's example board as a picture: drawn by the board's own renderer, read-only, off the main thread.
     pub(super) fn example(&mut self, scene: Scene, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         let english = !crate::i18n::chinese();
-        let key = (scene, english, theme::is_dark());
+        let key = (scene, english, theme::is_dark(), self.hanzi.shouji());
         if let Some(have) = self.scenes.examples.get(&key) {
             return have.clone();
         }
@@ -290,8 +290,9 @@ impl Workbench {
                 .spawn(async move {
                     let mut held = glyphs.lock().ok()?;
                     if held.is_none() {
-                        *held = Some(Glyphs::load(hanzi).ok()?);
+                        *held = Some(Glyphs::load(hanzi.clone()).ok()?);
                     }
+                    held.as_mut()?.set_shouji(hanzi.shouji());
                     let drawn = alcyo_export::ink::compose_board(&graph, &serde_json::Value::Null, None, &Default::default(), held.as_mut()?).draw();
                     home::picture_of(&drawn, (1520., 1100.), 28.0, inks)
                 })

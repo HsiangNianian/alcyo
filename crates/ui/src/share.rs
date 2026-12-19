@@ -19,6 +19,8 @@ struct Now {
     doc: alcyo_export::Doc,
     pages: Vec<replay_page::Page>,
     current: usize,
+    /// Chinese in Shouji's hand, as chosen in Settings when this was sent.
+    shouji: bool,
 }
 
 pub struct Sharing {
@@ -28,7 +30,7 @@ pub struct Sharing {
     to_layout: Sender<Now>,
     /// What was last sent, to send again only when the meeting changed: the meeting, its changes, how many
     /// lines it has, the board it is on, and whether its summary is there.
-    sent: Option<(String, u64, usize, usize, usize)>,
+    sent: Option<(String, u64, usize, usize, usize, bool)>,
     sent_at: Instant,
     /// Each page image the meeting keeps, by its name, read from disk once.
     images: HashMap<String, Option<PageImage>>,
@@ -41,6 +43,8 @@ impl Sharing {
         let (to_layout, from_app) = channel::<Now>();
         let shown = share.clone();
         std::thread::Builder::new().name("share-layout".into()).spawn(move || {
+            // The hand asked for, which stays what was asked even when the built-in strokes are missing.
+            let mut hand = hanzi.shouji();
             let mut glyphs = match Glyphs::load(hanzi) {
                 Ok(glyphs) => glyphs,
                 Err(e) => return eprintln!("sharing: no pen for the boards: {e:#}"),
@@ -50,6 +54,12 @@ impl Sharing {
                 // Only the latest matters: anything sent while the last was laid out is already out of date.
                 while let Ok(newer) = from_app.try_recv() {
                     now = newer;
+                }
+                // A new hand writes every board again, changed or not.
+                if hand != now.shouji {
+                    hand = now.shouji;
+                    glyphs.set_shouji(hand);
+                    live = replay_page::Live::default();
                 }
                 let (data, images) = live.data(&now.doc, &now.pages, now.current, &mut glyphs);
                 let page = replay_page::live_page(&now.doc, &data);
@@ -68,12 +78,13 @@ impl Sharing {
         live.id() == self.meeting
     }
 
-    /// Send the meeting to viewers if it changed since it was last sent and that was long enough ago.
-    pub fn offer(&mut self, live: &Live, store: Option<&Store>, english: bool) {
+    /// Send the meeting to viewers if it changed since it was last sent, or the Chinese hand did, and that was
+    /// long enough ago.
+    pub fn offer(&mut self, live: &Live, store: Option<&Store>, english: bool, shouji: bool) {
         if !self.shows(live) {
             return;
         }
-        let now = (live.id().to_string(), live.changes, live.lines.len(), live.page(), live.summary().len());
+        let now = (live.id().to_string(), live.changes, live.lines.len(), live.page(), live.summary().len(), shouji);
         if self.sent.as_ref() == Some(&now) || self.sent_at.elapsed() < EVERY {
             return;
         }
@@ -90,7 +101,7 @@ impl Sharing {
         }
         let images: Vec<Option<PageImage>> = refs.iter().map(|r| r.as_ref().and_then(|name| self.images.get(name).cloned().flatten())).collect();
         let (doc, pages) = words_and_boards(live, english, &crate::i18n::line_text, &images, &|name| read(name));
-        let _ = self.to_layout.send(Now { doc, pages, current: live.page() });
+        let _ = self.to_layout.send(Now { doc, pages, current: live.page(), shouji });
         self.sent = Some(now);
         self.sent_at = Instant::now();
     }

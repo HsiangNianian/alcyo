@@ -54,6 +54,8 @@ struct Meta {
 struct Thumb {
     updated: f64,
     dark: bool,
+    /// Whether the Chinese was written in Shouji's hand.
+    shouji: bool,
     image: Option<Arc<RenderImage>>,
     meta: Meta,
 }
@@ -278,8 +280,10 @@ fn draw_thumb(store: &Store, id: &str, glyphs: &Mutex<Option<Glyphs>>, hanzi: Ha
     let drawn = {
         let mut held = glyphs.lock().ok()?;
         if held.is_none() {
-            *held = Some(Glyphs::load(hanzi).ok()?);
+            *held = Some(Glyphs::load(hanzi.clone()).ok()?);
         }
+        // The one set of handwriting is kept, in the hand chosen when this picture was asked for.
+        held.as_mut()?.set_shouji(hanzi.shouji());
         alcyo_export::ink::compose_board(&board.graph, &board.memory, board.image.as_ref(), &board.sources, held.as_mut()?).draw()
     };
     Some((picture_of(&drawn, PICTURE, 24.0, inks), meta))
@@ -357,7 +361,8 @@ impl Workbench {
         let dark = theme::is_dark();
         let inks = INKS.map(|c| (c, pal().ink(c)));
         for e in entries.iter().take(PICTURES) {
-            let fresh = self.home.thumbs.get(&e.id).is_some_and(|t| t.updated == e.updated && t.dark == dark);
+            let shouji = self.hanzi.shouji();
+            let fresh = self.home.thumbs.get(&e.id).is_some_and(|t| t.updated == e.updated && t.dark == dark && t.shouji == shouji);
             if fresh || self.home.drawing.contains(&e.id) {
                 continue;
             }
@@ -369,7 +374,7 @@ impl Workbench {
                 let _ = this.update(cx, |this, cx| {
                     this.home.drawing.remove(&id);
                     let (image, meta) = drawn.unwrap_or_default();
-                    if let Some(old) = this.home.thumbs.insert(id, Thumb { updated, dark, image, meta }).and_then(|t| t.image) {
+                    if let Some(old) = this.home.thumbs.insert(id, Thumb { updated, dark, shouji, image, meta }).and_then(|t| t.image) {
                         this.home.stale.push(old);
                     }
                     cx.notify();
