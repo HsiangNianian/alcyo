@@ -17,8 +17,9 @@
 # fed a quiet 440 Hz tone, and ALSA's default routed to it. Listening is started and stopped by Space, as a person
 # does, after Escape puts the board-model page away, and told by the server: a recording stream while it listens, none
 # after. Two runs, each in folders made new and empty:
-#   B, "Keep the sound with the meeting" off: listened to, closed: no meeting saved, no sound kept.
-#   A, as a new install has it, on: listened to, closed: exactly one meeting, no line and nothing drawn in it, one sound
+#   B, "Keep the sound with the meeting" written off (keepAudio false): listened to, closed: no meeting saved, no sound kept.
+#   A, as a new install has it, no keepAudio written (the app's default, on), in folders apart from B's: listened to,
+#     closed: exactly one meeting, no line and nothing drawn in it, one sound
 #     entry finished (heard, more than 0 ms), its one file beside it decoded by ffmpeg's own Opus decoder to about as
 #     long; opened again on its Export panel, which stays and does not look like B's page asking for a board model; and
 #     opened again to replay, which plays (a stream on the server).
@@ -351,9 +352,9 @@ jobs:
           #
           # One private PulseAudio server (a null sink, its monitor the only microphone; ALSA's default routed to it), one Xvfb
           # screen, and two runs in folders of their own, each new and empty:
-          #   B, the sound not kept (Settings: keepAudio off): started, its board-model page put away with Escape, listened to
+          #   B, the sound not kept (keepAudio written false): started, its board-model page put away with Escape, listened to
           #     with Space for some seconds of a quiet tone and stopped with Space, closed: no meeting saved and no sound kept.
-          #   A, as a new install has it (keepAudio on): the same; then exactly one meeting, nothing said or drawn in it, one
+          #   A, as a new install has it (no keepAudio written: the app's default): the same; then exactly one meeting, nothing said or drawn in it, one
           #     sound file entered as finished with samples, decoded by ffmpeg to about as long; opened again on its Export panel
           #     (`--open <id> --panel export`), which must stay there, not look like B's no-model page, and close; and opened
           #     again to replay (`--replay`), which must play: a stream on the private server.
@@ -629,6 +630,7 @@ jobs:
 
 
           def prepare(root, voice, keep):
+              # keep None: no keepAudio key written, so the app's own default decides, as on a new install.
               # Folders new for the run: the Chinese pack where the app keeps packs, chosen and told; English, light, Chinese
               # heard, the sound kept or not; a first run done; ALSA's default routed to the run's PulseAudio.
               data, config, home = os.path.join(root, "data"), os.path.join(root, "config"), os.path.join(root, "home")
@@ -637,7 +639,9 @@ jobs:
               shutil.copytree(voice, os.path.join(data, "models", "voice"))
               with open(os.path.join(data, "models", "voice", "packs.json"), "w", encoding="utf-8") as f:
                   json.dump({"wanted": ["zh"], "decided": True, "restoring": [], "told": True}, f)
-              look = {"enabled": False, "interfaceLanguage": "en", "appearance": "light", "speechLanguage": "zh", "keepAudio": keep, "diarize": False, "onboarded": True, "reduceMotion": True, "searchMeetings": False, "listen": "microphone"}
+              look = {"enabled": False, "interfaceLanguage": "en", "appearance": "light", "speechLanguage": "zh", "diarize": False, "onboarded": True, "reduceMotion": True, "searchMeetings": False, "listen": "microphone"}
+              if keep is not None:
+                  look["keepAudio"] = keep
               with open(os.path.join(config, "remote.json"), "w", encoding="utf-8") as f:
                   json.dump(look, f)
               open(os.path.join(data, "first-run-done"), "w").close()
@@ -828,8 +832,13 @@ jobs:
 
                   # B: the sound not kept. Its first screen, the empty meeting with no board model, is the page A must not show.
                   b_data, b_config, b_home = prepare(os.path.join(root, "b"), voice, keep=False)
+                  b_written = json.load(open(os.path.join(b_config, "remote.json"), encoding="utf-8"))
                   result["b"] = run("b", [program], package, env_for(b_data, b_config, b_home), screen, pulse, shots, root, "listen")
                   no_model_page = result["b"].pop("grid_start", None)
+                  # What B's settings held, read back from the file written: keepAudio false, explicitly.
+                  result["b"]["keep_audio_key"] = "written-%s" % json.dumps(b_written["keepAudio"]) if "keepAudio" in b_written else "omitted"
+                  if b_written.get("keepAudio") is not False:
+                      result["b"]["why"].append("settings-not-keepAudio-false")
                   found, bad = meetings_in(b_data)
                   result["b"]["meetings"], result["b"]["unreadable"], result["b"]["sound_files"] = len(found), bad, len(sound_files(b_data))
                   if found or bad:
@@ -838,10 +847,19 @@ jobs:
                       result["b"]["why"].append("sound-kept-with-sound-off")
 
                   # A: as a new install has it, the sound kept.
-                  a_data, a_config, a_home = prepare(os.path.join(root, "a"), voice, keep=True)
+                  # A in folders of its own, apart from B's: its settings without keepAudio, as a new install has them.
+                  a_data, a_config, a_home = prepare(os.path.join(root, "a"), voice, keep=None)
                   a_env = env_for(a_data, a_config, a_home)
                   result["a"] = run("a", [program], package, a_env, screen, pulse, shots, root, "listen")
                   result["a"].pop("grid_start", None)
+                  # What A's settings held (no keepAudio at all), and that none of A's folders is or holds one of B's.
+                  a_written = json.load(open(os.path.join(a_config, "remote.json"), encoding="utf-8"))
+                  result["a"]["keep_audio_key"] = "written-%s" % json.dumps(a_written["keepAudio"]) if "keepAudio" in a_written else "omitted"
+                  result["a"]["apart_from_b"] = all(os.path.commonpath([x, y]) not in (x, y) for x in (a_data, a_config, a_home) for y in (b_data, b_config, b_home))
+                  if "keepAudio" in a_written:
+                      result["a"]["why"].append("settings-not-new-install")
+                  if not result["a"]["apart_from_b"]:
+                      result["a"]["why"].append("not-apart-from-b")
                   found, bad = meetings_in(a_data)
                   files = sound_files(a_data)
                   a = result["a"]
@@ -922,8 +940,8 @@ jobs:
           pick = lambda d, *keys: " ".join("%s=%s" % (k, (d or {}).get(k)) for k in keys)
           with open(result, "a", encoding="utf-8") as f:
               f.write("sound-only %s offline=%s pulse=%s\n" % ("ok" if r.get("ok") else "FAILED", r.get("offline"), r.get("pulse")))
-              f.write("b_sound_off %s\n" % pick(r.get("b"), "window_s", "asks", "listened_s", "stopped_in_s", "close_s", "exit", "meetings", "sound_files", "left_behind"))
-              f.write("a_sound_kept %s meeting=%s decoded=%s\n" % (pick(r.get("a"), "window_s", "asks", "listened_s", "stopped_in_s", "close_s", "exit", "meetings", "sound_files", "left_behind"), (r.get("a") or {}).get("meeting"), (r.get("a") or {}).get("decoded")))
+              f.write("b_sound_off %s\n" % pick(r.get("b"), "keep_audio_key", "window_s", "asks", "listened_s", "stopped_in_s", "close_s", "exit", "meetings", "sound_files", "left_behind"))
+              f.write("a_sound_kept %s meeting=%s decoded=%s\n" % (pick(r.get("a"), "keep_audio_key", "apart_from_b", "window_s", "asks", "listened_s", "stopped_in_s", "close_s", "exit", "meetings", "sound_files", "left_behind"), (r.get("a") or {}).get("meeting"), (r.get("a") or {}).get("decoded")))
               f.write("a_export %s export=%s\n" % (pick(r.get("a_export"), "window_s", "close_s", "exit", "left_behind"), (r.get("a_export") or {}).get("export")))
               f.write("a_replay %s\n" % pick(r.get("a_replay"), "window_s", "replay_playing_s", "close_s", "exit", "left_behind"))
               f.write("a_after %s\n" % r.get("a_after"))
