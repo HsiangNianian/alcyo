@@ -35,7 +35,7 @@ pub(crate) struct CircleEdit {
     told: Option<(String, String)>,
     /// The field's words, to the letter and every space, that the phase was made for (sent by Return or a button):
     /// a change that leaves them so asks nothing again ([`asks_again`]).
-    made_for: Option<String>,
+    made_for: Option<gpui_kit::SharedString>,
     /// The spoken command its words were taken from, if any: a removal is then refused (`voice_may_change`), and
     /// adding that sentence to the transcript closes it.
     voice: Option<u64>,
@@ -242,11 +242,18 @@ impl Workbench {
     /// words staying. An answer still on its way is then no one's ([`Workbench::circle_edit_asked`]). Not when the
     /// words are still those it was made for, to the letter ([`asks_again`]).
     pub(super) fn circle_request_changed(&mut self, cx: &mut Context<Self>) {
-        let now = self.circle_request.read(cx).value().to_string();
-        if let Some(edit) = self.circle_edit.as_mut() {
-            if !asks_again(edit.made_for.as_deref(), &now) {
+        // The field's words are read only when there are words to hold them to: `value` copies them all.
+        if let Some(made) = self.circle_edit.as_ref().and_then(|e| e.made_for.as_deref()) {
+            if !asks_again(Some(made), &self.circle_request.read(cx).value()) {
                 return;
             }
+        }
+        self.circle_request_asks_again(cx);
+    }
+
+    /// What was made for the words goes, they staying, as their change asks.
+    fn circle_request_asks_again(&mut self, cx: &mut Context<Self>) {
+        if let Some(edit) = self.circle_edit.as_mut() {
             edit.seq = 0;
             edit.phase = EditPhase::Typing;
             edit.told = None;
@@ -259,13 +266,13 @@ impl Workbench {
     /// only by Send tapped once where it goes was said for these words (`model_step`). Return over a preview, or
     /// while asking, does nothing: a preview is made only by Apply.
     pub(super) fn send_circle_edit(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.circle_request.read(cx).value().trim().to_string();
+        let typed = self.circle_request.read(cx).value();
+        let text = typed.trim().to_string();
         let Some(edit) = self.circle_edit.as_ref() else { return };
         if text.is_empty() || matches!(edit.phase, EditPhase::Asking) || (press == Press::Key && !key_acts(&edit.phase)) {
             return;
         }
         // What comes of this is for these words as they are in the field.
-        let typed = self.circle_request.read(cx).value().to_string();
         if let Some(edit) = self.circle_edit.as_mut() {
             edit.made_for = Some(typed);
         }
@@ -428,12 +435,11 @@ impl Workbench {
 
     /// Make what the preview showed, if the request still holds: one change, one undo. The request is done with.
     fn apply_circle_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let now = self.circle_request.read(cx).value().to_string();
         let Some(edit) = self.circle_edit.as_ref() else { return };
         let EditPhase::Preview { ops, .. } = &edit.phase else { return };
         // Words changed since, should their change not have been heard: never made from what the field no longer says.
-        if asks_again(edit.made_for.as_deref(), &now) {
-            self.circle_request_changed(cx);
+        if asks_again(edit.made_for.as_deref(), &self.circle_request.read(cx).value()) {
+            self.circle_request_asks_again(cx);
             return;
         }
         if !self.circle_edit_holds(edit) {
