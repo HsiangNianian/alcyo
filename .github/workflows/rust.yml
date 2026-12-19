@@ -5,7 +5,7 @@
 # this repository (v1.0.0-rc.3, branch fix/keep-opus-end at 421a0a57c604b1881d2cc93ecd4fe8608058100f) imports a
 # recording through its own form, as a person does on a desktop: heard on this computer with the Chinese voice pack,
 # drawn while importing by the real 4B board model, the recording kept with the meeting; closed as a window manager
-# closes it, then opened again, unchanged. The package is taken from that one CI run alone (run 50531872354, attempt 1, of
+# closes it, then opened again, unchanged. The package is taken from that one CI run alone (run 50531872354, now at attempt 2; its Linux package made by attempt 1, attempt 2 only the Intel Mac's again, of
 # .github/workflows/rust.yml, workflow 409394801, a pull_request run of this repository, not a fork): its "linux
 # package" job succeeded, its one "alcyo-linux" artifact (17327707134) unexpired, the zip checked against the size and SHA-256 digest
 # GitHub recorded, and only the entry alcyo-1.0.0-rc.3-x86_64-linux.tar.gz taken out of it, bounded, its SHA-256 said
@@ -89,14 +89,18 @@ jobs:
       TAG: v1.0.0-rc.3
       PR_NUMBER: "498"
       RUN_ID: "50531872354"
-      RUN_ATTEMPT: "1"
+      # The run as it stands: attempt 2 ran again only the Intel Mac package, which had failed. The Linux package, and its
+      # artifact pinned below, are attempt 1's, unchanged: attempt 2's own list of jobs must still hold that Linux job,
+      # succeeded, and attempt 1's must say it ran there.
+      RUN_ATTEMPT: "2"
+      LINUX_ATTEMPT: "1"
       ARTIFACT_ID: "17327707134"
       WORKFLOW_ID: "409394801"
       WORKFLOW_PATH: .github/workflows/rust.yml
       PR_BRANCH: fix/keep-opus-end
       HEAD_SHA: 421a0a57c604b1881d2cc93ecd4fe8608058100f
       ARTIFACT: alcyo-linux
-      SOURCE: "pr-candidate (not a release): pull request #498, run 50531872354 attempt 1, job linux package, artifact alcyo-linux 17327707134, head 421a0a57c604b1881d2cc93ecd4fe8608058100f"
+      SOURCE: "pr-candidate (not a release): pull request #498, run 50531872354 attempt 2 (linux package from attempt 1), job linux package, artifact alcyo-linux 17327707134, head 421a0a57c604b1881d2cc93ecd4fe8608058100f"
     defaults:
       run:
         shell: bash
@@ -133,7 +137,9 @@ jobs:
           d="$ROOT/download"
           api() { gh api -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$@"; }
           api "repos/$REPO/actions/runs/$RUN_ID" > "$d/run.json" || { echo "source=RUN-NOT-FOUND" >> "$RESULT"; exit 1; }
-          api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" > "$d/jobs.json"
+          # The jobs of the attempt pinned, and of the attempt that made the Linux package, each by its own attempt.
+          api "repos/$REPO/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" > "$d/jobs.json"
+          api "repos/$REPO/actions/runs/$RUN_ID/attempts/$LINUX_ATTEMPT/jobs?per_page=100" > "$d/jobs-linux.json"
           api "repos/$REPO/actions/runs/$RUN_ID/artifacts?per_page=100" > "$d/artifacts.json"
           api "repos/$REPO/pulls/$PR_NUMBER" > "$d/pull.json"
           # Read as data; only the artifact's id, size and digest go on, to this step's shell.
@@ -146,6 +152,7 @@ jobs:
               sys.exit("::error::" + why)
           load = lambda name: json.load(open(os.path.join(d, name), encoding="utf-8"))
           run, jobs, arts, pull = load("run.json"), load("jobs.json"), load("artifacts.json"), load("pull.json")
+          jobs_linux = load("jobs-linux.json")
           full = lambda r: (r or {}).get("full_name") if isinstance(r, dict) else None
           if run.get("id") != int(e["RUN_ID"]) or run.get("workflow_id") != int(e["WORKFLOW_ID"]) or run.get("path") != e["WORKFLOW_PATH"]:
               fail("not run %s of workflow %s (%s)" % (e["RUN_ID"], e["WORKFLOW_ID"], e["WORKFLOW_PATH"]))
@@ -163,7 +170,11 @@ jobs:
               fail("pull request #%s is not %s of this repository" % (e["PR_NUMBER"], e["PR_BRANCH"]))
           package = [j for j in jobs.get("jobs") or [] if isinstance(j, dict) and j.get("name") == "linux package"]
           if len(package) != 1 or package[0].get("status") != "completed" or package[0].get("conclusion") != "success" or package[0].get("head_sha") != e["HEAD_SHA"]:
-              fail("not one linux package job, succeeded, at the head")
+              fail("not one linux package job, succeeded, at the head, in attempt %s's jobs" % e["RUN_ATTEMPT"])
+          # The Linux package was made by attempt 1: there it ran, and succeeded, at the same head.
+          made = [j for j in jobs_linux.get("jobs") or [] if isinstance(j, dict) and j.get("name") == "linux package"]
+          if len(made) != 1 or made[0].get("status") != "completed" or made[0].get("conclusion") != "success" or made[0].get("head_sha") != e["HEAD_SHA"] or made[0].get("run_attempt") != int(e["LINUX_ATTEMPT"]):
+              fail("not one linux package job, succeeded, at the head, run in attempt %s" % e["LINUX_ATTEMPT"])
           found = [a for a in arts.get("artifacts") or [] if isinstance(a, dict) and a.get("name") == e["ARTIFACT"]]
           if len(found) != 1:
               fail("not one %s artifact" % e["ARTIFACT"])
@@ -185,7 +196,7 @@ jobs:
                   run["id"], run.get("run_attempt"), run["workflow_id"], run["event"], e["ARTIFACT"], a["id"], size, digest[7:], a.get("expires_at"), "same" if (pull.get("head") or {}).get("sha") == e["HEAD_SHA"] else "moved"))
           PY
           . "$d/artifact.env"
-          rm -f -- "$d/run.json" "$d/jobs.json" "$d/artifacts.json" "$d/pull.json" "$d/artifact.env"
+          rm -f -- "$d/run.json" "$d/jobs.json" "$d/jobs-linux.json" "$d/artifacts.json" "$d/pull.json" "$d/artifact.env"
           api "repos/$REPO/actions/artifacts/$ART_ID/zip" > "$d/artifact.zip" || { echo "download=FAILED" >> "$RESULT"; exit 1; }
           # The zip as GitHub recorded it, then the one tar.gz out of it by its exact name, bounded; nothing else is written.
           python3 -I - "$d/artifact.zip" "$ART_SIZE" "$ART_SHA256" "$ASSET" "$d/$ASSET" "$GITHUB_ENV" "$RESULT" <<'PY'
