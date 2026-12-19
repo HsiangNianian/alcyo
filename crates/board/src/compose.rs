@@ -178,9 +178,22 @@ fn hits_rect(r: Area, o: Area) -> bool {
 const LABEL_ROOM: f32 = 4.0;
 /// The space between the lines of a label that had to be broken.
 const LABEL_LEADING: f32 = 5.0;
+/// A label with no clear spot is tried again this much smaller, kept this close to what it keeps clear of, and no
+/// smaller than this.
+const SMALL_LABEL: f32 = 0.82;
+const SMALL_ROOM: f32 = 2.0;
+const SMALLEST_LABEL: f32 = 11.0;
+
+/// The size a label with no clear spot is tried again at: 13 for 16.
+fn smaller(size: f32) -> f32 {
+    (size * SMALL_LABEL).round().max(SMALLEST_LABEL.min(size))
+}
 
 /// Where a label goes, and its lines: on one line if there is a clear spot for it, otherwise broken into
-/// two or three shorter lines, which fit where one long line would run into something.
+/// two or three shorter lines, which fit where one long line would run into something. With no clear spot, the
+/// first of one or two lines that is at least off other writing, else the first. A `small` label (tried again
+/// smaller) is kept closer: 2 from writing and boxes, from 4 off its line first, and in two lines when that is
+/// half of it and a character more, so a closing bracket kept with its word does not make a third.
 fn place_label(
     points: &[Pt],
     label: &str,
@@ -188,18 +201,21 @@ fn place_label(
     blocks: &[Area],
     lines: &[Vec<Pt>],
     prefer: &[Pt],
+    small: bool,
 ) -> (Area, Vec<String>, bool) {
     let total = crate::board_layout::text_width(label, f64::from(size));
+    let (room, gaps): (f32, &[f32]) = if small { (SMALL_ROOM, &[4.0, 8.0, 20.0, 34.0]) } else { (LABEL_ROOM, &[8.0, 20.0, 34.0]) };
     let mut first = None;
+    let mut off_writing = None;
     for count in 1..=3 {
         let broken = if count == 1 {
             vec![label.to_string()]
         } else {
-            crate::board_layout::wrap(
-                label,
-                f64::from(size),
-                (total / count as f64).max(f64::from(size) * 2.0) * 1.05,
-            )
+            let wide = match (small, count) {
+                (true, 2) => (total / 2.0).max(f64::from(size)) + f64::from(size),
+                _ => (total / count as f64).max(f64::from(size) * 2.0) * 1.05,
+            };
+            crate::board_layout::wrap(label, f64::from(size), wide)
         };
         if count > 1 && broken.len() < 2 {
             break;
@@ -209,17 +225,21 @@ fn place_label(
             .map(|l| crate::board_layout::text_width(l, f64::from(size)) as f32)
             .fold(0.0, f32::max);
         let h = broken.len() as f32 * (size + LABEL_LEADING) - LABEL_LEADING;
-        let (spot, clear) = label_spot(points, w, h, blocks, lines, prefer);
+        let (spot, clear, off) = label_spot(points, w, h, blocks, lines, prefer, room, gaps);
         if clear {
             return (spot, broken, true);
         }
+        if off && broken.len() <= 2 && off_writing.is_none() {
+            off_writing = Some((spot, broken.clone()));
+        }
         first.get_or_insert((spot, broken));
     }
-    let (spot, broken) = first.expect("one attempt at least");
+    let (spot, broken) = off_writing.or(first).expect("one attempt at least");
     (spot, broken, false)
 }
 
-/// Along the longest segments first, the first place clear of text, boxes and every line.
+/// Along the longest segments first, `gaps` off it, the first place clear of text, boxes and every line, kept `room`
+/// from text and boxes. With none, the first clear of text and boxes at least, then the first: whether it is clear, and off text.
 fn label_spot(
     points: &[Pt],
     w: f32,
@@ -227,7 +247,9 @@ fn label_spot(
     blocks: &[Area],
     lines: &[Vec<Pt>],
     prefer: &[Pt],
-) -> (Area, bool) {
+    room: f32,
+    gaps: &[f32],
+) -> (Area, bool, bool) {
     let mut cands: Vec<Pt> = prefer.to_vec();
     let mut segs: Vec<(Pt, Pt)> = points.windows(2).map(|s| (s[0], s[1])).collect();
     segs.sort_by(|s, t| {
@@ -236,7 +258,7 @@ fn label_spot(
             .total_cmp(&(s.1[0] - s.0[0]).hypot(s.1[1] - s.0[1]))
     });
     // Close to the line first, then further out, as someone writing would look for room.
-    for gap in [8.0, 20.0, 34.0] {
+    for &gap in gaps {
         for (a, b) in &segs {
             let flat = (b[1] - a[1]).abs() <= (b[0] - a[0]).abs();
             for t in [0.5, 0.3, 0.7, 0.15, 0.85] {
@@ -252,23 +274,19 @@ fn label_spot(
             }
         }
     }
-    let free = |p: &&Pt| {
-        let r = Area {
-            x: p[0],
-            y: p[1],
-            w,
-            h,
-        };
+    let off = |p: &&Pt| {
         let roomy = Area {
-            x: r.x - LABEL_ROOM,
-            y: r.y - LABEL_ROOM,
-            w: r.w + 2.0 * LABEL_ROOM,
-            h: r.h + 2.0 * LABEL_ROOM,
+            x: p[0] - room,
+            y: p[1] - room,
+            w: w + 2.0 * room,
+            h: h + 2.0 * room,
         };
-        !blocks.iter().any(|b| hits_rect(roomy, *b)) && !lines.iter().any(|l| hits_line(r, l))
+        !blocks.iter().any(|b| hits_rect(roomy, *b))
     };
+    let free = |p: &&Pt| off(p) && !lines.iter().any(|l| hits_line(Area { x: p[0], y: p[1], w, h }, l));
     let hit = cands.iter().find(free).copied();
-    let at = hit.or_else(|| cands.first().copied()).unwrap_or(points[0]);
+    let aside = hit.or_else(|| cands.iter().find(off).copied());
+    let at = aside.or_else(|| cands.first().copied()).unwrap_or(points[0]);
     (
         Area {
             x: at[0],
@@ -277,6 +295,7 @@ fn label_spot(
             h,
         },
         hit.is_some(),
+        aside.is_some(),
     )
 }
 
@@ -1504,9 +1523,18 @@ pub fn compose(g: &Graph, l: &Layout, glyphs: &mut Glyphs) -> (Vec<Piece>, Vec<S
     }
     for lb in labels {
         let size = font - 4.0;
-        let (spot, broken, clear) = match lb.fixed {
-            Some(a) => (a, vec![lb.text.clone()], false),
-            None => place_label(&lb.route, &lb.text, size, &blocks, &lines, &lb.prefer),
+        let (spot, broken, clear, size) = match lb.fixed {
+            Some(a) => (a, vec![lb.text.clone()], false, size),
+            None => match place_label(&lb.route, &lb.text, size, &blocks, &lines, &lb.prefer, false) {
+                (spot, broken, true) => (spot, broken, true, size),
+                // No clear spot: a size smaller, a little closer to what it keeps clear of, by the same search; it
+                // is measured, placed and written at that size.
+                _ => {
+                    let small = smaller(size);
+                    let (spot, broken, clear) = place_label(&lb.route, &lb.text, small, &blocks, &lines, &lb.prefer, true);
+                    (spot, broken, clear, small)
+                }
+            },
         };
         blocks.push(spot);
         // Nothing goes under the words, as a hand writes straight on the paper. A label with no clean spot
@@ -1535,6 +1563,46 @@ pub fn compose(g: &Graph, l: &Layout, glyphs: &mut Glyphs) -> (Vec<Piece>, Vec<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A label with a clear spot at its size goes where it went. One with none is tried a size smaller (13 for 16),
+    /// a little closer to what it keeps clear of, by the same search, and its place is measured at that size; with
+    /// still none, it keeps off other writing in one or two lines.
+    #[test]
+    fn a_label_with_no_clear_spot_is_tried_smaller_and_keeps_off_writing() {
+        assert_eq!((smaller(16.0), smaller(12.0), smaller(10.0)), (13.0, 11.0, 10.0), "not too small");
+        let route: Vec<Pt> = vec![[0.0, 0.0], [300.0, 0.0]];
+        let (clear, _, ok) = place_label(&route, "转发", 16.0, &[], &[route.clone()], &[], false);
+        assert!(ok);
+        assert_eq!((clear.x, clear.y, clear.h), (150.0 - clear.w / 2.0, -16.0 - 8.0, 16.0), "over its middle, as before");
+        // Lines 26 either side of it, and lines everywhere further out: 13 fits between, 16 does not.
+        let mut lines = vec![route.clone()];
+        for y in [26.0_f32, -26.0].into_iter().chain((0..12).flat_map(|i| [36.0 + i as f32 * 10.0, -36.0 - i as f32 * 10.0])) {
+            lines.push(vec![[-300.0, y], [600.0, y]]);
+        }
+        let label = "释放预占（超时15分钟）";
+        assert!(!place_label(&route, label, 16.0, &[], &lines, &[], false).2, "no room at 16");
+        let (spot, broken, ok) = place_label(&route, label, smaller(16.0), &[], &lines, &[], true);
+        assert!(ok, "room at 13");
+        assert_eq!((broken.len(), spot.h, spot.w), (1, 13.0, crate::board_layout::text_width(label, 13.0) as f32), "measured at 13");
+        assert!(spot.y > -26.0 && spot.y + spot.h < 26.0, "between the lines: {:?}", (spot.x, spot.y));
+        // With no clear spot even so (writing over and under its middle), not over that writing.
+        let there = Area { x: spot.x - 20.0, y: -30.0, w: spot.w + 40.0, h: 60.0 };
+        let (aside, broken, ok) = place_label(&route, label, 13.0, &[there], &lines, &[], true);
+        assert!(!ok && broken.len() <= 2 && !hits_rect(aside, there), "off it: {:?}", (aside.x, aside.y));
+        // Smaller, it is tried 4 off its line first, and in two lines where one does not fit: half of it and a
+        // character more, not three for the bracket at its end.
+        let mut tight = vec![route.clone()];
+        for y in (0..14).flat_map(|i| [22.0 + i as f32 * 10.0, -22.0 - i as f32 * 10.0]) {
+            tight.push(vec![[-300.0, y], [600.0, y]]);
+        }
+        let (near, _, ok) = place_label(&route, "转发", 13.0, &[], &tight, &[], true);
+        assert!(ok && near.y + near.h == -4.0, "4 off its line: {:?}", (near.y, near.h));
+        assert!(!place_label(&route, "转发", 13.0, &[], &tight, &[], false).2, "not at 8, as a label at its size is");
+        let sides = [Area { x: -400.0, y: -60.0, w: 500.0, h: 120.0 }, Area { x: 200.0, y: -60.0, w: 500.0, h: 120.0 }];
+        let (two, broken, ok) = place_label(&route, label, 13.0, &sides, &[route.clone()], &[], true);
+        assert_eq!(broken, ["释放预占（超", "时15分钟）"]);
+        assert!(ok && (two.w, two.h) == (78.0, 31.0) && two.y + two.h == -4.0, "{:?}", (two.x, two.y, two.w, two.h));
+    }
 
     #[test]
     fn the_three_pens_draw_in_their_inks_over_the_board_and_the_highlighters_under_it() {
@@ -1651,7 +1719,7 @@ mod tests {
     fn a_label_finds_room_beside_a_slanting_line() {
         let route = [[0.0, 0.0], [300.0, 200.0]];
         let (_, lines, clear) =
-            place_label(&route, "publishes first", 16.0, &[], &[route.to_vec()], &[]);
+            place_label(&route, "publishes first", 16.0, &[], &[route.to_vec()], &[], false);
         assert!(clear);
         assert_eq!(lines, ["publishes first"]);
     }
