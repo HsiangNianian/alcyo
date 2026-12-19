@@ -869,6 +869,8 @@ struct Ink {
     /// A meeting was just opened and not yet shown: once the canvas has its size, a long board is read where it was
     /// last written ([`Ink::read_opened`]).
     opened: bool,
+    /// What search found on this board, to show once it is laid out on a sized canvas ([`Ink::land_found`]).
+    sought: Option<Sought>,
     /// A replay is playing: it keeps the view it was given, and new ink never takes it elsewhere.
     replaying: bool,
     /// Where on the board the last update added or changed something, for the automatic view to follow.
@@ -1062,6 +1064,62 @@ fn latest_view(auto_reads: bool, fit_k: f32, changed: Option<&Changed>, free: [f
 /// laid out, not only hand ink or notes), asked last as it may look. A board readable whole offers none.
 fn offers_back(away: bool, whole: bool, fit_k: f32, by_hand: bool, located: impl FnOnce() -> bool) -> bool {
     away || (whole && by_hand && fit_k < READABLE_ZOOM && located())
+}
+
+/// What search found on the board ([`Workbench::open_found`]), to show and briefly mark.
+struct Sought {
+    /// The item to show, then the block it is in, should the item not be laid out.
+    ids: Vec<String>,
+    /// When it was asked for: a view moved by hand since is not taken from them.
+    asked: Instant,
+    /// The one shown, and since when: it glows for [`JUMP_SHOWN`].
+    shown: Option<(String, Instant)>,
+}
+
+/// The item of a found board block (`node`, indexed with its items and theirs under a topic,
+/// [`alcyo_search::chunk::board`]) to show for what was searched for (`query`), ASCII letters in either case, as
+/// [`said_line`] does for what was said: an item or an item's item holding all of it, then the block itself holding all
+/// of it; only then one holding any word of it of two characters or more, items first; else, as when it was found by
+/// meaning and not by its words, the block. None when the block is no longer on the board, as for an index older
+/// than it: then nothing is shown as found.
+fn found_item(graph: &Graph, node: &str, query: &str) -> Option<String> {
+    let block = graph.nodes.iter().find(|n| n.id == node)?;
+    let query = query.trim().to_ascii_lowercase();
+    let words: Vec<&str> = query.split_whitespace().filter(|w| w.chars().count() >= 2).collect();
+    let under = |id: &str| graph.nodes.iter().filter(|n| n.parent.as_deref() == Some(id)).collect::<Vec<_>>();
+    let mut items = vec![];
+    if matches!(block.kind, Kind::Topic) {
+        for child in under(&block.id) {
+            items.push(child);
+            items.extend(under(&child.id));
+        }
+    }
+    items.push(block);
+    let whole = |text: &str| !query.is_empty() && text.contains(query.as_str());
+    let any = |text: &str| words.iter().any(|w| text.contains(w));
+    let find = |holds: &dyn Fn(&str) -> bool| items.iter().find(|n| holds(&n.label.to_ascii_lowercase())).map(|n| n.id.clone());
+    Some(find(&whole).or_else(|| find(&any)).unwrap_or_else(|| block.id.clone()))
+}
+
+/// The first of `ids` laid out (`targets`), with where it is: None when none of them is, or when the view was moved by
+/// hand (`touched`) since it was asked for (`asked`), which is then left as they put it.
+fn found_area(ids: &[String], targets: &[Rect], asked: Instant, touched: Instant) -> Option<(String, Area)> {
+    if touched > asked {
+        return None;
+    }
+    ids.iter().find_map(|id| Some((id.clone(), targets.iter().filter(|t| &t.id == id).fold(None, grow)?)))
+}
+
+/// Where the view goes to show what search found (`area`): nowhere when the view going on (`cur`) already shows it
+/// readably; else at the scale it is at when that is readable and it fits so, or else at [`READING_ZOOM`], never
+/// zoomed in further for a small thing; centred when it fits, else from its start.
+fn found_view(cur: View, area: Area, free: [f32; 4]) -> Option<View> {
+    let readable = cur.k >= READABLE_ZOOM;
+    if readable && shows(cur, free, area) {
+        return None;
+    }
+    let k = if readable && cur.k <= READING_ZOOM && fits(area, free, cur.k) { cur.k } else { READING_ZOOM };
+    Some(reading_view(area, free, k, false))
 }
 
 /// Whether a closed shape holds a point, by counting crossings.
@@ -1582,6 +1640,8 @@ impl Ink {
         self.reading = false;
         self.overview = false;
         self.opened = true;
+        // What was found on the board before is not looked for on this one.
+        self.sought = None;
         self.glide = None;
         self.drag = None;
         self.extent = BoardBounds::default();
@@ -1732,6 +1792,52 @@ impl Ink {
         let newest = self.graph.as_ref().and_then(|g| newest_area(g, &self.targets));
         self.view = latest_view(self.auto_reads(), self.fit().k, newest.as_ref(), self.free());
         self.changed = newest;
+    }
+
+    /// What search found on this board ([`Workbench::open_found`]), shown once it is laid out on a sized canvas,
+    /// readably ([`found_view`]), on the desktop and the iPad alike, before a just opened board is read where it was
+    /// last written ([`Ink::read_opened`]), which then leaves it. Not over a view moved by hand since it was asked, a
+    /// label being written or a replay; given up when neither it nor its block is laid out. It glows a moment either way.
+    fn land_found(&mut self) {
+        let Some(sought) = &self.sought else { return };
+        if sought.shown.is_some() || f32::from(self.canvas.size.width) < 1.0 || f32::from(self.canvas.size.height) < 1.0 {
+            return;
+        }
+        let Some((id, area)) = found_area(&sought.ids, &self.targets, sought.asked, self.touched).filter(|_| !self.replaying) else {
+            self.sought = None;
+            return;
+        };
+        self.opened = false;
+        if !self.editing {
+            if let Some(view) = found_view(self.target(), area, self.free()) {
+                self.glide_from_here();
+                self.view = Some(view);
+                // Read where it was asked for, as if moved there by hand: new ink does not take it away at once.
+                self.reading = true;
+                self.overview = false;
+                self.zoomed_at = Instant::now();
+                self.touched = Instant::now();
+            }
+        }
+        if let Some(sought) = &mut self.sought {
+            sought.shown = Some((id, Instant::now()));
+        }
+    }
+
+    /// What search found, glowing for a moment once shown.
+    fn found_glow(&self) -> Option<(Vec<String>, bool)> {
+        let (id, since) = self.sought.as_ref()?.shown.as_ref()?;
+        (since.elapsed() <= JUMP_SHOWN).then(|| (vec![id.clone()], false))
+    }
+
+    /// Whether what glows for search should change: it was shown and does not glow yet, or its moment is over.
+    fn found_tick(&mut self) -> bool {
+        let Some((_, since)) = self.sought.as_ref().and_then(|s| s.shown.as_ref()) else { return false };
+        if since.elapsed() > JUMP_SHOWN {
+            self.sought = None;
+            return true;
+        }
+        self.glow.is_none()
     }
 
     /// Whether the automatic view may read a long board where the talk is rather than fit all of it: on the desktop,
@@ -4888,6 +4994,7 @@ impl Workbench {
                 }
             }
         }
+        changed |= self.ink.borrow_mut().found_tick();
         if let Some((line, at)) = self.jumped_line {
             if at.elapsed() > JUMP_SHOWN {
                 self.jumped_line = None;
@@ -6374,11 +6481,18 @@ impl Workbench {
                     self.jumped_line = Some((line, Instant::now()));
                 }
             }
-            Source::Board { page, .. } => {
+            Source::Board { page, node } => {
                 if *page != self.live.page() {
                     self.go_to_page(*page, cx);
                 }
                 self.panel = Panel::Transcript;
+                // On that board still, shown there and marked a moment; on no other, should the page not open.
+                let mut ink = self.ink.borrow_mut();
+                ink.sought = (self.live.page() == *page).then(|| found_item(&self.live.graph, node, query)).flatten().map(|item| Sought {
+                    ids: if &item == node { vec![item] } else { vec![item, node.clone()] },
+                    asked: Instant::now(),
+                    shown: None,
+                });
             }
             Source::Summary { .. } => self.panel = Panel::Summary,
         }
@@ -11817,6 +11931,7 @@ impl Workbench {
                         }
                         b.canvas = bounds;
                         b.dpr = window.scale_factor();
+                        b.land_found();
                         b.read_opened();
                         let started = Instant::now();
                         let uploads_before = b.base.uploads() + b.detail.as_ref().map_or(0, |(t, _)| t.uploads());
@@ -12105,7 +12220,13 @@ impl Workbench {
         // desktop as on the iPad; folded away, the row that opens its list does (Ink::node_areas). None with nothing
         // open, so the board is not searched then.
         // With the transcript put away on the desktop, nothing glows for it.
-        self.ink.borrow_mut().glow = if crate::platform::ipad_layout() || self.transcript_shown() { self.edit_glow() } else { None };
+        // Else what search found on the board, a moment.
+        let edited = if crate::platform::ipad_layout() || self.transcript_shown() { self.edit_glow() } else { None };
+        {
+            let mut ink = self.ink.borrow_mut();
+            let found = ink.found_glow();
+            ink.glow = edited.or(found);
+        }
         let below = self.board_covered_from(window);
         let toolbar = {
             let ink = self.ink.borrow();
@@ -15337,6 +15458,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 circle_round: 0,
                 overview: false,
                 opened: false,
+                sought: None,
                 replaying: false,
                 changed: None,
                 newest: std::cell::OnceCell::new(),
@@ -16931,6 +17053,72 @@ mod tests {
         assert_eq!(latest_view(true, 0.8, Some(&last), free), None, "readable whole");
         assert_eq!(latest_view(false, 0.12, Some(&last), free), None, "following by itself, after Fit or on the iPad; a replay; an imported page");
         assert_eq!(latest_view(true, 0.12, None, free), None, "nothing written yet, or just tidied");
+    }
+
+    /// A board block found by search (2026-12-19: 216 nodes, a topic found for 直播带货 while the view stayed at the
+    /// board's end) is shown by the item in it holding all that was searched for, an item's item too, before the topic;
+    /// only then by one holding a word of it, never by a near miss; found by meaning alone, by the block. Gone from the
+    /// board: nothing. A block not a topic is itself.
+    #[test]
+    fn a_found_board_block_is_shown_by_the_item_holding_what_was_searched_for() {
+        use super::found_item;
+        use alcyo_board::graph::{parse_ops, Graph};
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「渠道」\nL n1 「线下门店」\nL n1 「电商」\nL n3 「直播带货 转化高」\nT 「直播带货复盘」\nL n5 「直播 时长」\nN 「直播带货 结论」"));
+        let ids: Vec<&str> = g.nodes.iter().map(|n| n.id.as_str()).collect();
+        assert_eq!(ids, ["n1", "n2", "n3", "n4", "n5", "n6", "n7"], "{:?}", g.nodes.iter().map(|n| (&n.id, &n.label, &n.parent)).collect::<Vec<_>>());
+        let found = |node: &str, query: &str| found_item(&g, node, query);
+        assert_eq!(found("n1", "直播带货").as_deref(), Some("n4"), "an item's item holding all of it");
+        assert_eq!(found("n5", "直播带货").as_deref(), Some("n5"), "the topic holding all of it, no item does");
+        assert_eq!(found("n5", " 直播 ").as_deref(), Some("n6"), "an item before the topic");
+        assert_eq!(found("n1", "门店 渠道").as_deref(), Some("n2"), "a word of it, an item first");
+        assert_eq!(found("n1", "直播卖货").as_deref(), Some("n1"), "a near miss is not taken: the block");
+        assert_eq!(found("n1", "怎么卖得更多").as_deref(), Some("n1"), "by meaning alone: the block");
+        assert_eq!(found("n1", "").as_deref(), Some("n1"));
+        assert_eq!(found("n7", "转化高").as_deref(), Some("n7"), "not a topic: itself, its neighbours not looked in");
+        assert_eq!(found("n9", "直播带货"), None, "no longer on the board");
+    }
+
+    /// What search found is shown readably wherever it is, from a long board's end too, in a narrow window as in a
+    /// wide one, without zooming in past reading on a small item; a view already showing it readably stays, as on a
+    /// short board shown whole. A view moved by hand since it was asked for is left as it is; an item not laid out
+    /// falls back on its block, and with neither, nothing is shown.
+    #[test]
+    fn what_search_found_on_the_board_is_shown_readably_unless_moved_by_hand() {
+        use super::{found_area, found_view, shows, Rect, View, READABLE_ZOOM, READING_ZOOM};
+        use std::time::{Duration, Instant};
+        let rect = |id: &str, y: f64| Rect { id: id.into(), x: 40.0, y, w: 220.0, h: 24.0 };
+        let targets = [rect("n1", 120.0), rect("n4", 180.0), rect("n188", 9000.0)];
+        let ids = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let asked = Instant::now();
+        let later = asked + Duration::from_millis(5);
+        let (id, area) = found_area(&ids(&["n4", "n1"]), &targets, asked, asked).unwrap();
+        assert_eq!((id.as_str(), area), ("n4", [40.0, 180.0, 260.0, 204.0]));
+        assert_eq!(found_area(&ids(&["n9", "n1"]), &targets, asked, asked).map(|f| f.0).as_deref(), Some("n1"), "its block");
+        assert_eq!(found_area(&ids(&["n9"]), &targets, asked, asked), None, "neither laid out");
+        assert_eq!(found_area(&ids(&["n4"]), &[], asked, asked), None, "nothing laid out");
+        assert_eq!(found_area(&ids(&["n4", "n1"]), &targets, asked, later), None, "moved by hand since");
+        // From the board's end on a long board, at 12%, wide and narrow.
+        for free in [[0.0, 48.0, 1200.0, 680.0], [0.0, 48.0, 360.0, 560.0]] {
+            let end = View { k: 0.12, x: 0.0, y: 8800.0 };
+            let v = found_view(end, area, free).unwrap();
+            assert_eq!(v.k, READING_ZOOM, "{free:?}");
+            assert!(shows(v, free, area), "{free:?} {v:?}");
+            // Readable already but elsewhere: there at the same scale.
+            let elsewhere = View { k: 0.8, x: 0.0, y: 8800.0 };
+            let v = found_view(elsewhere, area, free).unwrap();
+            assert_eq!(v.k, 0.8);
+            assert!(shows(v, free, area));
+            // Zoomed in far elsewhere: back to reading, no further.
+            let v = found_view(View { k: 3.0, x: 0.0, y: 8800.0 }, area, free).unwrap();
+            assert_eq!(v.k, READING_ZOOM);
+        }
+        let free = [0.0, 48.0, 1200.0, 680.0];
+        let here = View { k: 1.0, x: 0.0, y: 0.0 };
+        assert!(here.k >= READABLE_ZOOM && shows(here, free, area));
+        assert_eq!(found_view(here, area, free), None, "already showing it readably, as a short board whole");
+        let whole_small = View { k: 0.3, x: 0.0, y: 0.0 };
+        assert_eq!(found_view(whole_small, area, free).map(|v| v.k), Some(READING_ZOOM), "shown but too small to read");
     }
 
     /// A long board shown whole (0.37: 683 lines at 19% after Fit; the iPad's whole board) offers the way back, which
