@@ -142,6 +142,10 @@ pub fn summarize(bundle: &Bundle, stall_ms: u64) -> Summary {
     // Lines the log calls errors, as the events may not have them all.
     let origin = bundle.origin();
     for line in bundle.log.lines() {
+        // The note a bundle's app log starts with says "error" of itself: it is none.
+        if line == crate::bundle::LOG_NOTE {
+            continue;
+        }
         let lower = line.to_lowercase();
         if ["error", "failed", "panic", "could not", "did not stop"].iter().any(|w| lower.contains(w)) {
             let t = line.split(' ').next().and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok()).map_or(origin, |d| d.timestamp_millis() as u64);
@@ -265,5 +269,18 @@ mod tests {
         assert_eq!(summary.speakers, vec![(0, 1), (1, 2), (2, 3)]);
         let text = report(&bundle, &summary, 10_000);
         assert!(text.contains("== stalls of 10 s or more (3)") && text.contains("minute   2: 3"), "{text}");
+    }
+
+    /// A bundle's app log starts with its note, which says "error": not one. An error in the log beside it is still
+    /// found, stamped or, from an older bundle, not.
+    #[test]
+    fn the_logs_note_is_no_error() {
+        let mut files = files();
+        let log = format!("{}\n2026-11-26T10:00:05.000+08:00 could not prepare the prompt: refused\npanic: the old log's thread stopped\n", crate::bundle::LOG_NOTE);
+        files.retain(|(name, _)| name != "logs/app.log");
+        files.push(("logs/app.log".into(), log));
+        let errors: Vec<String> = summarize(&Bundle::from_files(files), 10_000).errors.into_iter().map(|m| m.text).filter(|t| t.starts_with("log: ")).collect();
+        // Unstamped, it is put at the bundle's start, its first word read as a stamp would be.
+        assert_eq!(errors, ["log: the old log's thread stopped", "log: could not prepare the prompt: refused"]);
     }
 }
