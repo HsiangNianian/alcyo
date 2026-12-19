@@ -791,6 +791,11 @@ diag-prompts-off = 关掉后只保留长度和耗时。
 diag-privacy = API key、密码和令牌一律不包含，只注明是否已设置。
 diag-export-dots = 导出…
 diag-ready = 已准备好
+diag-whole-only = 只有「整场会议」的诊断包可以附带。
+diag-audio-hushed = 这段录音有不算进会议的部分，诊断包不附带。需要声音请另用导出里的「录音 WAV」，那部分会保持静音。
+diag-window = 只含这几分钟
+diag-window-list = 其间说的话、其间每次板书改动涉及几项、模型请求的时间和大小、应用日志的写入时间（不含内容）、应用自己的设置项、设备与版本。不含会议的其余部分和标题、板书的文字和画面、录音、模型的文字和设置文件。
+diag-check = 分享前请先打开 .zip 检查一遍。
 
 ## 语音包
 vp-kicker = 欢迎使用 Alcyo · 语音
