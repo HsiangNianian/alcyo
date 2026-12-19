@@ -97,7 +97,8 @@ pub(super) struct Home {
     /// The meeting being renamed in its card, and the box its name is written in.
     renaming: Option<String>,
     rename_input: Option<Entity<InputState>>,
-    placeholder: bool,
+    /// The search box's hint as last written, and in which language ([`Workbench::sync_search_hint`]).
+    pub(super) hint: Option<(&'static str, &'static str)>,
     scroll: super::VirtualList,
     /// The app's name as the splash wrote it, and when the page took over from the splash: on a cold start
     /// the name flows into the page's title and the rest follows.
@@ -125,7 +126,7 @@ impl Home {
             pressed: None,
             renaming: None,
             rename_input: None,
-            placeholder: false,
+            hint: None,
             scroll: super::VirtualList::new(),
             intro: None,
             said: (u64::MAX, HashMap::new()),
@@ -587,10 +588,6 @@ impl Workbench {
         }
         // Cold from the splash, the rest of the page waits for the title to arrive.
         let after = if self.home.intro.is_some() { INTRO_REST } else { Duration::ZERO };
-        if !self.home.placeholder {
-            self.home.placeholder = true;
-            self.library_query.update(cx, |state, cx| state.set_placeholder(t("home-search"), window, cx));
-        }
         let size = window.viewport_size();
         let width = f32::from(size.width);
         let safe = crate::platform::safe_area(window);
@@ -1015,6 +1012,8 @@ impl Workbench {
     fn home_results(&mut self, query: &str, top: f32, bottom: f32, beside: bool, cx: &mut Context<Self>) -> AnyElement {
         let p = pal();
         let (hits, asking, ticket) = self.search.as_ref().map(|s| (s.hits.clone(), s.asking, s.ticket)).unwrap_or_default();
+        // The words these results were found for, not what may be typed by the time one is tapped.
+        let asked = self.search.as_ref().map(|s| s.asked.clone()).unwrap_or_default();
         // Who said a transcript passage's first line, and when: read once for these results.
         let key = ticket.wrapping_mul(1 << 20).wrapping_add(hits.len() as u64);
         if self.home.said.0 != key {
@@ -1053,7 +1052,7 @@ impl Workbench {
             let words = gpui_kit::StyledText::new(text).with_highlights(ranges.into_iter().map(|r| (r, mark)));
             let who = said.and_then(|(who, _)| who.clone());
             let when = said.and_then(|(_, ms)| *ms).map(alcyo_board::steps::clock);
-            let open = found.clone();
+            let (open, asked) = (found.clone(), asked.clone());
             div()
                 .id(("home-found", i))
                 .flex()
@@ -1079,7 +1078,7 @@ impl Workbench {
                         .when_some(when, |d, when| d.child(div().flex_none().font_family(theme::MONO).child(when))),
                 )
                 .child(div().text_size(px(14.)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).child(words))
-                .on_click(cx.listener(move |this, _, _, cx| this.open_found(&open, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| this.open_found(&open, &asked, cx)))
         };
         let said = self.home.said.1.clone();
         let heading = |text: &'static str| div().px(px(14.)).pt(px(14.)).pb(px(4.)).text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(p.faint)).child(text.to_uppercase());

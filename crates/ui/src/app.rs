@@ -3439,6 +3439,39 @@ pub(crate) enum ByMeaning {
     NoMemory,
 }
 
+/// The words of a found passage `first..=last` to open the transcript at: of its lines still there (not deleted or
+/// merged into another), the first holding what was searched for (`query`, whole or any word of two characters or
+/// more, ASCII letters in either case) as it reads now, else as it was heard before it was corrected; else, as when
+/// it was found by meaning and not by its words, the first of them. None when none of them is there, as for an index
+/// older than the meeting: then no line is shown as found.
+fn said_line(lines: &[serde_json::Value], first: usize, last: usize, query: &str) -> Option<usize> {
+    let query = query.trim().to_ascii_lowercase();
+    let mut terms: Vec<&str> = query.split_whitespace().filter(|w| w.chars().count() >= 2).collect();
+    terms.insert(0, query.as_str());
+    terms.retain(|w| !w.is_empty());
+    let holds = |text: &str| {
+        let text = text.to_ascii_lowercase();
+        terms.iter().any(|w| text.contains(w))
+    };
+    let there: Vec<(usize, &serde_json::Value)> = alcyo_meetings::shown(lines).filter(|(i, _)| (first..=last).contains(i)).collect();
+    there
+        .iter()
+        .find(|(_, l)| holds(l["text"].as_str().unwrap_or_default()))
+        .or_else(|| there.iter().find(|(_, l)| alcyo_meetings::edit::heard(l).is_some_and(|(heard, _)| holds(heard))))
+        .or(there.first())
+        .map(|(i, _)| *i)
+}
+
+/// What the search box finds, as its hint says: on the iPad's meetings page, what was said, by meaning or by the words
+/// themselves; on the desktop, what was said, written or decided while search by meaning runs, else meetings by name.
+fn search_hint(ipad: bool, by_meaning: bool) -> &'static str {
+    match (ipad, by_meaning) {
+        (true, _) => "home-search",
+        (false, true) => "search-what-was-said",
+        (false, false) => "meeting-name",
+    }
+}
+
 /// Search by meaning, decided from the switch, where the model runs (`in_app`, the iPad, where it needs llama.cpp
 /// `built_in` and the memory for it), the model's size if it is here and how much memory the app has left.
 fn by_meaning(switch: bool, in_app: bool, built_in: bool, model_bytes: Option<u64>, available: Option<u64>) -> ByMeaning {
@@ -6317,18 +6350,21 @@ impl Workbench {
         search.asking = search.typed_at.is_some();
     }
 
-    /// Open a found passage: its meeting, at its line, its board or the summary.
-    fn open_found(&mut self, found: &alcyo_search::service::Found, cx: &mut Context<Self>) {
+    /// Open a found passage: its meeting, at its line (the one saying what was searched for, `query`, the words these
+    /// results were found for), its board or the summary.
+    fn open_found(&mut self, found: &alcyo_search::service::Found, query: &str, cx: &mut Context<Self>) {
         use alcyo_search::Source;
         self.open_meeting(&found.meeting, cx);
         if self.live.id() != found.meeting {
             return;
         }
         match &found.source {
-            Source::Transcript { first, .. } => {
+            Source::Transcript { first, last } => {
                 self.panel = Panel::Transcript;
                 self.transcript_open = true;
-                self.jumped_line = Some((*first, Instant::now()));
+                if let Some(line) = said_line(&self.live.lines, *first, *last, query) {
+                    self.jumped_line = Some((line, Instant::now()));
+                }
             }
             Source::Board { page, .. } => {
                 if *page != self.live.page() {
@@ -6339,6 +6375,16 @@ impl Workbench {
             Source::Summary { .. } => self.panel = Panel::Summary,
         }
         cx.notify();
+    }
+
+    /// The search box says what it finds now ([`search_hint`]), in the language now: written only when that changes,
+    /// as search by meaning is turned on or off, starts once its model is here, or fails, and as the language changes.
+    fn sync_search_hint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = (search_hint(crate::platform::ipad_layout(), self.searching_by_meaning()), crate::i18n::code());
+        if self.home.hint != Some(now) {
+            self.home.hint = Some(now);
+            self.library_query.update(cx, |state, cx| state.set_placeholder(t(now.0), window, cx));
+        }
     }
 
     /// The size of the board model still to get, when none is here and no remote model draws: the recommended one's.
@@ -8809,7 +8855,6 @@ impl Workbench {
             (&self.form.proxy_password, "password-optional"),
             (&self.import_pages, "all-pages-or-e-g"),
             (&self.title_input, "meeting-name"),
-            (&self.library_query, "search-what-was-said"),
         ] {
             field.update(cx, |field, cx| field.set_placeholder(t(id), window, cx));
         }
@@ -11070,6 +11115,7 @@ impl Render for Workbench {
             self.import_pages.update(cx, |state, cx| state.set_value("", window, cx));
         }
         self.drop_stale_label(window, cx);
+        self.sync_search_hint(window, cx);
         self.pump_imports(window, cx);
         self.sync_people_fields(window, cx);
         // Pencil handwriting in the text fields, on the iPad.
@@ -11210,6 +11256,8 @@ impl Workbench {
         };
         let snippet: String = found.text.split('\n').map(|l| l.trim()).collect::<Vec<_>>().join("  ").chars().take(180).collect();
         let open = found.clone();
+        // The words these results were found for, not what may be typed by the time this is tapped.
+        let query = self.search.as_ref().map(|s| s.asked.clone()).unwrap_or_default();
         div()
             .flex()
             .flex_col()
@@ -11237,7 +11285,7 @@ impl Workbench {
                             .child(div().font_family(theme::MONO).text_small().text_color(rgb(pal().faint)).child(place)),
                     )
                     .child(div().text_small().text_color(rgb(pal().muted)).child(snippet))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_found(&open, cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_found(&open, &query, cx))),
             )
             .into_any_element()
     }
@@ -16054,6 +16102,47 @@ mod switch_tests {
         assert_eq!(by_meaning(true, true, true, Some(mb(320)), Some(mb(4000))), ByMeaning::On);
         assert_eq!(by_meaning(true, true, true, Some(mb(320)), None), ByMeaning::On, "unknown off the iPad");
         assert_eq!(by_meaning(true, false, false, Some(mb(320)), Some(mb(1))), ByMeaning::On, "a desktop's server is a program of its own");
+    }
+
+    /// A transcript hit opens at the line saying what was searched for, not the passage's first: its words as they
+    /// read now first, else as they were heard; never a deleted or merged line; any case of ASCII letters; the first
+    /// line there when found by meaning alone; and no line, never a panic, for places the meeting no longer has.
+    #[test]
+    fn a_transcript_hit_opens_at_the_line_that_says_it() {
+        use super::said_line;
+        let lines: Vec<serde_json::Value> = [
+            serde_json::json!({ "text": "沿途提醒" }),
+            serde_json::json!({ "text": "带好水和雨衣" }),
+            serde_json::json!({ "text": "充电宝不用带", "deleted": true }),
+            serde_json::json!({ "text": "充电宝放车上", "mergedInto": "l9" }),
+            serde_json::json!({ "text": "别忘了 Power bank", "heard": { "text": "别忘了充电宝" } }),
+            serde_json::json!({ "text": "充电宝要充满" }),
+        ]
+        .into();
+        assert_eq!(said_line(&lines, 0, 5, "充电宝"), Some(5), "as it reads now, before as it was heard");
+        assert_eq!(said_line(&lines, 0, 4, " 充电宝 "), Some(4), "as it was heard; not the deleted or merged lines");
+        assert_eq!(said_line(&lines, 0, 5, "POWER BANK"), Some(4));
+        assert_eq!(said_line(&lines, 1, 5, "出门 power"), Some(4), "any word of it");
+        assert_eq!(said_line(&lines, 1, 5, "出发前的准备"), Some(1), "by meaning alone: the first line there");
+        assert_eq!(said_line(&lines, 0, 5, ""), Some(0));
+        assert_eq!(said_line(&lines, 2, 3, "充电宝"), None, "only gone lines");
+        assert_eq!(said_line(&lines, 4, 99, "充电宝"), Some(5), "a range past the end");
+        assert_eq!(said_line(&lines, 40, 60, "充电宝"), None);
+        assert_eq!(said_line(&lines, 5, 1, "充电宝"), None);
+        assert_eq!(said_line(&[], 0, 0, "充电宝"), None);
+    }
+
+    /// The search box says what it finds: on the desktop, what was said, written or decided only while search by
+    /// meaning runs, else meeting names, which is all it then finds; on the iPad, what was said either way.
+    #[test]
+    fn the_search_box_says_what_it_finds() {
+        use super::search_hint;
+        assert_eq!(search_hint(false, true), "search-what-was-said");
+        assert_eq!(search_hint(false, false), "meeting-name");
+        assert_eq!((search_hint(true, true), search_hint(true, false)), ("home-search", "home-search"));
+        for key in ["search-what-was-said", "meeting-name", "home-search"] {
+            assert_ne!(crate::i18n::t(key), key, "{key}");
+        }
     }
 }
 
