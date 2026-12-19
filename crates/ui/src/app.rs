@@ -11341,7 +11341,7 @@ impl Render for Workbench {
         }
         let main = self.render_main(window, cx);
         // People and imports lay their dialogs, sheets and toasts over everything (round 8).
-        let mut over = self.people_overlays(cx);
+        let mut over = self.people_overlays(window, cx);
         over.extend(self.import_form(cx));
         over.extend(self.permission_dialog(cx));
         let toast = if self.panel == Panel::Library { self.import_toast(cx) } else { None };
