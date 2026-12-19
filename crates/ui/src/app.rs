@@ -12243,7 +12243,7 @@ impl Workbench {
                         }
                     })),
                 };
-                d.child(div().flex_shrink().min_w_0().max_w(px(200.)).overflow_hidden().whitespace_nowrap().child(chip))
+                d.child(div().flex_shrink(1.).min_w_0().max_w(px(200.)).overflow_hidden().whitespace_nowrap().child(chip))
             })
             .when(page_open.is_none(), |d| {
                 d.child(
