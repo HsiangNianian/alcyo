@@ -318,6 +318,21 @@ jobs:
               return found
 
 
+          def model_servers(pids, package, main):
+              # What the program started from its own package (its model server), not the program itself: only these
+              # count as the model's port.
+              found = set()
+              for pid in pids:
+                  if pid == main:
+                      continue
+                  try:
+                      if os.path.realpath("/proc/%d/exe" % pid).startswith(package + os.sep):
+                          found.add(pid)
+                  except OSError:
+                      pass
+              return found
+
+
           def rss_mb(pids):
               total = 0
               for pid in pids:
@@ -542,8 +557,11 @@ jobs:
                               samples += 1
                           peak = max(peak, mb)
                           inodes = socket_inodes(pids)
+                          served = socket_inodes(model_servers(pids, package, p.pid))
                           for lport, rport, state, inode in tcp():
-                              if inode in inodes and state == "0A":
+                              if inode in served and state == "0A":
+                                  ports.add(lport)
+                              if inode in inodes and state == "0A" and lport == HELD:
                                   ports.add(lport)
                               if (lport == HELD and state != "0A" and inode not in held_inode) or (rport == HELD and inode in inodes):
                                   touched += 1
@@ -616,9 +634,10 @@ jobs:
                   result["why"].append("no-save-at-exit")
               if touched or HELD in ports:
                   result["why"].append("port-%d-used" % HELD)
-              if not result["model_server_ports"]:
-                  # Said, not failed on its own: the board read back says whether the model answered.
-                  result["model_server_port_seen"] = False
+              # The old port proved unused only if the model's server was seen listening elsewhere, at least once.
+              result["model_server_port_seen"] = bool(result["model_server_ports"])
+              if not result["model_server_port_seen"]:
+                  result["why"].append("model-server-not-seen-on-another-port")
               if left:
                   result["why"].append("processes-left-behind")
 
@@ -775,21 +794,34 @@ jobs:
           if [ -n "${ROOT:-}" ]; then rm -rf "$ROOT/run" "$ROOT/model" "$ROOT/unpacked" "$ROOT/download" "$ROOT/selfcheck" "$ROOT/board_check.py" "$ROOT/result/runs"; fi
           rm -rf repo
           [ -f "${RESULT:-}" ] || exit 0
-          # The runner's folders and account out of it, should any have crept in: plain text replaced, no patterns.
+          # The runner's folders and account out of it, should any have crept in: plain text replaced, no patterns. In the
+          # JSON only its string values, never its keys (the account on this runner is named runner).
           python3 -I - "$RESULT" "${BOARD_JSON:-}" "$TAG" "${ROOT:-}" "${RUNNER_TEMP:-}" "${HOME:-}" "${USER:-}" <<'PY'
-          import os, sys
+          import json, os, sys
           path, board, tag = sys.argv[1:4]
-          for p in (path, board):
-              if not p or not os.path.exists(p):
-                  continue
-              text = open(p, encoding="utf-8", errors="replace").read()
-              for found, mark in zip(sys.argv[4:], ["<qa>", "<temp>", "<home>", "<user>"]):
-                  if len(found) > 2:
-                      text = text.replace(found, mark)
-              if p == path:
-                  text = "tag=%s runner=ubuntu-22.04\n%s" % (tag, text)
-              with open(p, "w", encoding="utf-8", newline="\n") as f:
-                  f.write(text)
+          marks = [(found, mark) for found, mark in zip(sys.argv[4:], ["<qa>", "<temp>", "<home>", "<user>"]) if len(found) > 2]
+          def clean(text):
+              for found, mark in marks:
+                  text = text.replace(found, mark)
+              return text
+          def values(v):
+              if isinstance(v, str):
+                  return clean(v)
+              if isinstance(v, list):
+                  return [values(x) for x in v]
+              if isinstance(v, dict):
+                  return {k: values(x) for k, x in v.items()}
+              return v
+          if path and os.path.exists(path):
+              text = clean(open(path, encoding="utf-8", errors="replace").read())
+              with open(path, "w", encoding="utf-8", newline="\n") as f:
+                  f.write("tag=%s runner=ubuntu-22.04\n%s" % (tag, text))
+          if board and os.path.exists(board):
+              data = values(json.load(open(board, encoding="utf-8")))
+              if data.get("runner") != "ubuntu-22.04":
+                  sys.exit("::error::the result's runner is not ubuntu-22.04 after cleaning")
+              with open(board, "w", encoding="utf-8", newline="\n") as f:
+                  json.dump(data, f, ensure_ascii=False, indent=1)
           PY
           cat "$RESULT"
           { echo "### ubuntu-22.04"; echo '```'; cat "$RESULT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
