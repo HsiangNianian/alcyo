@@ -214,18 +214,18 @@ pub fn shadow(lift: Lift) -> Vec<gpui_kit::BoxShadow> {
 static DARK_MODE: AtomicBool = AtomicBool::new(false);
 /// White paper and black ink, chosen in Settings: the light board's paper is pure white. The dark sheet stays
 /// as it is, so its writing, selections and handles read as they always have.
-static MONO: AtomicBool = AtomicBool::new(false);
+static WHITE_PAPER: AtomicBool = AtomicBool::new(false);
 
 /// The light palette on white paper.
 const LIGHT_WHITE: Palette = Palette { paper: 0xff_ff_ff, ..LIGHT };
 
 pub fn set_mono(on: bool) {
-    MONO.store(on, Ordering::Relaxed);
+    WHITE_PAPER.store(on, Ordering::Relaxed);
 }
 
 /// Whether the board is white paper and black ink.
 pub fn mono() -> bool {
-    MONO.load(Ordering::Relaxed)
+    WHITE_PAPER.load(Ordering::Relaxed)
 }
 /// Whether the system's appearance decides, rather than a choice in Settings.
 static FOLLOW_SYSTEM: AtomicBool = AtomicBool::new(true);
@@ -245,7 +245,7 @@ pub fn is_dark() -> bool {
 pub fn pal() -> &'static Palette {
     if DARK_MODE.load(Ordering::Relaxed) {
         &DARK
-    } else if MONO.load(Ordering::Relaxed) {
+    } else if WHITE_PAPER.load(Ordering::Relaxed) {
         &LIGHT_WHITE
     } else {
         &LIGHT
