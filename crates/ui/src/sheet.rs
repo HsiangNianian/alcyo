@@ -428,6 +428,10 @@ impl Workbench {
         }
         let on_home = self.sheet.under_library && (open || self.sheet.sinking.is_some()) || self.panel == Panel::Library;
         let screen = if on_home {
+            // The meetings page is no board for the list to stay out over: back from it, the board is not under a veil.
+            if self.ipad_sidebar_shown() {
+                self.ipad_toggle_sidebar();
+            }
             if open {
                 self.panel = Panel::Library;
             }

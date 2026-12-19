@@ -6894,7 +6894,11 @@ impl Workbench {
     fn open_meeting(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(store) = self.store.clone() else { return };
         if id == self.live.id() {
-            // Already open: come back to it from whatever page covers it, opened again as it starts.
+            // Already open: come back to it from whatever page covers it, opened again as it starts; from the iPad's
+            // list of meetings, the list put away, the panel beside the board as it was.
+            if self.ipad_sidebar_shown() {
+                self.ipad_toggle_sidebar();
+            }
             if !self.panel.beside_board() {
                 self.panel = Panel::Transcript;
                 self.start_side();
