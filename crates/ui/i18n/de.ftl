@@ -1197,6 +1197,7 @@ ipad-circled = { $n } eingekreist
 ipad-group-name = Gruppe
 ipad-note-text = Notiz
 ipad-note-for = Notiz zu „{ $label }“
+note-already-on-board = Das steht schon auf der Tafel. Bitte anders formulieren.
 lasso-still-in-hand = Das Lasso bleibt aktiv: das Nächste einkreisen
 lasso-panel-tag = Kreisbefehl
 lasso-panel-off = nicht in Mitschrift oder Zusammenfassung
