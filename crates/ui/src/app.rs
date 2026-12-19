@@ -1096,7 +1096,8 @@ fn found_at(text: &str, query: &str) -> Option<std::ops::Range<usize>> {
 
 /// What a found passage shows on its card, `chars` characters of it: from its start when all that was searched for
 /// (`query`, [`found_at`]), or else a word of it of two characters or more, is there; else a little before it on,
-/// cut with "…", so what was found is seen (第 048 项 in 200 rows showed only the first 14). Found by meaning alone:
+/// cut with "…", so what was found is seen (第 048 项 in 200 rows showed only the first 14): less before it when what
+/// was found is long, so it is all there if it fits, and from its start when it does not. Found by meaning alone:
 /// from its start, as before.
 fn found_excerpt(text: &str, query: &str, chars: usize) -> String {
     let lower = text.to_ascii_lowercase();
@@ -1107,7 +1108,8 @@ fn found_excerpt(text: &str, query: &str, chars: usize) -> String {
     if upto <= chars {
         return text.chars().take(chars).collect();
     }
-    let from = before - (chars / 4).min(before);
+    let lead = (chars / 4).min(before).min(chars.saturating_sub(1).saturating_sub(upto - before));
+    let from = before - lead;
     let body: String = text.chars().skip(from).take(chars.saturating_sub(1)).collect();
     let more = text.chars().count() > from + body.chars().count();
     format!("…{body}{}", if more { "…" } else { "" })
@@ -3594,9 +3596,10 @@ pub(crate) enum ByMeaning {
 
 /// The words of a found passage `first..=last` to open the transcript at, of its lines still there (not deleted or
 /// merged into another), ASCII letters in either case: the first holding all that was searched for (`query`) as it
-/// reads now; else as it was heard before it was corrected; only then one holding any word of it of two characters
-/// or more, now and then as heard, so a short word on an earlier line does not win over the whole; else, as when it
-/// was found by meaning and not by its words, the first of them. None when none of them is there, as for an index
+/// reads now; else as it was heard before it was corrected; then, the same way, all of it with no space in either
+/// ([`found_at`]: 第048项 is on the line saying 第 048 项, not the passage's first); only then one holding any word of
+/// it of two characters or more, now and then as heard, so a short word on an earlier line does not win over the
+/// whole; else, as when it was found by meaning and not by its words, the first of them. None when none of them is there, as for an index
 /// older than the meeting: then no line is shown as found.
 fn said_line(lines: &[serde_json::Value], first: usize, last: usize, query: &str) -> Option<usize> {
     let query = query.trim().to_ascii_lowercase();
@@ -3605,9 +3608,16 @@ fn said_line(lines: &[serde_json::Value], first: usize, last: usize, query: &str
     let now = |l: &serde_json::Value| Some(l["text"].as_str().unwrap_or_default().to_ascii_lowercase());
     let heard = |l: &serde_json::Value| alcyo_meetings::edit::heard(l).map(|(heard, _)| heard.to_ascii_lowercase());
     let whole = |text: &str| !query.is_empty() && text.contains(query.as_str());
+    let spaceless = |text: &str| found_at(text, &query).is_some();
     let any = |text: &str| words.iter().any(|w| text.contains(w));
     let find = |read: &dyn Fn(&serde_json::Value) -> Option<String>, holds: &dyn Fn(&str) -> bool| there.iter().find(|(_, l)| read(l).is_some_and(|t| holds(&t))).map(|(i, _)| *i);
-    find(&now, &whole).or_else(|| find(&heard, &whole)).or_else(|| find(&now, &any)).or_else(|| find(&heard, &any)).or(there.first().map(|(i, _)| *i))
+    find(&now, &whole)
+        .or_else(|| find(&heard, &whole))
+        .or_else(|| find(&now, &spaceless))
+        .or_else(|| find(&heard, &spaceless))
+        .or_else(|| find(&now, &any))
+        .or_else(|| find(&heard, &any))
+        .or(there.first().map(|(i, _)| *i))
 }
 
 /// The search box's words changed to `text`: they are asked for (once typing pauses), what was found for the old
@@ -16337,6 +16347,21 @@ mod switch_tests {
         let heard = vec![serde_json::json!({ "text": "API 已接入" }), serde_json::json!({ "text": "应急方案", "heard": { "text": "API 预案" } })];
         assert_eq!(said_line(&heard, 0, 1, "API 预案"), Some(1), "all of it as heard before a word of it as it reads now");
         assert_eq!(said_line(&lines, 0, 4, "API 方案"), Some(0), "no line with all of it: the first with a word of it");
+        // A passage of 第 046 项 to 第 051 项: 第048项 opens 第 048 项, not the first; as it was heard too; all of it
+        // with no space before a word of it on an earlier line; and a deleted or merged one not.
+        let rows: Vec<serde_json::Value> = (46..=51).map(|i| serde_json::json!({ "text": format!("第 {i:03} 项") })).collect();
+        assert_eq!(said_line(&rows, 0, 5, "第048项"), Some(2));
+        assert_eq!(said_line(&rows, 0, 5, "第 048 项"), Some(2));
+        assert_eq!(said_line(&rows, 0, 5, "第046项"), Some(0));
+        let mut gone = rows.clone();
+        gone[2]["deleted"] = true.into();
+        assert_eq!(said_line(&gone, 0, 5, "第048项"), Some(0), "deleted: by meaning, the first");
+        gone[2] = serde_json::json!({ "text": "第 048 项", "mergedInto": "l9" });
+        assert_eq!(said_line(&gone, 0, 5, "第048项"), Some(0), "merged: the same");
+        let heard = vec![serde_json::json!({ "text": "048 号先放" }), serde_json::json!({ "text": "第四十八项", "heard": { "text": "第 048 项" } })];
+        assert_eq!(said_line(&heard, 0, 1, "第048项"), Some(1), "as heard, before a word of it as it reads now");
+        let word_first = vec![serde_json::json!({ "text": "第048 先放" }), serde_json::json!({ "text": "第 048 项" })];
+        assert_eq!(said_line(&word_first, 0, 1, "第048 项"), Some(1), "all of it with no space before a word of it");
     }
 
     /// New words in the search box drop what was found for the old and any answer still to come for them at once:
@@ -17156,6 +17181,15 @@ mod tests {
         assert!(end.starts_with('…') && !end.ends_with('…') && end.ends_with("第 200 项"), "{end}");
         assert!(found_excerpt(&rows, "048 不在", 60).contains("048"), "a word of it, when not all of it");
         assert_eq!(found_excerpt("短", "短", 60), "短");
+        // Just past where the start is cut, and a long one: all of it shown, if it fits, else from its start.
+        let near = format!("{}第 048 项的结论", "前".repeat(58));
+        let shown = found_excerpt(&near, "第048项", 60);
+        assert!(shown.contains("第 048 项"), "{shown}");
+        let long = format!("{}{}", "前".repeat(100), "长".repeat(55));
+        let shown = found_excerpt(&long, &"长".repeat(55), 60);
+        assert!(shown.contains(&"长".repeat(55)), "{shown}");
+        let longer = format!("{}{}", "前".repeat(100), "长".repeat(80));
+        assert_eq!(found_excerpt(&longer, &"长".repeat(80), 60), format!("…{}…", "长".repeat(59)));
     }
 
     /// All that was searched for, as typed, else with no space in either, where it is: a long board of 200 rows
