@@ -633,7 +633,7 @@ impl Workbench {
             .bg(rgb(pal().surface))
             .shadow(vec![shade(if dark { 0.6 } else { 0.28 }, 30., 80.), ring(if dark { tint(0xff_ff_ff, 0.1) } else { tint(0, 0.08) }, 0.5)])
             .child(self.sheet_nav(sheet_h, cx))
-            .child(self.sheet_body(cx))
+            .child(self.sheet_body(window, cx))
             .with_spring("ipad-sheet-rise", SpringAnimation::new(RISE).to(open).from(false), move |d, v| d.top(px(top + drag + (1.0 - v.0) * travel)));
 
         div()
@@ -777,7 +777,7 @@ impl Workbench {
     }
 
     /// The chosen tab: its name and Done over its settings.
-    fn sheet_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn sheet_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.settings_tab;
         let glossary = self.sheet.glossary && tab == SettingsTab::Speech;
         let person = (tab == SettingsTab::People).then(|| self.people.open.as_deref().and_then(|id| self.people.all.get(id)).map(|p| p.name.clone())).flatten();
@@ -855,7 +855,7 @@ impl Workbench {
             _ if glossary => self.sheet_glossary(cx),
             SettingsTab::Model => self.sheet_model(cx),
             SettingsTab::Speech => self.sheet_speech(cx),
-            SettingsTab::General => self.sheet_general(cx),
+            SettingsTab::General => self.sheet_general(window, cx),
             SettingsTab::Storage => self.sheet_storage(cx),
             SettingsTab::Shortcuts => self.sheet_shortcuts(cx),
             SettingsTab::About => self.sheet_about(cx),
@@ -1349,7 +1349,9 @@ impl Workbench {
     }
 
     /// General: the look and the language, what happens while listening, and the Pencil.
-    fn sheet_general(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn sheet_general(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        // The board's hand, as the desktop's General page shows it, written out again when the hand changes.
+        let (sample, sample_w, sample_h, sample_started) = self.hand_sample();
         let look = self.form.saved.appearance.clone();
         let appearance = segmented(
             "ipad-appearance",
@@ -1431,6 +1433,28 @@ impl Workbench {
                 }, cx))
                 .into_any_element(),
         ]);
+        // Chinese handwriting: each choice a whole row to tap, the chosen one checked, and the sample under them.
+        let shouji = saved.shouji;
+        let hand_choice = |on: bool, id: &'static str, title: &str, cx: &mut Context<Workbench>| {
+            row()
+                .id(name(id, "row"))
+                .min_h(px(52.))
+                .cursor_pointer()
+                .child(div().flex_1().min_w_0().text_color(rgb(pal().text)).child(title.to_string()))
+                .child(radio(shouji == on, 22.))
+                .on_click(cx.listener(move |this, _, _, cx| this.choose_shouji(on, cx)))
+        };
+        let hand = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(label(t("chinese-handwriting"), None))
+            .child(group(vec![
+                hand_choice(false, "ipad-chinese-hand-standard", t("chinese-hand-standard"), cx).into_any_element(),
+                hand_choice(true, "ipad-chinese-hand-shouji", t("chinese-hand-shouji"), cx).into_any_element(),
+                div().px(px(16.)).py(px(12.)).bg(rgb(pal().paper)).child(crate::splash::written(sample, sample_w, sample_h, sample_started, super::HAND_SAMPLE_WRITING, window)).into_any_element(),
+            ]))
+            .child(div().px(px(4.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(pal().faint)).child(t("chinese-handwriting-hint")));
         let (search_said, search_failed) = self.search_status().unwrap_or_else(|| (t("ipad-search-off").to_string(), false));
         vec![
             look_group.into_any_element(),
@@ -1449,6 +1473,7 @@ impl Workbench {
                 .into_any_element()]))
                 .child(div().px(px(4.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(pal().faint)).child(t("ipad-float-slide-over")))
                 .into_any_element(),
+            hand.into_any_element(),
             div().flex().flex_col().gap(px(8.)).child(label(t("ipad-pencil-touch"), None)).child(pencil).into_any_element(),
             // Search: by meaning, with its model running inside the app, or by the words themselves when it is off or
             // cannot run; the line under it says which, and why.
