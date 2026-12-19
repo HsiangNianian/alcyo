@@ -475,14 +475,19 @@ mod tests {
         }
     }
 
-    /// The pack built into the app (`cargo test -p alcyo-board --features shouji`): sorted, every character
-    /// with strokes of two points or more inside its square, and the common characters there.
-    #[cfg(feature = "shouji")]
+    /// The pack the app is built with, read from the repository when these tests are built without it
+    /// (`cargo test -p alcyo-board`), so a release never ships one not checked: whole at its length
+    /// (docs/fonts-and-credits.md), sorted, every character with strokes of two points or more inside its square,
+    /// and, built in (`--features shouji`), the common characters there.
     #[test]
     fn the_built_in_shouji_pack_is_whole() {
+        #[cfg(feature = "shouji")]
         let pack = shouji().expect("assets/glyphs/shouji.pack reads");
+        #[cfg(feature = "shouji")]
         assert!(matches!(pack.bytes, Cow::Borrowed(_)));
-        assert!(pack.count >= 6000, "{} characters", pack.count);
+        #[cfg(not(feature = "shouji"))]
+        let pack = &Pack::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/glyphs/shouji.pack")).expect("assets/glyphs/shouji.pack reads");
+        assert_eq!((pack.bytes.len(), pack.count), (9_204_608, 21_572), "the pack's length and characters");
         let mut last = 0;
         for k in 0..pack.count {
             let (code, _) = pack.entry(k);
@@ -496,10 +501,13 @@ mod tests {
                 assert!(s.iter().all(|p| (-40.0..=1064.0).contains(&p[0]) && (-164.0..=940.0).contains(&p[1])), "{ch} leaves its square");
             }
         }
-        let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { shouji: true, mono: false })).unwrap();
-        assert!(glyphs.shouji());
-        for ch in "会议板书手记會議書記".chars() {
-            assert!(glyphs.get(ch).is_some_and(|g| !g.strokes.is_empty()), "{ch}");
+        #[cfg(feature = "shouji")]
+        {
+            let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { shouji: true, mono: false })).unwrap();
+            assert!(glyphs.shouji());
+            for ch in "会议板书手记會議書記".chars() {
+                assert!(glyphs.get(ch).is_some_and(|g| !g.strokes.is_empty()), "{ch}");
+            }
         }
     }
 
