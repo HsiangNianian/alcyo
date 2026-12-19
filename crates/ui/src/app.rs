@@ -755,11 +755,6 @@ struct Ink {
     drawn: HashSet<String>,
     last: Option<Instant>,
     timings: Vec<Timing>,
-    /// Where the iPad's keyboard begins, down the board; far below it with none.
-    keyboard_top: f32,
-    /// Where what lies over the foot of a narrow iPad window begins, down the board (the transcript's sheet, the newest
-    /// line): the card a title, a formula or a note is written in keeps above it where it fits. Far below without.
-    cover_top: f32,
     /// Whether what the board does is said on standard output, as JSON for the scripts that read it: only in the
     /// meeting a --case or --wav script runs in ([`script_meeting_shown`]), never in a meeting of the user's.
     tells: bool,
@@ -1500,8 +1495,9 @@ impl Ink {
         self.pointed.clear();
     }
 
-    /// Where the toolbar goes, in canvas pixels: under the selection, kept inside the canvas.
-    fn toolbar_at(&self) -> Option<(f32, f32)> {
+    /// Where the toolbar goes, in canvas pixels: under the selection, kept inside the canvas and above `below`, where
+    /// what lies over the board's foot begins this frame ([`Workbench::board_covered_from`]).
+    fn toolbar_at(&self, below: f32) -> Option<(f32, f32)> {
         let id = self.selected.as_ref()?;
         let t = self.targets.iter().find(|t| &t.id == id)?;
         let v = self.shown();
@@ -1519,12 +1515,11 @@ impl Ink {
             }
         };
         // The bar floats between what the board keeps clear at the top (the iPad's bar) and at the bottom (the tool
-        // bar, a sheet, the keyboard), short of its margin, so neither covers it.
+        // bar, a sheet, the keyboard), short of its margin, so neither covers it; and above `below` too, as the board
+        // is fitted above a narrow window's sheet or newest line only as far as a short window lets it
+        // ([`ipad::compact_bottom`]). Where it cannot, it goes over them.
         let top = if ipad { (self.insets[1] - BOARD_MARGIN).max(8.0) } else { 8.0 };
-        // The card being written in keeps above the sheet or newest line too (cover_top), which the board is fitted
-        // above only as far as a short window lets it ([`ipad::compact_bottom`]); where it cannot, it goes over them.
-        let cover = if self.editing && ipad { self.cover_top } else { f32::MAX };
-        let floor = (h - (self.insets[3] - BOARD_MARGIN).max(TOOLS_H + TOOLS_GAP)).min(self.keyboard_top).min(cover) - 8.0;
+        let floor = (h - (self.insets[3] - BOARD_MARGIN).max(TOOLS_H + TOOLS_GAP)).min(below) - 8.0;
         Some((x.clamp(left, (right - width).max(left)), bar_y(node, height, top, floor)))
     }
 
@@ -6398,6 +6393,19 @@ impl Workbench {
             self.home.hint = Some(now);
             self.library_query.update(cx, |state, cx| state.set_placeholder(t(now.0), window, cx));
         }
+    }
+
+    /// Where what lies over the board's foot begins now, down the board, for the selection's bar to stay above it: the
+    /// iPad's keyboard and, in a narrow window, its bar with the transcript's sheet or the newest line over it. Far
+    /// below on the desktop, or with none.
+    fn board_covered_from(&self, window: &Window) -> f32 {
+        if !crate::platform::ipad_layout() {
+            return f32::MAX;
+        }
+        let f = ipad::Frame::of(window);
+        let origin = f32::from(self.ink.borrow().canvas.origin.y);
+        let keyboard = if f.keyboard > 0.0 { f.h - f.keyboard - origin } else { f32::MAX };
+        keyboard.min(self.compact_covered(&f).map_or(f32::MAX, |covered| f.h - covered - origin))
     }
 
     /// The size of the board model still to get, when none is here and no remote model draws: the recommended one's.
@@ -12094,9 +12102,10 @@ impl Workbench {
         // open, so the board is not searched then.
         // With the transcript put away on the desktop, nothing glows for it.
         self.ink.borrow_mut().glow = if crate::platform::ipad_layout() || self.transcript_shown() { self.edit_glow() } else { None };
+        let below = self.board_covered_from(window);
         let toolbar = {
             let ink = self.ink.borrow();
-            ink.toolbar_at().zip(ink.selected.clone())
+            ink.toolbar_at(below).zip(ink.selected.clone())
         };
         let mut label_card = None;
         if let Some(((x, y), id)) = toolbar.filter(|_| self.editable()) {
@@ -12249,9 +12258,10 @@ impl Workbench {
                                 .child(icon_button("remove", "trash", t("remove-with-what-hangs-under")).on_click(cx.listener(move |this, _, _, cx| this.remove(&removed, cx)))),
                         )
                     });
-            // On the iPad the card being written in goes over the transcript's sheet and the newest line, which it keeps
-            // above where there is room ([`Ink::toolbar_at`]): never hidden by them, as the circle's card is not.
-            if editing && crate::platform::ipad_layout() {
+            // On the iPad the bar, and the card being written in, go over the transcript's sheet and the newest line,
+            // which they keep above where there is room ([`Ink::toolbar_at`]): never hidden by them, as the circle's
+            // card is not.
+            if crate::platform::ipad_layout() {
                 let origin = self.ink.borrow().canvas.origin;
                 label_card = Some(div().absolute().left(origin.x).top(origin.y).child(marks.occlude()).into_any_element());
             } else {
@@ -12278,18 +12288,6 @@ impl Workbench {
         let ipad = crate::platform::ipad_layout();
         let insets = if ipad { self.ipad_insets(window) } else { [BOARD_MARGIN, BOARD_MARGIN + 16.0, BOARD_MARGIN, BOARD_MARGIN + TOOLS_H + TOOLS_GAP] };
         self.ink.borrow_mut().set_insets(insets);
-        // Where the iPad's keyboard begins, down the board, for the selection's bar to stay above it.
-        let (keyboard_top, cover_top) = match ipad {
-            true => {
-                let f = ipad::Frame::of(window);
-                let origin = f32::from(self.ink.borrow().canvas.origin.y);
-                let keyboard = if f.keyboard > 0.0 { f.h - f.keyboard - origin } else { f32::MAX };
-                (keyboard, self.compact_covered(&f).map_or(f32::MAX, |covered| f.h - covered - origin))
-            }
-            false => (f32::MAX, f32::MAX),
-        };
-        self.ink.borrow_mut().keyboard_top = keyboard_top;
-        self.ink.borrow_mut().cover_top = cover_top;
         let recording = self.pipeline.listening();
         let recorded = self.recorded();
         // Whether what was said has reached the board: the question to answer at a glance.
@@ -15279,8 +15277,6 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 drawn: HashSet::new(),
                 last: None,
                 timings: vec![],
-                keyboard_top: f32::MAX,
-                cover_top: f32::MAX,
                 tells: false,
                 graph: None,
                 next_tidy_batch: 0,

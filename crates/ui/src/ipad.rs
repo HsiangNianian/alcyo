@@ -529,7 +529,8 @@ pub(super) fn who(speakers: &[String], name: &str, size: f32, drawn: bool) -> gp
 /// What the layout takes from the workbench's render: the parts it builds the same way for both layouts.
 pub(super) struct Parts {
     pub board: AnyElement,
-    /// The card a title, a formula or a note is written in, over the board, lifted over the transcript's sheet too.
+    /// The selection's bar, or the card a title, a formula or a note is written in, over the board, lifted over the
+    /// transcript's sheet and the newest line too.
     pub label_card: Option<AnyElement>,
     pub ground: AnyElement,
     pub welcome: Option<AnyElement>,

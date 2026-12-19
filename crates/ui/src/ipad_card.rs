@@ -326,16 +326,6 @@ pub(super) fn circle_escape(failed: bool, voice: bool, said: bool) -> Option<(bo
 /// over it, else at the top or the foot of the room, whichever covers less of the circle. Its top, which way it rises
 /// in, and the most it may be tall: less than `h` only on a screen too short for it, where it scrolls.
 /// A circle partly or wholly outside the room (the board zoomed or the window made smaller) still has the card in it.
-/// How far up from a narrow window's foot its bar (`bar` tall) and what is over it reach: the transcript's sheet
-/// (`sheet` tall, the keyboard in it) when it is out, else the newest line when it shows.
-pub(super) fn compact_cover(bar: f32, sheet: Option<f32>, last_line: bool) -> f32 {
-    bar + match sheet {
-        Some(sheet) => sheet,
-        None if last_line => COMPACT_LAST_H,
-        None => 0.0,
-    }
-}
-
 pub(super) fn circle_card_place(top: f32, bottom: f32, h: f32, least: f32, floor: f32) -> (f32, f32, f32) {
     let room = (floor - least).max(CIRCLE_BUTTON_H * 2.0);
     let h = h.min(room);
@@ -348,6 +338,16 @@ pub(super) fn circle_card_place(top: f32, bottom: f32, h: f32, least: f32, floor
     }
     let covered = |at: f32| ((at + h).min(bottom) - at.max(top)).max(0.0);
     if covered(low) < covered(high) { (low, 18.0, h) } else { (high, -18.0, h) }
+}
+
+/// How far up from a narrow window's foot its bar (`bar` tall) and what is over it reach: the transcript's sheet
+/// (`sheet` tall, the keyboard in it) when it is out, else the newest line when it shows.
+pub(super) fn compact_cover(bar: f32, sheet: Option<f32>, last_line: bool) -> f32 {
+    bar + match sheet {
+        Some(sheet) => sheet,
+        None if last_line => COMPACT_LAST_H,
+        None => 0.0,
+    }
 }
 
 fn alpha(color: u32, a: f32) -> Hsla {
@@ -434,7 +434,7 @@ impl Workbench {
 
     /// How far up from a narrow window's foot what lies over the board reaches: its bar and, over it, the transcript's
     /// sheet (the keyboard in it) or the newest line. None in a wider window, whose board keeps clear of its dock and
-    /// panels already. What a field being written on the board ([`compact_cover`]) is kept above where it fits.
+    /// panels already ([`compact_cover`]). The selection's bar and the card written in keep above it where they fit.
     pub(super) fn compact_covered(&self, f: &Frame) -> Option<f32> {
         if !matches!(f.mode, Mode::Compact { .. }) {
             return None;
