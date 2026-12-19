@@ -14074,6 +14074,10 @@ impl Workbench {
                     let origin = point(px(ox), px(oy));
                     let state = &mut *b;
                     window.with_content_mask(Some(gpui_kit::ContentMask { bounds }), |window| {
+                        // Its own paper, the board's: the iPad frames the map in the toolbar's glass, dark in the dark
+                        // theme, and black ink on white paper would be lost on it.
+                        let paper: Hsla = rgb(pal().paper).into();
+                        window.paint_quad(gpui_kit::fill(bounds, paper));
                         state.paint_backdrop(window, origin, k, bounds);
                         if let Some(mini) = &mut state.mini {
                             mini.under.paint(window, origin, k, Some(bounds));
