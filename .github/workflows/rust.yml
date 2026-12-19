@@ -113,9 +113,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # The window and audio crates need system libraries and native downloads, and have no tests yet.
+      # The window and audio crates need system libraries and native downloads: the linux package job tests them.
       - run: cargo run -q -p alcyo-tools -- fetch pdfium
-      - run: cargo test -p alcyo-board -p alcyo-agent -p alcyo-meetings -p alcyo-models -p alcyo-export -p alcyo-import -p alcyo-update -p alcyo-tools -p alcyo-keep
+      - run: cargo test -p alcyo-board -p alcyo-agent -p alcyo-meetings -p alcyo-models -p alcyo-export -p alcyo-import -p alcyo-update -p alcyo-tools -p alcyo-keep -p alcyo-diag
       - name: Check the recorded boards for layout defects
         run: cargo run --release -p alcyo-tools -- check . --all-demos --tidy
 
@@ -145,6 +145,9 @@ jobs:
           key: search-${{ hashFiles('crates/models/src/lib.rs') }}
       # The script ends by running the packaged app's self-check.
       - run: sh packaging/linux/package.sh
+      # The app's own tests, with what the script just built and fetched: no window, voice pack or pdfium is needed.
+      - name: The app's tests
+        run: cargo test --release --locked -p alcyo-ui --bins
       # The package carries only the voice detector; the tests below hear with every model.
       - run: target/release/alcyo-tools fetch voice
       # Its own target folder: the cache keeps compiled crates but not the speech library they were
