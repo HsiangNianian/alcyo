@@ -1033,7 +1033,11 @@ circle-change-grouped = Colocar “{ $label }” em “{ $group }”
 circle-change-other = Alterar “{ $label }”
 ipad-circle-voice = Voz
 ipad-circle-add = Adicionar
-ipad-circle-adding = Circule mais para adicionar · { $n } selecionados
+ipad-circle-adding =
+    { $n ->
+        [one] { $n } selecionado · Circule mais
+       *[other] { $n } selecionados · Circule mais
+    }
 ipad-rename = Renomear
 lasso-try = Diga “highlight”, “group”, “one topic”, “note” ou “new board” em inglês, ou toque em um botão. Remover, só tocando em “Remover”.
 lasso-written-late = Adicionado à transcrição no momento em que foi dito. O quadro não muda.
