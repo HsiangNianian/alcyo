@@ -49,14 +49,14 @@ A file someone converted (to ONNX, or to int8) names that conversion apart: what
 
 ## Diagnostic bundle
 
-**Export diagnostic bundle** in a meeting makes one .zip for you to send to the developers:
+**Export diagnostic bundle** in a meeting makes one .zip for you to send to the developers. Each time it opens, **Recorded sound** and **Model prompts and replies** are off, and they can be turned on only for the **Whole meeting**.
 
-- By default it holds the meeting's transcript with its timing (including what was heard before an edit, and deleted lines), the board step by step and as it looks, and the model prompts and replies known to be this meeting's.
-- **Model prompts and replies** can be turned off, keeping only their sizes and times; **Recorded sound** is a choice of its own, there only when the meeting kept sound.
-- API keys, passwords and tokens are never included. Model text not known to be this meeting's, and the app log's words, are left out; the log keeps only when each line was written and how long it was.
-- Check it before you share it.
+- **Whole meeting**: the meeting's own record (every line, with what it said before an edit or deletion), the transcript with its timing, the board step by step and as it looks, the settings and settings files; when turned on, the sound and the model prompts and replies known to be this meeting's (off, only their sizes and times). If part of the sound was kept out of the meeting (a command said over a circle), the raw sound cannot go in: for the sound, export **Recording (WAV)**, which keeps that part silent.
+- **Last N minutes**: counted back from now, so an older meeting may have nothing in them. Only the lines said in them, how much each board change touched, the model's requests by time and size, the log's times, the settings the app offers, the device and versions; not the rest of the meeting or its title, the board's words or picture, the sound, the model's words or the settings files.
+- The API key and proxy password the app knows of are masked; the meeting's own words are not. The app log's words, and model text not known to be this meeting's, are left out.
+- Open it and look through it before you share it.
 
-Bundles exported before are not cleaned up for you. One exported by a version before 0.37.1 may hold other meetings' words: delete it and export again with 0.37.1 or later.
+Bundles exported before are not cleaned up for you. Don't share one exported by 0.37.1 or earlier: delete it and export again with 0.37.2 or later.
 
 ## Where your data is
 
