@@ -2316,6 +2316,25 @@ enum Exported {
     Failed(String),
 }
 
+/// Where a save panel's answer for a file ending in `.{extension}` is written, and whether the app holds the place
+/// there ([`alcyo_export::target_for`]); or what to say when nothing is written: a name the app added an extension to
+/// is never taken from a file already there, which the panel did not ask about.
+fn export_target(chosen: PathBuf, extension: &str) -> Result<(PathBuf, bool), String> {
+    match alcyo_export::target_for(chosen, extension) {
+        Ok(alcyo_export::Target::Chosen(path)) => Ok((path, false)),
+        Ok(alcyo_export::Target::Claimed(path)) => Ok((path, true)),
+        Ok(alcyo_export::Target::Taken(path)) => Err(crate::ta!("export-file-taken", file = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()))),
+        Err(error) => Err(format!("{error:#}")),
+    }
+}
+
+/// The place held for an export that failed is let go: the empty file the app made there, nothing else.
+fn let_go(path: &std::path::Path) {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() == 0) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 /// What an export finished in the background comes to: said, and shared, only where it was begun, `made_for` and
 /// `shown` being [`Pipeline::meeting_heard`] then and now. Once another meeting was shown, even this one again, it is
 /// not: its file stays where it was written.
@@ -5468,7 +5487,13 @@ impl Workbench {
                 let _ = this.update(cx, |this, cx| this.finish_export(made_for, None, cx));
                 return;
             };
-            let path = alcyo_export::with_extension(path, kind);
+            let (path, claimed) = match export_target(path, kind.extension()) {
+                Ok(found) => found,
+                Err(why) => {
+                    let _ = this.update(cx, |this, cx| this.finish_export(made_for, Some(Exported::Failed(why)), cx));
+                    return;
+                }
+            };
             let target = path.clone();
             let written = cx.background_executor().spawn(async move { alcyo_audio::keep::wav::write_wav(&files, &hushed, &target, &own.iter().map(PathBuf::as_path).collect::<Vec<_>>()) }).await;
             let _ = this.update(cx, |this, cx| {
@@ -5479,6 +5504,9 @@ impl Workbench {
                     }
                     Err(error) => {
                         eprintln!("export failed: {error:#}");
+                        if claimed {
+                            let_go(&path);
+                        }
                         Exported::Failed(format!("{error:#}"))
                     }
                 };
@@ -5537,7 +5565,13 @@ impl Workbench {
                 let _ = this.update(cx, |this, cx| this.finish_export(made_for, None, cx));
                 return;
             };
-            let path = alcyo_export::with_extension(path, kind);
+            let (path, claimed) = match export_target(path, kind.extension()) {
+                Ok(found) => found,
+                Err(why) => {
+                    let _ = this.update(cx, |this, cx| this.finish_export(made_for, Some(Exported::Failed(why)), cx));
+                    return;
+                }
+            };
             let target = path.clone();
             let written = cx
                 .background_executor()
@@ -5571,6 +5605,9 @@ impl Workbench {
                     }
                     Err(error) => {
                         eprintln!("export failed: {error:#}");
+                        if claimed {
+                            let_go(&path);
+                        }
                         Exported::Failed(format!("{error:#}"))
                     }
                 };

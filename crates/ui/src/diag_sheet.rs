@@ -251,7 +251,14 @@ impl Workbench {
                 let _ = this.update(cx, |this, cx| this.finish_diag(round, None, cx));
                 return;
             };
-            let path = if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) { path } else { path.with_extension("zip") };
+            // ".zip" added, as for an export, when it is not there: never over a file already there by that name.
+            let (path, claimed) = match super::export_target(path, "zip") {
+                Ok(found) => found,
+                Err(why) => {
+                    let _ = this.update(cx, |this, cx| this.finish_diag(round, Some(Exported::Failed(why)), cx));
+                    return;
+                }
+            };
             let target = path.clone();
             let written = cx
                 .background_executor()
@@ -273,6 +280,9 @@ impl Workbench {
                     }
                     Err(error) => {
                         eprintln!("diagnostic bundle failed: {error:#}");
+                        if claimed {
+                            super::let_go(&path);
+                        }
                         Exported::Failed(format!("{error:#}"))
                     }
                 };
