@@ -38,7 +38,7 @@ It installs in the background and waits for you to restart, so a meeting is neve
 
 A package must carry a valid signature from the older app's update key, must contain a newer version, and must run its
 self-check from where it was unpacked. Only then is anything replaced, and a failed swap restores the previous version.
-Your meetings and models live elsewhere and are not touched. iPad versions will update through the App Store instead.
+Your meetings and models live elsewhere and are not touched. iPad versions are updated through TestFlight instead, not by this updater.
 
 Releases are published by pushing a tag `v<version>` that matches the workspace version; the **Release** workflow
 builds and publishes every package. The older app's update channel never reads them.
@@ -59,6 +59,12 @@ cargo run --release -p alcyo-tools -- agent-eval <root> out.json --deepseek --se
 cargo run -p alcyo-tools -- fetch pdfium   # the PDF library, into target/pdfium
 cargo test -p alcyo-board -p alcyo-agent -p alcyo-meetings -p alcyo-models -p alcyo-export -p alcyo-import
 ```
+
+A scripted run (`--wav <file>`, `--case <name>`) belongs to the meeting it starts in. Stay in that meeting and
+`--exit-when-done` closes the window by itself, as usual. Switch away, or reopen it, and what was left is called off:
+the end of the meeting may be missing, nothing goes to the meeting now shown, and you close the window yourself. Before
+the done line, the switch shows in it as `"meeting_left":true`; after it, there is no second done line, and only a
+summary not yet finished is dropped: one already saved stays.
 
 Meetings live in the app's data folder, `app.alcyo.board`, and `ALCYO_DATA` and `ALCYO_CONFIG` point elsewhere for
 testing. To check a change to the file format against real data, work on a copy:

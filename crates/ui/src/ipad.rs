@@ -331,6 +331,23 @@ impl Frame {
     }
 }
 
+/// How much of a narrow window's height the board always keeps, however far the sheet and the keyboard come up: a
+/// sheet pulled up all the way, or a keyboard under it, fits the board into what is left, never down to a dot.
+pub(super) const COMPACT_BOARD_LEAST: f32 = 180.0;
+
+/// What a narrow window keeps clear along the bottom of the board, from `h`'s bottom edge, `top` being kept at the top:
+/// the bar and the newest line over it (`dock_bottom` + 68 + 76 + 16, as before); or, with the transcript's sheet out,
+/// the bar it sits on (`sheet.0`), the sheet with the keyboard (`sheet.1`) and a margin. Never so much that less than
+/// [`COMPACT_BOARD_LEAST`] (or a quarter of the window) is left above it.
+pub(super) fn compact_bottom(h: f32, top: f32, dock_bottom: f32, sheet: Option<(f32, f32)>) -> f32 {
+    let wanted = match sheet {
+        Some((bar, sheet)) => bar + sheet + 16.0,
+        None => dock_bottom + 68.0 + 76.0 + 16.0,
+    };
+    let most = (h - top - COMPACT_BOARD_LEAST.max(h * 0.25)).max(0.0);
+    wanted.min(most)
+}
+
 /// The room an alert has, its card centred in it: the veil under it still dims the whole screen, but the card keeps
 /// out of the keyboard and the safe area, as narrow and as short as it must, its words scrolling in it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -599,7 +616,13 @@ impl Workbench {
                     (f.dock_bottom() + dock_h).max(panel_bottom) + BOARD_MARGIN,
                 ]
             }
-            Mode::Compact { .. } => [16.0, f.top() + 60.0 + 16.0, 16.0, f.dock_bottom() + 68.0 + 76.0 + 16.0],
+            Mode::Compact { .. } => {
+                let top = f.top() + 60.0 + 16.0;
+                // Out, the transcript's sheet sits on the bar, the keyboard under it: the board is fitted above it, at
+                // the height it rests at, not the one a drag has it at, so the board is not fitted again every frame.
+                let sheet = self.side_shown().then(|| (68.0 + (f.dock_bottom() - 16.0).max(0.0), self.ipad_sheet_rest(&f) + f.keyboard));
+                [16.0, top, 16.0, compact_bottom(f.h, top, f.dock_bottom(), sheet)]
+            }
         }
     }
 
@@ -2597,8 +2620,31 @@ fn dashes(pb: &mut PathBuilder, points: &[Point<Pixels>]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{alert_room, AlertRoom, LISTEN_SETTLE, listen_press_counts, words_of};
+    use super::{alert_room, compact_bottom, AlertRoom, COMPACT_BOARD_LEAST, LISTEN_SETTLE, listen_press_counts, words_of};
     use std::time::Duration;
+
+    /// A narrow split (642 × 834, 1d123f1): with the transcript out at its middle height (45% of the window), the board
+    /// is fitted above the sheet, not behind it, so a short board's second line is not covered; put away, the room is
+    /// as before. Pulled up all the way, or with the keyboard under it, the board keeps its least room and is not
+    /// fitted to a dot.
+    #[test]
+    fn a_narrow_board_is_fitted_above_the_transcript_sheet() {
+        let (h, top, dock_bottom) = (834.0_f32, 24.0 + 60.0 + 16.0, 20.0);
+        let bar = 68.0 + (dock_bottom - 16.0);
+        let half = 462.0_f32.min(h * 0.45);
+        let away = compact_bottom(h, top, dock_bottom, None);
+        assert_eq!(away, dock_bottom + 68.0 + 76.0 + 16.0, "put away: as before");
+        let out = compact_bottom(h, top, dock_bottom, Some((bar, half)));
+        let sheet_top = h - bar - half;
+        assert!((h - out - (sheet_top - 16.0)).abs() < 1e-3, "the board's bottom edge is just above the sheet");
+        assert!(out > away, "out, the sheet takes more than the newest line did");
+        let full = (h - top - 10.0).min(1100.0);
+        for (what, sheet) in [("pulled up all the way", full), ("the keyboard under the sheet", half + 400.0)] {
+            let bottom = compact_bottom(h, top, dock_bottom, Some((bar, sheet)));
+            assert!((h - top - bottom - COMPACT_BOARD_LEAST.max(h * 0.25)).abs() < 1e-3, "{what}: the board keeps its least room");
+        }
+        assert_eq!(compact_bottom(100.0, 90.0, 0.0, Some((68.0, 400.0))), 0.0, "never below nothing on a tiny window");
+    }
 
     /// The iPad seen on 2026-12-18: 1133 × 744 pt across, the Chinese keyboard from y = 316. The rename alert keeps
     /// to the 316 pt above it, its field and answers there; upright with no keyboard it is centred as before; and on

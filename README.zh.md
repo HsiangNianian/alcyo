@@ -10,9 +10,9 @@
 
 <img src="docs/readme/hero.gif" width="860" alt="Alcyo 窗口在三个人说话时画出上线计划：从内测到反馈再到上线的流程、两条带负责人的待办、用红笔圈出的上线，旁边是实时转写">
 
-**[macOS](https://github.com/HsiangNianian/alcyo/releases/latest)** · **[Windows](https://github.com/HsiangNianian/alcyo/releases/latest)** · **[Linux](https://github.com/HsiangNianian/alcyo/releases/latest)** · iPad：TestFlight 测试中，随后上架 App Store
+**[macOS](https://github.com/HsiangNianian/alcyo/releases/latest)** · **[Windows](https://github.com/HsiangNianian/alcyo/releases/latest)** · **[Linux](https://github.com/HsiangNianian/alcyo/releases/latest)** · iPad：TestFlight 测试中
 
-<sub>测试期免费 · 不用注册 · 不往会议里拉机器人 · 音频不出你的电脑</sub>
+<sub>[当前版本免费](https://alcyo.app/zh/terms/) · 不用注册 · 不往会议里拉机器人 · 音频不出你的设备</sub>
 
 </div>
 
@@ -26,7 +26,7 @@
 
 <img src="docs/readme/circle.webp" width="420" alt="两个手绘方框 Beta 和 Launch 用箭头相连，Launch 被红笔圈出，旁边写着 circle, then say it">
 
-先圈住你指的东西，再说要怎么办：连起来、打星、改名，或者挪到一张新板上。
+先圈住你指的东西，再说或打出要怎么办：连起来、打星、改名，或者挪到一张新板上。在 iPad 上不方便开口时，点圈选卡片上的按钮或打一句话就行，比如把两项合为一个主题：先预览再应用，一次撤销就能还原；要用说的，先点卡片上的 **语音**，只收下一句。做法和电脑上的区别见[使用指南](docs/guide.zh.md#圈着说)。
 
 ## 谁说了什么
 
@@ -56,7 +56,7 @@ Markdown、PNG、SVG、和回放一样的无声 GIF（快放）、带声音的�
 
 <img src="docs/readme/ipad.webp" width="620" alt="iPad 上的 Alcyo：左侧笔具栏，一张带笔迹的定价讨论板书，以及转写面板">
 
-语音在平板上识别；内存 8 GB 的 iPad 上板书模型也在平板上运行（其他 iPad 用你设置的远程模型）。用 Apple Pencil 在模型画的板上直接写，也能在输入框里手写；iPadOS 27 起还能听 iPad 自己的声音。需要 iPadOS 17 或更新；现在 TestFlight 测试中，随后上架 App Store。
+语音在平板上识别；内存 8 GB 的 iPad 上板书模型也在平板上运行（其他 iPad 用你设置的远程模型）。用 Apple Pencil 在模型画的板上直接写，也能在输入框里手写；iPadOS 27 起还能听 iPad 自己的声音（有些会议应用不让录它的声音）。需要 iPadOS 17 或更新；现在处于 TestFlight 测试阶段。
 
 更多内容见[使用指南](docs/guide.zh.md)：安装、语音包、裁剪、全部导出格式、共享，以及收听线上会议。
 

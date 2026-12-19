@@ -362,11 +362,16 @@ impl Workbench {
                     h
                 }
             }
-            None => {
-                let at = self.ipad.sheet;
-                detents.into_iter().min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs())).unwrap_or(detents[1])
-            }
+            None => self.ipad_sheet_rest(f),
         }
+    }
+
+    /// The height the transcript's sheet rests at, at the detent nearest where it was left, whether or not it is being
+    /// dragged now: what the board makes room for, so a drag does not fit it again at every frame.
+    pub(super) fn ipad_sheet_rest(&self, f: &Frame) -> f32 {
+        let detents = f.detents();
+        let at = self.ipad.sheet;
+        detents.into_iter().min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs())).unwrap_or(detents[1])
     }
 
     /// The circle card's width, its buttons' words, and the room it has: under the bars, and clear of what is along

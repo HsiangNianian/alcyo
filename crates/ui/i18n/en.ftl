@@ -777,6 +777,7 @@ circle-edit-rename-one = Renaming takes one thing; circle just the one to rename
 circle-edit-unclear = Write just one change to make, or use the buttons on the circle card.
 circle-change-renamed = Rename “{ $from }” to “{ $to }”
 circle-change-added = Add “{ $label }”
+circle-change-added-under = Add “{ $label }” under “{ $under }”
 circle-change-removed = Remove “{ $label }”
 circle-change-marked = Mark “{ $label }”: { $mark }
 circle-change-unmarked = Unmark “{ $label }”: { $mark }

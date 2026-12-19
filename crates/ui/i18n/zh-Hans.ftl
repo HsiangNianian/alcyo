@@ -713,6 +713,7 @@ circle-edit-rename-one = 改名一次只能改一项，请只圈要改名的那�
 circle-edit-unclear = 请只写一个要做的改动，或点圈选卡片上的按钮。
 circle-change-renamed = 把「{ $from }」改名为「{ $to }」
 circle-change-added = 添加「{ $label }」
+circle-change-added-under = 在「{ $under }」下添加「{ $label }」
 circle-change-removed = 删除「{ $label }」
 circle-change-marked = 给「{ $label }」加上{ $mark }
 circle-change-unmarked = 去掉「{ $label }」的{ $mark }
