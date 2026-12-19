@@ -156,7 +156,7 @@ Added to a meeting that already has a board, a document also leaves a card on th
 
 | Export | Use it for |
 |---|---|
-| **Markdown** | Key points, a Mermaid flow chart and the transcript. |
+| **Markdown** | Key points, a Mermaid flow chart and the transcript. From 1.0, when it is exported at another time than the meeting, the line under the title gives both; an earlier Markdown gives only when it was exported, so check before sharing it. |
 | **PNG / SVG** | This board, as it looks on screen; SVG stays sharp at any size. |
 | **GIF** | The whole meeting as the replay shows it, each board as it stood at each moment, without sound: quiet stretches are cut short and a long meeting is sped up to fit in a minute, for chats and documents. |
 | **Video with sound (MP4)** | The whole meeting in real time with its recording: each board as it stood at each moment, as in the replay, following the meeting from board to board. H.264 and AAC, which chat apps and phones play. On iPad, Mac and Windows, when the meeting kept its audio (on Windows it needs Media Foundation, which N editions only have with the Media Feature Pack). |
