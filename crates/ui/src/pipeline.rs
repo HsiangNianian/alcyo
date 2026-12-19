@@ -26,18 +26,15 @@ pub enum Event {
     /// stretch, listening or ear never does (SoundClock::speech).
     Spoken { meeting: u64, sentence: Sentence, said: Option<[u64; 2]>, speech: u64 },
     /// What is being said, while it is said (#291): shown until the sentence it belongs to arrives.
-    /// `said_from`: when its speech began on the meeting's clock, as a sentence's `said` is, when known.
-    Draft { meeting: u64, draft: alcyo_audio::Draft, said_from: Option<u64> },
-    /// The file kept for a stretch of listening is finished: its name, how long it really is, and how long after it
-    /// was begun the first sound came, in milliseconds ([`alcyo_meetings::Live::audio_kept`]).
-    Kept { file: String, ms: f64, late_ms: f64 },
+    Draft { meeting: u64, draft: alcyo_audio::Draft },
     Failed(String),
     /// What recognizes speech now, and why it isn't what was chosen, if it isn't.
     Hearing { with: String, note: Option<String> },
     /// Nothing can recognize speech yet: no voice pack is here and the platform has no recognizer of its own.
     NothingHears,
-    /// A scripted source has finished and every queued line has been drawn.
-    Done,
+    /// A scripted source has finished and every queued line has been drawn. `meeting`: the one it was started for,
+    /// as [`Pipeline::meeting_heard`] said then; once another is shown, nothing more is done for the script.
+    Done { meeting: u64 },
     /// A listening that heard sound has been heard to its end (its file finished, when one is kept): every sentence of
     /// it has been said, as `Spoken` before this. The window, once it has taken those in, lets it go
     /// ([`Pipeline::heard_to_end`]).
@@ -215,7 +212,7 @@ pub struct Pipeline {
     /// Counts the times listening started, so a failure is put down to the listening it belongs to.
     attempt: u64,
     event_tx: Sender<Event>,
-    script_start: Sender<()>,
+    script_start: Sender<u64>,
     speech: Sender<Speech>,
     /// How many files of the meeting's sound are still being written: one stays open a moment after listening stops.
     writing: Arc<AtomicUsize>,
@@ -246,17 +243,13 @@ impl Pipeline {
             // The meeting of the sound the ear is hearing now: its sentences and drafts are said with it, whatever
             // meeting is open by the time they come.
             let hearing_for = Arc::new(AtomicU64::new(0));
-            // Where what the ear hears lies in its listening's samples, so a sentence is said when it was said, not
-            // when the ear got to it (loading, or behind); a draft too, which comes on the ear's own thread.
-            let clock = Arc::new(std::sync::Mutex::new(SoundClock::default()));
             let load = |speech: &Speech| match ear_for(&voice_models, speech) {
                 Ok((ear, with, note)) => {
                     let _ = tx.send(Event::Hearing { with, note });
-                    let (drafts, hearing_for, placed) = (tx.clone(), hearing_for.clone(), clock.clone());
+                    let (drafts, hearing_for) = (tx.clone(), hearing_for.clone());
                     let draft_with = alcyo_audio::DraftWith::ByLanguage(voice_models.folder_of(&format!("{}/encoder.int8.onnx", alcyo_audio::DRAFT_MODEL)));
                     Some(ear.drafts(draft_with, Box::new(move |draft| {
-                        let said_from = placed.lock().ok().and_then(|c| c.said(draft.spoken_from, 0.0)).map(|[from, _]| from);
-                        let _ = drafts.send(Event::Draft { meeting: hearing_for.load(Ordering::SeqCst), draft, said_from });
+                        let _ = drafts.send(Event::Draft { meeting: hearing_for.load(Ordering::SeqCst), draft });
                     })))
                 }
                 // Before any voice pack is here, that is said where listening starts, not as an error.
@@ -273,12 +266,13 @@ impl Pipeline {
             let mut wanted = EarWanted::new(speech);
             let mut ear: Option<Ear> = None;
             let mut hearing = Hearing::default();
+            // Where what the ear hears lies in its listening's samples, so a sentence is said when it was said, not
+            // when the ear got to it (loading, or behind).
+            let clock = std::rc::Rc::new(std::cell::RefCell::new(SoundClock::default()));
             let said_by = clock.clone();
             let mut heard = |sentence: Sentence| {
-                let (said, speech) = match said_by.lock() {
-                    Ok(mut clock) => (clock.said(sentence.start, sentence.seconds), clock.speech(sentence.utterance)),
-                    Err(_) => (None, 0),
-                };
+                let said = said_by.borrow().said(sentence.start, sentence.seconds);
+                let speech = said_by.borrow_mut().speech(sentence.utterance);
                 let _ = tx.send(Event::Spoken { meeting: hearing_for.load(Ordering::SeqCst), sentence, said, speech });
             };
             loop {
@@ -289,7 +283,7 @@ impl Pipeline {
                     }
                     // The old one goes first, so two sets of models are never loaded at once.
                     drop(ear.take());
-                    clock.lock().expect("the sound clock").ear_gone();
+                    clock.borrow_mut().ear_gone();
                     wanted.choose(speech);
                 }
                 match samples_rx.recv_timeout(Duration::from_millis(100)) {
@@ -304,17 +298,17 @@ impl Pipeline {
                             }
                         }
                         hearing_for.store(meeting, Ordering::SeqCst);
-                        clock.lock().expect("the sound clock").listening(stream, began_ms);
+                        clock.borrow_mut().listening(stream, began_ms);
                         // The first sound makes the ear; what comes while it loads waits in the queue, each piece with
                         // its meeting, so none is lost or heard as another meeting's.
                         if let Some(speech) = wanted.for_sound(ear.is_some()) {
                             ear = load(&speech);
                         }
                         if let Some(ear) = ear.as_mut() {
-                            clock.lock().expect("the sound clock").ear_at(ear.samples_given());
+                            clock.borrow_mut().ear_at(ear.samples_given());
                             ear.feed(&chunk, &mut heard);
                         }
-                        clock.lock().expect("the sound clock").heard(chunk.len());
+                        clock.borrow_mut().heard(chunk.len());
                     }
                     Ok(Input::End { stream }) => {
                         if hearing.end(stream) {
@@ -345,19 +339,20 @@ impl Pipeline {
         let script_streams = streams.clone();
         let scripted = !script.turns.is_empty() || script.wav.is_some();
         let working = session.working();
-        let (script_start, script_go) = channel::<()>();
+        let (script_start, script_go) = channel::<u64>();
         thread::spawn(move || {
             if !scripted {
                 return;
             }
             // A meeting starts once the window has opened its own, or the first line would belong to
-            // none; and once the model is up, or lines queued during loading would all merge.
-            let _ = script_go.recv();
+            // none; and once the model is up, or lines queued during loading would all merge. The script is that
+            // meeting's, as the window said when it opened it, never one shown later (another, or this one again).
+            let Ok(meeting) = script_go.recv() else { return };
             let _ = ready_rx.recv();
-            if let Some(path) = &script.wav {
+            let shown = || script_heard_for.load(Ordering::SeqCst) == meeting;
+            if let Some(path) = script.wav.as_ref().filter(|_| shown()) {
                 // Played as listening is heard: every piece the meeting's it began playing in, then its end.
                 let stream = script_streams.fetch_add(1, Ordering::SeqCst) + 1;
-                let meeting = script_heard_for.load(Ordering::SeqCst);
                 let (raw, played) = channel::<Vec<f32>>();
                 let out = feed.clone();
                 let tag = thread::spawn(move || {
@@ -375,16 +370,13 @@ impl Pipeline {
                     let _ = tx.send(Event::Failed(format!("{e:#}")));
                 }
             }
-            for turn in script.turns {
-                let meeting = stamp.load(Ordering::SeqCst);
-                let _ = tx.send(Event::Heard { meeting, speaker: turn.speaker.clone(), text: turn.text.clone(), asr_ms: None });
-                let _ = to_model.send(Said { id: None, line: turn, ended: Instant::now(), asr_ms: None, meeting, renames: 0, span: None });
-                thread::sleep(Duration::from_millis(2500));
-            }
+            say_cases(script.turns, meeting, &script_heard_for, &stamp, &tx, &to_model, || thread::sleep(Duration::from_millis(2500)));
             // Lines can merge into one request, so this waits for silence rather than a count, and not while the model is
             // still working, as on a board rewrite between two lines.
-            alcyo_agent::wait_until_drained(&drained_rx, &working, Duration::from_secs(240), Duration::from_secs(12));
-            let _ = tx.send(Event::Done);
+            if shown() {
+                alcyo_agent::wait_until_drained(&drained_rx, &working, Duration::from_secs(240), Duration::from_secs(12));
+            }
+            let _ = tx.send(Event::Done { meeting });
         });
 
         // On the iPad, a call or Siri taking the microphone, and giving it back, for the window to pause and resume.
@@ -394,9 +386,9 @@ impl Pipeline {
         Self { said, events, session, samples, streams, tail, heard_for, mic_stop: None, paused: Arc::default(), attempt: 0, event_tx, script_start, speech: speech_tx, writing: Arc::default() }
     }
 
-    /// The window is ready for a scripted meeting to begin.
+    /// The window is ready for a scripted meeting to begin, in the meeting shown now: the script is that one's.
     pub fn start_script(&self) {
-        let _ = self.script_start.send(());
+        let _ = self.script_start.send(self.meeting_heard());
     }
 
     pub fn session(&self) -> &Session {
@@ -561,6 +553,12 @@ fn first_sample_ms(len: usize) -> f64 {
     now - len as f64 * 1000.0 / f64::from(alcyo_audio::SAMPLE_RATE)
 }
 
+/// When the file kept at `path` begins, in milliseconds since the epoch: the time its name was made with
+/// (`audio-{ms}.opus`, `Workbench::keep_for_listening`), the start the meeting keeps for it.
+fn kept_start(path: &std::path::Path) -> Option<f64> {
+    path.file_stem()?.to_str()?.strip_prefix("audio-")?.parse().ok()
+}
+
 /// Where the ear's sentences lie in the listening they were heard in. A sentence's `start` counts the samples the ear
 /// was given since it was made, across every listening (each one's end made up to a whole window) and from naught
 /// again when another ear takes over midway; so where the ear stood when it began on this listening (and how far
@@ -647,10 +645,11 @@ fn listen(capture: impl FnOnce(&Sender<(u64, Vec<f32>)>) + Send + 'static, sampl
         writing.fetch_add(1, Ordering::SeqCst);
     }
     thread::spawn(move || {
-        let file = keep.as_ref().and_then(|path| path.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let begun = Instant::now();
-        // When the first sound came, less its own length: how long the microphone took to give any.
-        let mut late_ms = None;
+        // When the listening's first sample was taken, what its sentences are put on (SoundClock): the kept file's own
+        // start when one is kept (its name, `audio-{ms}.opus`, the start it is played and kept out from), so a
+        // command's stretch is where its samples are in that file however late the microphone gave the first; else
+        // when the first piece came, less its own length.
+        let kept_from = keep.as_deref().and_then(kept_start);
         let mut began_ms = None;
         let mut keeper = keep.and_then(|path| match alcyo_audio::keep::Keeper::create(&path) {
             Ok(k) => Some(k),
@@ -660,12 +659,7 @@ fn listen(capture: impl FnOnce(&Sender<(u64, Vec<f32>)>) + Send + 'static, sampl
             }
         });
         for (meeting, chunk) in heard {
-            if late_ms.is_none() {
-                let length = chunk.len() as f64 * 1000.0 / f64::from(alcyo_audio::SAMPLE_RATE);
-                late_ms = Some((begun.elapsed().as_secs_f64() * 1000.0 - length).max(0.0));
-            }
-            // Taken at the same moment as `late_ms`, so the sentences and the kept file are on one clock.
-            let began_ms = *began_ms.get_or_insert_with(|| first_sample_ms(chunk.len()));
+            let began_ms = *began_ms.get_or_insert_with(|| kept_from.unwrap_or_else(|| first_sample_ms(chunk.len())));
             // Sound came, so there is something to hear to its end: said before the piece goes on (`Pipeline::tail`).
             tail.store(stream, Ordering::SeqCst);
             if let Some(k) = keeper.as_mut() {
@@ -677,13 +671,8 @@ fn listen(capture: impl FnOnce(&Sender<(u64, Vec<f32>)>) + Send + 'static, sampl
             let _ = samples.send(Input::Sound { stream, meeting, began_ms, chunk });
         }
         if let Some(k) = keeper {
-            match k.finish() {
-                Ok(seconds) => {
-                    let _ = failed.send(Event::Kept { file, ms: seconds * 1000.0, late_ms: late_ms.unwrap_or(0.0) });
-                }
-                Err(e) => {
-                    let _ = failed.send(Event::Failed(crate::ta!("the-meeting-s-audio-could", error = format!("{e:#}"))));
-                }
+            if let Err(e) = k.finish() {
+                let _ = failed.send(Event::Failed(crate::ta!("the-meeting-s-audio-could", error = format!("{e:#}"))));
             }
         }
         if keeping {
@@ -697,9 +686,58 @@ fn listen(capture: impl FnOnce(&Sender<(u64, Vec<f32>)>) + Send + 'static, sampl
     });
 }
 
+/// Say a script's cases one by one, each `pause` apart, while `meeting` (its meeting, from [`Pipeline::meeting_heard`])
+/// is shown: once another is, or this one shown again, the rest are not said, to it or to any other. Each line goes
+/// with the board model's stamp read before that is checked, so even one sent as the meeting changes is the old
+/// meeting's (it is shown elsewhere first, then opened: `Workbench::show`), and dropped by both window and model.
+fn say_cases(turns: Vec<Utterance>, meeting: u64, heard_for: &AtomicU64, stamp: &AtomicU64, tx: &Sender<Event>, to_model: &Sender<Said>, mut pause: impl FnMut()) {
+    for turn in turns {
+        let stamp = stamp.load(Ordering::SeqCst);
+        if heard_for.load(Ordering::SeqCst) != meeting {
+            return;
+        }
+        let _ = tx.send(Event::Heard { meeting: stamp, speaker: turn.speaker.clone(), text: turn.text.clone(), asr_ms: None });
+        let _ = to_model.send(Said { id: None, line: turn, ended: Instant::now(), asr_ms: None, meeting: stamp, renames: 0, span: None });
+        pause();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A script's cases go to its own meeting only: a page turned (the board model's stamp) carries on, another
+    /// meeting shown stops them, and none reaches it.
+    #[test]
+    fn a_scripts_cases_stop_once_another_meeting_is_shown() {
+        let line = |text: &str| Utterance { speaker: None, text: text.into(), pointing: vec![] };
+        let turns = vec![line("one"), line("two"), line("three"), line("four")];
+        let (heard_for, stamp) = (AtomicU64::new(1), AtomicU64::new(10));
+        let (tx, events) = channel();
+        let (to_model, said) = channel();
+        let mut paused = 0;
+        say_cases(turns, 1, &heard_for, &stamp, &tx, &to_model, || {
+            paused += 1;
+            match paused {
+                // A page turned: the same meeting, a new stamp.
+                1 => stamp.store(11, Ordering::SeqCst),
+                // Another meeting shown, then opened, as Workbench::show does.
+                2 => {
+                    heard_for.fetch_add(1, Ordering::SeqCst);
+                    stamp.store(12, Ordering::SeqCst);
+                }
+                _ => {}
+            }
+        });
+        let heard: Vec<(u64, String)> = events.try_iter().filter_map(|e| match e { Event::Heard { meeting, text, .. } => Some((meeting, text)), _ => None }).collect();
+        assert_eq!(heard, [(10, "one".to_string()), (11, "two".to_string())], "none after the meeting changed");
+        let to_model: Vec<u64> = said.try_iter().map(|s| s.meeting).collect();
+        assert_eq!(to_model, [10, 11]);
+        // Shown again later, it is not the script's either: a meeting shown is a new one each time.
+        let (tx, events) = channel();
+        say_cases(vec![line("five")], 1, &heard_for, &stamp, &tx, &channel().0, || {});
+        assert!(events.try_recv().is_err());
+    }
 
     /// No ear, and so no speech permission prompt, until there is sound: then one, once. Failing, not again for
     /// each piece of that listening, but at the next listening or for another recognizer chosen.
@@ -756,14 +794,7 @@ mod tests {
             }
             assert_eq!(pieces, 50, "every piece reaches the ear before the end does, keeping {keep:?}");
             assert!(heard.recv_timeout(Duration::from_millis(200)).is_err(), "the end is told once");
-            let events: Vec<Event> = events.try_iter().collect();
-            assert!(!events.iter().any(|e| matches!(e, Event::Failed(_))), "nothing failed");
-            // Kept: told how long the file really is, from its samples (50 pieces of 30 ms).
-            let kept: Vec<(f64, f64)> = events.iter().filter_map(|e| match e { Event::Kept { ms, late_ms, .. } => Some((*ms, *late_ms)), _ => None }).collect();
-            match &keep {
-                Some(_) => assert!(matches!(kept.as_slice(), [(ms, late)] if (ms - 1500.0).abs() < 1.0 && *late >= 0.0), "{kept:?}"),
-                None => assert!(kept.is_empty()),
-            }
+            assert!(events.try_recv().is_err(), "nothing failed");
         }
         let _ = std::fs::remove_file(kept);
     }
@@ -800,6 +831,19 @@ mod tests {
         clock.ear_at(0);
         clock.heard(rate);
         assert_eq!(clock.said(0.5, 0.5), Some([3_002_500, 3_003_000]));
+    }
+
+    /// A kept listening's sentences are put on its file's own start, the one the meeting plays it from and keeps a
+    /// command out of, not on when the microphone first gave sound (later, by however long it took to start).
+    #[test]
+    fn a_kept_listening_is_put_on_its_files_start() {
+        assert_eq!(kept_start(std::path::Path::new("/m/abc/audio-1800000000123.opus")), Some(1_800_000_000_123.0));
+        assert_eq!(kept_start(std::path::Path::new("/m/abc/notes.opus")), None);
+        let mut clock = SoundClock::default();
+        clock.listening(1, 1_800_000_000_123.0);
+        clock.ear_at(0);
+        clock.heard(alcyo_audio::SAMPLE_RATE as usize);
+        assert_eq!(clock.said(0.25, 0.5), Some([1_800_000_000_373, 1_800_000_000_873]));
     }
 
     /// The end of the listening waited for is told once, and no other listening's end takes its place.

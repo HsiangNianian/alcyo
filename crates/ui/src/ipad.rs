@@ -308,15 +308,6 @@ impl Frame {
         (f32::from(self.safe.bottom) + if self.big { 6.0 } else { 2.0 }).max(16.0)
     }
 
-    /// The same, held within a part of the window `w` × `h`: the desktop's board, where its alerts show over it.
-    pub(super) fn within(mut self, w: f32, h: f32) -> Self {
-        if w > 0.0 && h > 0.0 {
-            self.w = self.w.min(w);
-            self.h = self.h.min(h);
-        }
-        self
-    }
-
     /// Where an alert or sheet over the screen goes: above the keyboard and inside the safe area ([`alert_room`]).
     pub(super) fn alert_room(&self, wanted_w: f32) -> AlertRoom {
         let s = &self.safe;
@@ -1457,9 +1448,8 @@ impl Workbench {
             .when_some(notices, |d, notices| d.child(div().absolute().top(px(notices_top)).left(px(offers_left)).right(px(offers_right)).child(notices)))
             .when_some(compact_bars, |d, bars| d.child(fade("ipad-fade-compact", bars)))
             .when_some(palette, |d, palette| d.child(fade("ipad-fade-palette", div().absolute().inset_0().child(palette))))
-            .when_some(card, |d, card| d.child(card))
-            // Over the transcript, which it keeps clear of where it can: never hidden by it when it cannot.
             .when_some(circle_card, |d, card| d.child(card))
+            .when_some(card, |d, card| d.child(card))
             .when_some(import_card, |d, card| d.child(div().absolute().top(px(f.top() + 190.0)).left(px(left_room)).right(px(right_room)).flex().justify_center().child(card)))
             // Centred on the meeting's card, as the status pill is.
             .when_some(import_pill, |d, pill| d.child(div().absolute().top(px(f.top() + 10.0 + (CARD_H - 38.0) / 2.0)).left(px(left_room)).right(px(right_room)).flex().justify_center().child(pill)))
@@ -2458,10 +2448,9 @@ impl Workbench {
         let undo = self.live.can_undo();
         let speakers = self.live.speakers();
         // The newest line, above the bar, when the transcript is away.
-        // Put away for now while the circle card needs the room on a short screen.
-        let newest = (!self.side_shown() && !self.last_line_hidden(f)).then(|| {
+        let newest = (!self.side_shown()).then(|| {
             self.draft.as_ref().map(|d| (self.speaker.clone(), d.text.clone(), true)).or_else(|| {
-                self.live.lines.iter().rev().find(|l| !l["manual"].as_bool().unwrap_or(false) && !alcyo_meetings::is_gone(l)).map(|l| (l["speaker"].as_str().filter(|s| !s.is_empty()).map(str::to_string), l["text"].as_str().unwrap_or_default().to_string(), false))
+                self.live.lines.iter().rev().find(|l| !l["manual"].as_bool().unwrap_or(false)).map(|l| (l["speaker"].as_str().filter(|s| !s.is_empty()).map(str::to_string), l["text"].as_str().unwrap_or_default().to_string(), false))
             })
         });
         div()

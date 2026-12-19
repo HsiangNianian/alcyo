@@ -531,50 +531,11 @@ mod tests {
         assert_eq!(message_in(japanese, "no-such-message", None), "no-such-message");
     }
 
-    /// The tip on the desktop's line menu button, and what an edit on a board kept without steps says, are in every
-    /// language, translated.
-    #[test]
-    fn the_desktop_line_menu_s_tip_is_in_every_language() {
-        let text = |source: &str, id: &str| source.lines().find_map(|l| l.strip_prefix(&format!("{id} = ")).map(str::to_string));
-        for id in ["line-menu-hint", "edit-board-unrecorded"] {
-            for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
-                let own = text(source, id);
-                assert!(own.as_deref().is_some_and(|t| !t.trim().is_empty()), "{code}: no {id}");
-                if *code != "en" {
-                    assert_ne!(own, text(SOURCES[ENGLISH], id), "{code}: {id} is English");
-                }
-            }
-        }
-    }
-
-    /// The examples a circle's request field and its guidance give, in each language that has them, do what they say
-    /// when typed: renaming the one, making the several one topic.
-    #[test]
-    fn the_circle_examples_are_read_as_they_say() {
-        use alcyo_agent::lasso::{typed, Typed};
-        let text = |source: &str, id: &str| source.lines().find_map(|l| l.strip_prefix(&format!("{id} = ")).map(str::to_string));
-        for (i, (code, _)) in LANGUAGES.iter().enumerate().take(3) {
-            let source = SOURCES[i];
-            for (id, one) in [("circle-edit-placeholder", false), ("circle-edit-placeholder-one", true), ("circle-group-plain-one", true), ("circle-group-plain-many", false)] {
-                let line = text(source, id).unwrap_or_else(|| panic!("{code}: no {id}"));
-                // The example: after "例如：", "e.g. " or the guidance's colon, up to its "，或" / ", or" / end.
-                let from = ["例如：", "e.g. ", "請用：", "请用：", "these together: "].iter().filter_map(|m| line.find(m).map(|at| at + m.len())).min().unwrap_or(0);
-                let example = line[from..].split(['，', '。']).next().unwrap_or_default().split(", or").next().unwrap_or_default().trim_end_matches('.');
-                let read = typed(example);
-                if one {
-                    assert!(matches!(read, Some(Typed::Rename(ref n)) if !n.is_empty()), "{code}: {id}: {example} read as {read:?}");
-                } else {
-                    assert!(matches!(read, Some(Typed::OneTopic(Some(ref n))) if !n.is_empty()), "{code}: {id}: {example} read as {read:?}");
-                }
-            }
-        }
-    }
-
     /// Messages added for first use and recovery from a failure (no board model, a start that failed, a line that
     /// drew nothing, an untitled meeting, no voice pack) are in every language, translated: not left to English.
     #[test]
     fn the_first_use_messages_are_in_every_language() {
-        const IDS: [&str; 8] = ["redraw-no-model", "no-board-model-line-kept", "board-model-did-not-start", "open-board-model-settings", "nothing-new-to-draw-from-line", "line-already-on-the-board", "vp-listen-needs-pack", "vp-board-model-apart"];
+        const IDS: [&str; 7] = ["no-board-model-line-kept", "board-model-did-not-start", "open-board-model-settings", "nothing-new-to-draw-from-line", "line-already-on-the-board", "vp-listen-needs-pack", "vp-board-model-apart"];
         let text = |source: &str, id: &str| source.lines().find_map(|l| l.strip_prefix(&format!("{id} = ")).map(str::to_string));
         for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
             for id in IDS {

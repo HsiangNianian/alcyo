@@ -88,11 +88,6 @@ mod ipad_speakers;
 #[cfg(all(target_os = "ios", target_abi = "sim"))]
 #[path = "qa_wav.rs"]
 mod qa_wav;
-// What is circled made one topic, and a request typed over a circle, on the iPad.
-#[path = "ipad_join.rs"]
-mod ipad_join;
-#[path = "ipad_circle_edit.rs"]
-mod ipad_circle_edit;
 #[path = "transcript_edit.rs"]
 mod transcript_edit;
 #[path = "tail_wait.rs"]
@@ -125,9 +120,6 @@ mod onboarding;
 // Voice packs: the speech models, chosen and downloaded rather than carried in the package.
 #[path = "voice_packs.rs"]
 mod voice_packs;
-// Sizes, sources and terms of the models, opened where they are downloaded or chosen (#446).
-#[path = "model_facts.rs"]
-mod model_facts;
 // People (round 8): who is in a meeting, Settings › People, voiceprints, saving a speaker as a person.
 #[path = "people_ui.rs"]
 mod people_ui;
@@ -293,14 +285,6 @@ fn said_over(said: Option<[u64; 2]>, at: u64, ago: u64, seconds: f64) -> [u64; 2
         let to = at.saturating_sub(ago);
         [to.saturating_sub((seconds * 1000.0) as u64), to]
     })
-}
-
-/// Say `text` over the board as information (`Workbench::info`), unless something else is being said there: it is
-/// never joined to another message, and said again it is still said once.
-fn say_info(info: &mut Option<String>, text: &str) {
-    if info.as_deref().is_none_or(|said| said == text) {
-        *info = Some(text.to_string());
-    }
 }
 
 /// Whether a sentence heard ends the draft shown: one of this meeting's, for the stretch drafted or a later one.
@@ -648,26 +632,7 @@ struct Rebuilt {
 }
 
 /// Everything the canvas needs while painting. Finished strokes live in textures.
-/// What a board was laid out for besides the board itself: the canvas, the controls over it, and whether the user
-/// was reading somewhere or drawing by hand (both keep it from being packed or tidied).
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct LaidFor {
-    size: (f32, f32),
-    insets: [f32; 4],
-    reading: bool,
-    by_hand: bool,
-}
-
-/// Whether taking `graph` again would change nothing: it is the board shown, equal in full (a mark said twice is one
-/// mark, #436), laid out for the same as now, and no defect was left then for a tidy to put right.
-fn board_unchanged(shown: Option<&Graph>, laid: Option<LaidFor>, now: LaidFor, defect_left: bool, graph: &Graph) -> bool {
-    !defect_left && laid == Some(now) && shown == Some(graph)
-}
-
 struct Ink {
-    /// What the board shown was last laid out for, and whether a defect was left on it ([`board_unchanged`]).
-    laid: Option<LaidFor>,
-    defect_left: bool,
     glyphs: Glyphs,
     board: StableLayout,
     /// The whole board at the sharpness of the fit view. Cheap, and always ready when panning.
@@ -798,9 +763,6 @@ struct Ink {
     hand_rub: Option<(Vec<[f32; 2]>, f32)>,
     /// The next update is a hand drawing or rubbing out on the board in view: the view stays where it is.
     by_hand: bool,
-    /// Counts each circle: a new one, one added to, or the circles cleared. What was chosen for one circle (speech as
-    /// its command) is not for the next, even over the same things.
-    circle_round: u64,
     /// The user asked for the whole board (Fit): it is fitted however small, until they move the view.
     overview: bool,
     /// A meeting was just opened and not yet shown: once the canvas has its size, a long board is read where it was
@@ -810,9 +772,6 @@ struct Ink {
     replaying: bool,
     /// Where on the board the last update added or changed something, for the automatic view to follow.
     changed: Option<Changed>,
-    /// Where the newest nodes are laid out ([`newest_area`]), found when first asked after the board was laid out (none,
-    /// with no node to find there: a page of only hand ink or notes), so the frames that ask find it at once.
-    newest: std::cell::OnceCell<Option<Changed>>,
     /// The name the page under the board is stored under, to show where a clip of it came from.
     page_src: Option<String>,
     zoom_test: Option<ZoomTest>,
@@ -982,23 +941,14 @@ fn focus(changed: &Changed, free: [f32; 4]) -> Option<(Area, bool)> {
     })
 }
 
-/// Where "back to the latest" goes: on a long board (fitting whole below [`READABLE_ZOOM`]) that may be read there
-/// (`auto_reads`: by itself, [`Ink::auto_reads`]; or asked, [`Ink::reads_by_hand`]) what was last written, at
-/// [`READING_ZOOM`]; else the whole board (None).
+/// Where "back to the latest" goes: on a long board read live ([`Ink::auto_reads`], fitting whole below
+/// [`READABLE_ZOOM`]) what was last written, at [`READING_ZOOM`]; else the whole board (None).
 fn latest_view(auto_reads: bool, fit_k: f32, changed: Option<&Changed>, free: [f32; 4]) -> Option<View> {
     if !auto_reads || fit_k >= READABLE_ZOOM {
         return None;
     }
     let (area, end) = focus(changed?, free)?;
     Some(reading_view(area, free, READING_ZOOM, end))
-}
-
-/// Whether the board offers its way back to the latest: when the view was moved off the board's ink (`away`), or when
-/// a long board (whole below [`READABLE_ZOOM`]) is shown whole, too small to read, where the latest can be read by
-/// hand (`by_hand`: not a replay nor an imported page) and there is something written to read (`located`: a node
-/// laid out, not only hand ink or notes), asked last as it may look. A board readable whole offers none.
-fn offers_back(away: bool, whole: bool, fit_k: f32, by_hand: bool, located: impl FnOnce() -> bool) -> bool {
-    away || (whole && by_hand && fit_k < READABLE_ZOOM && located())
 }
 
 /// Whether a closed shape holds a point, by counting crossings.
@@ -1076,10 +1026,7 @@ impl Ink {
             report = check(graph, &layout, &unclear);
         }
         self.hints = report.hint();
-        self.laid = Some(self.laid_for());
-        self.defect_left = !report.hard.is_empty();
         self.targets = layout.targets();
-        self.newest.take();
         self.clips = layout.clips.iter().filter_map(|r| Some((r.clone(), graph.nodes.iter().find(|n| n.id == r.id)?.clip()?))).collect();
         self.ink_boxes = ink_boxes(&pieces);
         if let Some(id) = &self.selected {
@@ -1192,23 +1139,6 @@ impl Ink {
         added
     }
 
-    /// What the board would be laid out for now ([`LaidFor`]).
-    fn laid_for(&self) -> LaidFor {
-        LaidFor { size: (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height)), insets: self.insets, reading: self.reading, by_hand: self.by_hand }
-    }
-
-    /// The model's board, when it is the one shown and nothing it was laid out for has changed: what [`Ink::update`]
-    /// would do with it is done without laying it out, composing or checking it again (nothing written since, the
-    /// next board not jumping), and true is given. Else false, and nothing is done.
-    fn keep_if_unchanged(&mut self, graph: &Graph) -> bool {
-        if !board_unchanged(self.graph.as_ref(), self.laid, self.laid_for(), self.defect_left, graph) {
-            return false;
-        }
-        self.changed = None;
-        self.jump = false;
-        true
-    }
-
     /// Forget every position and lay the board out again in one go.
     fn tidy(&mut self) {
         let Some(graph) = self.graph.clone() else { return };
@@ -1279,7 +1209,6 @@ impl Ink {
             if crate::platform::ipad_layout() {
                 self.loops.clear();
                 self.pointed.clear();
-                self.circle_round += 1;
             }
             self.drawing = Some(vec![start]);
         } else {
@@ -1364,10 +1293,9 @@ impl Ink {
         }
         // On the desktop the next line points at what is circled, and a line points at eight at most: the latest are
         // kept. On the iPad the card acts on what is circled itself, so all of it is kept; only what goes to the model
-        // is held to eight, and asking it with more is refused, never cut short (`ipad_circle_edit::model_may_take`).
-        ipad_circle_edit::keep_circled(&mut self.pointed, crate::platform::ipad_layout());
+        // is held to eight, and asking it with more is refused, never cut short (`ipad_card::model_may_take`).
+        ipad_card::keep_circled(&mut self.pointed, crate::platform::ipad_layout());
         self.loops.push(shape);
-        self.circle_round += 1;
         self.closed_at = Some(Instant::now());
     }
 
@@ -1419,7 +1347,6 @@ impl Ink {
     }
 
     fn clear_circles(&mut self) {
-        self.circle_round += 1;
         self.circling = false;
         self.loops.clear();
         self.drawing = None;
@@ -1484,8 +1411,6 @@ impl Ink {
         self.drawn.clear();
         self.timings.clear();
         self.targets.clear();
-        self.newest.take();
-        self.laid = None;
         self.live = 0.0;
         self.selected = None;
         self.hints = None;
@@ -1677,38 +1602,6 @@ impl Ink {
         }
         let [x0, y0, x1, y1] = self.visible();
         !(e.x0 as f32 >= x0 && e.y0 as f32 >= y0 && e.x1 as f32 <= x1 && e.y1 as f32 <= y1)
-    }
-
-    /// Whether the latest can be read by hand here: on the desktop and the iPad alike, not in a replay nor on an imported
-    /// page, which are shown whole.
-    fn reads_by_hand(&self) -> bool {
-        !self.replaying && self.page.is_none()
-    }
-
-    /// A long board shown whole, too small to read, where the latest could be read by hand ([`offers_back`]).
-    fn long_shown_whole(&self) -> bool {
-        let e = &self.extent;
-        let whole = self.view.is_none() && !self.reading && e.x1 > e.x0 && e.y1 > e.y0;
-        offers_back(false, whole, self.fit().k, self.reads_by_hand(), || self.latest_area().is_some())
-    }
-
-    /// What was last written: this update's, or with none recorded, the newest nodes ([`Ink::newest`]).
-    fn latest_area(&self) -> Option<Changed> {
-        self.changed.or_else(|| *self.newest.get_or_init(|| self.graph.as_ref().and_then(|g| newest_area(g, &self.targets))))
-    }
-
-    /// "Back to the latest", tapped: what was last written, readably, on a long board, on the desktop and the iPad, even
-    /// when shown whole by Fit (0.37: 683 lines, 19%, and no way back but zooming in first); the whole board where that
-    /// reads. What was last written is this update's, or, with none (a reply that changed nothing, a tidy, a page turned),
-    /// the newest few nodes, found only now. Only asked for: following the talk goes on as it always did, and the iPad
-    /// is not zoomed by itself.
-    fn back_to_latest(&mut self) {
-        let latest = self.latest_area();
-        self.glide_from_here();
-        self.reading = false;
-        self.overview = false;
-        self.view = latest_view(self.reads_by_hand(), self.fit().k, latest.as_ref(), self.free());
-        self.zoomed_at = Instant::now();
     }
 
     /// Back to the latest: the whole board, or on a long one drawn live, what was last written, readably, at once rather
@@ -2659,12 +2552,6 @@ fn transcript_follows(follow: bool, items: usize, scrolled: bool, gap: Option<Pi
     }
 }
 
-/// Whether the transcript offers the way back to its newest line: only when it stopped following and something came
-/// at the end since, and not while a line is being edited or a replay plays (each moves the list on its own).
-fn transcript_offers_latest(follow: bool, unseen: bool, editing: bool, replaying: bool) -> bool {
-    !follow && unseen && !editing && !replaying
-}
-
 /// How two boards differ, for whether an undo keeps the view ([`board_difference`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Difference {
@@ -2778,8 +2665,6 @@ struct Workbench {
     keys: Shortcuts,
     /// The window listing them is open.
     shortcuts_shown: bool,
-    /// Which list of the models' sizes, sources and terms is open, if one is (model_facts).
-    model_facts_open: Option<&'static str>,
     /// A shortcut waiting in Settings for the keys that will start it, and why the last keys pressed were not
     /// taken.
     recording_keys: Option<Action>,
@@ -2839,18 +2724,6 @@ struct Workbench {
     speaker_line: Option<usize>,
     /// Rename… or Merge, asked as an alert over the iPad's Speakers tab.
     speaker_alert: Option<ipad_speakers::SpeakerAlert>,
-    /// What is circled being made one topic, with the field its name is typed in (ipad_join.rs).
-    join: Option<ipad_join::Joining>,
-    join_title: Entity<InputState>,
-    /// A request typed over what is circled, with its field (ipad_circle_edit.rs).
-    circle_edit: Option<ipad_circle_edit::CircleEdit>,
-    circle_request: Entity<InputState>,
-    /// What a spoken "merge" was said over, to be asked as one topic at the next frame (ipad_card.rs).
-    join_asked: Option<Vec<String>>,
-    /// The circle speech was asked to be a command for, by its ids; none, and what is said is the meeting's.
-    circle_voice: Option<ipad_circle_edit::CircleKey>,
-    /// What Voice takes for it: the next stretch of speech begun after it was tapped, and no more.
-    voice_take: ipad_circle_edit::VoiceTake,
     speaker_name: Entity<InputState>,
     /// Editing the transcript: a line's menu, the line edited in place, Select mode, redraws on their way (#362).
     edit: transcript_edit::EditState,
@@ -2863,9 +2736,6 @@ struct Workbench {
     speech_helper: Option<PathBuf>,
     /// When the microphone went on, so the title bar can count the time; none while paused.
     listening_since: Option<Instant>,
-    /// The file being kept now, finished before listening stopped had entered it: name, length and how late its sound
-    /// began ([`alcyo_meetings::Live::audio_kept`]). One at most, and only that file.
-    kept_early: Option<(String, f64, f64)>,
     /// Listening was paused, to go on, and the meeting's time stands still: from the floating window, the tray or
     /// the Dock on a desktop, where the microphone goes off, or from the iPad's Lock Screen, where it stays open and
     /// passes silence (Pipeline::set_paused), as listening could not start again from the background.
@@ -2924,8 +2794,6 @@ struct Workbench {
     transcript_focus_row: Option<usize>,
     /// Whether new transcript lines should keep the list at the tail, preserved while the list is hidden.
     transcript_follow: bool,
-    /// Something came at the transcript's end while it was not following: the way back to it is offered.
-    transcript_unseen: bool,
     /// The line just jumped to, shown for a moment.
     jumped_line: Option<(usize, Instant)>,
     /// The Tidy button's model pass, while it runs.
@@ -3012,7 +2880,11 @@ struct Workbench {
     /// The eraser's drag under way, rubbing out as it goes.
     rubbing: Option<Rubbing>,
     exit_when_done: bool,
-    script_waiting_for_board: Option<u64>,
+    /// A finished script's wrap-up under way: the board model's stamp its answer comes with, and the script's meeting
+    /// ([`Event::Done`]).
+    script_waiting_for_board: Option<(u64, u64)>,
+    /// The script's meeting, once its summary is asked for (--summarize): only that summary ends the run.
+    script_summary_for: Option<u64>,
     /// A failed save blocked closing once; the next attempt closes anyway.
     close_refused: bool,
     /// What the iPad's screen keeps for itself (ipad.rs), its Settings sheet (sheet.rs) and first run (onboarding.rs).
@@ -3747,13 +3619,9 @@ impl Workbench {
     /// A line was just added: type it in if it was heard, and keep the newest line in view unless the reader
     /// has scrolled back through the meeting.
     fn line_arrived(&mut self, animate: bool) {
-        self.line_arrived_at(self.live.lines.len().saturating_sub(1), animate);
-    }
-
-    /// The same for the line at `line`: the last, or one put back in its place.
-    fn line_arrived_at(&mut self, line: usize, animate: bool) {
         self.transcript_grew();
         let follow = self.near_transcript_tail();
+        let line = self.live.lines.len().saturating_sub(1);
         self.typing.retain(|t| t.line != line);
         self.typing.push(Typing { line, started: Instant::now(), animate, follow });
     }
@@ -3796,16 +3664,6 @@ impl Workbench {
                 frame
             }
         }
-    }
-
-    /// Back to the transcript's newest line, following it again: what the offer and Ctrl+End do.
-    fn transcript_to_latest(&mut self, cx: &mut Context<Self>) {
-        self.transcript_follow = true;
-        self.transcript_unseen = false;
-        self.transcript_scrolled.set(false);
-        self.transcript_grew();
-        self.transcript_scroll.scroll_to_end();
-        cx.notify();
     }
 
     /// New content to follow (a line, a draft that changed): the easing may start again.
@@ -3904,9 +3762,6 @@ impl Workbench {
         let span = std::mem::take(&mut self.span_ms) + ms.unwrap_or(0.0) + paused;
         if let Some((name, start)) = self.keeping.take() {
             self.live.add_audio(&name, start, span);
-            if let Some((file, ms, late_ms)) = self.kept_early.take().filter(|(file, ..)| *file == name) {
-                self.live.audio_kept(&file, ms, late_ms);
-            }
         }
     }
 
@@ -4437,7 +4292,7 @@ impl Workbench {
                         self.line_arrived(true);
                     }
                 }
-                Event::Draft { meeting, draft, said_from } => {
+                Event::Draft { meeting, draft } => {
                     // A draft of a meeting left, coming late, is neither shown nor noted as this one's. The meeting is
                     // the one sound is heard for, which a page turned while listening does not change.
                     if meeting != self.pipeline.meeting_heard() {
@@ -4447,8 +4302,8 @@ impl Workbench {
                         self.diag.drafted = Some(draft.utterance);
                         alcyo_diag::event("speech.draft", serde_json::json!({ "utterance": draft.utterance }));
                     }
-                    if self.circle_hears() && ipad_circle_edit::voice_hears_draft(self.voice_take, draft.utterance, said_from) {
-                        // Said over a circle on the iPad after Voice: the command's words, never the draft line.
+                    if self.circle_hears() {
+                        // Said while something is circled on the iPad: the command's words, never the draft line.
                         self.lasso_draft(draft);
                     } else if self.editable() {
                         self.draft_follow = self.near_transcript_tail();
@@ -4468,21 +4323,10 @@ impl Workbench {
                     if ours {
                         // To the board as it is now, on whatever page.
                         let meeting = self.session().meeting();
-                        // Said over a circle on the iPad after Voice was tapped: a command for it, never a line (item 7). Only
-                        // the next stretch of speech begun since, by its samples, with its other slices (voice_takes).
-                        let takes = self.circle_hears() && {
-                            let (takes, after) = ipad_circle_edit::voice_takes(self.voice_take, meeting, speech, sentence.utterance, said);
-                            self.voice_take = after;
-                            takes
-                        };
-                        if takes {
+                        // Said while something is circled on the iPad: a command for it, never a line (item 7).
+                        if self.circle_hears() {
                             self.lasso_heard(meeting, sentence, said, speech, cx);
                         } else {
-                            // Words a draft showed as the command, after all the meeting's: they go, the card of a
-                            // command heard before (and its Add to transcript) staying.
-                            if self.lasso.as_ref().is_some_and(|l| l.drafted_only()) {
-                                self.lasso = None;
-                            }
                             self.hear_sentence(meeting, sentence, said, cx);
                         }
                     }
@@ -4505,9 +4349,7 @@ impl Workbench {
                         graph
                     };
                     let mut ink = self.ink.borrow_mut();
-                    // The same board again (about half the replies in a long meeting, most of them "-"): not laid out
-                    // anew. Everything else below goes on as for any reply.
-                    let strokes = if ink.keep_if_unchanged(&graph) { 0 } else { ink.update(&graph, id) };
+                    let strokes = ink.update(&graph, id);
                     if strokes > 0 {
                         ink.timings.push(Timing { id, text, asr_ms, llm_ms, batch: lines.len(), ended, arrived, first_ink: None, strokes });
                     }
@@ -4539,13 +4381,10 @@ impl Workbench {
                     });
                 }
                 Event::Agent(Update::WrappedUp { meeting }) => {
-                    let here = meeting == self.session().meeting();
                     self.import_board_finished(meeting);
-                    if self.script_waiting_for_board == Some(meeting) {
+                    if let Some((_, script)) = self.script_waiting_for_board.filter(|(stamp, _)| *stamp == meeting) {
                         self.script_waiting_for_board = None;
-                        if here {
-                            self.finish_script(cx);
-                        }
+                        self.finish_script(script, cx);
                     }
                 }
                 Event::Agent(Update::Redrawn { meeting, edit, page, graph, scope, ms }) => {
@@ -4562,10 +4401,7 @@ impl Workbench {
                 }
                 Event::Agent(Update::Commanded { meeting, seq, ops }) => {
                     if meeting == self.session().meeting() {
-                        // Only a typed request asks the model; an answer for any other is no one's.
-                        if self.circle_edit_asked(seq) {
-                            self.circle_edit_answered(ops, cx);
-                        }
+                        self.lasso_answered(seq, ops, cx);
                     }
                 }
                 Event::Agent(Update::Tidying { meeting, done, total }) => {
@@ -4609,19 +4445,13 @@ impl Workbench {
                 }
                 Event::Session(event) => self.session_changed(event),
                 Event::ResumeFailed { attempt, error } => self.resume_failed(attempt, error),
-                Event::Kept { file, ms, late_ms } => {
-                    // Usually after listening stopped and entered the file in this meeting. Before that, only the file
-                    // still being kept now waits for it; another meeting's file changes nothing here.
-                    if !self.live.audio_kept(&file, ms, late_ms) && self.keeping.as_ref().is_some_and(|(name, _)| *name == file) {
-                        self.kept_early = Some((file, ms, late_ms));
-                    }
-                }
                 Event::HeardToEnd { stream } => self.tail_heard(stream, cx),
-                Event::Done => {
-                    if self.session().wrap_up_now() {
-                        self.script_waiting_for_board = Some(self.session().meeting());
+                Event::Done { meeting } => {
+                    // Wrapped up only while the script's meeting is the one shown, never another opened since.
+                    if meeting == self.pipeline.meeting_heard() && self.session().wrap_up_now() {
+                        self.script_waiting_for_board = Some((self.session().meeting(), meeting));
                     } else {
-                        self.finish_script(cx);
+                        self.finish_script(meeting, cx);
                     }
                 }
             }
@@ -4706,22 +4536,34 @@ impl Workbench {
         }
     }
 
-    /// Give the saves and the screen a moment, then leave. Only used by scripted runs.
-    fn finish_script(&mut self, cx: &mut Context<Self>) {
+    /// Give the saves and the screen a moment, then leave. Only used by scripted runs, for `script`, the meeting the
+    /// script was started in: once another meeting is shown (or that one again), the run says so and does nothing to
+    /// the meeting on screen, neither summing it up nor leaving under it.
+    fn finish_script(&mut self, script: u64, cx: &mut Context<Self>) {
+        if script != self.pipeline.meeting_heard() {
+            println!("{{\"done\":true,\"rss_mb\":{},\"meeting_left\":true}}", rss_mb());
+            return;
+        }
         println!("{{\"done\":true,\"rss_mb\":{}}}", rss_mb());
         if self.summarize_when_done {
             self.panel = Panel::Summary;
+            self.script_summary_for = Some(script);
             self.make_summary(cx);
         } else if self.exit_when_done {
-            self.exit_soon(cx);
+            self.exit_soon(script, cx);
         }
     }
 
-    fn exit_soon(&self, cx: &mut Context<Self>) {
+    /// Leave in a moment, unless by then another meeting than the script's is shown.
+    fn exit_soon(&self, script: u64, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(6)).await;
-            let saved = this.update(cx, |this, _| this.flush());
-            println!("{{\"exit_save_ok\":{}}}", matches!(saved, Ok(Ok(()))));
+            let saved = this.update(cx, |this, _| (this.pipeline.meeting_heard() == script).then(|| this.flush()));
+            if matches!(saved, Ok(None)) {
+                eprintln!("not leaving: another meeting is shown than the script's");
+                return;
+            }
+            println!("{{\"exit_save_ok\":{}}}", matches!(saved, Ok(Some(Ok(())))));
             std::process::exit(0);
         })
         .detach();
@@ -4768,8 +4610,9 @@ impl Workbench {
                 self.summary.note = Some(crate::ta!("could-not-write-the-summary", error = format!("{error}")));
             }
         }
-        if self.summarize_when_done && self.exit_when_done {
-            self.exit_soon(cx);
+        // The script's own summary ends the run, not one asked for afterwards, here or in another meeting.
+        if let Some(script) = self.script_summary_for.take().filter(|_| self.exit_when_done) {
+            self.exit_soon(script, cx);
         }
     }
 
@@ -4789,7 +4632,10 @@ impl Workbench {
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, updates) = channel();
         let stop = cancel.clone();
+        // Every try is this meeting's however late it ends, and owned only while it is the one shown.
+        let owner = alcyo_diag::Owner::of(self.live.id());
         std::thread::spawn(move || {
+            let _owner = owner.enter();
             let _busy = model.busy();
             let (_, result) = model.ask(
                 || !stop.load(Ordering::Relaxed),
@@ -5485,6 +5331,7 @@ impl Workbench {
         self.replay = None;
         self.live.fork_page(at, memory, &note);
         let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        alcyo_diag::set_meeting(Some(self.live.id()));
         self.session().open(self.live.graph.clone(), history);
         self.ink.borrow_mut().open(&self.live.graph, &self.live.memory);
         self.show_page_image();
@@ -6374,6 +6221,8 @@ impl Workbench {
         // A saved meeting comes on screen quiet: a stray press just now does not start listening (ipad.rs).
         self.ipad.shown_at = live.has_content().then(Instant::now);
         let history: Vec<Utterance> = live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        // The work asked from now on is the meeting shown's in the diagnostic events, before the next frame says so.
+        alcyo_diag::set_meeting(Some(live.id()));
         self.session().open(live.graph.clone(), history);
         self.session().set_references(references_of(&live.boards()));
         self.ink.borrow_mut().open(&live.graph, &live.memory);
@@ -6384,20 +6233,12 @@ impl Workbench {
         self.speaker_chosen = None;
         self.speaker_line = None;
         self.speaker_hovered = None;
-        // Nothing asked over a circle of the last meeting stays: no request, no topic being named, no speech taken
-        // for a command.
-        self.circle_edit = None;
-        self.join = None;
-        self.circle_voice = None;
-        self.voice_take = Default::default();
-        self.join_asked = None;
         self.jumped_line = None;
         self.typing.clear();
         self.typed.clear();
         self.transcript_scroll.reset(0);
         self.transcript_focus_row = None;
         self.transcript_follow = true;
-        self.transcript_unseen = false;
         self.transcript_scrolled.set(false);
         // Redraws on their way, failed or put off belong to the meeting left: none shows against this one's lines,
         // whose own boards still behind are kept with them ([`alcyo_meetings::edit::behind`]).
@@ -6424,6 +6265,7 @@ impl Workbench {
     /// on, and sound is still heard for it.
     fn reshow(&mut self) {
         let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        alcyo_diag::set_meeting(Some(self.live.id()));
         self.session().open(self.live.graph.clone(), history);
         self.session().set_references(references_of(&self.live.boards()));
         self.ink.borrow_mut().open(&self.live.graph, &self.live.memory);
@@ -6576,6 +6418,7 @@ impl Workbench {
         self.topic_hint = None;
         self.page_quiet = QUIET_AFTER_TURNING;
         let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        alcyo_diag::set_meeting(Some(self.live.id()));
         self.session().open(self.live.graph.clone(), history);
         self.ink.borrow_mut().open(&self.live.graph, &self.live.memory);
         self.show_page_image();
@@ -6596,6 +6439,7 @@ impl Workbench {
         self.page_hint = None;
         self.page_quiet = QUIET_AFTER_TURNING;
         let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        alcyo_diag::set_meeting(Some(self.live.id()));
         self.session().open(self.live.graph.clone(), history);
         self.ink.borrow_mut().open(&self.live.graph, &self.live.memory);
         self.show_page_image();
@@ -6646,6 +6490,7 @@ impl Workbench {
         self.page_hint = None;
         self.topic_hint = None;
         let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        alcyo_diag::set_meeting(Some(self.live.id()));
         self.session().open(self.live.graph.clone(), history);
         self.ink.borrow_mut().open(&self.live.graph, &self.live.memory);
         self.show_page_image();
@@ -7729,23 +7574,6 @@ impl Workbench {
             self.finish_label(false, window, cx);
             return;
         }
-        // A card over the iPad's board (the circle's request, naming one topic, renaming a speaker) has the keys: Escape
-        // closes it, as its Cancel does, the circle kept; the board's own keys (Undo, Delete, Space to listen, Escape
-        // clearing the circle) are not reached under it, whether its field has the keys or not. The field's own keys,
-        // the input method's and Return, are the field's.
-        if let Some(card) = self.ipad_card_up() {
-            let keys = &event.keystroke.modifiers;
-            if event.keystroke.key == "escape" && !(keys.control || keys.platform || keys.alt || keys.shift) {
-                self.escape_ipad_card(card, window, cx);
-                cx.stop_propagation();
-            }
-            return;
-        }
-        // Editing the transcript on the desktop: Escape closes its topmost part, and goes no further.
-        if event.keystroke.key == "escape" && !crate::platform::ipad_layout() && self.escape_edit(window, cx) {
-            cx.stop_propagation();
-            return;
-        }
         let keys = &event.keystroke;
         // Escape in a text field, such as a setting or the line being typed, leaves it: a page or a dialog
         // closes, and the board has the keys again.
@@ -7760,12 +7588,6 @@ impl Workbench {
         }
         // Text fields keep their own undo.
         if !self.focus.is_focused(window) {
-            return;
-        }
-        // Ctrl+End (⌘↓ on a Mac): the transcript back to its newest line, as its offer does.
-        if ((keys.key == "end" && keys.modifiers.control) || (keys.key == "down" && keys.modifiers.platform)) && self.transcript_shown() && transcript_offers_latest(self.transcript_follow, true, self.edit.editing.is_some(), self.replay.is_some()) {
-            self.transcript_to_latest(cx);
-            cx.stop_propagation();
             return;
         }
         // A replay keeps its own keys, which cannot be changed: Escape, Space and the arrows.
@@ -8088,9 +7910,6 @@ impl Workbench {
             self.transcript_open = false;
             if self.panel.beside_board() {
                 self.panel = Panel::Transcript;
-            }
-            if !crate::platform::ipad_layout() {
-                self.transcript_put_away();
             }
         } else {
             self.transcript_open = true;
@@ -8602,14 +8421,6 @@ impl Workbench {
 
     /// A sentence heard for the meeting: a line of the transcript, and what the board model hears next.
     pub(super) fn hear_sentence(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, said: Option<[u64; 2]>, cx: &mut Context<Self>) {
-        self.hear_line(meeting, sentence, said, None, cx);
-    }
-
-    /// A sentence heard, as a line: at the end, or, once taken for a command over a circle and now added to the
-    /// transcript, in the place `held` kept for it (`Live::into_held`), with the stretch it was said over then. It
-    /// is added as any line is (who said it, names put right, what was heard, who else spoke), then put there; on
-    /// another page than its place's it stays at the end, as before.
-    pub(super) fn hear_line(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, said: Option<[u64; 2]>, held: Option<&ipad_card::Held>, cx: &mut Context<Self>) {
         // A line between: the next command is no slice of the last one's sentence.
         self.circle_tail = None;
         let speaker = self.who_spoke(sentence.voiceprint.as_deref(), sentence.seconds, sentence.slot);
@@ -8621,12 +8432,11 @@ impl Workbench {
             "engine": format!("{:?}", sentence.engine), "asr_ms": sentence.asr_ms as u64, "speaker": speaker, "slot": sentence.slot, "also": also,
             "final": true, "chars": sentence.text.chars().count(),
         }));
-        let mut id = self.add_heard_line(speaker.as_deref(), &sentence.text, Some(sentence.asr_ms));
+        let id = self.add_heard_line(speaker.as_deref(), &sentence.text, Some(sentence.asr_ms));
         // The stretch it was said over, for the replay's track and the board's steps (steps.rs).
         if let Some(i) = self.live.line_index(&id) {
             if let Some(at) = self.live.lines[i]["at"].as_u64() {
-                let over = held.map_or_else(|| said_over(said.filter(|_| self.live.clock.is_none()), at, sentence.ended.elapsed().as_millis() as u64, sentence.seconds), |h| h.said);
-                self.live.lines[i]["said"] = serde_json::json!(over);
+                self.live.lines[i]["said"] = serde_json::json!(said_over(said.filter(|_| self.live.clock.is_none()), at, sentence.ended.elapsed().as_millis() as u64, sentence.seconds));
             }
         }
         // Names written the saved people's way reach the board as the transcript has them.
@@ -8634,46 +8444,30 @@ impl Workbench {
             sentence.text = written;
         }
         self.live.mark_also(&also);
+        self.line_arrived(true);
         self.keep_heard_text();
-        // Back in its place, it asks nothing of the pages: it was said before what came since.
-        let placed = held.filter(|h| h.live == self.live.id()).and_then(|h| Some((h, self.live.into_held(&h.id, h.page)?)));
-        match placed {
-            Some((h, i)) => {
-                id = h.id.clone();
-                self.line_arrived_at(i, true);
-                // Something was said after it meanwhile: written as said then, heard by the model in its place, and no
-                // new turn for the board, which a decision since may have overtaken. Said so as information, never
-                // joined to the notice (an earlier failure, a save error, undo's warning), which stays as it is.
-                if self.live.written_late(i) {
-                    self.sync_history();
-                    say_info(&mut self.info, t("lasso-written-late"));
-                    cx.notify();
-                    return;
-                }
-            }
-            None => {
-                self.line_arrived(true);
-                if self.follow_pages(&sentence.text, cx) {
-                    return;
-                }
-            }
+        if self.follow_pages(&sentence.text, cx) {
+            return;
         }
         let renames = self.session().renames_seen();
         let line = Utterance { speaker, text: sentence.text, pointing: self.take_pointing() };
         let _ = self.pipeline.said.send(Said { id: Some(id), line, ended: sentence.ended, asr_ms: Some(sentence.asr_ms), meeting, renames, span: Some((sentence.start, sentence.start + sentence.seconds)) });
     }
 
-    /// On the desktop, what is circled goes with the next line, spoken or typed, and the circles go away. On the iPad
-    /// the circle is its card's alone: a line of the meeting, heard or typed beside the transcript, points at
-    /// nothing and leaves the circle, and a request being typed over it, as they were. What is said or typed as the
-    /// circle's own command goes by its own way (`lasso_heard`, `send_circle_edit`).
+    /// What is circled goes with the next line, and the circles go away. The iPad's lasso stays in hand while the
+    /// rail has it (feedback 1204, 318.png): only picking another tool puts it down.
     fn take_pointing(&mut self) -> Vec<String> {
-        if !ipad_circle_edit::line_takes_circle(crate::platform::ipad_layout()) {
+        let mut ink = self.ink.borrow_mut();
+        // More circled on the iPad than a line can point at: the line goes as a line, pointing at nothing, and the
+        // circle stays for the card, rather than send the model part of it.
+        if crate::platform::ipad_layout() && !ipad_card::model_may_take(ink.pointed.len()) {
             return vec![];
         }
-        let mut ink = self.ink.borrow_mut();
         let pointed = std::mem::take(&mut ink.pointed);
         ink.clear_circles();
+        if crate::platform::ipad_layout() && self.ipad.pens.tool == ipad_rail::Tool::Lasso {
+            ink.circling = true;
+        }
         pointed
     }
 
@@ -10490,10 +10284,6 @@ impl Render for Workbench {
         crate::scribble::install(window, cx);
         #[cfg(all(target_os = "ios", target_abi = "sim"))]
         self.qa_wav(window, cx);
-        // A spoken "merge": asked now, over what is still circled.
-        if let Some(ids) = self.join_asked.take().filter(|ids| *ids == self.ink.borrow().pointed) {
-            self.open_join(ids, None, window, cx);
-        }
         let main = self.render_main(window, cx);
         // People and imports lay their dialogs, sheets and toasts over everything (round 8).
         let mut over = self.people_overlays(cx);
@@ -10847,7 +10637,7 @@ impl Workbench {
         }
         let (away, zoom) = {
             let ink = self.ink.borrow();
-            (ink.away_from_latest() || ink.long_shown_whole(), ink.shown().k)
+            (ink.away_from_latest(), ink.shown().k)
         };
         let ink = self.ink.clone();
         let (touch_ink, touch_this) = (self.ink.clone(), cx.entity().downgrade());
@@ -11440,11 +11230,7 @@ impl Workbench {
             );
         let speakers = self.live.speakers();
         self.ink.borrow_mut().trace = self.traced_speaker().map(|who| (who.clone(), speaker_marker(&speakers, who)));
-        // What a line's menu, its editing or the lines picked drew, and what is being redrawn, glows on the board, on the
-        // desktop as on the iPad; folded away, the row that opens its list does (Ink::node_areas). None with nothing
-        // open, so the board is not searched then.
-        // With the transcript put away on the desktop, nothing glows for it.
-        self.ink.borrow_mut().glow = if crate::platform::ipad_layout() || self.transcript_shown() { self.edit_glow() } else { None };
+        self.ink.borrow_mut().glow = if crate::platform::ipad_layout() { self.edit_glow() } else { None };
         let toolbar = {
             let ink = self.ink.borrow();
             ink.toolbar_at().zip(ink.selected.clone())
@@ -12185,7 +11971,7 @@ impl Workbench {
             .when(offers_latest, |d| {
                 let back = self.ink.clone();
                 d.child(offer("latest", pal().text).child(t("back-to-latest")).on_click(cx.listener(move |_, _, _, cx| {
-                    back.borrow_mut().back_to_latest();
+                    back.borrow_mut().show_latest();
                     cx.notify();
                 })))
             })
@@ -12251,14 +12037,6 @@ impl Workbench {
         let follow = self.near_transcript_tail();
         let item_count = shown_lines + 1;
         let old_count = self.transcript_scroll.item_count();
-        // Lines, or someone speaking, at the end while the reader is elsewhere: noted, so the way back is offered.
-        // Following again, by scrolling there or by the offer, there is nothing unseen.
-        if follow {
-            self.transcript_unseen = false;
-        } else if self.replay.is_none() && ((item_count > old_count && old_count > 0) || self.draft.is_some()) {
-            self.transcript_unseen = true;
-        }
-        let offers_latest = transcript_offers_latest(follow, self.transcript_unseen, self.edit.editing.is_some(), self.replay.is_some());
         if old_count != item_count {
             let first_changed = old_count.min(item_count).saturating_sub(1);
             self.transcript_scroll.splice(first_changed..old_count, item_count - first_changed);
@@ -12273,7 +12051,7 @@ impl Workbench {
                 self.transcript_scroll.scroll_to_end();
             }
         }
-        let focus_row = self.edit.editing.as_ref().filter(|(i, _)| editable && *i < shown_lines);
+        let focus_row = self.edit.editing.as_ref().filter(|(i, _)| ipad && editable && *i < shown_lines);
         let focused_index = focus_row.map(|(i, _)| *i);
         if self.transcript_focus_row != focused_index {
             if let Some(i) = self.transcript_focus_row.filter(|&i| i < shown_lines) {
@@ -12338,11 +12116,8 @@ impl Workbench {
                 let before = this.live.lines[..i].iter().rposition(|p| !alcyo_meetings::is_gone(p));
                 let same_as_before = speaker.is_some() && before.is_some_and(|b| this.live.lines[b]["speaker"].as_str() == speaker) && !l["manual"].as_bool().unwrap_or(false);
                 // Editing the transcript on the iPad (transcript_edit.rs): held for a menu, edited in place, picked.
-                // Editing the transcript, as on the iPad (#362), on the desktop too (v0.38): a line's menu by its right button.
-                let edits = editable;
+                let edits = ipad && editable;
                 let picked = edits && this.edit.picked.contains(&i);
-                // The desktop's menu button for this line (below): only where it can be corrected and nothing else is open.
-                let more = !ipad && edits && !manual && !this.edit.selecting && this.edit.menu.is_none() && this.edit.editing.is_none() && this.line_editable(i);
                 let field = if edits { this.line_field(i) } else { None };
                 let row = div()
                     .flex()
@@ -12388,43 +12163,13 @@ impl Workbench {
                     // Grey while it is being written out, then settling to ink once it is all there.
                     .child({
                         let line = div().id(("line-text", i)).text_body().when(ipad, |d| d.text_size(px(15.))).line_height(gpui_kit::relative(1.5)).when(speaker.is_some() || imported_from.is_some() || !manual, |d| d.pl(column)).when(manual, |d| d.text_color(rgb(pal().faint))).child(Self::names_marked(l, text)).when_some(line_timing(l), |d, tip| d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)));
-                        // On the desktop, a way in that shows: a small menu button in the empty column left of the words, seen
-                        // while the pointer is over the line; laid over that column, so no word is covered or moved and the
-                        // list keeps its heights. Its tip says right-click works too.
-                        let line = line.when(more, |d| {
-                            d.relative().child(
-                                div()
-                                    .id(("line-more", i))
-                                    .absolute()
-                                    .left(px(3.))
-                                    .top(px(1.))
-                                    .size(px(20.))
-                                    .rounded(px(6.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .cursor_pointer()
-                                    .opacity(0.)
-                                    .group_hover("line-row", |s| s.opacity(1.))
-                                    .hover(|s| s.bg(rgb(pal().selected)))
-                                    .child(icon("ipad/more").size(px(14.)).text_color(rgb(pal().muted)))
-                                    .tooltip(|window, cx| Tooltip::new(t("line-menu-hint")).build(window, cx))
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                    .on_click(cx.listener(move |this, _, _, cx| this.open_line_menu(i, cx))),
-                            )
-                        });
-                        // A press held opens the menu on the iPad; with a mouse the right button does, and a click picks a
-                        // line only while picking, so it never takes a click meant for anything else.
-                        let selecting = this.edit.selecting;
                         let line = line.when(edits && !manual, |d| {
-                            d.when(ipad, |d| {
-                                d.on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, _| this.line_pressed(i, event.position)))
-                                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, _| this.line_moved(event.position)))
-                                    .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.line_released()))
-                                    .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.line_released()))
-                            })
-                            .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| this.open_line_menu(i, cx)))
-                            .when(ipad || selecting, |d| d.on_click(cx.listener(move |this, _, _, cx| this.line_tapped(i, cx))))
+                            d.on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, _| this.line_pressed(i, event.position)))
+                                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, _| this.line_moved(event.position)))
+                                .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.line_released()))
+                                .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| this.line_released()))
+                                .on_mouse_down(MouseButton::Right, cx.listener(move |this, _, _, cx| this.open_line_menu(i, cx)))
+                                .on_click(cx.listener(move |this, _, _, cx| this.line_tapped(i, cx)))
                         });
                         if let Some(field) = field {
                             field
@@ -12449,7 +12194,6 @@ impl Workbench {
                     .when_some(editable.then(|| this.heard_note(i, cx)).flatten(), |d, note| d.child(note))
                     .when_some(edits.then(|| this.line_status(i, cx)).flatten(), |d, status| d.child(status))
                     .when_some(edits.then(|| this.line_menu(i, cx)).flatten(), |d, menu| d.child(menu))
-                    .when(more, |d| d.group("line-row"))
                     // Someone heard under this line: their words are lost, but not that they spoke (#295).
                     .when_some(also_note(l).filter(|_| !manual), |d, also| d.child(div().pl(px(28.)).text_small().text_color(rgb(pal().faint)).child(also)))
                     .when(!note.is_empty() && !manual, |d| {
@@ -12475,32 +12219,7 @@ impl Workbench {
         .min_h_0()
         .flex_1()
         .map(|d| if ipad { d.px(px(18.)).pt(px(6.)).pb(px(12.)) } else { d.p_4() });
-        // On the desktop, what the iPad's card bar and select bar show while a line is edited or lines are picked.
-        let edit_header = if ipad { None } else { self.ipad_edit_header(cx) };
-        let select_bar = if ipad { None } else { self.ipad_select_bar(cx) };
-        // The way back to the newest line, in a row of its own under the list: over no line and no field.
-        let latest = offers_latest.then(|| {
-            div().flex_none().flex().justify_center().pt_1().pb_2().child(
-                div()
-                    .id("transcript-latest")
-                    .h(px(if ipad { 32. } else { 28. }))
-                    .px_3()
-                    .flex()
-                    .items_center()
-                    .rounded_full()
-                    .border_1()
-                    .border_color(rgb(pal().line))
-                    .bg(rgb(pal().surface))
-                    .cursor_pointer()
-                    .text_small()
-                    .whitespace_nowrap()
-                    .text_color(rgb(pal().accent))
-                    .hover(|d| d.border_color(rgb(pal().accent)))
-                    .child(t("back-to-latest"))
-                    .on_click(cx.listener(|this, _, _, cx| this.transcript_to_latest(cx))),
-            )
-        });
-        let transcript = div().id("transcript").relative().flex().flex_col().flex_1().min_h_0().when_some(edit_header, |d, header| d.child(header)).child(rows).when_some(latest, |d, latest| d.child(latest)).when_some(select_bar, |d, bar| d.child(div().flex_none().flex().justify_center().p_2().child(bar)))
+        let transcript = div().id("transcript").relative().flex().flex_col().flex_1().min_h_0().child(rows)
             .when(shown_lines == 0 && self.draft.is_none(), |d| {
                 d.child(
                     div()
@@ -12871,7 +12590,6 @@ impl Workbench {
                 if remote_shown {
                     self.watch_models(cx);
                 }
-                let facts = (!remote_shown).then(|| self.model_facts("model-facts-board", model_facts::board_facts(), cx));
                 div()
                     .flex()
                     .flex_col()
@@ -12884,7 +12602,6 @@ impl Workbench {
                     }))
                     .when(local, |d| d.child(section(None, vec![place.into_any_element()])))
                     .when(!remote_shown, |d| d.child(section(Some(t("models")), models)))
-                    .when_some(facts, |d, facts| d.child(div().px_1().pt_2().child(facts)))
                     .when(remote_shown, |d| d.child(section(Some(t("remote-model")), vec![remote.into_any_element()])))
                     // Leaving the remote model takes effect on saving, like choosing it does.
                     .when(!self.form.remote && self.form.saved.enabled, |d| {
@@ -14042,7 +13759,7 @@ impl Workbench {
                 notices: notices.map(IntoElement::into_any_element),
                 page,
                 // The wait for a meeting's last sentences first: it must be seen and answered (tail_wait.rs).
-                dialog: self.ipad_tail_alert(&alert_frame, cx).or_else(|| overlay.take_if(|_| in_dialog)).or_else(|| self.ipad_speaker_alert(&alert_frame, cx)).or_else(|| self.ipad_join_alert(&alert_frame, cx)).or_else(|| self.ipad_circle_edit_alert(&alert_frame, cx)).or_else(|| self.ipad_edit_dialog(&alert_frame, cx)),
+                dialog: self.ipad_tail_alert(&alert_frame, cx).or_else(|| overlay.take_if(|_| in_dialog)).or_else(|| self.ipad_speaker_alert(&alert_frame, cx)).or_else(|| self.ipad_edit_dialog(&alert_frame, cx)),
                 preparing: preparing_page.map(IntoElement::into_any_element),
                 replay_bar: replay_bar.map(IntoElement::into_any_element),
                 shortcuts: self.shortcuts_shown.then(|| self.shortcuts_window(cx)),
@@ -14092,15 +13809,6 @@ impl Workbench {
                 )
             })
             .when_some(notices, |d, notices| d.child(notices))
-            // After an edit of the transcript: what the board did, with Undo, over the tools; and a question asked first.
-            .when_some(self.ipad_edit_toast(TOOLS_GAP + TOOLS_H + 12.0, (0.0, 0.0), cx), |d, toast| d.child(toast))
-            // Sized to the board it shows over, not the whole window: no keyboard or safe area to keep out of here.
-            .when_some(
-                {
-                    let board = self.ink.borrow().canvas.size;
-                    self.ipad_edit_dialog(&ipad::Frame::of(window).within(f32::from(board.width), f32::from(board.height)), cx)
-                },
-                |d, card| d.child(div().absolute().size_full().occlude().flex().items_center().justify_center().bg(gpui_kit::hsla(0., 0., 0., 0.18)).child(card)))
             // A recording being imported: its card, its pill, and its replay bar in place of the tools (round 8).
             // The import's progress shows beside the title (round 8, desktop); what it says goes at the top.
             .when_some(self.import_card(cx), |d, card| d.child(div().absolute().top(px(150.)).left_0().right_0().flex().justify_center().child(card)))
@@ -14524,8 +14232,6 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             let mut state = Ink {
                 glyphs,
                 board: StableLayout::default(),
-                laid: None,
-                defect_left: false,
                 base: Tier::new(1.0),
                 detail: None,
                 mini: None,
@@ -14594,12 +14300,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 hand_ink: vec![],
                 hand_rub: None,
                 by_hand: false,
-                circle_round: 0,
                 overview: false,
                 opened: false,
                 replaying: false,
                 changed: None,
-                newest: std::cell::OnceCell::new(),
                 clips: vec![],
                 clip_images: HashMap::new(),
                 page_src: None,
@@ -14682,6 +14386,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             let Prepared { mut state, live, library, pinned, .. } = prepared;
             state.set_map(!settings.minimap_hidden);
             let history: Vec<Utterance> = live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+            alcyo_diag::set_meeting(Some(live.id()));
             pipeline.session().open(live.graph.clone(), history);
             pipeline.start_script();
             let ink = Rc::new(RefCell::new(state));
@@ -14702,8 +14407,6 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             let arxiv_input = cx.new(|cx| InputState::new(window, cx).placeholder("arxiv.org/abs/2401.12345"));
             let import_pages = cx.new(|cx| InputState::new(window, cx).placeholder(t("all-pages-or-e-g")));
             let speaker_name = cx.new(|cx| InputState::new(window, cx));
-            let join_title = cx.new(|cx| InputState::new(window, cx).placeholder(t("join-placeholder")));
-            let circle_request = cx.new(|cx| InputState::new(window, cx).placeholder(t("circle-edit-placeholder")));
             let people = people_ui::PeopleUi::new(store.as_ref().map(|s| s.root().to_path_buf()), window, cx);
             let scenes = scenes_ui::ScenesUi::new(window, cx);
             let people_alias = people.alias.clone();
@@ -14788,23 +14491,6 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     })
                     .detach();
                 }
-                cx.subscribe_in(&join_title, window, |this: &mut Workbench, _, event, window, cx| match event {
-                    InputEvent::PressEnter { .. } => {
-                        this.apply_join(cx);
-                        this.ipad_card_closed(window, cx);
-                    }
-                    // The outline below the field follows what is typed.
-                    InputEvent::Change => cx.notify(),
-                    _ => {}
-                })
-                .detach();
-                cx.subscribe_in(&circle_request, window, |this: &mut Workbench, _, event, window, cx| match event {
-                    InputEvent::PressEnter { .. } => this.send_circle_edit(ipad_circle_edit::Press::Key, window, cx),
-                    // A preview is of what was sent: typing again asks again.
-                    InputEvent::Change => this.circle_request_changed(cx),
-                    _ => {}
-                })
-                .detach();
                 cx.subscribe_in(&speaker_name, window, |this: &mut Workbench, _, event, window, cx| {
                     if matches!(event, InputEvent::PressEnter { .. }) {
                         // On the iPad the field is the Rename alert's: Return is its own rename, never the speaker
@@ -14913,7 +14599,6 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     confirm_delete: None,
                     keys: Shortcuts::new(&settings.shortcuts),
                     shortcuts_shown: false,
-                    model_facts_open: None,
                     recording_keys: None,
                     keys_note: None,
                     inputs: vec![],
@@ -14940,13 +14625,6 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     speaker_chosen: None,
                     speaker_line: None,
                     speaker_alert: None,
-                    join: None,
-                    join_title,
-                    circle_edit: None,
-                    circle_request,
-                    circle_voice: None,
-                    voice_take: Default::default(),
-                    join_asked: None,
                     speaker_name,
                     edit: Default::default(),
                     title_input,
@@ -14954,7 +14632,6 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     hearing: None,
                     speech_helper: Speech::helper_path(),
                     listening_since: None,
-                    kept_early: None,
                     paused: false,
                     float: float::Float { prefs: float::Prefs::load(), ..Default::default() },
                     system_tray: tray::Tray::default(),
@@ -14983,7 +14660,6 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     transcript_end_gap: None,
                     transcript_focus_row: None,
                     transcript_follow: true,
-                    transcript_unseen: false,
                     jumped_line: None,
                     tidying: None,
                     tidied_by_rule: None,
@@ -15035,6 +14711,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     rubbing: None,
                     exit_when_done,
                     script_waiting_for_board: None,
+                    script_summary_for: None,
                     close_refused: false,
                     ipad: ipad::Chrome::new(),
                     home: home::Home::new(),
@@ -15375,20 +15052,6 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
-    /// A sentence written late is said as information: on its own, said once however often, and never in place of
-    /// something else being said; the notice, where failures and undo's warning are, is another field and untouched.
-    #[test]
-    fn a_sentence_written_late_is_said_as_information_on_its_own() {
-        let late = "Added to the transcript at the time it was said. The board is unchanged.";
-        let mut info = None;
-        super::say_info(&mut info, late);
-        super::say_info(&mut info, late);
-        assert_eq!(info.as_deref(), Some(late));
-        let mut info = Some("Sharing stopped.".to_string());
-        super::say_info(&mut info, late);
-        assert_eq!(info.as_deref(), Some("Sharing stopped."));
-    }
-
     /// The recording is offered whatever the board: on a blank one too, and held back only while it is being kept or
     /// when there is none, saying which.
     #[test]
@@ -15603,19 +15266,6 @@ mod tests {
     /// A long meeting heard from a file stopped following at L73 while the file went on to L196, nobody touching it
     /// (2026-12-18): lines typed in and coming fast made the gap to the end grow, which was taken for the reader
     /// scrolling back. Only the reader's own scrolling decides now.
-    /// The way back to the newest line is offered only when the transcript stopped following and something came at
-    /// its end; not while a line is edited or a replay plays, which move the list themselves.
-    #[test]
-    fn the_way_back_to_the_latest_line_is_offered_only_when_needed() {
-        use super::transcript_offers_latest as offers;
-        assert!(offers(false, true, false, false));
-        assert!(!offers(true, true, false, false), "following");
-        assert!(!offers(false, false, false, false), "nothing new at the end");
-        assert!(!offers(false, true, true, false), "a line being edited");
-        assert!(!offers(false, true, false, true), "a replay");
-        assert_ne!(crate::i18n::t("back-to-latest"), "back-to-latest");
-    }
-
     #[test]
     fn only_the_reader_scrolling_stops_the_transcript_following() {
         use super::transcript_follows;
@@ -15684,32 +15334,6 @@ mod tests {
 
     /// A long meeting's board read live (2026-12-18: 38 nodes at 300 s fit at 48% on 1360×860, 29% at 11 minutes):
     /// the view goes to what was just written, at a reading scale, rather than shrinking the whole board out of reading.
-    /// A reply that leaves the board as it was is not laid out again: a "-", or a mark said twice (#436: the second
-    /// is no change, and no step), as the meeting heard live on 2026-12-18 had it. Anything that changes the board,
-    /// the room it is laid out in, or the reading, or a defect left for a tidy, lays it out as before.
-    #[test]
-    fn the_same_board_again_is_not_laid_out_again() {
-        use super::{board_unchanged, LaidFor};
-        use alcyo_board::graph::{parse_ops, Graph};
-        let mut shown = Graph::default();
-        shown.apply(&parse_ops("T 「发布」\nL n1 「灰度」\nM n2 星标"));
-        let mut again = shown.clone();
-        again.apply(&parse_ops("M n2 星标"));
-        assert_eq!(again, shown, "a mark said twice is one mark");
-        assert!(alcyo_board::steps::diff(&shown, &again).is_none(), "and no step");
-        let now = LaidFor { size: (1200.0, 800.0), insets: [0.0, 48.0, 0.0, 72.0], reading: false, by_hand: false };
-        assert!(board_unchanged(Some(&shown), Some(now), now, false, &again));
-        let mut changed = shown.clone();
-        changed.apply(&parse_ops("M n2 圈出"));
-        assert!(!board_unchanged(Some(&shown), Some(now), now, false, &changed), "another mark");
-        assert!(!board_unchanged(None, Some(now), now, false, &again), "nothing shown yet");
-        assert!(!board_unchanged(Some(&shown), None, now, false, &again), "never laid out");
-        for moved in [LaidFor { size: (900.0, 800.0), ..now }, LaidFor { insets: [0.0, 48.0, 320.0, 72.0], ..now }, LaidFor { reading: true, ..now }, LaidFor { by_hand: true, ..now }] {
-            assert!(!board_unchanged(Some(&shown), Some(now), moved, false, &again), "{moved:?}");
-        }
-        assert!(!board_unchanged(Some(&shown), Some(now), now, true, &again), "a defect waits for a tidy");
-    }
-
     #[test]
     fn a_long_board_is_read_where_it_was_just_written() {
         use super::{auto_view, changed_area, reading_view, shows, Changed, Rect, READABLE_ZOOM, READING_ZOOM};
@@ -15785,38 +15409,8 @@ mod tests {
         assert_eq!(v.k, READING_ZOOM);
         assert!(shows(v, free, last.added.unwrap()));
         assert_eq!(latest_view(true, 0.8, Some(&last), free), None, "readable whole");
-        assert_eq!(latest_view(false, 0.12, Some(&last), free), None, "following by itself, after Fit or on the iPad; a replay; an imported page");
+        assert_eq!(latest_view(false, 0.12, Some(&last), free), None, "Fit, a replay, an imported page or the iPad");
         assert_eq!(latest_view(true, 0.12, None, free), None, "nothing written yet, or just tidied");
-    }
-
-    /// A long board shown whole (0.37: 683 lines at 19% after Fit; the iPad's whole board) offers the way back, which
-    /// reads what was last written there, by hand, on the desktop and the iPad alike; or, after a reply that changed
-    /// nothing or a tidy, the newest nodes. A board readable whole, one with only hand ink or notes (nowhere to read),
-    /// a replay or an imported page offers nothing while shown whole, the nodes not even looked for; a view moved off
-    /// the ink always does.
-    #[test]
-    fn a_long_board_shown_whole_offers_the_way_back_to_reading() {
-        use super::{latest_view, newest_area, offers_back, shows, Rect, READING_ZOOM};
-        use alcyo_board::graph::{parse_ops, Graph};
-        let never = || -> bool { unreachable!("not looked for") };
-        assert!(offers_back(false, true, 0.19, true, || true), "long, whole, by hand");
-        assert!(!offers_back(false, true, 0.8, true, never), "readable whole: no jump for nothing");
-        assert!(!offers_back(false, false, 0.19, true, never), "already read where it was written");
-        assert!(!offers_back(false, true, 0.19, false, never), "a replay or an imported page stays whole");
-        assert!(!offers_back(false, true, 0.19, true, || false), "only hand ink or notes: nothing to read there");
-        assert!(offers_back(true, false, 0.8, false, never), "moved off the ink, as before");
-        // A long page of only hand ink or notes: no node, so nowhere to go, and the way back is not offered for it.
-        assert_eq!(newest_area(&Graph::default(), &[]), None);
-        assert_eq!(latest_view(true, 0.19, None, [0.0, 0.0, 780.0, 760.0]), None);
-        let mut g = Graph::default();
-        g.apply(&parse_ops("T 「A」\nL n1 「a1」\nL n1 「a2」"));
-        let rect = |id: &str, y: f64| Rect { id: id.into(), x: 0.0, y, w: 200.0, h: 24.0 };
-        let targets = [rect("n1", 0.0), rect("n2", 4000.0), rect("n3", 4040.0)];
-        // No `changed` (a reply that changed nothing, a tidy): the newest nodes are read.
-        let free = [0.0, 0.0, 780.0, 760.0];
-        let v = latest_view(true, 0.19, newest_area(&g, &targets).as_ref(), free).unwrap();
-        assert_eq!(v.k, READING_ZOOM);
-        assert!(shows(v, free, [0.0, 4040.0, 200.0, 4064.0]), "{v:?}");
     }
 
     /// The tester's 12-minute meeting (79 nodes): opened whole, then a middle node reworded and, separately, the first

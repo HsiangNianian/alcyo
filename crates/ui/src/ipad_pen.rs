@@ -1082,7 +1082,7 @@ impl Workbench {
                 }
             }
             _ => {
-                body = body.child(div().text_size(px(13.)).text_color(rgb(pal().muted)).child(t("ipad-circle-things")));
+                body = body.child(div().text_size(px(13.)).text_color(rgb(pal().muted)).child(t("circle-things-on-the-board")));
                 h += 14.0 + 36.0;
             }
         }

@@ -8,10 +8,12 @@ name: iPadOS 17 launch
 #
 # With wav: true (qa/ipad-wav-rc only, never merged, run by hand), it instead checks the WAV export on an iPad mini 6
 # in landscape (1133×744), the interface in Simplified Chinese: in the simulator's sandbox, a made-up meeting with a
-# made-up recording (a 3 s tone, kept as listening keeps sound; no microphone, no real meeting), the export panel's
-# WAV row, the export started as tapping it starts it (start_export(Wav)) and the system's share sheet it brings up.
-# No share target is chosen and no permission granted. The app's own check (crates/ui/src/qa_wav.rs, simulator
-# builds only) reads the WAV back and names three screenshots: the WAV row before the tap, the sheet twice after.
+# made-up recording (a 3 s tone, kept as listening keeps sound; no microphone, no real meeting), the diagnostic
+# bundle as it opens and with the last 5 minutes chosen (nothing exported from it), the export panel's WAV row, again
+# with More formats open, the export started from there as tapping it starts it (start_export(Wav)) and the system's
+# share sheet it brings up. No share target is chosen and no permission granted. The app's own check
+# (crates/ui/src/qa_wav.rs, simulator builds only) reads the WAV back and names six screenshots: the bundle twice, the
+# WAV row with More formats closed and open, the sheet twice after.
 #   gh workflow run ipados-oldest.yml --ref qa/ipad-wav-rc -f wav=true
 on:
   workflow_dispatch:
@@ -131,10 +133,10 @@ jobs:
           for _ in $(seq 60); do grep -qE '"qa_wav"|app\.alcyo\.board: [0-9]' wav.log && break; sleep 5; done
           # Each look names a screenshot, taken here as soon as it is seen; "shot-<name>" is then left in the data
           # folder, and only then (and at least three seconds after the look, by the app's clock) does the app take
-          # its next step. Up to 210 s for each picture and 90 s for the sheet: 15 minutes in all, by the monotonic clock.
+          # its next step. Up to 210 s for each picture and 90 s for the sheet: 25 minutes in all, by the monotonic clock.
           now() { python3 -I -c 'import time; print(int(time.monotonic()))'; }
           shots_from=$(now)
-          end=$((shots_from + 900))
+          end=$((shots_from + 1500))
           while [ "$(now)" -lt $end ]; do
             sleep 1
             for shot in $(grep -o '"shot":"[^"]*"' wav.log | cut -d'"' -f4 | awk '!seen[$0]++'); do
@@ -175,7 +177,7 @@ jobs:
           shasum -a 256 wav-exported.wav wav-kept.opus wav-tone-as-made.wav 2>&1 | tee wav-files.txt || true
           afinfo wav-exported.wav 2>&1 | tee -a wav-files.txt || true
           failed=0
-          expected="01-wav-row 02-sheet 03-sheet-settled"
+          expected="00a-diag-defaults 00b-diag-5min 01-wav-row 01b-more-open 02-sheet 03-sheet-settled"
           asked=$(grep '"qa_wav"' wav.log | grep -v '"shot ack"' | grep -o '"shot":"[^"]*"' | cut -d'"' -f4 | tr '\n' ' ' | sed 's/ $//')
           [ "$asked" = "$expected" ] || { echo "::error::NOT VERIFIED: looks were \"$asked\", not \"$expected\""; failed=1; }
           for shot in $expected; do

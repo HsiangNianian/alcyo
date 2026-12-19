@@ -6,7 +6,7 @@
 //! ([`ask`]), outside `Session::said`.
 
 use crate::{message, sound, strip_thinking, Provider};
-use alcyo_board::graph::{norm, parse_ops, Graph, Op, Ref, Utterance};
+use alcyo_board::graph::{parse_ops, Graph, Op, Ref, Utterance};
 use alcyo_board::icons::ICONS;
 use anyhow::Result;
 use serde_json::{json, Value};
@@ -18,8 +18,6 @@ pub enum Verb {
     Mark(&'static str),
     /// Into one group.
     Group,
-    /// Made one topic: asked for its name and shown first, as the card's One topic button does, never done unseen.
-    Join,
     /// A note beside the first, in the words said after the verb, or none when nothing followed it.
     Note(Option<String>),
     /// Onto a board of their own.
@@ -43,7 +41,7 @@ impl Command {
             Verb::Mark(mark) => pointed.iter().map(|p| Op::M(id(p), (*mark).to_string(), None)).collect(),
             Verb::Group => vec![Op::G(group_name.to_string(), pointed.iter().map(id).collect())],
             Verb::Note(text) => pointed.first().map(|first| vec![Op::K(id(first), text.clone().unwrap_or_else(|| note.to_string()))]).unwrap_or_default(),
-            Verb::NewBoard | Verb::Join => vec![],
+            Verb::NewBoard => vec![],
             Verb::Remove => pointed.iter().map(|p| Op::D(id(p))).collect(),
         }
     }
@@ -58,16 +56,14 @@ struct Way {
     by_sound: bool,
 }
 
-const WAYS: [Way; 10] = [
+const WAYS: [Way; 9] = [
     Way { verb: || Verb::Mark("高亮"), zh: &["高亮", "标黄", "标亮", "加亮", "涂黄"], en: &["highlight", "mark yellow"], by_sound: true },
     Way { verb: || Verb::Mark("圈出"), zh: &["圈出", "圈起来"], en: &["circle"], by_sound: true },
     Way { verb: || Verb::Mark("下划线"), zh: &["下划线", "划线", "画线", "画横线"], en: &["underline"], by_sound: true },
     Way { verb: || Verb::Mark("星标"), zh: &["星标", "标星", "加星", "打星"], en: &["star"], by_sound: true },
     Way { verb: || Verb::Mark("划掉"), zh: &["划掉", "画掉", "叉掉", "删除线"], en: &["strike", "cross out"], by_sound: false },
-    Way { verb: || Verb::Group, zh: &["分组", "归一组", "放一组", "编组", "成一组", "分一组"], en: &["group"], by_sound: true },
-    // Merging is making one topic, as typing it is: only by its own characters, and only ever to be confirmed.
-    Way { verb: || Verb::Join, zh: &["合并", "合成一个", "合为一个", "合併", "合成一個", "合為一個"], en: &["merge", "one topic"], by_sound: false },
-    Way { verb: || Verb::Note(None), zh: &["备注", "批注", "写上", "注上", "加注", "備註"], en: &["note", "write"], by_sound: true },
+    Way { verb: || Verb::Group, zh: &["合并", "归一组", "放一组", "编组", "成一组", "分一组"], en: &["group", "merge"], by_sound: true },
+    Way { verb: || Verb::Note(None), zh: &["备注", "批注", "写上", "注上", "加注"], en: &["note", "write"], by_sound: true },
     Way { verb: || Verb::NewBoard, zh: &["新白板", "单独一张", "新的白板", "单独拿出来", "另一张板"], en: &["new board", "separate board", "own board"], by_sound: true },
     Way { verb: || Verb::Remove, zh: &["删掉", "删除", "去掉", "拿掉", "不要了"], en: &["remove", "delete"], by_sound: false },
 ];
@@ -239,14 +235,6 @@ fn allowed(ops: Vec<Op>, pointed: &[String]) -> Vec<Op> {
         .collect()
 }
 
-/// What a request typed over a circle may do, before it is shown: nothing past the circle. A group is always a new
-/// one ([`fresh_groups`]), so it never joins one elsewhere; something is only taken off the board when all under it
-/// was circled too. Everything else is held to the circled ids as ever ([`allowed`]).
-pub fn within_circle(graph: &Graph, ops: Vec<Op>, pointed: &[String]) -> Vec<Op> {
-    let ops = allowed(ops, pointed).into_iter().filter(|op| !matches!(op, Op::D(Ref::Id(id)) if !graph.subtree(id).iter().all(|d| pointed.contains(d)))).collect();
-    fresh_groups(graph, ops)
-}
-
 /// How many things not circled a command would take off the board with what is circled: an `Op::D` takes all under
 /// it (`Graph::apply`). None, and every removal is of circled things only.
 pub fn removes_uncircled(graph: &Graph, ops: &[Op], pointed: &[String]) -> usize {
@@ -261,157 +249,15 @@ pub fn removes_uncircled(graph: &Graph, ops: &[Op], pointed: &[String]) -> usize
 }
 
 /// A command over a circle, from a button, a verb said, or the model's reading of what was said, held to the circle
-/// as a whole: what touches anything not circled is left out ([`allowed`]); a group is a new one ([`fresh_groups`]);
-/// and a removal that would take something not circled with it is not done at all, rather than in part. `Err` is
-/// how many such things there are, to say why.
+/// as a whole, against the board as it is when it is done (so a late answer is held too): what touches anything not
+/// circled is left out ([`allowed`]), and a removal that would take something not circled with it is not done at
+/// all, rather than in part. `Err` is how many such things there are, to say why.
 pub fn held_to_circle(graph: &Graph, ops: Vec<Op>, pointed: &[String]) -> Result<Vec<Op>, usize> {
     let ops = allowed(ops, pointed);
     match removes_uncircled(graph, &ops, pointed) {
-        0 => Ok(fresh_groups(graph, ops)),
+        0 => Ok(ops),
         n => Err(n),
     }
-}
-
-/// Groups made new, whatever they are called: one named as a group on the board already is (`Graph::apply` matches
-/// group names by [`norm`]) is given a fresh name instead, so it never joins that group and what is in it. One
-/// command's groups of the same name stay one group.
-pub fn fresh_groups(graph: &Graph, ops: Vec<Op>) -> Vec<Op> {
-    let mut renamed: Vec<(String, String)> = vec![];
-    let mut made = graph.clone();
-    ops.into_iter()
-        .map(|op| match op {
-            Op::G(name, members) => {
-                let key = norm(&name);
-                let fresh = match renamed.iter().find(|(k, _)| *k == key) {
-                    Some((_, fresh)) => fresh.clone(),
-                    None => {
-                        let fresh = fresh_group_name(&made, &name);
-                        made.groups.push(alcyo_board::graph::Group { id: String::new(), label: fresh.clone() });
-                        renamed.push((key, fresh.clone()));
-                        fresh
-                    }
-                };
-                Op::G(fresh, members)
-            }
-            op => op,
-        })
-        .collect()
-}
-
-/// A group's name not yet used on `graph`, as `Graph::apply` compares them ([`norm`]: case, spaces and punctuation
-/// aside): `base`, else `base 2`, `base 3` and on, so a group made of what is circled never joins one elsewhere.
-pub fn fresh_group_name(graph: &Graph, base: &str) -> String {
-    let taken = |name: &str| graph.groups.iter().any(|g| norm(&g.label) == norm(name));
-    if !taken(base) {
-        return base.to_string();
-    }
-    (2..).map(|n| format!("{base} {n}")).find(|name| !taken(name)).expect("some number is free")
-}
-
-/// A typed request that is plainly one of these, read without a model.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Typed {
-    /// Make what is circled one topic, named as given if it was.
-    OneTopic(Option<String>),
-    /// Give the one circled thing this name.
-    Rename(String),
-    /// A note beside the first circled, in these words exactly as typed: its prefix said it is one.
-    Note(String),
-}
-
-/// What says a typed request is a note, before its words: the card's own words for one, in each script it knows.
-const NOTE_LEADS: [&str; 8] = ["备注", "批注", "注上", "加注", "写上", "備註", "note", "write"];
-
-/// The words of a note typed with its lead (`NOTE_LEADS`): what follows it, past a colon or spaces, exactly as typed.
-/// An English lead is a word of its own ("note that…", "note: …", not "notebook"); a Chinese one may run straight on
-/// ("备注说明书…"). None when it is not such a lead, or nothing with a letter or digit follows.
-fn typed_note(t: &str, lower: &str) -> Option<Option<String>> {
-    let lead = NOTE_LEADS.iter().find(|lead| lower.starts_with(**lead))?;
-    let rest = &t[lead.len()..];
-    if lead.is_ascii() && rest.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '\'' || c == '-') {
-        return None;
-    }
-    let words = rest.trim_start();
-    let words = words.strip_prefix(['：', ':']).unwrap_or(words).trim();
-    Some(words.chars().any(char::is_alphanumeric).then(|| words.to_string()))
-}
-
-/// The one name quoted in `rest` (「」, “” or ""), if there is just one: more, and which is meant is not guessed.
-fn one_quoted(rest: &str) -> Result<Option<String>, ()> {
-    let mut found = vec![];
-    for (open, close) in [('「', '」'), ('“', '”'), ('"', '"')] {
-        let mut from = rest;
-        while let Some((_, after)) = from.split_once(open) {
-            let Some((q, next)) = after.split_once(close) else { break };
-            if !q.trim().is_empty() {
-                found.push(q.trim().to_string());
-            }
-            from = next;
-        }
-    }
-    match found.len() {
-        0 => Ok(None),
-        1 => Ok(found.pop()),
-        _ => Err(()),
-    }
-}
-
-/// Read a typed request that says to make the circled one topic ("把这两项合为一个主题", "make it one topic") or to
-/// rename it ("改名为登录与注册", "rename to Sign-in"). None for anything else, for [`command`] and the model.
-pub fn typed(text: &str) -> Option<Typed> {
-    let t = text.trim();
-    // ASCII only, so each byte stays where it was in `t` and a place found in one is a place in the other.
-    let lower = t.to_ascii_lowercase();
-    // A note typed as one, "备注：", "备注 ", "备注…" or "note that…": its words exactly as typed, whatever they say
-    // ("备注：不要合并成一个主题", "备注：删掉旧版"), nothing taken off their start or end nor cut short, as speech's words
-    // are (note_words would make 说明书 明书). A lead with nothing after it is the card's Note: [`command`] writes it.
-    if let Some(note) = typed_note(t, &lower) {
-        return note.map(Typed::Note);
-    }
-    // Said not to before what it says ("不要改名为…", "don't make it one topic"): not done here. A name may hold
-    // such words ("改名为不锈钢"): only what comes before counts.
-    let negated = |before: &str| NOT_ZH.iter().any(|c| before.contains(*c)) || before.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric() && c != '\'').any(|w| NOT_EN.contains(&w));
-    // The name in 「」, or in English quotes (“Getting ready”).
-    let quoted = || {
-        [('「', '」'), ('“', '”'), ('"', '"')].iter().find_map(|(open, close)| t.split_once(*open).and_then(|(_, rest)| rest.split_once(*close)).map(|(q, _)| q.trim().to_string()).filter(|q| !q.is_empty()))
-    };
-    let topic_at = ["一个主题", "一个话题", "同一个主题", "一个标题下", "一個主題", "一個話題", "同一個主題", "一個標題下"].iter().filter_map(|w| t.find(w)).min();
-    let joined_at = ["合", "并", "併", "归", "歸", "放", "变", "變", "成"].iter().filter_map(|w| t.find(w)).min();
-    let one_topic = match (topic_at, joined_at) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        _ => ["one topic", "single topic", "under a topic", "into a topic"].iter().filter_map(|w| lower.find(w)).min(),
-    };
-    // Renaming, where it is said before any one topic: the new name may be those words (改名为「合为一个主题」).
-    const RENAME_ZH: [&str; 10] = ["改名为", "改名成", "改名叫", "重命名为", "改叫", "名字改成", "名字改为", "改名為", "重新命名為", "名字改為"];
-    const RENAME_EN: [&str; 3] = ["rename to ", "rename it to ", "call it "];
-    let rename = RENAME_ZH.iter().filter_map(|lead| t.find(lead).map(|at| (at, at + lead.len()))).chain(RENAME_EN.iter().filter_map(|lead| lower.find(lead).map(|at| (at, at + lead.len())))).min();
-    if let Some(at) = one_topic.filter(|at| rename.is_none_or(|(r, _)| *at < r)) {
-        return (!negated(&t[..at])).then(|| Typed::OneTopic(quoted()));
-    }
-    let (at, end) = rename?;
-    if negated(&t[..at]) {
-        return None;
-    }
-    // The name after the lead: the one quoted there, whatever was quoted before it (「A」改名为「B」); more than one
-    // there, none is guessed; else its words, without the colon, quotes or full stop round them.
-    let rest = &t[end..];
-    let name = match one_quoted(rest) {
-        Ok(Some(name)) => name,
-        Ok(None) => rest.trim().trim_matches(['：', ':', '“', '”', '"', '。', '.']).trim().to_string(),
-        Err(()) => return None,
-    };
-    (!name.is_empty()).then_some(Typed::Rename(name))
-}
-
-/// What a command over a circle, said or typed, is asked with: the circled things' own words and the request, nothing else of
-/// the board and nothing of the meeting ([`ask`]).
-pub fn circled_request(graph: &Graph, text: &str, pointed: &[String]) -> String {
-    let circled: Vec<String> = pointed
-        .iter()
-        .filter_map(|id| graph.nodes.iter().find(|n| &n.id == id))
-        .map(|n| format!("{}（{}）", n.id, n.label.chars().take(80).collect::<String>()))
-        .collect();
-    format!("圈中的：{}\n指令：{text}", circled.join("、"))
 }
 
 /// What came of a command over a circle made on the board itself ([`make_circled`]).
@@ -437,6 +283,17 @@ pub fn make_circled(graph: &mut Graph, ops: Vec<Op>, pointed: &[String]) -> Circ
             Circled::Made
         }
     }
+}
+
+/// What a command over a circle, said or typed, is asked with: the circled things' own words and the request, nothing else of
+/// the board and nothing of the meeting ([`ask`]).
+pub fn circled_request(graph: &Graph, text: &str, pointed: &[String]) -> String {
+    let circled: Vec<String> = pointed
+        .iter()
+        .filter_map(|id| graph.nodes.iter().find(|n| &n.id == id))
+        .map(|n| format!("{}（{}）", n.id, n.label.chars().take(80).collect::<String>()))
+        .collect();
+    format!("圈中的：{}\n指令：{text}", circled.join("、"))
 }
 
 /// The model's reading of a command no verb matched ("rename it to 鉴权"), said or typed over a circle: one turn on
@@ -477,182 +334,15 @@ pub fn named(ops: Vec<Op>, text: &str, people: &[crate::people::Person], recent:
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Typed, making one topic and renaming are read here, not taken for a group; a note's words stay notes'.
-    #[test]
-    fn typed_requests_for_one_topic_and_renaming_are_read_without_a_model() {
-        assert_eq!(typed("把这两项合为一个主题，保留两个方面"), Some(Typed::OneTopic(None)));
-        assert_eq!(typed("合并成一个主题「发布计划」"), Some(Typed::OneTopic(Some("发布计划".into()))));
-        assert_eq!(typed("Make these one topic"), Some(Typed::OneTopic(None)));
-        assert_eq!(typed("改名为登录与注册"), Some(Typed::Rename("登录与注册".into())));
-        assert_eq!(typed("改名为「登录与注册」。"), Some(Typed::Rename("登录与注册".into())));
-        assert_eq!(typed("rename to Sign-in"), Some(Typed::Rename("Sign-in".into())));
-        assert_eq!(typed("改名为"), None);
-        // A letter longer once lowered (İ) before the words does not move where the name is cut.
-        assert_eq!(typed("İ rename to 水壶"), Some(Typed::Rename("水壶".into())));
-        assert_eq!(typed("ẞ RENAME TO Ärger"), Some(Typed::Rename("Ärger".into())));
-        assert_eq!(typed("备注：周五前完成"), Some(Typed::Note("周五前完成".into())));
-        // A note's words, and what is said not to be done, are neither renaming nor one topic.
-        assert_eq!(typed("备注：不要合并成一个主题"), Some(Typed::Note("不要合并成一个主题".into())));
-        assert_eq!(typed("备注：改名为登录"), Some(Typed::Note("改名为登录".into())));
-        assert_eq!(typed("不要改名为登录"), None);
-        assert_eq!(typed("别合成一个主题"), None);
-        assert_eq!(typed("Don't make these one topic"), None);
-        assert_eq!(typed("note: rename to Sign-in later"), Some(Typed::Note("rename to Sign-in later".into())));
-        assert_eq!(typed("改名为不锈钢水壶"), Some(Typed::Rename("不锈钢水壶".into())), "words of the name are not a no");
-        assert!(matches!(command("备注：周五前完成", &["n2".into()]).map(|c| c.verb), Some(Verb::Note(Some(_)))));
-    }
-
-    /// A note typed as one keeps its words as typed (a note_words of them made 说明书 明书): no lead word, end mark or
-    /// length taken, in Chinese, either script, English; one telling to delete or merge is a note, not done. Without
-    /// a colon, or with nothing after it, it is read as before.
-    /// A note's lead with a space or nothing after it (a Chinese one), or an English one as a word, keeps the words as
-    /// typed as the colon does: no 说 or that taken, no end mark, nothing cut. Not "notebook", not nothing but spaces
-    /// or marks after it, which are the card's Note as ever.
-    #[test]
-    fn a_typed_note_without_a_colon_keeps_its_words_too() {
-        let note = |t: &str| typed(t);
-        assert_eq!(note("备注 说明书要放在抽屉里。"), Some(Typed::Note("说明书要放在抽屉里。".into())));
-        assert_eq!(note("备注说明书要放在抽屉里"), Some(Typed::Note("说明书要放在抽屉里".into())));
-        assert_eq!(note("備註說明書放抽屜"), Some(Typed::Note("說明書放抽屜".into())));
-        assert_eq!(note("note that is the manual, in the drawer."), Some(Typed::Note("that is the manual, in the drawer.".into())));
-        assert_eq!(note("Write saying hi"), Some(Typed::Note("saying hi".into())));
-        let long = "说明书和保修卡都要放在第二个抽屉里，钥匙交给前台，周五之前再核对一遍型号与数量，缺的找采购补齐。";
-        assert_eq!(note(&format!("备注 {long}")), Some(Typed::Note(long.into())), "not cut at 40");
-        assert_eq!(note("notebook on the shelf"), None, "not the word note");
-        assert_eq!(note("noted"), None);
-        assert_eq!(note("备注"), None, "nothing after it: the card's Note");
-        assert_eq!(note("备注 。。"), None);
-        assert_eq!(note("note :"), None);
-        assert!(matches!(command("备注", &["n2".into()]).map(|c| c.verb), Some(Verb::Note(None))));
-    }
-
-    /// A rename takes the name after its lead: one quoted there, even words that make one topic, and not an old name
-    /// quoted before it; two quoted after it, none is guessed. One topic said first is still one topic.
-    #[test]
-    fn a_typed_rename_takes_the_name_after_its_lead() {
-        assert_eq!(typed("改名为「合为一个主题」"), Some(Typed::Rename("合为一个主题".into())));
-        assert_eq!(typed("改名为「说明书」"), Some(Typed::Rename("说明书".into())));
-        assert_eq!(typed("「A」改名为「B」"), Some(Typed::Rename("B".into())));
-        assert_eq!(typed("把“旧版”改名为“新版”。"), Some(Typed::Rename("新版".into())));
-        assert_eq!(typed("「A」改名为B"), Some(Typed::Rename("B".into())));
-        assert_eq!(typed("rename to “One topic”"), Some(Typed::Rename("One topic".into())));
-        assert_eq!(typed("改名为「B」或「C」"), None, "two names: not guessed");
-        assert_eq!(typed("合为一个主题，改名为「出门准备」"), Some(Typed::OneTopic(Some("出门准备".into()))), "one topic said first");
-        assert_eq!(typed("不要改名为「合为一个主题」"), None);
-    }
-
-    #[test]
-    fn a_typed_note_keeps_its_words_as_typed() {
-        let note = |t: &str| typed(t);
-        assert_eq!(note("备注：说明书要放在抽屉里"), Some(Typed::Note("说明书要放在抽屉里".into())));
-        assert_eq!(note("备注: 一句话说完。"), Some(Typed::Note("一句话说完。".into())));
-        assert_eq!(note("批注 ：  一个说明，见附录！ "), Some(Typed::Note("一个说明，见附录！".into())));
-        assert_eq!(note("備註：說明書放抽屜"), Some(Typed::Note("說明書放抽屜".into())));
-        assert_eq!(note("备注：删掉旧版"), Some(Typed::Note("删掉旧版".into())));
-        assert_eq!(note("备注：不要合并"), Some(Typed::Note("不要合并".into())));
-        assert_eq!(note("Note: that the manual goes in the drawer."), Some(Typed::Note("that the manual goes in the drawer.".into())));
-        assert_eq!(note("write: saying hi, \"Sam\"!"), Some(Typed::Note("saying hi, \"Sam\"!".into())));
-        assert_eq!(note("NOTE:remove the old one"), Some(Typed::Note("remove the old one".into())));
-        let long = "说明书和保修卡都要放在第二个抽屉里，钥匙交给前台，周五之前再核对一遍型号与数量，缺的找采购补齐。";
-        assert_eq!(note(&format!("备注：{long}")), Some(Typed::Note(long.into())), "not cut at 40");
-        assert_eq!(note("备注说明书"), Some(Typed::Note("说明书".into())), "no colon: its words too");
-        assert!(matches!(command("备注说明书", &["n2".into()]).map(|c| c.verb), Some(Verb::Note(_))));
-        assert_eq!(note("备注："), None, "nothing after it");
-        assert_eq!(note("notes: x"), None);
-        assert_eq!(note("不要改名为登录"), None);
-        assert_eq!(note("Don't make these one topic"), None);
-    }
-
-    /// What a typed request may do stays inside the circle: no group, which may join one of the same name elsewhere,
-    /// and nothing taken off with what is under it unless that was circled too.
-    #[test]
-    fn a_typed_request_does_nothing_past_the_circle() {
-        let mut g = Graph::default();
-        g.apply(&parse_ops("T 「发布」\nL 「发布」 「登录页」\nL 「登录页」 「验证码」\nL 「发布」 「旧接口」"));
-        let ops = parse_ops("G 「组」 n2 n4\nD n2\nD n4\nM n2 高亮");
-        assert_eq!(within_circle(&g, ops.clone(), &["n2".into(), "n4".into()]), parse_ops("G 「组」 n2 n4\nD n4\nM n2 高亮"), "a group of a new name");
-        // A group of a name already on the board would join it: it is made under a fresh name instead.
-        g.apply(&parse_ops("G 「组」 n1"));
-        assert_eq!(within_circle(&g, parse_ops("G 「组」 n2 n4"), &["n2".into(), "n4".into()]), parse_ops("G 「组 2」 n2 n4"));
-        assert_eq!(fresh_group_name(&g, "组"), "组 2");
-        assert_eq!(fresh_group_name(&g, "分组"), "分组");
-        assert_eq!(within_circle(&g, parse_ops("D n2"), &["n2".into(), "n3".into()]), parse_ops("D n2"), "all under it circled");
-    }
-
-    /// Every way a circle is acted on is held the same: a removal that would take something not circled (all under
-    /// it goes too) is not done at all, said with how many; group names are compared as `Graph::apply` compares them,
-    /// so two groups made one after the other, or a model's group named like one elsewhere, never run together.
-    #[test]
-    fn a_circle_command_never_reaches_what_is_not_circled() {
-        let mut g = Graph::default();
-        g.apply(&parse_ops("T 「发布」\nL 「发布」 「登录页」\nL 「登录页」 「验证码」\nT 「人事」"));
-        let circled = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        // The card's Remove, a spoken "删掉" or the model's reply: n2 has n3 under it, not circled.
-        assert_eq!(held_to_circle(&g, parse_ops("D n2"), &circled(&["n2"])), Err(1));
-        assert_eq!(held_to_circle(&g, parse_ops("M n4 高亮\nD n2"), &circled(&["n2", "n4"])), Err(1), "not done in part");
-        assert_eq!(held_to_circle(&g, parse_ops("D n2"), &circled(&["n2", "n3"])), Ok(parse_ops("D n2")));
-        assert_eq!(held_to_circle(&g, parse_ops("D n4"), &circled(&["n4"])), Ok(parse_ops("D n4")));
-        // A highlight, a note and a new board's circle are as ever.
-        assert_eq!(held_to_circle(&g, parse_ops("M n2 高亮\nK n2 「备注」"), &circled(&["n2"])), Ok(parse_ops("M n2 高亮\nK n2 「备注」")));
-        // Groups: "分组" and then "分 组" (the same to `Graph::apply`) are two groups, never one.
-        let first = held_to_circle(&g, vec![Op::G("分组".into(), vec![Ref::Id("n2".into())])], &circled(&["n2"])).unwrap();
-        g.apply(&first);
-        let second = held_to_circle(&g, vec![Op::G("分 组".into(), vec![Ref::Id("n4".into())])], &circled(&["n4"])).unwrap();
-        assert_eq!(second, vec![Op::G("分 组 2".into(), vec![Ref::Id("n4".into())])]);
-        g.apply(&second);
-        assert_eq!(g.groups.len(), 2);
-        assert_ne!(g.nodes.iter().find(|n| n.id == "n2").and_then(|n| n.group.clone()), g.nodes.iter().find(|n| n.id == "n4").and_then(|n| n.group.clone()));
-        // The model's group named like one on the board ("Group" against "group") is a new one, of circled ids only.
-        g.apply(&parse_ops("G 「group」 n1"));
-        assert_eq!(fresh_group_name(&g, "Group"), "Group 2");
-        assert_eq!(held_to_circle(&g, parse_ops("G 「Group」 n3 n1"), &circled(&["n3"])), Ok(vec![]), "a member not circled: none of it");
-        // One command's groups of one name stay one group.
-        assert_eq!(fresh_groups(&g, parse_ops("G 「group」 n2\nG 「GROUP」 n3")), parse_ops("G 「group 2」 n2\nG 「group 2」 n3"));
-    }
-
-    /// A typed request is asked with what is circled and nothing else: not the rest of the board, not the meeting.
-    #[test]
-    fn a_typed_request_gives_only_what_is_circled() {
-        let mut g = Graph::default();
-        g.apply(&parse_ops("T 「发布」\nL 「发布」 「登录页」\nL 「发布」 「工资表」\nT 「人事」"));
-        let asked = circled_request(&g, "改名为登录与注册", &["n2".into()]);
-        assert_eq!(asked, "圈中的：n2（登录页）\n指令：改名为登录与注册");
-        assert!(!asked.contains("工资表") && !asked.contains("人事") && !asked.contains("发布"));
-        // And what comes back may only touch it.
-        let back = allowed(parse_ops("R n2 「登录与注册」\nR n3 「越界」\nD n1"), &["n2".into()]);
-        assert_eq!(back, vec![Op::R(Ref::Id("n2".into()), "登录与注册".into())]);
-    }
     use std::sync::{Arc, Mutex};
 
     fn heard(text: &str) -> Option<Verb> {
         command(text, &["n7".to_string()]).map(|c| c.verb)
     }
 
-    /// The examples the request's field and its guidance give are read as they say, in each language they are in.
-    #[test]
-    fn the_examples_shown_are_read_as_they_say() {
-        let topic = |name: &str| Some(Typed::OneTopic(Some(name.into())));
-        let rename = |name: &str| Some(Typed::Rename(name.into()));
-        assert_eq!(typed("合为一个主题「出门准备」"), topic("出门准备"));
-        assert_eq!(typed("改名为「出门准备」"), rename("出门准备"));
-        assert_eq!(typed("合為一個主題「出門準備」"), topic("出門準備"));
-        assert_eq!(typed("改名為「出門準備」"), rename("出門準備"));
-        assert_eq!(typed("one topic “Getting ready”"), topic("Getting ready"));
-        assert_eq!(typed("rename to “Getting ready”"), rename("Getting ready"));
-        assert_eq!(heard("备注：周五前完成"), Some(Verb::Note(Some("周五前完成".into()))));
-        assert_eq!(heard("備註：週五前完成"), Some(Verb::Note(Some("週五前完成".into()))));
-        assert_eq!(heard("note: due Friday"), Some(Verb::Note(Some("due Friday".into()))));
-        // Said: one topic, as the card's words name it, to be confirmed.
-        assert_eq!(heard("合为一个主题"), Some(Verb::Join));
-        assert_eq!(heard("make them one topic"), Some(Verb::Join));
-        // A note's words are its words, exactly as typed: never made one topic.
-        assert_eq!(typed("備註：不要合為一個主題"), Some(Typed::Note("不要合為一個主題".into())));
-    }
-
-    /// A circled title with lines two levels under it, not circled: Remove would take all three (`Op::D` takes all
-    /// under it), so it is not done; with all of them circled, it is. (One level, not in part, a highlight and a note:
-    /// [`a_circle_command_never_reaches_what_is_not_circled`].)
+    /// A circled title whose lines were not circled: Remove (the card's, said, or the model's) would take them too
+    /// (`Op::D` takes all under it). It is not done, none of the command; with all under it circled, or nothing
+    /// under it, it is. A highlight and a note are as ever.
     #[test]
     fn a_circle_command_never_removes_what_is_not_circled() {
         let mut g = Graph::default();
@@ -660,7 +350,11 @@ mod tests {
         let circled = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         // The title alone circled: three under it would go with it.
         assert_eq!(held_to_circle(&g, parse_ops("D n1"), &circled(&["n1"])), Err(3));
+        assert_eq!(held_to_circle(&g, parse_ops("D n2"), &circled(&["n2"])), Err(1));
+        assert_eq!(held_to_circle(&g, parse_ops("M n5 高亮\nD n2"), &circled(&["n2", "n5"])), Err(1), "not done in part");
         assert_eq!(held_to_circle(&g, parse_ops("D n1"), &circled(&["n1", "n2", "n3", "n4"])), Ok(parse_ops("D n1")));
+        assert_eq!(held_to_circle(&g, parse_ops("D n5"), &circled(&["n5"])), Ok(parse_ops("D n5")));
+        assert_eq!(held_to_circle(&g, parse_ops("M n2 高亮\nK n2 「备注」"), &circled(&["n2"])), Ok(parse_ops("M n2 高亮\nK n2 「备注」")));
         // The model's removal of something not circled is left out as ever, and what is left is done.
         assert_eq!(held_to_circle(&g, parse_ops("D n5\nM n4 高亮"), &circled(&["n4"])), Ok(parse_ops("M n4 高亮")));
     }
@@ -704,14 +398,7 @@ mod tests {
     #[test]
     fn each_button_can_be_said() {
         assert_eq!(heard("把它标黄"), Some(Verb::Mark("高亮")));
-        assert_eq!(heard("这几个分组"), Some(Verb::Group));
-        assert_eq!(heard("编组一下"), Some(Verb::Group));
-        // Merging is one topic, to be confirmed: never a group.
-        assert_eq!(heard("这几个合并一下"), Some(Verb::Join));
-        assert_eq!(heard("合并成一个主题"), Some(Verb::Join));
-        assert_eq!(heard("merge these"), Some(Verb::Join));
-        assert_eq!(heard("不要合并"), None);
-        assert!(matches!(heard("备注：合并这两项"), Some(Verb::Note(_))));
+        assert_eq!(heard("这几个合并一下"), Some(Verb::Group));
         assert_eq!(heard("单独一张吧"), Some(Verb::NewBoard));
         assert_eq!(heard("放到新白板上"), Some(Verb::NewBoard));
         assert_eq!(heard("这个删掉"), Some(Verb::Remove));

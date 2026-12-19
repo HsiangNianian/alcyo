@@ -350,9 +350,7 @@ const ROUND6_ICONS: [(&str, &str); 6] = [
 
 /// The iPad's meetings page (crates/ui/src/home.rs): its line icons.
 /// Editing the transcript (#362): merging lines, giving them to someone, picking several.
-const EDIT_ICONS: [(&str, &str); 4] = [
-    // What is circled put in one group, beside making it one topic (merge.svg): told apart at a glance.
-    ("icons/ipad/group.svg", include_str!("../icons/ipad/group.svg")),
+const EDIT_ICONS: [(&str, &str); 3] = [
     ("icons/ipad/merge.svg", include_str!("../icons/ipad/merge.svg")),
     ("icons/ipad/people.svg", include_str!("../icons/ipad/people.svg")),
     ("icons/ipad/select.svg", include_str!("../icons/ipad/select.svg")),

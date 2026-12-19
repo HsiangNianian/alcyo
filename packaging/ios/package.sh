@@ -35,13 +35,10 @@ done
 cargo build --release --target $target -p alcyo-ui
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-# Apple's version is three numbers (1.0.0 for 1.0.0-rc.1), and each upload needs a build number of its own,
-# rising whatever sent it: the time in UTC, or BUILD_NUMBER (apple-version.sh). The file's name keeps the whole one.
-. packaging/apple-version.sh
-short=$(apple_short "$version")
-build=$(apple_build)
+# Each upload needs a build number of its own, rising whatever sent it: the time, in UTC.
+build=${BUILD_NUMBER:-$(date -u +%Y%m%d.%H%M)}
 # The widget extension and the app's App Intents metadata, at the app's version and build.
-sh packaging/ios/widgets/build.sh "$short" "$build"
+sh packaging/ios/widgets/build.sh "$version" "$build"
 name="alcyo-$version-ipados"
 out="target/package/$name"
 app="$out/Payload/Alcyo.app"
@@ -50,7 +47,7 @@ mkdir -p "$app/Frameworks" "$app/assets/licenses"
 
 install -m755 "target/$target/release/alcyo" "$app/alcyo"
 strip -x "$app/alcyo" 2>/dev/null || true
-sed -e "s/@VERSION@/$short/g" -e "s/@BUILD@/$build/g" -e "s/@MIN_OS@/$min_os/g" packaging/ios/Info.plist.in > "$app/Info.plist"
+sed -e "s/@VERSION@/$version/g" -e "s/@BUILD@/$build/g" -e "s/@MIN_OS@/$min_os/g" packaging/ios/Info.plist.in > "$app/Info.plist"
 # The quick actions' titles in each language (Info.plist names them by message id).
 python3 -I packaging/ios/infoplist_strings.py "$PWD" "$app"
 for strings in "$app"/*.lproj/InfoPlist.strings; do

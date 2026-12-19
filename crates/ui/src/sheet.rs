@@ -1180,7 +1180,6 @@ impl Workbench {
                 .gap(px(8.))
                 .child(label(t("ipad-on-this-ipad"), free.map(|free| div().child(ta!("ipad-free", size = gigabytes(free)).to_uppercase()).into_any_element())))
                 .child(group(models.collect()))
-                .child(div().px(px(4.)).child(self.model_facts("model-facts-ipad-board", super::model_facts::board_facts(), cx)))
                 .into_any_element(),
         );
         // What the graphics compiled, model by model as found on disk, each to clear by itself, or all at once.

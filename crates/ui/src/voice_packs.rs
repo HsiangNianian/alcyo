@@ -980,9 +980,6 @@ impl Workbench {
             .child(div().font_family(theme::MONO).text_meta().text_color(rgb(p.faint)).child(mb(Pack::Spk.size())))
             .child(Switch::new("vp-first-spk").checked(on(Pack::Spk)).accessibility_label(pack_name(Pack::Spk)).on_click(cx.listener(|this, _, _, cx| this.packs_tick(Pack::Spk, cx))));
         let search = mb(alcyo_models::embedding().size);
-        // A row of its own above the total and the buttons: opened, its list pushes them down, still together at the end,
-        // rather than leaving them beside the list's middle (1024×700) or out of reach below it (720×568).
-        let facts = self.model_facts("model-facts-first", super::model_facts::speech_facts(), cx);
         let total = div()
             .flex_1()
             .min_w_0()
@@ -1020,7 +1017,6 @@ impl Workbench {
             .when(apple, |d| {
                 d.child(div().flex().items_start().gap_2().px_3().py(px(10.)).rounded(px(3.)).bg(rgb(p.chrome)).text_small().text_color(rgb(p.muted)).child(icon("apple").size(px(14.)).text_color(rgb(p.text))).child(div().flex_1().min_w_0().child(t("vp-apple-now"))))
             })
-            .child(facts)
             .when(low, |d| d.child(div().text_small().text_color(rgb(p.danger)).child(ta!("vp-low-space", need = mb(need), free = mb(free.unwrap_or(0))))))
             .child(div().flex().items_center().gap_2().child(total).child(later).child(download))
     }
@@ -1481,7 +1477,6 @@ impl Workbench {
                 )
             })
             .child(div().text_small().text_color(rgb(p.muted)).child(format!("{} {}", t("vp-src-note"), ta!("vp-bundled", size = mb(alcyo_models::embedding().size)))))
-            .child(self.model_facts("model-facts-speech", super::model_facts::speech_facts(), cx))
             .into_any_element();
         (aside, rows, foot)
     }
@@ -1595,7 +1590,6 @@ impl Workbench {
             .text_color(rgb(if low { p.danger } else { p.muted }))
             .child(ta!("vp-need", size = mb(need)))
             .when_some(free, |d, free| d.child("·").child(ta!("vp-free-ipad", size = mb(free))));
-        let facts = self.model_facts("model-facts-ipad-first", super::model_facts::speech_facts(), cx);
         div()
             .flex_1()
             .flex()
@@ -1606,7 +1600,6 @@ impl Workbench {
             .child(speakers)
             .child(div().flex_1())
             .child(sum)
-            .child(facts)
             .when(low, |d| d.child(div().flex().gap_2().text_size(px(13.)).text_color(rgb(p.danger)).child(t("vp-low-space-ipad"))))
             .child(
                 div()
@@ -1911,7 +1904,6 @@ impl Workbench {
                 .px(px(4.))
                 .when(failed, |d| d.child(div().id("vp-ipad-set-retry").flex().gap_2().items_center().text_size(px(13.)).text_color(rgb(p.warning)).child(icon("ipad/cloud-off").size(px(15.))).child(div().flex_1().child(t("vp-unreachable"))).child(div().text_color(rgb(p.accent)).font_weight(FontWeight::SEMIBOLD).cursor_pointer().child(t("vp-retry"))).on_click(cx.listener(|this, _, _, cx| this.packs_retry(None, cx)))))
                 .child(div().text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.faint)).child(format!("{} {}", t("vp-src-note"), ta!("vp-bundled", size = mb(alcyo_models::embedding().size)))))
-                .child(self.model_facts("model-facts-ipad-speech", super::model_facts::speech_facts(), cx))
                 .into_any_element(),
         );
         out

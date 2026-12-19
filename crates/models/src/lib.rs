@@ -8,7 +8,6 @@
 //! download resumes. The file only takes its real name after its size and SHA-256 match, so a damaged download
 //! is never used.
 
-pub mod about;
 pub mod net;
 pub mod voice;
 use anyhow::{anyhow, bail, Context, Result};

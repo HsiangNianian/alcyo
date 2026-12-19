@@ -1131,7 +1131,6 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
         let stray_dropped = script::drop_stray(&reply.ops, english, &ground);
         reply.ops = alcyo_board::identity::keep_apart_from(&unsaid::drop_unsaid(&stray_dropped, graph, &ground), graph, &next.text, next.speaker.as_deref());
         reply.ops = alcyo_board::spoken::keep_spoken(&reply.ops, graph, &next.text);
-        reply.ops = alcyo_board::speaker_head::drop_speaker_heads(&reply.ops, graph, next);
         return Ok(reply);
     }
     let keep = if english { script::kept_words(&ground, true) } else { vec![] };
@@ -1171,8 +1170,6 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
     // Nor are people or things numbered or lettered apart made one by another name or a new name (identity.rs).
     ops = alcyo_board::identity::keep_apart_from(&ops, graph, &next.text, next.speaker.as_deref());
     ops = alcyo_board::spoken::keep_spoken(&ops, graph, &next.text);
-    // Nor the head the line was shown with ("C: …", "说话人 A：…"), copied into a new label (#437, speaker_head.rs).
-    ops = alcyo_board::speaker_head::drop_speaker_heads(&ops, graph, next);
     // And a point already there, or past the most one reply adds, is not written.
     if let Some(s) = semantic {
         ops = s.guard(graph, &ops);
@@ -2329,6 +2326,16 @@ fn tidy_with_model(model: &Model, turn: &Mutex<()>, graph: &Mutex<Graph>, histor
     Ok(Some(board.clone()))
 }
 
+/// Whose the work for `stamp` is: the owner [`Session::open`] gave it, or nobody's for sure once another was opened.
+fn owner_of(owner: &Mutex<(u64, alcyo_diag::Owner)>, stamp: u64) -> alcyo_diag::Owner {
+    let owner = owner.lock().expect("owner lock");
+    if owner.0 == stamp {
+        owner.1.clone()
+    } else {
+        alcyo_diag::Owner::default()
+    }
+}
+
 /// The running session: one request at a time, with lines heard meanwhile merged into the next.
 ///
 /// `graph` is shared so a hand-made mark takes effect at once; a reply applies on the latest board.
@@ -2344,6 +2351,8 @@ pub struct Session {
     backend: Arc<Mutex<Backend>>,
     guidance: Arc<Mutex<Option<Guidance>>>,
     meeting: Arc<AtomicU64>,
+    /// Whose the work for a stamp is, in the diagnostic events: the meeting open when [`Session::open`] gave it.
+    owner: Arc<Mutex<(u64, alcyo_diag::Owner)>>,
     /// The model and its local server, shared so choosing another backend stops it at once (`set_backend`), and so a
     /// summary can ask it too (`Session::model`).
     model: Model,
@@ -2393,6 +2402,7 @@ impl Session {
             backend,
             guidance: Arc::new(Mutex::new(guidance)),
             meeting: Arc::new(AtomicU64::new(0)),
+            owner: Arc::new(Mutex::new((0, alcyo_diag::Owner::default()))),
             model,
             renames: Arc::new(Mutex::new(vec![])),
             speaking: Arc::new(Mutex::new(None)),
@@ -2406,6 +2416,7 @@ impl Session {
         let references = session.references.clone();
         let model = session.model.clone();
         let renames = session.renames.clone();
+        let owner = session.owner.clone();
         let speaking = session.speaking.clone();
         let consolidating = session.consolidating.clone();
         let turn = session.turn.clone();
@@ -2494,6 +2505,8 @@ impl Session {
                 // What was held for a meeting since closed goes with it. The meeting is read once, for this and for what
                 // follows: one opened after is caught where the answer is written, under the board's lock.
                 let current = meeting.load(Ordering::SeqCst);
+                // Its requests, and a consolidation handed on, are that meeting's however late they end.
+                let _owner = owner_of(&owner, current).enter();
                 let closed = ready.iter().any(|r| r.pieces.iter().any(|p| p.meeting != current));
                 held_since = hold_began(held_since, assembler.holding(), closed, Instant::now());
                 ready.retain(|r| r.pieces.iter().all(|p| p.meeting == current));
@@ -2593,7 +2606,9 @@ impl Session {
                             let provider = provider.as_ref().expect("checked above").clone();
                             let (graph, history, meeting, updates, consolidating) = (graph.clone(), history.clone(), meeting.clone(), updates.clone(), consolidating.clone());
                             let (board_edits, glossary) = (board_edits.clone(), glossary.clone());
+                            let owner = alcyo_diag::Owner::here();
                             thread::spawn(move || {
+                                let _owner = owner.enter();
                                 consolidate_live(&provider, &graph, &history, &meeting, current, &updates, consolidate::When::Piled, &board_edits, &glossary);
                                 consolidating.store(false, Ordering::SeqCst);
                             });
@@ -2636,7 +2651,9 @@ impl Session {
         let model = self.model.clone();
         let turn = self.turn.clone();
         let current = self.meeting();
+        let owner = owner_of(&self.owner, current);
         thread::spawn(move || {
+            let _owner = owner.enter();
             thread::sleep(delay);
             let _busy = model.busy();
             // A local server has one slot: an in-flight turn draws first, so an import's end comes after its last drawing.
@@ -2668,7 +2685,9 @@ impl Session {
         let (graph, history, meeting, consolidating) = (self.graph.clone(), self.history.clone(), self.meeting.clone(), self.consolidating.clone());
         let (updates, board_edits, model, turn) = (self.updates.clone(), self.board_edits.clone(), self.model.clone(), self.turn.clone());
         let current = self.meeting();
+        let owner = owner_of(&self.owner, current);
         thread::spawn(move || {
+            let _owner = owner.enter();
             let started = Instant::now();
             let result = tidy_with_model(&model, &turn, &graph, &history, &meeting, current, &updates, &board_edits, &cancel);
             consolidating.store(false, Ordering::SeqCst);
@@ -2701,9 +2720,11 @@ impl Session {
     }
 
     /// Switch to another meeting's board and context. Anything still in flight is discarded.
+    /// The meeting open in the diagnostic events ([`alcyo_diag::set_meeting`]) owns the work asked from now on.
     pub fn open(&self, graph: Graph, history: Vec<Utterance>) {
         let mut board = self.graph.lock().expect("graph lock");
-        self.meeting.fetch_add(1, Ordering::SeqCst);
+        let stamp = self.meeting.fetch_add(1, Ordering::SeqCst) + 1;
+        *self.owner.lock().expect("owner lock") = (stamp, alcyo_diag::Owner::now());
         *board = graph;
         *self.history.lock().expect("history lock") = history;
         *self.hint.lock().expect("hint lock") = None;
@@ -2736,7 +2757,9 @@ impl Session {
         let (graph, meeting, model, turn, updates, board_edits) = (self.graph.clone(), self.meeting.clone(), self.model.clone(), self.turn.clone(), self.updates.clone(), self.board_edits.clone());
         let (guidance, glossary, references) = (self.guidance.clone(), self.glossary.clone(), self.references.clone());
         let history = self.history.clone();
+        let owner = owner_of(&self.owner, req.meeting);
         thread::spawn(move || {
+            let _owner = owner.enter();
             let held = turn.lock().expect("turn lock");
             if meeting.load(Ordering::SeqCst) != req.meeting {
                 return;
@@ -2800,11 +2823,12 @@ impl Session {
     /// Ask the model what a command said over a circle means, when no verb in it was known (`lasso::command`). It
     /// is asked on its own, beside any turn: the command never reaches the meeting's history, a consolidation or a
     /// redraw. The answer comes as [`Update::Commanded`] with `seq`; a meeting opened meanwhile drops it.
-    /// The model is given only what is circled ([`lasso::ask`]), nothing else of the board or the meeting.
     pub fn command(&self, seq: u64, text: String, pointed: Vec<String>) {
         let (graph, meeting, model, updates) = (self.graph.clone(), self.meeting.clone(), self.model.clone(), self.updates.clone());
         let asked_in = meeting.load(Ordering::SeqCst);
+        let owner = owner_of(&self.owner, asked_in);
         thread::spawn(move || {
+            let _owner = owner.enter();
             let board = graph.lock().expect("graph lock").clone();
             let started = Instant::now();
             let (_, result) = model.ask(|| meeting.load(Ordering::SeqCst) == asked_in, |provider| lasso::ask(provider, &board, &text, &pointed));
@@ -2862,29 +2886,6 @@ impl Session {
         let mut graph = self.graph.lock().expect("graph lock");
         graph.apply(ops);
         graph.clone()
-    }
-
-    /// Put the things `ids` names under a new topic called `title` ([`Graph::join_topic`]), and give back the board;
-    /// only if they, and all under them, are still as in `before`, checked under the same lock the change is made
-    /// in, so nothing that came in meanwhile is undone or built on unseen.
-    pub fn join_topic(&self, title: &str, ids: &[String], before: &Graph) -> Result<Graph, alcyo_board::graph::JoinRefused> {
-        let mut graph = self.graph.lock().expect("graph lock");
-        if !graph.same_for(before, ids) {
-            return Err(alcyo_board::graph::JoinRefused::Changed);
-        }
-        graph.join_topic(title, ids)?;
-        Ok(graph.clone())
-    }
-
-    /// Make `ops` to what `ids` names, only if those and all under them are still as in `before`, checked under the
-    /// lock the change is made in. None, and nothing done, when they changed.
-    pub fn edit_if_same(&self, ids: &[String], before: &Graph, ops: &[alcyo_board::graph::Op]) -> Option<Graph> {
-        let mut graph = self.graph.lock().expect("graph lock");
-        if !graph.same_for(before, ids) {
-            return None;
-        }
-        graph.apply(ops);
-        Some(graph.clone())
     }
 
     /// A command over a circle, held to it and made under the one lock ([`lasso::make_circled`]): the board as it is
@@ -3247,22 +3248,20 @@ mod tests {
         assert_eq!((*quiet.lock().unwrap(), reply.ops.as_str()), (1, "L 「Plan」 「李翔 reviews it」"));
     }
 
-    /// #437: the head a line is shown with ("C: …"), copied by the model into a new label, is taken off on the way
-    /// every model's reply takes; a named speaker's is left.
-    #[test]
-    fn a_speakers_head_copied_into_a_label_is_taken_off_any_models_reply() {
-        let provider = Provider::Scripted(Arc::new(|_: &str| Ok("T 「Dates」\nL 「Dates」 「C: move the deadline」".into())));
-        let next = Utterance { speaker: Some("C".into()), text: "Move the deadline to Friday.".into(), pointing: vec![] };
-        let reply = propose_with(&provider, &Graph::default(), &[], &next, Guidance::default(), None, &sound::Glossary::default(), &[]).unwrap();
-        assert_eq!(reply.ops, "T 「Dates」\nL 「Dates」 「move the deadline」");
-        let next = Utterance { speaker: Some("Alex".into()), text: "Move the deadline to Friday.".into(), pointing: vec![] };
-        let provider = Provider::Scripted(Arc::new(|_: &str| Ok("L 「Dates」 「Alex: move the deadline」".into())));
-        let reply = propose_with(&provider, &Graph::default(), &[], &next, Guidance::default(), None, &sound::Glossary::default(), &[]).unwrap();
-        assert_eq!(reply.ops, "L 「Dates」 「Alex: move the deadline」");
-    }
-
     use super::*;
     use std::sync::mpsc::{channel, RecvTimeoutError};
+
+    /// Work asked for a stamp is the owner's that opened it, as late as it ends; once another meeting is opened, the
+    /// old stamp's work is nobody's for sure, so its words go in no bundle.
+    #[test]
+    fn work_for_a_stamp_is_its_openers_and_nobodys_once_another_opens() {
+        let owner = Mutex::new((0, alcyo_diag::Owner::default()));
+        let a = alcyo_diag::Owner::of("A");
+        *owner.lock().unwrap() = (1, a.clone());
+        assert_eq!(owner_of(&owner, 1), a);
+        *owner.lock().unwrap() = (2, alcyo_diag::Owner::of("B"));
+        assert_eq!(owner_of(&owner, 1), alcyo_diag::Owner::default());
+    }
 
     #[test]
     fn rules_follow_the_eval_results_for_each_provider() {

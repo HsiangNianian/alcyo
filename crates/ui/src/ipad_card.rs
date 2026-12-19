@@ -21,48 +21,17 @@ pub(super) struct LassoCmd {
     pub(super) phase: Phase,
     /// When the phase began, or the words last changed.
     pub(super) since: Instant,
-    /// What was circled when it was said, and which circle that was: an answer for it does nothing to another.
+    /// What was circled when it was said.
     pub(super) pointed: Vec<String>,
-    circle: super::ipad_circle_edit::CircleKey,
     pub(super) seq: u64,
     /// The sentence and its meeting, to be a line after all when someone else's speech was taken for a command.
     sentence: Option<(u64, alcyo_audio::Sentence, Option<[u64; 2]>)>,
     /// The stretch of speech whose sentence was heard: a late draft of it is not a new command.
     finished: Option<usize>,
-    /// The place kept in the transcript for the sentence, should it be added after all.
-    held: Option<Held>,
     /// When it was said, on the meeting's clock, kept out of the replay's sound.
     span: Option<(f64, f64)>,
     /// Where the card was, for the toast that takes its place.
     pub(super) at: Cell<(f32, f32)>,
-    /// Its words were taken once into the typed request ([`Workbench::take_voice_draft`]): never again, even after
-    /// that request is cancelled.
-    drafted: bool,
-}
-
-/// The place kept in a meeting's transcript for a sentence taken as a command over a circle (`Live::hold_line`): in
-/// which meeting and on which page, its line's id, and when it was said, written only once it is added.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Held {
-    pub(super) live: String,
-    pub(super) page: usize,
-    pub(super) id: String,
-    pub(super) said: [u64; 2],
-}
-
-/// Where undo stood just after a command over a circle changed the board, in which meeting: its Undo, or adding its
-/// sentence to the transcript, takes back that change only while it is still the last (`Live::undo_mark`).
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct UndoMark {
-    live: String,
-    mark: u64,
-}
-
-/// Whether undo would take back the command's change and nothing else: the same meeting, and no change, undo or redo
-/// since, of the board or the transcript, by hand or by the model. The undo stack's depth alone would not tell a
-/// later change undone from none.
-fn undo_still_last(mark: &UndoMark, live: &str, now: u64) -> bool {
-    mark.live == live && mark.mark == now
 }
 
 /// Where the last command said over a circle ended, and which stretch of speech it was a slice of (`Event::Spoken`'s
@@ -88,37 +57,37 @@ pub(super) fn circle_gap(last: Option<&CircleTail>, now: &CircleTail, from: u64)
     (last.meeting == now.meeting && last.live == now.live && last.pointed == now.pointed && last.speech == now.speech && last.said_end < from).then_some(last.said_end)
 }
 
-impl LassoCmd {
-    /// Only a draft's words so far: no sentence heard, nothing done.
-    pub(super) fn drafted_only(&self) -> bool {
-        self.sentence.is_none() && matches!(self.phase, Phase::Listening)
-    }
-}
-
 pub(super) enum Phase {
     /// The words are arriving.
     Listening,
     /// Read as one of the known things to do, about to be done.
     Doing(Verb),
-    /// Done: the toast says what, and how Undo can take it back, if it can.
-    Applied { said: String, undo: Option<UndoMark> },
-    /// Not done, and why (a message id): no verb in it was known (`NOT_UNDERSTOOD`, which the model is never asked to
-    /// guess: its words can be taken into the typed request instead), a removal was said, or it would have taken off
-    /// something not circled. The circle stays.
+    /// Asked of the model, as no verb in it was known.
+    Asking,
+    /// Done: the toast says what, and whether Undo can take it back.
+    Applied { said: String, undo: bool },
+    /// Neither the verbs nor the model made anything of it; the circle stays.
+    /// Not done, and why (a message id): neither the verbs nor the model made anything of it, or it would have taken
+    /// off something not circled. The circle stays.
     Failed(&'static str),
 }
 
-/// Why a spoken command that would remove was refused: only the card's Remove, tapped, removes.
-pub(super) const SPOKEN_REMOVE: &str = "lasso-remove-tap";
-/// A sentence said over a circle with no verb known in it: not done, and the model not asked.
-const NOT_UNDERSTOOD: &str = "lasso-not-understood";
-
-/// Whether a spoken command's words may go into the typed request as its draft: one not understood (no verb known in
-/// it, so nothing was done), said in this meeting over this very circle (the same round and page, the same things),
-/// and not taken before.
-pub(super) fn voice_draft_holds(phase: &Phase, drafted: bool, said_in: Option<u64>, circle: (super::ipad_circle_edit::CircleKey, &[String]), meeting: u64, now: (super::ipad_circle_edit::CircleKey, &[String])) -> bool {
-    !drafted && matches!(phase, Phase::Failed(why) if *why == NOT_UNDERSTOOD) && said_in == Some(meeting) && circle == now
+/// What the model may be asked about at once: as many things as a line can point at (`graph::MAX_POINTED`).
+pub(crate) fn model_may_take(circled: usize) -> bool {
+    circled <= alcyo_board::graph::MAX_POINTED
 }
+
+/// What a closed circle keeps of what it took in, in the order taken: on the desktop, where the next line points at
+/// it, the latest eight; on the iPad, where the card acts on it, all of it.
+pub(crate) fn keep_circled(pointed: &mut Vec<String>, ipad: bool) {
+    if !ipad {
+        let over = pointed.len().saturating_sub(alcyo_board::graph::MAX_POINTED);
+        pointed.drain(..over);
+    }
+}
+
+/// Why a spoken command that would remove was refused: only the card's Remove, tapped, removes.
+const SPOKEN_REMOVE: &str = "lasso-remove-tap";
 
 /// Whether a command spoken over a circle would remove anything: the word for it, or any removal among what the
 /// model read it as, with whatever else. Such a command is not done, none of it.
@@ -140,7 +109,6 @@ fn button_for(verb: &Verb) -> Option<&'static str> {
     match verb {
         Verb::Mark("高亮") => Some("ipad-circle-highlight"),
         Verb::Group => Some("ipad-circle-group"),
-        Verb::Join => Some("ipad-circle-join"),
         Verb::Note(_) => Some("ipad-circle-note"),
         Verb::NewBoard => Some("ipad-circle-board"),
         Verb::Remove => Some("ipad-circle-remove"),
@@ -151,8 +119,7 @@ fn button_for(verb: &Verb) -> Option<&'static str> {
 fn button_icon(verb: &Verb) -> &'static str {
     match verb {
         Verb::Mark(_) => "ipad/mark",
-        Verb::Group => "ipad/group",
-        Verb::Join => "ipad/merge",
+        Verb::Group => "ipad/tidy",
         Verb::Note(_) => "ipad/transcript",
         Verb::NewBoard => "ipad/crop",
         Verb::Remove => "ipad/x",
@@ -164,7 +131,6 @@ fn action_name(verb: &Verb) -> &'static str {
     match verb {
         Verb::Mark("高亮") => t("ipad-highlight"),
         Verb::Group => t("ipad-group"),
-        Verb::Join => t("ipad-join"),
         Verb::Note(_) => t("ipad-note"),
         Verb::NewBoard => t("ipad-new-board"),
         Verb::Remove => t("ipad-remove"),
@@ -177,7 +143,6 @@ fn doing(verb: &Verb) -> &'static str {
         Verb::Mark("高亮") => t("lasso-doing-highlight"),
         Verb::Mark(_) => t("lasso-doing-mark"),
         Verb::Group => t("lasso-doing-group"),
-        Verb::Join => t("ipad-join"),
         Verb::Note(_) => t("lasso-doing-note"),
         Verb::NewBoard => t("lasso-doing-new-board"),
         Verb::Remove => t("lasso-doing-remove"),
@@ -189,7 +154,6 @@ fn done(verb: &Verb, n: usize) -> String {
         Verb::Mark("高亮") => ta!("lasso-done-highlight", n = n),
         Verb::Mark(_) => ta!("lasso-done-mark", n = n),
         Verb::Group => ta!("lasso-done-group", n = n),
-        Verb::Join => t("ipad-join").to_string(),
         Verb::Note(_) => t("lasso-done-note").to_string(),
         Verb::NewBoard => t("lasso-done-new-board").to_string(),
         Verb::Remove => ta!("lasso-done-remove", n = n),
@@ -215,24 +179,6 @@ fn not_kept() -> gpui_kit::Div {
         .child(t("lasso-not-kept"))
 }
 
-/// "Type what to change…": opens the request, and the keyboard with it, only when tapped; never Voice. The card's own
-/// first offer, and again under a command that failed; `least` is how narrow it may get.
-fn circle_type_button(least: Pixels, cx: &Context<Workbench>) -> gpui_kit::Stateful<gpui_kit::Div> {
-    div()
-        .id("ipad-circle-type")
-        .flex_1()
-        .min_w(least)
-        .h(px(44.))
-        .flex()
-        .items_center()
-        .gap(px(10.))
-        .text_color(rgb(pal().accent))
-        .cursor_pointer()
-        .child(div().flex_none().child(icon("ipad/keyboard").size(px(18.))))
-        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::SEMIBOLD).child(t("circle-edit-open")))
-        .on_click(cx.listener(|this, _, window, cx| this.open_circle_edit(window, cx)))
-}
-
 /// "Add to transcript": a command that was someone else's speech becomes a line after all.
 fn to_transcript_button(id: &'static str, cx: &mut Context<Workbench>) -> gpui_kit::Stateful<gpui_kit::Div> {
     div()
@@ -256,76 +202,7 @@ fn to_transcript_button(id: &'static str, cx: &mut Context<Workbench>) -> gpui_k
 
 /// The circle card's width at most, and how far below the circle it comes up.
 const CIRCLE_CARD_W: f32 = 612.0;
-/// The circle card less its row of buttons: padding, the head, the field and the gaps between them.
-const CIRCLE_CARD_BASE: f32 = 144.0;
-/// A narrow window's newest line over its bottom bar, with its speaker, and the space under it: at most this tall.
-const COMPACT_LAST_H: f32 = 80.0;
-/// A button on the circle card: a whole finger's height, and the space between two.
-const CIRCLE_BUTTON_H: f32 = 44.0;
-const CIRCLE_BUTTON_GAP: f32 = 8.0;
-
-/// How wide a button on the circle card is with `label`: its padding, icon and gap, and the words at 14 pt
-/// semibold, a Han or kana character as a square, other letters at about six tenths of one. A little wider than
-/// drawn, never narrower, so what is worked out from it is never short.
-pub(super) fn circle_button_w(label: &str) -> f32 {
-    let words: f32 = label.chars().map(|c| if c as u32 >= 0x2e80 { 14.5 } else { 8.6 }).sum();
-    14.0 * 2.0 + 16.0 + 7.0 + words
-}
-
-/// How many rows the circle card's buttons take in `inner` points, each to the next row when it does not fit.
-pub(super) fn circle_button_rows(inner: f32, labels: &[&str]) -> usize {
-    let (mut rows, mut used) = (1, 0.0_f32);
-    for w in labels.iter().map(|l| circle_button_w(l)) {
-        let need = if used == 0.0 { w } else { used + CIRCLE_BUTTON_GAP + w };
-        if need > inner && used > 0.0 {
-            rows += 1;
-            used = w;
-        } else {
-            used = need;
-        }
-    }
-    rows
-}
-
-/// Whether a narrow window's newest line gives way to the circle card: only while there is one, and only when the
-/// card would not have its whole height between the bars over it (`least`) and that line (`with_line`).
-pub(super) fn last_line_gives_way(card_up: bool, card_h: f32, least: f32, with_line: f32) -> bool {
-    card_up && with_line - least < card_h
-}
-
-/// How tall the circle card is `w` wide with these buttons.
-pub(super) fn circle_card_h(w: f32, labels: &[&str]) -> f32 {
-    let rows = circle_button_rows(w - 32.0, labels) as f32;
-    CIRCLE_CARD_BASE + rows * CIRCLE_BUTTON_H + (rows - 1.0) * CIRCLE_BUTTON_GAP
-}
-
-/// What the circle card offers under its command: to try again (type what to change, the words said taken into it once,
-/// or Voice for the next sentence) when it failed and Voice is not on again, and to put the words back in the
-/// transcript when it was said and has failed. None for nothing to offer. A refusal of a button's has words of none, and still
-/// offers the way on, so the card never holds only its refusal.
-pub(super) fn circle_escape(failed: bool, voice: bool, said: bool) -> Option<(bool, bool)> {
-    let retry = failed && !voice;
-    let said = said && failed;
-    (retry || said).then_some((retry, said))
-}
-
-/// Where the circle card goes for a circle spanning `top`..`bottom` on screen, `h` tall, between `least` (under the
-/// bars) and `floor` (above the dock, the transcript sheet or its newest line): under the circle where it fits, else
-/// over it, else at the top or the foot of the room, whichever covers less of the circle. Its top, which way it rises
-/// in, and the most it may be tall: less than `h` only on a screen too short for it, where it scrolls.
-pub(super) fn circle_card_place(top: f32, bottom: f32, h: f32, least: f32, floor: f32) -> (f32, f32, f32) {
-    let room = (floor - least).max(CIRCLE_BUTTON_H * 2.0);
-    let h = h.min(room);
-    if bottom + 16.0 + h <= floor {
-        return (bottom + 16.0, 18.0, h);
-    }
-    if top - 16.0 - h >= least {
-        return (top - 16.0 - h, -18.0, h);
-    }
-    let (high, low) = (least, (floor - h).max(least));
-    let covered = |at: f32| ((at + h).min(bottom) - at.max(top)).max(0.0);
-    if covered(low) < covered(high) { (low, 18.0, h) } else { (high, -18.0, h) }
-}
+const CIRCLE_CARD_H: f32 = 182.0;
 
 fn alpha(color: u32, a: f32) -> Hsla {
     let mut c: Hsla = rgb(color).into();
@@ -367,51 +244,6 @@ impl Workbench {
                 detents.into_iter().min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs())).unwrap_or(detents[1])
             }
         }
-    }
-
-    /// The circle card's width, its buttons' words, and the room it has: under the bars, and clear of what is along
-    /// the bottom: the dock; in a narrow window its bar and, over it, the transcript's sheet when it is out, or its
-    /// newest line when it is away and leaves the card room ([`Workbench::last_line_hidden`]). The card is drawn over
-    /// the sheet too, so it is never hidden by it.
-    fn circle_card_room(&self, f: &Frame, pointed: &[String]) -> (f32, [&'static str; 6], f32, f32) {
-        let w = CIRCLE_CARD_W.min(f.w - 2.0 * f.margin);
-        let rename = self.live.graph.own_roots(pointed).is_ok_and(|r| r.len() == 1);
-        let labels = [t("ipad-highlight"), t("ipad-group"), t(if rename { "ipad-rename" } else { "ipad-join" }), t("ipad-note"), t("ipad-new-board"), t("ipad-remove")];
-        let least = f.top() + 70.0;
-        let floor = if matches!(f.mode, Mode::Compact { .. }) {
-            let bar = 68.0 + (f.dock_bottom() - 16.0).max(0.0);
-            let over_bar = if self.side_shown() {
-                self.ipad_sheet_height(f) + f.keyboard
-            } else if self.has_last_line() && !last_line_gives_way(true, circle_card_h(w, &labels), least, f.h - bar - COMPACT_LAST_H - 12.0) {
-                COMPACT_LAST_H
-            } else {
-                0.0
-            };
-            f.h - bar - over_bar - 12.0
-        } else {
-            f.h - f.dock_bottom() - DOCK_H - 12.0
-        };
-        (w, labels, least, floor)
-    }
-
-    /// Whether a narrow window has a newest line to show over its bar.
-    fn has_last_line(&self) -> bool {
-        self.draft.is_some() || self.live.lines.iter().any(|l| !l["manual"].as_bool().unwrap_or(false) && !alcyo_meetings::is_gone(l))
-    }
-
-    /// Whether a narrow window's newest line is put away for now: while the circle card is up on a screen too short
-    /// for both. Otherwise, and once the circle goes, it shows as ever.
-    pub(super) fn last_line_hidden(&self, f: &Frame) -> bool {
-        let pointed = {
-            let ink = self.ink.borrow();
-            if !ink.circling || ink.pointed.is_empty() || ink.loops.is_empty() {
-                return false;
-            }
-            ink.pointed.clone()
-        };
-        let (w, labels, least, _) = self.circle_card_room(f, &pointed);
-        let bar = 68.0 + (f.dock_bottom() - 16.0).max(0.0);
-        last_line_gives_way(true, circle_card_h(w, &labels), least, f.h - bar - COMPACT_LAST_H - 12.0)
     }
 
     /// Transcript, Summary and Speakers as the system's segmented control. Each part is a full 44 pt for a finger or
@@ -783,9 +615,10 @@ impl Workbench {
         };
         // The first few names: the line shows no more, however many are circled.
         let names: Vec<String> = pointed.iter().take(12).filter_map(|id| self.live.graph.nodes.iter().find(|n| &n.id == id)).map(|n| n.label.clone()).collect();
-        let (w, labels, least, floor) = self.circle_card_room(f, &pointed);
-        let join_label = labels[2];
-        let (top, rises, most) = circle_card_place(bounds.1, bounds.3, circle_card_h(w, &labels), least, floor);
+        let w = CIRCLE_CARD_W.min(f.w - 2.0 * f.margin);
+        let floor = f.h - f.dock_bottom() - DOCK_H - 12.0;
+        let below = bounds.3 + 16.0;
+        let (top, rises) = if below + CIRCLE_CARD_H <= floor { (below, 18.0) } else { ((bounds.1 - 16.0 - CIRCLE_CARD_H).max(f.top() + 70.0), -18.0) };
         let left = ((bounds.0 + bounds.2) / 2.0 - w / 2.0).clamp(f.margin, f.w - f.margin - w);
         let listening = self.pipeline.listening();
         let command = self.lasso.as_ref().filter(|l| l.pointed == pointed && !matches!(l.phase, Phase::Applied { .. }));
@@ -825,36 +658,8 @@ impl Workbench {
                 .child(label)
         };
         let ids = pointed.clone();
-        let plain = group_is_plain(&self.live.graph, &pointed);
-        let key = self.circle_key();
-        // On while it waits for the command; off again once it has had it, tapped again for another.
-        let voice = super::ipad_circle_edit::hears_voice(self.circle_voice, key, &pointed) && self.voice_take.armed();
-        // Speech as the command for this circle is chosen here, and only for it; chosen again, it is the meeting's.
-        let voice_chip = |on: bool| {
-            div()
-                .id("ipad-circle-voice")
-                .flex_none()
-                .h(px(32.))
-                .px(px(10.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .rounded(px(16.))
-                .text_size(px(13.))
-                .cursor_pointer()
-                .when(on, |d| d.bg(alpha(accent, 0.18)))
-                .child(icon("ipad/waveform").size(px(15.)))
-                .child(t("ipad-circle-voice"))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.circle_voice = if on { None } else { Some(key) };
-                    // From now, by when speech was said: none said before counts, queued or late.
-                    this.voice_take = if on { super::ipad_circle_edit::VoiceTake::Off } else { super::ipad_circle_edit::VoiceTake::Armed { at: this.live.now(), before: None } };
-                    cx.notify();
-                }))
-        };
         let failed = command.is_some_and(|l| matches!(l.phase, Phase::Failed(_)));
-        let tint = if failed && !voice { danger } else { accent };
+        let tint = if failed { danger } else { accent };
         let wave = |live: bool| {
             div().flex_none().flex().items_center().gap(px(2.5)).h(px(16.)).children((0..4).map(move |i| {
                 let h = if live { 4.0 + level * 12.0 * (0.55 + 0.45 * ((i as f32) * 1.9).sin().abs()) } else { 4.0 };
@@ -880,48 +685,34 @@ impl Workbench {
         well = match command.map(|l| (&l.phase, l.text.as_str())) {
             Some((Phase::Listening, text)) if !text.is_empty() => well.child(wave(listening)).child(quote(text, true)).child(not_kept()),
             Some((Phase::Doing(verb), text)) => well.child(wave(false)).child(quote(text, false)).child(busy(doing(verb))),
-            // Said: the words, and that they were not understood. A button's refusal has no words: why, in full. Voice
-            // tapped again since, it listens as before (below). Only the short "not understood" goes on one line beside
-            // the words; any longer reason (a removal said, too many for the model, something not circled under it) is
-            // given in full, wrapped, below.
-            Some((Phase::Failed(why), text)) if !text.is_empty() && !voice && reason_beside_words(why) => well
+            Some((Phase::Asking, text)) => well.child(wave(false)).child(quote(text, false)).child(busy(t("lasso-asking"))),
+            // Said: the words, and that they were not understood. A button's refusal has no words: why, in full.
+            // Only the short "not understood" goes on one line beside the words; any longer reason (a removal said,
+            // too many for the model, something not circled under it) is given in full, wrapped, below.
+            Some((Phase::Failed(why), text)) if !text.is_empty() && reason_beside_words(why) => well
                 .child(div().flex_none().child(icon("ipad/warn").size(px(18.))))
                 .child(quote(text, false))
                 .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t(why))),
-            Some((Phase::Failed(why), _)) if !voice => well
+            Some((Phase::Failed(why), _)) => well
                 .py(px(8.))
                 .child(div().flex_none().child(icon("ipad/warn").size(px(18.))))
                 .child(div().flex_1().min_w_0().text_size(px(14.)).line_height(gpui_kit::relative(1.35)).font_weight(FontWeight::SEMIBOLD).child(t(why))),
-            // Speech asked to be the command for this circle: as before.
-            _ if voice => well
+            _ => well
                 .child(wave(listening))
                 .child(div().flex_1().min_w_0().opacity(0.75).overflow_hidden().whitespace_nowrap().text_ellipsis().child(if listening { t("ipad-say-what-to-do") } else { t("ipad-listen-to-say") }))
-                .when(listening, |d| d.child(not_kept()))
-                .child(voice_chip(true)),
-            // Else the first thing offered is to type what to do; the keyboard comes only when it is tapped, and what
-            // anyone says goes on being the meeting's.
-            _ => well
-                .child(circle_type_button(px(0.), cx))
-                .child(voice_chip(false)),
+                .when(listening, |d| d.child(not_kept())),
         };
-        // Under a command that failed: what can be done instead, typing what to change or Voice for the next sentence,
-        // each only when tapped (the keyboard, a request); and under one the model is still reading too, a way to
-        // put someone else's speech, taken for a command, back in the transcript. No more saying what to say.
-        let offer = circle_escape(failed, voice, command.is_some_and(|l| l.sentence.is_some()));
-        let retry = offer.is_some_and(|(retry, _)| retry);
-        let chip = retry.then(|| voice_chip(false));
-        // Under a failure, as wide as its words need at least, the row wrapping before it is any narrower.
-        let type_button = retry.then(|| circle_type_button(px(120.), cx));
-        let escape = offer.map(|(_, said)| {
+        // Under a command that failed, or one the model is still reading: the words it knows, and a way to put
+        // someone else's speech, taken for a command, back in the transcript.
+        let escape = command.filter(|l| matches!(l.phase, Phase::Failed(_) | Phase::Asking) && l.sentence.is_some()).map(|l| {
             div()
                 .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(10.))
+                .items_start()
+                .gap(px(12.))
                 .mt(px(-6.))
                 .mx(px(2.))
-                .child(div().flex_1().min_w_0().flex().items_center().gap(px(10.)).children(type_button).children(chip))
-                .when(said, |d| d.child(to_transcript_button("ipad-lasso-to-transcript", cx)))
+                .child(div().flex_1().min_w_0().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(pal().muted)).when(matches!(l.phase, Phase::Failed(_)), |d| d.child(t("lasso-try"))))
+                .child(to_transcript_button("ipad-lasso-to-transcript", cx))
         });
         let mut solid = card_fill();
         solid.a = 0.96;
@@ -930,8 +721,6 @@ impl Workbench {
             .id("ipad-circle-card")
             .occlude()
             .w(px(w))
-            .max_h(px(most))
-            .overflow_y_scroll()
             .p(px(16.))
             .rounded(px(24.))
             .flex()
@@ -972,12 +761,10 @@ impl Workbench {
             )
             .child(well)
             .when_some(escape, |d, escape| d.child(escape))
-            // The buttons go on to the next row rather than off the card, in any language and window.
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .gap(px(CIRCLE_BUTTON_GAP))
+                    .gap(px(8.))
                     .child(button("ipad-circle-highlight", "mark", t("ipad-highlight"), false).on_click(cx.listener({
                         let ids = ids.clone();
                         move |this, _, _, cx| {
@@ -985,22 +772,12 @@ impl Workbench {
                             this.ipad_circle_done(&ops, cx);
                         }
                     })))
-                    // Plain text shows no group: the button is not offered for it (One topic is), rather than make one
-                    // that shows nothing.
-                    .when(!plain, |d| d.child(button("ipad-circle-group", "group", t("ipad-group"), false).on_click(cx.listener({
+                    .child(button("ipad-circle-group", "tidy", t("ipad-group"), false).on_click(cx.listener({
                         let ids = ids.clone();
                         move |this, _, _, cx| {
-                            // A group of its own each time: not the last one made, nor any of that name.
-                            let name = alcyo_agent::lasso::fresh_group_name(&this.live.graph, t("ipad-group-name"));
-                            let ops = vec![Op::G(name, ids.iter().map(|id| Ref::Id(id.clone())).collect())];
+                            let ops = vec![Op::G(t("ipad-group-name").to_string(), ids.iter().map(|id| Ref::Id(id.clone())).collect())];
                             this.ipad_circle_done(&ops, cx);
                         }
-                    }))))
-                    // Two or more things of their own made one topic, named first, with an outline of what it makes.
-                    // One thing of its own (a title and all under it) is renamed there instead.
-                    .child(button("ipad-circle-join", "merge", join_label, false).on_click(cx.listener({
-                        let ids = ids.clone();
-                        move |this, _, window, cx| this.open_join(ids.clone(), None, window, cx)
                     })))
                     .child(button("ipad-circle-note", "transcript", t("ipad-note"), false).on_click(cx.listener({
                         let ids = ids.clone();
@@ -1081,7 +858,7 @@ impl Workbench {
             .child(div().flex_none().size(px(26.)).rounded_full().bg(rgb(p.accent)).text_color(if dark { rgb(0x0b_0b_0c) } else { rgb(p.paper) }).flex().items_center().justify_center().child(icon("ipad/check").size(px(16.))))
             .child(div().flex().flex_col().child(said.clone()).child(div().text_size(px(13.)).text_color(rgb(p.muted)).child(t("lasso-still-in-hand"))))
             .when(l.sentence.is_some(), |d| d.child(to_transcript_button("ipad-lasso-toast-to-transcript", cx)))
-            .when(undo.is_some(), |d| {
+            .when(*undo, |d| {
                 d.child(
                     div()
                         .id("ipad-lasso-undo")
@@ -1100,10 +877,8 @@ impl Workbench {
                         .child(icon("ipad/undo").size(px(16.)))
                         .child(t("undo"))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(Phase::Applied { undo: Some(mark), .. }) = this.lasso.take().map(|l| l.phase) {
-                                this.undo_command(&mark, cx);
-                            }
-                            cx.notify();
+                            this.lasso = None;
+                            this.step(false, cx);
                         })),
                 )
             });
@@ -1152,6 +927,7 @@ impl Workbench {
             .when_some(
                 match &l.phase {
                     Phase::Doing(verb) => Some(foot(button_icon(verb), format!("→ {}", action_name(verb)), p.accent)),
+                    Phase::Asking => Some(foot("pen/lasso", t("lasso-asking").to_string(), p.accent)),
                     Phase::Failed(why) => Some(foot("ipad/warn", t(why).to_string(), p.danger)),
                     _ => None,
                 },
@@ -1166,46 +942,36 @@ impl Workbench {
         if !crate::platform::ipad_layout() || !self.editable() || self.replay.is_some() {
             return false;
         }
-        // Typing a request, speech is the meeting's.
-        if self.circle_edit.is_some() || self.join.is_some() {
-            return false;
-        }
         let ink = self.ink.borrow();
-        let key = (ink.circle_round, self.live.page());
-        ink.circling && super::ipad_circle_edit::hears_voice(self.circle_voice, key, &ink.pointed)
+        ink.circling && !ink.pointed.is_empty()
     }
 
     /// The words of a command as they arrive, before its sentence is finished.
     pub(super) fn lasso_draft(&mut self, draft: alcyo_audio::Draft) {
         let pointed = self.ink.borrow().pointed.clone();
-        let circle = self.circle_key();
         match &mut self.lasso {
             // A late draft of a sentence already heard is not a new command.
-            Some(l) if l.finished.is_some_and(|u| draft.utterance <= u) && l.circle == circle => {}
-            Some(l) if matches!(l.phase, Phase::Listening) && l.circle == circle => {
+            Some(l) if l.finished.is_some_and(|u| draft.utterance <= u) && l.pointed == pointed => {}
+            Some(l) if matches!(l.phase, Phase::Listening) && l.pointed == pointed => {
                 l.text = draft.text;
                 l.since = Instant::now();
             }
             _ => {
                 self.lasso_seq += 1;
                 let at = self.lasso.as_ref().map(|l| l.at.get()).unwrap_or_default();
-                self.lasso = Some(LassoCmd { text: draft.text, phase: Phase::Listening, since: Instant::now(), pointed, circle, seq: self.lasso_seq, sentence: None, finished: None, held: None, span: None, at: Cell::new(at), drafted: false });
+                self.lasso = Some(LassoCmd { text: draft.text, phase: Phase::Listening, since: Instant::now(), pointed, seq: self.lasso_seq, sentence: None, finished: None, span: None, at: Cell::new(at) });
             }
         }
     }
 
-    /// A sentence said over a circle: read as a command and done when its verb is known here, refused when it would
-    /// remove, and else only shown, with nothing done and no model asked to guess (its words can be taken into the
-    /// typed request, [`Workbench::take_voice_draft`]); never written in the transcript, sent to the board model as a
-    /// line, or kept in its history. Only when it was said is kept, so
+    /// A sentence said over a circle: read as a command and done, or asked of the model, but never written in the
+    /// transcript, sent to the board model as a line, or kept in its history. Only when it was said is kept, so
     /// a replay and a video with sound are silent there.
     pub(super) fn lasso_heard(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, said: Option<[u64; 2]>, speech: u64, cx: &mut Context<Self>) {
         let pointed = self.ink.borrow().pointed.clone();
         let text = sentence.text.trim().to_string();
         // Kept out of the replay's sound where it was said in the samples (said_over), not when the ear got to it.
         let [from, to] = super::said_over(said.filter(|_| self.live.clock.is_none()), self.live.now(), sentence.ended.elapsed().as_millis() as u64, sentence.seconds);
-        // Its place in the transcript, kept now, so the lines after it stay after it if it is added after all.
-        let held = self.live.hold_line().map(|id| Held { live: self.live.id().to_string(), page: self.live.page(), id, said: [from, to] });
         // The next speaker's slice of the stretch of speech the last command was: from where that one ended, the gap
         // between them being the command's too. Only where both were placed by their samples.
         let placed = said.is_some() && self.live.clock.is_none();
@@ -1226,23 +992,24 @@ impl Workbench {
         // A removal said is refused at once, never shown as being done; the circle and the way back to the transcript
         // stay, and the card's Remove can be tapped.
         let refused = command.as_ref().is_some_and(|c| spoken_removes(&c.verb, None));
+        // No verb in it, and more circled than the model may be asked about: said, not sent cut down.
+        let too_many = command.is_none() && !model_may_take(pointed.len());
         self.lasso = Some(LassoCmd {
             text: text.clone(),
-            phase: if refused {
+            phase: if too_many {
+                Phase::Failed("circle-too-many-for-model")
+            } else if refused {
                 Phase::Failed(SPOKEN_REMOVE)
             } else {
-                command.as_ref().map_or(Phase::Failed(NOT_UNDERSTOOD), |c| Phase::Doing(c.verb.clone()))
+                command.as_ref().map_or(Phase::Asking, |c| Phase::Doing(c.verb.clone()))
             },
             since: Instant::now(),
             pointed: pointed.clone(),
-            circle: self.circle_key(),
             seq,
             sentence: Some((meeting, sentence, said)),
             finished: Some(utterance),
-            held,
             span: Some(span),
             at: Cell::new(at),
-            drafted: false,
         });
         match command {
             Some(_) if refused => {}
@@ -1250,28 +1017,48 @@ impl Workbench {
             Some(command) => {
                 cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(HEARD_SHOWN).await;
-                    let _ = this.update(cx, |this, cx| this.lasso_do(seq, &command.verb, cx));
+                    let _ = this.update(cx, |this, cx| this.lasso_do(seq, &command.verb, None, cx));
                 })
                 .detach();
             }
-            // Not known here: shown with its words, nothing done; the model is not asked to guess what it means.
-            None => {}
+            None if too_many => {}
+            None => self.session().command(seq, text, pointed),
         }
         cx.notify();
     }
 
-    /// Do a command to what is still circled, as the card's buttons do, and leave the lasso in hand.
-    fn lasso_do(&mut self, seq: u64, verb: &Verb, cx: &mut Context<Self>) {
-        let Some((pointed, circle)) = self.lasso.as_ref().filter(|l| l.seq == seq).map(|l| (l.pointed.clone(), l.circle)) else { return };
-        // The circle must still be the one it was said over: not another, nor the same things circled again; and
-        // speech must still be its command, not turned off for typing or closed meanwhile (`circle_voice`).
-        if !lasso_still_holds(&pointed, circle, &self.ink.borrow().pointed, self.circle_key(), self.circle_voice) || !self.editable() {
+    /// The model's reading of a command came back: done, or said it was not understood.
+    pub(super) fn lasso_answered(&mut self, seq: u64, ops: Result<Vec<Op>, String>, cx: &mut Context<Self>) {
+        if !self.lasso.as_ref().is_some_and(|l| l.seq == seq && matches!(l.phase, Phase::Asking)) {
+            return;
+        }
+        match ops {
+            Ok(ops) if !ops.is_empty() => self.lasso_do(seq, &Verb::Note(None), Some(ops), cx),
+            other => {
+                if let Err(e) = other {
+                    eprintln!("lasso command: {e}");
+                }
+                if let Some(l) = self.lasso.as_mut() {
+                    l.phase = Phase::Failed("lasso-not-understood");
+                    l.since = Instant::now();
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    /// Do a command to what is still circled, as the card's buttons do, and leave the lasso in hand. `ops` are the
+    /// model's, when it was the model that read it.
+    fn lasso_do(&mut self, seq: u64, verb: &Verb, ops: Option<Vec<Op>>, cx: &mut Context<Self>) {
+        let Some(pointed) = self.lasso.as_ref().filter(|l| l.seq == seq).map(|l| l.pointed.clone()) else { return };
+        // The circle must still be the one it was said over.
+        if self.ink.borrow().pointed != pointed || !self.editable() {
             self.lasso = None;
             cx.notify();
             return;
         }
-        // Spoken, a removal is not done: only the card's Remove removes.
-        if spoken_removes(verb, None) {
+        // Spoken, a removal is not done, nor anything the model read with it: only the card's Remove removes.
+        if spoken_removes(verb, ops.as_deref()) {
             if let Some(l) = self.lasso.as_mut() {
                 l.phase = Phase::Failed(SPOKEN_REMOVE);
                 l.since = Instant::now();
@@ -1281,31 +1068,19 @@ impl Workbench {
         }
         let n = pointed.len();
         let text = self.lasso.as_ref().map(|l| l.text.clone()).unwrap_or_default();
-        let before = self.live.undo_mark();
-        let (said, undo) = match verb {
-            Verb::NewBoard => {
+        let (said, undo) = match (verb, ops) {
+            (_, Some(ops)) => {
+                let ops = self.session().name_command(ops, &text);
+                if !self.edit_circled(ops, &pointed, cx) {
+                    return;
+                }
+                (t("lasso-done-other").to_string(), true)
+            }
+            (Verb::NewBoard, None) => {
                 self.circle_to_new_board(&pointed, cx);
                 (t("lasso-done-new-board").to_string(), false)
             }
-            // Merging said aloud is asked as the button asks it: the topic's name and its outline, then Make or
-            // Cancel. Nothing is done here; the alert opens with the next frame, which has the window it needs.
-            Verb::Join => {
-                self.lasso = None;
-                self.join_asked = Some(pointed);
-                cx.notify();
-                return;
-            }
-            // A group said over plain text would show nothing: what to do instead is said, nothing is made.
-            Verb::Group if group_is_plain(&self.live.graph, &pointed) => {
-                let why = plain_group_guide(&self.live.graph, &pointed);
-                if let Some(l) = self.lasso.as_mut() {
-                    l.phase = Phase::Failed(why);
-                    l.since = Instant::now();
-                }
-                cx.notify();
-                return;
-            }
-            verb => {
+            (verb, None) => {
                 let ops = alcyo_agent::lasso::Command { verb: verb.clone() }.ops(&pointed, t("ipad-group-name"), t("ipad-note-text"));
                 let ops = self.session().name_command(ops, &text);
                 if !self.edit_circled(ops, &pointed, cx) {
@@ -1318,9 +1093,6 @@ impl Workbench {
         ink.clear_circles();
         ink.circling = true;
         drop(ink);
-        // Undo is offered for the change this made, only if it made one.
-        let now = self.live.undo_mark();
-        let undo = (undo && now != before).then(|| UndoMark { live: self.live.id().to_string(), mark: now });
         if let Some(l) = self.lasso.as_mut() {
             l.phase = Phase::Applied { said, undo };
             l.since = Instant::now();
@@ -1329,21 +1101,14 @@ impl Workbench {
     }
 
     /// Someone else's speech was taken for a command: it goes back to being a line of the meeting, as if nothing
-    /// had been circled, in the place kept for it, so after the lines said before it and before those said since,
-    /// however late it is added; and what it did is undone, if that is still the last change. Never into another
-    /// meeting than the one it was said in.
+    /// had been circled, and anything it did is undone.
     fn lasso_to_transcript(&mut self, cx: &mut Context<Self>) {
         let Some(mut l) = self.lasso.take() else { return };
         self.lasso_seq += 1;
-        // A request drafted from these words goes with them: they are a line now, not a request to send.
-        if self.circle_edit.as_ref().is_some_and(|e| e.from_voice() == Some(l.seq)) {
-            self.circle_edit = None;
+        if matches!(l.phase, Phase::Applied { undo: true, .. }) {
+            self.step(false, cx);
         }
-        let here = l.held.as_ref().is_none_or(|h| h.live == self.live.id());
-        if let Phase::Applied { undo: Some(mark), .. } = &l.phase {
-            self.undo_command(mark, cx);
-        }
-        if let Some((from, to)) = l.span.filter(|_| here) {
+        if let Some((from, to)) = l.span {
             self.live.hush(from, to, false);
         }
         let mut ink = self.ink.borrow_mut();
@@ -1351,37 +1116,10 @@ impl Workbench {
         ink.circling = true;
         drop(ink);
         if let Some((meeting, sentence, said)) = l.sentence.take() {
-            alcyo_diag::event("lasso.to_transcript", serde_json::json!({ "utterance": sentence.utterance, "held": l.held.is_some(), "here": here }));
-            if here {
-                self.hear_line(meeting, sentence, said, l.held.as_ref(), cx);
-            }
+            alcyo_diag::event("lasso.to_transcript", serde_json::json!({ "utterance": sentence.utterance }));
+            self.hear_sentence(meeting, sentence, said, cx);
         }
         cx.notify();
-    }
-
-    /// The words of the sentence said over this circle and not understood, to start the typed request with, and its
-    /// command's number; taken once only ([`voice_draft_holds`]). None for anything else: another meeting, page or
-    /// circle, a command done or refused, words already taken.
-    pub(super) fn take_voice_draft(&mut self) -> Option<(String, u64)> {
-        let (circle, meeting) = (self.circle_key(), self.session().meeting());
-        let pointed = self.ink.borrow().pointed.clone();
-        let l = self.lasso.as_mut()?;
-        let said_in = l.sentence.as_ref().map(|(meeting, ..)| *meeting);
-        if !voice_draft_holds(&l.phase, l.drafted, said_in, (l.circle, &l.pointed[..]), meeting, (circle, &pointed[..])) {
-            return None;
-        }
-        l.drafted = true;
-        Some((l.text.clone(), l.seq))
-    }
-
-    /// Take back what a command over a circle did, if that is still the last change; if anything changed since, the
-    /// board is left as it is and the toast says so, so no later change, the model's or anyone's, is undone instead.
-    fn undo_command(&mut self, mark: &UndoMark, cx: &mut Context<Self>) {
-        if undo_still_last(mark, self.live.id(), self.live.undo_mark()) {
-            self.step(false, cx);
-        } else {
-            self.notice = Some(t("lasso-undo-later-change").into());
-        }
     }
 
     /// Put away a command whose circle went, a toast that has been shown long enough, or words that never became a
@@ -1440,8 +1178,8 @@ impl Workbench {
                     }
                     None => {
                         self.lasso_seq += 1;
-                        let (circle, seq) = (self.circle_key(), self.lasso_seq);
-                        self.lasso = Some(LassoCmd { text: String::new(), phase: refused, since: Instant::now(), pointed: pointed.to_vec(), circle, seq, sentence: None, finished: None, held: None, span: None, at: Cell::new(Default::default()), drafted: false });
+                        let seq = self.lasso_seq;
+                        self.lasso = Some(LassoCmd { text: String::new(), phase: refused, since: Instant::now(), pointed: pointed.to_vec(), seq, sentence: None, finished: None, span: None, at: Cell::new(Default::default()) });
                     }
                 }
                 cx.notify();
@@ -1459,164 +1197,27 @@ impl Workbench {
     }
 }
 
-/// Whether nothing of what is circled would show being grouped (`board_layout::group_shows`): plain text only, for
-/// which the card offers One topic, not Group.
-pub(super) fn group_is_plain(graph: &alcyo_board::graph::Graph, pointed: &[String]) -> bool {
-    !pointed.is_empty() && !pointed.iter().any(|id| alcyo_board::board_layout::group_shows(graph, id))
-}
-
-/// Asked for a group that would show nothing, what to do instead, by what is circled: one thing of its own can be
-/// renamed; several can be made one topic.
-pub(super) fn plain_group_guide(graph: &alcyo_board::graph::Graph, pointed: &[String]) -> &'static str {
-    if one_of_its_own(graph, pointed) { "circle-group-plain-one" } else { "circle-group-plain-many" }
-}
-
-/// Whether what is circled is one thing of its own (with what is under it): what renaming takes.
-pub(super) fn one_of_its_own(graph: &alcyo_board::graph::Graph, pointed: &[String]) -> bool {
-    graph.own_roots(pointed).is_ok_and(|r| r.len() == 1)
-}
-
-/// The example the request's field gives: renaming for one thing, one topic for several.
-pub(super) fn request_example(graph: &alcyo_board::graph::Graph, pointed: &[String]) -> &'static str {
-    if one_of_its_own(graph, pointed) { "circle-edit-placeholder-one" } else { "circle-edit-placeholder" }
-}
-
-/// Whether a command said over a circle may still be done when it is read: the same things circled in the same
-/// circle (not circled again, nor another page), and speech still turned on for it.
-pub(super) fn lasso_still_holds(said_over: &[String], said_in: super::ipad_circle_edit::CircleKey, pointed: &[String], now: super::ipad_circle_edit::CircleKey, voice: Option<super::ipad_circle_edit::CircleKey>) -> bool {
-    said_over == pointed && said_in == now && super::ipad_circle_edit::hears_voice(voice, now, pointed)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{circle_button_rows, circle_card_h, circle_escape, circle_card_place, voice_draft_holds, Phase, NOT_UNDERSTOOD, circle_gap, group_is_plain, lasso_still_holds, last_line_gives_way, reason_beside_words, spoken_removes, undo_still_last, CircleTail, UndoMark, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H, SPOKEN_REMOVE};
-    use alcyo_agent::lasso::Verb;
-    use alcyo_board::graph::{Op, Ref};
+    use super::*;
 
-    /// Five lines of plain text circled (tiny3): Group would show nothing, so it is not offered and not made when
-    /// said or typed; with a topic among them, it is as before.
+    /// Seen: "不要把这项删除" removed what was circled, unasked. Spoken, no removal is done: not the word for it, not
+    /// a removal the model read, alone or with other changes. Everything else said is done as before.
+    /// A topic and ten notes circled at once on the iPad (QA, 3cc2c43): all eleven stay circled for the card, none
+    /// dropped; the model is not asked about them, and nothing is cut to make it fit. On the desktop, where the
+    /// next line points at what is circled, the latest eight as before.
     #[test]
-    fn plain_text_is_not_offered_a_group_that_shows_nothing() {
-        let mut g = alcyo_board::graph::Graph::default();
-        g.apply(&alcyo_board::graph::parse_ops("T 「沿途提醒」\nL n1 「出门检查胎压」\nL n1 「留意桥面结冰」\nL n1 「水壶装满」\nL n1 「带上充电宝」\nL n1 「准备反光衣」"));
-        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(group_is_plain(&g, &ids(&["n2", "n3", "n4", "n5", "n6"])));
-        assert!(!group_is_plain(&g, &ids(&["n1", "n2"])), "a topic among them");
-        assert!(!group_is_plain(&g, &[]));
-        // Asked for anyway, it says what does work: rename the one, or make the several one topic; and the field's
-        // example is the same.
-        assert_eq!(super::plain_group_guide(&g, &ids(&["n2"])), "circle-group-plain-one");
-        assert_eq!(super::plain_group_guide(&g, &ids(&["n2", "n3"])), "circle-group-plain-many");
-        assert_eq!(super::request_example(&g, &ids(&["n2"])), "circle-edit-placeholder-one");
-        assert_eq!(super::request_example(&g, &ids(&["n2", "n3", "n4"])), "circle-edit-placeholder");
-    }
-
-    /// Speech or the model's reading of it, arriving after the circle changed: circled again (the same ids, a new
-    /// round), another page, closed, or speech turned off to type instead (or another meeting): nothing is written.
-    #[test]
-    fn a_late_command_writes_nothing_once_its_circle_or_voice_is_gone() {
-        let ids = vec!["n2".to_string(), "n4".to_string()];
-        let key = (3, 0);
-        assert!(lasso_still_holds(&ids, key, &ids, key, Some(key)));
-        assert!(!lasso_still_holds(&ids, key, &ids, (4, 0), Some((4, 0))), "the same ids circled again");
-        assert!(!lasso_still_holds(&ids, key, &ids, (3, 1), Some(key)), "another page");
-        assert!(!lasso_still_holds(&ids, key, &[], key, Some(key)), "the circle closed");
-        assert!(!lasso_still_holds(&ids, key, &ids, key, None), "speech turned off, typing instead");
-        assert!(!lasso_still_holds(&ids, key, &ids[..1], key, Some(key)), "other things circled");
-    }
-
-    /// A command's Undo, and adding its sentence to the transcript, take back its own change only while nothing has
-    /// moved undo since: not once the model drew on, nor once that was undone by hand (the stack as deep as at the
-    /// command again, which its depth alone would take as unchanged), nor in another meeting whose count is the same.
-    #[test]
-    fn a_commands_undo_takes_back_its_own_change_only() {
-        use alcyo_board::graph::parse_ops;
-        let mut live = alcyo_meetings::Live::new();
-        let drawn = |live: &alcyo_meetings::Live, ops: &str| {
-            let mut g = live.graph.clone();
-            g.apply(&parse_ops(ops));
-            g
-        };
-        let g = drawn(&live, "T 「发布」");
-        live.change_board(g, serde_json::Value::Null);
-        // The command's change.
-        let g = drawn(&live, "N 「登录页」");
-        live.change_board(g, serde_json::Value::Null);
-        let mark = UndoMark { live: live.id().to_string(), mark: live.undo_mark() };
-        assert!(undo_still_last(&mark, live.id(), live.undo_mark()));
-        // The model draws the next line.
-        let g = drawn(&live, "N 「验证码」");
-        live.change_board(g, serde_json::Value::Null);
-        assert!(!undo_still_last(&mark, live.id(), live.undo_mark()), "a later change is on top");
-        // Undone by hand: the stack is as deep as at the command, but undo has moved, and nothing is risked.
-        live.undo().unwrap();
-        assert!(!undo_still_last(&mark, live.id(), live.undo_mark()));
-        let other = alcyo_meetings::Live::new();
-        assert!(!undo_still_last(&UndoMark { live: other.id().to_string(), mark: mark.mark }, live.id(), mark.mark), "another meeting");
-    }
-
-    const ZH: [&str; 6] = ["高亮", "分组", "合为一个主题", "备注", "新白板", "删除"];
-    const EN: [&str; 6] = ["Highlight", "Group", "One topic", "Note", "New board", "Remove"];
-    const DE: [&str; 6] = ["Hervorheben", "Gruppieren", "Ein Thema", "Notiz", "Neue Tafel", "Entfernen"];
-
-    /// The card as wide as a window leaves it: 1133, 603 and 402 points, less 20 each side.
-    fn card_w(window: f32) -> f32 {
-        CIRCLE_CARD_W.min(window - 40.0)
-    }
-
-    /// Every button stays on the card: in a narrow window, or in longer words, they go on to more rows, never off
-    /// the right edge; and the card is told as tall as they make it.
-    #[test]
-    fn the_buttons_wrap_rather_than_leave_the_card() {
-        for labels in [ZH, EN, DE] {
-            let wide = circle_button_rows(card_w(1133.0) - 32.0, &labels);
-            let split = circle_button_rows(card_w(603.0) - 32.0, &labels);
-            let tiny = circle_button_rows(card_w(402.0) - 32.0, &labels);
-            assert!(wide <= split && split <= tiny && tiny <= 6, "{labels:?}: {wide} {split} {tiny}");
-            assert!(tiny >= 2, "{labels:?} at 402 does not fit one row");
-            assert!(circle_card_h(card_w(402.0), &labels) >= 144.0 + tiny as f32 * CIRCLE_BUTTON_H);
-        }
-        // One word wider than the card still has a row of its own, not none.
-        assert_eq!(circle_button_rows(100.0, &["Zusammenfassungsknopf"]), 1);
-    }
-
-    /// Under the circle when it fits, over it when that fits, and otherwise kept between the bars and what is along
-    /// the bottom, covering as little of the circle as it can; on a short screen no taller than the room, to scroll.
-    #[test]
-    fn the_card_keeps_clear_of_the_bottom_and_of_the_circle_where_it_can() {
-        let fits = |(top, _, h): (f32, f32, f32), least: f32, floor: f32| top >= least - 0.01 && top + h <= floor + 0.01;
-        // Wide, room below (1133 × 744).
-        let placed = circle_card_place(310.0, 440.0, 182.0, 70.0, 744.0 - 16.0 - 60.0 - 12.0);
-        assert_eq!(placed, (456.0, 18.0, 182.0));
-        // Room above only.
-        let placed = circle_card_place(420.0, 600.0, 182.0, 70.0, 656.0);
-        assert!(placed.0 + placed.2 <= 404.0 && placed.1 < 0.0);
-        // A 603 × 744 split view, the transcript sheet out at half: above the sheet, over the circle's top least.
-        let h = circle_card_h(card_w(603.0), &ZH);
-        let floor = 744.0 - 68.0 - 335.0 - 12.0;
-        let placed = circle_card_place(265.0, 440.0, h, 70.0, floor);
-        assert!(fits(placed, 70.0, floor), "{placed:?}");
-        // 402 × 744 with the newest line over the bar: the card covers less of the circle at the top than at the foot.
-        let h = circle_card_h(card_w(402.0), &ZH);
-        let floor = 744.0 - 68.0 - 80.0 - 12.0;
-        let placed = circle_card_place(287.0, 407.0, h, 70.0, floor);
-        assert!(fits(placed, 70.0, floor), "{placed:?}");
-        let covered = |at: f32| ((at + placed.2).min(407.0) - at.max(287.0)).max(0.0);
-        assert!(covered(placed.0) <= covered(floor - placed.2));
-        // 603 × 312, the transcript away: the newest line gives way while the card is up, and only then; the card then
-        // has the room down to the bar, and scrolls within it to its last button.
-        let (least, bar) = (70.0, 68.0);
-        let h = circle_card_h(card_w(603.0), &ZH);
-        let with_line = 312.0 - bar - COMPACT_LAST_H - 12.0;
-        assert!(last_line_gives_way(true, h, least, with_line));
-        assert!(!last_line_gives_way(false, h, least, with_line), "no circle, the line as ever");
-        assert!(!last_line_gives_way(true, h, least, 744.0 - bar - COMPACT_LAST_H - 12.0), "room enough at 744");
-        let floor = 312.0 - bar - 12.0;
-        let placed = circle_card_place(120.0, 200.0, h, least, floor);
-        assert!(placed.0 >= least && placed.0 + placed.2 <= floor && placed.2 < h, "{placed:?}");
-        // Too short a screen for the whole card: as tall as the room, and it scrolls.
-        let placed = circle_card_place(100.0, 200.0, 400.0, 70.0, 300.0);
-        assert_eq!((placed.0, placed.2), (70.0, 230.0));
+    fn a_circle_on_the_ipad_keeps_all_it_took_in() {
+        let eleven: Vec<String> = (1..=11).map(|i| format!("n{i}")).collect();
+        let mut ipad = eleven.clone();
+        keep_circled(&mut ipad, true);
+        assert_eq!(ipad, eleven);
+        assert!(!model_may_take(ipad.len()));
+        let mut desktop = eleven.clone();
+        keep_circled(&mut desktop, false);
+        assert_eq!(desktop, eleven[3..].to_vec());
+        assert!(model_may_take(desktop.len()) && model_may_take(1) && !model_may_take(9));
+        assert_ne!(crate::i18n::t("circle-too-many-for-model"), "circle-too-many-for-model");
     }
 
     /// Seen: a removal said, refused, its reason ran past the card and the transcript panel. A long reason is never put
@@ -1629,8 +1230,6 @@ mod tests {
         }
     }
 
-    /// Seen: "不要把这项删除" removed what was circled, unasked. Spoken, no removal is done: not the word for it, not
-    /// a removal the model read, alone or with other changes. Everything else said is done as before.
     #[test]
     fn a_removal_spoken_is_never_done() {
         let d = |id: &str| Op::D(Ref::Id(id.into()));
@@ -1674,37 +1273,5 @@ mod tests {
         assert_eq!(circle_gap(Some(&last), &CircleTail { meeting: 2, ..now.clone() }, 520), None, "another meeting heard");
         assert_eq!(circle_gap(Some(&last), &CircleTail { live: "n".into(), ..now.clone() }, 520), None, "another meeting shown");
         assert_eq!(circle_gap(Some(&last), &now, 310), None, "nothing between");
-    }
-
-    /// A sentence said over a circle that was not understood may start the typed request, once, in the meeting and over
-    /// the very circle it was said over: not another meeting, page, round or set of things, not one done or refused
-    /// (a removal said among them), and never twice, so a request cancelled starts empty.
-    #[test]
-    fn only_a_sentence_not_understood_over_this_circle_drafts_a_request_once() {
-        let things = ["n1".to_string(), "n2".to_string()];
-        let here = ((3, 0), &things[..]);
-        let failed = Phase::Failed(NOT_UNDERSTOOD);
-        assert!(voice_draft_holds(&failed, false, Some(7), here, 7, here));
-        assert!(!voice_draft_holds(&failed, true, Some(7), here, 7, here), "taken already");
-        assert!(!voice_draft_holds(&failed, false, Some(6), here, 7, here), "said in another meeting");
-        assert!(!voice_draft_holds(&failed, false, None, here, 7, here), "a button's refusal: nothing said");
-        assert!(!voice_draft_holds(&failed, false, Some(7), here, 7, ((4, 0), &things[..])), "circled again");
-        assert!(!voice_draft_holds(&failed, false, Some(7), here, 7, ((3, 1), &things[..])), "another page");
-        assert!(!voice_draft_holds(&failed, false, Some(7), here, 7, ((3, 0), &things[..1])), "other things");
-        assert!(!voice_draft_holds(&Phase::Failed(super::SPOKEN_REMOVE), false, Some(7), here, 7, here), "a removal said");
-        assert!(!voice_draft_holds(&Phase::Listening, false, Some(7), here, 7, here));
-    }
-
-    /// latearm38's card: a command not understood said why and only "say highlight…" and Add to transcript, so with
-    /// Voice off after its one sentence there was no way on but speech, which was the meeting's. Failed, it offers typing
-    /// and Voice again, and Add to transcript while it was said; a button's refusal (nothing said) the first two, never
-    /// only the refusal. Voice tapped again, it listens, Add to transcript staying.
-    #[test]
-    fn a_failed_command_offers_typing_and_voice_again() {
-        assert_eq!(circle_escape(true, false, true), Some((true, true)), "said, not understood");
-        assert_eq!(circle_escape(true, false, false), Some((true, false)), "a button refused");
-        assert_eq!(circle_escape(true, true, true), Some((false, true)), "Voice on again");
-        assert_eq!(circle_escape(false, false, true), None, "nothing failed");
-        assert_eq!(circle_escape(false, true, false), None);
     }
 }

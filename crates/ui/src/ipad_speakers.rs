@@ -138,8 +138,6 @@ impl Workbench {
             }
             SpeakerAlert::Merge(from, to) => self.rename_speaker_to(from, to, window, cx),
         }
-        // The board has the keys again, unless the answer opened another card (ipad_card_closed).
-        self.ipad_card_closed(window, cx);
         cx.notify();
     }
 
@@ -389,9 +387,8 @@ impl Workbench {
         let p = pal();
         let dark = theme::is_dark();
         let names = self.live.speakers();
-        let close = cx.listener(|this, _, window, cx| {
+        let close = cx.listener(|this, _, _, cx| {
             this.speaker_alert = None;
-            this.ipad_card_closed(window, cx);
             cx.notify();
         });
         let (title, message, field, action, danger, enabled): (String, String, bool, &'static str, bool, bool) = match &alert {
@@ -482,9 +479,8 @@ impl Workbench {
                 .items_center()
                 .justify_center()
                 .bg(alpha_of(0, if dark { 0.45 } else { 0.2 }))
-                .on_click(cx.listener(|this, _, window, cx| {
+                .on_click(cx.listener(|this, _, _, cx| {
                     this.speaker_alert = None;
-                    this.ipad_card_closed(window, cx);
                     cx.notify();
                 }))
                 .child(card)

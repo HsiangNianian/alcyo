@@ -1,10 +1,13 @@
 //! A one-off check on the iOS simulator only, never in an app anyone installs (qa/ipad-wav-rc, never merged): with
 //! `ALCYO_QA_WAV=1` set (the ipados-oldest workflow's wav run), in the sandbox's own data folder, a made-up meeting is
 //! made as New meeting makes it, given made-up lines and a recording kept as listening keeps one (the app's own
-//! `Keeper`), but of a made-up tone of a fixed length, nobody's voice and no microphone; the export panel is opened,
-//! its WAV row looked at, and the export started as tapping that row starts it (`start_export(Wav)`): the path iOS
-//! answers, the WAV written from the kept file, and the system's share sheet (UIActivityViewController) presented over
-//! the window. No share target is chosen: the sheet is looked at twice and left as it is.
+//! `Keeper`), but of a made-up tone of a fixed length, nobody's voice and no microphone. The diagnostic bundle's
+//! popover is looked at as it opens (nothing asked for, the whole meeting) and with the last 5 minutes chosen, and
+//! nothing is exported from it. The export panel is opened, its WAV row looked at, More formats opened and the WAV row
+//! looked at again below them, and the export started from there as tapping that row starts it
+//! (`start_export(Wav)`): the path iOS answers, the WAV written from the kept file, and the system's share sheet
+//! (UIActivityViewController) presented over the window. No share target is chosen: the sheet is looked at twice and
+//! left as it is.
 //!
 //! Each look prints what it found and names the screenshot taken of it; the next step waits for the workflow to have
 //! saved that picture (`shot-<name>` in the data folder), as the keyboard and Pencil checks do. The WAV is read back:
@@ -32,8 +35,10 @@ const SHOT_WAIT: Duration = Duration::from_secs(210);
 /// How long the export may take to write the WAV and bring up the share sheet, by the monotonic clock: past this it
 /// is looked at anyway, and the check fails as it reads. Waiting is never counted as passing.
 const SHEET_WAIT: Duration = Duration::from_secs(90);
-const SHOTS: usize = 3;
-const CHECKS: usize = 12;
+const SHOTS: usize = 6;
+const CHECKS: usize = 15;
+/// The step whose look waits for the WAV and the sheet.
+const SHEET_STEP: u8 = 10;
 
 /// The made-up tone: 3 s of 440 Hz at a third of full scale, at the rate sound is kept.
 const TONE_MS: u64 = 3000;
@@ -224,7 +229,7 @@ impl Workbench {
         let mut check = CHECK.lock().expect("qa lock");
         let now = Instant::now();
         let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, kept: None, exported_at: None, results: vec![] });
-        if check.step >= 7 {
+        if check.step > SHEET_STEP + 2 {
             return;
         }
         window.request_animation_frame();
@@ -245,7 +250,7 @@ impl Workbench {
             check.shot = None;
         }
         // The export's look waits for the WAV and the sheet, up to SHEET_WAIT from the tap.
-        if check.step == 4 {
+        if check.step == SHEET_STEP {
             let up = presented().is_some_and(|(_, sheet)| sheet);
             if !(up && self.exporting.is_none() && self.exported.is_some()) && check.exported_at.is_some_and(|at| at.elapsed() < SHEET_WAIT) {
                 return;
@@ -284,23 +289,53 @@ impl Workbench {
                     }
                 }
             }
-            // The export panel, as its button opens it.
+            // The diagnostic bundle's popover, as the export panel's row opens it: nothing to be exported from it.
             1 => {
+                self.toggle_panel(Panel::Diagnostics, cx);
+            }
+            2 => {
+                let o = self.diag.options;
+                look(check, "diagnostic bundle, as it opens", "00a-diag-defaults", serde_json::json!({ "panel": format!("{:?}", self.panel), "audio": o.audio, "prompts": o.prompts, "last_minutes": o.last_minutes }));
+                ok(check, "the diagnostic bundle opens with sound and the model's words off, the whole meeting", self.panel == Panel::Diagnostics && o == alcyo_diag::bundle::Options::default());
+            }
+            // The last 5 minutes, as its menu chooses them.
+            3 => {
+                self.diag.options.choose_time(Some(5));
+                self.diag_estimate(cx);
+                cx.notify();
+            }
+            4 => {
+                let o = self.diag.options;
+                look(check, "diagnostic bundle, the last 5 minutes", "00b-diag-5min", serde_json::json!({ "panel": format!("{:?}", self.panel), "audio": o.audio, "prompts": o.prompts, "last_minutes": o.last_minutes }));
+                ok(check, "the last 5 minutes chosen, sound and the model's words off", self.panel == Panel::Diagnostics && o.last_minutes == Some(5) && !o.audio && !o.prompts);
+            }
+            // The export panel, as its button opens it.
+            5 => {
                 self.panel = Panel::Export;
                 cx.notify();
             }
-            2 => {
+            6 => {
                 let blocked = self.wav_blocked();
                 look(check, "export panel, WAV row", "01-wav-row", serde_json::json!({ "panel": format!("{:?}", self.panel), "wav_blocked": blocked, "wav_row": t("recording-wav"), "exporting": self.exporting.is_some() }));
                 ok(check, "the export panel is up with its WAV row offered", self.panel == Panel::Export && blocked.is_none() && self.exporting.is_none());
                 ok(check, "the interface is in Simplified Chinese", crate::i18n::code() == "zh-Hans");
             }
-            // The WAV row, as a tap starts it.
-            3 => {
+            // More formats, as a tap opens it.
+            7 => {
+                self.export_more = true;
+                cx.notify();
+            }
+            8 => {
+                let blocked = self.wav_blocked();
+                look(check, "export panel, More formats open, WAV row", "01b-more-open", serde_json::json!({ "panel": format!("{:?}", self.panel), "more_open": self.export_more, "wav_blocked": blocked, "exporting": self.exporting.is_some() }));
+                ok(check, "More formats is open with the WAV row still offered", self.panel == Panel::Export && self.export_more && blocked.is_none() && self.exporting.is_none());
+            }
+            // The WAV row, as a tap starts it, with More formats open.
+            9 => {
                 check.exported_at = Some(Instant::now());
                 self.start_export(ExportKind::Wav, cx);
             }
-            4 => {
+            SHEET_STEP => {
                 let took = check.exported_at.map(|at| (at.elapsed().as_secs_f32() * 10.0).round() / 10.0);
                 let sheet = presented();
                 let path = match &self.exported {
@@ -334,7 +369,7 @@ impl Workbench {
                 ok(check, "the kept recording is as it was, byte for byte and in time", kept.as_ref().is_some_and(|k| k.0 && k.1));
                 ok(check, "the presented view controller is a UIActivityViewController", sheet.as_ref().is_some_and(|s| s.1));
             }
-            5 => {
+            11 => {
                 let sheet = presented();
                 let path = match &self.exported {
                     Some(Exported::Saved { path, .. }) => Some(path.clone()),

@@ -8,7 +8,7 @@
 
 use crate::consolidate::{self, Style, When};
 use crate::{propose_with, sound, Guidance, Provider};
-use alcyo_board::graph::{board_is_english, parse_ops, Graph, Kind, Utterance};
+use alcyo_board::graph::{board_is_english, parse_ops, Graph, Utterance};
 use alcyo_board::speakers::attribute;
 use alcyo_board::trace::{remove_items, scope, set_owner, splice, subtree, trace, Change, Scope, Traced};
 use anyhow::{bail, Result};
@@ -218,11 +218,6 @@ pub fn plan(lines: &[Value], boards: &[Board], change: Change, line: usize, touc
         if traced.is_empty() && !pages_said.contains(&board.page) {
             continue;
         }
-        // Said here, on a board kept with no steps: what the line drew cannot be found, so the board is left as it is
-        // rather than drawn on again ([`unrecorded_pages`]).
-        if traced.is_empty() && unrecorded(board) {
-            continue;
-        }
         let scope = fitted(scope(change, &traced, &board.graph), &board.graph);
         if scope == Scope::Nothing {
             continue;
@@ -247,20 +242,6 @@ pub fn plan(lines: &[Value], boards: &[Board], change: Change, line: usize, touc
         });
     }
     out
-}
-
-/// A board drawn on with not one step kept: a meeting's page from before steps were kept, whose lines trace to
-/// nothing on it though they drew it. A board with nothing on it, or with steps, is not one.
-pub fn unrecorded(board: &Board) -> bool {
-    board.steps.is_empty() && (board.graph.nodes.iter().any(|n| n.kind != Kind::Region) || !board.graph.edges.is_empty())
-}
-
-/// The boards an edit of `touched` lines leaves as they are for want of a record: each one a touched line was said
-/// on, [`unrecorded`], and none of them traced on it. Another board's want of steps is not this one's: only the pages
-/// the lines were said on count. The transcript is changed all the same, and the edit undoes as any other.
-pub fn unrecorded_pages(lines: &[Value], boards: &[Board], touched: &[usize]) -> Vec<usize> {
-    let said: HashSet<usize> = touched.iter().filter_map(|i| lines.get(*i)).map(|l| l["page"].as_u64().unwrap_or(0) as usize).collect();
-    boards.iter().filter(|b| said.contains(&b.page) && unrecorded(b) && trace(lines, &b.steps, &b.graph, b.page, touched).is_empty()).map(|b| b.page).collect()
 }
 
 /// The board after an edit that needs no model: the items given to the line's new speaker, or deleted with their
@@ -359,42 +340,6 @@ mod tests {
         let done = redraw(&provider, &req, provider.default_guidance(), &sound::Glossary::default(), &[]).unwrap();
         let added = done.graph.nodes.iter().find(|n| n.label == "先留着选项一").unwrap();
         assert_eq!(added.extra.get("by").and_then(|b| b.as_str()), Some("E"));
-    }
-
-    /// A page kept before steps were, drawn on: an edit of a line said there leaves that board alone and says so. Not a
-    /// blank page (a new meeting's: the corrected words are drawn), not a page with steps whose line traces to nothing
-    /// (its items deleted: as before), and not because another page has no steps.
-    #[test]
-    fn a_board_kept_without_steps_is_left_alone_and_only_its_own_page_counts() {
-        use serde_json::json;
-        let line = |page: u64| json!({ "text": "那就先留着选项一。", "speaker": "E", "page": page, "ms": 1 });
-        let before = vec![json!({ "text": "那就删掉选项一。", "speaker": "E", "page": 0 })];
-        let old = Board { page: 0, graph: board(), steps: vec![] };
-        // Old: said on a drawn page with no steps. No redraw of any scope, and the page is named.
-        let lines = vec![line(0)];
-        for change in [Change::Words, Change::Merge, Change::Speaker, Change::Delete] {
-            assert!(plan(&lines, std::slice::from_ref(&old), change, 0, &[0], &before, 0, 1, 1).is_empty(), "{change:?}");
-        }
-        assert_eq!(unrecorded_pages(&lines, std::slice::from_ref(&old), &[0]), vec![0]);
-        // New and blank: drawn as a new turn, nothing to say.
-        let blank = Board { page: 0, graph: Graph::default(), steps: vec![] };
-        assert_eq!(plan(&lines, std::slice::from_ref(&blank), Change::Words, 0, &[0], &before, 0, 1, 1)[0].scope, Scope::NewTurn);
-        assert!(unrecorded_pages(&lines, &[blank], &[0]).is_empty());
-        // Steps kept, the line tracing to nothing (what it drew deleted since): as before, a new turn.
-        let mut other = Graph::default();
-        other.apply(&parse_ops("T 「别的」"));
-        // The line after a recorded one, so recorded too: it traces to nothing because nothing of it is left.
-        let steps = vec![json!({ "t": 1, "line": 1, "d": alcyo_board::steps::diff(&Graph::default(), &other).unwrap(), "from": [0] })];
-        let kept = Board { page: 0, graph: board(), steps };
-        let two = vec![json!({ "text": "别的", "speaker": "B", "page": 0, "ms": 1 }), line(0)];
-        assert_eq!(plan(&two, std::slice::from_ref(&kept), Change::Words, 1, &[1], &before, 0, 1, 1)[0].scope, Scope::NewTurn);
-        assert!(unrecorded_pages(&two, &[kept], &[1]).is_empty());
-        // Said on page 1, blank; page 0 old: page 0 is not named, and page 1 is drawn as before.
-        let pages = vec![old, Board { page: 1, graph: Graph::default(), steps: vec![] }];
-        let on_one = vec![line(1)];
-        assert!(unrecorded_pages(&on_one, &pages, &[0]).is_empty());
-        let planned = plan(&on_one, &pages, Change::Words, 0, &[0], &before, 1, 1, 1);
-        assert_eq!(planned.iter().map(|r| (r.page, r.scope.clone())).collect::<Vec<_>>(), vec![(1, Scope::NewTurn)]);
     }
 
     #[test]

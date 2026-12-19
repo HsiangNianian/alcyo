@@ -42,6 +42,9 @@ jobs:
           [ -z "$xcode" ] || sudo xcode-select -s "$xcode"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+          # Newer Xcode images leave the Metal Toolchain out, and gpui's build script needs `metal` before any
+          # later step runs; fetch it here when it cannot run.
+          xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
@@ -58,15 +61,9 @@ jobs:
         with:
           path: resources/search
           key: search-${{ hashFiles('crates/models/src/lib.rs') }}
-      # package.sh would number the build itself; it is numbered here, the same way (apple_build: the UTC time to the
-      # second, or BUILD_NUMBER when set), so the notes below name the build package.sh sends. Numbered to the minute,
-      # as this was, a build sent later the same day came out smaller than one numbered to the second (20261218.1530
-      # against 20261218.152959).
+      # package.sh would take the time itself; it is taken here so the notes below can name the build.
       - name: Number the build
-        run: |
-          . packaging/apple-version.sh
-          build=$(apple_build)
-          echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+        run: echo "BUILD_NUMBER=$(date -u +%Y%m%d.%H%M)" >> "$GITHUB_ENV"
       - run: sh packaging/ios/package.sh
         env:
           UPLOAD: 1
