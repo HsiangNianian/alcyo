@@ -660,7 +660,8 @@ mod tests {
             assert!((24. ..=(p.width - 24.).max(24.)).contains(&p.arrow_x), "{w}×{h}: the arrow on the card");
         }
         let narrow = pop_place(320., 744., [24., 0., 20., 0.], 0., 94., 34.);
-        assert_eq!((narrow.width, narrow.right, narrow.arrow_x), (296., 12., 274.), "the arrow still under the button");
+        // Under the button would be 296 - 22 = 274, but the arrow keeps 24 from the card's rounded right corner.
+        assert_eq!((narrow.width, narrow.right, narrow.arrow_x), (296., 12., 272.), "the arrow as near the button as the corner lets it");
         let typing = pop_place(1133., 744., [24., 0., 20., 0.], 300., 92., 103.);
         assert_eq!(typing.max_h, 744. - 92. - 300. - POP_GAP, "clear of the keyboard");
     }
