@@ -64,6 +64,8 @@ pub const ROW_LEADING: f64 = 8.0;
 impl Row {
     /// An item written at its place, broken into lines if it is long. A formula keeps to one line.
     fn new(id: &str, prefix: String, text: String, x: f64, y: f64, size: f64, formula: bool) -> Self {
+        // A formula is measured as it is written (crate::formula: "30 × 2", a box, a revision).
+        let text = if formula { crate::formula::shown(&text).into_owned() } else { text };
         let lines = if formula { vec![text.clone()] } else { wrap(&text, size, ROW_MAX) };
         let w = lines.iter().map(|l| text_width(l, size)).fold(0.0, f64::max);
         Self { id: id.to_string(), prefix, text, lines, x, y, w, size, icon: None }
@@ -962,6 +964,19 @@ mod tests {
         assert!(!shows("几点出发？"), "a question");
         assert!(!shows("带上充电宝"), "a note");
         assert!(!group_shows(&g, "n99"), "gone");
+    }
+
+    /// A formula the board writes by hand (crate::formula) is measured as written; its label stays as typed, and
+    /// one it does not read is measured as typed, as before.
+    #[test]
+    fn a_handwritten_formula_is_measured_as_it_is_written() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「账」\nF n1 「$30 \\times 2 = 60$」\nF n1 「\\frac{1}{2}」"));
+        let region = topic_region(&g, &g.nodes[0]);
+        let rows: Vec<(&str, f64, f64)> = region.rows.iter().map(|r| (r.text.as_str(), r.w, text_width(&r.text, r.size))).collect();
+        assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), ["30 × 2 = 60", "\\frac{1}{2}"]);
+        assert!(rows.iter().all(|r| r.1 == r.2), "{rows:?}");
+        assert!(g.nodes.iter().any(|n| n.label == "$30 \\times 2 = 60$"), "the label as typed");
     }
 
     #[test]

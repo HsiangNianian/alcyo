@@ -627,6 +627,28 @@ impl Canvas<'_> {
         let shapes = self.write(s, x, y, size, &key);
         self.add(key.clone(), rgb, opacity, false, shapes, pen_for(size));
         let Some(n) = n else { return };
+        // A formula's box and revision (crate::formula), drawn over the words where they are written.
+        if let Some(m) = Some(n).filter(|n| n.kind == Kind::Formula).and_then(|n| crate::formula::parse(&n.label)) {
+            let at = s.find(&m.text).unwrap_or(s.len());
+            let mut r = Rng::new(&format!("{key}f"));
+            for (a, b, deco) in m.spans.iter().filter(|_| at < s.len()) {
+                let x0 = x + crate::board_layout::text_width(&s[..at + a], f64::from(size)) as f32;
+                let x1 = x + crate::board_layout::text_width(&s[..at + b], f64::from(size)) as f32;
+                let shapes: Vec<Stroke> = match deco {
+                    crate::formula::Deco::Struck => strike(x0, y + size * 0.6, x1 - x0, &mut r),
+                    crate::formula::Deco::Boxed => {
+                        let (top, bottom) = (y - 3.0, y + size + 4.0);
+                        vec![
+                            line([x0, top], [x1, top], &mut r, 0.02),
+                            line([x1, top], [x1, bottom], &mut r, 0.02),
+                            line([x1, bottom], [x0, bottom], &mut r, 0.02),
+                            line([x0, bottom], [x0, top], &mut r, 0.02),
+                        ]
+                    }
+                };
+                self.add(format!("{key}|f{a}"), rgb, opacity, false, shapes.into_iter().map(|s| (s, WEIGHT)).collect(), pen_for(size));
+            }
+        }
         let mut r = Rng::new(&format!("{key}m"));
         let plain = |v: Vec<Vec<Pt>>| v.into_iter().map(|s| (s, WEIGHT)).collect::<Vec<_>>();
         for mark in &n.marks {
@@ -1335,8 +1357,9 @@ pub fn compose(g: &Graph, l: &Layout, glyphs: &mut Glyphs) -> (Vec<Piece>, Vec<S
             let top = if formula.is_some() { a.y + (a.h - font - small - 6.0) / 2.0 - 1.0 } else { a.y + (a.h - font) / 2.0 - 2.0 };
             c.text(Some(n), &n.id, &n.label, left + (room - tw) / 2.0, top, font, color_of(Some(n), INK), tw, None);
             if let Some(f) = formula {
-                let fw = crate::board_layout::text_width(&f.label, f64::from(small)) as f32;
-                c.text(Some(f), &f.id, &f.label, left + (room - fw) / 2.0, top + font + 6.0, small, color_of(Some(n), INK), fw, None);
+                let shown = crate::formula::shown(&f.label);
+                let fw = crate::board_layout::text_width(&shown, f64::from(small)) as f32;
+                c.text(Some(f), &f.id, &shown, left + (room - fw) / 2.0, top + font + 6.0, small, color_of(Some(n), INK), fw, None);
             }
         }
         for rt in &d.edges {
@@ -1521,6 +1544,23 @@ mod tests {
 
     /// White paper and black ink: everything the board writes by itself is black, a highlight is a line under
     /// the words rather than colour over them, and what a hand drew keeps its own colour and highlighter.
+    /// A box and a revision are drawn where the shown words are written, by the board's hand; a formula it does not
+    /// read is written as typed with nothing over it. (Latin and digits, as these tests have no Chinese strokes.)
+    #[test]
+    fn a_handwritten_formula_is_written_with_its_box_and_its_revision() {
+        let mut g = Graph::default();
+        g.apply(&crate::graph::parse_ops("T 「账」\nF n1 「合计 $\\boxed{160}$ 元」\nF n1 「$\\revise{Gate A}{Gate B}$」\nF n1 「\\frac{1}{2}」"));
+        let laid = crate::board_layout::StableLayout::default().layout(&g, &mut crate::sugiyama::first_diagram);
+        let mut glyphs = Glyphs::load(crate::glyphs::HanziSource::Directory(Default::default())).unwrap();
+        let (pieces, _) = compose(&g, &laid, &mut glyphs);
+        let id = |label: &str| g.nodes.iter().find(|n| n.label == label).map(|n| n.id.clone()).unwrap();
+        let (sum, moved, typed) = (id("合计 $\\boxed{160}$ 元"), id("$\\revise{Gate A}{Gate B}$"), id("\\frac{1}{2}"));
+        let has = |key: String| pieces.iter().any(|p| p.key == key && !p.lines.is_empty());
+        assert!(has(format!("{sum}|合计  160  元")) && has(format!("{sum}|合计  160  元|f7")), "the words, and the box round 160");
+        assert!(has(format!("{moved}|Gate A Gate B")) && has(format!("{moved}|Gate A Gate B|f0")), "the words, and the old place struck");
+        assert!(has(format!("{typed}|\\frac{{1}}{{2}}")) && !pieces.iter().any(|p| p.key.starts_with(&format!("{typed}|")) && p.key.contains("|f")));
+    }
+
     #[test]
     fn white_paper_writes_the_board_black_and_leaves_a_hand_s_strokes_as_drawn() {
         use crate::graph::Annotation;

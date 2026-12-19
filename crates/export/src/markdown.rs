@@ -115,9 +115,30 @@ fn extra_text(n: &Node) -> Option<&str> {
     n.extra.get("text").and_then(Value::as_str)
 }
 
+/// A formula: one of the few the board writes by hand (alcyo_board::formula) as it reads, a box in brackets and a
+/// revision struck out, with what was typed after it in a comment, to edit again; any other as code, as typed.
+fn formula(label: &str) -> String {
+    let Some(m) = alcyo_board::formula::parse(label) else { return code(label) };
+    let (mut out, mut from) = (String::new(), 0);
+    for (a, b, deco) in &m.spans {
+        out.push_str(&text(&m.text[from..*a]));
+        let part = text(m.text[*a..*b].trim());
+        out.push_str(&match deco {
+            alcyo_board::formula::Deco::Boxed => format!(" **［{part}］** "),
+            alcyo_board::formula::Deco::Struck => format!("~~{part}~~"),
+        });
+        from = *b;
+    }
+    out.push_str(&text(&m.text[from..]));
+    if !label.contains("--") {
+        out.push_str(&format!(" <!-- {label} -->"));
+    }
+    out
+}
+
 fn marked(n: &Node) -> String {
     let mut t = if n.kind == Kind::Formula {
-        code(&n.label)
+        formula(&n.label)
     } else if n.kind == Kind::Region {
         text(extra_text(n).unwrap_or(&n.label))
     } else {
@@ -443,6 +464,19 @@ mod tests {
         assert!(!md.contains(&format!("{stock} --> {client}")) && !md.contains("库存 → 客户"), "{md}");
         assert!(!md.lines().any(|l| l.starts_with("- 订单") && !l.contains('→')), "its mark and note are under its heading only\n{md}");
         assert_eq!(["通知", "状态改为已付", "汇总"].map(|w| md.matches(w).count()), [1, 1, 1], "{md}");
+    }
+
+    /// A formula the board writes by hand reads as written, escaped, with what was typed kept in a comment; any
+    /// other is code as before.
+    #[test]
+    fn a_handwritten_formula_reads_as_written_and_others_stay_code() {
+        assert_eq!(formula(r"$30 \times 2 \times 2 = 120$"), r"30 × 2 × 2 = 120 <!-- $30 \times 2 \times 2 = 120$ -->");
+        assert_eq!(formula(r"合计 $\boxed{160}$ 元"), r"合计  **［160］**  元 <!-- 合计 $\boxed{160}$ 元 -->");
+        assert_eq!(formula(r"\revise{a*b}{c_d}"), r"~~a\*b~~ c\_d <!-- \revise{a*b}{c_d} -->");
+        assert_eq!(formula(r"\revise{a}{b--c}"), "~~a~~ b--c", "no comment that would end early");
+        for typed in [r"\frac{1}{2}", "E = mc^2", r"\boxed{\revise{a}{b}}"] {
+            assert_eq!(formula(typed), code(typed));
+        }
     }
 
     #[test]
