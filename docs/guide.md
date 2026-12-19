@@ -78,7 +78,7 @@ Both ways stay on the iPad and send nothing anywhere. One **Undo** takes it back
 
 **Circle.** On the pen rail, tap **Lasso**. Draw a loop with Pencil around what you want to change. Anything whose middle is inside counts, however many there are. A card then shows how many are circled, with their words. To put the lasso down with nothing circled, tap an empty spot.
 
-**Add more.** A new loop replaces what is circled. To add to it, tap **Add** first. The card steps aside with the circled items still highlighted, and the next loop joins them. **Cancel** or `Esc` brings the card back. **Add** stops spoken commands for the circle. It does not start or stop listening for the meeting. Tap **Voice** again to say one. If a command is being carried out, let it finish first. For example, circle items 1 to 3, tap **Add**, then circle 7. The card says *4 circled*.
+**Add more.** A new loop replaces what is circled. To add to it, tap **Add** first. The card steps aside with the circled items still highlighted, and the next loop joins them. **Cancel** or `Esc` brings the card back. **Add** turns off spoken commands for the circle. It does not change whether the meeting is listening. Tap **Voice** again to say one. If a command is being carried out, let it finish first. For example, circle items 1 to 3, tap **Add**, then circle 7. The card says *4 circled*.
 
 To circle with a finger, first turn on **Draw with finger** in the pen rail's **…** menu.
 
@@ -156,7 +156,7 @@ Added to a meeting that already has a board, a document also leaves a card on th
 
 | Export | Use it for |
 |---|---|
-| **Markdown** | Key points, a Mermaid flow chart and the transcript. From 1.0, when it is exported at another time than the meeting, the line under the title gives both; an earlier Markdown gives only when it was exported, so check before sharing it. |
+| **Markdown** | Key points, a Mermaid flow chart and the transcript. When the meeting time and the export time differ, the line under the title shows both. Markdown exported before 1.0 shows only the export time. Check it before you share it. |
 | **PNG / SVG** | This board, as it looks on screen; SVG stays sharp at any size. |
 | **GIF** | The whole meeting as the replay shows it, each board as it stood at each moment, without sound: quiet stretches are cut short and a long meeting is sped up to fit in a minute, for chats and documents. |
 | **Video with sound (MP4)** | The whole meeting in real time with its recording: each board as it stood at each moment, as in the replay, following the meeting from board to board. H.264 and AAC, which chat apps and phones play. On iPad, Mac and Windows, when the meeting kept its audio (on Windows it needs Media Foundation, which N editions only have with the Media Feature Pack). |
