@@ -433,6 +433,15 @@ unsafe fn press(key: &Key) -> bool {
     true
 }
 
+/// The settings tab, named for the check's own lines: the two it goes to, any other as other.
+fn qa_tab_name(tab: SettingsTab) -> &'static str {
+    match tab {
+        SettingsTab::Model => "Model",
+        SettingsTab::General => "General",
+        _ => "other",
+    }
+}
+
 /// A tap at `at`, in window points, given after this frame as the app gives the board's own taps: down and up.
 fn tap(window: &mut Window, cx: &mut App, at: Point<Pixels>) {
     println!("{}", serde_json::json!({ "qa_keyboard": "tap", "x": f32::from(at.x), "y": f32::from(at.y) }));
@@ -523,8 +532,8 @@ impl Workbench {
         let sheet_clear = sheet.top >= sheet.safe_top - 0.5 && sheet.top + sheet.h <= keyboard_top + 0.5;
         let header_clear = sheet.top >= 0.0 && sheet.top + sheet.header_h <= keyboard_top + 0.5;
         let page_bottom = (sheet.top + sheet.h).min(keyboard_top);
-        let field_shown = field.size.height > 0.0 && field_top >= sheet.top + sheet.header_h - 0.5 && field_bottom <= page_bottom + 0.5;
-        println!("{}", serde_json::json!({ "qa_keyboard": "settings", "panel": format!("{:?}", self.panel), "tab": format!("{:?}", self.settings_tab), "sheet": [sheet.left, sheet.top, sheet.w, sheet.h], "safe": [sheet.safe_top, sheet.safe_bottom], "keyboard": sheet.keyboard, "keyboard_top": keyboard_top, "compact": sheet.compact, "tabs_fit": sheet.tabs_fit, "header_bottom": sheet.top + sheet.header_h, "field": [f32::from(field.origin.x), field_top, f32::from(field.size.width), f32::from(field.size.height)], "sheet_clear": sheet_clear, "header_clear": header_clear, "field_shown": field_shown }));
+        let field_shown = field.size.height > px(0.) && field_top >= sheet.top + sheet.header_h - 0.5 && field_bottom <= page_bottom + 0.5;
+        println!("{}", serde_json::json!({ "qa_keyboard": "settings", "panel": format!("{:?}", self.panel), "tab": qa_tab_name(self.settings_tab), "sheet": [sheet.left, sheet.top, sheet.w, sheet.h], "safe": [sheet.safe_top, sheet.safe_bottom], "keyboard": sheet.keyboard, "keyboard_top": keyboard_top, "compact": sheet.compact, "tabs_fit": sheet.tabs_fit, "header_bottom": sheet.top + sheet.header_h, "field": [f32::from(field.origin.x), field_top, f32::from(field.size.width), f32::from(field.size.height)], "sheet_clear": sheet_clear, "header_clear": header_clear, "field_shown": field_shown }));
         (sheet_clear, header_clear, field_shown)
     }
 
@@ -1314,8 +1323,8 @@ impl Workbench {
             }
             99 => ok(check, "twice: one undo gives back the board as before the circle's rename", check.applied && check.left.as_ref().is_some_and(|(_, g)| g == &self.live.graph)),
             // Settings, as the drawer opens it, on Board model with the remote model's fields.
+            // The drawer is not out here (nothing has opened it since the start): only what its Settings row sets.
             100 => {
-                self.ipad.sidebar = None;
                 self.settings_tab = SettingsTab::Model;
                 self.form.remote = true;
                 self.panel = Panel::Settings;
@@ -1360,12 +1369,12 @@ impl Workbench {
                 ok(check, "settings: the hidden field gave its keys up, to nothing, not the board", focused == "none");
                 let whole = self.qa_sheet(window);
                 ok(check, "settings: the keyboard down, the sheet whole again and clear", ime <= 0.0 && whole.keyboard <= 0.0 && sheet_clear && header_clear);
-                ok(check, "settings: the draft kept in the Model field", check.draft.as_deref() == Some(self.form.model.read(cx).value().as_ref()));
+                ok(check, "settings: the draft kept in the Model field", check.draft.as_deref() == Some(&*self.form.model.read(cx).value()));
                 let at = self.qa_tab_at(window, 3);
                 tap(window, cx, at);
             }
             106 => {
-                ok(check, "settings: Board model tapped back, the draft there, the field not focused", self.panel == Panel::Settings && self.settings_tab == SettingsTab::Model && check.draft.as_deref() == Some(self.form.model.read(cx).value().as_ref()) && focused != "settings model");
+                ok(check, "settings: Board model tapped back, the draft there, the field not focused", self.panel == Panel::Settings && self.settings_tab == SettingsTab::Model && check.draft.as_deref() == Some(&*self.form.model.read(cx).value()) && focused != "settings model");
                 self.form.model.update(cx, |state, cx| state.focus(window, cx));
             }
             107 => {
@@ -1376,14 +1385,14 @@ impl Workbench {
                 look(check, "settings keyboard put away", "35-settings-keyboard-down");
                 ok(check, "35 the keyboard put away through UIKit", typed("35") && ime <= 0.0);
                 self.qa_settings(window, h, ime, cx);
-                ok(check, "settings: the draft kept, Board model still open", self.panel == Panel::Settings && self.settings_tab == SettingsTab::Model && check.draft.as_deref() == Some(self.form.model.read(cx).value().as_ref()));
+                ok(check, "settings: the draft kept, Board model still open", self.panel == Panel::Settings && self.settings_tab == SettingsTab::Model && check.draft.as_deref() == Some(&*self.form.model.read(cx).value()));
                 let at = self.qa_done_at(window);
                 tap(window, cx, at);
             }
             109 => {
                 look(check, "settings Done tapped", "36-settings-closed");
                 ok(check, "settings: Done tapped, the sheet gone, the board has the keys", self.panel != Panel::Settings && focused == "board");
-                ok(check, "settings: the draft still in the Model field", check.draft.as_deref() == Some(self.form.model.read(cx).value().as_ref()));
+                ok(check, "settings: the draft still in the Model field", check.draft.as_deref() == Some(&*self.form.model.read(cx).value()));
             }
             // Every step and screenshot counted: any one not verified, or the window not in landscape, and so is all.
             _ => {
