@@ -616,10 +616,9 @@ pub struct Written {
 pub fn write(input: &Input, options: &Options, out: &Path) -> Result<Written> {
     let entries = entries(input, options);
     let manifest = manifest(input, options, &entries);
-    let name = out.file_name().context("the path has no file name")?.to_string_lossy();
-    let part = out.with_file_name(format!(".{name}.part"));
+    let (file, part) = temporary_beside(out)?;
     let written = (|| -> Result<()> {
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&part).with_context(|| format!("writing {}", part.display()))?);
+        let mut zip = zip::ZipWriter::new(file);
         // Dated when made, rather than the format's 1980.
         let now = Local::now();
         let when = {
@@ -651,6 +650,22 @@ pub fn write(input: &Input, options: &Options, out: &Path) -> Result<Written> {
         let _ = std::fs::remove_file(&part);
     })?;
     Ok(Written { bytes: out.metadata().map_or(0, |m| m.len()), files: entries.len() + 1 })
+}
+
+/// A new file beside `out` to write it in, under a name nothing has: made only if no file or link is there, else tried
+/// under another. Only this file is ever removed after.
+fn temporary_beside(out: &Path) -> Result<(std::fs::File, PathBuf)> {
+    let name = out.file_name().context("the path has no file name")?.to_string_lossy().into_owned();
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    for attempt in 0..100_u32 {
+        let path = out.with_file_name(format!(".{name}.{}-{stamp}-{attempt}.part", std::process::id()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((file, path)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e).with_context(|| format!("writing {}", out.display())),
+        }
+    }
+    anyhow::bail!("Could not find a free name to write {} under.", out.display())
 }
 
 /// `alcyo-diag-<meeting title>-<yyyymmdd-hhmm>.zip`, the title kept to what any file system takes.
@@ -777,7 +792,10 @@ mod tests {
         let dir = scratch("whole");
         let (input, t0) = sample(&dir);
         let out = dir.join("out.zip");
+        // A file of the person's own, named as the temporary file once was, stays as it is.
+        std::fs::write(dir.join(".out.zip.part"), b"mine").unwrap();
         let written = write(&input, &ALL, &out).unwrap();
+        assert_eq!(std::fs::read(dir.join(".out.zip.part")).unwrap(), b"mine");
         // To look at one, or try `alcyo-tools diag` on it.
         if let Some(keep) = std::env::var_os("ALCYO_KEEP_SAMPLE_BUNDLE") {
             std::fs::copy(&out, keep).unwrap();
