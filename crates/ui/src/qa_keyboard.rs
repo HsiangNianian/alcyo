@@ -14,7 +14,8 @@
 //! and one undo takes the board back as it was. Then a formula: the made-up topic selected, its bar looked at, its
 //! Formula button's field opened (the keyboard up, the card and its check on screen above it), `30 \times 4 + 40 =
 //! \boxed{160}` typed and put there by Return, the one formula read back from the board under the topic, and one undo;
-//! last, the field opened again, a composition left unfinished in it, and a new meeting started: nothing put in either.
+//! last, the field opened again, a composition left unfinished in it, and a new meeting started: nothing put in either,
+//! the field emptied of it, and the keys back with the board.
 //! Everything typed, Return included,
 //! goes in as the software keyboard's Chinese input gives it: to UIKit's first responder, through its UITextInput,
 //! marked text (`setMarkedText:selectedRange:`) and then the text (`insertText:`), and Return as `insertText:` of a
@@ -63,9 +64,10 @@ const SHOTS: usize = 23;
 /// The checks besides the screenshots: twelve of the circle made one topic and undone, four of the rename, four of
 /// the typing through UIKit (02, 03, 05, 06), three of the name typed again (06b, 06c), and four of the alert opened
 /// with no name (09, 10, cancelled), and eight of two titles made one ([`TWO`]: on the board, the preview, made,
-/// undone), and seventeen of the formula (selected, its bar, the field, typed, put there and its bar gone, undone,
-/// opened again, a composition left, and the meeting changed).
-const CHECKS: usize = 52;
+/// undone), and nineteen of the formula (selected, its bar, the field, typed, put there and its bar gone, undone,
+/// opened again, a composition left, and the meeting changed: nothing put anywhere, no card, the field emptied and
+/// the board given the keys).
+const CHECKS: usize = 54;
 
 /// Whether the workflow has taken `shot`: it leaves `shot-<name>` in the check's data folder once the picture is
 /// saved. Without the folder (not the workflow), only the wait.
@@ -762,11 +764,17 @@ impl Workbench {
             48 => {
                 look(check, "meeting changed while composing", "20-formula-switched");
                 let left = check.left.clone();
+                let composing = {
+                    use gpui_kit::EntityInputHandler as _;
+                    self.label_input.update(cx, |state, cx| state.marked_text_range(window, cx).is_some())
+                };
                 let none_here = !self.live.graph.nodes.iter().any(|n| n.kind == Kind::Formula || n.label.contains("sanshi") || n.label == FORMULA);
-                println!("{}", serde_json::json!({ "qa_keyboard": "after the change", "left": left.as_ref().map(|(id, _)| id), "now": self.live.id(), "nodes_now": self.live.graph.nodes.len(), "formula_under": self.formula_under.as_ref().map(|(m, p, t)| format!("{m} {p} {t}")), "field": self.label_input.read(cx).value().to_string(), "editing": self.ink.borrow().editing }));
+                println!("{}", serde_json::json!({ "qa_keyboard": "after the change", "left": left.as_ref().map(|(id, _)| id), "now": self.live.id(), "nodes_now": self.live.graph.nodes.len(), "formula_under": self.formula_under.as_ref().map(|(m, p, t)| format!("{m} {p} {t}")), "field": self.label_input.read(cx).value().to_string(), "composing": composing, "editing": self.ink.borrow().editing }));
                 let left_ok = left.is_some_and(|(id, g)| id != self.live.id() && check.before_join.as_ref() == Some(&g));
                 ok(check, "changed: another meeting, nothing put in it, the one left as before the field was opened", left_ok && none_here);
                 ok(check, "changed: no card left open over the new meeting", !self.ink.borrow().editing);
+                ok(check, "changed: the formula's target and what was typed for it gone, nothing still composing", self.formula_under.is_none() && self.label_input.read(cx).value().is_empty() && !composing);
+                ok(check, "changed: the board has the keys, not the field left behind", focused == "board");
             }
             // Every step and screenshot counted: any one not verified, or the window not in landscape, and so is all.
             _ => {
