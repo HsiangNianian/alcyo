@@ -442,36 +442,33 @@ fn ipad_edit_card(canvas: f32) -> (f32, f32) {
     let field = (canvas - 16.0 - IPAD_EDIT_CHROME).clamp(IPAD_EDIT_FIELD_MIN, IPAD_EDIT_FIELD);
     (field + IPAD_EDIT_CHROME, field)
 }
-/// A topic, an item or a box also offers to add a formula under it, by name ("Formula")…
+/// A topic, an item or a box also offers to add a formula under it, by name, with a separator.
 const TOOLBAR_W_FORMULA: f32 = 84.0;
-/// …or, where the board is too narrow for that, by a ∑.
-const TOOLBAR_W_FORMULA_NARROW: f32 = 44.0;
+/// The iPad's card for the words being written is this tall.
+const IPAD_EDIT_H: f32 = 52.0;
 
-/// How the selection's bar offers a formula: by name, by ∑ where the board is narrower, or not at all where even
-/// that would push the bar's other buttons off the board.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum FormulaOffer {
-    Named,
-    Sigma,
-    None,
+/// The selection's bar: its width and rows. What it offers first (`first`: the marks, and the speaker, the document
+/// or how much to mark where there are) and its actions (formula, change, remove) share a row where the board has
+/// `room`; otherwise the actions go on a second row, under them, the bar as wide as the room so the marks keep
+/// theirs whole.
+fn bar_rows(first: f32, actions: f32, room: f32) -> (f32, usize) {
+    if first + actions <= room {
+        (first + actions, 1)
+    } else {
+        (first.max(actions).max(room), 2)
+    }
 }
 
-impl FormulaOffer {
-    /// For a node that takes one (`takes`), with `room` across the board and `rest` taken by the bar's other buttons.
-    fn fitting(takes: bool, room: f32, rest: f32) -> Self {
-        match takes {
-            true if rest + TOOLBAR_W_FORMULA <= room => Self::Named,
-            true if rest + TOOLBAR_W_FORMULA_NARROW <= room => Self::Sigma,
-            _ => Self::None,
-        }
-    }
-
-    fn width(self) -> f32 {
-        match self {
-            Self::Named => TOOLBAR_W_FORMULA,
-            Self::Sigma => TOOLBAR_W_FORMULA_NARROW,
-            Self::None => 0.0,
-        }
+/// Where a bar `height` tall goes for a node from `node.0` to `node.1` down the board: under it where it fits above
+/// `floor`, else over it where it fits under `top`, else as near under it as there is room for, never past either.
+fn bar_y(node: (f32, f32), height: f32, top: f32, floor: f32) -> f32 {
+    let (below, above) = (node.1 + 8.0, node.0 - height - 8.0);
+    if below + height <= floor {
+        below
+    } else if above >= top {
+        above
+    } else {
+        below.min(floor - height).max(top)
     }
 }
 const PREPARING_PAGE_AFTER: Duration = Duration::from_secs(5);
@@ -739,6 +736,8 @@ struct Ink {
     drawn: HashSet<String>,
     last: Option<Instant>,
     timings: Vec<Timing>,
+    /// Where the iPad's keyboard begins, down the board; far below it with none.
+    keyboard_top: f32,
     graph: Option<Graph>,
     next_tidy_batch: u64,
     /// What a click can land on, in board coordinates.
@@ -1477,36 +1476,34 @@ impl Ink {
         let v = self.shown();
         let (w, h) = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
         let x = (t.x as f32 - v.x) * v.k;
-        let below = (t.y as f32 + t.h as f32 - v.y) * v.k + 8.0;
-        let above = (t.y as f32 - v.y) * v.k - TOOLBAR_H - 8.0;
-        // The tool bar floats over the lower edge, and the marks never go under it: what the board keeps clear
-        // at the bottom, short of its margin.
-        let floor = h - (self.insets[3] - BOARD_MARGIN).max(TOOLS_H + TOOLS_GAP);
-        let y = if below + TOOLBAR_H > floor { above } else { below };
-        let rest = self.bar_rest(id);
-        let width = match self.editing {
-            true if crate::platform::ipad_layout() => ipad_edit_card(w).0,
-            true => TOOLBAR_W_EDITING,
-            false => rest + self.formula_offer_for(id, rest).width(),
+        let node = ((t.y as f32 - v.y) * v.k, (t.y as f32 + t.h as f32 - v.y) * v.k);
+        let ipad = crate::platform::ipad_layout();
+        let (width, height) = match self.editing {
+            true if ipad => (ipad_edit_card(w).0, IPAD_EDIT_H),
+            true => (TOOLBAR_W_EDITING, TOOLBAR_H),
+            false => {
+                let (width, rows) = self.bar_shape(id);
+                (width, rows as f32 * TOOLBAR_H)
+            }
         };
-        Some((x.clamp(8.0, (w - width - 8.0).max(8.0)), y.clamp(8.0, (floor - TOOLBAR_H - 8.0).max(8.0))))
+        // The bar floats between what the board keeps clear at the top (the iPad's bar) and at the bottom (the tool
+        // bar, a sheet, the keyboard), short of its margin, so neither covers it.
+        let top = if ipad { (self.insets[1] - BOARD_MARGIN).max(8.0) } else { 8.0 };
+        let floor = (h - (self.insets[3] - BOARD_MARGIN).max(TOOLS_H + TOOLS_GAP)).min(self.keyboard_top) - 8.0;
+        Some((x.clamp(8.0, (w - width - 8.0).max(8.0)), bar_y(node, height, top, floor)))
     }
 
-    /// How the selection's bar offers a formula for `id`, its other buttons taking `rest`, on the board as wide as now.
-    fn formula_offer_for(&self, id: &str, rest: f32) -> FormulaOffer {
-        let takes = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| n.id == id)).is_some_and(takes_formula);
-        FormulaOffer::fitting(takes, f32::from(self.canvas.size.width) - 16.0, rest)
-    }
-
-    /// The bar's width for `id` without the formula's button. Imported text also offers how much to mark, which makes
-    /// the bar wider.
-    fn bar_rest(&self, id: &str) -> f32 {
+    /// The selection's bar for `id` on the board as wide as now: its width and rows ([`bar_rows`]). Imported text also
+    /// offers how much to mark, which makes the bar wider, and cannot be changed or removed.
+    fn bar_shape(&self, id: &str) -> (f32, usize) {
         let node = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| n.id == id));
         let has_text = node.is_some_and(|n| !n.rows().is_empty());
         let raised = node.is_some_and(|n| by_of_node(n).is_some());
         let fixed = node.is_some_and(|n| n.kind == Kind::Region);
         let opens = node.is_some_and(|n| n.opens().is_some());
-        (if has_text { TOOLBAR_W_WITH_UNITS } else { TOOLBAR_W }) + if raised { TOOLBAR_W_SPEAKER } else { 0.0 } + if fixed { 0.0 } else { TOOLBAR_W_EDIT } + if opens { TOOLBAR_W_OPEN } else { 0.0 }
+        let first = (if has_text { TOOLBAR_W_WITH_UNITS } else { TOOLBAR_W }) + if raised { TOOLBAR_W_SPEAKER } else { 0.0 } + if opens { TOOLBAR_W_OPEN } else { 0.0 };
+        let actions = if fixed { 0.0 } else { TOOLBAR_W_EDIT + if node.is_some_and(takes_formula) { TOOLBAR_W_FORMULA } else { 0.0 } };
+        bar_rows(first, actions, f32::from(self.canvas.size.width) - 16.0)
     }
 
     /// Draw what is on the board again, in the palette now in use.
@@ -11780,10 +11777,9 @@ impl Workbench {
             let editing = self.ink.borrow().editing;
             let raised = self.live.graph.nodes.iter().find(|n| n.id == id).and_then(|n| by_of_node(n)).map(str::to_string);
             let opens = self.live.graph.nodes.iter().find(|n| n.id == id).and_then(|n| n.opens()).map(str::to_string);
-            let formula_offer = {
-                let ink = self.ink.borrow();
-                ink.formula_offer_for(&id, ink.bar_rest(&id))
-            };
+            let takes = self.live.graph.nodes.iter().find(|n| n.id == id).is_some_and(takes_formula);
+            // On a narrow board the actions take a second row, under the marks ([`bar_rows`]).
+            let (bar_w, rows) = self.ink.borrow().bar_shape(&id);
             let unit_now = self.ink.borrow().mark_unit;
             let active: Vec<String> = self
                 .ink
@@ -11798,7 +11794,8 @@ impl Workbench {
                     .absolute()
                     .left(px(x))
                     .top(px(y))
-                    .h(px(TOOLBAR_H))
+                    .when(rows == 1 || editing, |d| d.h(px(TOOLBAR_H)))
+                    .when(rows > 1 && !editing, |d| d.w(px(bar_w)).flex_wrap().py_1())
                     .flex()
                     .items_center()
                     .gap_1()
@@ -11815,7 +11812,7 @@ impl Workbench {
                     // field and a check that puts them on the board, as the keyboard's return does.
                     .when(editing && crate::platform::ipad_layout(), |d| {
                         let (card, field) = ipad_edit_card(f32::from(self.ink.borrow().canvas.size.width));
-                        d.h(px(52.))
+                        d.h(px(IPAD_EDIT_H))
                             .w(px(card))
                             .gap(px(IPAD_EDIT_GAP))
                             .pl(px(IPAD_EDIT_PAD_L))
@@ -11907,19 +11904,22 @@ impl Workbench {
                     // Imported text stays as it was printed, so only what was written can change.
                     .when(!fixed && !editing, |d| {
                         let (rewrite, removed, under) = (id.clone(), id.clone(), id.clone());
-                        // Named, apart from Remove; a ∑ where the board is narrow, none where even that would not fit.
-                        let formula = match formula_offer {
-                            FormulaOffer::Named => Some(Quiet::new("add-formula").label(t("formula")).h(px(32.)).min_w(px(64.))),
-                            FormulaOffer::Sigma => Some(Quiet::new("add-formula").label("∑").square(px(32.))),
-                            FormulaOffer::None => None,
-                        };
-                        d.when_some(formula, |d, b| {
-                            d.child(Separator::vertical().h(px(18.)))
-                                .child(b.tooltip(t("add-a-formula")).on_click(cx.listener(move |this, _, window, cx| this.start_formula(&under, window, cx))))
-                        })
-                        .child(Separator::vertical().h(px(18.)))
-                        .child(icon_button("rewrite", "pencil", t("change-the-words")).on_click(cx.listener(move |this, _, window, cx| this.start_label(&rewrite, window, cx))))
-                            .child(icon_button("remove", "trash", t("remove-with-what-hangs-under")).on_click(cx.listener(move |this, _, _, cx| this.remove(&removed, cx))))
+                        // Together, kept on one row: the formula named, apart from Remove; on a second row of their own
+                        // where the board is narrow, with no separator before them.
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .gap_1()
+                                .when(rows == 1, |d| d.child(Separator::vertical().h(px(18.))))
+                                .when(takes, |d| {
+                                    d.child(Quiet::new("add-formula").label(t("formula")).h(px(32.)).min_w(px(64.)).tooltip(t("add-a-formula")).on_click(cx.listener(move |this, _, window, cx| this.start_formula(&under, window, cx))))
+                                        .child(Separator::vertical().h(px(18.)))
+                                })
+                                .child(icon_button("rewrite", "pencil", t("change-the-words")).on_click(cx.listener(move |this, _, window, cx| this.start_label(&rewrite, window, cx))))
+                                .child(icon_button("remove", "trash", t("remove-with-what-hangs-under")).on_click(cx.listener(move |this, _, _, cx| this.remove(&removed, cx)))),
+                        )
                     }),
             );
         }
@@ -11943,6 +11943,16 @@ impl Workbench {
         let ipad = crate::platform::ipad_layout();
         let insets = if ipad { self.ipad_insets(window) } else { [BOARD_MARGIN, BOARD_MARGIN + 16.0, BOARD_MARGIN, BOARD_MARGIN + TOOLS_H + TOOLS_GAP] };
         self.ink.borrow_mut().set_insets(insets);
+        // Where the iPad's keyboard begins, down the board, for the selection's bar to stay above it.
+        let keyboard_top = match ipad {
+            true => {
+                let f = ipad::Frame::of(window);
+                let origin = f32::from(self.ink.borrow().canvas.origin.y);
+                if f.keyboard > 0.0 { f.h - f.keyboard - origin } else { f32::MAX }
+            }
+            false => f32::MAX,
+        };
+        self.ink.borrow_mut().keyboard_top = keyboard_top;
         let recording = self.pipeline.listening();
         let recorded = self.recorded();
         // Whether what was said has reached the board: the question to answer at a glance.
@@ -14914,6 +14924,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 drawn: HashSet::new(),
                 last: None,
                 timings: vec![],
+                keyboard_top: f32::MAX,
                 graph: None,
                 next_tidy_batch: 0,
                 targets: vec![],
@@ -15775,22 +15786,33 @@ mod tests {
         assert_eq!(ipad_edit_card(100.0).1, IPAD_EDIT_FIELD_MIN);
     }
 
-    /// The bar names the formula where the board has room, gives a ∑ where it is narrower, and nothing where even
-    /// that would push Change and Remove off it; a node that takes none is offered none.
+    /// The selection's bar keeps one row where the board has room, as on the desktop; at 320 and 378 points wide
+    /// (304 and 362 of room) a topic's marks keep their row, and formula, change and remove go on a second, both
+    /// rows within the room.
     #[test]
-    fn the_formula_is_offered_by_name_by_sigma_or_not_as_the_board_allows() {
-        use super::{FormulaOffer, TOOLBAR_W, TOOLBAR_W_EDIT, TOOLBAR_W_FORMULA, TOOLBAR_W_FORMULA_NARROW};
-        let rest = TOOLBAR_W + TOOLBAR_W_EDIT;
-        assert_eq!(FormulaOffer::fitting(true, 1000.0, rest), FormulaOffer::Named);
-        assert_eq!(FormulaOffer::fitting(true, rest + TOOLBAR_W_FORMULA, rest), FormulaOffer::Named);
-        assert_eq!(FormulaOffer::fitting(true, rest + TOOLBAR_W_FORMULA - 1.0, rest), FormulaOffer::Sigma);
-        assert_eq!(FormulaOffer::fitting(true, rest + TOOLBAR_W_FORMULA_NARROW, rest), FormulaOffer::Sigma);
-        assert_eq!(FormulaOffer::fitting(true, rest + TOOLBAR_W_FORMULA_NARROW - 1.0, rest), FormulaOffer::None);
-        assert_eq!(FormulaOffer::fitting(false, 1000.0, rest), FormulaOffer::None);
-        for offer in [FormulaOffer::Named, FormulaOffer::Sigma, FormulaOffer::None] {
-            let room = rest + offer.width();
-            assert!(rest + FormulaOffer::fitting(true, room, rest).width() <= room, "{offer:?}: the bar fits what it offers");
+    fn a_narrow_board_puts_the_bar_s_actions_on_a_second_row() {
+        use super::{bar_rows, TOOLBAR_W, TOOLBAR_W_EDIT, TOOLBAR_W_FORMULA};
+        let actions = TOOLBAR_W_EDIT + TOOLBAR_W_FORMULA;
+        assert_eq!(bar_rows(TOOLBAR_W, actions, 1000.0), (TOOLBAR_W + actions, 1));
+        for room in [304.0, 362.0] {
+            let (width, rows) = bar_rows(TOOLBAR_W, actions, room);
+            assert_eq!((width, rows), (room, 2), "{room}: the marks' row as wide as the room");
+            assert!(TOOLBAR_W <= room && actions <= room, "{room}: each row within it");
         }
+        assert_eq!(bar_rows(TOOLBAR_W, 0.0, 304.0), (TOOLBAR_W, 1), "imported text: no actions, one row");
+    }
+
+    /// The bar goes under the node where it fits above what the board keeps clear at the bottom (a keyboard
+    /// included), else over it, and never past the top or the bottom: two rows (72) and the iPad's card (52) alike.
+    #[test]
+    fn the_bar_goes_under_or_over_the_node_within_the_room() {
+        use super::bar_y;
+        let (top, floor) = (80.0, 400.0);
+        assert_eq!(bar_y((100.0, 130.0), 72.0, top, floor), 138.0, "under");
+        assert_eq!(bar_y((300.0, 330.0), 72.0, top, floor), 220.0, "over: under would go past the floor");
+        assert_eq!(bar_y((300.0, 330.0), 52.0, top, floor), 338.0, "the card fits under");
+        let squeezed = bar_y((90.0, 360.0), 72.0, top, floor);
+        assert!(squeezed >= top && squeezed + 72.0 <= floor, "neither side: within the room, {squeezed}");
     }
 
     /// A formula typed in the selection's bar is one change under what it was asked for, as typed, in that meeting
