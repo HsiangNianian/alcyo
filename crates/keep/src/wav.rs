@@ -9,6 +9,23 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
+/// A piece of the recording a WAV cannot be made from, by its number from 1, found among an export's errors
+/// (`downcast_ref`) to be said in the window's language; as text, what the command line has always said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PieceError {
+    Missing(usize),
+    Damaged(usize),
+}
+
+impl std::fmt::Display for PieceError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PieceError::Missing(n) => write!(f, "Part {n} of the recording is missing."),
+            PieceError::Damaged(n) => write!(f, "Part {n} of the recording is damaged or could not be read."),
+        }
+    }
+}
+
 /// The most sound a WAV holds: its sizes are 32-bit, and the header takes 36 bytes of them.
 const MOST_BYTES: u64 = u32::MAX as u64 - 36;
 const BYTES_PER_MS: f64 = SAMPLE_RATE as f64 * 2.0 / 1000.0;
@@ -60,7 +77,7 @@ pub fn write_wav(files: &[(Option<PathBuf>, f64, f64)], hushed: &[(f64, f64)], t
     }
     let mut pieces = Vec::with_capacity(files.len());
     for (i, (path, start, ms)) in files.iter().enumerate() {
-        let path = path.as_ref().filter(|p| p.is_file()).with_context(|| format!("Part {} of the recording is missing.", i + 1))?;
+        let path = path.as_ref().filter(|p| p.is_file()).with_context(|| PieceError::Missing(i + 1))?;
         pieces.push((path, *start, *ms));
     }
     refuse_sources(target, pieces.iter().map(|(p, ..)| p.as_path()), keep_off)?;
@@ -76,7 +93,9 @@ pub fn write_wav(files: &[(Option<PathBuf>, f64, f64)], hushed: &[(f64, f64)], t
         for (i, (path, start, _)) in pieces.iter().enumerate() {
             let hush = Hush::of(*start, hushed);
             let mut at = 0_usize;
-            read_each_whole(path, |samples| {
+            // What stopped the writing rather than the reading: said as it is, not as the piece's.
+            let mut stopped = None;
+            let read = read_each_whole(path, |samples| {
                 run.clear();
                 for &s in samples {
                     let v = (s * hush.gain(at)).clamp(-1.0, 1.0);
@@ -84,12 +103,16 @@ pub fn write_wav(files: &[(Option<PathBuf>, f64, f64)], hushed: &[(f64, f64)], t
                     at += 1;
                 }
                 bytes += run.len() as u64;
-                if bytes > MOST_BYTES {
-                    bail!("The recording is too long for one WAV file.");
-                }
-                out.write_all(&run).context("writing the WAV")
-            })
-            .with_context(|| format!("Part {} of the recording is damaged or could not be read.", i + 1))?;
+                let wrote = if bytes > MOST_BYTES { Err(anyhow::anyhow!("The recording is too long for one WAV file.")) } else { out.write_all(&run).context("writing the WAV") };
+                wrote.map_err(|e| {
+                    stopped = Some(e);
+                    anyhow::anyhow!("stopped")
+                })
+            });
+            if let Some(error) = stopped {
+                return Err(error);
+            }
+            read.with_context(|| PieceError::Damaged(i + 1))?;
         }
         if bytes == 0 {
             bail!("The recording holds no sound.");
@@ -120,7 +143,7 @@ fn temporary_beside(target: &Path) -> Result<(File, PathBuf)> {
     let name = target.file_name().context("the path has no file name")?.to_string_lossy().into_owned();
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     for attempt in 0..100_u32 {
-        let path = target.with_file_name(format!(".{name}.{}-{stamp}-{attempt}.part", std::process::id()));
+        let path = target.with_file_name(format!(".alcyo-{}-{stamp}-{attempt}.part", std::process::id()));
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => return Ok((file, path)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -264,7 +287,7 @@ mod tests {
         std::fs::write(&target, b"kept").unwrap();
         let theirs = d.join(".out.wav.part");
         std::fs::write(&theirs, b"someone else's").unwrap();
-        let ours = || std::fs::read_dir(&d).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().starts_with(".out.wav.") && e.path() != theirs).count();
+        let ours = || std::fs::read_dir(&d).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().starts_with(".alcyo-")).count();
         let kept = || std::fs::read(&target).unwrap() == b"kept" && std::fs::read(&theirs).unwrap() == b"someone else's" && ours() == 0;
         let fails = |files: &[(Option<PathBuf>, f64, f64)]| write_wav(files, &[], &target, &[]).is_err() && kept();
         let good = (Some(a.clone()), 0.0, 500.0);
@@ -272,6 +295,11 @@ mod tests {
         assert!(fails(&[good.clone(), (None, 1.0, 500.0)]), "a piece not there");
         assert!(fails(&[good.clone(), (Some(d.join("m1/gone.opus")), 1.0, 500.0)]));
         assert!(fails(&[good.clone(), (Some(bad.clone()), 1.0, 500.0)]), "a damaged piece");
+        // Each by its number, for the window to say in its language.
+        let which = |files: &[(Option<PathBuf>, f64, f64)]| write_wav(files, &[], &target, &[]).unwrap_err().downcast_ref::<PieceError>().copied();
+        assert_eq!(which(&[good.clone(), (None, 1.0, 500.0)]), Some(PieceError::Missing(2)));
+        assert_eq!(which(&[good.clone(), (Some(bad.clone()), 1.0, 500.0)]), Some(PieceError::Damaged(2)));
+        assert_eq!(PieceError::Missing(2).to_string(), "Part 2 of the recording is missing.");
         assert!(fails(&[good.clone(), (Some(cut.clone()), 1.0, 2000.0)]), "a piece cut short");
         assert!(fails(&[(Some(empty.clone()), 0.0, 0.0)]), "nothing in it");
         assert!(fails(&[(Some(a.clone()), 0.0, 400.0 * 3_600_000.0)]), "too long");
