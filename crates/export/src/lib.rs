@@ -200,9 +200,9 @@ impl Said {
 #[derive(Clone, Debug)]
 pub struct Doc {
     pub title: String,
-    /// When the file is made, for Markdown.
+    /// When the file is made, for Markdown (beside when the meeting began, where they differ).
     pub exported: String,
-    /// When the meeting began, for PDF.
+    /// When the meeting began, for PDF, the replay and Markdown.
     pub began: String,
     pub summary: String,
     pub boards: Vec<Graph>,
