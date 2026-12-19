@@ -509,7 +509,7 @@ impl Workbench {
 
     /// Nothing here hears a recording: the pack to get, for the languages ticked, downloaded from the form, which
     /// stays as it is with its recordings until the pack is here; while it comes, how far it has got.
-    fn no_hearing_note(&self, languages: &[&'static str], cx: &mut Context<Self>) -> Option<gpui_kit::Div> {
+    fn no_hearing_note(&self, languages: &[&'static str], cx: &Context<Self>) -> Option<gpui_kit::Div> {
         if self.can_hear() {
             return None;
         }
