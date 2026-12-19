@@ -20,8 +20,9 @@ pub(crate) struct DiagState {
     result: Option<Exported>,
     /// The stretch of speech whose drafts were last noted, so a draft is noted once, not as it grows.
     pub(crate) drafted: Option<usize>,
-    /// On the iPad's popover, what is always in the bundle is shown (its ⓘ was tapped).
-    info: bool,
+    /// On the iPad's popover, what is always in the bundle is shown (its ⓘ was tapped). Open to the simulator's
+    /// check here only (qa/ipad-wav-rc, never merged).
+    pub(crate) info: bool,
 }
 
 impl Workbench {
