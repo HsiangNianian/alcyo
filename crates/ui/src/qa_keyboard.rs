@@ -24,7 +24,12 @@
 //! same words already a note under the second of the two, both circled and Note taken again: the words typed and
 //! Return given, refused as on the board already, said so on screen, the draft kept in its field with the keys and
 //! the keyboard, nothing read as a command and the board as it was; then more typed after them where they are and
-//! Return: one note under the first, as typed, and one undo.
+//! Return: one note under the first, as typed, and one undo. Last, names written differently only in case, marks or
+//! spaces: three made-up topics put on the board; the first selected and its pencil taken as the button takes it
+//! (`start_label`, called here, no tap made up), the caret put at the end of its words and "？" typed, then Return:
+//! kept as typed; the second likewise, "API 预案" typed over "Api 预案": kept as typed; the third alone circled, its
+//! request field opened, "改名为示例名单" typed and Return: the preview, Apply as its button takes it
+//! (`apply_circle_edit`, called here), the name as typed, then one undo gives the board back.
 //! Everything typed, Return included,
 //! goes in as the software keyboard's Chinese input gives it: to UIKit's first responder, through its UITextInput,
 //! marked text (`setMarkedText:selectedRange:`) and then the text (`insertText:`), and Return as `insertText:` of a
@@ -69,7 +74,7 @@ const SHOT_WAIT: Duration = Duration::from_secs(210);
 /// 50336887296). Past this it looks anyway and the check fails as it reads: waiting is never counted as passing.
 const KEYBOARD_WAIT: Duration = Duration::from_secs(15);
 /// The looks, each with its screenshot, in order: the workflow and the summary count them.
-const SHOTS: usize = 30;
+const SHOTS: usize = 32;
 /// The checks besides the screenshots: twelve of the circle made one topic and undone, four of the rename, four of
 /// the typing through UIKit (02, 03, 05, 06), three of the name typed again (06b, 06c), and four of the alert opened
 /// with no name (09, 10, cancelled), and eight of two titles made one ([`TWO`]: on the board, the preview, made,
@@ -78,8 +83,10 @@ const SHOTS: usize = 30;
 /// the board given the keys), and eighteen of the note from the circle card (the two circled; its field, typed,
 /// cancelled, opened again, put there as one note and its card gone, undone, a composition left, and the meeting
 /// changed: nothing put anywhere, the field emptied and the board given the keys), and nine of a note already on the
-/// board (on the board; typed, its draft kept, said, the card on screen; more typed, put there, closed; undone).
-const CHECKS: usize = 81;
+/// board (on the board; typed, its draft kept, said, the card on screen; more typed, put there, closed; undone), and
+/// eight of names written differently (on the board; "？" added; "API" typed and kept; the circle's rename typed and
+/// read here; applied as typed; undone).
+const CHECKS: usize = 89;
 
 /// Whether the workflow has taken `shot`: it leaves `shot-<name>` in the check's data folder once the picture is
 /// saved. Without the folder (not the workflow), only the wait.
@@ -114,6 +121,9 @@ const NOTED: [&str; 2] = ["示例经费", "示例采集"];
 const NOTE: &str = "预算明天下午定（不要删除）";
 /// Made-up words typed after the note's, where they are in its field, once it was refused as on the board already.
 const NOTE_MORE: &str = "，周五再议";
+/// Made-up topics whose names are written again differently only in case, marks or spaces: as on the board, and as
+/// typed (the first by adding "？" at its end).
+const SPELLED: [(&str, &str); 3] = [("沿途提醒", "沿途提醒？"), ("Api 预案", "API 预案"), ("示例 名单", "示例名单")];
 
 fn on() -> bool {
     std::env::var("ALCYO_QA_KEYBOARD").is_ok_and(|v| v == "1")
@@ -181,6 +191,8 @@ enum Key {
     Mark(&'static str),
     /// Text committed (`insertText:`); a line break is the Return key.
     Insert(&'static str),
+    /// The caret at the end of the field's text (`setSelectedTextRange:`, empty), as a tap after the last word puts it.
+    End,
 }
 
 /// What the keys asked for last did, from the main run loop's later turns, for the look after to check.
@@ -340,6 +352,11 @@ unsafe fn press(key: &Key) -> bool {
             let all: *mut AnyObject = msg_send![responder, textRangeFromPosition: start, toPosition: end];
             let _: () = msg_send![responder, setSelectedTextRange: all];
         }
+        Key::End => {
+            let end: *mut AnyObject = msg_send![responder, endOfDocument];
+            let caret: *mut AnyObject = msg_send![responder, textRangeFromPosition: end, toPosition: end];
+            let _: () = msg_send![responder, setSelectedTextRange: caret];
+        }
         Key::Mark(text) => {
             let length = text.encode_utf16().count();
             let _: () = msg_send![responder, setMarkedText: ns_string(text), selectedRange: Utf16Range { location: length, length: 0 }];
@@ -429,6 +446,29 @@ impl Workbench {
         first.is_some() && target == Some((self.live.id(), self.live.page(), first.clone().unwrap_or_default())) && ink.editing && ink.selected == first && self.formula_under.is_none()
     }
 
+    /// The made-up topics whose names are written again, in [`SPELLED`]'s order, by either way of writing them.
+    fn qa_spelled(&self) -> Vec<String> {
+        SPELLED.iter().filter_map(|(was, now)| self.live.graph.nodes.iter().find(|n| n.parent.is_none() && (n.label == *was || n.label == *now)).map(|n| n.id.clone())).collect()
+    }
+
+    /// The `i`th of them as the board writes it now.
+    fn qa_spelled_as(&self, i: usize) -> Option<String> {
+        let id = self.qa_spelled().get(i).cloned()?;
+        self.live.graph.nodes.iter().find(|n| n.id == id).map(|n| n.label.clone())
+    }
+
+    /// The board as `before` the names were typed, but for the first `typed` of them, written as typed: no node
+    /// else, nor any alias, changed.
+    fn qa_spelled_rest(&self, before: Option<&Graph>, typed: usize) -> bool {
+        let Some(mut want) = before.cloned() else { return false };
+        for (was, now) in SPELLED.iter().take(typed) {
+            if let Some(n) = want.nodes.iter_mut().find(|n| n.label == *was && n.parent.is_none()) {
+                n.label = now.to_string();
+            }
+        }
+        want == self.live.graph
+    }
+
     /// The notes' ids, as the board has them.
     fn qa_notes(&self) -> Vec<String> {
         NOTES.iter().filter_map(|label| self.live.graph.nodes.iter().find(|n| n.label == *label).map(|n| n.id.clone())).collect()
@@ -472,7 +512,7 @@ impl Workbench {
         let mut check = CHECK.lock().expect("qa lock");
         let now = Instant::now();
         let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None, left: None });
-        if check.step >= 72 {
+        if check.step >= 83 {
             return;
         }
         window.request_animation_frame();
@@ -512,7 +552,7 @@ impl Workbench {
             check.first_ime = None;
         }
         // The alert a request named: the keyboard going, waited for as its coming is; never counted as gone unless read so.
-        if matches!(check.step, 13 | 28 | 40 | 57 | 68) && ime > 0.0 && now - check.last < KEYBOARD_WAIT {
+        if matches!(check.step, 13 | 28 | 40 | 57 | 68 | 75) && ime > 0.0 && now - check.last < KEYBOARD_WAIT {
             return;
         }
         // Every look has the window, the keyboard and the focus as they are, and names the screenshot to take of it.
@@ -938,6 +978,67 @@ impl Workbench {
             }
             69 => self.step(false, cx),
             70 => ok(check, "note changed: one undo gives back the board as it was, the words under the second still", check.before_join.as_ref() == Some(&self.live.graph)),
+            // Three made-up topics, as an edit puts them; the first selected, as a tap selects it, and its pencil taken
+            // as the button takes it (`start_label`): its words in the field, all selected, the keyboard up.
+            71 => {
+                let mut graph = self.live.graph.clone();
+                graph.apply(&parse_ops(&SPELLED.iter().map(|(was, _)| format!("T 「{was}」\n")).collect::<String>()));
+                self.session().set_graph(graph.clone());
+                self.board_edited(graph, cx);
+                let ids = self.qa_spelled();
+                ok(check, "spelling: three made-up topics on the board, as written", ids.len() == SPELLED.len());
+                check.before_join = Some(self.live.graph.clone());
+                check.asked_before = self.lasso_seq;
+                if let Some(first) = ids.first() {
+                    self.ink.borrow_mut().selected = Some(first.clone());
+                    self.start_label(first, window, cx);
+                }
+            }
+            // The caret after the last word, "？" typed, and Return.
+            72 => type_keys(vec![Key::End, Key::Insert("？"), Key::Insert("\n")]),
+            73 => {
+                let first = self.qa_spelled_as(0);
+                ok(check, "spelling: \"？\" added and Return: the name as typed, nothing else changed, the board has the keys", typed("spelling ？") && first.as_deref() == Some(SPELLED[0].1) && self.qa_spelled_rest(check.before_join.as_ref(), 1) && !self.ink.borrow().editing && focused == "board");
+                // The second, as the first.
+                if let Some(second) = self.qa_spelled().get(1).cloned() {
+                    self.ink.borrow_mut().selected = Some(second.clone());
+                    self.start_label(&second, window, cx);
+                }
+            }
+            // Its words typed over, letters and then pinyin, and Return.
+            74 => type_keys(vec![Key::SelectAll, Key::Insert("API "), Key::Mark("yuan"), Key::Insert("预案"), Key::Insert("\n")]),
+            75 => {
+                look(check, "names typed with case and marks", "28-label-spelled");
+                ok(check, "28 typed through UIKit: letters, then pinyin composed and committed, then Return", typed("28"));
+                let said: Vec<Option<String>> = (0..2).map(|i| self.qa_spelled_as(i)).collect();
+                println!("{}", serde_json::json!({ "qa_keyboard": "names typed", "names": said, "aliases": self.live.graph.nodes.iter().filter(|n| !n.aliases.is_empty()).map(|n| (&n.id, &n.aliases)).collect::<Vec<_>>() }));
+                ok(check, "spelling: both names as typed, no alias for the old way, nothing else changed, no model asked, the board has the keys", said == [Some(SPELLED[0].1.to_string()), Some(SPELLED[1].1.to_string())] && self.qa_spelled_rest(check.before_join.as_ref(), 2) && self.lasso_seq == check.asked_before && !self.ink.borrow().editing && focused == "board");
+            }
+            // The third alone circled and its request field opened, as for the five.
+            76 => {
+                self.ink.borrow_mut().selected = None;
+                let third = self.qa_spelled().get(2).cloned();
+                self.ink.borrow_mut().pointed = third.into_iter().collect();
+                check.left = Some((self.live.id().to_string(), self.live.graph.clone()));
+                self.open_circle_edit(window, cx);
+            }
+            77 => type_keys(vec![Key::SelectAll, Key::Mark("gaimingwei"), Key::Insert("改名为示例名单"), Key::Insert("\n")]),
+            78 => {
+                look(check, "circle rename previewed", "29-circle-spelled");
+                ok(check, "29 typed through UIKit: the rename composed and committed, then Return", typed("29"));
+                let same = check.left.as_ref().is_some_and(|(_, g)| g == &self.live.graph);
+                ok(check, "spelling: the circle's rename read here (no model), its card up to apply, nothing changed yet", self.circle_edit.is_some() && same && self.lasso_seq == check.asked_before);
+            }
+            // Apply, as its button takes it.
+            79 => self.apply_circle_edit(window, cx),
+            80 => {
+                let third = self.qa_spelled_as(2);
+                let changes = check.left.as_ref().map(|(_, g)| self.live.graph.changes_from(g)).unwrap_or_default();
+                println!("{}", serde_json::json!({ "qa_keyboard": "circle renamed", "name": third, "changes": changes.len() }));
+                ok(check, "spelling: applied, the name as typed without its space, no alias, the one change, the card gone", third.as_deref() == Some(SPELLED[2].1) && self.qa_spelled_rest(check.before_join.as_ref(), 3) && changes.len() == 1 && self.circle_edit.is_none());
+                self.step(false, cx);
+            }
+            81 => ok(check, "spelling: one undo gives back the board as before the circle's rename", check.left.as_ref().is_some_and(|(_, g)| g == &self.live.graph)),
             // Every step and screenshot counted: any one not verified, or the window not in landscape, and so is all.
             _ => {
                 let landscape = if w > h { "verified" } else { "NOT VERIFIED (window is not landscape)" };

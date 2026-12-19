@@ -403,8 +403,9 @@ impl Workbench {
         cx.notify();
     }
 
-    /// Make what the preview showed, if the request still holds: one change, one undo. The request is done with.
-    fn apply_circle_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Make what the preview showed, if the request still holds: one change, one undo. The request is done with. (On
+    /// this QA branch, never merged, also called by the keyboard check as its Apply button calls it.)
+    pub(super) fn apply_circle_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(edit) = self.circle_edit.as_ref() else { return };
         let EditPhase::Preview { ops, .. } = &edit.phase else { return };
         if !self.circle_edit_holds(edit) {
