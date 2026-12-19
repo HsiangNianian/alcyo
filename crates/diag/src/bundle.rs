@@ -21,6 +21,15 @@
 //! A meeting's time runs from when it began (or its first line) to its last change, or to now while it is open, a
 //! minute either side; "the last N minutes" keeps only the end of it. Events put down to another meeting are left out.
 //!
+//! Only the last N minutes is a bundle of those minutes alone ([`Options::whole`]), from N minutes before the meeting's
+//! end to its end: the lines said in them, the board's changes made in them by how many things each touched, their
+//! events by kind, time, size and whether they failed, the app log's times, the settings that are the app's own
+//! choices, the device and the versions. Nothing of no known time goes in, nor anything that holds the rest of the
+//! meeting: not the meeting as kept, its title, a board, its picture, a board before and after a rewrite, the sound,
+//! what the model was told and said, nor the settings files. The sound and the model's words go only in a
+//! bundle of the whole meeting, and only when asked for each time; the sound never when part of it was kept out of
+//! the meeting (`hushed`), as a command said over a circle: the WAV export, which keeps that silent, is for that.
+//!
 //! What the model was told and said, a board before and after, and the error of a model's work go in only from events
 //! known to be this meeting's ([`crate::Owner`]): an event of no meeting, one written before owners were (whose
 //! meeting was the one open when it ended), or one whose meeting was left before it ended keeps its sizes and times
@@ -35,8 +44,9 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
-/// What goes in, as the export sheet chooses it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What goes in, as the export sheet chooses it. Off by default, each time it is opened: the sound and the model's
+/// words are asked for, and only for the whole meeting ([`Options::allowed`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Options {
     /// The meeting's sound, when it was kept.
     pub audio: bool,
@@ -46,10 +56,31 @@ pub struct Options {
     pub last_minutes: Option<u32>,
 }
 
-impl Default for Options {
-    fn default() -> Self {
-        Self { audio: true, prompts: true, last_minutes: None }
+impl Options {
+    /// A bundle of the whole meeting, not of its last minutes.
+    pub fn whole(&self) -> bool {
+        self.last_minutes.is_none()
     }
+
+    /// What of these a bundle of `meeting` (`Live::snapshot`) takes: the sound and the model's words only for the
+    /// whole meeting, the sound only when none of it was kept out of the meeting.
+    pub fn allowed(&self, meeting: &Value) -> Self {
+        Self { audio: self.audio && self.whole() && !hushed(meeting), prompts: self.prompts && self.whole(), last_minutes: self.last_minutes }
+    }
+
+    /// Choose the time: a window takes neither the sound nor the model's words, and they are asked for again after.
+    pub fn choose_time(&mut self, last_minutes: Option<u32>) {
+        self.last_minutes = last_minutes;
+        if last_minutes.is_some() {
+            self.audio = false;
+            self.prompts = false;
+        }
+    }
+}
+
+/// Part of the meeting's sound was kept out of it: the raw files still hold it.
+pub fn hushed(meeting: &Value) -> bool {
+    meeting["hushed"].as_array().is_some_and(|h| !h.is_empty())
 }
 
 /// The choices of "only the last N minutes", `None` for all of it.
@@ -91,6 +122,28 @@ pub struct Input {
 const MARGIN_MS: u64 = 60_000;
 /// Fields of an event left out unless prompts are asked for: what was said to the model and by it.
 const PRIVATE: [&str; 5] = ["prompt", "response", "thinking", "outline", "error_reply"];
+/// The fields of an event kept as they are in a bundle of the last minutes.
+const PLAIN: [&str; 5] = ["t", "mono", "kind", "meeting", "owned"];
+/// The others kept there, any words of them as their length ([`quiet`]): how long, how big, whether it failed.
+const MEASURES: [&str; 8] = ["ms", "attempt", "ok", "before_nodes", "after_nodes", "avail_mem", "purpose", "error"];
+/// The settings kept as they are in a bundle of the last minutes: the app's own choices, words only as one of those it
+/// offers (a settings file edited by hand may say anything), not names, addresses, hosts or files.
+const PLAIN_SETTINGS: [(&str, &[&str]); 14] = [
+    ("participants", &[]),
+    ("speakers_heard", &[]),
+    ("speech_language", &["auto", "zh-CN", "en-US", "ja-JP"]),
+    ("system_speech", &[]),
+    ("listen", &["microphone", "computer", "both"]),
+    ("diarize", &[]),
+    ("keep_audio", &[]),
+    ("turn_pages", &[]),
+    ("glossary_lines", &[]),
+    ("remote_enabled", &[]),
+    ("remote_api", &["openai", "anthropic"]),
+    ("interface_language", &["auto", "en", "zh", "zh-Hans", "zh-Hant", "ja", "ko", "es", "fr", "de", "pt", "ru", "it"]),
+    ("appearance", &["auto", "light", "dark"]),
+    ("ipad_layout", &[]),
+];
 /// What the bundle's app log says first.
 const LOG_NOTE: &str = "# For privacy, the app log's words are left out: it says no meeting, and an error may quote what the model was told or said. Each line: when it was written, and how long it was.";
 /// The largest settings file carried.
@@ -143,7 +196,7 @@ pub fn range(input: &Input, options: &Options) -> (u64, u64) {
         [ms_at(&m["updatedAt"]), line_times.iter().max().copied(), step_times.iter().max().copied()].into_iter().flatten().max().unwrap_or(input.now_ms)
     };
     match options.last_minutes {
-        Some(n) => (end.saturating_sub(u64::from(n) * 60_000).max(start.saturating_sub(MARGIN_MS)), end + MARGIN_MS),
+        Some(n) => (end.saturating_sub(u64::from(n) * 60_000).max(start.saturating_sub(MARGIN_MS)), end),
         None => (start.saturating_sub(MARGIN_MS), end + MARGIN_MS),
     }
 }
@@ -195,7 +248,8 @@ fn files_for(logs: &Path, prefix: &str, from: u64, to: u64) -> Vec<PathBuf> {
 
 /// The events of the meeting's time, as the bundle keeps them: another meeting's left out, secrets masked, and what
 /// was said to the model only when `prompts`.
-fn events(input: &Input, id: &str, from: u64, to: u64, prompts: bool) -> Vec<Value> {
+fn events(input: &Input, id: &str, from: u64, to: u64, options: &Options) -> Vec<Value> {
+    let prompts = options.prompts;
     let mut out = vec![];
     for path in files_for(&input.logs, "events-", from, to) {
         let Ok(file) = std::fs::File::open(&path) else { continue };
@@ -222,11 +276,21 @@ fn events(input: &Input, id: &str, from: u64, to: u64, prompts: bool) -> Vec<Val
                         left_out = true;
                     }
                 }
-                if !sure && boards {
+                if (!sure || !options.whole()) && boards {
                     for side in ["before", "after"] {
                         if let Some(board) = map.remove(side) {
                             map.insert(format!("{side}_nodes"), json!(board["nodes"].as_array().map(Vec::len)));
                             left_out = true;
+                        }
+                    }
+                }
+                if !options.whole() {
+                    let before = map.len();
+                    map.retain(|k, _| PLAIN.contains(&k.as_str()) || MEASURES.contains(&k.as_str()));
+                    left_out |= map.len() != before;
+                    for (key, value) in map.iter_mut() {
+                        if MEASURES.contains(&key.as_str()) {
+                            left_out |= quiet(value);
                         }
                     }
                 }
@@ -240,6 +304,28 @@ fn events(input: &Input, id: &str, from: u64, to: u64, prompts: bool) -> Vec<Val
     }
     out.sort_by_key(|e| e["t"].as_u64().unwrap_or(0));
     out
+}
+
+/// A number, yes or no and nothing kept as they are; words, a list or a group given only as how long it is, whatever
+/// it holds. Whether it was.
+fn quiet(value: &mut Value) -> bool {
+    let size = match value {
+        Value::String(s) => format!("({} characters)", s.chars().count()),
+        Value::Array(all) => format!("({} items)", all.len()),
+        Value::Object(map) => format!("({} items)", map.len()),
+        _ => return false,
+    };
+    *value = json!(size);
+    true
+}
+
+/// How many things a board change touched, in place of them.
+fn touched(d: &Value) -> usize {
+    match d {
+        Value::Object(map) => map.values().map(touched).sum(),
+        Value::Array(all) => all.len(),
+        _ => 0,
+    }
 }
 
 /// The app log of the meeting's time, without its words ([`LOG_NOTE`]).
@@ -262,15 +348,18 @@ fn log(input: &Input, from: u64, to: u64) -> String {
     out
 }
 
-/// The transcript, a line of JSON each and as text, of the lines said within `from..to`.
-fn transcript(m: &Value, from: u64, to: u64) -> (String, String) {
+/// The transcript, a line of JSON each and as text, of the lines said within `from..to`; a line of no time only in
+/// the `whole` meeting's. In its last minutes what was drawn for a line is how many operations, and its marks are
+/// yes or no.
+fn transcript(m: &Value, from: u64, to: u64, whole: bool) -> (String, String) {
     let (mut jsonl, mut text) = (String::new(), String::new());
     for (i, line) in m["lines"].as_array().map(Vec::as_slice).unwrap_or_default().iter().enumerate() {
         let at = ms_at(&line["at"]);
-        if at.is_some_and(|t| !(from..=to).contains(&t)) {
+        if !at.map_or(whole, |t| (from..=to).contains(&t)) {
             continue;
         }
-        let row = json!({
+        let ops = if whole { line["ops"].clone() } else { json!(line["ops"].as_str().map(|o| o.lines().count())) };
+        let mut row = json!({
             "index": i,
             "at": at,
             "when": at.map(iso),
@@ -279,7 +368,7 @@ fn transcript(m: &Value, from: u64, to: u64) -> (String, String) {
             "page": line["page"],
             "asr_ms": line["heard"]["asrMs"],
             "model_ms": line["ms"],
-            "ops": line["ops"],
+            "ops": ops,
             "failed": line["failed"],
             "also": line["also"],
             "manual": line["manual"],
@@ -291,6 +380,13 @@ fn transcript(m: &Value, from: u64, to: u64) -> (String, String) {
             "deleted": line["deleted"],
             "merged_into": line["mergedInto"],
         });
+        if !whole {
+            for mark in ["failed", "manual", "edited", "deleted"] {
+                row[mark] = json!(!row[mark].is_null() && row[mark] != false);
+            }
+            row["also"] = json!(row["also"].as_array().map(|a| a.iter().filter(|v| v.is_string()).cloned().collect::<Vec<_>>()));
+            row["merged_into"] = json!(row["merged_into"].as_u64());
+        }
         jsonl.push_str(&row.to_string());
         jsonl.push('\n');
         let who = line["speaker"].as_str().unwrap_or("?");
@@ -320,12 +416,22 @@ fn transcript(m: &Value, from: u64, to: u64) -> (String, String) {
     (jsonl, text)
 }
 
-/// A board's changes, each with the line it followed and the operations drawn for that line.
-fn steps_jsonl(m: &Value, steps: &[Value]) -> String {
+/// A board's changes, each with the line it followed and the operations drawn for that line; in the last minutes
+/// only those made within `from..to`, each by how many things it touched rather than with them or its line.
+fn steps_jsonl(m: &Value, steps: &[Value], from: u64, to: u64, whole: bool) -> String {
     let lines = m["lines"].as_array().map(Vec::as_slice).unwrap_or_default();
     let mut out = String::new();
     for (i, step) in steps.iter().enumerate() {
         let after = step["line"].as_u64().map(|n| n as usize);
+        if !whole {
+            if !ms_at(&step["t"]).is_some_and(|t| (from..=to).contains(&t)) {
+                continue;
+            }
+            let row = json!({ "step": i, "t": step["t"], "when": ms_at(&step["t"]).map(iso), "from": step["from"].as_array().map(|f| f.iter().filter_map(Value::as_u64).collect::<Vec<_>>()), "edit": step["edit"].as_u64(), "after_line": after.and_then(|n| n.checked_sub(1)), "touched": touched(&step["d"]) });
+            out.push_str(&row.to_string());
+            out.push('\n');
+            continue;
+        }
         let said = after.and_then(|n| n.checked_sub(1)).and_then(|n| lines.get(n));
         let row = json!({
             "step": i,
@@ -349,21 +455,36 @@ fn steps_jsonl(m: &Value, steps: &[Value]) -> String {
 fn entries(input: &Input, options: &Options) -> Vec<Entry> {
     let m = &input.meeting;
     let id = m["id"].as_str().unwrap_or_default();
+    let options = &options.allowed(m);
+    let whole = options.whole();
     let (from, to) = range(input, options);
     let mut out = vec![];
-    let mut meeting = m.clone();
-    redact::json(&mut meeting);
-    out.push(Entry::text("meeting/meeting.json", serde_json::to_string_pretty(&meeting).unwrap_or_default()));
+    if whole {
+        let mut meeting = m.clone();
+        redact::json(&mut meeting);
+        out.push(Entry::text("meeting/meeting.json", serde_json::to_string_pretty(&meeting).unwrap_or_default()));
+    }
     let mut settings = input.settings.clone();
+    if let Some(map) = settings.as_object_mut().filter(|_| !whole) {
+        for (key, value) in map.iter_mut() {
+            let offered = PLAIN_SETTINGS.iter().find(|(k, _)| *k == key.as_str()).map(|(_, offered)| *offered);
+            if !offered.is_some_and(|offered| value.as_str().map_or(!value.is_array() && !value.is_object(), |v| offered.contains(&v))) {
+                quiet(value);
+            }
+        }
+    }
     redact::json(&mut settings);
     out.push(Entry::text("meeting/settings.json", serde_json::to_string_pretty(&settings).unwrap_or_default()));
-    let (jsonl, text) = transcript(m, from, to);
+    let (jsonl, text) = transcript(m, from, to, whole);
     out.push(Entry::text("transcript/transcript.jsonl", jsonl));
     out.push(Entry::text("transcript/transcript.txt", text));
     let graphs = all_graphs(m);
     for (i, steps) in all_steps(m).iter().enumerate() {
         let n = i + 1;
-        out.push(Entry::text(format!("board/page-{n}/steps.jsonl"), steps_jsonl(m, steps)));
+        out.push(Entry::text(format!("board/page-{n}/steps.jsonl"), steps_jsonl(m, steps, from, to, whole)));
+        if !whole {
+            continue;
+        }
         let graph = graphs.get(i).cloned().unwrap_or(Value::Null);
         out.push(Entry::text(format!("board/page-{n}/annotations.json"), serde_json::to_string_pretty(&graph["annotations"]).unwrap_or_default()));
         out.push(Entry::text(format!("board/page-{n}/graph.json"), serde_json::to_string_pretty(&graph).unwrap_or_default()));
@@ -376,7 +497,7 @@ fn entries(input: &Input, options: &Options) -> Vec<Entry> {
             }
         }
     }
-    let events = events(input, id, from, to, options.prompts);
+    let events = events(input, id, from, to, options);
     let mut consolidations = String::new();
     let mut redraws = String::new();
     let mut kept = String::new();
@@ -399,11 +520,15 @@ fn entries(input: &Input, options: &Options) -> Vec<Entry> {
         kept.push_str(&event.to_string());
         kept.push('\n');
     }
-    out.push(Entry::text("board/consolidations.jsonl", consolidations));
-    out.push(Entry::text("board/redraws.jsonl", redraws));
+    // Whole boards: in the last minutes there are none, the timeline keeps their sizes.
+    if whole {
+        out.push(Entry::text("board/consolidations.jsonl", consolidations));
+        out.push(Entry::text("board/redraws.jsonl", redraws));
+    }
     out.push(Entry::text("events/events.jsonl", kept));
     out.push(Entry::text("logs/app.log", log(input, from, to)));
-    for (name, path) in &input.configs {
+    // Settings files may hold words of the person's own, a glossary or a prompt: summed up in settings.json instead.
+    for (name, path) in input.configs.iter().filter(|_| whole) {
         if path.metadata().map_or(true, |m| !m.is_file() || m.len() > CONFIG_LIMIT) {
             continue;
         }
@@ -412,15 +537,16 @@ fn entries(input: &Input, options: &Options) -> Vec<Entry> {
     }
     if options.audio {
         if let Some(dir) = &input.meeting_dir {
+            let mut taken = std::collections::HashSet::new();
             for a in m["audio"].as_array().map(Vec::as_slice).unwrap_or_default() {
-                let (Some(file), Some(start)) = (a["file"].as_str(), ms_at(&a["start"])) else { continue };
-                let end = start + ms_at(&a["ms"]).unwrap_or(0);
-                // Only plain file names: nothing from outside the meeting's folder.
-                if file.contains(['/', '\\']) || file.starts_with('.') || end < from || start > to {
+                let Some(file) = a["file"].as_str() else { continue };
+                // Only plain file names, each once, and a file itself rather than a link: nothing from outside the
+                // meeting's folder.
+                if file.contains(['/', '\\']) || file.starts_with('.') || !taken.insert(file) {
                     continue;
                 }
                 let path = dir.join(file);
-                if path.is_file() {
+                if path.symlink_metadata().is_ok_and(|m| m.is_file()) && std::fs::File::open(&path).is_ok() {
                     out.push(Entry { path: format!("audio/{file}"), body: Body::File(path) });
                 }
             }
@@ -437,14 +563,27 @@ fn entries(input: &Input, options: &Options) -> Vec<Entry> {
 
 fn manifest(input: &Input, options: &Options, entries: &[Entry]) -> String {
     let m = &input.meeting;
+    let asked = *options;
+    let options = &options.allowed(m);
     let (from, to) = range(input, options);
+    let mut left_out = vec![];
+    if asked.audio && !options.audio {
+        left_out.push(if asked.whole() { "audio: part of the sound was kept out of the meeting (hushed)" } else { "audio: only with the whole meeting" });
+    }
+    if asked.prompts && !options.prompts {
+        left_out.push("prompts: only with the whole meeting");
+    }
+    if !options.whole() {
+        left_out.push("the last minutes alone: not the meeting as kept, its title, the boards as they are or look, whole boards of a rewrite, settings files, sound, the model's words; events keep their kind, times, sizes and whether they failed; settings only the choices the app offers, the rest as its length");
+    }
+    let title = if options.whole() { m["title"].clone() } else { Value::Null };
     let mut manifest = json!({
         "format": 1,
         "made": iso(input.now_ms),
         "environment": input.environment,
         "meeting": {
             "id": m["id"],
-            "title": m["title"],
+            "title": title,
             "created": ms_at(&m["createdAt"]).map(iso),
             "updated": ms_at(&m["updatedAt"]).map(iso),
             "lines": m["lines"].as_array().map_or(0, Vec::len),
@@ -453,6 +592,7 @@ fn manifest(input: &Input, options: &Options, entries: &[Entry]) -> String {
         },
         "range": { "from": from, "to": to, "from_iso": iso(from), "to_iso": iso(to) },
         "options": { "audio": options.audio, "prompts": options.prompts, "last_minutes": options.last_minutes },
+        "left_out": left_out,
         "models": input.models.iter().map(ModelFile::json).collect::<Vec<_>>(),
         "contents": entries.iter().map(|e| json!({ "path": e.path, "bytes": e.size() })).collect::<Vec<_>>(),
     });
@@ -531,6 +671,8 @@ mod tests {
     use std::io::Read;
 
     const KEY: &str = "sk-live-0123456789abcdefSECRET";
+    /// Everything asked for, of the whole meeting: as a person turns it on.
+    const ALL: Options = Options { audio: true, prompts: true, last_minutes: None };
     const PASSWORD: &str = "pr0xy-pa55word!";
 
     fn scratch(name: &str) -> PathBuf {
@@ -635,7 +777,7 @@ mod tests {
         let dir = scratch("whole");
         let (input, t0) = sample(&dir);
         let out = dir.join("out.zip");
-        let written = write(&input, &Options::default(), &out).unwrap();
+        let written = write(&input, &ALL, &out).unwrap();
         // To look at one, or try `alcyo-tools diag` on it.
         if let Some(keep) = std::env::var_os("ALCYO_KEEP_SAMPLE_BUNDLE") {
             std::fs::copy(&out, keep).unwrap();
@@ -655,7 +797,7 @@ mod tests {
         assert_eq!(events.lines().count(), 21, "this meeting's 20 requests and its consolidation; another meeting's and another time's left out");
         assert!(events.contains("\"before_nodes\":3") && !events.contains("\"before\":"), "the timeline keeps the size of a consolidation, not the board");
         assert!(text_of(&files, "board/consolidations.jsonl").contains("\"before\":{\"nodes\":[1,2,3]}"));
-        assert!(events.contains("prompt 0"), "prompts go in by default");
+        assert!(events.contains("prompt 0"), "prompts go in when asked for");
         assert_eq!(text_of(&files, "transcript/transcript.jsonl").lines().count(), 20);
         let log = text_of(&files, "logs/app.log");
         assert!(log.starts_with(LOG_NOTE) && log.contains(&format!("{} (6 characters)\n  goes on (9 characters)\n", iso(t0 + 3 * 60_000))), "{log}");
@@ -672,7 +814,7 @@ mod tests {
     fn no_secret_is_anywhere_in_a_bundle() {
         let dir = scratch("secrets");
         let (input, _) = sample(&dir);
-        for options in [Options::default(), Options { audio: false, prompts: false, last_minutes: Some(5) }] {
+        for options in [ALL, Options { audio: false, prompts: false, last_minutes: Some(5) }] {
             let out = dir.join("out.zip");
             write(&input, &options, &out).unwrap();
             let raw = std::fs::read(&out).unwrap();
@@ -682,6 +824,10 @@ mod tests {
                 }
             }
             let files = read_all(&out);
+            if !options.whole() {
+                assert!(!files.iter().any(|(n, _)| n.starts_with("config/")), "the last minutes take no settings file");
+                continue;
+            }
             let config: Value = serde_json::from_str(text_of(&files, "config/remote.json")).unwrap();
             assert_eq!(config["apiKey"], "set (30 characters, sk…ET)", "whether it is set, and its ends");
             assert_eq!(config["proxyPassword"], "set (15 characters, pr…d!)");
@@ -708,7 +854,7 @@ mod tests {
         assert!(events.contains("\"ms\":915"), "sizes and times stay");
         assert!(!files.iter().any(|(n, _)| n.starts_with("audio/")));
         assert!(!text_of(&files, "logs/app.log").contains("line 3\n"));
-        assert_eq!(text_of(&files, "board/page-1/steps.jsonl").lines().count(), 20, "the board's whole record stays, to replay it");
+        assert_eq!(text_of(&files, "board/page-1/steps.jsonl").lines().count(), 5, "the board's changes of those minutes");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -744,7 +890,7 @@ mod tests {
         }
         log += &format!("{words}\n{} {words}}}\n", iso(t + 5));
         std::fs::write(&app, log).unwrap();
-        for options in [Options::default(), Options { audio: false, prompts: false, last_minutes: None }] {
+        for options in [ALL, Options::default()] {
             for meeting in ["m-1", "m-2"] {
                 input.meeting["id"] = json!(meeting);
                 let out = dir.join("out.zip");
@@ -790,9 +936,144 @@ mod tests {
         let dir = scratch("estimate");
         let (input, _) = sample(&dir);
         let out = dir.join("out.zip");
-        let written = write(&input, &Options::default(), &out).unwrap();
-        let estimate = estimate(&input, &Options::default());
+        let written = write(&input, &ALL, &out).unwrap();
+        let estimate = estimate(&input, &ALL);
         assert!(estimate > written.bytes / 4 && estimate < written.bytes * 4, "{estimate} for {}", written.bytes);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ci371's case: a meeting with a hushed second, the last 5 minutes asked for with the sound and the prompts on.
+    /// Nothing from before those minutes goes in, in any file, nor the sound or the model's words; what was said in
+    /// them does, as do the sizes and times around it.
+    #[test]
+    fn the_last_minutes_hold_those_minutes_alone() {
+        let dir = scratch("window");
+        let (mut input, t0) = sample(&dir);
+        let minute = 60_000;
+        // As short and plain as a name, a number or an error code can be.
+        let (outside, inside) = ("OutsideWord9", "INSIDE-MARK");
+        // The window: from five minutes before the last change, 19 minutes and a second in.
+        let from = t0 + 14 * minute + 1000;
+        let m = &mut input.meeting;
+        m["title"] = json!(format!("title {outside}"));
+        m["hushed"] = json!([[t0 + 17 * minute, t0 + 17 * minute + 1000]]);
+        m["lines"][3]["text"] = json!(format!("line 3 {outside}"));
+        m["lines"][17]["text"] = json!(format!("line 17 {inside}"));
+        m["lines"][16]["ops"] = json!(format!("N 「{outside}」\nE 「a」 「b」"));
+        m["lines"][18]["failed"] = json!(outside);
+        m["lines"][18]["edited"] = json!({ outside: 1 });
+        let lines = m["lines"].as_array_mut().unwrap();
+        lines.push(json!({ "text": format!("just before {outside}"), "speaker": "A", "at": from - 1 }));
+        lines.push(json!({ "text": format!("just in {inside}"), "speaker": "A", "at": from }));
+        lines.push(json!({ "text": format!("no time {outside}") }));
+        for steps in ["/pages/0/steps", "/steps"] {
+            let steps = m.pointer_mut(steps).unwrap();
+            steps[3]["d"] = json!({ "nodes": { "set": [{ "id": "n3", "label": outside }] } });
+            steps[18]["d"] = json!({ "nodes": { "set": [{ "id": "n3", "label": outside }, { "id": "n18", "label": outside }] } });
+        }
+        m["pages"][0]["graph"] = json!({ "nodes": [{ "id": "n3", "label": outside }], "annotations": [] });
+        input.boards = vec![Board { png: Some(outside.as_bytes().to_vec()), svg: Some(format!("<svg>{outside}</svg>")) }];
+        std::fs::write(input.meeting_dir.as_ref().unwrap().join("audio-1.opus"), format!("OggS {outside}")).unwrap();
+        let config = dir.join("glossary.txt");
+        std::fs::write(&config, outside).unwrap();
+        input.configs.push(("glossary.txt".into(), config));
+        for key in ["proxy_user", "input", "remote_model", "speech_language", "appearance"] {
+            input.settings[key] = json!(outside);
+        }
+        // A service of one's own is named by its host.
+        input.settings["remote_base_url"] = json!(format!("https://{outside}.example/v1"));
+        input.settings["remote_provider"] = json!(format!("{outside}.example"));
+        input.settings["remote_api"] = json!("openai");
+        input.settings["proxy"] = json!({ outside: [outside] });
+        let stamp = day(t0).unwrap().format("%Y%m%d").to_string();
+        let events = input.logs.join(format!("events-{stamp}.jsonl"));
+        let mut kept = std::fs::read_to_string(&events).unwrap();
+        for (kind, fields) in [
+            ("speech.engine", json!({ "note": format!("{inside} said"), "model": "sense-voice.v2", "ms": 7001 })),
+            ("board.consolidate", json!({ "before": { "nodes": [{ "label": outside }] }, "after": { "nodes": [] }, "ms": 7002, "owned": true })),
+            ("board.tidy_said", json!({ "said": format!("\"{outside}\""), "ms": 7003, "owned": true })),
+            ("audio.route", json!({ "reason": outside, "error": outside, outside: true, "ms": 7004 })),
+        ] {
+            kept += &(crate::record(kind, fields, Some("m-1"), t0 + 18 * minute, 0.0) + "\n");
+        }
+        // Just before the minutes, and after the meeting's end: neither is of them.
+        kept += &(crate::record("speech.engine", json!({ "note": outside }), Some("m-1"), from - 1, 0.0) + "\n");
+        kept += &(crate::record("speech.engine", json!({ "note": outside }), Some("m-1"), from + 5 * minute + 1, 0.0) + "\n");
+        std::fs::write(&events, kept).unwrap();
+        let out = dir.join("out.zip");
+        write(&input, &Options { audio: true, prompts: true, last_minutes: Some(5) }, &out).unwrap();
+        let files = read_all(&out);
+        for (name, bytes) in &files {
+            assert!(!String::from_utf8_lossy(bytes).contains(outside), "from outside the minutes, in {name}");
+        }
+        let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
+        for name in ["meeting/meeting.json", "board/page-1/graph.json", "board/page-1/annotations.json", "board/page-1/final.png", "board/page-1/final.svg", "board/consolidations.jsonl", "board/redraws.jsonl", "config/remote.json", "config/glossary.txt", "audio/audio-1.opus"] {
+            assert!(!names.contains(&name), "{name} in {names:?}");
+        }
+        let transcript: Vec<Value> = text_of(&files, "transcript/transcript.jsonl").lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(transcript.iter().map(|l| l["index"].as_u64().unwrap()).collect::<Vec<_>>(), [15, 16, 17, 18, 19, 21], "the minutes' lines, from the first moment of them; none of no time");
+        assert_eq!(transcript[1]["ops"], 2, "what was drawn for a line, as how many operations");
+        assert!(text_of(&files, "transcript/transcript.txt").contains(&format!("line 17 {inside}")) && text_of(&files, "transcript/transcript.txt").contains(&format!("just in {inside}")));
+        let steps: Vec<Value> = text_of(&files, "board/page-1/steps.jsonl").lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(steps.iter().map(|s| s["step"].as_u64().unwrap()).collect::<Vec<_>>(), [15, 16, 17, 18, 19]);
+        assert!(steps[3]["touched"] == 2 && steps[3].get("d").is_none() && steps[3].get("line_text").is_none() && steps[3]["after_line"] == 18, "how many things a change touched, not them");
+        assert_eq!((transcript[3]["failed"].as_bool(), transcript[3]["edited"].as_bool()), (Some(true), Some(true)), "marks as yes or no");
+        let events: Vec<Value> = text_of(&files, "events/events.jsonl").lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let at = |ms: u64| events.iter().find(|e| e["ms"] == ms).unwrap_or_else(|| panic!("no event of {ms} ms"));
+        assert!(at(7001).get("note").is_none() && at(7001).get("model").is_none() && at(7001)["text_left_out"] == true, "only what is measured");
+        let keys: std::collections::BTreeSet<&str> = at(7004).as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, ["error", "kind", "meeting", "mono", "ms", "t", "text_left_out"].into(), "a failure stays one, as its length");
+        assert_eq!(at(7004)["error"], "(12 characters)");
+        assert!(at(7002)["before_nodes"] == 1 && at(7002).get("before").is_none());
+        assert!(events.iter().all(|e| (from..=from + 5 * minute).contains(&e["t"].as_u64().unwrap())) && !events.iter().any(|e| e.get("prompt").is_some()));
+        let settings: Value = serde_json::from_str(text_of(&files, "meeting/settings.json")).unwrap();
+        assert_eq!((settings["participants"].as_u64(), settings["listen"].as_str(), settings["remote_api"].as_str()), (Some(2), Some("microphone"), Some("openai")), "the app's own choices as they are");
+        assert_eq!((settings["input"].as_str(), settings["speech_language"].as_str(), settings["remote_provider"].as_str()), (Some("(12 characters)"), Some("(12 characters)"), Some("(20 characters)")), "anything else as its length");
+        let manifest: Value = serde_json::from_str(text_of(&files, "manifest.json")).unwrap();
+        assert_eq!(manifest["options"], json!({ "audio": false, "prompts": false, "last_minutes": 5 }), "what went in, not what was asked");
+        assert_eq!((manifest["range"]["from"].as_u64(), manifest["range"]["to"].as_u64()), (Some(from), Some(from + 5 * minute)), "to the meeting's end, no further");
+        assert!(manifest["meeting"]["title"].is_null() && manifest["left_out"].as_array().unwrap().len() == 3, "{manifest}");
+        // The same meeting, the whole of it and everything asked for: all of it, but the sound, part of which was
+        // kept out of the meeting.
+        write(&input, &ALL, &out).unwrap();
+        let files = read_all(&out);
+        let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
+        assert!(names.contains(&"meeting/meeting.json") && names.contains(&"board/page-1/final.png") && !names.contains(&"audio/audio-1.opus"), "{names:?}");
+        assert!(text_of(&files, "transcript/transcript.txt").contains(&format!("line 3 {outside}")) && text_of(&files, "events/events.jsonl").contains("prompt 3"));
+        let manifest: Value = serde_json::from_str(text_of(&files, "manifest.json")).unwrap();
+        assert_eq!(manifest["options"], json!({ "audio": false, "prompts": true, "last_minutes": null }));
+        assert!(manifest["left_out"][0].as_str().unwrap().contains("hushed"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The sound goes only when asked for, of the whole meeting, none of it kept out: each file once, and only a file
+    /// of the meeting's folder itself.
+    #[test]
+    fn the_sound_goes_only_when_asked_for_and_safe() {
+        let dir = scratch("sound");
+        let (mut input, t0) = sample(&dir);
+        let out = dir.join("out.zip");
+        let sound = |input: &Input, options: &Options| -> Vec<String> {
+            write(input, options, &out).unwrap();
+            read_all(&out).into_iter().map(|(n, _)| n).filter(|n| n.starts_with("audio/")).collect()
+        };
+        assert!(sound(&input, &Options::default()).is_empty(), "off unless asked for");
+        assert!(!text_of(&read_all(&out), "events/events.jsonl").contains("prompt 0"), "the model's words too");
+        input.meeting["audio"].as_array_mut().unwrap().push(json!({ "file": "audio-1.opus", "start": t0 + 1, "ms": 1 }));
+        #[cfg(unix)]
+        {
+            std::fs::write(dir.join("elsewhere.opus"), b"OggS").unwrap();
+            std::os::unix::fs::symlink(dir.join("elsewhere.opus"), input.meeting_dir.as_ref().unwrap().join("audio-2.opus")).unwrap();
+            input.meeting["audio"].as_array_mut().unwrap().push(json!({ "file": "audio-2.opus", "start": t0, "ms": 1 }));
+        }
+        assert_eq!(sound(&input, &ALL), ["audio/audio-1.opus"], "a file named twice goes once; a link stays out");
+        assert!(sound(&input, &Options { last_minutes: Some(30), ..ALL }).is_empty(), "the whole meeting's only");
+        input.meeting["hushed"] = json!([[t0 + 1000, t0 + 2000]]);
+        assert!(sound(&input, &ALL).is_empty(), "never with a stretch kept out");
+        let mut chosen = ALL;
+        chosen.choose_time(Some(5));
+        chosen.choose_time(None);
+        assert_eq!(chosen, Options::default(), "a window takes them off; back to the whole, they are asked for again");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
