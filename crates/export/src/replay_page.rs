@@ -236,9 +236,9 @@ fn html_text(text: &str) -> String {
 /// The page's own words, in the meeting's interface language.
 fn words(english: bool) -> Value {
     if english {
-        json!({ "play": "Play", "pause": "Pause", "end": "Skip to end", "replay": "Alcyo replay", "summary": "Summary", "transcript": "Transcript", "count": "{} lines", "board": "Board", "boardN": "Board {}", "live": "Live", "lost": "Reconnecting…", "ended": "Sharing has stopped", "position": "Replay position", "steps": "Step {at} of {n}", "timeOf": "{now} of {all}", "speed": "Speed {}×" })
+        json!({ "play": "Play", "pause": "Pause", "end": "Skip to end", "replay": "Alcyo replay", "summary": "Summary", "transcript": "Transcript", "count": "{} lines", "board": "Board", "boardN": "Board {}", "live": "Live", "lost": "Reconnecting…", "ended": "Sharing has stopped", "position": "Replay position", "steps": "Step {at} of {n}", "timeOf": "{now} of {all}", "speed": "Speed {}×", "look": "Follow this step", "whole": "Whole board" })
     } else {
-        json!({ "play": "播放", "pause": "暂停", "end": "跳到结尾", "replay": "Alcyo 回放", "summary": "摘要", "transcript": "会议记录", "count": "{} 句", "board": "板书", "boardN": "第 {} 张板", "live": "直播中", "lost": "正在重新连接…", "ended": "已停止共享", "position": "回放进度", "steps": "第 {at} / {n} 步", "timeOf": "{now}，共 {all}", "speed": "速度 {}×" })
+        json!({ "play": "播放", "pause": "暂停", "end": "跳到结尾", "replay": "Alcyo 回放", "summary": "摘要", "transcript": "会议记录", "count": "{} 句", "board": "板书", "boardN": "第 {} 张板", "live": "直播中", "lost": "正在重新连接…", "ended": "已停止共享", "position": "回放进度", "steps": "第 {at} / {n} 步", "timeOf": "{now}，共 {all}", "speed": "速度 {}×", "look": "看这一步", "whole": "全览" })
     }
 }
 
@@ -747,6 +747,42 @@ mod tests {
                     assert!((p[0] - q[0]).abs() <= 0.16 && (p[1] - q[1]).abs() <= 0.16, "piece {i}: {p:?}, kept at {q:?}");
                 }
             }
+        }
+    }
+
+    /// Following a long board's steps (an experiment): a step's new writing is the pieces whose drawing no earlier
+    /// frame showed. A row moved down by one put above it is a piece put down elsewhere with a drawing already shown,
+    /// so it is never taken for new; the row put in is. Offered only as the page decides, hidden until then, in both
+    /// languages, the whole view staying the first.
+    #[test]
+    fn a_step_s_new_writing_is_what_no_earlier_frame_drew() {
+        let board = board_data(&moving_page(), &mut glyphs(), None);
+        let (pieces, frames) = (board["pieces"].as_array().unwrap(), board["frames"].as_array().unwrap());
+        let shape = |i: &Value| pieces[i.as_u64().unwrap() as usize][3].as_u64().unwrap();
+        let mut seen = std::collections::HashSet::new();
+        let (mut moved, mut new) = (0, vec![]);
+        for (f, frame) in frames.iter().enumerate() {
+            let before: Vec<&Value> = f.checked_sub(1).map_or(vec![], |b| frames[b]["p"].as_array().unwrap().iter().collect());
+            let mut fresh = 0;
+            for i in frame["p"].as_array().unwrap() {
+                if seen.insert(shape(i)) {
+                    fresh += 1;
+                } else if !before.contains(&i) {
+                    moved += 1;
+                }
+            }
+            new.push(fresh);
+        }
+        assert!(moved > 0, "a row moved down is drawn again with the drawing it had");
+        assert!(new[1] > 0 && new[0] == 0, "the first step's writing is new, the empty board's nothing: {new:?}");
+        let look = &TEMPLATE[TEMPLATE.find("function canFollow").unwrap()..];
+        let look = &look[..look.find("\n  }\n").unwrap()];
+        assert!(look.contains("LIVE || b.page") && look.contains("READABLE / 2"), "{look}");
+        assert!(TEMPLATE.contains("const READABLE = 0.9, MARGIN = 24"));
+        assert!(TEMPLATE.contains(r#"<button id="look" type="button" aria-pressed="false" hidden></button>"#), "hidden until offered");
+        assert!(TEMPLATE.contains("let following = false"), "the whole view first");
+        for (english, look, whole) in [(true, "Follow this step", "Whole board"), (false, "看这一步", "全览")] {
+            assert_eq!((words(english)["look"].as_str(), words(english)["whole"].as_str()), (Some(look), Some(whole)));
         }
     }
 

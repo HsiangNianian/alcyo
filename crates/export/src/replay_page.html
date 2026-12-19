@@ -18,6 +18,7 @@ header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 16px;
 #meta{color:var(--muted);font-size:12px;white-space:nowrap}
 #status{font-size:12px;white-space:nowrap;color:var(--muted)}#status.on{color:#b3261e}#status.on::before{content:"● "}
 #pages{margin-left:auto;display:flex;gap:4px;overflow-x:auto;flex-shrink:0;max-width:50%}
+#look{flex-shrink:0}#look[hidden]{display:none}
 main{display:flex;flex-direction:column;min-width:0;min-height:0}
 #board{flex:1;min-height:0;width:100%;display:block;background:var(--paper);touch-action:none;cursor:grab}
 #bar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--line)}
@@ -44,11 +45,12 @@ aside p{margin:2px 0}
 @media (max-width:800px){#app{grid-template:48px minmax(0,3fr) minmax(0,2fr)/minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--line)}#meta{display:none}}
 @media (max-width:600px){#bar{flex-wrap:wrap;row-gap:4px}#seek{order:-1;flex:1 0 100%}#time{margin-right:auto}}
 @media (pointer:coarse){#bar button{min-height:44px;min-width:44px}#seek{height:44px}}
+@media (pointer:coarse){#look{min-height:44px}}
 </style>
 </head>
 <body>
 <div id="app">
-<header><span id="title"></span><span id="meta"></span><span id="status" hidden></span><nav id="pages"></nav></header>
+<header><span id="title"></span><span id="meta"></span><span id="status" hidden></span><nav id="pages"></nav><button id="look" type="button" aria-pressed="false" hidden></button></header>
 <main>
 <svg id="board" xmlns="http://www.w3.org/2000/svg" role="img"><g id="sheet"></g><g id="under" style="mix-blend-mode:multiply"></g><g id="ink"></g></svg>
 <div id="bar"><button id="toggle" type="button"></button><input id="seek" type="range" min="0" step="1"><span id="time"></span><button id="speed" type="button"></button><button id="end" type="button"></button></div>
@@ -183,6 +185,7 @@ aside p{margin:2px 0}
       inkLayer.replaceChildren(); underLayer.replaceChildren(); shown = new Map(); pictures = new Map()
       for (const index of want) drawPiece(index)
     }
+    if (following) lookAtStep()
   }
 
   function waitBefore(step) {
@@ -191,6 +194,64 @@ aside p{margin:2px 0}
     if (step <= 0) return 300
     const gap = step < frames.length - 1 ? frames[step + 1].t - frames[step].t : 0
     return Math.min(Math.max(gap, 900), 3000) / speed
+  }
+
+  /* Following the steps on a board too big to read whole: each step's new writing shown at the app's reading size,
+     the rest of the board around it. Offered only for a long board with no page under it, not shared live, whose
+     whole view leaves its writing too small; chosen, it follows playing and the slider until the board is moved by
+     hand or another board is turned to; Whole board goes back to the whole view. */
+  const READABLE = 0.9, MARGIN = 24
+  let following = false
+  /* Each piece of a board new at its frame: one whose drawing no earlier frame showed. A row moved down is a piece
+     put somewhere else with a drawing already shown, so it is not new; worked out once for a board, when asked. */
+  const freshOf = new WeakMap()
+  function fresh(b) {
+    if (freshOf.has(b)) return freshOf.get(b)
+    const seen = new Set(), out = b.frames.map((f) => f.p.filter((i) => { const s = b.pieces[i][3]; if (seen.has(s)) return false; seen.add(s); return true }))
+    freshOf.set(b, out)
+    return out
+  }
+  function canFollow() {
+    const b = board(), rect = svg.getBoundingClientRect()
+    if (LIVE || b.page || b.frames.length < 2 || !b.pieces.length || !rect.width || !rect.height) return false
+    return Math.min(rect.width / b.box[2], rect.height / b.box[3]) < READABLE / 2
+  }
+  /* Where the latest new writing still on the board is, in board coordinates, from the few pieces it is. */
+  function stepBox() {
+    const all = fresh(board())
+    for (let f = at; f >= 1; f--) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+      for (const i of all[f]) {
+        const group = shown.get(i)
+        if (!group) continue
+        const piece = board().pieces[i], r = group.getBBox()
+        x0 = Math.min(x0, piece[4] + r.x); y0 = Math.min(y0, piece[5] + r.y)
+        x1 = Math.max(x1, piece[4] + r.x + r.width); y1 = Math.max(y1, piece[5] + r.y + r.height)
+      }
+      if (x0 < x1) return [x0, y0, x1 - x0, y1 - y0]
+    }
+    return null
+  }
+  function lookAtStep() {
+    const box = stepBox(), rect = svg.getBoundingClientRect()
+    if (!box || !rect.width) return
+    const w = rect.width / READABLE, h = rect.height / READABLE, m = MARGIN / READABLE
+    const x = box[2] + 2 * m <= w ? box[0] + box[2] / 2 - w / 2 : box[0] - m
+    const y = box[3] + 2 * m <= h ? box[1] + box[3] / 2 - h / 2 : box[1] - m
+    view = [x, y, w, h]
+    showView(true)
+  }
+  function showLook() {
+    const button = $('look'), offered = canFollow()
+    if (!offered && following) { following = false; view = null; showView(true) }
+    button.hidden = !offered
+    button.textContent = following || view ? W.whole : W.look
+    button.setAttribute('aria-pressed', String(following))
+  }
+  function stopFollowing() {
+    if (!following) return
+    following = false
+    showLook()
   }
 
   /* The view, once a frame however many wheel or drag events came in it; at once when the board changes. */
@@ -252,6 +313,7 @@ aside p{margin:2px 0}
     $('toggle').textContent = playing ? W.pause : W.play
     $('speed').textContent = speed + '×'
     $('speed').setAttribute('aria-label', W.speed.replace('{}', speed))
+    showLook()
     if (sound) {
       const whole = length()
       $('bar').hidden = false
@@ -291,6 +353,7 @@ aside p{margin:2px 0}
       page = on
       at = reached
       view = null
+      following = false
       showAll()
     } else if (reached !== at) {
       const step = !jumped && reached === at + 1
@@ -365,6 +428,7 @@ aside p{margin:2px 0}
     at = total()
     playing = false
     view = null
+    following = false
     clearTimeout(timer)
     showAll()
   }
@@ -411,6 +475,7 @@ aside p{margin:2px 0}
     const x = b[0] + (b[2] - rect.width * scale) / 2 + (cx - rect.left) * scale
     const y = b[1] + (b[3] - rect.height * scale) / 2 + (cy - rect.top) * scale
     view = [x - (x - b[0]) * factor, y - (y - b[1]) * factor, b[2] * factor, b[3] * factor]
+    stopFollowing()
     showView()
   }
   svg.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.0015), e.clientX, e.clientY) }, { passive: false })
@@ -425,6 +490,7 @@ aside p{margin:2px 0}
       const b = (view || board().box).slice(), rect = svg.getBoundingClientRect()
       const scale = Math.max(b[2] / rect.width, b[3] / rect.height)
       view = [b[0] - (e.clientX - last[0]) * scale, b[1] - (e.clientY - last[1]) * scale, b[2], b[3]]
+      stopFollowing()
       showView()
     } else if (touches.size === 2) {
       const [a, c] = [...touches.values()], apart = Math.hypot(a[0] - c[0], a[1] - c[1])
@@ -452,6 +518,12 @@ aside p{margin:2px 0}
     sound.addEventListener('loadedmetadata', showBar)
   }
   $('toggle').addEventListener('click', toggle)
+  $('look').addEventListener('click', () => {
+    if (following || view) { following = false; view = null; showView(true) }
+    else { following = true; lookAtStep() }
+    showLook()
+  })
+  addEventListener('resize', () => { if (following) lookAtStep(); showLook() })
   $('end').addEventListener('click', toEnd)
   $('speed').addEventListener('click', () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; if (sound) sound.playbackRate = speed; showBar(); schedule() })
   seekBar.addEventListener('input', () => (sound ? hear(Number(seekBar.value) / 10) : seek(Number(seekBar.value), true, true)))
