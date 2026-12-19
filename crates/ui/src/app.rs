@@ -5496,6 +5496,10 @@ impl Workbench {
             };
             let target = path.clone();
             let written = cx.background_executor().spawn(async move { alcyo_audio::keep::wav::write_wav(&files, &hushed, &target, &own.iter().map(PathBuf::as_path).collect::<Vec<_>>()) }).await;
+            // The place held is let go whether or not the window is still there to say so.
+            if claimed && written.is_err() {
+                let_go(&path);
+            }
             let _ = this.update(cx, |this, cx| {
                 let result = match written {
                     Ok(_) => {
@@ -5503,11 +5507,14 @@ impl Workbench {
                         Exported::Saved { path, text_left_out: false }
                     }
                     Err(error) => {
+                        // The details only in the log; a piece of the recording said by its number in the window's
+                        // language.
                         eprintln!("export failed: {error:#}");
-                        if claimed {
-                            let_go(&path);
-                        }
-                        Exported::Failed(format!("{error:#}"))
+                        Exported::Failed(match error.downcast_ref::<alcyo_audio::keep::wav::PieceError>() {
+                            Some(alcyo_audio::keep::wav::PieceError::Missing(part)) => crate::ta!("wav-part-missing", part = *part),
+                            Some(alcyo_audio::keep::wav::PieceError::Damaged(part)) => crate::ta!("wav-part-damaged", part = *part),
+                            None => format!("{error:#}"),
+                        })
                     }
                 };
                 this.finish_export(made_for, Some(result), cx);
@@ -5597,6 +5604,9 @@ impl Workbench {
                     anyhow::Ok(output.text_left_out)
                 })
                 .await;
+            if claimed && written.is_err() {
+                let_go(&path);
+            }
             let _ = this.update(cx, |this, cx| {
                 let result = match written {
                     Ok(text_left_out) => {
@@ -5605,9 +5615,6 @@ impl Workbench {
                     }
                     Err(error) => {
                         eprintln!("export failed: {error:#}");
-                        if claimed {
-                            let_go(&path);
-                        }
                         Exported::Failed(format!("{error:#}"))
                     }
                 };
