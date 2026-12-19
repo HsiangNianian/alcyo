@@ -338,22 +338,27 @@ fn typed_note(t: &str, lower: &str) -> Option<Option<String>> {
 
 /// The one name quoted in `rest` (「」, “” or ""), if there is just one: more, and which is meant is not guessed.
 fn one_quoted(rest: &str) -> Result<Option<String>, ()> {
-    let mut found = vec![];
-    for (open, close) in [('「', '」'), ('“', '”'), ('"', '"')] {
-        let mut from = rest;
-        while let Some((_, after)) = from.split_once(open) {
-            let Some((q, next)) = after.split_once(close) else { break };
-            if !q.trim().is_empty() {
-                found.push(q.trim().to_string());
-            }
-            from = next;
-        }
-    }
-    match found.len() {
-        0 => Ok(None),
-        1 => Ok(found.pop()),
+    let mut found = quoted(rest).into_iter().map(|q| rest[q].trim()).filter(|q| !q.is_empty());
+    match (found.next(), found.next()) {
+        (None, _) => Ok(None),
+        (Some(q), None) => Ok(Some(q.to_string())),
         _ => Err(()),
     }
+}
+
+/// Where the words inside each closed quote in `t` are (「」, “” or ""), as byte ranges: each kind read once through.
+fn quoted(t: &str) -> Vec<std::ops::Range<usize>> {
+    let mut spans = vec![];
+    for (open, close) in [('「', '」'), ('“', '”'), ('"', '"')] {
+        let mut from = 0;
+        while let Some(o) = t[from..].find(open) {
+            let start = from + o + open.len_utf8();
+            let Some(c) = t[start..].find(close) else { break };
+            spans.push(start..start + c);
+            from = start + c + close.len_utf8();
+        }
+    }
+    spans
 }
 
 /// Read a typed request that says to make the circled one topic ("把这两项合为一个主题", "make it one topic") or to
@@ -367,17 +372,19 @@ pub fn typed(text: &str) -> Option<Typed> {
 /// names more than one ("改名为「B」或「C」"): not done, and not for the model either.
 fn read_typed(text: &str) -> Option<Result<Typed, ()>> {
     let t = text.trim();
-    // ASCII only, so each byte stays where it was in `t` and a place found in one is a place in the other.
-    let lower = t.to_ascii_lowercase();
     // A note typed as one, "备注：", "备注 ", "备注…" or "note that…": its words exactly as typed, whatever they say
     // ("备注：不要合并成一个主题", "备注：删掉旧版"), nothing taken off their start or end nor cut short, as speech's words
     // are (note_words would make 说明书 明书). A lead with nothing after it is the card's Note: [`command`] writes it.
-    if let Some(note) = typed_note(t, &lower) {
-        return note.map(|words| Ok(Typed::Note(words)));
+    match typed_note(t, &t.to_ascii_lowercase()) {
+        Some(note) => note.map(|words| Ok(Typed::Note(words))),
+        None => read_asked(t, &unquoted(t)),
     }
-    // What it asks is looked for outside quotes, which hold names (改名为「合为一个主题」); each place in `m` is the
-    // same place in `t`.
-    let m = unquoted(t);
+}
+
+/// [`read_typed`] past a note: one topic or a rename, looked for in `m`, `t` with its quotes blanked ([`unquoted`]),
+/// as quotes hold names (改名为「合为一个主题」); each place in `m` is the same place in `t`.
+fn read_asked(t: &str, m: &str) -> Option<Result<Typed, ()>> {
+    // ASCII only, so each byte stays where it was in `m` and a place found in one is a place in the other.
     let lower_m = m.to_ascii_lowercase();
     let m_chars: Vec<char> = m.chars().collect();
     // Said not to in the clause it is asked in ("不要改名为…", "don't make it one topic"): a name may hold such words
@@ -436,16 +443,21 @@ pub enum Request {
 /// outside quotes, and where its own clause does not say not to; and a removal only when the whole request plainly
 /// says to take all of it off ([`plain_words`]).
 pub fn request(text: &str, pointed: &[String]) -> Request {
-    match read_typed(text) {
+    let t = text.trim();
+    // As read_typed reads it, with the quotes blanked once for all that follows.
+    let note = typed_note(t, &t.to_ascii_lowercase());
+    if let Some(Some(words)) = &note {
+        return Request::Typed(Typed::Note(words.clone()));
+    }
+    let m = unquoted(t);
+    match note.map_or_else(|| read_asked(t, &m), |_| None) {
         Some(Ok(typed)) => return Request::Typed(typed),
         Some(Err(())) => return Request::Unclear,
         None => {}
     }
-    let t = text.trim();
     if pointed.is_empty() || t.is_empty() {
         return Request::Model;
     }
-    let m = unquoted(t);
     // Read on every frame the field is shown (its "goes where" note): a long request is not searched verb by verb,
     // and one speaking of what the card does is left to be put plainly.
     if t.chars().count() > MAX_READ_HERE {
@@ -533,26 +545,27 @@ fn mentions_a_verb(m: &str) -> bool {
     WAYS.iter().any(|w| w.zh.iter().any(|v| m.contains(v)) || w.en.iter().any(|v| spaced.contains(&format!(" {v} "))))
 }
 
-/// `t` with what is quoted in it (「」, “” or "", closed) blanked, each character by one as long in UTF-8, so a place
-/// in one is the same place, in bytes or characters, in the other.
+/// `t` with what is quoted in it ([`quoted`]) blanked, each character by one as long in UTF-8, so a place in one is
+/// the same place, in bytes or characters, in the other. Once through `t`, the quotes in order of where they open,
+/// however many, and however their kinds overlap.
 fn unquoted(t: &str) -> String {
-    let mut spans = vec![];
-    for (open, close) in [('「', '」'), ('“', '”'), ('"', '"')] {
-        let mut from = 0;
-        while let Some(o) = t[from..].find(open) {
-            let start = from + o + open.len_utf8();
-            let Some(c) = t[start..].find(close) else { break };
-            spans.push(start..start + c);
-            from = start + c + close.len_utf8();
-        }
-    }
+    let mut spans = quoted(t);
+    spans.sort_unstable_by_key(|s| s.start);
+    let mut spans = spans.into_iter().peekable();
+    // Blanked up to here: the furthest end of a quote opened by now.
+    let mut until = 0;
     t.char_indices()
-        .map(|(i, c)| match (spans.iter().any(|s| s.contains(&i)), c.len_utf8()) {
-            (false, _) => c,
-            (true, 1) => '_',
-            (true, 2) => '¦',
-            (true, 3) => '□',
-            (true, _) => '\u{1F532}',
+        .map(|(i, c)| {
+            while let Some(s) = spans.next_if(|s| s.start <= i) {
+                until = until.max(s.end);
+            }
+            match (i < until, c.len_utf8()) {
+                (false, _) => c,
+                (true, 1) => '_',
+                (true, 2) => '¦',
+                (true, 3) => '□',
+                (true, _) => '\u{1F532}',
+            }
         })
         .collect()
 }
@@ -671,6 +684,16 @@ mod tests {
         assert_eq!(read(&"整理一下这些".repeat(30)), Request::Model);
         let note = format!("备注：{}", "删除".repeat(100));
         assert_eq!(read(&note), Request::Typed(Typed::Note("删除".repeat(100))));
+        assert_eq!(read("备注"), verb(Verb::Note(None)), "the card's Note, as before");
+        // Quotes: closed ones only, of mixed kinds and overlapping, with emoji round and in them, each place kept.
+        assert_eq!(read("😀把“A😀”和「B」合为一个主题「行😀前」"), topic(Some("行😀前")));
+        assert_eq!(read("合为一个主题「行前检查"), topic(None), "an open quote holds no name");
+        assert_eq!(read("高亮“「删除」”"), verb(Verb::Mark("高亮")));
+        assert_eq!(unquoted("a「b“c」d”e😀「😀」"), "a「_□_□_”e😀「\u{1F532}」", "overlapping kinds, each blank as long as what it stands for");
+        // Thousands of quotes, pasted: read once through, nothing taken from them.
+        let pasted = format!("{}删除", "「删除」".repeat(5_000));
+        assert_eq!(read(&pasted), Request::Unclear);
+        assert_eq!(unquoted(&pasted).len(), pasted.len());
         // As before: renaming, a note's words as typed, one topic named, the card's verbs, the rest for the model.
         assert_eq!(read("改名为「合为一个主题」"), Request::Typed(Typed::Rename("合为一个主题".into())));
         assert_eq!(read("备注：不要删除"), Request::Typed(Typed::Note("不要删除".into())));
