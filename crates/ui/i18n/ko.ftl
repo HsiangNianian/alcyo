@@ -274,6 +274,7 @@ earlier-2 = 이전
 could-not-be-read-and = 읽을 수 없으며 파일은 그대로 둡니다: { $error }
 lib-import-failed = 가져오기 실패
 lib-import-failed-why = 가져오기 실패: { $error }
+import-recording-unreadable = 이 녹음을 읽을 수 없습니다. 재생되는지 확인하거나 WAV로 변환해 다시 시도하세요.
 delete-this-pinned-meeting = 고정된 이 회의를 삭제할까요?
 unpin = 고정 해제
 pin-to-the-top = 맨 위에 고정

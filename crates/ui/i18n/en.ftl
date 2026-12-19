@@ -288,6 +288,7 @@ earlier-2 = Earlier
 could-not-be-read-and = Could not be read, and the file is left as it is: { $error }
 lib-import-failed = Import failed
 lib-import-failed-why = Import failed: { $error }
+import-recording-unreadable = the recording could not be read. Check that it plays, or convert it to WAV and try again.
 delete-this-pinned-meeting = Delete this pinned meeting?
 unpin = Unpin
 pin-to-the-top = Pin to the top

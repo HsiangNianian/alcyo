@@ -448,6 +448,18 @@ mod tests {
         }
     }
 
+    /// A recording that could not be read is said in every language, not left to English.
+    #[test]
+    fn the_unreadable_recording_is_said_in_every_language() {
+        let text = |source: &str| source.lines().find_map(|l| l.strip_prefix("import-recording-unreadable = ").map(str::to_string));
+        for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
+            assert!(text(source).is_some_and(|t| t.contains("WAV")), "{code}");
+            if *code != "en" {
+                assert_ne!(text(source), text(SOURCES[ENGLISH]), "{code} is English");
+            }
+        }
+    }
+
     #[test]
     fn every_message_formats_in_every_language() {
         let english = messages(SOURCES[ENGLISH]);

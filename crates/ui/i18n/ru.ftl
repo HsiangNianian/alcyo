@@ -274,6 +274,7 @@ earlier-2 = Ранее
 could-not-be-read-and = Не удалось прочитать, файл оставлен как есть: { $error }
 lib-import-failed = Не удалось импортировать
 lib-import-failed-why = Не удалось импортировать: { $error }
+import-recording-unreadable = не удаётся прочитать запись. Проверьте, воспроизводится ли она, или преобразуйте её в WAV и попробуйте снова.
 delete-this-pinned-meeting = Удалить эту закреплённую встречу?
 unpin = Открепить
 pin-to-the-top = Закрепить вверху

@@ -220,6 +220,28 @@ pub(super) fn pack_to_offer(languages: &[&str]) -> (&'static str, Pack) {
     LANGUAGES.iter().filter(|(id, ..)| languages.contains(id)).find_map(|(_, label, pack)| pack.map(|pack| (*label, pack))).unwrap_or(chinese)
 }
 
+/// How the audio crate begins its error for a recording it cannot read (crates/audio/src/file.rs): its format not
+/// recognised, no sound track, no sample rate, or a kind of sound it has no decoder for. The import keeps that error as
+/// the whole message (`{e:#}`), so it is known only by how it starts; anything else (a file not opened, a break while
+/// reading, a model, a stop, a part missing) is not this and is said as it was.
+const UNREADABLE_RECORDING: [&str; 4] = ["reading the recording's format", "no sound in the file", "the file does not say its sample rate", "this kind of sound cannot be read"];
+
+/// Whether an import failed because its recording could not be read at all, from the error as kept.
+pub(super) fn unreadable_recording(error: &str) -> bool {
+    let error = error.trim_start();
+    UNREADABLE_RECORDING.iter().any(|known| error.starts_with(known))
+}
+
+/// An import's error as it is shown, in the interface's language as it is now: a recording that could not be read says
+/// what to do; any other is shown as kept. Only shown, never written to the meeting.
+pub(super) fn import_error_shown(error: &str) -> String {
+    if unreadable_recording(error) {
+        crate::i18n::t("import-recording-unreadable").to_string()
+    } else {
+        error.to_string()
+    }
+}
+
 /// Whether an import, as saved (`state`), came in: done, or heard with its board still to draw. Failed or stopped, it
 /// did not, and is never shown as imported.
 pub(super) fn came_in(state: &serde_json::Value) -> bool {
@@ -1686,7 +1708,7 @@ impl Workbench {
             });
         }
         if let Some(e) = &job.error {
-            self.notice = Some(ta!("imp-failed", name = job.file.clone(), error = e.clone()));
+            self.notice = Some(ta!("imp-failed", name = job.file.clone(), error = import_error_shown(e)));
         } else if !job.parts.is_empty() {
             // What it came to: lines, speakers, and boards when drawn.
             let (lines, speakers, boards) = self.import_counts(&job.meeting);
@@ -2529,6 +2551,37 @@ fn stripes(color: Hsla) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A recording the audio crate could not read says what to do, in the language shown, from the error as kept: a
+    /// meeting saved before (the list cuts a long reason at 160 characters) reads the same. Any other failure is shown
+    /// as it was kept: a file not opened, a break while reading, a part, a model, a stop, an older wording, none.
+    #[test]
+    fn only_a_recording_that_could_not_be_read_is_said_in_the_language_shown() {
+        for error in [
+            "reading the recording's format: unsupported feature: core (probe): no suitable format reader found",
+            "reading the recording's format: malformed stream: riff: invalid riff form",
+            "  no sound in the file",
+            "the file does not say its sample rate",
+            "this kind of sound cannot be read: unsupported codec: core (codec):unsupported codec",
+            "reading the recording's format: unsupported feature: core (probe): no suitable form…",
+        ] {
+            assert!(unreadable_recording(error), "{error}");
+            assert_eq!(import_error_shown(error), crate::i18n::t("import-recording-unreadable"), "{error}");
+        }
+        for error in [
+            "opening /tmp/a.wav: No such file or directory (os error 2)",
+            "reading the recording: io error: unexpected end",
+            "reading audio.wav: Invalid data found when processing input",
+            "it stopped unexpectedly; try importing it again.",
+            "the import stopped unexpectedly",
+            "the board model did not start: out of memory",
+            "a stretch could not be heard: no sound in the file",
+            "",
+        ] {
+            assert!(!unreadable_recording(error), "{error}");
+            assert_eq!(import_error_shown(error), error, "kept as it was");
+        }
+    }
 
     #[test]
     fn a_final_pass_ends_by_its_own_stamp_and_is_asked_again_when_its_board_was_dropped() {

@@ -282,6 +282,7 @@ earlier-2 = 更早
 could-not-be-read-and = 无法读取，文件保持原样：{ $error }
 lib-import-failed = 导入失败
 lib-import-failed-why = 导入失败：{ $error }
+import-recording-unreadable = 读不了这段录音。请检查能否播放，或转成 WAV 再试。
 delete-this-pinned-meeting = 删除这场置顶的会议？
 unpin = 取消置顶
 pin-to-the-top = 置顶

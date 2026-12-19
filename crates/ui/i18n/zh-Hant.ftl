@@ -304,6 +304,7 @@ earlier-2 = 更早
 could-not-be-read-and = 無法讀取，檔案保持原樣：{ $error }
 lib-import-failed = 匯入失敗
 lib-import-failed-why = 匯入失敗：{ $error }
+import-recording-unreadable = 讀不了這段錄音。請檢查能否播放，或轉成 WAV 再試。
 delete-this-pinned-meeting = 刪除這場置頂的會議？
 unpin = 取消置頂
 pin-to-the-top = 置頂

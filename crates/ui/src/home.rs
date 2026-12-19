@@ -1356,7 +1356,11 @@ impl Workbench {
         });
         let detail = match () {
             _ if self.import_badge(&e.id).is_some() => self.import_badge(&e.id),
-            _ if import_failed => Some(ta!("imp-failed", name = e.title.clone(), error = recording["error"].as_str().unwrap_or_default().to_string())),
+            // Failed, first, as the desktop's list says it: the file's name is the title already.
+            _ if import_failed => Some(match recording["error"].as_str().map(str::trim).filter(|e| !e.is_empty()) {
+                Some(error) => ta!("lib-import-failed-why", error = super::import_ui::import_error_shown(error)),
+                None => crate::i18n::t("lib-import-failed").to_string(),
+            }),
             _ if imported => Some(if recording["state"] == "later" { ta!("imp-sub-later", n = e.speakers.len()) } else { ta!("imp-sub-done", n = e.speakers.len()) }),
             _ if e.open && pages > 1 => Some(ta!("home-board-of", page = page + 1, pages = pages)),
             _ if meta.imported.is_some() => Some(ta!("home-imported-pages", n = meta.imported.unwrap_or(1))),

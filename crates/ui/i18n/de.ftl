@@ -274,6 +274,7 @@ earlier-2 = Früher
 could-not-be-read-and = Konnte nicht gelesen werden, die Datei bleibt unverändert: { $error }
 lib-import-failed = Import fehlgeschlagen
 lib-import-failed-why = Import fehlgeschlagen: { $error }
+import-recording-unreadable = Die Aufnahme lässt sich nicht lesen. Prüfen, ob sie abspielbar ist, oder in WAV umwandeln und erneut versuchen.
 delete-this-pinned-meeting = Diese angeheftete Besprechung löschen?
 unpin = Lösen
 pin-to-the-top = Oben anheften
