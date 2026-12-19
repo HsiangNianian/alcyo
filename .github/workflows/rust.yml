@@ -23,11 +23,14 @@
 # speakers told apart, white paper and black ink with Shouji's hand. 127.0.0.1:18765 is held by a socket that never
 # accepts: the run must not use it, and its model server must listen elsewhere.
 #
-# The program is started with --import <the WAV>: its desktop form comes up over the board. The form's Import button
-# is looked for where it was measured on a desktop with the same package (x 897..978, y 620..651 with a board model
-# set; lower without one, and then not taken), the window first put at 0,0 and 1280 x 800 (as a window manager
-# would; its corner within 4 points after), the button read from where the window is: a dark box that size, there,
-# labelled, seen alike twice, within 4 minutes; then clicked once, never again. The import must start within a
+# The program is started with --import <the WAV>, a first run done before (first-run-done; onboarded, less motion,
+# no meeting search), its window put at 0,0 and 1280 x 800 as a window manager would (its corner within 4 points).
+# Its desktop form comes up over the board, and its Import button is found by what it is, not by one desktop's
+# coordinates (measured there at x 897..978, y 620..651): the dialog is the one block of pure white, 600 to 760 wide,
+# with the window dimmed by its veil all round it; the button the one dark, filled, labelled box in its lower right,
+# 26 to 44 high, of any width, about as far inside the dialog's right and bottom as measured (20 and 16), white
+# beside and under it. Seen alike twice, within 10 minutes (the model may still be loading), it is clicked once,
+# never again; no single such box, no click. The import must start within a
 # minute, say done, every line heard drawn and none failed, waiting or unheard, and the meeting unchanged for 20
 # seconds; then the window gets WM_DELETE_WINDOW and the program, its model server and all they started must be
 # gone. Started again with --open <the meeting>, closed the same way after 45 seconds, the meeting must be as it was
@@ -361,11 +364,19 @@ jobs:
           HELD = 18765
           MODEL_FILE = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
           SCREEN = (1280, 800)
-          # The form's Import button, measured on a desktop with this package, English, light, 1280 x 800, a board model set:
-          # x 897..978, y 620..651. Without a model it sits lower (y 668..699) and is not taken. Only a dark box this big, here
-          # give or take TOLERANCE, filled and with a light label in it, seen alike twice, is clicked; once.
-          BUTTON = (897, 620, 978, 651)
-          TOLERANCE = 6
+          # The form's Import button, found by what it is rather than where one desktop drew it (there, English, light,
+          # 1280 x 800: the dialog 720 wide, x 280..999, over the window its veil dims; Import x 897..978, y 620..651, 20 inside
+          # the dialog's right and 16 above its bottom; Cancel left of it, the board's choices above). Fonts and words move it.
+          # The dialog: the one block of pure white, 600 to 760 wide, with the dimmed window all round it. The button: one dark,
+          # filled, labelled box in its lower right, 26 to 44 high and of any width, its right and bottom edges about as far
+          # inside the dialog's as measured, white right of it and under it. Seen alike twice, it is clicked; once.
+          WHITE = 250
+          VEIL = (120, 240)
+          DIALOG_W = (600, 760)
+          BUTTON_H = (26, 44)
+          BUTTON_W = (40, 260)
+          BUTTON_RIGHT = (12, 32)
+          BUTTON_FOOT = (8, 28)
           # The transcript beside the board, right of the sidebar and the board; dark ink there is said lines.
           TRANSCRIPT = (944, 84, 1276, 740)
           # Words of the demo's topic, chosen beforehand (as qa/released-voice): at least one must be heard. Counted only.
@@ -376,7 +387,7 @@ jobs:
           # corner may be off by this much once settled, and every place on screen is read from where it is.
           SLACK = 4
           # The form's button looked for this long after the window is in place; not seen by then, it is not there.
-          FORM_LIMIT = 240
+          FORM_LIMIT = 600
           # The program's window looked for this long from its start.
           WINDOW_LIMIT = 180
 
@@ -648,10 +659,62 @@ jobs:
               return abs(place[0]) <= SLACK and abs(place[1]) <= SLACK and tuple(place[2:]) == SCREEN
 
 
-          def button_in(px, width, box=BUTTON, tol=TOLERANCE):
-              # The dark boxes near the measured one: each found by its connected dark pixels, kept when its edges are where
-              # measured (within tol), most of it dark and some of it light (its label). Returns the boxes kept.
-              x0, y0, x1, y1 = box[0] - tol - 4, box[1] - tol - 4, box[2] + tol + 4, box[3] + tol + 4
+          def white(px, width, x, y):
+              i = (y * width + x) * 4
+              return min(px[i], px[i + 1], px[i + 2]) >= WHITE
+
+
+          def veiled(px, width, x, y):
+              i = (y * width + x) * 4
+              return VEIL[0] <= min(px[i], px[i + 1], px[i + 2]) and max(px[i], px[i + 1], px[i + 2]) < VEIL[1]
+
+
+          def dialog_in(px, width, height):
+              # The rows that are mostly white, in their longest run (a hairline or two across it allowed); its left and right
+              # where the white ends, alike on most rows; the dimmed window round it. (left, top, right, bottom) or None.
+              rows = [y for y in range(height) if sum(1 for x in range(0, width, 2) if white(px, width, x, y)) >= DIALOG_W[0] // 4]
+              runs, start, last = [], None, None
+              for y in rows:
+                  if start is None or y - last > 4:
+                      if start is not None:
+                          runs.append((start, last))
+                      start = y
+                  last = y
+              if start is not None:
+                  runs.append((start, last))
+              if not runs:
+                  return None
+              top, bottom = max(runs, key=lambda r: r[1] - r[0])
+              if bottom - top < 150:
+                  return None
+              lefts, rights = [], []
+              for k in range(1, 10):
+                  y = top + (bottom - top) * k // 10
+                  xs = [x for x in range(width) if white(px, width, x, y)]
+                  if xs:
+                      lefts.append(xs[0])
+                      rights.append(xs[-1])
+              if len(lefts) < 7:
+                  return None
+              left, right = sorted(lefts)[len(lefts) // 2], sorted(rights)[len(rights) // 2]
+              if sum(1 for a, b in zip(lefts, rights) if abs(a - left) <= 2 and abs(b - right) <= 2) < 7 or not DIALOG_W[0] <= right - left + 1 <= DIALOG_W[1]:
+                  return None
+              around = [(left - 12, top + (bottom - top) * k // 10) for k in range(1, 10)] + [(right + 12, top + (bottom - top) * k // 10) for k in range(1, 10)]
+              around += [(left + (right - left) * k // 10, y) for k in range(1, 10) for y in (top - 12, bottom + 12)]
+              around = [(x, y) for x, y in around if 0 <= x < width and 0 <= y < height]
+              if not around or sum(1 for x, y in around if veiled(px, width, x, y)) < 0.8 * len(around):
+                  return None
+              return (left, top, right, bottom)
+
+
+          def find_form(px, width, height):
+              # The dialog, and in its lower right the dark boxes there: those like the Import button kept. The boxes near in
+              # size are said too (their edges only), to tell why none or several were taken.
+              found = {"dialog": dialog_in(px, width, height), "candidates": [], "button": None}
+              if not found["dialog"]:
+                  return found
+              left, top, right, bottom = found["dialog"]
+              x0, y0, x1, y1 = max(left, right - 300), max(top, bottom - 90), right, bottom
               seen, kept = set(), []
               for y in range(y0, y1 + 1):
                   for x in range(x0, x1 + 1):
@@ -667,11 +730,25 @@ jobs:
                                   seen.add((c, e))
                                   todo.append((c, e))
                       l, t, r, btm = min(p[0] for p in part), min(p[1] for p in part), max(p[0] for p in part), max(p[1] for p in part)
-                      if all(abs(u - v) <= tol for u, v in zip((l, t, r, btm), box)):
-                          area = (r - l + 1) * (btm - t + 1)
-                          if 0.6 <= len(part) / area <= 0.97:
-                              kept.append((l, t, r, btm))
-              return kept
+                      w, h = r - l + 1, btm - t + 1
+                      if h < 16 or w < 24:
+                          continue
+                      found["candidates"].append((l, t, r, btm))
+                      fill = len(part) / (w * h)
+                      if (
+                          BUTTON_H[0] <= h <= BUTTON_H[1]
+                          and BUTTON_W[0] <= w <= BUTTON_W[1]
+                          and BUTTON_RIGHT[0] <= right - r <= BUTTON_RIGHT[1]
+                          and BUTTON_FOOT[0] <= bottom - btm <= BUTTON_FOOT[1]
+                          and 0.6 <= fill <= 0.97
+                          and white(px, width, r + 4, (t + btm) // 2)
+                          and white(px, width, (l + r) // 2, btm + 4)
+                      ):
+                          kept.append((l, t, r, btm))
+              if len(kept) == 1:
+                  found["button"] = kept[0]
+              found["matches"] = len(kept)
+              return found
 
 
           def ink_in(px, width, box=TRANSCRIPT, at=(0, 0)):
@@ -726,9 +803,11 @@ jobs:
               given_sha = sha_of(given)
               # English, light, the local model, white paper and black ink, Shouji's hand; Chinese heard (with English, which
               # the same pack hears); the recording kept; no speakers told apart (that pack is not here, and not wanted).
-              look = {"enabled": False, "interfaceLanguage": "en", "appearance": "light", "speechLanguage": "zh", "keepAudio": True, "diarize": False, "boardLook": "mono", "chineseHand": "shouji"}
+              look = {"enabled": False, "interfaceLanguage": "en", "appearance": "light", "speechLanguage": "zh", "keepAudio": True, "diarize": False, "boardLook": "mono", "chineseHand": "shouji", "onboarded": True, "reduceMotion": True, "searchMeetings": False}
               with open(os.path.join(config, "remote.json"), "w", encoding="utf-8") as f:
                   json.dump(look, f)
+              # A first run done before, as on the desktop the button was measured on (crates/ui app.rs: first-run-done).
+              open(os.path.join(data, "first-run-done"), "w").close()
               # Sound played goes nowhere: ALSA's null device, in this run's own home.
               with open(os.path.join(home, ".asoundrc"), "w") as f:
                   f.write("pcm.!default { type null }\nctl.!default { type hw card 0 }\n")
@@ -802,6 +881,7 @@ jobs:
               seen_button, clicked_at, began_at, settled_at, close_sent, placed_at = None, None, None, None, None, None
               last_digest, quiet_since, state = None, None, None
               win, at = None, (0, 0)
+              stopped_by_check = False
               with open(os.path.join(root, "out-%s.txt" % ("import" if first else "reopen")), "wb") as out:
                   p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=root, env=env, start_new_session=True)
                   try:
@@ -851,16 +931,22 @@ jobs:
                               break
                           elif phase == "form":
                               px = screen.pixels()
-                              found = button_in(px, SCREEN[0], box=shifted(BUTTON, at))
-                              if len(found) == 1 and found[0] == seen_button:
+                              form = find_form(px, SCREEN[0], SCREEN[1])
+                              # Numbers only, for why: how often looked, the dialog's and the boxes' edges as last seen.
+                              r["form_looks"] = r.get("form_looks", 0) + 1
+                              r["dialogs_seen"] = r.get("dialogs_seen", 0) + bool(form["dialog"])
+                              r["dialog"] = list(form["dialog"]) if form["dialog"] else r.get("dialog")
+                              r["button_candidates"] = [list(c) for c in form["candidates"][:6]]
+                              r["button_matches"] = form.get("matches", 0)
+                              look_now = (form["dialog"], form["button"]) if form["button"] else None
+                              if look_now is not None and look_now == seen_button:
                                   r["ink_before"] = ink_in(px, SCREEN[0], at=at)
-                                  l, t, rr, b = found[0]
-                                  r["button"] = list(found[0])
+                                  l, t, rr, b = form["button"]
+                                  r["button"] = list(form["button"])
                                   screen.click((l + rr) // 2, (t + b) // 2)
                                   clicked_at, phase = now, "starting"
                                   r["clicked_s"] = round(now)
-                              seen_button = found[0] if len(found) == 1 else None
-                              r["button_candidates"] = len(found)
+                              seen_button = look_now
                           elif phase in ("starting", "importing", "open"):
                               found, bad = meetings_in(data)
                               ids = [i for i, m in found.items() if isinstance(m.get("imported"), dict)]
@@ -899,13 +985,26 @@ jobs:
                                   break
                               close_sent, phase = now, "closing"
                           time.sleep(1)
-                      time.sleep(3)
-                      left = ours(p.pid, package)
-                      left_ports = sorted({row[0] for row in tcp() if row[3] in socket_inodes(left) and row[2] == "0A"})
+                      # Still running here: the check stopped it (its reason is said); else it left by itself, and what it left is
+                      # looked at once the rest had time to go.
+                      stopped_by_check = p.poll() is None
+                      left, left_ports = set(), []
+                      if not stopped_by_check:
+                          time.sleep(3)
+                          left = ours(p.pid, package)
+                          left_ports = sorted({row[0] for row in tcp() if row[3] in socket_inodes(left) and row[2] == "0A"})
                   finally:
                       stop(p)
+                      # Nothing of it stays running, however the run ended: its model server too.
+                      rest = ours(p.pid, package)
+                      for pid in rest:
+                          try:
+                              os.kill(pid, signal.SIGKILL)
+                          except OSError:
+                              pass
+                      r["killed_after"] = len(rest)
               code = p.returncode
-              r.update(exit=code if code is not None and code >= 0 else "signal-%d" % -(code or 0), secs=round(time.monotonic() - started))
+              r.update(exit="stopped-by-check" if stopped_by_check else code if code is not None and code >= 0 else "signal-%d" % -(code or 0), secs=round(time.monotonic() - started))
               r["timing"] = {"click_s": clicked_at and round(clicked_at), "import_seen_s": began_at and round(began_at), "settled_s": settled_at and round(settled_at), "close_s": close_sent and round(close_sent)}
               r["state_last_seen"] = state
               r["memory"] = {"peak_mb": peak, "samples": samples} if samples else "not-observed"
@@ -913,7 +1012,8 @@ jobs:
               r["model_server_ports"] = sorted(q for q in ports if q != HELD)
               r["port_18765"] = {"held": True, "connections_seen": touched, "listened_by_run": HELD in ports}
               r["left_behind"] = {"processes": len(left), "listening": left_ports}
-              if "window" not in r:
+              # Stopped by the check, its reason is said already; what follows from the stop is not said again.
+              if "window" not in r and not stopped_by_check:
                   r["why"].append("no-window")
               if first and clicked_at is None and not r["why"]:
                   r["why"].append("import-button-not-confirmed")
@@ -921,13 +1021,15 @@ jobs:
                   r["why"].append("import-not-settled")
               if close_sent is None and not r["why"]:
                   r["why"].append("not-closed")
-              if isinstance(r["exit"], str):
+              if stopped_by_check:
+                  pass
+              elif isinstance(r["exit"], str):
                   r["why"].append("crashed")
               elif code != 0:
                   r["why"].append("exit-code")
               if touched or HELD in ports:
                   r["why"].append("port-%d-used" % HELD)
-              if first and not r["model_server_ports"]:
+              if first and not r["model_server_ports"] and not stopped_by_check:
                   r["why"].append("model-server-not-seen-on-another-port")
               if left:
                   r["why"].append("processes-left-behind")
@@ -1039,6 +1141,10 @@ jobs:
           r = {"tag": tag, "runner": "ubuntu-22.04", "model": {"file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "bytes": 2497281120, "source": source}, **r}
           json.dump(r, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
           i, o, t = r.get("import") or {}, r.get("reopen") or {}, r.get("transcript") or {}
+          # Where the window opened and was put, the dialog and the dark boxes in its corner as last seen: numbers only.
+          with open(result, "a", encoding="utf-8") as f:
+              f.write("form window_as_opened=%s window=%s looks=%s dialogs_seen=%s dialog=%s button_matches=%s candidates=%s killed_after=%s/%s\n" % (
+                  i.get("window_as_opened"), i.get("window"), i.get("form_looks"), i.get("dialogs_seen"), i.get("dialog"), i.get("button_matches"), i.get("button_candidates"), i.get("killed_after"), o.get("killed_after")))
           def mem(x):
               return x["memory"].get("peak_mb") if isinstance(x.get("memory"), dict) else "not-observed"
           with open(result, "a", encoding="utf-8") as f:
