@@ -463,6 +463,22 @@ fn bar_rows(first: f32, actions: f32, room: f32) -> (f32, usize) {
     (room, ((first / room).ceil() as usize).max(1) + usize::from(actions > 0.0))
 }
 
+/// Across a board `w` wide, where the selection's bar may go, 8 in from either side: on the iPad, also clear of what
+/// floats over the board's sides (`insets`, each with the board's margin: the rail, a panel such as the transcript
+/// beside it), unless that leaves less than its narrowest card, when it is the whole board as before.
+fn bar_span(w: f32, insets: [f32; 4], ipad: bool) -> (f32, f32) {
+    let whole = (8.0, w - 8.0);
+    if !ipad {
+        return whole;
+    }
+    let (left, right) = ((insets[0] - BOARD_MARGIN).max(8.0), w - (insets[2] - BOARD_MARGIN).max(8.0));
+    if right - left < IPAD_EDIT_FIELD_MIN + IPAD_EDIT_CHROME {
+        whole
+    } else {
+        (left, right)
+    }
+}
+
 /// Where a bar `height` tall goes for a node from `node.0` to `node.1` down the board: under it where it fits between
 /// `top` and `floor`, else over it where it fits, else as near under it as the room allows, the node off the board
 /// too. Always within the room; where the room is shorter than the bar (a short window, the keyboard up), at its top.
@@ -1494,8 +1510,9 @@ impl Ink {
         let x = (t.x as f32 - v.x) * v.k;
         let node = ((t.y as f32 - v.y) * v.k, (t.y as f32 + t.h as f32 - v.y) * v.k);
         let ipad = crate::platform::ipad_layout();
+        let (left, right) = bar_span(w, self.insets, ipad);
         let (width, height) = match self.editing {
-            true if ipad => (ipad_edit_card(w).0, IPAD_EDIT_H),
+            true if ipad => (ipad_edit_card(right - left + 16.0).0, IPAD_EDIT_H),
             true => (TOOLBAR_W_EDITING, TOOLBAR_H),
             false => {
                 let (width, rows) = self.bar_shape(id);
@@ -1506,7 +1523,7 @@ impl Ink {
         // bar, a sheet, the keyboard), short of its margin, so neither covers it.
         let top = if ipad { (self.insets[1] - BOARD_MARGIN).max(8.0) } else { 8.0 };
         let floor = (h - (self.insets[3] - BOARD_MARGIN).max(TOOLS_H + TOOLS_GAP)).min(self.keyboard_top) - 8.0;
-        Some((x.clamp(8.0, (w - width - 8.0).max(8.0)), bar_y(node, height, top, floor)))
+        Some((x.clamp(left, (right - width).max(left)), bar_y(node, height, top, floor)))
     }
 
     /// The selection's bar for `id` on the board as wide as now: its width and rows ([`bar_rows`]). Imported text also
@@ -1519,7 +1536,8 @@ impl Ink {
         let opens = node.is_some_and(|n| n.opens().is_some());
         let first = (if has_text { TOOLBAR_W_WITH_UNITS } else { TOOLBAR_W }) + if raised { TOOLBAR_W_SPEAKER } else { 0.0 } + if opens { TOOLBAR_W_OPEN } else { 0.0 };
         let actions = if fixed { 0.0 } else { TOOLBAR_W_EDIT + if node.is_some_and(takes_formula) { TOOLBAR_W_FORMULA } else { 0.0 } };
-        bar_rows(first, actions, f32::from(self.canvas.size.width) - 16.0)
+        let (left, right) = bar_span(f32::from(self.canvas.size.width), self.insets, crate::platform::ipad_layout());
+        bar_rows(first, actions, right - left)
     }
 
     /// Draw what is on the board again, in the palette now in use.
@@ -2636,7 +2654,36 @@ fn update_chip(state: &UpdateState, install_failed: bool) -> Option<(String, Chi
 enum UpdateEvent {
     Checked(Result<Option<Release>, String>),
     Progress(Progress),
-    Installed(Result<(), String>),
+    Installed(Result<(), (UpdateStage, String)>),
+}
+
+/// Where an update failed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum UpdateStage {
+    Check,
+    Download,
+    Install,
+    Start,
+}
+
+/// What a failed update (of `size` bytes) says in Settings › About, in the interface's language, with what to do next;
+/// never the error's own words, which carry addresses and paths. A download said to go on from where it stopped, or
+/// to have been discarded, only where the error says so, and the first only with something kept ("stopped at 0 of"
+/// is nothing).
+fn update_trouble(stage: UpdateStage, error: &str, size: u64) -> String {
+    let error = error.to_lowercase();
+    let kept = error.split_once("stopped at ").and_then(|(_, rest)| rest.split(' ').next()?.parse::<u64>().ok()).is_some_and(|bytes| bytes > 0);
+    match stage {
+        UpdateStage::Check => t("update-check-failed").to_string(),
+        UpdateStage::Download if error.contains("not enough disk space") => ta!("update-no-space", size = crate::storage::human(size)),
+        UpdateStage::Download if error.contains("failed verification") => t("update-discarded").to_string(),
+        UpdateStage::Download if kept && error.contains("next attempt continues") => t("update-download-stopped").to_string(),
+        UpdateStage::Download => t("update-download-failed").to_string(),
+        UpdateStage::Install if error.contains("not signed by alcyo") => t("update-not-signed").to_string(),
+        UpdateStage::Install if error.contains("cannot be written to") => t("update-not-writable").to_string(),
+        UpdateStage::Install => t("update-install-failed").to_string(),
+        UpdateStage::Start => t("update-start-failed").to_string(),
+    }
 }
 
 /// A model being downloaded.
@@ -5416,7 +5463,8 @@ impl Workbench {
         let board_steps: Vec<Vec<serde_json::Value>> =
             self.live.board_steps().into_iter().enumerate().map(|(i, steps)| match boards.get(i) { Some(now) => alcyo_board::hand::with_untimed_strokes(&steps, now), None => steps }).collect();
         let timeline = alcyo_board::steps::timeline(&board_steps);
-        let steps: Vec<serde_json::Value> = timeline.iter().map(|(_, s)| s.clone()).collect();
+        // Each step's lines as said by then, not as many as there were when it was saved (a meeting drawn later).
+        let steps = alcyo_board::steps::with_lines_said(timeline.iter().map(|(_, s)| s.clone()).collect(), &self.live.lines);
         let total = steps.len();
         // A meeting with a recording replays even with nothing drawn: its sound, with the transcript following.
         if total == 0 && !self.live.has_recording() {
@@ -5954,7 +6002,7 @@ impl Workbench {
                 UpdateEvent::Checked(Ok(None)) => self.update = UpdateState::UpToDate,
                 // A check nobody asked for stays quiet: being offline is not worth a message.
                 UpdateEvent::Checked(Err(_)) if self.silent_check => self.update = UpdateState::Idle,
-                UpdateEvent::Checked(Err(error)) => self.update = UpdateState::Failed(error),
+                UpdateEvent::Checked(Err(error)) => self.update = UpdateState::Failed(update_trouble(UpdateStage::Check, &error, 0)),
                 UpdateEvent::Progress(p) => {
                     if let UpdateState::Installing { progress, .. } = &mut self.update {
                         *progress = Some(p);
@@ -5965,8 +6013,9 @@ impl Workbench {
                         self.update = UpdateState::ReadyToRestart(release.clone());
                     }
                 }
-                UpdateEvent::Installed(Err(error)) => {
-                    self.update = UpdateState::Failed(error);
+                UpdateEvent::Installed(Err((stage, error))) => {
+                    let size = if let UpdateState::Installing { release, .. } = &self.update { release.size } else { 0 };
+                    self.update = UpdateState::Failed(update_trouble(stage, &error, size));
                     self.update_install_failed = true;
                 }
             }
@@ -5992,14 +6041,15 @@ impl Workbench {
             let result = alcyo_update::fetch(&package, &dir, &cancel, &mut |p| {
                 let _ = progress.send(UpdateEvent::Progress(p));
             })
+            .map_err(|e| (UpdateStage::Download, format!("{e:#}")))
             .and_then(|archive| {
-                let archive = archive.context("the download was cancelled")?;
-                let installed = alcyo_update::install(&archive, &package, &prefix);
+                let archive = archive.ok_or((UpdateStage::Download, String::from("the download was cancelled")))?;
+                let installed = alcyo_update::install(&archive, &package, &prefix).map_err(|e| (UpdateStage::Install, format!("{e:#}")));
                 // Used or rejected, this package is finished with; a bad one must not be reused.
                 let _ = std::fs::remove_file(&archive);
                 installed
             });
-            let _ = tx.send(UpdateEvent::Installed(result.map_err(|e| format!("{e:#}"))));
+            let _ = tx.send(UpdateEvent::Installed(result));
         });
         self.update_events = Some(rx);
         self.update = UpdateState::Installing { release, progress: None };
@@ -6016,7 +6066,7 @@ impl Workbench {
         match std::process::Command::new(alcyo_update::program(&prefix)).spawn() {
             Ok(_) => cx.quit(),
             Err(e) => {
-                self.update = UpdateState::Failed(crate::ta!("could-not-start-the-new", error = format!("{e}")));
+                self.update = UpdateState::Failed(update_trouble(UpdateStage::Start, &e.to_string(), 0));
                 self.update_install_failed = true;
             }
         }
@@ -7815,6 +7865,8 @@ impl Workbench {
         if let Some(under) = formula {
             if let Some(op) = formula_to_add(&under, self.live.id(), self.live.page(), &self.live.graph, &label).filter(|_| keep) {
                 self.edit_board(&[op], cx);
+                // Put there: its bar would come back over the formula just written, under what it was for.
+                self.ink.borrow_mut().selected = None;
             }
             self.label_input.update(cx, |state, cx| state.set_value("", window, cx));
             window.focus(&self.focus, cx);
@@ -11901,7 +11953,8 @@ impl Workbench {
                     // On the iPad the words being written are a card of their own, as the circle's card is: a roomy
                     // field and a check that puts them on the board, as the keyboard's return does.
                     .when(editing && crate::platform::ipad_layout(), |d| {
-                        let (card, field) = ipad_edit_card(f32::from(self.ink.borrow().canvas.size.width));
+                        let (left, right) = bar_span(f32::from(self.ink.borrow().canvas.size.width), self.ink.borrow().insets, true);
+                        let (card, field) = ipad_edit_card(right - left + 16.0);
                         d.h(px(IPAD_EDIT_H))
                             .w(px(card))
                             .gap(px(IPAD_EDIT_GAP))
@@ -12274,7 +12327,11 @@ impl Workbench {
             // The update, from its offer to the restart, in one place: a narrow window cuts its words short rather
             // than the buttons beside it.
             .when_some(update_chip(&self.update, self.update_install_failed), |d, (label, action)| {
-                let chip = Quiet::new("update-chip").outline().label(label).disabled(action == ChipAction::Wait);
+                // Under way: words, not a button greyed out, plain enough to read and nothing to press.
+                if action == ChipAction::Wait {
+                    return d.child(div().flex_shrink(1.).min_w_0().max_w(px(200.)).overflow_hidden().whitespace_nowrap().text_ellipsis().px_2().text_small().text_color(rgb(pal().muted)).child(label));
+                }
+                let chip = Quiet::new("update-chip").outline().label(label);
                 let chip = match action {
                     ChipAction::Wait => chip,
                     ChipAction::Details => chip.tooltip(t("update-failed-tip").to_string()).on_click(cx.listener(|this, _, _, cx| {
@@ -13717,12 +13774,15 @@ impl Workbench {
                     UpdateState::Idle => button("check-update", t("check-for-updates")).on_click(cx.listener(|this, _, _, cx| { this.check_for_update(); cx.notify(); })).into_any_element(),
                     UpdateState::Checking => div().text_ui().text_color(rgb(pal().muted)).child(t("checking")).into_any_element(),
                     UpdateState::UpToDate => div().flex().items_center().gap_2().child(div().text_ui().text_color(rgb(pal().muted)).child(t("up-to-date"))).child(button("check-update", t("check-again")).on_click(cx.listener(|this, _, _, cx| { this.check_for_update(); cx.notify(); }))).into_any_element(),
-                    UpdateState::Available(release) => Quiet::new("install-update").solid().label(format!("{} {} · {}", t("install"), release.version, gigabytes(release.size))).on_click(cx.listener(|this, _, _, cx| this.install_update(cx))).into_any_element(),
+                    UpdateState::Available(release) => Quiet::new("install-update").solid().label(format!("{} {} · {}", t("install"), release.version, crate::storage::human(release.size))).on_click(cx.listener(|this, _, _, cx| this.install_update(cx))).into_any_element(),
                     UpdateState::Installing { release, progress } => {
-                        let text = progress.as_ref().map_or(t("starting").to_string(), |p| {
-                            if p.done >= p.total { t("verifying-and-installing").to_string() } else { format!("{} / {}", gigabytes(p.done), gigabytes(p.total)) }
-                        });
-                        let fraction = progress.as_ref().map_or(0.0, |p| p.done as f32 / p.total.max(1) as f32);
+                        let text = match progress {
+                            Some(p) if p.total == 0 => t("starting").to_string(),
+                            Some(p) if p.done >= p.total => t("verifying-and-installing").to_string(),
+                            Some(p) => format!("{} / {}", crate::storage::human(p.done), crate::storage::human(p.total)),
+                            None => t("starting").to_string(),
+                        };
+                        let fraction = progress.as_ref().filter(|p| p.total > 0).map_or(0.0, |p| (p.done as f32 / p.total as f32).clamp(0.0, 1.0));
                         div().w(px(200.)).flex().flex_col().gap_1()
                             .child(div().text_small().child(format!("{} {text}", release.version)))
                             .child(div().h(px(4.)).w_full().rounded(px(2.)).bg(rgb(pal().track)).child(div().h_full().rounded(px(2.)).w(gpui_kit::relative(fraction)).bg(rgb(pal().strong))))
@@ -15874,6 +15934,39 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// A failed update says, in the interface's language, what happened and what to do, never the error's words
+    /// (addresses, paths, the system's); going on from where it stopped, or discarded, only where the error says so.
+    #[test]
+    fn a_failed_update_says_what_happened_in_its_own_words() {
+        use super::{update_trouble, UpdateStage};
+        let url = "https://example.invalid/alcyo-0.37.2.tar.gz";
+        let said = [
+            update_trouble(UpdateStage::Check, &format!("could not reach the update server: {url}: timed out"), 0),
+            update_trouble(UpdateStage::Download, "Not enough disk space for Alcyo: it needs 0.0 GB and 0.0 GB is free.", 10 * 1024 * 1024),
+            update_trouble(UpdateStage::Download, "Alcyo failed verification and was discarded. Please try again.", 1),
+            update_trouble(UpdateStage::Download, &format!("Alcyo stopped at 5 of 10 bytes; the next attempt continues from there: GitHub: {url}"), 1),
+            update_trouble(UpdateStage::Download, &format!("all download sources failed: {url}"), 1),
+            update_trouble(UpdateStage::Install, "this update is not signed by Alcyo, so it was not installed", 1),
+            update_trouble(UpdateStage::Install, "/opt/alcyo cannot be written to. Install the update the way this copy was installed.", 1),
+            update_trouble(UpdateStage::Install, "the new version failed its self-check, so it was not installed", 1),
+            update_trouble(UpdateStage::Start, "No such file or directory (os error 2)", 0),
+        ];
+        let keys = ["update-check-failed", "update-no-space", "update-discarded", "update-download-stopped", "update-download-failed", "update-not-signed", "update-not-writable", "update-install-failed", "update-start-failed"];
+        for (text, key) in said.iter().zip(keys) {
+            assert!(!text.contains("http") && !text.contains("/opt") && !text.contains("os error") && !text.contains("GitHub"), "{key}: {text}");
+            if key != "update-no-space" {
+                assert_eq!(text, super::t(key), "{key}");
+            }
+        }
+        assert!(said[1].contains("10 MB"), "the size as Settings says sizes: {}", said[1]);
+        // A server's 503 before any byte came: nothing kept to go on from.
+        let none = update_trouble(UpdateStage::Download, &format!("Alcyo stopped at 0 of 10485760 bytes; the next attempt continues from there: GitHub: {url}: status code 503"), 1);
+        assert_eq!(none, super::t("update-download-failed"));
+        // Only a download that says so goes on from where it stopped, or was discarded.
+        assert_ne!(said[4], said[3]);
+        assert_ne!(said[4], said[2]);
+    }
+
     /// The title bar's update chip stays from the offer to the restart, with the download's percent, never
     /// clickable while it works; a failed install or restart leads to the details, a failed check shows nothing.
     #[test]
@@ -15911,6 +16004,33 @@ mod tests {
         assert_eq!(ipad_edit_card(320.0), (304.0, 304.0 - IPAD_EDIT_CHROME));
         assert_eq!(ipad_edit_card(1024.0).1, IPAD_EDIT_FIELD, "as wide as before where there is room");
         assert_eq!(ipad_edit_card(100.0).1, IPAD_EDIT_FIELD_MIN);
+    }
+
+    /// On the iPad, 1133 points wide with the rail at the left and the transcript open from 867, the bar of an item
+    /// (「镇上吃面」 at 585, or one in the column nearest the transcript, or at the left edge) is placed with its last
+    /// action, remove, clear of both, and the writing card fits between them; with less room the bar wraps within it.
+    /// At 320 points and on the desktop, as before; too narrow between them for a card, the whole board.
+    #[test]
+    fn the_ipad_s_bar_keeps_clear_of_the_transcript() {
+        use super::{bar_rows, bar_span, ipad_edit_card, BOARD_MARGIN, TOOLBAR_W, TOOLBAR_W_EDIT, TOOLBAR_W_FORMULA};
+        let beside = |w: f32, rail: f32, panel: f32| [rail + BOARD_MARGIN, 120.0, w - panel + BOARD_MARGIN, 100.0];
+        let (left, right) = bar_span(1133.0, beside(1133.0, 66.0, 867.0), true);
+        assert_eq!((left, right), (66.0, 867.0));
+        let actions = TOOLBAR_W_EDIT + TOOLBAR_W_FORMULA;
+        let (width, rows) = bar_rows(TOOLBAR_W, actions, right - left);
+        assert_eq!(rows, 1);
+        for node in [585.0_f32, 820.0, 20.0] {
+            let x = node.clamp(left, (right - width).max(left));
+            assert!(x >= left && x + width <= right, "{node}: from {x}, {width} wide");
+        }
+        assert!(ipad_edit_card(right - left + 16.0).0 <= right - left);
+        let (left, right) = bar_span(700.0, beside(700.0, 66.0, 420.0), true);
+        assert_eq!((left, right), (66.0, 420.0));
+        let (width, rows) = bar_rows(TOOLBAR_W, actions, right - left);
+        assert!(rows == 2 && width <= right - left, "{width} in {rows} rows");
+        assert_eq!(bar_span(320.0, [16.0, 76.0, 16.0, 200.0], true), (8.0, 312.0));
+        assert_eq!(bar_span(1133.0, beside(1133.0, 66.0, 867.0), false), (8.0, 1125.0));
+        assert_eq!(bar_span(400.0, beside(400.0, 66.0, 200.0), true), (8.0, 392.0));
     }
 
     /// The selection's bar keeps one row where the board has room, as on the desktop; at 320 and 378 points wide

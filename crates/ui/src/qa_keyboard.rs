@@ -63,9 +63,9 @@ const SHOTS: usize = 23;
 /// The checks besides the screenshots: twelve of the circle made one topic and undone, four of the rename, four of
 /// the typing through UIKit (02, 03, 05, 06), three of the name typed again (06b, 06c), and four of the alert opened
 /// with no name (09, 10, cancelled), and eight of two titles made one ([`TWO`]: on the board, the preview, made,
-/// undone), and sixteen of the formula (selected, its bar, the field, typed, put there, undone, opened again, a
-/// composition left, and the meeting changed).
-const CHECKS: usize = 51;
+/// undone), and seventeen of the formula (selected, its bar, the field, typed, put there and its bar gone, undone,
+/// opened again, a composition left, and the meeting changed).
+const CHECKS: usize = 52;
 
 /// Whether the workflow has taken `shot`: it leaves `shot-<name>` in the check's data folder once the picture is
 /// saved. Without the folder (not the workflow), only the wait.
@@ -367,8 +367,9 @@ impl Workbench {
         }
     }
 
-    /// The selection's bar, or its writing card, where it is drawn, in window points, said; whether it is wholly in
-    /// the window and above the keyboard (`ime`, from the bottom), the check at the card's end with it.
+    /// The selection's bar, or its writing card, where it is drawn, in window points, said, measured as the app measures
+    /// it ([`bar_span`]); whether it is wholly in the window, between what floats over the board's sides, and above the
+    /// keyboard (`ime`, from the bottom), the check at the card's end with it.
     fn qa_bar(&self, w: f32, h: f32, ime: f32) -> bool {
         let ink = self.ink.borrow();
         let (Some((x, y)), Some(id)) = (ink.toolbar_at(), ink.selected.clone()) else {
@@ -376,8 +377,9 @@ impl Workbench {
             return false;
         };
         let (ox, oy, canvas_w) = (f32::from(ink.canvas.origin.x), f32::from(ink.canvas.origin.y), f32::from(ink.canvas.size.width));
+        let (span_l, span_r) = bar_span(canvas_w, ink.insets, true);
         let (bar_w, bar_h) = if ink.editing {
-            (ipad_edit_card(canvas_w).0, IPAD_EDIT_H)
+            (ipad_edit_card(span_r - span_l + 16.0).0, IPAD_EDIT_H)
         } else {
             let (width, rows) = ink.bar_shape(&id);
             (width, rows as f32 * TOOLBAR_H)
@@ -386,9 +388,10 @@ impl Workbench {
         let (right, bottom) = (left + bar_w, top + bar_h);
         let keyboard = if ime > 0.0 { h - ime } else { h };
         let board_keyboard = (ink.keyboard_top < f32::MAX).then_some(oy + ink.keyboard_top);
-        let inside = left >= 0.0 && top >= 0.0 && right <= w && bottom <= keyboard && board_keyboard.is_none_or(|k| bottom <= k);
+        let between = left >= ox + span_l && right <= ox + span_r;
+        let inside = left >= 0.0 && top >= 0.0 && right <= w && between && bottom <= keyboard && board_keyboard.is_none_or(|k| bottom <= k);
         let check = ink.editing.then(|| [right - IPAD_EDIT_PAD_R - IPAD_EDIT_CHECK, right - IPAD_EDIT_PAD_R]);
-        println!("{}", serde_json::json!({ "qa_keyboard": "bar", "shown": true, "editing": ink.editing, "left": left, "top": top, "right": right, "bottom": bottom, "check_x": check, "keyboard_top": keyboard, "board_keyboard_top": board_keyboard, "window_w": w, "window_h": h, "inside_above_keyboard": inside }));
+        println!("{}", serde_json::json!({ "qa_keyboard": "bar", "shown": true, "editing": ink.editing, "left": left, "top": top, "right": right, "bottom": bottom, "check_x": check, "keyboard_top": keyboard, "board_keyboard_top": board_keyboard, "span": [ox + span_l, ox + span_r], "window_w": w, "window_h": h, "inside_above_keyboard": inside }));
         inside
     }
 
@@ -723,6 +726,7 @@ impl Workbench {
                 let rest_same = check.before_join.as_ref().is_some_and(|g| g.nodes.iter().all(|n| graph.nodes.iter().any(|m| m.id == n.id && m.label == n.label && m.parent == n.parent && m.kind == n.kind)));
                 ok(check, "formula: one, under the topic, as typed, every other node as it was", graph.nodes.len() == before + 1 && added.len() == 1 && added[0].label == FORMULA && added[0].parent == parent && parent.is_some() && rest_same);
                 ok(check, "formula: the card closed, its field emptied, the board has the keys", !self.ink.borrow().editing && self.formula_under.is_none() && self.label_input.read(cx).value().is_empty() && focused == "board");
+                ok(check, "formula: the topic no longer selected, no bar over the formula", self.ink.borrow().selected.is_none() && self.ink.borrow().toolbar_at().is_none());
             }
             41 => self.step(false, cx),
             42 => {
