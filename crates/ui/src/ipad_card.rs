@@ -325,16 +325,17 @@ pub(super) fn circle_escape(failed: bool, voice: bool, said: bool) -> Option<(bo
 /// bars) and `floor` (above the dock, the transcript sheet or its newest line): under the circle where it fits, else
 /// over it, else at the top or the foot of the room, whichever covers less of the circle. Its top, which way it rises
 /// in, and the most it may be tall: less than `h` only on a screen too short for it, where it scrolls.
+/// A circle partly or wholly outside the room (the board zoomed or the window made smaller) still has the card in it.
 pub(super) fn circle_card_place(top: f32, bottom: f32, h: f32, least: f32, floor: f32) -> (f32, f32, f32) {
     let room = (floor - least).max(CIRCLE_BUTTON_H * 2.0);
     let h = h.min(room);
+    let (high, low) = (least, (floor - h).max(least));
     if bottom + 16.0 + h <= floor {
-        return (bottom + 16.0, 18.0, h);
+        return ((bottom + 16.0).clamp(high, low), 18.0, h);
     }
     if top - 16.0 - h >= least {
-        return (top - 16.0 - h, -18.0, h);
+        return ((top - 16.0 - h).clamp(high, low), -18.0, h);
     }
-    let (high, low) = (least, (floor - h).max(least));
     let covered = |at: f32| ((at + h).min(bottom) - at.max(top)).max(0.0);
     if covered(low) < covered(high) { (low, 18.0, h) } else { (high, -18.0, h) }
 }
@@ -381,9 +382,7 @@ impl Workbench {
     /// The height the transcript's sheet rests at, at the detent nearest where it was left, whether or not it is being
     /// dragged now: what the board makes room for, so a drag does not fit it again at every frame.
     pub(super) fn ipad_sheet_rest(&self, f: &Frame) -> f32 {
-        let detents = f.detents();
-        let at = self.ipad.sheet;
-        detents.into_iter().min_by(|a, b| (a - at).abs().total_cmp(&(b - at).abs())).unwrap_or(detents[1])
+        super::ipad::sheet_rest(self.ipad.sheet, f.detents())
     }
 
     /// What the circle card offers under a failed command for what is circled ([`circle_escape`]): as it draws it, and
@@ -398,7 +397,8 @@ impl Workbench {
     /// The circle card's width, its buttons' words, how tall it is, and the room it has: under the bars, and clear of what is along
     /// the bottom: the dock; in a narrow window its bar and, over it, the transcript's sheet when it is out, or its
     /// newest line when it is away and leaves the card room ([`Workbench::last_line_hidden`]). The card is drawn over
-    /// the sheet too, so it is never hidden by it.
+    /// the sheet too, so it is never hidden by it: where above the sheet is too short for it whole, it comes down over
+    /// the sheet as far as the bar or the keyboard, its words and buttons shown rather than a sliver of it.
     fn circle_card_room(&self, f: &Frame, pointed: &[String]) -> (f32, [&'static str; 6], f32, f32, f32) {
         let w = CIRCLE_CARD_W.min(f.w - 2.0 * f.margin);
         let rename = self.live.graph.own_roots(pointed).is_ok_and(|r| r.len() == 1);
@@ -408,7 +408,8 @@ impl Workbench {
         let floor = if matches!(f.mode, Mode::Compact { .. }) {
             let bar = 68.0 + (f.dock_bottom() - 16.0).max(0.0);
             let over_bar = if self.side_shown() {
-                self.ipad_sheet_height(f) + f.keyboard
+                let sheet = self.ipad_sheet_height(f) + f.keyboard;
+                if f.h - bar - sheet - 12.0 - least >= h { sheet } else { f.keyboard }
             } else if self.has_last_line() && !last_line_gives_way(true, h, least, f.h - bar - COMPACT_LAST_H - 12.0) {
                 COMPACT_LAST_H
             } else {
@@ -1660,6 +1661,13 @@ mod tests {
         // Too short a screen for the whole card: as tall as the room, and it scrolls.
         let placed = circle_card_place(100.0, 200.0, 400.0, 70.0, 300.0);
         assert_eq!((placed.0, placed.2), (70.0, 230.0));
+        // The circle partly or wholly out of the room, the window made smaller: the card is still all in it.
+        let placed = circle_card_place(315.0, 614.0, 240.0, 70.0, 220.0);
+        assert_eq!((placed.0, placed.2), (70.0, 150.0), "not 149 to 299, past the floor at 220");
+        for (top, bottom) in [(-300.0, -100.0), (-50.0, 40.0), (500.0, 700.0), (60.0, 900.0)] {
+            let placed = circle_card_place(top, bottom, 180.0, 70.0, 400.0);
+            assert!(placed.0 >= 70.0 && placed.0 + placed.2 <= 400.0 + 0.01, "{top}..{bottom}: {placed:?}");
+        }
     }
 
     /// A failed command's row under the card (type what to change, Voice, or Add to transcript) is in its height, so

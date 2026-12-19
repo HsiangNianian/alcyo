@@ -323,12 +323,32 @@ impl Frame {
         alert_room(self.w, self.h, [f32::from(s.top), f32::from(s.right), f32::from(s.bottom), f32::from(s.left)], self.keyboard, wanted_w)
     }
 
-    /// The sheet's detents that fit this screen, the tallest kept below the top bars.
+    /// The sheet's detents that fit this screen ([`sheet_detents`]): it sits on the bottom bar, the keyboard inside it.
     pub(super) fn detents(&self) -> [f32; 3] {
-        let most = (self.h - self.top() - 10.0).min(DETENTS[2]);
-        let half = DETENTS[1].min(self.h * 0.45);
-        [DETENTS[0], half, most]
+        sheet_detents(self.h, self.top(), 68.0 + (self.dock_bottom() - 16.0).max(0.0) + self.keyboard)
     }
+}
+
+/// A narrow window's sheet detents, `h` tall with `top` kept at the top and `under` taken below the sheet's own height
+/// (the bar it sits on and the keyboard in it): the tallest kept below the top bars, all of it, so the sheet never
+/// goes off the top of a short window with its tabs; half never taller than that.
+pub(super) fn sheet_detents(h: f32, top: f32, under: f32) -> [f32; 3] {
+    let most = (h - top - under - 10.0).min(DETENTS[2]).max(DETENTS[0]);
+    let half = DETENTS[1].min(h * 0.45).min(most);
+    [DETENTS[0], half, most]
+}
+
+/// Which of `detents` the sheet rests at, left at `at`: that one when it is one of them; when the window has changed
+/// since, the tallest only if it was left taller than half ever is, else the nearer of the peek and half, so a sheet
+/// at half stays at half as the window gets shorter and is not taken up to the top.
+pub(super) fn sheet_rest(at: f32, detents: [f32; 3]) -> f32 {
+    if let Some(d) = detents.into_iter().find(|d| (d - at).abs() < 0.5) {
+        return d;
+    }
+    if at > DETENTS[1] {
+        return detents[2];
+    }
+    if (at - detents[0]).abs() < (at - detents[1]).abs() { detents[0] } else { detents[1] }
 }
 
 /// How much of a narrow window's height the board always keeps, however far the sheet and the keyboard come up: a
@@ -1109,7 +1129,8 @@ impl Workbench {
                 let r = self.ipad_card_rect(&f);
                 (r.x, r.y)
             }
-            Grab::Sheet => (self.ipad.sheet, 0.0),
+            // From where it rests now, which the window may have changed since it was left.
+            Grab::Sheet => (self.ipad_sheet_rest(&f), 0.0),
             Grab::Palette => {
                 // The rail, or the puck, from where it is.
                 match self.ipad.rail.at.as_ref() {
@@ -2620,7 +2641,7 @@ fn dashes(pb: &mut PathBuilder, points: &[Point<Pixels>]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{alert_room, compact_bottom, AlertRoom, COMPACT_BOARD_LEAST, LISTEN_SETTLE, listen_press_counts, words_of};
+    use super::{alert_room, compact_bottom, sheet_detents, sheet_rest, AlertRoom, COMPACT_BOARD_LEAST, DETENTS, LISTEN_SETTLE, listen_press_counts, words_of};
     use std::time::Duration;
 
     /// A narrow split (642 × 834, 1d123f1): with the transcript out at its middle height (45% of the window), the board
@@ -2644,6 +2665,34 @@ mod tests {
             assert!((h - top - bottom - COMPACT_BOARD_LEAST.max(h * 0.25)).abs() < 1e-3, "{what}: the board keeps its least room");
         }
         assert_eq!(compact_bottom(100.0, 90.0, 0.0, Some((68.0, 400.0))), 0.0, "never below nothing on a tiny window");
+    }
+
+    /// A narrow window's sheet, its tabs and all, stays below the top bars: its tallest detent leaves room for the bar
+    /// it sits on and the keyboard in it (600 × 360, 507 × 587, 744 × 390, once off the top). A sheet left at half, or
+    /// never moved, stays at half as the window is made shorter rather than going up to the tallest; one left at the
+    /// tallest stays there, and the detent it was left at is kept as long as the window is not changed.
+    #[test]
+    fn a_narrow_window_s_sheet_stays_under_the_top_and_at_half() {
+        let (top, bar) = (24.0_f32, 68.0_f32);
+        for (h, keyboard) in [(360.0_f32, 0.0_f32), (587.0, 0.0), (390.0, 0.0), (744.0, 0.0), (852.0, 0.0), (744.0, 316.0)] {
+            let d = sheet_detents(h, top, bar + keyboard);
+            assert!(d[0] <= d[1] && d[1] <= d[2], "{h}: {d:?}");
+            assert!(h - bar - keyboard - d[2] >= top || d[2] == DETENTS[0], "{h} {keyboard}: the sheet's top under the bars: {d:?}");
+            for at in d {
+                assert_eq!(sheet_rest(at, d), at, "{h}: left at {at}, kept");
+            }
+        }
+        // 603 × 744 and 402 × 852 as before: at half from the start.
+        assert_eq!(sheet_rest(DETENTS[1], sheet_detents(744.0, top, bar)), 744.0 * 0.45);
+        assert_eq!(sheet_rest(DETENTS[1], sheet_detents(852.0, top, bar)), 852.0 * 0.45);
+        // Made shorter: half stays half, never moved or left there at a taller window; the tallest stays the tallest.
+        for h in [360.0_f32, 587.0, 390.0] {
+            let d = sheet_detents(h, top, bar);
+            assert_eq!(sheet_rest(DETENTS[1], d), d[1], "{h}: never moved");
+            assert_eq!(sheet_rest(744.0 * 0.45, d), d[1], "{h}: left at half at 744");
+            assert_eq!(sheet_rest(sheet_detents(744.0, top, bar)[2], d), d[2], "{h}: left at the tallest");
+            assert_eq!(sheet_rest(DETENTS[0], d), DETENTS[0], "{h}: the peek");
+        }
     }
 
     /// The iPad seen on 2026-12-18: 1133 × 744 pt across, the Chinese keyboard from y = 316. The rename alert keeps
