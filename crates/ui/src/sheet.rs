@@ -72,11 +72,21 @@ pub(super) struct Sheet {
     width: f32,
     /// Where the sheet is a single column: the list of tabs is shown, rather than the tab chosen.
     listing: bool,
+    /// Each page's scroll, kept as it was left, page by page.
+    scrolls: std::collections::HashMap<String, gpui_kit::ScrollHandle>,
+    /// Where the sheet's top was last drawn, how far it moved since, and the foot of what is seen of it (above the
+    /// keyboard): for a field it covers to be scrolled into sight.
+    top: f32,
+    moved: f32,
+    seen_bottom: f32,
+    /// The page, field, keyboard and sheet a field was last brought into sight for: once each, so a scroll by hand
+    /// afterwards stays as it is put.
+    revealed: Option<(String, gpui_kit::EntityId, i32, i32)>,
 }
 
 impl Sheet {
     pub(super) fn new() -> Self {
-        Self { open: false, sinking: None, under_library: false, drag: None, glossary: false, probe: None, probing: None, awake: false, typing_key: false, menu: None, test: None, testing: false, width: SHEET_W, listing: false }
+        Self { open: false, sinking: None, under_library: false, drag: None, glossary: false, probe: None, probing: None, awake: false, typing_key: false, menu: None, test: None, testing: false, width: SHEET_W, listing: false, scrolls: Default::default(), top: 0.0, moved: 0.0, seen_bottom: 0.0, revealed: None }
     }
 
     /// What shows once the sheet is put away: the page it was opened over.
@@ -97,6 +107,27 @@ fn sheet_span(h: f32, safe_top: f32, below: f32) -> (f32, f32) {
     let room = (h - safe_top - below).max(0.0);
     let sheet_h = (room - 24.0).min(SHEET_H).max(SHEET_LEAST.min(room));
     (safe_top + ((room - sheet_h) / 2.0).max(0.0), sheet_h)
+}
+
+/// How far clear of what is seen of a page a field brought into sight is kept.
+const REVEAL_MARGIN: f32 = 16.0;
+
+/// How far a page's content goes up for its focused field (`top`..`bottom`, down the window) to be seen whole and
+/// [`REVEAL_MARGIN`] clear within what is seen of the page (`seen_top`..`seen_bottom`): up for one under the
+/// keyboard, down (less than nothing) for one over the top, its top first where it cannot be seen whole; nothing for
+/// one in sight, or where nothing of the page is seen.
+fn reveal_by(top: f32, bottom: f32, seen_top: f32, seen_bottom: f32) -> f32 {
+    let (from, to) = (seen_top + REVEAL_MARGIN, seen_bottom - REVEAL_MARGIN);
+    if to <= from {
+        return 0.0;
+    }
+    if top < from || bottom - top > to - from {
+        top - from
+    } else if bottom > to {
+        bottom - to
+    } else {
+        0.0
+    }
 }
 
 /// Whether the tabs down the left are shown whole in a sheet `sheet_h` high. Where they are not, they scroll, and only
@@ -687,6 +718,9 @@ impl Workbench {
         // the keyboard while it is up, which covers the safe area's bottom rather than adding to it.
         let sheet_w = sheet_width(w);
         let (top, sheet_h) = sheet_span(h, safe_top, safe_bottom.max(ipad::keyboard(window)));
+        self.sheet.moved = top - self.sheet.top;
+        self.sheet.top = top;
+        self.sheet.seen_bottom = top + sheet_h;
         let left = ((w - sheet_w) / 2.0).round();
         let drag = self.sheet.drag.map_or(0.0, |(_, dy)| dy);
         let travel = h - top + 40.0;
@@ -808,6 +842,38 @@ impl Workbench {
             .active(|d| d.opacity(0.8))
             .child(div().h(px(40.)).flex().items_center().px(px(18.)).rounded_full().bg(rgb(pal().accent)).text_color(rgb(on_accent())).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t("done")))
             .on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx)))
+    }
+
+    /// With the keyboard up, the field typed in on this page scrolled into sight above it: as the keyboard comes, as
+    /// another field takes the keys, as the keyboard or the sheet changes height; once for each, from where they were
+    /// last drawn, so it does not draw again for it and a scroll by hand afterwards is left alone. Nothing without the
+    /// keyboard, on the desktop among it, nor for a field not drawn yet.
+    fn reveal_field(&mut self, page: &str, scroll: &gpui_kit::ScrollHandle, window: &Window, cx: &App) {
+        let keyboard = ipad::keyboard(window);
+        let fields = [&self.form.base_url, &self.form.key, &self.form.model, &self.form.glossary_name, &self.form.glossary_heard, &self.scenes.name, &self.people.name, &self.people.latin];
+        let focused = fields.into_iter().find(|f| gpui_kit::Focusable::focus_handle(f.read(cx), cx).is_focused(window));
+        let Some(field) = focused.filter(|_| keyboard > 0.0) else {
+            self.sheet.revealed = None;
+            return;
+        };
+        let seen = scroll.bounds();
+        let at = field.read(cx).input_bounds();
+        if f32::from(seen.size.height) <= 0.0 || f32::from(at.size.height) <= 0.0 {
+            return;
+        }
+        let key = (page.to_string(), field.entity_id(), keyboard.round() as i32, self.sheet.seen_bottom.round() as i32);
+        if self.sheet.revealed.as_ref() == Some(&key) {
+            return;
+        }
+        self.sheet.revealed = Some(key);
+        // Drawn last where the sheet was then; it moves with the sheet.
+        let moved = self.sheet.moved;
+        let top = f32::from(seen.origin.y) + moved;
+        let by = reveal_by(f32::from(at.origin.y) + moved, f32::from(at.origin.y + at.size.height) + moved, top, (f32::from(seen.origin.y + seen.size.height) + moved).min(self.sheet.seen_bottom));
+        if by != 0.0 {
+            let offset = scroll.offset();
+            scroll.set_offset(point(offset.x, (offset.y - px(by)).min(px(0.))));
+        }
     }
 
     /// A page going out of sight, for another tab, the tabs or the page it was pushed from, takes its field's keys
@@ -1017,8 +1083,11 @@ impl Workbench {
         };
         let page = if glossary { "glossary".to_string() } else if let Some(pack) = pack { format!("scene-{}", pack.id()) } else if let Some(id) = self.people.open.clone().filter(|_| tab == SettingsTab::People) { format!("person-{id}") } else { format!("{}", tab as u8) };
         // Another tab's settings slide in a little from below and fade in, a tab at a time.
+        let scroll = self.sheet.scrolls.entry(page.clone()).or_default().clone();
+        self.reveal_field(&page, &scroll, window, cx);
         let body = div()
             .id(name("ipad-sheet-page", &page))
+            .track_scroll(&scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -2023,6 +2092,30 @@ impl Workbench {
             div().flex().flex_col().gap(px(8.)).child(label(t("scene-terms"), Some(div().child(ta!("scene-terms-on", on = on, all = all)).into_any_element()))).child(group(term_rows)).into_any_element(),
             speakers.into_any_element(),
         ]
+    }
+}
+
+#[cfg(test)]
+mod reveal_tests {
+    use super::{reveal_by, REVEAL_MARGIN};
+
+    /// Found on a 1133 by 744 iPad, Chinese keyboard 428 high: the sheet seen from 96 (under its header) to 316, the
+    /// remote model's name field at 456..474 under the keyboard. It goes up just so far as to be seen, a margin clear.
+    #[test]
+    fn a_field_under_the_keyboard_comes_up_just_into_sight() {
+        let by = reveal_by(456.0, 474.0, 96.0, 316.0);
+        assert_eq!(by, 474.0 - (316.0 - REVEAL_MARGIN));
+        assert!(456.0 - by >= 96.0 + REVEAL_MARGIN && 474.0 - by <= 316.0 - REVEAL_MARGIN);
+    }
+
+    #[test]
+    fn a_field_in_sight_stays_and_one_over_the_top_comes_down() {
+        assert_eq!(reveal_by(150.0, 168.0, 96.0, 316.0), 0.0);
+        assert_eq!(reveal_by(40.0, 58.0, 96.0, 316.0), 40.0 - (96.0 + REVEAL_MARGIN));
+        // Taller than what is seen: its top first.
+        assert_eq!(reveal_by(300.0, 600.0, 96.0, 316.0), 300.0 - (96.0 + REVEAL_MARGIN));
+        // Nothing seen of the page: nothing done.
+        assert_eq!(reveal_by(456.0, 474.0, 300.0, 316.0), 0.0);
     }
 }
 
