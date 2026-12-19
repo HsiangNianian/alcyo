@@ -2342,6 +2342,9 @@ struct Replaying {
     shown: usize,
     /// Where things were placed, and how the board was being viewed, before it began.
     memory: serde_json::Value,
+    /// Where each board keeps its things, by board, read once as the replay began ([`replay_layouts`]): each step
+    /// starts from there, so a column pushed down by a long formula comes back once it is gone, as when jumped to.
+    kept: Vec<StableLayout>,
     view: (Option<View>, bool),
     next_at: Instant,
     /// Where the progress track was last drawn, to turn a press on it into a step.
@@ -5475,6 +5478,7 @@ impl Workbench {
         }
         let mut ink = self.ink.borrow_mut();
         let (memory, view) = (ink.board.snapshot(), (ink.view, ink.reading));
+        let kept = replay_layouts(&self.live.board_layouts(), self.live.page(), &memory);
         // A replay is watched, not drawn on: whatever was in hand (the circle, a pen, the eraser) is put down for it.
         let tools = Tools { marking: ink.marking, mark_tool: ink.mark_tool, circling: ink.circling, cropping: ink.cropping };
         ink.put_tools_down();
@@ -5495,7 +5499,7 @@ impl Workbench {
         player.playing = audio.is_empty();
         player.speed = self.replay_speed;
         let track: Rc<std::cell::Cell<Bounds<Pixels>>> = Rc::default();
-        self.replay = Some(Replaying { player, timeline, steps, shown, memory, view, next_at: Instant::now(), track: track.clone(), held: false, sound: None, hearing: !audio.is_empty(), tools, hand: None });
+        self.replay = Some(Replaying { player, timeline, steps, shown, memory, kept, view, next_at: Instant::now(), track: track.clone(), held: false, sound: None, hearing: !audio.is_empty(), tools, hand: None });
         self.show_board_image(shown);
         self.wait_for_next_step();
         if !audio.is_empty() {
@@ -5609,12 +5613,18 @@ impl Workbench {
         self.next_batch += 1;
         let batch = self.next_batch;
         let shown = play.as_ref().map_or(&graph, |(p, _)| &p.settled);
+        // Where this board keeps its things: every step starts from there (`StableLayout::return_to`), played on to,
+        // jumped to or gone back to alike; nothing kept (an older meeting), as before.
+        let kept = self.replay.as_ref().and_then(|r| r.kept.get(board));
         let mut ink = self.ink.borrow_mut();
         // Another board is laid out afresh, as it was when the meeting turned to it.
         if moved < 0 || turned {
-            // Going back lays out from the start, as new things found their places the first time.
-            ink.open(shown, &serde_json::Value::Null);
+            // Going back lays out from the start, from where the board keeps its things.
+            ink.open(shown, &kept.map_or(serde_json::Value::Null, StableLayout::snapshot));
         } else {
+            if let Some(kept) = kept {
+                ink.board.return_to(kept);
+            }
             // Writing out one step shows it being drawn; a jump just shows where things are.
             ink.instant = moved != 1;
             ink.update(shown, batch);
@@ -10813,6 +10823,20 @@ fn meeting_when(ms: i64) -> Option<String> {
 /// keys with no edit open.
 fn stale_label(editing: bool, field_focused: bool) -> bool {
     field_focused && !editing
+}
+
+/// Each board's kept layout for a replay, read once as it begins: the board on screen (`page`) as it is laid out now
+/// (`now`), each other as the meeting keeps it (`layouts`, in the order of its boards' steps).
+fn replay_layouts(layouts: &[&serde_json::Value], page: usize, now: &serde_json::Value) -> Vec<StableLayout> {
+    layouts
+        .iter()
+        .enumerate()
+        .map(|(i, layout)| {
+            let mut kept = StableLayout::default();
+            kept.restore(if i == page { now } else { layout });
+            kept
+        })
+        .collect()
 }
 
 /// What a formula can be added under by hand: a topic, an item or a box.
@@ -16197,6 +16221,17 @@ mod tests {
         // A name on the board already: said, and nothing changed, the one of that name included.
         assert_eq!(super::note_to_add(&under, "m1", 0, &g, &pointed, " 预算 "), Some(Err("circle-edit-nothing")));
         assert_eq!(super::note_to_add(&under, "m1", 0, &g, &pointed, "数据采集"), Some(Err("circle-edit-nothing")));
+    }
+
+    /// A replay's kept layouts, by board: the one on screen as laid out when the replay began, each other as the
+    /// meeting keeps it, never one board's for another; nothing kept, nothing put back.
+    #[test]
+    fn a_replay_keeps_each_board_s_own_layout() {
+        let at = |x: f64| serde_json::json!({ "regionAt": [["n1", { "x": x, "y": 0.0 }]] });
+        let (first, second, now) = (at(10.0), at(20.0), at(30.0));
+        let kept = super::replay_layouts(&[&first, &second, &serde_json::Value::Null], 1, &now);
+        let x = |k: &alcyo_board::board_layout::StableLayout| k.snapshot()["regionAt"][0][1]["x"].as_f64();
+        assert_eq!(kept.iter().map(x).collect::<Vec<_>>(), vec![Some(10.0), Some(30.0), None]);
     }
 
     #[test]

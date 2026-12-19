@@ -162,8 +162,12 @@ fn board_data(page: &Page, glyphs: &mut Glyphs, heard: Option<&[f64]>) -> Value 
     }
     graphs.push(final_graph);
 
+    // Each step starts from where things are kept: laying out forgets what is not on the board yet, and keeps where a
+    // column was pushed to by one grown beside it, so both are put back first (`StableLayout::return_to`) and the
+    // last frame is the board as kept.
+    let mut kept = StableLayout::default();
+    kept.restore(&page.memory);
     let mut layout = StableLayout::default();
-    layout.restore(&page.memory);
     let mut known: HashMap<String, usize> = HashMap::new();
     let mut pieces: Vec<Value> = vec![];
     let mut shapes = Shapes::default();
@@ -172,6 +176,7 @@ fn board_data(page: &Page, glyphs: &mut Glyphs, heard: Option<&[f64]>) -> Value 
     let mut area: Option<[f64; 4]> = None;
     let mut cuts = HashMap::new();
     for (i, g) in graphs.iter().enumerate() {
+        layout.return_to(&kept);
         let laid = layout.layout(g, &mut first_diagram);
         let (composed, _) = compose(g, &laid, glyphs);
         // A clip's picture goes with its frame, so it shows when the frame is drawn and goes when it does.
@@ -681,6 +686,38 @@ mod tests {
                     for (p, q) in s.0.iter().chain(&s.1).zip(t.0.iter().chain(&t.1)) {
                         assert!((p[0] - q[0]).abs() <= 0.16 && (p[1] - q[1]).abs() <= 0.16, "piece {i}: {p:?} now {q:?}");
                     }
+                }
+            }
+        }
+    }
+
+    /// Two columns side by side, as kept; a long formula under the left one pushed the right one down, was taken
+    /// off, and a short one went under the right one. The page's last frame is the board as kept, as a page with
+    /// nothing to replay shows it (and the board and its pictures), not the right column still pushed down.
+    #[test]
+    fn the_last_frame_is_the_board_as_kept_after_a_column_was_pushed_down() {
+        let mut glyphs = glyphs();
+        let mut history = page(&[
+            "T 「Reminders」\nL n1 「Check tyres」\nL n1 「Fill bottles」",
+            "T 「Lunch」\nL n4 「Noodles in town」",
+            "F n1 「1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 13 + 14 + 15 = \\boxed{120}」",
+            "D n6",
+            "F n5 「2 \\times 20 = \\boxed{40}」",
+        ]);
+        history.memory = json!({ "regionAt": [["n1", { "x": 0.0, "y": 0.0 }], ["n4", { "x": 400.0, "y": 0.0 }]] });
+        let kept = Page { steps: vec![], ..history.clone_page() };
+        let last = |board: &Value| -> Vec<Drawn> {
+            let all = drawn(board);
+            board["frames"].as_array().unwrap().last().unwrap()["p"].as_array().unwrap().iter().map(|i| all[i.as_u64().unwrap() as usize].clone()).collect()
+        };
+        let (replayed, still) = (last(&board_data(&history, &mut glyphs, None)), last(&board_data(&kept, &mut glyphs, None)));
+        assert_eq!(replayed.len(), still.len());
+        assert!(!still.is_empty(), "the board draws some ink to compare");
+        for (i, (a, b)) in replayed.iter().zip(&still).enumerate() {
+            assert_eq!((&a.0, &a.1, &a.2, a.3.len()), (&b.0, &b.1, &b.2, b.3.len()), "piece {i}");
+            for (s, t) in a.3.iter().zip(&b.3) {
+                for (p, q) in s.0.iter().chain(&s.1).zip(t.0.iter().chain(&t.1)) {
+                    assert!((p[0] - q[0]).abs() <= 0.16 && (p[1] - q[1]).abs() <= 0.16, "piece {i}: {p:?}, kept at {q:?}");
                 }
             }
         }

@@ -96,7 +96,7 @@ pub fn timed(page: &replay_page::Page, glyphs: &mut Glyphs, starts: Option<&[f64
         if let Some(start) = starts.and_then(|s| s.get(i)) {
             at = f64::max(at, *start);
         }
-        layout.recall(&kept);
+        layout.return_to(&kept);
         let laid = layout.layout(g, &mut first_diagram);
         let (pieces, _) = compose(g, &laid, glyphs);
         let mut cut: HashMap<String, Picture> = crate::ink::pictures(g, &laid, &page.sources, &mut cuts).into_iter().map(|(id, p)| (format!("{id}|box"), p)).collect();
