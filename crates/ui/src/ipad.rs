@@ -164,6 +164,9 @@ pub(super) struct Chrome {
     word_search: Option<WordSearchKey>,
     word_search_hits: Vec<String>,
     word_search_task: Option<gpui_kit::Task<()>>,
+    /// Whether the open meeting's other pages say the words searched for: (words, page, pages, said), read again only
+    /// when one of those changes, not every frame.
+    word_search_pages: Option<(String, usize, usize, bool)>,
     drawer_scroll: super::VirtualList,
     /// Which of the iPad's floating menus is open (ipad_dialogs::ipad_menu), by its id.
     pub(super) menu: Option<&'static str>,
@@ -212,6 +215,7 @@ impl Chrome {
             word_search: None,
             word_search_hits: vec![],
             word_search_task: None,
+            word_search_pages: None,
             drawer_scroll: super::VirtualList::new(),
             menu: None,
             newest_for: None,
@@ -484,15 +488,22 @@ pub(super) fn holds_words(text: &str, query: &str) -> bool {
     super::found_at(&text.to_lowercase(), &query.to_lowercase()).is_some()
 }
 
-/// Whether a meeting says `query` ([`holds_words`]) in one of its strings (the transcript's lines, the boards'
-/// labels, the summary, the title), not in its names for things, its numbers, or the pictures kept in it as data.
+/// Whether a meeting, as saved, says `query` where it is seen ([`holds_words`], each string by itself): its title,
+/// its summary, its lines still there ([`lines_say`]) and the labels on its boards, every page's. Not what it keeps
+/// out of sight: its history, steps, underlays, keys or ids, nor a line deleted or merged into another.
 pub(super) fn says(meeting: &serde_json::Value, query: &str) -> bool {
-    match meeting {
-        serde_json::Value::String(text) => !text.starts_with("data:") && holds_words(text, query),
-        serde_json::Value::Array(items) => items.iter().any(|v| says(v, query)),
-        serde_json::Value::Object(map) => map.values().any(|v| says(v, query)),
-        _ => false,
-    }
+    let holds = |v: &serde_json::Value| v.as_str().is_some_and(|text| holds_words(text, query));
+    holds(&meeting["title"])
+        || holds(&meeting["summary"])
+        || lines_say(meeting["lines"].as_array().map(Vec::as_slice).unwrap_or_default(), query)
+        || std::iter::once(&meeting["graph"]).chain(meeting["pages"].as_array().into_iter().flatten().map(|page| &page["graph"])).any(|graph| graph["nodes"].as_array().is_some_and(|nodes| nodes.iter().any(|n| holds(&n["label"]))))
+}
+
+/// Whether one of the `lines` still there ([`alcyo_meetings::shown`]) says `query`: as it reads now, as it was heard
+/// ([`alcyo_meetings::edit::heard`]), or who said it, then or now.
+pub(super) fn lines_say(lines: &[serde_json::Value], query: &str) -> bool {
+    let holds = |text: Option<&str>| text.is_some_and(|text| holds_words(text, query));
+    alcyo_meetings::shown(lines).any(|(_, l)| holds(l["text"].as_str()) || holds(l["speaker"].as_str()) || alcyo_meetings::edit::heard(l).is_some_and(|(text, speaker)| holds(Some(text)) || holds(speaker)))
 }
 
 /// Where an open meeting says `query` ([`holds_words`]): the first of its lines still there saying it as it reads
@@ -697,6 +708,7 @@ impl Workbench {
             self.ipad.word_search_task = None;
             self.ipad.word_search = None;
             self.ipad.word_search_hits.clear();
+            self.ipad.word_search_pages = None;
             return vec![];
         };
         let id = self.live.id();
@@ -707,7 +719,8 @@ impl Workbench {
         });
         let key = WordSearchKey { query: query.to_owned(), root: store.root().to_owned(), open_id: id.to_owned(), saved_count, newest_saved };
         if self.ipad.word_search.as_ref() != Some(&key) {
-            if self.ipad.word_search.as_ref().is_some_and(|previous| previous.root != key.root) {
+            // Other words, or another library: what was found for the old ones goes at once, not when the new are.
+            if self.ipad.word_search.as_ref().is_some_and(|previous| previous.root != key.root || previous.query != key.query) {
                 self.ipad.word_search_hits.clear();
             }
             self.ipad.word_search = Some(key.clone());
@@ -731,11 +744,15 @@ impl Workbench {
         let mut hits = self.ipad.word_search_hits.clone();
         // The open meeting can change before it is next saved.
         hits.retain(|hit| hit != id);
-        if self.live.lines.iter().filter_map(|l| l["text"].as_str())
-            .chain(self.live.graph.nodes.iter().map(|n| n.label.as_str()))
-            .chain([self.live.summary(), self.live.title()])
-            .any(|text| holds_words(text, query))
-        {
+        // As saved meetings are searched ([`says`]): from the open one as it is now, its other pages read once.
+        let live = &self.live;
+        let (page, pages) = (live.page(), live.pages());
+        if !self.ipad.word_search_pages.as_ref().is_some_and(|(q, at, of, _)| q == query && *at == page && *of == pages) {
+            let said = (0..pages).filter(|p| *p != page).any(|p| live.board_of(p).nodes.iter().any(|n| holds_words(&n.label, query)));
+            self.ipad.word_search_pages = Some((query.to_owned(), page, pages, said));
+        }
+        let elsewhere = self.ipad.word_search_pages.as_ref().is_some_and(|(.., said)| *said);
+        if elsewhere || holds_words(live.title(), query) || holds_words(live.summary(), query) || lines_say(&live.lines, query) || live.graph.nodes.iter().any(|n| holds_words(&n.label, query)) {
             hits.push(id.to_owned());
         }
         hits
@@ -2711,7 +2728,7 @@ fn dashes(pb: &mut PathBuilder, points: &[Point<Pixels>]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{alert_room, compact_bottom, holds_words, says, sheet_detents, sheet_rest, welcome_band, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
+    use super::{alert_room, compact_bottom, holds_words, lines_say, says, sheet_detents, sheet_rest, welcome_band, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
     use std::time::Duration;
 
     /// The empty board's welcome keeps below the bars and the status pill and above the dock or the transcript's sheet,
@@ -2867,6 +2884,35 @@ mod tests {
         assert!(!holds_words("anything", "   "));
         let meeting = serde_json::json!({ "lines": [{ "text": "最后是第" }, { "text": "048 项" }] });
         assert!(!says(&meeting, "第048项"), "not across two lines");
+    }
+
+    /// Found on the iPad: a meeting came up for words only its history kept, a line since deleted, or its own id
+    /// (qa-ex217). Only what is seen is searched: lines still there, as heard and who said them, the title, the
+    /// summary and every page's labels.
+    #[test]
+    fn only_what_is_seen_is_searched() {
+        let meeting = serde_json::json!({
+            "id": "qa-ex217",
+            "title": "周会",
+            "summary": "定了发布日",
+            "lines": [
+                { "id": "l-qa-ex217", "speaker": "老李", "text": "改过的", "heard": { "text": "第 048 项原话", "speaker": "说话人 2" } },
+                { "text": "删掉的那句", "deleted": true },
+                { "text": "并进去的那句", "mergedInto": "l1" }
+            ],
+            "graph": { "nodes": [{ "id": "n-qa-ex217", "label": "本页标签" }] },
+            "pages": [{ "graph": { "nodes": [{ "id": "n2", "label": "第二页标签" }] }, "steps": [{ "ops": "藏在步骤里" }], "underlay": "data:image/png;base64,QUJD" }],
+            "history": [{ "text": "只在历史里" }],
+            "steps": [{ "ops": "也在步骤里" }]
+        });
+        for said in ["周会", "发布日", "改过的", "第048项原话", "老李", "说话人2", "本页标签", "第二页标签"] {
+            assert!(says(&meeting, said), "{said}");
+        }
+        for unseen in ["qa-ex217", "删掉的", "并进去", "只在历史里", "步骤里", "base64", "speaker", "label"] {
+            assert!(!says(&meeting, unseen), "{unseen}");
+        }
+        assert!(lines_say(meeting["lines"].as_array().unwrap(), "改过"));
+        assert!(!lines_say(meeting["lines"].as_array().unwrap(), "删掉"));
     }
 
     /// Opened from that search: at the line saying it (as now, else as heard; not deleted), and the label saying it;

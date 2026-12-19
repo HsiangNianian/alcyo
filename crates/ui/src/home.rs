@@ -1514,7 +1514,17 @@ impl Workbench {
                 this.home.menu = Some((menu_id.clone(), event.position));
                 cx.notify();
             }))
-            .when(!renaming, |d| d.on_click(cx.listener(move |this, _, _, cx| this.home_open(&open_id, cx))));
+            .when(!renaming, |d| {
+                d.on_click(cx.listener(move |this, _, window, cx| {
+                    this.home_open(&open_id, cx);
+                    // Opened out of the search: its field gives its keys back to the board, so a keyboard put away
+                    // with the page types nothing more into it.
+                    let searching = gpui_kit::Focusable::focus_handle(this.library_query.read(cx), cx).is_focused(window);
+                    if searching && this.panel != Panel::Library {
+                        window.focus(&this.focus, cx);
+                    }
+                }))
+            });
         stagger(card, opened, order, after)
     }
 
