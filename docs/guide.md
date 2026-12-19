@@ -102,7 +102,7 @@ A line that starts with `note:` is written as a note word for word, nothing chan
 
 Nothing you type takes effect by itself. For a change of words, a rename or a note, tap **Preview**. The card lists the change under “This will:”. Only **Apply** makes it. For `one topic …`, **Preview** opens the alert, and only **Make** makes it.
 
-Some requests are unclear. One may say “don't”, or ask to remove only part of what is circled. Such a request is neither done nor sent. The card says *Write just one change to make, or use the buttons on the circle card.*
+Some requests are unclear. You may write only `do not delete these`, or circle five things and write `delete the first one`. The card then says *Write just one change to make, or use the buttons on the circle card.* Nothing is done and nothing is sent. To remove just one thing, circle only that one again.
 
 The buttons and the kinds of line above are handled on the iPad, for any number circled. Anything else goes to the board model. The first **Preview** or Return sends nothing yet. The card first says where it will go. Only tapping **Send** sends it. Return never sends to the model and never applies a preview. If you change the words, or it fails, the card says again where it will go before anything is sent.
 
