@@ -49,14 +49,23 @@ A file someone converted (to ONNX, or to int8) names that conversion apart: what
 
 ## Diagnostic bundle
 
-**Export diagnostic bundle** in a meeting makes one .zip for you to send to the developers. Each time it opens, **Recorded sound** and **Model prompts and replies** are off, and they can be turned on only for the **Whole meeting**.
+**Export diagnostic bundle** in a meeting makes one .zip to send to the developers.
 
-- **Whole meeting**: the meeting's own record (every line, with what it said before an edit or deletion), the transcript with its timing, the board step by step and as it looks, the settings and settings files; when turned on, the sound and the model prompts and replies known to be this meeting's (off, only their sizes and times). If part of the sound was kept out of the meeting (a command said over a circle), the raw sound cannot go in: for the sound, export **Recording (WAV)**, which keeps that part silent.
-- **Last N minutes**: counted back from now, so an older meeting may have nothing in them. Only the lines said in them, how much each board change touched, the model's requests by time and size, the log's times, the settings the app offers, the device and versions; not the rest of the meeting or its title, the board's words or picture, the sound, the model's words or the settings files.
-- The API key and proxy password the app knows of are masked; the meeting's own words are not. The app log's words, and model text not known to be this meeting's, are left out.
-- Open it and look through it before you share it.
+Each time it opens, **Recorded sound** and **Model prompts and replies** are off. They can be turned on only with **Whole meeting** chosen.
 
-Bundles exported before are not cleaned up for you. Don't share one exported by 0.37.1 or earlier: delete it and export again with 0.37.2 or later.
+**Whole meeting** holds the meeting's own record. That includes each line as it was before an edit or deletion. It also holds the transcript with its timing, the board step by step and as it looks, and the settings and settings files. Settings files may hold your own glossary and templates.
+
+With **Model prompts and replies** on, the prompts and replies known to be this meeting's go in. With it off, only their sizes and times go in. With **Recorded sound** on, the sound goes in.
+
+Part of the sound may have been kept out of the meeting, such as a command said over a circle. Then the raw sound cannot go in. For the sound, export **Recording (WAV)**, which keeps that part silent.
+
+**Last N minutes** counts back from now. An older meeting may have nothing in that time. It holds the lines said in those minutes, how much each board change touched, the model's requests by time and size, and the log's times. It also holds the settings the app offers, the device and versions. The rest of the meeting stays out, with its title, the board's words and picture, the sound, the model's words and the settings files.
+
+The app masks the API key and proxy password it knows of. It does not hide the meeting's own words. The app log's words are left out, and so is model text not known to be this meeting's.
+
+Open the .zip and look through it before you share it.
+
+Don't share a bundle exported by 0.37.1 or earlier. Export again with 0.37.2 or later, and check the new one.
 
 ## Where your data is
 
