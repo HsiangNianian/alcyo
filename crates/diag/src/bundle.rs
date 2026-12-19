@@ -658,7 +658,7 @@ fn temporary_beside(out: &Path) -> Result<(std::fs::File, PathBuf)> {
     let name = out.file_name().context("the path has no file name")?.to_string_lossy().into_owned();
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     for attempt in 0..100_u32 {
-        let path = out.with_file_name(format!(".{name}.{}-{stamp}-{attempt}.part", std::process::id()));
+        let path = out.with_file_name(format!(".alcyo-{}-{stamp}-{attempt}.part", std::process::id()));
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => return Ok((file, path)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -673,6 +673,10 @@ pub fn file_name(title: &str, when: chrono::DateTime<Local>) -> String {
     let mut safe: String = title.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).collect::<String>().trim().trim_matches('.').to_string();
     if safe.chars().count() > 60 {
         safe = safe.chars().take(60).collect::<String>().trim_end().to_string();
+    }
+    // Within what a file name holds (255 bytes) with the rest of it (29), however many bytes its characters take.
+    while safe.len() > 200 {
+        safe.pop();
     }
     if safe.is_empty() {
         safe = "meeting".into();
@@ -1101,5 +1105,6 @@ mod tests {
         assert_eq!(file_name("Weekly / sync: Q4?", when), "alcyo-diag-Weekly - sync- Q4--20261126-0905.zip");
         assert_eq!(file_name("  ", when), "alcyo-diag-meeting-20261126-0905.zip");
         assert_eq!(file_name("周会", when), "alcyo-diag-周会-20261126-0905.zip");
+        assert_eq!(file_name(&"😀".repeat(60), when), format!("alcyo-diag-{}-20261126-0905.zip", "😀".repeat(50)), "within 255 bytes");
     }
 }
