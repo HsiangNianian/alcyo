@@ -393,7 +393,10 @@ jobs:
                       said.append(d)
               done = [d for d in said if d.get("done") is True]
               saved = [d["exit_save_ok"] for d in said if "exit_save_ok" in d]
-              heard_to_end = bool(done) and done[-1].get("heard_to_end", True) is True and not done[-1].get("meeting_left")
+              last = done[-1] if done else {}
+              # Left for another meeting: never taken for heard, nor for said as not heard.
+              left = last.get("meeting_left") is True
+              heard_to_end = bool(done) and last.get("heard_to_end", True) is True and not left
               # Every meeting saved, in the folders this version or an older one keeps them in.
               meetings, sizes = {}, []
               for sub in ("meetings", os.path.join("meetings", "v2")):
@@ -401,6 +404,8 @@ jobs:
                   for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
                       if name.endswith(".json"):
                           sizes.append(os.path.getsize(os.path.join(folder, name)))
+                          if not sizes[-1]:
+                              continue
                           with open(os.path.join(folder, name), encoding="utf-8") as f:
                               m = json.load(f)
                           if isinstance(m, dict) and "id" in m:
@@ -411,15 +416,17 @@ jobs:
               heard = "".join(texts)
               # No model came meanwhile, nor any large file was kept, but the pack put there, as it was put.
               large = sum(1 for top in (data, config) for d, _, names in os.walk(top) for n in names if (n.endswith(".gguf") or os.path.getsize(os.path.join(d, n)) > 50 << 20) and placed.get(os.path.join(d, n)) != digest(os.path.join(d, n)))
-              facts = dict(exit=code if code >= 0 else "signal-%d" % -code, secs=secs, peak_rss_mb=peak, done=bool(done), heard_to_end=heard_to_end, exit_save_ok=saved[-1] if saved else "not-said", meetings=len(meetings), empty_files=sizes.count(0), lines=len(texts), chars=len(heard))
+              facts = dict(exit=code if code >= 0 else "signal-%d" % -code, secs=secs, peak_rss_mb=peak, done=bool(done), heard_to_end=heard_to_end, meeting_left=left, exit_save_ok=saved[-1] if saved else "not-said", meetings=len(meetings), empty_files=sizes.count(0), lines=len(texts), chars=len(heard))
               if large:
                   say(False, why="a-model-or-large-file-kept", files=large, **facts)
               if MODE == "nopack":
-                  # Said: it leaves non-zero, its done line saying it did not hear it to the end. A false success: it
-                  # leaves 0 as if heard, with nothing kept.
-                  if code != 0 and done and not heard_to_end:
+                  # Said: it leaves with 1 of itself (no signal), its done line saying heard_to_end false, not having
+                  # left the meeting, saved at exit, nothing heard. A false success: it leaves 0 as if heard, saved at
+                  # exit, with no meeting and nothing heard. Anything else is neither.
+                  whole = bool(done) and not left and saved[-1:] == [True] and not texts
+                  if whole and code == 1 and last.get("heard_to_end") is False:
                       seen = "fixed"
-                  elif code == 0 and done and heard_to_end and not texts:
+                  elif whole and code == 0 and "heard_to_end" not in last and not meetings:
                       seen = "false-success"
                   else:
                       seen = "other"
@@ -433,8 +440,10 @@ jobs:
               if saved[-1:] != [True]:
                   say(False, why="no-save-at-exit", **facts)
               if MODE == "silence":
-                  # Nothing need be heard in silence, nor said as wrong; what was saved, if anything, is whole.
-                  say(all(sizes), **facts)
+                  # Nothing heard in silence, nor said as wrong; what was saved, if anything, is not empty.
+                  if texts:
+                      say(False, why="heard-in-silence", **facts)
+                  say(all(sizes), **({} if all(sizes) else {"why": "an-empty-meeting-file"}), **facts)
               if len(meetings) != 1 or not all(sizes):
                   say(False, why="meetings-saved", **facts)
               hits = {w: heard.count(w) for w in TOPIC_WORDS}
