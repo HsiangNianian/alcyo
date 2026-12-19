@@ -47,6 +47,33 @@ pub(super) enum Note {
     NoSpeakers,
 }
 
+/// What a tap on the iPad's note itself does, away from its buttons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NoteTap {
+    /// The Voice packs sheet, for a download there is to show: coming, stopped, or arrived.
+    Sheet,
+    /// Settings › Speech, where packs are chosen: none is, so there is no download to show.
+    Speech,
+    Nothing,
+}
+
+/// What a tap on `note` does: the sheet only where there is a download to show in it; with no pack chosen, the place
+/// to choose one; for the speakers' pack, the sheet only once it is coming (`spk_coming`), its own button before.
+pub(super) fn note_tap(note: Note, spk_coming: bool) -> NoteTap {
+    match note {
+        Note::Waiting | Note::Apple | Note::Stopped | Note::ReadyListening | Note::ReadyNext => NoteTap::Sheet,
+        Note::NoneYet => NoteTap::Speech,
+        Note::NoSpeakers if spk_coming => NoteTap::Sheet,
+        Note::NoSpeakers => NoteTap::Nothing,
+    }
+}
+
+/// Whether the Voice packs sheet has anything to say: packs wanted, a download under way, or one that stopped. With
+/// none of these, "ready" would be said of nothing (no pack chosen, none here), so it does not open.
+pub(super) fn sheet_has_something(wanted: usize, under_way: bool, failed: bool) -> bool {
+    wanted > 0 || under_way || failed
+}
+
 struct Job {
     events: Receiver<voice::Event>,
     cancel: Arc<AtomicBool>,
@@ -1306,31 +1333,37 @@ impl Workbench {
         let mut actions: Vec<AnyElement> = match note {
             Note::Waiting => vec![
                 Quiet::new("vp-arm").solid().label(t("vp-start-when-ready")).on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
                     this.packs.armed = true;
                     this.packs.note = None;
                     cx.notify();
                 })).into_any_element(),
                 Quiet::new("vp-note-dismiss").label(t("vp-not-now")).on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
                     this.packs.note = None;
                     cx.notify();
                 })).into_any_element(),
             ],
             Note::Stopped => vec![
                 Quiet::new("vp-note-retry").solid().icon("refresh", 13.).label(t("vp-retry")).on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
                     this.packs.note = None;
                     this.packs_retry(None, cx);
                 })).into_any_element(),
                 Quiet::new("vp-note-dismiss").label(t("vp-not-now")).on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
                     this.packs.note = None;
                     cx.notify();
                 })).into_any_element(),
             ],
             Note::NoneYet => vec![
                 Quiet::new("vp-note-choose").solid().label(t("vp-choose")).on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
                     this.packs.note = None;
                     this.packs_open_settings(cx);
                 })).into_any_element(),
                 Quiet::new("vp-note-dismiss").label(t("vp-not-now")).on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
                     this.packs.note = None;
                     cx.notify();
                 })).into_any_element(),
@@ -1368,9 +1401,18 @@ impl Workbench {
         // As wide as its words, up to 460, and never wider than the room it is centred in: narrower, they wrap.
         let card = div().id("vp-note").occlude().flex().items_start().gap_3().min_w_0().max_w(px(460.)).px(px(14.)).py(px(11.)).child(div().pt(px(1.)).child(lead)).child(words);
         let card = if ipad {
-            ipad::glass(card.rounded(px(18.)), false).cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                this.packs.details = true;
-                cx.notify();
+            // Tapped itself, away from its buttons: what the note is about (`note_tap`), never a sheet of nothing.
+            let tap = note_tap(note, self.packs.state(Pack::Spk).under_way());
+            ipad::glass(card.rounded(px(18.)), false).when(tap != NoteTap::Nothing, |d| d.cursor_pointer()).on_click(cx.listener(move |this, _, _, cx| match tap {
+                NoteTap::Sheet => {
+                    this.packs.details = true;
+                    cx.notify();
+                }
+                NoteTap::Speech => {
+                    this.packs.note = None;
+                    this.packs_open_settings(cx);
+                }
+                NoteTap::Nothing => {}
             }))
         } else {
             card.bg(rgb(p.raised)).border_1().border_color(rgb(p.raised_line)).rounded(px(3.)).shadow(theme::shadow(theme::Lift::Float))
@@ -1711,6 +1753,11 @@ impl Workbench {
         if !self.packs.details {
             return None;
         }
+        // Nothing chosen, coming or stopped: no sheet, rather than one saying an empty choice is ready.
+        if !sheet_has_something(self.packs.choice.wanted.len(), self.packs.under_way(), self.packs.failed.is_some()) {
+            self.packs.details = false;
+            return None;
+        }
         let p = pal();
         let got = self.packs.shown_got();
         let failed = self.packs.failed.is_some();
@@ -1920,6 +1967,26 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The iPad with no pack chosen (a cold start, the model page done, a new meeting, the red listen button): the note
+    /// says none is chosen, and tapping it, Not now or Choose never says "Voice packs ready" of nothing. Tapped itself
+    /// it goes where packs are chosen; its buttons keep their taps (`cx.stop_propagation`). A download, stopped or
+    /// arrived, still opens the sheet as before.
+    #[test]
+    fn a_note_of_no_pack_never_opens_a_sheet_saying_ready() {
+        assert_eq!(note_tap(Note::NoneYet, false), NoteTap::Speech);
+        assert_eq!(note_tap(Note::NoneYet, true), NoteTap::Speech);
+        for note in [Note::Waiting, Note::Apple, Note::Stopped, Note::ReadyListening, Note::ReadyNext] {
+            assert_eq!(note_tap(note, false), NoteTap::Sheet, "{note:?}");
+        }
+        assert_eq!(note_tap(Note::NoSpeakers, false), NoteTap::Nothing, "its own Download button, not a sheet of nothing");
+        assert_eq!(note_tap(Note::NoSpeakers, true), NoteTap::Sheet);
+        // Opened by any way, the sheet has nothing to say of an empty choice with nothing coming or stopped.
+        assert!(!sheet_has_something(0, false, false));
+        assert!(sheet_has_something(1, false, false), "packs wanted: here (ready) or to come");
+        assert!(sheet_has_something(0, true, false), "a download under way");
+        assert!(sheet_has_something(0, false, true), "one that stopped, with Retry");
+    }
 
     #[test]
     fn sizes_read_as_the_design_writes_them() {
