@@ -232,7 +232,7 @@ fn allowed(ops: Vec<Op>, pointed: &[String]) -> Vec<Op> {
         .filter(|op| match op {
             Op::M(r, mark, _) => circled(r) && MARKS.contains(&mark.as_str()),
             Op::G(_, refs) => !refs.is_empty() && refs.iter().all(circled),
-            Op::K(r, _) | Op::D(r) | Op::R(r, _) | Op::A(r, _) => circled(r),
+            Op::K(r, _) | Op::D(r) | Op::R(r, _) | Op::Spelled(r, _) | Op::A(r, _) => circled(r),
             Op::I(r, icon) => circled(r) && ICONS.contains(&icon.as_str()),
             _ => false,
         })
@@ -338,59 +338,79 @@ fn typed_note(t: &str, lower: &str) -> Option<Option<String>> {
 
 /// The one name quoted in `rest` (「」, “” or ""), if there is just one: more, and which is meant is not guessed.
 fn one_quoted(rest: &str) -> Result<Option<String>, ()> {
-    let mut found = vec![];
-    for (open, close) in [('「', '」'), ('“', '”'), ('"', '"')] {
-        let mut from = rest;
-        while let Some((_, after)) = from.split_once(open) {
-            let Some((q, next)) = after.split_once(close) else { break };
-            if !q.trim().is_empty() {
-                found.push(q.trim().to_string());
-            }
-            from = next;
-        }
-    }
-    match found.len() {
-        0 => Ok(None),
-        1 => Ok(found.pop()),
+    let mut found = quoted(rest).into_iter().map(|q| rest[q].trim()).filter(|q| !q.is_empty());
+    match (found.next(), found.next()) {
+        (None, _) => Ok(None),
+        (Some(q), None) => Ok(Some(q.to_string())),
         _ => Err(()),
     }
 }
 
+/// Where the words inside each closed quote in `t` are (「」, “” or ""), as byte ranges: each kind read once through.
+fn quoted(t: &str) -> Vec<std::ops::Range<usize>> {
+    let mut spans = vec![];
+    for (open, close) in [('「', '」'), ('“', '”'), ('"', '"')] {
+        let mut from = 0;
+        while let Some(o) = t[from..].find(open) {
+            let start = from + o + open.len_utf8();
+            let Some(c) = t[start..].find(close) else { break };
+            spans.push(start..start + c);
+            from = start + c + close.len_utf8();
+        }
+    }
+    spans
+}
+
 /// Read a typed request that says to make the circled one topic ("把这两项合为一个主题", "make it one topic") or to
-/// rename it ("改名为登录与注册", "rename to Sign-in"). None for anything else, for [`command`] and the model.
+/// rename it ("改名为登录与注册", "rename to Sign-in"). None for anything else, for [`command`] and the model, and
+/// for one said not to be done ([`request`] tells those apart).
 pub fn typed(text: &str) -> Option<Typed> {
+    read_typed(text).and_then(Result::ok)
+}
+
+/// [`typed`], and Err when what it asks is said not to be done ("不要把它们合为一个主题", "don't make it one topic") or
+/// names more than one ("改名为「B」或「C」"): not done, and not for the model either.
+fn read_typed(text: &str) -> Option<Result<Typed, ()>> {
     let t = text.trim();
-    // ASCII only, so each byte stays where it was in `t` and a place found in one is a place in the other.
-    let lower = t.to_ascii_lowercase();
     // A note typed as one, "备注：", "备注 ", "备注…" or "note that…": its words exactly as typed, whatever they say
     // ("备注：不要合并成一个主题", "备注：删掉旧版"), nothing taken off their start or end nor cut short, as speech's words
     // are (note_words would make 说明书 明书). A lead with nothing after it is the card's Note: [`command`] writes it.
-    if let Some(note) = typed_note(t, &lower) {
-        return note.map(Typed::Note);
+    match typed_note(t, &t.to_ascii_lowercase()) {
+        Some(note) => note.map(|words| Ok(Typed::Note(words))),
+        None => read_asked(t, &unquoted(t)),
     }
-    // Said not to before what it says ("不要改名为…", "don't make it one topic"): not done here. A name may hold
-    // such words ("改名为不锈钢"): only what comes before counts.
-    let negated = |before: &str| NOT_ZH.iter().any(|c| before.contains(*c)) || before.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric() && c != '\'').any(|w| NOT_EN.contains(&w));
-    // The name in 「」, or in English quotes (“Getting ready”).
-    let quoted = || {
-        [('「', '」'), ('“', '”'), ('"', '"')].iter().find_map(|(open, close)| t.split_once(*open).and_then(|(_, rest)| rest.split_once(*close)).map(|(q, _)| q.trim().to_string()).filter(|q| !q.is_empty()))
-    };
-    let topic_at = ["一个主题", "一个话题", "同一个主题", "一个标题下", "一個主題", "一個話題", "同一個主題", "一個標題下"].iter().filter_map(|w| t.find(w)).min();
-    let joined_at = ["合", "并", "併", "归", "歸", "放", "变", "變", "成"].iter().filter_map(|w| t.find(w)).min();
+}
+
+/// [`read_typed`] past a note: one topic or a rename, looked for in `m`, `t` with its quotes blanked ([`unquoted`]),
+/// as quotes hold names (改名为「合为一个主题」); each place in `m` is the same place in `t`.
+fn read_asked(t: &str, m: &str) -> Option<Result<Typed, ()>> {
+    // ASCII only, so each byte stays where it was in `m` and a place found in one is a place in the other.
+    let lower_m = m.to_ascii_lowercase();
+    let m_chars: Vec<char> = m.chars().collect();
+    // Said not to in the clause it is asked in ("不要改名为…", "don't make it one topic"): a name may hold such words
+    // ("改名为不锈钢"), and another clause says nothing of it ("不要删除，合为一个主题…", "不同方面，合为…").
+    let turned = |at: usize| said_not(&clause_before(&m_chars, m[..at].chars().count()));
+    let topic_at = ["一个主题", "一个话题", "同一个主题", "一个标题下", "一個主題", "一個話題", "同一個主題", "一個標題下"].iter().filter_map(|w| m.find(w)).min();
+    let joined_at = ["合", "并", "併", "归", "歸", "放", "变", "變", "成"].iter().filter_map(|w| m.find(w)).min();
     let one_topic = match (topic_at, joined_at) {
         (Some(a), Some(b)) => Some(a.min(b)),
-        _ => ["one topic", "single topic", "under a topic", "into a topic"].iter().filter_map(|w| lower.find(w)).min(),
+        _ => ["one topic", "single topic", "under a topic", "into a topic"].iter().filter_map(|w| lower_m.find(w)).min(),
     };
-    // Renaming, where it is said before any one topic: the new name may be those words (改名为「合为一个主题」).
+    // Renaming, where it is said before any one topic.
     const RENAME_ZH: [&str; 10] = ["改名为", "改名成", "改名叫", "重命名为", "改叫", "名字改成", "名字改为", "改名為", "重新命名為", "名字改為"];
     const RENAME_EN: [&str; 3] = ["rename to ", "rename it to ", "call it "];
-    let rename = RENAME_ZH.iter().filter_map(|lead| t.find(lead).map(|at| (at, at + lead.len()))).chain(RENAME_EN.iter().filter_map(|lead| lower.find(lead).map(|at| (at, at + lead.len())))).min();
+    let rename = RENAME_ZH.iter().filter_map(|lead| m.find(lead).map(|at| (at, at + lead.len()))).chain(RENAME_EN.iter().filter_map(|lead| lower_m.find(lead).map(|at| (at, at + lead.len())))).min();
     if let Some(at) = one_topic.filter(|at| rename.is_none_or(|(r, _)| *at < r)) {
-        return (!negated(&t[..at])).then(|| Typed::OneTopic(quoted()));
+        if turned(at) {
+            return Some(Err(()));
+        }
+        // Its name only as quoted after it is asked: what is quoted before is what is circled (把「A」和「B」合为…);
+        // more than one after, none is guessed, and the alert asks for it.
+        return Some(Ok(Typed::OneTopic(one_quoted(&t[at..]).ok().flatten())));
     }
     let (at, end) = rename?;
-    if negated(&t[..at]) {
-        return None;
+    if turned(at) {
+        return Some(Err(()));
     }
     // The name after the lead: the one quoted there, whatever was quoted before it (「A」改名为「B」); more than one
     // there, none is guessed; else its words, without the colon, quotes or full stop round them.
@@ -398,9 +418,156 @@ pub fn typed(text: &str) -> Option<Typed> {
     let name = match one_quoted(rest) {
         Ok(Some(name)) => name,
         Ok(None) => rest.trim().trim_matches(['：', ':', '“', '”', '"', '。', '.']).trim().to_string(),
-        Err(()) => return None,
+        Err(()) => return Some(Err(())),
     };
-    (!name.is_empty()).then_some(Typed::Rename(name))
+    (!name.is_empty()).then_some(Ok(Typed::Rename(name)))
+}
+
+/// What a request typed over a circle asks, read here, with no model: the one way the iPad's request field and its
+/// "goes where" note both read it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// One topic, a rename or a note, typed as such ([`typed`]).
+    Typed(Typed),
+    /// What a card's button does, plainly asked.
+    Command(Command),
+    /// It speaks of what the card does, but not plainly: said not to ("请不要把这些内容删除"), a removal that is not
+    /// plainly of all of it ("只删除第一项", "是否删除？"), a name of several, or too long to read here. Nothing is
+    /// done and nothing sent: the words stay, to change, or the card's own buttons do it.
+    Unclear,
+    /// Nothing the card does: for the model, only once where it goes was said and Send tapped.
+    Model,
+}
+
+/// Read what was typed over `pointed` ([`Request`]). Unlike speech ([`command`]), a verb is taken only as written,
+/// outside quotes, and where its own clause does not say not to; and a removal only when the whole request plainly
+/// says to take all of it off ([`plain_words`]).
+pub fn request(text: &str, pointed: &[String]) -> Request {
+    let t = text.trim();
+    // As read_typed reads it, with the quotes blanked once for all that follows.
+    let note = typed_note(t, &t.to_ascii_lowercase());
+    if let Some(Some(words)) = &note {
+        return Request::Typed(Typed::Note(words.clone()));
+    }
+    let m = unquoted(t);
+    match note.map_or_else(|| read_asked(t, &m), |_| None) {
+        Some(Ok(typed)) => return Request::Typed(typed),
+        Some(Err(())) => return Request::Unclear,
+        None => {}
+    }
+    if pointed.is_empty() || t.is_empty() {
+        return Request::Model;
+    }
+    // Read on every frame the field is shown (its "goes where" note): a long request is not searched verb by verb,
+    // and one speaking of what the card does is left to be put plainly.
+    if t.chars().count() > MAX_READ_HERE {
+        return if mentions_a_verb(&m) { Request::Unclear } else { Request::Model };
+    }
+    let chars: Vec<char> = m.chars().collect();
+    let mut found = vec![];
+    for (i, way) in WAYS.iter().enumerate() {
+        chinese_matches(&chars, i, way, &mut found);
+        english_matches(&m, i, way, &mut found);
+    }
+    // Typed, a verb is as written: a word only sounding like one is speech's ("not" is no "note").
+    found.retain(|f| f.exact && !said_not(&clause_before(&chars, f.at)));
+    let Some(best) = found.iter().min_by_key(|f| (!f.exact, f.at, std::cmp::Reverse(f.end))) else {
+        return if mentions_a_verb(&m) { Request::Unclear } else { Request::Model };
+    };
+    let verb = match (WAYS[best.way].verb)() {
+        // A note asked for, not one spoken of ("without deleting the notes").
+        Verb::Note(_) if !plain_words(&chars[..best.at], &PLAIN_BEFORE_ZH, &PLAIN_BEFORE_EN) => return Request::Unclear,
+        Verb::Note(_) => Verb::Note(note_words(&t.chars().skip(best.end).collect::<String>())),
+        Verb::Remove if found.len() != 1 || m != t || !plain_words(&chars[..best.at], &PLAIN_BEFORE_ZH, &PLAIN_BEFORE_EN) || !plain_words(&chars[best.end..], &REMOVE_AFTER_ZH, &REMOVE_AFTER_EN) => return Request::Unclear,
+        verb => verb,
+    };
+    Request::Command(Command { verb })
+}
+
+/// The longest request read here, in characters, past a note's lead (a note is read whole, however long).
+const MAX_READ_HERE: usize = 120;
+
+/// What may stand round a removal typed for it to plainly mean all that is circled: "删掉", "请把这些删除", "这几个不要了",
+/// "delete these", "please remove them"; and before a note asked for ("把这些备注一下…"). Anything else round it
+/// ("只删除第一项", "是否删除？", "不允许删除", "删除方案是什么", "delete the first one", "without deleting…") is not read
+/// as one: what else it says is not guessed.
+const PLAIN_BEFORE_ZH: [&str; 14] = ["请", "帮我", "麻烦", "把", "将", "这些", "这几项", "这几个", "这几条", "它们", "全部", "都", "内容", "圈中的"];
+const REMOVE_AFTER_ZH: [&str; 8] = ["掉", "吧", "了", "全部", "它们", "这些", "这几项", "这几个"];
+const PLAIN_BEFORE_EN: [&str; 1] = ["please"];
+const REMOVE_AFTER_EN: [&str; 8] = ["these", "them", "all", "of", "it", "the", "items", "everything"];
+
+/// Whether `words`, beside a verb, are only those `zh` or `en` allow (e.g. [`PLAIN_BEFORE_ZH`]), past spaces and
+/// punctuation, with nothing asked ("？").
+fn plain_words(words: &[char], zh: &[&str], en: &[&str]) -> bool {
+    if words.iter().any(|c| matches!(c, '？' | '?')) {
+        return false;
+    }
+    let mut rest: String = words.iter().filter(|c| !c.is_whitespace() && !matches!(c, '，' | ',' | '。' | '.' | '！' | '!' | '、' | '：' | ':')).collect();
+    if rest.is_ascii() {
+        let lower: String = words.iter().collect::<String>().to_ascii_lowercase();
+        return lower.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).all(|w| en.contains(&w));
+    }
+    while let Some(word) = zh.iter().find(|w| rest.starts_with(**w)) {
+        rest.drain(..word.len());
+    }
+    rest.is_empty()
+}
+
+/// Words that say not to, before what they turn around: whole words, so 不同, 不少 or 区别 say nothing of the kind.
+const NO_ZH: [&str; 15] = ["不要", "不用", "不必", "不想", "不能", "不许", "不准", "不该", "不应", "不需", "别", "勿", "没有", "没", "甭"];
+const NO_EN: [&str; 10] = ["not", "don't", "dont", "never", "no", "cannot", "can't", "won't", "shouldn't", "mustn't"];
+/// 别 in a word of its own (分别, 特别, 区别, 别的…) is no "don't".
+const BIE_IN_A_WORD: [char; 12] = ['分', '特', '区', '类', '个', '识', '告', '差', '级', '派', '鉴', '辨'];
+/// Where a clause ends.
+const CLAUSE_ENDS: [char; 11] = ['，', ',', '。', '.', '；', ';', '！', '!', '？', '?', '\n'];
+
+/// Whether `words` say not to: one of `NO_ZH` or `NO_EN`, or a 不 just before what follows them (不合并).
+fn said_not(words: &str) -> bool {
+    let w = words.trim_end();
+    let in_a_word = |at: usize| w[..at].chars().next_back().is_some_and(|p| BIE_IN_A_WORD.contains(&p)) || w[at + '别'.len_utf8()..].starts_with('的');
+    let zh = NO_ZH.iter().any(|no| w.match_indices(no).any(|(at, _)| *no != "别" || !in_a_word(at)));
+    let en = w.split(|c: char| !c.is_ascii_alphanumeric() && c != '\'' && c != '’').any(|word| NO_EN.iter().any(|no| word.replace('’', "'").eq_ignore_ascii_case(no)));
+    zh || en || w.ends_with('不')
+}
+
+/// The words before the character `at` in its own clause.
+fn clause_before(chars: &[char], at: usize) -> String {
+    let from = chars[..at].iter().rposition(|c| CLAUSE_ENDS.contains(c)).map_or(0, |i| i + 1);
+    chars[from..at].iter().collect()
+}
+
+/// Whether one of the card's verbs is written here at all, as its own characters or whole English words, however
+/// turned around.
+fn mentions_a_verb(m: &str) -> bool {
+    let lower = m.replace('’', "'").to_ascii_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_ascii_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
+    let spaced = format!(" {} ", words.join(" "));
+    WAYS.iter().any(|w| w.zh.iter().any(|v| m.contains(v)) || w.en.iter().any(|v| spaced.contains(&format!(" {v} "))))
+}
+
+/// `t` with what is quoted in it ([`quoted`]) blanked, each character by one as long in UTF-8, so a place in one is
+/// the same place, in bytes or characters, in the other. Once through `t`, the quotes in order of where they open,
+/// however many, and however their kinds overlap.
+fn unquoted(t: &str) -> String {
+    let mut spans = quoted(t);
+    spans.sort_unstable_by_key(|s| s.start);
+    let mut spans = spans.into_iter().peekable();
+    // Blanked up to here: the furthest end of a quote opened by now.
+    let mut until = 0;
+    t.char_indices()
+        .map(|(i, c)| {
+            while let Some(s) = spans.next_if(|s| s.start <= i) {
+                until = until.max(s.end);
+            }
+            match (i < until, c.len_utf8()) {
+                (false, _) => c,
+                (true, 1) => '_',
+                (true, 2) => '¦',
+                (true, 3) => '□',
+                (true, _) => '\u{1F532}',
+            }
+        })
+        .collect()
 }
 
 /// What a command over a circle, said or typed, is asked with: the circled things' own words and the request, nothing else of
@@ -479,6 +646,67 @@ mod tests {
     use super::*;
 
     /// Typed, making one topic and renaming are read here, not taken for a group; a note's words stay notes'.
+    /// What was typed with five circled on f71f61f's iPad, with no model and the microphone off (2026-12-19): a "don't
+    /// delete" before the request made it a removal shown to be applied; 不同 in another clause took the name away;
+    /// the first of the circled things' quoted names was taken for the new topic's. Now a request is read by what it
+    /// asks, outside quotes, each "don't" in its own clause, the name only after what is asked and never guessed among
+    /// several; one said not to is neither done nor sent; a removal only when plainly all that is asked.
+    #[test]
+    fn a_typed_request_is_read_by_what_it_asks_not_by_words_turned_around_or_quoted() {
+        let five: Vec<String> = (1..=5).map(|i| format!("n{i}")).collect();
+        let read = |t: &str| request(t, &five);
+        let topic = |n: Option<&str>| Request::Typed(Typed::OneTopic(n.map(str::to_string)));
+        let verb = |v: Verb| Request::Command(Command { verb: v });
+        assert_eq!(read("不要把这些内容删除，合为一个主题「行前检查」"), topic(Some("行前检查")));
+        assert_eq!(read("这是同一件事的不同方面，合为一个主题「行前检查」"), topic(Some("行前检查")));
+        assert_eq!(read("这是同一件事的多个方面，合为一个主题「行前检查」"), topic(Some("行前检查")));
+        assert_eq!(read("把「检查胎压」和「准备反光衣」合为一个主题「行前检查」"), topic(Some("行前检查")));
+        assert_eq!(read("把特别要紧的合为一个主题「行前检查」"), topic(Some("行前检查")), "特别 is no 别");
+        assert_eq!(read("合为一个主题「A」或「B」"), topic(None), "two names: the alert asks, none guessed");
+        assert_eq!(read("把「A」合为一个主题"), topic(None), "a name before it is what is circled");
+        for no in ["do not note these", "不要把它们合为一个主题", "请不要把这些内容删除", "不要删除", "别删掉", "这些先不删除", "don't make it one topic", "Don’t make these one topic", "do not delete these", "please don't remove them", "不要合并", "don't merge them", "不要改名为「新版」", "改名为「B」或「C」", "删掉并高亮", "不要高亮，删掉"] {
+            assert_eq!(read(no), Request::Unclear, "{no}");
+        }
+        assert_eq!(read("高亮「删除线」"), verb(Verb::Mark("高亮")), "a quoted word is a name");
+        assert_eq!(read("不要删除，高亮"), verb(Verb::Mark("高亮")), "the other clause asks it");
+        // A removal only plainly of all that is circled: what else is said round it is not guessed.
+        for all in ["删掉", "把这几个删除", "请把这些删除。", "这几个不要了", "删除它们吧", "delete these", "Please remove them.", "delete all of them"] {
+            assert_eq!(read(all), verb(Verb::Remove), "{all}");
+        }
+        assert_eq!(read("把这些备注一下：周五前"), verb(Verb::Note(Some("周五前".into()))));
+        for not_plain in ["只删除第一项", "delete the first one", "不允许删除", "是否删除？", "删除？", "删除方案是什么", "without deleting the notes", "不要改名为「删除二维码」", "删除「旧版」", "把重复的删除"] {
+            assert_eq!(read(not_plain), Request::Unclear, "{not_plain}");
+        }
+        assert_eq!(read("这几项都是不同方面，合为一个主题「行前检查」"), topic(Some("行前检查")));
+        // Too long to read here: put plainly, or for the model; a note is read whole however long.
+        let long = format!("{}删除", "这一段写得很长".repeat(20));
+        assert_eq!(read(&long), Request::Unclear);
+        assert_eq!(read(&"整理一下这些".repeat(30)), Request::Model);
+        let note = format!("备注：{}", "删除".repeat(100));
+        assert_eq!(read(&note), Request::Typed(Typed::Note("删除".repeat(100))));
+        assert_eq!(read("备注"), verb(Verb::Note(None)), "the card's Note, as before");
+        // Quotes: closed ones only, of mixed kinds and overlapping, with emoji round and in them, each place kept.
+        assert_eq!(read("😀把“A😀”和「B」合为一个主题「行😀前」"), topic(Some("行😀前")));
+        assert_eq!(read("合为一个主题「行前检查"), topic(None), "an open quote holds no name");
+        assert_eq!(read("高亮“「删除」”"), verb(Verb::Mark("高亮")));
+        assert_eq!(unquoted("a「b“c」d”e😀「😀」"), "a「_□_□_”e😀「\u{1F532}」", "overlapping kinds, each blank as long as what it stands for");
+        // Thousands of quotes, pasted: read once through, nothing taken from them.
+        let pasted = format!("{}删除", "「删除」".repeat(5_000));
+        assert_eq!(read(&pasted), Request::Unclear);
+        assert_eq!(unquoted(&pasted).len(), pasted.len());
+        // As before: renaming, a note's words as typed, one topic named, the card's verbs, the rest for the model.
+        assert_eq!(read("改名为「合为一个主题」"), Request::Typed(Typed::Rename("合为一个主题".into())));
+        assert_eq!(read("备注：不要删除"), Request::Typed(Typed::Note("不要删除".into())));
+        assert_eq!(read("合为一个主题，改名为「出门准备」"), topic(Some("出门准备")));
+        assert_eq!(read("one topic “Getting ready”"), topic(Some("Getting ready")));
+        assert_eq!(read("高亮"), verb(Verb::Mark("高亮")));
+        assert_eq!(read("分组"), verb(Verb::Group));
+        assert_eq!(read("合并"), verb(Verb::Join));
+        assert_eq!(read("link these to Lunch"), Request::Model);
+        assert_eq!(typed("不要把它们合为一个主题"), None);
+        assert!(matches!(command("不要把这项删除", &five).map(|c| c.verb), Some(Verb::Remove)), "speech's own reading is as it was; a removal said is never done (ipad_card)");
+    }
+
     #[test]
     fn typed_requests_for_one_topic_and_renaming_are_read_without_a_model() {
         assert_eq!(typed("把这两项合为一个主题，保留两个方面"), Some(Typed::OneTopic(None)));

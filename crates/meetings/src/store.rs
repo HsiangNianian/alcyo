@@ -94,6 +94,29 @@ pub struct Info {
     pub speakers: Vec<String>,
     /// Unreadable files stay listed, so a damaged meeting is visible rather than silently gone.
     pub read_error: Option<String>,
+    /// A recording imported into it that failed as a whole, with why ([`import_failure`]): only shown, never saved.
+    pub import_failed: Option<String>,
+}
+
+/// How much of why an import failed a list row keeps: enough to read, never a whole log.
+const IMPORT_ERROR_KEPT: usize = 160;
+
+/// Why the recording imported into a meeting failed, from its `imported` record and its lines: only when it failed as a
+/// whole (state "failed"), not when a stretch of it did and the rest came in (a line keeps where it is missing). Its
+/// error, at most [`IMPORT_ERROR_KEPT`] characters, maybe empty. None for no import, or one done, waiting or going.
+pub fn import_failure(imported: &Value, lines: &[Value]) -> Option<String> {
+    if imported["state"].as_str() != Some("failed") {
+        return None;
+    }
+    let part_missing = lines.iter().any(|l| !l["skipped"].as_bool().unwrap_or(false) && !l["retrying"].as_bool().unwrap_or(false) && l["missing"][0].is_number() && l["missing"][1].is_number());
+    if part_missing {
+        return None;
+    }
+    let error = imported["error"].as_str().unwrap_or_default().trim();
+    Some(match error.char_indices().nth(IMPORT_ERROR_KEPT) {
+        Some((cut, _)) => format!("{}…", &error[..cut]),
+        None => error.to_string(),
+    })
 }
 
 /// How many speakers a list row has room for.
@@ -123,6 +146,7 @@ pub(crate) fn info(v: &Value) -> Option<Info> {
         pages: v["pages"].as_array().map_or(1, |p| p.len().max(1)),
         speakers: speakers_of(v["lines"].as_array().map_or(&[][..], Vec::as_slice)),
         read_error: None,
+        import_failed: import_failure(&v["imported"], v["lines"].as_array().map_or(&[][..], Vec::as_slice)),
     })
 }
 
@@ -283,6 +307,7 @@ impl Store {
                 pages: 0,
                 speakers: vec![],
                 read_error: Some(error),
+                import_failed: None,
             }));
         }
         Ok(())
@@ -720,8 +745,54 @@ mod tests {
         fs::write(store.legacy_dir().join("bad-1.json"), "{ not json").unwrap();
         let listed = store.list().unwrap();
         assert!(listed[0].read_error.is_some());
+        assert_eq!(listed[0].import_failed, None, "unreadable is said, not an import");
         assert!(store.load("../../etc/passwd").is_err());
         assert!(store.save("../x", meeting("x"), &Origin::New, 0).is_err());
+    }
+
+    /// The list says an import failed only when it failed as a whole, with why, kept short; never when a stretch of it
+    /// failed and the rest came in, nor for one done, waiting or going. Read from the meeting as listed, never saved.
+    #[test]
+    fn the_list_says_an_import_failed_as_a_whole_and_why() {
+        let failed = json!({"state": "failed", "error": "reading audio.wav: Invalid data found when processing input", "file": "a.wav", "mode": "draw"});
+        assert_eq!(import_failure(&failed, &[]).as_deref(), Some("reading audio.wav: Invalid data found when processing input"));
+        assert_eq!(import_failure(&Value::Null, &[]), None, "no import");
+        for state in ["done", "later", "importing", "stopped"] {
+            assert_eq!(import_failure(&json!({"state": state, "error": "x"}), &[]), None, "{state}");
+        }
+        // A stretch failed, the rest came in: not a failed import.
+        let part = [json!({"text": "前面", "start": 0.0}), json!({"text": "", "missing": [12.0, 18.5]})];
+        assert_eq!(import_failure(&failed, &part), None);
+        // A stretch skipped or being tried again is not one missing.
+        for flag in ["skipped", "retrying"] {
+            let line = json!({"text": "", "missing": [12.0, 18.5], flag: true});
+            assert!(import_failure(&failed, &[line]).is_some(), "{flag}");
+        }
+        assert_eq!(import_failure(&json!({"state": "failed"}), &[]).as_deref(), Some(""), "failed, no reason given");
+        // A long reason is cut on a character, never in one.
+        let long = "坏".repeat(300);
+        let kept = import_failure(&json!({"state": "failed", "error": long}), &[]).unwrap();
+        assert_eq!(kept.chars().count(), IMPORT_ERROR_KEPT + 1);
+        assert!(kept.ends_with('…'));
+        // Listed: the meeting stays a meeting, its lines counted as before, and the failure goes with it.
+        let mut m = meeting("imp-1");
+        m.insert("imported".into(), failed.clone());
+        let listed = info(&Value::Object(m.clone())).unwrap();
+        assert!(listed.read_error.is_none());
+        assert_eq!(listed.import_failed.as_deref(), Some("reading audio.wav: Invalid data found when processing input"));
+        m.insert("imported".into(), json!({"state": "done"}));
+        assert_eq!(info(&Value::Object(m)).unwrap().import_failed, None);
+        // Saved and listed again: nothing of it is written, and the record is as it was.
+        let dir = Dir::new();
+        let store = Store::new(dir.0.clone());
+        let mut m = meeting("imp-2");
+        m.insert("imported".into(), failed.clone());
+        store.save("imp-2", m, &Origin::New, 0).unwrap();
+        let listed = store.list().unwrap();
+        assert_eq!(listed.iter().find(|i| i.id == "imp-2").and_then(|i| i.import_failed.clone()).as_deref(), Some("reading audio.wav: Invalid data found when processing input"));
+        let loaded = store.load("imp-2").unwrap().unwrap();
+        assert_eq!(loaded.raw.get("imported"), Some(&failed));
+        assert!(!loaded.raw.contains_key("import_failed") && !loaded.raw.contains_key("importFailed"));
     }
 
     #[test]

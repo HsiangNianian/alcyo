@@ -776,7 +776,8 @@ fn explicit_ranges(text: &str) -> Vec<(String, String)> {
 }
 
 /// A question or formula changes how the node is laid out and which boards can be rewritten at wrap-up.
-fn grounded_attachments(ops: &str, said: &str) -> String {
+/// `graph` is the board as it stands, which may hold the earlier numbers a total adds up.
+fn grounded_attachments(ops: &str, said: &str, graph: &Graph) -> String {
     use std::borrow::Cow;
 
     let pending = ["还没定", "还未定", "尚未确定", "待确认", "没有定论", "no decision yet", "still undecided", "still open", "to be confirmed"];
@@ -787,7 +788,36 @@ fn grounded_attachments(ops: &str, said: &str) -> String {
     let spoken_ranges = explicit_ranges(&spoken);
     let contradicts_range = |label: &str| spoken_ranges.len() == 1
         && explicit_ranges(label).iter().any(|range| !spoken_ranges.contains(range));
-    ops.lines().filter_map(|line| {
+    // A number the line says or the board has.
+    let known = |n: &String| digit_numbers(said).contains(n) || graph.nodes.iter().any(|g| digit_numbers(&g.label).contains(n));
+    let place = |target: Option<Ref>| -> Option<String> {
+        Some(match target? {
+            Ref::Id(id) => id,
+            Ref::Name(name) => format!("「{name}」"),
+        })
+    };
+    // Something the reply or the board already has, word for word, is not written again.
+    // What this turn has already put back in said words, so a second formula or question of the same clause adds
+    // nothing.
+    let given_back = std::cell::RefCell::new(Vec::<String>::new());
+    // A total the reply (but its formulas) or the board already gives as one ("共160元（…）").
+    let total_given = |sum: &str| {
+        let given = |text: &str| {
+            ["合计", "一共", "共计", "总共", "总计", "共", "总预算", "总价", "total"].iter().any(|cue| {
+                text.match_indices(cue).any(|(at, _)| {
+                    let after = text[at + cue.len()..].trim_start_matches([' ', '：', ':', '是', '为']);
+                    after.starts_with(|c: char| c.is_ascii_digit()) && digit_numbers(after).first().is_some_and(|n| n == sum)
+                })
+            })
+        };
+        ops.lines().filter(|other| !other.trim_start().starts_with("F ")).chain(graph.nodes.iter().map(|n| n.label.as_str())).any(given)
+    };
+    let written = |text: &str| {
+        let text = compact(text);
+        let back = given_back.borrow();
+        ops.lines().chain(graph.nodes.iter().map(|n| n.label.as_str())).chain(back.iter().map(String::as_str)).any(|other| compact(other).contains(&text))
+    };
+    let mut out: Vec<Cow<str>> = ops.lines().filter_map(|line| {
         let command = line.trim_start();
         if !["Q ", "F ", "L ", "K "].iter().any(|tag| command.starts_with(*tag)) {
             return Some(Cow::Borrowed(line));
@@ -803,6 +833,26 @@ fn grounded_attachments(ops: &str, said: &str) -> String {
                 if still_open || (asks_a_question(said) && asks_a_question(&label)) {
                     return Some(Cow::Borrowed(line));
                 }
+                // A plan said as a condition ("如果下雨活动就延期") that the model turned into a question about it
+                // ("下雨是否延期？"): the condition as said, rather than nothing; under what the question was on, or
+                // on its own when it was on nothing. When the reply states it already, as an item or a note with
+                // the same two sides and the same negation ("下雨则延期"), the question only goes.
+                if let Some((rule, left, right)) = spoken_condition(&label, said) {
+                    let negated = |text: &str| ["不", "没", "别", "无需"].iter().any(|n| text.contains(n));
+                    let stated = ops.lines().any(|other| {
+                        let other = other.trim_start();
+                        let body = compact(other);
+                        ["L ", "K ", "N "].iter().any(|tag| other.starts_with(tag)) && body.contains(&left) && body.contains(&right) && negated(other) == negated(&rule)
+                    });
+                    if stated || written(&rule) {
+                        return None;
+                    }
+                    given_back.borrow_mut().push(rule.clone());
+                    return Some(Cow::Owned(match place(target) {
+                        Some(target) => format!("L {target} 「{rule}」"),
+                        None => format!("N 「{rule}」"),
+                    }));
+                }
                 let option = ["是否可行", "是否适合", "能否采用", "要不要考虑"].iter()
                     .find_map(|phrase| label.trim_end_matches(['?', '？']).strip_suffix(*phrase))?.trim();
                 let proposes = ["另外一方面", "另一种方案", "另一个方案", "备选", "可以试试", "也可以考虑", "还可以", "建议"]
@@ -812,25 +862,307 @@ fn grounded_attachments(ops: &str, said: &str) -> String {
                 {
                     return None;
                 }
-                let target = match target? {
-                    Ref::Id(id) => id,
-                    Ref::Name(name) => format!("「{name}」"),
-                };
-                Some(Cow::Owned(format!("L {target} 「备选：{option}」")))
+                Some(Cow::Owned(format!("L {} 「备选：{option}」", place(target)?)))
             }
-            Some(Op::Attached(Kind::Formula, _, label)) => {
+            Some(Op::Attached(Kind::Formula, target, label)) => {
                 let supported = (looks_like_formula(&label) && (math_spoken || looks_like_formula(said)))
                     || (math_spoken && label.contains(['/', '+', '*', '^']));
-                supported.then_some(Cow::Borrowed(line))
+                // A number with a unit ("100元", "30%") the line never said nor the board has is made up, math words or
+                // not: the formula goes. Symbols and bare numbers, as a lesson's formulas have them, are not judged.
+                if supported && amounts(&label).iter().all(|(n, _)| known(n)) {
+                    return Some(Cow::Borrowed(line));
+                }
+                // Nothing is put back from a line that is still open or asks.
+                if supported || still_open || asks_a_question(said) {
+                    return None;
+                }
+                // A sum the line says in words ("合计40元", "两项加起来是160元"): what was said of it, with the
+                // quantities and prices said just before, in place of the model's own working.
+                let total = spoken_total(&label, said, graph, &written).filter(|total| !written(total))?;
+                if total_given(&digit_numbers(&total).pop()?) {
+                    return None;
+                }
+                given_back.borrow_mut().push(total.clone());
+                Some(Cow::Owned(format!("L {} 「{total}」", place(target)?)))
             }
-            Some(Op::L(_, label)) => {
-                (!contradicts_range(&label)
-                    && !matches!(label.to_ascii_lowercase().as_str(), "待定" | "待确认" | "未决定" | "tbd" | "undecided")).then_some(Cow::Borrowed(line))
+            Some(Op::L(target, label)) => {
+                if contradicts_range(&label) || matches!(label.to_ascii_lowercase().as_str(), "待定" | "待确认" | "未决定" | "tbd" | "undecided") {
+                    return None;
+                }
+                match unsaid_done(&label, said)? {
+                    Cow::Borrowed(_) => Some(Cow::Borrowed(line)),
+                    Cow::Owned(kept) => Some(Cow::Owned(format!("L {} 「{kept}」", place(Some(target))?))),
+                }
             }
-            Some(Op::K(_, label)) => (!contradicts_range(&label)).then_some(Cow::Borrowed(line)),
+            Some(Op::K(target, label)) => {
+                if contradicts_range(&label) {
+                    return None;
+                }
+                match unsaid_done(&label, said)? {
+                    Cow::Borrowed(_) => Some(Cow::Borrowed(line)),
+                    Cow::Owned(kept) => Some(Cow::Owned(format!("K {} 「{kept}」", place(Some(target))?))),
+                }
+            }
             _ => None,
         }
-    }).collect::<Vec<_>>().join("\n")
+    }).collect();
+    // The line's last clause, when it says a total outright ("两项加起来是160元") and the reply left it out: as said,
+    // under the one thing the reply puts this line's amounts on. Only from a settled line, for a clause with one
+    // amount in a unit those have and a number the reply does not give at all, when every amount of the reply is one
+    // the line says or the board has, the reply opens no topic, and nothing written already says it.
+    // The usual line has no such clause: its own words are checked first, and only then the reply's.
+    let last = clauses(said).last().copied().unwrap_or_default();
+    let lower = last.to_lowercase();
+    if let [(sum, unit)] = amounts(last).as_slice() {
+        let settled = !still_open && !asks_a_question(said) && !takes_back(said) && !CONDITION_OPENERS.iter().any(|cue| said.contains(cue));
+        if settled && TOTAL_CUES.iter().any(|cue| lower.contains(cue)) && !ops.lines().any(|l| digit_numbers(l).contains(sum)) {
+            let (mut targets, mut units, mut doubt) = (vec![], vec![], false);
+            for line in ops.lines() {
+                let (target, label) = match parse_ops(line.trim_start()).pop() {
+                    Some(Op::T(_)) => {
+                        doubt = true;
+                        continue;
+                    }
+                    Some(Op::L(target, label) | Op::K(target, label)) => (Some(target), label),
+                    Some(Op::Attached(Kind::Formula, target, label)) => (target, label),
+                    _ => continue,
+                };
+                let found = amounts(&label);
+                doubt |= found.iter().any(|(n, _)| !known(n));
+                if !found.is_empty() {
+                    targets.push(place(target));
+                    units.extend(found.into_iter().map(|(_, unit)| unit));
+                }
+            }
+            if let [Some(target), ..] = targets.as_slice() {
+                if !doubt && targets.iter().all(|t| t.as_ref() == Some(target)) && units.contains(unit) && !written(last) && !total_given(sum) {
+                    if let Some(text) = atomic(last) {
+                        out.push(Cow::Owned(format!("L {target} 「{text}」")));
+                    }
+                }
+            }
+        }
+    }
+    out.join("\n")
+}
+
+/// Letters and digits only, lowercased, for comparing what is written with what was said.
+fn compact(text: &str) -> String {
+    text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// The numbers written in digits in `text`, each whole: "40" is not "4".
+fn digit_numbers(text: &str) -> Vec<String> {
+    static NUMBER: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let number = NUMBER.get_or_init(|| regex::Regex::new(r"[0-9]+(?:\.[0-9]+)?").expect("number pattern"));
+    number.find_iter(text).map(|m| m.as_str().trim_end_matches(".0").to_string()).collect()
+}
+
+/// A line's clauses, cut at its punctuation.
+fn clauses(said: &str) -> Vec<&str> {
+    said.split(['，', '。', '；', '！', '？', '、', ',', ';', '!', '?']).map(|c| c.trim().trim_end_matches('.').trim()).filter(|c| !c.is_empty()).collect()
+}
+
+/// Said text fit to stand as one label as it is: no quote marks or line breaks that would end the label or start
+/// another command. Anything else is not used at all, rather than changed.
+fn atomic(text: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty() && !text.contains(['「', '」', '"', '\n', '\r'])).then(|| text.to_string())
+}
+
+/// A line that takes back, corrects or only supposes what it says ("不是", "实际", "只是举例", "并未决定"): no
+/// clause of it is written as if settled.
+fn takes_back(said: &str) -> bool {
+    ["不是", "不对", "并非", "实际", "其实", "更正", "说错", "作废", "撤回", "不算", "举例", "比如", "并未", "未决定", "没决定", "还没定", "待定", "不一定", "可能", "也许", "看情况"]
+        .iter()
+        .any(|cue| said.contains(cue))
+}
+
+/// Words that open a condition: what follows is supposed, not settled.
+const CONDITION_OPENERS: [&str; 4] = ["如果", "要是", "假如", "万一"];
+
+/// The numbers in `text` written with a unit after them ("100元", "30%", "10条"), as an amount is, rather than alone
+/// or with letters, as a formula's are; each with its unit.
+fn amounts(text: &str) -> Vec<(String, String)> {
+    static AMOUNT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let amount = AMOUNT.get_or_init(|| regex::Regex::new(r"([0-9]+(?:\.[0-9]+)?)\s*([\p{Han}%％])").expect("amount pattern"));
+    amount.captures_iter(text).map(|c| (digit_numbers(&c[1]).remove(0), c[2].to_string())).collect()
+}
+
+/// Words that say a number is a total.
+const TOTAL_CUES: [&str; 10] = ["合计", "一共", "共计", "总共", "总计", "加起来", "总价", "总预算", "in total", "altogether"];
+
+/// A total the line says in words, for a formula the model wrote of it ("10条 × 4元 = 40元" for "买10条反光带，
+/// 每条4元，合计40元"): the clause saying it, as said, with the clauses just before it that give the formula's
+/// other numbers. The model's numbers only find the clauses; nothing it worked out is written. Only when its
+/// total is said with a word for a total, and each of its numbers was said in the line or is on the board.
+fn spoken_total(label: &str, said: &str, graph: &Graph, written: &dyn Fn(&str) -> bool) -> Option<String> {
+    // Nor from one that only supposes it ("如果…合计40元").
+    if takes_back(said) || CONDITION_OPENERS.iter().any(|cue| said.contains(cue)) {
+        return None;
+    }
+    let numbers = digit_numbers(label);
+    // The total: after the last "=" of a sum with numbers before it, or the one number of a label that names a
+    // total ("总预算：160元"). Not "x = 1".
+    let total = match label.rsplit_once(['=', '＝']) {
+        Some((_, after)) if numbers.len() >= 2 => digit_numbers(after).into_iter().next()?,
+        None if numbers.len() == 1 && (label.contains('总') || TOTAL_CUES.iter().any(|cue| label.to_lowercase().contains(cue))) => numbers[0].clone(),
+        _ => return None,
+    };
+    let spoken = digit_numbers(said);
+    let board: Vec<String> = graph.nodes.iter().flat_map(|n| digit_numbers(&n.label)).collect();
+    if !numbers.iter().all(|n| spoken.contains(n) || board.contains(n)) {
+        return None;
+    }
+    let parts = clauses(said);
+    let at = parts.iter().position(|c| {
+        let lower = c.to_lowercase();
+        digit_numbers(c).contains(&total) && TOTAL_CUES.iter().any(|cue| lower.contains(cue))
+    })?;
+    // Back over the clauses that give its other numbers, to the first that gives none or is written already.
+    let mut from = at;
+    while from > 0 && digit_numbers(parts[from - 1]).iter().any(|n| numbers.contains(n) && *n != total) && !written(parts[from - 1]) {
+        from -= 1;
+    }
+    let wide = said.chars().any(|c| (c as u32) >= 0x2E80);
+    atomic(&parts[from..=at].join(if wide { "，" } else { ", " }))
+}
+
+/// A plan said as a condition, for a question the model made of it: "如果下雨活动就延期" for "下雨是否延期？". The
+/// question must ask whether the very thing said follows from the very condition said, with its own words on
+/// each side; the clause is given as said, a negation in it too. Nothing when the line takes it back or only
+/// supposes it. Given with the question's two sides, compacted.
+fn spoken_condition(question: &str, said: &str) -> Option<(String, String, String)> {
+    static RULE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let rule = RULE.get_or_init(|| {
+        regex::Regex::new(r"(?:如果|要是|假如|万一)([^。；！？;!?]+?)(?:的话)?[，,]?(?:那就|就|则)([^，。；！？,;!?]+)").expect("condition pattern")
+    });
+    if takes_back(said) {
+        return None;
+    }
+    let core = question.trim().trim_end_matches(['?', '？']);
+    let (left, right) = ["是否", "要不要", "会不会"].iter().find_map(|cue| core.split_once(*cue))?;
+    // A question may open with the condition's own word ("如果下雨活动是否延期"); the sides are compared without it.
+    let left = CONDITION_OPENERS.iter().fold(left.trim(), |left, opener| left.strip_prefix(opener).unwrap_or(left));
+    let (left, right) = (compact(left), compact(right));
+    if left.chars().count() < 2 || right.chars().count() < 2 {
+        return None;
+    }
+    let found = rule.captures(said)?;
+    let (condition, then) = (compact(&found[1]), compact(&found[2]));
+    if !condition.contains(&left) || !then.contains(&right) {
+        return None;
+    }
+    Some((atomic(&found[0])?, left, right))
+}
+
+/// A note or item saying something is already done ("已同步") that the line does not say is done. A claim that is
+/// a clause of its own is taken out and the rest kept ("集合地点变更，已同步" to "集合地点变更"); one inside other
+/// words ("报告已完成") takes the whole label with it; nothing is left of a label that was only the claim.
+///
+/// Said done is a clause of the line with "已同步", "已经同步" or "同步了" in it, that does not ask ("已同步了吗") and
+/// has no 不, 没, 未 or 非 just before it ("还没同步", "不是已同步"). Where the line speaks of the verb in more than one
+/// clause, the clauses that share words with the rest of the label are the ones that count ("雨天方案已同步，活动日程
+/// 还没同步" does not make "活动日程，已同步"); every one of them must say it done.
+fn unsaid_done<'a>(label: &'a str, said: &str) -> Option<std::borrow::Cow<'a, str>> {
+    static DONE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let done = DONE.get_or_init(|| regex::Regex::new(r"已经?(同步|完成|通知|发送|确认|提交|上线|修复)了?").expect("done pattern"));
+    let rest: Vec<char> = compact(&done.replace_all(label, "")).chars().collect();
+    let shares = |clause: &str| rest.windows(2).any(|pair| clause.contains(&pair.iter().collect::<String>()));
+    let said_done = |verb: &str| {
+        let speaking: Vec<&str> = clauses(said).into_iter().filter(|c| c.contains(verb)).collect();
+        let about: Vec<&str> = speaking.iter().copied().filter(|c| shares(c)).collect();
+        let counted = if about.is_empty() { speaking } else { about };
+        let affirmed = |clause: &str| {
+            let at = [format!("已{verb}"), format!("已经{verb}"), format!("{verb}了")].iter().find_map(|form| clause.find(form.as_str()));
+            at.is_some_and(|at| {
+                let before: Vec<char> = clause[..at].chars().collect();
+                !asks_a_question(clause) && !before.iter().rev().take(4).any(|c| matches!(c, '不' | '没' | '未' | '非'))
+            })
+        };
+        !counted.is_empty() && counted.iter().all(|c| affirmed(c))
+    };
+    let separator = ['，', ',', '、', '；', ';'];
+    let mut kept = String::new();
+    let mut from = 0;
+    for m in done.captures_iter(label) {
+        if said_done(&m[1]) {
+            continue;
+        }
+        let whole = m.get(0).expect("the match");
+        let before = label[from..whole.start()].trim_end();
+        let after = label[whole.end()..].trim_start();
+        let alone = (before.is_empty() || before.ends_with(separator)) && (after.is_empty() || after.starts_with(separator));
+        if !alone {
+            return None;
+        }
+        kept.push_str(before.trim_end_matches(separator));
+        from = whole.end();
+    }
+    if from == 0 {
+        return Some(std::borrow::Cow::Borrowed(label));
+    }
+    kept.push_str(&label[from..]);
+    let kept = kept.trim().trim_matches(separator).trim().to_string();
+    (compact(&kept).chars().count() >= 2).then_some(std::borrow::Cow::Owned(kept))
+}
+
+/// Whether a label is only when or where something is ("周六晚上6点半", "地点：东门"), a detail of a topic rather
+/// than a name for it.
+fn only_when_or_where(label: &str) -> bool {
+    static WHEN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let when = WHEN.get_or_init(|| {
+        regex::Regex::new(r"(?i)今天|明天|后天|今晚|明晚|本周|下周|这周|月底|[0-9一二三四五六七八九十]{1,2}月[0-9一二三四五六七八九十]{1,3}[日号]|上午|下午|早上|中午|晚上|傍晚|凌晨|[0-9一二三四五六七八九十两]{1,3}(?:点(?:半|一刻|[0-9]{1,2}分)?|:[0-9]{2})(?:\s*[ap]m)?|\b(?:at|on|noon|midnight)\b").expect("time pattern")
+    });
+    let label = ["下周", "上周", "本周", "这周", "下星期", "上星期", "本星期", "这星期"].iter().fold(label.trim().to_string(), |l, w| l.replace(w, "周"));
+    let label = label.as_str();
+    let lower = label.to_lowercase();
+    let place = ["地点", "集合地点", "地址", "location", "venue", "place"].iter().any(|p| {
+        lower.strip_prefix(p).is_some_and(|rest| rest.trim_start().starts_with([':', '：']))
+    });
+    let time_said = weekday_pattern().is_match(label) || when.is_match(label);
+    let rest = when.replace_all(&weekday_pattern().replace_all(label, " "), " ").to_lowercase();
+    let rest = ["时间", "日期", "time", "date"].iter().fold(rest, |rest, p| rest.replace(p, " "));
+    place || (time_said && compact(&rest).is_empty())
+}
+
+/// A group the line names ("…都是安全保障，记在同一个主题下") whose members the board shows in different ways: a box
+/// of a diagram is framed, a topic boxed on its own, a line of text shows nothing (board_layout::group_shows). Drawn,
+/// it frames one of them and reads as if the rest were not in it. Nor can a group of lines of text alone be seen at
+/// all: the line's grouping, and anything else the model put in it, would be on the board unseen. In its place, the
+/// clause of the line that names the group, as said, as a note, once however often it is grouped; nothing on the
+/// board is moved, joined or grouped, and the rest of the reply stays. A group whose members all show it, one the
+/// line does not name, or a clause that cannot be written whole, is left as the model wrote it.
+fn visible_groups(ops: &str, said: &str, graph: &Graph) -> String {
+    use alcyo_board::board_layout::{is_diagram, is_head};
+    if !ops.lines().any(|line| line.trim_start().starts_with("G ")) {
+        return ops.to_string();
+    }
+    let mut after = graph.clone();
+    after.apply(&parse_ops(ops));
+    let written = |text: &str| ops.lines().chain(graph.nodes.iter().map(|n| n.label.as_str())).any(|other| compact(other).contains(&compact(text)));
+    let mut noted: Vec<String> = vec![];
+    ops.lines()
+        .filter_map(|line| {
+            let Some(Op::G(name, _)) = parse_ops(line.trim_start()).pop() else { return Some(line.to_string()) };
+            let Some(group) = after.groups.iter().find(|g| alcyo_board::graph::norm(&g.label) == alcyo_board::graph::norm(&name)) else { return Some(line.to_string()) };
+            let mut looks: Vec<u8> = after.nodes.iter().filter(|n| n.group.as_deref() == Some(group.id.as_str())).map(|n| if is_head(&after, n) { 0 } else if is_diagram(&after, n) { 1 } else { 2 }).collect();
+            looks.sort_unstable();
+            looks.dedup();
+            let named = clauses(said).into_iter().find(|clause| compact(clause).contains(&compact(&name))).and_then(atomic);
+            // Shown in part, or not at all: every member a line of text.
+            let unseen = looks.len() > 1 || looks == [2];
+            match named {
+                Some(clause) if unseen => {
+                    let new = !written(&clause) && !noted.iter().any(|n| compact(n) == compact(&clause));
+                    noted.push(clause.clone());
+                    new.then(|| format!("N 「{clause}」"))
+                }
+                _ => Some(line.to_string()),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Preserve the existing action when a partial update comes back as a short replacement label.
@@ -841,6 +1173,7 @@ fn keep_action_details(ops: &str, said: &str, graph: &Graph) -> String {
     let keeps_rest = ["不变", "照旧", "其他照旧", "unchanged", "stays the same", "still "].iter().any(|cue| words.contains(cue));
     let reschedules = ["改到", "改成", "改为", "改在", "推迟", "延到", "延后", "提前到", "instead", "move to", "move it", "reschedul"].iter().any(|cue| words.contains(cue));
     let condition = words.contains("才考虑") || words.contains("only consider") || words.contains("only if");
+    let renames = ["标题", "改名", "重命名", "题目", "主题改", "话题改", "主题叫", "话题叫", "rename", "retitle", "title"].iter().any(|cue| words.contains(cue));
     ops.lines()
         .filter_map(|line| {
             if condition && line.trim_start().starts_with("D ") {
@@ -855,6 +1188,33 @@ fn keep_action_details(ops: &str, said: &str, graph: &Graph) -> String {
             }
             let Some(Op::R(Ref::Id(id), label)) = parse_ops(line).pop() else { return Some(line.to_string()) };
             let Some(old) = graph.nodes.iter().find(|n| n.id == id) else { return Some(line.to_string()) };
+            // An item the line names, struck out by the same answer and renamed to word for word the name of another item
+            // under the same parent, a name neither asked for nor said: the model read the other choice as the one
+            // rejected ("那自建先不做了" striking 「方案一：自建」 and renaming it 「方案二：买 SaaS」), which would make two of
+            // it. The rename goes; the strike and the rest stand. Only with this the answer's one rename and nothing
+            // deleted, so the board as it is says what the other is called; else as the model wrote it.
+            if old.kind == Kind::Item && old.parent.is_some() && old.label != label && !renames && !reschedules {
+                // Cheapest first: the names are compared only where the board would have two of one.
+                let codes = |code: &str| ops.lines().filter(|l| l.trim_start().starts_with(code)).count();
+                let named = |name: &str, other: &str| heard_whole(said, name) || adds_spoken_detail(other, name, said);
+                if codes("R ") == 1
+                    && codes("D ") == 0
+                    && ops.lines().any(|l| l.trim_start().starts_with("M ") && matches!(parse_ops(l).pop(), Some(Op::M(Ref::Id(m), mark, None)) if m == id && mark == "划掉"))
+                    && graph.nodes.iter().any(|n| n.id != id && n.parent == old.parent && n.kind == Kind::Item && n.label == label)
+                    && named(&old.label, &label)
+                    && !named(&label, &old.label)
+                    // Naming it anew in words the cue list lacks ("自建的名字换成…", "更名", "改叫"): asked for. "换成" alone
+                    // ("换成现成的") is choosing the other, not this.
+                    && !["名字换成", "名字改", "更名", "改叫"].iter().any(|cue| said.contains(cue))
+                {
+                    return None;
+                }
+            }
+            // A topic renamed to only when or where it is ("周六夜骑活动" to "周六晚上6点半") loses what it is about:
+            // the detail goes under it instead, unless the line asks for a new title.
+            if old.kind == Kind::Topic && only_when_or_where(&label) && !renames {
+                return Some(format!("L {id} 「{label}」"));
+            }
             if old.kind == Kind::Question && !label.ends_with(['?', '？']) && !said.ends_with(['?', '？']) && reschedules {
                 return None;
             }
@@ -875,6 +1235,18 @@ fn keep_action_details(ops: &str, said: &str, graph: &Graph) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Whether `said` holds `name` whole, in any case: where it begins or ends with a letter or digit of the Latin
+/// alphabet, as a word of its own ("A" in "Drop A" or "A不要了", not in "Cancel"); other writing as it is.
+fn heard_whole(said: &str, name: &str) -> bool {
+    let (said, name) = (said.to_lowercase(), name.to_lowercase());
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    !name.is_empty()
+        && said.match_indices(&name).any(|(at, _)| {
+            let (before, after) = (said[..at].chars().next_back(), said[at + name.len()..].chars().next());
+            !(word(name.chars().next()) && word(before)) && !(word(name.chars().next_back()) && word(after))
+        })
 }
 
 /// Whether `label` says something that `said` said and `old` does not, leaving dates aside: a new owner, a new
@@ -1144,8 +1516,8 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
         };
         let ops = strip_thinking(message(&reply)?);
         let ops = if local {
-            let grounded = grounded_attachments(&marks_said(ops, &next.text, graph, &next.pointing), &next.text);
-            keep_action_details(&grounded, &next.text, graph)
+            let grounded = grounded_attachments(&marks_said(ops, &next.text, graph, &next.pointing), &next.text, graph);
+            visible_groups(&keep_action_details(&grounded, &next.text, graph), &next.text, graph)
         } else {
             ops.to_string()
         };
@@ -2329,6 +2701,16 @@ fn tidy_with_model(model: &Model, turn: &Mutex<()>, graph: &Mutex<Graph>, histor
     Ok(Some(board.clone()))
 }
 
+/// Whose the work for `stamp` is: the owner [`Session::open`] gave it, or nobody's for sure once another was opened.
+fn owner_of(owner: &Mutex<(u64, alcyo_diag::Owner)>, stamp: u64) -> alcyo_diag::Owner {
+    let owner = owner.lock().expect("owner lock");
+    if owner.0 == stamp {
+        owner.1.clone()
+    } else {
+        alcyo_diag::Owner::default()
+    }
+}
+
 /// The running session: one request at a time, with lines heard meanwhile merged into the next.
 ///
 /// `graph` is shared so a hand-made mark takes effect at once; a reply applies on the latest board.
@@ -2344,6 +2726,8 @@ pub struct Session {
     backend: Arc<Mutex<Backend>>,
     guidance: Arc<Mutex<Option<Guidance>>>,
     meeting: Arc<AtomicU64>,
+    /// Whose the work for a stamp is, in the diagnostic events: the meeting open when [`Session::open`] gave it.
+    owner: Arc<Mutex<(u64, alcyo_diag::Owner)>>,
     /// The model and its local server, shared so choosing another backend stops it at once (`set_backend`), and so a
     /// summary can ask it too (`Session::model`).
     model: Model,
@@ -2393,6 +2777,7 @@ impl Session {
             backend,
             guidance: Arc::new(Mutex::new(guidance)),
             meeting: Arc::new(AtomicU64::new(0)),
+            owner: Arc::new(Mutex::new((0, alcyo_diag::Owner::default()))),
             model,
             renames: Arc::new(Mutex::new(vec![])),
             speaking: Arc::new(Mutex::new(None)),
@@ -2406,6 +2791,7 @@ impl Session {
         let references = session.references.clone();
         let model = session.model.clone();
         let renames = session.renames.clone();
+        let owner = session.owner.clone();
         let speaking = session.speaking.clone();
         let consolidating = session.consolidating.clone();
         let turn = session.turn.clone();
@@ -2494,6 +2880,8 @@ impl Session {
                 // What was held for a meeting since closed goes with it. The meeting is read once, for this and for what
                 // follows: one opened after is caught where the answer is written, under the board's lock.
                 let current = meeting.load(Ordering::SeqCst);
+                // Its requests, and a consolidation handed on, are that meeting's however late they end.
+                let _owner = owner_of(&owner, current).enter();
                 let closed = ready.iter().any(|r| r.pieces.iter().any(|p| p.meeting != current));
                 held_since = hold_began(held_since, assembler.holding(), closed, Instant::now());
                 ready.retain(|r| r.pieces.iter().all(|p| p.meeting == current));
@@ -2593,7 +2981,9 @@ impl Session {
                             let provider = provider.as_ref().expect("checked above").clone();
                             let (graph, history, meeting, updates, consolidating) = (graph.clone(), history.clone(), meeting.clone(), updates.clone(), consolidating.clone());
                             let (board_edits, glossary) = (board_edits.clone(), glossary.clone());
+                            let owner = alcyo_diag::Owner::here();
                             thread::spawn(move || {
+                                let _owner = owner.enter();
                                 consolidate_live(&provider, &graph, &history, &meeting, current, &updates, consolidate::When::Piled, &board_edits, &glossary);
                                 consolidating.store(false, Ordering::SeqCst);
                             });
@@ -2636,7 +3026,9 @@ impl Session {
         let model = self.model.clone();
         let turn = self.turn.clone();
         let current = self.meeting();
+        let owner = owner_of(&self.owner, current);
         thread::spawn(move || {
+            let _owner = owner.enter();
             thread::sleep(delay);
             let _busy = model.busy();
             // A local server has one slot: an in-flight turn draws first, so an import's end comes after its last drawing.
@@ -2668,7 +3060,9 @@ impl Session {
         let (graph, history, meeting, consolidating) = (self.graph.clone(), self.history.clone(), self.meeting.clone(), self.consolidating.clone());
         let (updates, board_edits, model, turn) = (self.updates.clone(), self.board_edits.clone(), self.model.clone(), self.turn.clone());
         let current = self.meeting();
+        let owner = owner_of(&self.owner, current);
         thread::spawn(move || {
+            let _owner = owner.enter();
             let started = Instant::now();
             let result = tidy_with_model(&model, &turn, &graph, &history, &meeting, current, &updates, &board_edits, &cancel);
             consolidating.store(false, Ordering::SeqCst);
@@ -2701,9 +3095,11 @@ impl Session {
     }
 
     /// Switch to another meeting's board and context. Anything still in flight is discarded.
+    /// The meeting open in the diagnostic events ([`alcyo_diag::set_meeting`]) owns the work asked from now on.
     pub fn open(&self, graph: Graph, history: Vec<Utterance>) {
         let mut board = self.graph.lock().expect("graph lock");
-        self.meeting.fetch_add(1, Ordering::SeqCst);
+        let stamp = self.meeting.fetch_add(1, Ordering::SeqCst) + 1;
+        *self.owner.lock().expect("owner lock") = (stamp, alcyo_diag::Owner::now());
         *board = graph;
         *self.history.lock().expect("history lock") = history;
         *self.hint.lock().expect("hint lock") = None;
@@ -2736,7 +3132,9 @@ impl Session {
         let (graph, meeting, model, turn, updates, board_edits) = (self.graph.clone(), self.meeting.clone(), self.model.clone(), self.turn.clone(), self.updates.clone(), self.board_edits.clone());
         let (guidance, glossary, references) = (self.guidance.clone(), self.glossary.clone(), self.references.clone());
         let history = self.history.clone();
+        let owner = owner_of(&self.owner, req.meeting);
         thread::spawn(move || {
+            let _owner = owner.enter();
             let held = turn.lock().expect("turn lock");
             if meeting.load(Ordering::SeqCst) != req.meeting {
                 return;
@@ -2804,7 +3202,9 @@ impl Session {
     pub fn command(&self, seq: u64, text: String, pointed: Vec<String>) {
         let (graph, meeting, model, updates) = (self.graph.clone(), self.meeting.clone(), self.model.clone(), self.updates.clone());
         let asked_in = meeting.load(Ordering::SeqCst);
+        let owner = owner_of(&self.owner, asked_in);
         thread::spawn(move || {
+            let _owner = owner.enter();
             let board = graph.lock().expect("graph lock").clone();
             let started = Instant::now();
             let (_, result) = model.ask(|| meeting.load(Ordering::SeqCst) == asked_in, |provider| lasso::ask(provider, &board, &text, &pointed));
@@ -3095,6 +3495,72 @@ mod tests {
         assert!(said.contains("夜间用红外摄像头"), "{said}");
     }
 
+    /// A choice struck out and, in the same answer, renamed to the other choice beside it, by a model that read the
+    /// rejected one backwards: the rename goes, the strike and the reason stay, so the board keeps both choices, one
+    /// struck. A rename asked for, the new name heard, another parent, a title, no strike or another one's: as written.
+    #[test]
+    fn a_struck_choice_is_not_renamed_to_the_choice_beside_it() {
+        let mut board = Graph::default();
+        board.apply(&parse_ops("T 「客服系统」\nL n1 「方案一：自建」\nL n1 「方案二：买 SaaS」\nT 「预算」\nL n4 「年费」"));
+        let parent = |id: &str| board.nodes.iter().find(|n| n.id == id).and_then(|n| n.parent.clone());
+        assert_eq!((parent("n2"), parent("n3"), parent("n5")), (Some("n1".into()), Some("n1".into()), Some("n4".into())));
+        let said = "那自建先不做了，时间等不起。";
+        // As met, through what a local answer goes through, and on the board after.
+        let reply = "M n2 划掉\nK n2 「时间等不起」\nR n2 「方案二：买 SaaS」";
+        let grounded = grounded_attachments(&marks_said(reply, said, &board, &[]), said, &board);
+        let ops = visible_groups(&keep_action_details(&grounded, said, &board), said, &board);
+        assert!(!ops.lines().any(|l| l.starts_with("R ")) && ops.lines().any(|l| l == "M n2 划掉"), "{ops}");
+        let mut after = board.clone();
+        after.apply(&parse_ops(&ops));
+        let n2 = after.nodes.iter().find(|n| n.id == "n2").unwrap();
+        assert_eq!(n2.label, "方案一：自建");
+        assert!(n2.marks.iter().any(|m| m == "划掉"));
+        assert_eq!(after.nodes.iter().filter(|n| n.label == "方案二：买 SaaS").count(), 1);
+        // The same lines alone, and in the other order.
+        assert_eq!(keep_action_details(reply, said, &board), "M n2 划掉\nK n2 「时间等不起」");
+        assert_eq!(keep_action_details("R n2 「方案二：买 SaaS」\nM n2 划掉", said, &board), "M n2 划掉");
+        let kept = |board: &Graph, ops: &str, said: &str| assert_eq!(keep_action_details(ops, said, board), ops, "{said}");
+        // A rename asked for; the new name heard whole, in any case, or in part.
+        kept(&board, "M n2 划掉\nR n2 「方案二：买 SaaS」", "自建划掉，标题改成方案二：买 SaaS。");
+        kept(&board, "M n2 划掉\nR n2 「方案二：买 SaaS」", "自建先不做了，方案二：买 saas 吧。");
+        kept(&board, "M n2 划掉\nR n2 「方案二：买 SaaS」", "自建不做了，那就买 SaaS。");
+        // Another parent's name, a title, no strike, another one struck, a word struck, by name: not this.
+        kept(&board, "M n5 划掉\nR n5 「方案二：买 SaaS」", said);
+        kept(&board, "M n1 划掉\nR n1 「预算」", said);
+        kept(&board, "R n2 「方案二：买 SaaS」", said);
+        kept(&board, "M n3 划掉\nR n2 「方案二：买 SaaS」", said);
+        kept(&board, "M n2 划掉 「自建」\nR n2 「方案二：买 SaaS」", said);
+        kept(&board, "M 「方案一：自建」 划掉\nR n2 「方案二：买 SaaS」", said);
+        kept(&board, "M n2 划掉\nR n2 「方案一：自建（暂缓）」", said);
+        // Not naming what it strikes, the line says nothing of which: as written.
+        kept(&board, "M n2 划掉\nR n2 「方案二：买 SaaS」", "划掉这条，名字换成另一项。");
+        // Two renamed at once, as a swap, or a deletion in the same answer: the board as it is no longer says.
+        kept(&board, "M n2 划掉\nR n2 「方案二：买 SaaS」\nR n3 「方案一：自建」", said);
+        kept(&board, "M n2 划掉\nR n2 「方案二：买 SaaS」\nD n3", said);
+        // "换成" is no word for a rename: naming what goes, and not the new name, it is the strike alone. Naming it anew is.
+        assert_eq!(keep_action_details("M n2 划掉\nR n2 「方案二：买 SaaS」", "取消自建，换成现成的。", &board), "M n2 划掉");
+        for asked in ["自建的名字换成另一项。", "自建先不做了，更名一下。", "自建改叫别的。"] {
+            kept(&board, "M n2 划掉\nR n2 「方案二：买 SaaS」", asked);
+        }
+        // One character or letter, or a day: heard whole, it stands; not heard, the strike alone.
+        let mut short = Graph::default();
+        short.apply(&parse_ops("T 「人选」\nL n1 「甲」\nL n1 「乙」\nT 「Plan」\nL n4 「A」\nL n4 「B」\nT 「哪天」\nL n7 「周四」\nL n7 「周五」"));
+        let placed = |id: &str| short.nodes.iter().find(|n| n.id == id).map(|n| (n.label.clone(), n.parent.clone()));
+        assert_eq!(placed("n3"), Some(("乙".into(), Some("n1".into()))));
+        assert_eq!(placed("n6"), Some(("B".into(), Some("n4".into()))));
+        assert_eq!(placed("n9"), Some(("周五".into(), Some("n7".into()))));
+        kept(&short, "M n2 划掉\nR n2 「乙」", "甲不行，选乙吧。");
+        assert_eq!(keep_action_details("M n2 划掉\nR n2 「乙」", "甲不行。", &short), "M n2 划掉");
+        kept(&short, "M n5 划掉\nR n5 「B」", "Drop A, go with b.");
+        assert_eq!(keep_action_details("M n5 划掉\nR n5 「B」", "Drop A.", &short), "M n5 划掉");
+        // A letter is a word of its own: not the "a" of "Cancel"; beside Chinese, whole.
+        kept(&short, "M n5 划掉\nR n5 「B」", "Cancel the first one.");
+        assert_eq!(keep_action_details("M n5 划掉\nR n5 「B」", "A不要了。", &short), "M n5 划掉");
+        kept(&short, "M n5 划掉\nR n5 「B」", "A不要了，选B吧。");
+        kept(&short, "M n8 划掉\nR n8 「周五」", "周四不行，周五吧。");
+        assert_eq!(keep_action_details("M n8 划掉\nR n8 「周五」", "周四不行了。", &short), "M n8 划掉");
+    }
+
     #[test]
     fn a_small_model_marks_only_what_the_line_asks_for() {
         let mut board = Graph::default();
@@ -3115,21 +3581,204 @@ mod tests {
     #[test]
     fn live_attachments_keep_questions_and_equations_with_spoken_support() {
         let opinions = "Q n1 「设计外观是否要针对性？」\nF n1 「颜色选择多」\nK n1 「颜色选择多，适合年轻人」";
-        assert_eq!(grounded_attachments(opinions, "外观要有针对性，年轻人喜欢颜色选择多。"), "K n1 「颜色选择多，适合年轻人」");
+        assert_eq!(grounded_attachments(opinions, "外观要有针对性，年轻人喜欢颜色选择多。", &Graph::default()), "K n1 「颜色选择多，适合年轻人」");
         let meeting = "Q n1 「什么时候发公告？」\nQ n1 「有没有补充？」\nF n1 「毛利率 = 毛利 / 收入」";
-        assert_eq!(grounded_attachments(meeting, "什么时候发公告？毛利率等于毛利除以收入。"), "Q n1 「什么时候发公告？」\nF n1 「毛利率 = 毛利 / 收入」");
-        assert_eq!(grounded_attachments("Q n1 「预算」", "预算还没定。"), "Q n1 「预算」");
-        assert_eq!(grounded_attachments("Q n1 「Can we book another room」", "Can we book another room"), "Q n1 「Can we book another room」");
-        assert!(grounded_attachments("F n1 「x = 1」", "年轻人喜欢亮一点的颜色。").is_empty());
+        assert_eq!(grounded_attachments(meeting, "什么时候发公告？毛利率等于毛利除以收入。", &Graph::default()), "Q n1 「什么时候发公告？」\nF n1 「毛利率 = 毛利 / 收入」");
+        assert_eq!(grounded_attachments("Q n1 「预算」", "预算还没定。", &Graph::default()), "Q n1 「预算」");
+        assert_eq!(grounded_attachments("Q n1 「Can we book another room」", "Can we book another room", &Graph::default()), "Q n1 「Can we book another room」");
+        assert!(grounded_attachments("F n1 「x = 1」", "年轻人喜欢亮一点的颜色。", &Graph::default()).is_empty());
         let formula = "F n1 「T_now − T_publish」";
-        assert_eq!(grounded_attachments(formula, "热度就按现在时间减发布时间算。"), formula);
-        assert_eq!(grounded_attachments(formula, "Hotness is current time minus publish time."), formula);
-        assert_eq!(grounded_attachments("Q n1 「A有补充吗？」", "有没有什么补充的？"), "");
-        assert_eq!(grounded_attachments("Q n1 「明星代言是否可行」", "明星代言这是另外一方面。"), "L n1 「备选：明星代言」");
-        assert_eq!(grounded_attachments("T 「促销方式」\nL 「促销方式」 「待定」", "大家觉得以什么样的促销方式？"), "T 「促销方式」");
+        assert_eq!(grounded_attachments(formula, "热度就按现在时间减发布时间算。", &Graph::default()), formula);
+        assert_eq!(grounded_attachments(formula, "Hotness is current time minus publish time.", &Graph::default()), formula);
+        assert_eq!(grounded_attachments("Q n1 「A有补充吗？」", "有没有什么补充的？", &Graph::default()), "");
+        assert_eq!(grounded_attachments("Q n1 「明星代言是否可行」", "明星代言这是另外一方面。", &Graph::default()), "L n1 「备选：明星代言」");
+        assert_eq!(grounded_attachments("T 「促销方式」\nL 「促销方式」 「待定」", "大家觉得以什么样的促销方式？", &Graph::default()), "T 「促销方式」");
         let span = "L n1 「年轻用户：18–55岁」\nK n1 「配色讨论」";
-        assert_eq!(grounded_attachments(span, "18到5个之间的色彩原色，还要看。"), "K n1 「配色讨论」");
-        assert_eq!(grounded_attachments(span, "18到55岁之间的年轻用户。"), span);
+        assert_eq!(grounded_attachments(span, "18到5个之间的色彩原色，还要看。", &Graph::default()), "K n1 「配色讨论」");
+        assert_eq!(grounded_attachments(span, "18到55岁之间的年轻用户。", &Graph::default()), span);
+    }
+
+    /// A total said in words that the model wrote as a formula keeps what was said of it, with the quantities and
+    /// prices said just before, in place of nothing; only for a right sum, said as a total, of numbers said or on
+    /// the board, and never twice.
+    #[test]
+    fn a_total_said_in_words_is_kept_as_said() {
+        let board = |ops: &str| {
+            let mut g = Graph::default();
+            g.apply(&parse_ops(ops));
+            g
+        };
+        let ride = board("T 「周六夜骑活动」\nL 「周六夜骑活动」 「补给站方案」\nL n2 「每人2瓶水，每瓶2元，共120元」");
+        let said = "另外，买10条反光带，每条4元，合计40元，两项加起来是160元。";
+        // As the two meetings had it: the quantity and price, and the sum of the two, each once.
+        let reply = "F n2 「10条 × 4元 = 40元」\nL n2 「共160元（120元水 + 40元反光带）」";
+        assert_eq!(grounded_attachments(reply, said, &ride), "L n2 「买10条反光带，每条4元，合计40元」\nL n2 「共160元（120元水 + 40元反光带）」");
+        let reply = "L n1 「买10条反光带，每条4元，合计40元」\nF n1 「总预算 = 120 + 40 = 160 元」";
+        assert_eq!(grounded_attachments(reply, said, &ride), "L n1 「买10条反光带，每条4元，合计40元」\nL n1 「两项加起来是160元」");
+        assert_eq!(grounded_attachments("F n1 「总预算：160元」", said, &ride), "L n1 「两项加起来是160元」");
+        // What the reply says already is not said again; the sum it left out is put back at its end.
+        let both = "L n2 「买10条反光带，每条4元，合计40元」\nF n2 「10条 × 4元 = 40元」";
+        assert_eq!(grounded_attachments(both, said, &ride), "L n2 「买10条反光带，每条4元，合计40元」\nL n2 「两项加起来是160元」");
+        // Elsewhere, in English as well.
+        let licences = "We need 3 licenses at 200 dollars each, 600 in total.";
+        assert_eq!(grounded_attachments("F n1 「3 × 200 = 600」", licences, &Graph::default()), "L n1 「We need 3 licenses at 200 dollars each, 600 in total」");
+        // Only what was said is written, never the model's working, right or wrong.
+        let wrong = grounded_attachments("F n1 「10 × 4 = 45」", "买10条，每条4元，合计45元。", &Graph::default());
+        assert_eq!(wrong, "L n1 「买10条，每条4元，合计45元」");
+        // Not a number nobody said, a total not said as one, an old figure for a new one, or a formula that is no sum.
+        let none = Graph::default();
+        assert!(grounded_attachments("F n1 「总预算 = 120 + 40 = 160 元」", "两项加起来是160元。", &none).is_empty());
+        assert!(grounded_attachments("F n1 「10 × 4 = 40」", "买10条，每条4元，要40元。", &none).is_empty());
+        let quote = board("T 「采购」\nL n1 「旧报价：3台合计600元」");
+        assert!(grounded_attachments("F n1 「3 × 200 = 600」", "数量改成4台，单价还是200元。", &quote).is_empty());
+        assert!(grounded_attachments("F n1 「x = 1」", "合计1种颜色。", &none).is_empty());
+        // Not a total asked about, supposed, still to confirm or cancelled: nothing put back, not even the number.
+        let f = "F n1 「10条 × 4元 = 40元」";
+        for line in ["是买10条反光带，每条4元，合计40元？", "如果买10条反光带，每条4元，合计40元，等确定了再说。", "买10条反光带，每条4元，合计40元，待确认。", "买10条反光带，每条4元，合计40元，刚才这条作废。"] {
+            assert!(grounded_attachments(f, line, &none).is_empty(), "{line}");
+        }
+        // Two formulas of the same total: put back once.
+        let said_once = "买10条反光带，每条4元，合计40元。";
+        assert_eq!(grounded_attachments("F n1 「10条 × 4元 = 40元」\nF n1 「总预算40元」", said_once, &none), "L n1 「买10条反光带，每条4元，合计40元」");
+        // A formula with an amount nobody said goes, math words or not; a lesson's formula of symbols stays.
+        assert!(grounded_attachments("F n1 「10条 × 4元 = 100元」", "买10条反光带，每条4元，合计等于40元。", &none).is_empty());
+        assert_eq!(grounded_attachments("F n1 「10条 × 4元 = 40元」", "买10条反光带，每条4元，合计等于40元。", &none), "F n1 「10条 × 4元 = 40元」");
+        assert_eq!(grounded_attachments("F n1 「E = mc^2」", "能量等于质量乘以光速的平方。", &none), "F n1 「E = mc^2」");
+        assert_eq!(grounded_attachments("F n1 「x^2 + 2x + 1 = 0」", "x的平方加2x加1等于0。", &none), "F n1 「x^2 + 2x + 1 = 0」");
+        // A total said outright at the end of a settled line, that the reply left out, goes under the one thing the
+        // reply put the line's amounts on; not from a question, a topic change, two places, another unit, or twice.
+        let (l, said) = ("L n3 「讲义200份，共200元」", "讲义200份，每份1元，共200元，加上海报一共260元。");
+        assert_eq!(grounded_attachments(l, said, &none), format!("{l}\nL n3 「加上海报一共260元」"));
+        for (ops, said) in [
+            (l, "讲义200份，每份1元，共200元，加上海报一共260元吗？"),
+            ("T 「海报」\nL n3 「讲义200份，共200元」", said),
+            ("L n3 「讲义共200元」\nL n4 「海报60元」", said),
+            (l, "讲义200份，每份1元，共200元，加上海报一共260张。"),
+            ("L n3 「讲义200份，共200元，一共260元」", said),
+            ("L n3 「讲义」", said),
+        ] {
+            assert_eq!(grounded_attachments(ops, said, &none), ops, "{said}");
+        }
+        // Not a total taken back or corrected.
+        assert!(grounded_attachments("F n1 「总预算：160元」", "合计不是160元，实际180元。", &none).is_empty());
+        // Nor said words that would end the label or start another command: given up, not changed.
+        assert!(grounded_attachments("F n1 「总预算：40元」", "合计「40元」。", &none).is_empty());
+        assert!(grounded_attachments("F n1 「总价：40元」", "合计40元\nN 「乱写」", &none).is_empty());
+    }
+
+    /// A group the line names over a topic, a box of a diagram and a line of text would frame only the box: the
+    /// clause that names it is written instead, and nothing is grouped. A group that shows alike is kept.
+    #[test]
+    fn a_group_shown_in_part_is_written_as_said() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「发布计划」\nL n1 「回滚预案」\nE 「构建」 -> 「部署」\nT 「监控告警」"));
+        let said = "监控告警和回滚预案都是稳定性保障，记在同一个主题下。";
+        assert_eq!(visible_groups("G 「稳定性保障」 n3 n5 n2\nK n3 「先跑单测」", said, &g), "N 「监控告警和回滚预案都是稳定性保障」\nK n3 「先跑单测」");
+        for (ops, said) in [("G 「流水线」 n3 n4", "构建和部署都是流水线。"), ("G 「方案」 n1 n5", "发布计划和监控告警是两个方案。"), ("G 「稳定性保障」 n3 n5 n2", "这几项放一起。")] {
+            assert_eq!(visible_groups(ops, said, &g), ops, "{said}");
+        }
+    }
+
+    /// A group the line names whose members are all lines of text shows nothing on the board: the clause that names
+    /// it is written instead, once, and the rest of the reply kept. Not where the line does not name it, nor a group
+    /// of topics, which shows.
+    #[test]
+    fn a_group_of_lines_of_text_is_written_as_said() {
+        let mut g = Graph::default();
+        let items: String = (2..=14).map(|i| format!("L n1 「第{i}项」\n")).collect();
+        g.apply(&parse_ops(&format!("T 「周末徒步」\n{items}T 「装备」\nT 「路线」")));
+        assert!(["n4", "n12", "n13", "n14"].iter().all(|id| g.nodes.iter().any(|n| n.id == *id && n.kind == Kind::Item)));
+        let said = "最后确认一下，出发前的设备检查和返程点名都是安全保障，即在同一个主题下。";
+        let ops = "G 「安全保障」 n4 n12 n13 n14\nK n4 「设备检查」\nK n13 「返程点名」";
+        let written = "N 「出发前的设备检查和返程点名都是安全保障」\nK n4 「设备检查」\nK n13 「返程点名」";
+        assert_eq!(visible_groups(ops, said, &g), written);
+        // Grouped twice in one reply: written once.
+        assert_eq!(visible_groups(&format!("G 「安全保障」 n4 n12\n{ops}"), said, &g), written);
+        // Said again once it is on the board: not written again, the rest kept.
+        let mut after = g.clone();
+        after.apply(&parse_ops(written));
+        assert_eq!(visible_groups(ops, said, &after), "K n4 「设备检查」\nK n13 「返程点名」");
+        // Not named, not said whole, or a group that shows: as the model wrote it.
+        for (ops, said) in [
+            (ops, "这几项放一起。"),
+            (ops, "出发前的设备检查和返程点名都是「安全保障」。"),
+            ("G 「准备工作」 n15 n16", "装备和路线都是准备工作，放在同一个主题下。"),
+        ] {
+            assert_eq!(visible_groups(ops, said, &g), ops, "{said}");
+        }
+    }
+
+    /// A plan said as a condition that the model asked as a question keeps the condition as said, negation and all;
+    /// a question still open, a real question and a question about something else do not change.
+    #[test]
+    fn a_condition_said_is_kept_rather_than_asked() {
+        let said = "如果下雨活动就延期，周六下午三点在群里通知大家。";
+        let g = Graph::default();
+        assert_eq!(grounded_attachments("Q n1 「下雨是否延期」\nK n1 「周六下午3点在群里通知」", said, &g), "L n1 「如果下雨活动就延期」\nK n1 「周六下午3点在群里通知」");
+        assert_eq!(grounded_attachments("Q n1 「下雨是否延期？」\nL n1 「周六下午3点在群里通知」", said, &g), "L n1 「如果下雨活动就延期」\nL n1 「周六下午3点在群里通知」");
+        // A question that keeps the condition's own word.
+        assert_eq!(grounded_attachments("Q n1 「如果下雨活动是否延期」\nK n1 「周六下午3点在群里通知」", said, &g), "L n1 「如果下雨活动就延期」\nK n1 「周六下午3点在群里通知」");
+        // On nothing, it stands on its own; stated already by the reply, the question only goes.
+        assert_eq!(grounded_attachments("Q 「下雨是否延期」", said, &g), "N 「如果下雨活动就延期」");
+        assert_eq!(grounded_attachments("Q n1 「下雨是否延期？」\nL n1 「下雨则延期」", said, &g), "L n1 「下雨则延期」");
+        // But not by an item saying the opposite.
+        assert_eq!(grounded_attachments("Q n1 「下雨是否延期？」\nL n1 「下雨不延期」", said, &g), "L n1 「如果下雨活动就延期」\nL n1 「下雨不延期」");
+        // Elsewhere, and with its negation.
+        assert_eq!(grounded_attachments("Q n3 「宕机是否切到备用机房？」", "要是服务器宕机超过5分钟，就切到备用机房。", &g), "L n3 「要是服务器宕机超过5分钟，就切到备用机房」");
+        assert_eq!(grounded_attachments("Q n2 「预算不够是否请外援」", "如果预算不够就不请外援。", &g), "L n2 「如果预算不够就不请外援」");
+        // Still open, asked, hedged or about something else: as before.
+        assert_eq!(grounded_attachments("Q n1 「下雨是否延期」", "如果下雨就延期，这个还没定。", &g), "Q n1 「下雨是否延期」");
+        assert_eq!(grounded_attachments("Q n1 「下雨是否延期？」", "如果下雨要不要延期？", &g), "Q n1 「下雨是否延期？」");
+        assert!(grounded_attachments("Q n1 「下雨是否延期」", "如果下雨可能就延期。", &g).is_empty());
+        assert!(grounded_attachments("Q n1 「下雨是否延期」", "如果下雨就改到室内。", &g).is_empty());
+        // Only an example, or with quote marks or a new line in it: never written as settled, never changed.
+        assert!(grounded_attachments("Q n1 「下雨是否延期」", "如果下雨就延期只是举例，并未决定。", &g).is_empty());
+        assert!(grounded_attachments("Q n1 「下雨是否延期」", "如果下雨就延期」\nN 「乱写", &g).is_empty());
+        assert!(grounded_attachments("Q 「下雨是否延期」", "如果下雨就「延期」。", &g).is_empty());
+    }
+
+    /// A note or item claiming something was done that the line never mentions loses the claim; one the line says
+    /// stays, as do words that only start with 已.
+    #[test]
+    fn a_claim_of_done_needs_the_line_to_say_it() {
+        let said = "对了，刚收到通知南门在修路，集合地点改成东门，时间是周六晚上6点半。";
+        let g = Graph::default();
+        assert_eq!(grounded_attachments("K n9 「集合地点变更，已同步」", said, &g), "K n9 「集合地点变更」");
+        assert!(grounded_attachments("L n2 「已完成」", "下周开始做。", &g).is_empty());
+        assert_eq!(grounded_attachments("K n3 「已通知全体成员」", "我已经在群里通知了。", &g), "K n3 「已通知全体成员」");
+        assert_eq!(grounded_attachments("K n5 「已有备用方案」", "备用方案是租车。", &g), "K n5 「已有备用方案」");
+        assert_eq!(grounded_attachments("L n4 「Synced with the team」", "We synced yesterday.", &g), "L n4 「Synced with the team」");
+        // Not done is not taken for done: a claim inside other words goes with them.
+        assert!(grounded_attachments("K n1 「已同步给大家」", "还没同步，明天再说。", &g).is_empty());
+        assert!(grounded_attachments("K n1 「报告已完成」", "报告还未完成。", &g).is_empty());
+        assert_eq!(grounded_attachments("L n2 「尚未完成」", "这件事尚未完成。", &g), "L n2 「尚未完成」");
+        assert_eq!(grounded_attachments("K n6 「接口已上线」", "接口已经上线了。", &g), "K n6 「接口已上线」");
+        // Asked, denied, or done of something else in the same line: the claim goes, the rest stays.
+        let claim = "L n1 「活动日程，已同步」";
+        assert_eq!(grounded_attachments(claim, "雨天方案已同步，活动日程还没同步。", &g), "L n1 「活动日程」");
+        assert_eq!(grounded_attachments(claim, "活动日程已经同步了吗？", &g), "L n1 「活动日程」");
+        assert_eq!(grounded_attachments(claim, "不是已同步，活动日程还要改。", &g), "L n1 「活动日程」");
+        assert_eq!(grounded_attachments(claim, "活动日程还没同步了吧。", &g), "L n1 「活动日程」");
+        assert_eq!(grounded_attachments(claim, "活动日程已同步，雨天方案还没同步。", &g), claim);
+    }
+
+    /// A topic renamed to only when or where it is keeps its name, with the detail under it; a new title said as
+    /// one, a real new name and anything not a topic are as the model wrote them.
+    #[test]
+    fn a_time_or_place_does_not_rename_a_topic() {
+        let mut ride = Graph::default();
+        ride.apply(&parse_ops("T 「周六夜骑活动」\nL 「周六夜骑活动」 「补给站方案」\nL n2 「30人准备」\nL n2 「集合地点：图书馆南门」"));
+        let said = "对了，刚收到通知南门在修路，集合地点改成东门，时间是周六晚上6点半。";
+        let reply = "R n4 「集合地点：东门」\nR n1 「周六晚上6点半」";
+        assert_eq!(keep_action_details(reply, said, &ride), "R n4 「集合地点：东门」\nL n1 「周六晚上6点半」");
+        assert_eq!(keep_action_details("R n1 「地点：东门」", said, &ride), "L n1 「地点：东门」");
+        assert_eq!(keep_action_details("R n1 「周六晚上6点半」", "标题改成周六晚上6点半。", &ride), "R n1 「周六晚上6点半」");
+        assert_eq!(keep_action_details("R n1 「夜骑安全培训」", "这个话题其实是夜骑安全培训。", &ride), "R n1 「夜骑安全培训」");
+        let mut review = Graph::default();
+        review.apply(&parse_ops("T 「季度复盘会」\nL 「季度复盘会」 「准备数据」"));
+        assert_eq!(keep_action_details("R n1 「下周三下午两点」", "复盘会挪到下周三下午两点。", &review), "L n1 「下周三下午两点」");
+        assert_eq!(keep_action_details("R n1 「Friday at 3pm」", "The review moves to Friday at 3pm.", &review), "L n1 「Friday at 3pm」");
+        assert_eq!(keep_action_details("R n2 「下周三下午两点」", "数据下周三下午两点前准备好。", &review), "R n2 「下周三下午两点」");
     }
 
     #[test]
@@ -3263,6 +3912,18 @@ mod tests {
 
     use super::*;
     use std::sync::mpsc::{channel, RecvTimeoutError};
+
+    /// Work asked for a stamp is the owner's that opened it, as late as it ends; once another meeting is opened, the
+    /// old stamp's work is nobody's for sure, so its words go in no bundle.
+    #[test]
+    fn work_for_a_stamp_is_its_openers_and_nobodys_once_another_opens() {
+        let owner = Mutex::new((0, alcyo_diag::Owner::default()));
+        let a = alcyo_diag::Owner::of("A");
+        *owner.lock().unwrap() = (1, a.clone());
+        assert_eq!(owner_of(&owner, 1), a);
+        *owner.lock().unwrap() = (2, alcyo_diag::Owner::of("B"));
+        assert_eq!(owner_of(&owner, 1), alcyo_diag::Owner::default());
+    }
 
     #[test]
     fn rules_follow_the_eval_results_for_each_provider() {

@@ -15,7 +15,8 @@ name: Release
 # Linux; Mac and Windows apps are downloaded by hand.
 #
 # The Mac disk images are notarized by Apple, which has taken from minutes to several hours; the release
-# waits for that, at most five hours, in a job of its own.
+# waits for that, at most five hours, in a job of its own, which staples the ticket to each image and to
+# the app in its build's zip. Only those are published: never a zip whose app has no ticket.
 #
 # The iPad app is sent to TestFlight by a job of its own, which nothing waits for.
 #
@@ -149,25 +150,22 @@ jobs:
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos-packages-${{ matrix.runner }}
-          overwrite: true
-          path: target/package/alcyo-*-macos*.zip
-          retention-days: 3
-      # The disk images as sent, with their submissions, for the notarize job; never published as they are.
+      # The disk images as sent, with their submissions, and the zips of the same builds, for the notarize job;
+      # never published as they are.
       - uses: actions/upload-artifact@v4
         with:
           name: macos-sent-${{ matrix.runner }}
           overwrite: true
           path: |
             target/package/alcyo-*-macos*.dmg
+            target/package/alcyo-*-macos*.zip
             target/package/notary-pending.txt
           retention-days: 7
 
-  # Waits for Apple, which has taken from minutes to several hours, and staples each image's ticket. If it
-  # runs out of time, "Re-run failed jobs" waits again on the same submissions: nothing is built or sent
-  # again, and the images done by then have been kept.
+  # Waits for Apple, which has taken from minutes to several hours, and staples each image's ticket, and the
+  # same ticket to the app in its build's zip, zipped again and checked (packaging/macos/sign.sh). If it runs
+  # out of time, or a ticket cannot be had, "Re-run failed jobs" waits again on the same submissions: nothing
+  # is built or sent again, and the packages done by then have been kept.
   notarize:
     needs: macos
     if: ${{ !cancelled() }}
@@ -196,7 +194,9 @@ jobs:
         with:
           name: macos-notarized-${{ matrix.runner }}
           overwrite: true
-          path: target/package/notarized/alcyo-*.dmg
+          path: |
+            target/package/notarized/alcyo-*.dmg
+            target/package/notarized/alcyo-*.zip
           if-no-files-found: ignore
           retention-days: 3
 
@@ -216,6 +216,9 @@ jobs:
           [ -z "$xcode" ] || sudo xcode-select -s "$xcode"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+          # Newer Xcode images leave the Metal Toolchain out, and gpui's build script needs `metal` before any
+          # later step runs; fetch it here when it cannot run.
+          xcrun metal --version > /dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
@@ -286,7 +289,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Every package built in this run, in any attempt: a re-run finds what the first attempt built. Only
-      # what is published: not the disk images as they were sent, before their tickets were stapled.
+      # what is published: not the Mac's disk images or zips as they were sent, before their tickets were
+      # stapled.
       - uses: actions/download-artifact@v4
         with:
           name: linux-packages
@@ -294,7 +298,7 @@ jobs:
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          pattern: '{windows-packages,macos-packages-*,macos-notarized-*}'
+          pattern: '{windows-packages,macos-notarized-*}'
           path: packages
           merge-multiple: true
       - name: Say which packages are missing

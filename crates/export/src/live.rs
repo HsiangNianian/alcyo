@@ -13,7 +13,7 @@
 use crate::ink::{fill_stroke, page_pixmap, Picture, Sources};
 use crate::replay_page;
 use alcyo_board::board_layout::StableLayout;
-use alcyo_board::compose::{compose, Style, PAPER};
+use alcyo_board::compose::{compose, Style};
 use alcyo_board::glyphs::{Glyphs, Pt};
 use alcyo_board::graph::Graph;
 use alcyo_board::pen::{outline, Rng};
@@ -127,6 +127,8 @@ struct Still {
     page: Option<(Arc<Pixmap>, f64, f64)>,
     pictures: Vec<(Arc<Pixmap>, Picture)>,
     filled: Option<View>,
+    /// The paper, as the hand it was written in has it.
+    paper: u32,
 }
 
 /// The meeting as it happened, step by step, as the replay shows it.
@@ -154,6 +156,18 @@ impl Meeting {
             return Ok(Self { stills });
         }
         let own: Vec<Vec<Value>> = (0..pages.len()).map(|b| timeline.iter().filter(|(on, _)| *on == b).map(|(_, s)| s.clone()).collect()).collect();
+        // Where each board keeps its things, read once. Every step starts from there (`StableLayout::return_to`), as
+        // the replay page's do: laying out forgets what is not on the board yet, and keeps where a column was pushed
+        // down to by one grown beside it, which left it down after that one shrank. A board with nothing kept (an
+        // older file) is laid out from one step to the next as before.
+        let kept: Vec<StableLayout> = pages
+            .iter()
+            .map(|page| {
+                let mut kept = StableLayout::default();
+                kept.restore(&page.memory);
+                kept
+            })
+            .collect();
         // Before the first step: the first board, empty but for any page under it.
         let first = timeline[0].0;
         let mut layout = StableLayout::default();
@@ -162,12 +176,13 @@ impl Meeting {
         for i in 1..=timeline.len() {
             let (board, count) = alcyo_board::steps::board_at(&timeline, i);
             let graph = alcyo_board::steps::replay_to(&own[board], count);
-            // Another board is laid out afresh, as it was when the meeting turned to it; on the same board things keep
-            // their places from one step to the next.
+            // Another board is laid out afresh, from where it keeps its things, as it was when the meeting turned to
+            // it; on the same board things keep their places from one step to the next.
             if board != shown {
                 layout = StableLayout::default();
                 shown = board;
             }
+            layout.return_to(&kept[board]);
             let at = starts.get(i - 1).copied().unwrap_or(0.0);
             // Steps at the same moment are seen together: only the last of them is painted, though each is laid out.
             let same_moment = starts.get(i).is_some_and(|next| *next <= at) && alcyo_board::steps::board_at(&timeline, i + 1).0 == board;
@@ -201,7 +216,7 @@ impl Meeting {
         let (dx, dy) = ((f64::from(width) - view.2 * scale) / 2.0, (f64::from(height) - view.3 * scale) / 2.0);
         let at = Transform::from_translate(-view.0 as f32, -view.1 as f32).post_scale(scale as f32, scale as f32).post_translate(dx as f32, dy as f32);
         let mut canvas = Pixmap::new(width, height).ok_or_else(|| anyhow::anyhow!("the video is too big to make"))?;
-        let [_, r, g, b] = PAPER.to_be_bytes();
+        let [_, r, g, b] = still.paper.to_be_bytes();
         canvas.fill(Color::from_rgba8(r, g, b, 255));
         let paint = PixmapPaint { quality: FilterQuality::Bilinear, ..PixmapPaint::default() };
         if let Some((picture, w, h)) = &still.page {
@@ -304,7 +319,7 @@ impl Painter {
             add(b.x0, b.y0, b.x1, b.y1);
         }
         let filled = area.map(|a| (a[0], a[1], a[2] - a[0], a[3] - a[1]));
-        Ok(Still { at, board, strokes, page: page_pixels, pictures, filled })
+        Ok(Still { at, board, strokes, page: page_pixels, pictures, filled, paper: glyphs.paper() })
     }
 }
 
@@ -590,6 +605,51 @@ mod tests {
         assert!(counts[3] > counts[2] && counts[3] == counts[4], "{counts:?}");
         assert!(counts[5] > counts[4] && counts[5] == counts[6], "{counts:?}");
         assert!(scene.changes(4950.0, 5000.0) && !scene.changes(5000.0, 8999.0));
+    }
+
+    /// Two columns side by side, as kept; a long formula under the left one pushed the right one down, was taken off,
+    /// and a short one went under the right one, while another board was turned to and back. The last still is the
+    /// board as kept, as a meeting with no steps shows it, not the right column left down: each step apart, and all
+    /// at one moment (laid out, only the last painted).
+    #[test]
+    fn the_last_still_is_the_board_as_kept_after_a_column_was_pushed_down() {
+        let (mut g, mut steps) = (Graph::default(), vec![]);
+        let rounds = [
+            "T 「Reminders」\nL n1 「Check tyres」\nL n1 「Fill bottles」",
+            "T 「Lunch」\nL n4 「Noodles in town」",
+            "F n1 「1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 13 + 14 + 15 = \\boxed{120}」",
+            "D n6",
+            "F n5 「2 \\times 20 = \\boxed{40}」",
+        ];
+        for (i, ops) in rounds.iter().enumerate() {
+            let before = g.clone();
+            g.apply(&alcyo_board::graph::parse_ops(ops));
+            steps.push(serde_json::json!({ "d": alcyo_board::steps::diff(&before, &g).unwrap(), "t": i as f64 * 1000.0 }));
+        }
+        let memory = serde_json::json!({ "regionAt": [["n1", { "x": 0.0, "y": 0.0 }], ["n4", { "x": 400.0, "y": 0.0 }]] });
+        let other = meeting().remove(0);
+        let mut aside = other.steps[0].clone();
+        aside["t"] = serde_json::json!(2500.0);
+        let history = vec![replay_page::Page { graph: g.clone(), memory: memory.clone(), steps, image: None, sources: Default::default() }, replay_page::Page { steps: vec![aside], ..other }];
+        let kept = vec![replay_page::Page { graph: g, memory, steps: vec![], image: None, sources: Default::default() }];
+        let mut glyphs = glyphs();
+        let still = Meeting::new(&kept, &|steps| vec![0.0; steps.len()], 0, &mut glyphs).unwrap();
+        let want = &still.stills.last().unwrap().strokes;
+        assert!(!want.is_empty(), "the board draws some ink to compare");
+        let apart = |steps: &[Value]| -> Vec<f64> { (0..steps.len()).map(|i| i as f64 * 1000.0).collect() };
+        let together = |steps: &[Value]| -> Vec<f64> { vec![0.0; steps.len()] };
+        let runs: [&dyn Fn(&[Value]) -> Vec<f64>; 2] = [&apart, &together];
+        for times in runs {
+            let replayed = Meeting::new(&history, times, 0, &mut glyphs).unwrap();
+            let last = replayed.stills.last().unwrap();
+            assert_eq!((last.board, last.strokes.len()), (0, want.len()));
+            for (i, ((s, a), (t, b))) in last.strokes.iter().zip(want).enumerate() {
+                assert!(a == b && s.len() == t.len(), "stroke {i}");
+                for (p, q) in s.iter().zip(t.iter()) {
+                    assert!((p[0] - q[0]).abs() <= 0.16 && (p[1] - q[1]).abs() <= 0.16, "stroke {i}: {p:?}, kept at {q:?}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -10,9 +10,9 @@
 
 <img src="docs/readme/hero.gif" width="860" alt="The Alcyo window drawing a launch plan while three people talk: a flow from Beta to Feedback to Launch, two to-dos with owners, and Launch circled in red, beside the live transcript">
 
-**[macOS](https://github.com/HsiangNianian/alcyo/releases/latest)** · **[Windows](https://github.com/HsiangNianian/alcyo/releases/latest)** · **[Linux](https://github.com/HsiangNianian/alcyo/releases/latest)** · iPad: in TestFlight, App Store next
+**[macOS](https://github.com/HsiangNianian/alcyo/releases/latest)** · **[Windows](https://github.com/HsiangNianian/alcyo/releases/latest)** · **[Linux](https://github.com/HsiangNianian/alcyo/releases/latest)** · iPad: in TestFlight testing
 
-<sub>Free during beta · No account · No bot in the call · Audio stays on your computer</sub>
+<sub>[Free to download](https://alcyo.app/terms/) · No account · No bot in the call · Audio stays on your device</sub>
 
 </div>
 

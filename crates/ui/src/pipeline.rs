@@ -36,8 +36,11 @@ pub enum Event {
     Hearing { with: String, note: Option<String> },
     /// Nothing can recognize speech yet: no voice pack is here and the platform has no recognizer of its own.
     NothingHears,
-    /// A scripted source has finished and every queued line has been drawn.
-    Done,
+    /// A scripted source has finished and every queued line has been drawn. `meeting`: the one it was started for,
+    /// as [`Pipeline::meeting_heard`] said then; once another is shown, nothing more is done for the script.
+    /// `heard_to_end`: false when the recording played could not be read or was not heard to its end
+    /// ([`end_and_wait`]), its sentences possibly missing.
+    Done { meeting: u64, heard_to_end: bool },
     /// A listening that heard sound has been heard to its end (its file finished, when one is kept): every sentence of
     /// it has been said, as `Spoken` before this. The window, once it has taken those in, lets it go
     /// ([`Pipeline::heard_to_end`]).
@@ -150,6 +153,35 @@ impl EarWanted {
             self.pending = Some(self.chosen.clone());
         }
     }
+
+    /// The ear was let go ([`let_go`]): made again, for the latest choice, at the next sound.
+    fn let_go(&mut self) {
+        self.pending = Some(self.chosen.clone());
+    }
+}
+
+/// Once the ear is let go, give the heap it freed back to the system: glibc keeps freed memory in its arenas, resident
+/// though unused, and `malloc_trim(0)` returns the free pages of every arena. glibc only; elsewhere there is no such call.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn trim_heap() {
+    extern "C" {
+        /// glibc's own (malloc.h). Thread-safe: it takes each arena's lock in turn, as malloc and free do.
+        fn malloc_trim(pad: usize) -> std::ffi::c_int;
+    }
+    // SAFETY: no pointer is passed and no lock of ours is held; glibc returns only memory it holds free, so nothing
+    // allocated is touched. The result (whether any was returned) is not needed.
+    unsafe {
+        malloc_trim(0);
+    }
+}
+
+/// Whether the ear is let go, its models freed until the next sound makes one again ([`EarWanted`]): when the meeting
+/// it last heard (`heard_in`) was left for another (`shown`, as the last [`Input::Left`] said; None when none was
+/// left), and every listening it was given was heard to its end (`hearing` holds none). Asked where the queue says so,
+/// as a meeting is left and as a listening ends, never after a while: a listening paused and resumed in the same
+/// meeting keeps it, and so does one still being heard, the meeting left with its listening or its end still on the way.
+fn let_go(has_ear: bool, hearing: &Hearing, heard_in: u64, shown: Option<u64>) -> bool {
+    has_ear && hearing.now.is_none() && shown.is_some_and(|shown| shown != heard_in)
 }
 
 /// A piece of sound on its way to the ear, with the meeting its listening (or recording played) began in: what is
@@ -161,7 +193,13 @@ enum Input {
     Sound { stream: u64, meeting: u64, began_ms: f64, chunk: Vec<f32> },
     /// That listening ended, in line after its last piece: what the ear still holds of it is heard, and it starts
     /// afresh.
-    End { stream: u64 },
+    /// `heard`, when someone waits for it (a recording played, [`end_and_wait`]), is told once the ear has dealt
+    /// with this end, every sentence of the stream then said: how many sentences the ear has said in all. Dropped
+    /// unsent if the ear is gone.
+    End { stream: u64, heard: Option<Sender<usize>> },
+    /// Another meeting is shown, `meeting` from now on, in line after the sound that came before: once the ear has
+    /// heard all of the one before's, it is let go ([`let_go`]).
+    Left { meeting: u64 },
 }
 
 /// Which listening the ear is hearing. A listening is the one meeting's it began in, so what the ear holds is
@@ -215,7 +253,7 @@ pub struct Pipeline {
     /// Counts the times listening started, so a failure is put down to the listening it belongs to.
     attempt: u64,
     event_tx: Sender<Event>,
-    script_start: Sender<()>,
+    script_start: Sender<u64>,
     speech: Sender<Speech>,
     /// How many files of the meeting's sound are still being written: one stays open a moment after listening stops.
     writing: Arc<AtomicUsize>,
@@ -231,6 +269,11 @@ impl Pipeline {
         let streams = Arc::new(AtomicU64::new(0));
         let tail = Arc::new(AtomicU64::new(0));
         let ear_tail = tail.clone();
+        // The recording played's listening, while it plays and until its end is heard: some of its sound coming while
+        // no ear could hear it (no voice pack, or none would start) clears it, and so the recording was not heard
+        // ([`watch_heard`]). The microphone's listenings, at the same time or not, touch it never.
+        let watched = Arc::new(AtomicU64::new(0));
+        let ear_watched = watched.clone();
         let (updates_tx, updates_rx) = channel::<Update>();
         let session = Session::start(backend, guidance, said_rx, ready_tx, drained_tx, updates_tx);
         let tx = event_tx.clone();
@@ -273,8 +316,13 @@ impl Pipeline {
             let mut wanted = EarWanted::new(speech);
             let mut ear: Option<Ear> = None;
             let mut hearing = Hearing::default();
+            // The meeting shown since one was last left ([`Input::Left`]).
+            let mut shown: Option<u64> = None;
             let said_by = clock.clone();
+            // How many sentences it has said, for [`end_and_wait`].
+            let sentences = std::cell::Cell::new(0_usize);
             let mut heard = |sentence: Sentence| {
+                sentences.set(sentences.get() + 1);
                 let (said, speech) = match said_by.lock() {
                     Ok(mut clock) => (clock.said(sentence.start, sentence.seconds), clock.speech(sentence.utterance)),
                     Err(_) => (None, 0),
@@ -313,10 +361,12 @@ impl Pipeline {
                         if let Some(ear) = ear.as_mut() {
                             clock.lock().expect("the sound clock").ear_at(ear.samples_given());
                             ear.feed(&chunk, &mut heard);
+                        } else if !chunk.is_empty() {
+                            heard_by_no_ear(&ear_watched, stream);
                         }
                         clock.lock().expect("the sound clock").heard(chunk.len());
                     }
-                    Ok(Input::End { stream }) => {
+                    Ok(Input::End { stream, heard: told }) => {
                         if hearing.end(stream) {
                             if let Some(ear) = ear.as_mut() {
                                 ear.finish(&mut heard);
@@ -328,9 +378,26 @@ impl Pipeline {
                         if ear_tail.load(Ordering::SeqCst) == stream {
                             let _ = tx.send(Event::HeardToEnd { stream });
                         }
+                        // Its sentences are on their way to the window, before this.
+                        if let Some(told) = told {
+                            let _ = told.send(sentences.get());
+                        }
                     }
-                    Err(RecvTimeoutError::Timeout) => {}
+                    Ok(Input::Left { meeting }) => shown = Some(meeting),
+                    Err(RecvTimeoutError::Timeout) => continue,
                     Err(RecvTimeoutError::Disconnected) => return,
+                }
+                // The meeting it heard was left and all of its listening heard to the end, its last sentences said
+                // before this: the ear goes, as for another recognizer, so a meeting with nothing to hear holds no
+                // models, and the next sound makes a fresh one (and tells speakers apart again, if it had given up).
+                if let_go(ear.is_some(), &hearing, hearing_for.load(Ordering::SeqCst), shown) {
+                    drop(ear.take());
+                    // Only here, with the ear dropped and nothing being heard (`let_go`), before taking the clock's lock.
+                    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+                    trim_heap();
+                    clock.lock().expect("the sound clock").ear_gone();
+                    wanted.let_go();
+                    alcyo_diag::event("speech.ear", serde_json::json!({ "what": "let go, the meeting it heard left" }));
                 }
             }
         });
@@ -343,26 +410,36 @@ impl Pipeline {
         let heard_for = Arc::new(AtomicU64::new(1));
         let script_heard_for = heard_for.clone();
         let script_streams = streams.clone();
+        let script_watched = watched.clone();
         let scripted = !script.turns.is_empty() || script.wav.is_some();
         let working = session.working();
-        let (script_start, script_go) = channel::<()>();
+        let (script_start, script_go) = channel::<u64>();
         thread::spawn(move || {
             if !scripted {
                 return;
             }
             // A meeting starts once the window has opened its own, or the first line would belong to
-            // none; and once the model is up, or lines queued during loading would all merge.
-            let _ = script_go.recv();
+            // none; and once the model is up, or lines queued during loading would all merge. The script is that
+            // meeting's, as the window said when it opened it, never one shown later (another, or this one again).
+            let Ok(meeting) = script_go.recv() else { return };
             let _ = ready_rx.recv();
-            if let Some(path) = &script.wav {
+            let shown = || script_heard_for.load(Ordering::SeqCst) == meeting;
+            let mut heard_to_end = true;
+            let mut said = None;
+            if let Some(path) = script.wav.as_ref().filter(|_| shown()) {
                 // Played as listening is heard: every piece the meeting's it began playing in, then its end.
                 let stream = script_streams.fetch_add(1, Ordering::SeqCst) + 1;
-                let meeting = script_heard_for.load(Ordering::SeqCst);
+                // Watched before its first piece goes to the ear.
+                watch_heard(&script_watched, stream);
                 let (raw, played) = channel::<Vec<f32>>();
-                let out = feed.clone();
+                let (out, playing_for) = (feed.clone(), script_heard_for.clone());
                 let tag = thread::spawn(move || {
                     let mut began_ms = None;
                     for chunk in played {
+                        // Another meeting shown: the rest is not played, nor heard among that meeting's own sound.
+                        if playing_for.load(Ordering::SeqCst) != meeting {
+                            break;
+                        }
                         let began_ms = *began_ms.get_or_insert_with(|| first_sample_ms(chunk.len()));
                         let _ = out.send(Input::Sound { stream, meeting, began_ms, chunk });
                     }
@@ -370,21 +447,36 @@ impl Pipeline {
                 let result = play_wav(path, &raw);
                 drop(raw);
                 let _ = tag.join();
-                let _ = feed.send(Input::End { stream });
-                if let Err(e) = result {
-                    let _ = tx.send(Event::Failed(format!("{e:#}")));
+                // What the recording said is on its way before the cases, the wait for the board and Done: an ear
+                // behind under load once said the last sentences after Done (283 s, the last at 287.5 s).
+                said = end_and_wait(&feed, stream);
+                let heard = said.is_some();
+                // Sound of it given to no ear: its end is told all the same, with nothing said.
+                let unheard = !heard_by_an_ear(&script_watched, stream);
+                // A file that could not be read, one stopped partway, a recording not heard to its end, or one played
+                // with nothing to hear it, is not the whole meeting: said once, as what went wrong, and again with
+                // Done, so neither a person nor a script takes it for whole. Stopped because another meeting is shown,
+                // it is not said to that one: Done says the script's meeting was left.
+                heard_to_end = played_whole(result.is_ok(), heard, unheard);
+                if shown() {
+                    if let Err(e) = result {
+                        let _ = tx.send(Event::Failed(format!("{e:#}")));
+                    } else if unheard {
+                        let _ = tx.send(Event::Failed(NO_EAR_HEARD.into()));
+                    } else if !heard {
+                        let _ = tx.send(Event::Failed("the recording played was not heard to its end: its last sentences may be missing".into()));
+                    }
                 }
             }
-            for turn in script.turns {
-                let meeting = stamp.load(Ordering::SeqCst);
-                let _ = tx.send(Event::Heard { meeting, speaker: turn.speaker.clone(), text: turn.text.clone(), asr_ms: None });
-                let _ = to_model.send(Said { id: None, line: turn, ended: Instant::now(), asr_ms: None, meeting, renames: 0, span: None });
-                thread::sleep(Duration::from_millis(2500));
-            }
+            let cases = !script.turns.is_empty();
+            say_cases(script.turns, meeting, &script_heard_for, &stamp, &tx, &to_model, || thread::sleep(Duration::from_millis(2500)));
             // Lines can merge into one request, so this waits for silence rather than a count, and not while the model is
-            // still working, as on a board rewrite between two lines.
-            alcyo_agent::wait_until_drained(&drained_rx, &working, Duration::from_secs(240), Duration::from_secs(12));
-            let _ = tx.send(Event::Done);
+            // still working, as on a board rewrite between two lines; only for the script's own meeting, still shown,
+            // and only when it was given something to draw.
+            if shown() && board_has_work(said, cases) {
+                alcyo_agent::wait_until_drained(&drained_rx, &working, Duration::from_secs(240), Duration::from_secs(12));
+            }
+            let _ = tx.send(Event::Done { meeting, heard_to_end });
         });
 
         // On the iPad, a call or Siri taking the microphone, and giving it back, for the window to pause and resume.
@@ -394,9 +486,9 @@ impl Pipeline {
         Self { said, events, session, samples, streams, tail, heard_for, mic_stop: None, paused: Arc::default(), attempt: 0, event_tx, script_start, speech: speech_tx, writing: Arc::default() }
     }
 
-    /// The window is ready for a scripted meeting to begin.
+    /// The window is ready for a scripted meeting to begin, in the meeting shown now: the script is that one's.
     pub fn start_script(&self) {
-        let _ = self.script_start.send(());
+        let _ = self.script_start.send(self.meeting_heard());
     }
 
     pub fn session(&self) -> &Session {
@@ -426,7 +518,9 @@ impl Pipeline {
 
     /// Another meeting is shown: sound from now on is its, what came before still the one before's.
     pub fn hear_for_another_meeting(&self) {
-        self.heard_for.fetch_add(1, Ordering::SeqCst);
+        let meeting = self.heard_for.fetch_add(1, Ordering::SeqCst) + 1;
+        // In line after the sound already sent, so the ear lets go only once it has heard that ([`let_go`]).
+        let _ = self.samples.send(Input::Left { meeting });
     }
 
     /// The window has taken in every sentence of `stream` ([`Event::HeardToEnd`]): it is no longer waited for, unless
@@ -632,6 +726,55 @@ impl SoundClock {
     }
 }
 
+/// The longest a recording played waits for the ear to hear it to its end ([`end_and_wait`]): far past what an ear
+/// behind takes, so it only bounds a wait that something gone wrong would make endless.
+const HEARD_TO_END_WAIT: Duration = Duration::from_secs(600);
+
+/// Tell the ear `stream` ended, after the pieces already sent (one queue, in order), and wait, on this thread, for it
+/// to have heard all of them and said their sentences. How many sentences the ear has said in all, once it says so:
+/// None if the ear is gone (the end, and with it the sender, dropped unread), or after [`HEARD_TO_END_WAIT`].
+fn end_and_wait(samples: &Sender<Input>, stream: u64) -> Option<usize> {
+    let (told, heard) = channel();
+    samples.send(Input::End { stream, heard: Some(told) }).ok()?;
+    let said = heard.recv_timeout(HEARD_TO_END_WAIT).ok();
+    if said.is_none() {
+        eprintln!("the recording played was not heard to its end; going on");
+    }
+    said
+}
+
+/// Whether a scripted run waits for the board to draw: unless a recording heard to its end gave the ear nothing to
+/// say (`said`, from [`end_and_wait`]) and no cases follow, when nothing was given to draw and the first line would
+/// be waited for in vain. Not known (heard by no ear, or not to its end), it waits, as before.
+fn board_has_work(said: Option<usize>, cases: bool) -> bool {
+    cases || said != Some(0)
+}
+
+/// What a recording played with nothing to hear it says went wrong: no words of it, nor any path.
+const NO_EAR_HEARD: &str = "the recording played was not heard: no speech recognizer could hear it (no voice pack installed, or none would start); install or check the voice packs, then play it again";
+
+/// Whether a recording played was heard whole: read to its end (`read`), its end heard (`heard`, [`end_and_wait`]), and
+/// none of its sound come while no ear could hear it (`unheard`). A silent recording, or one of no samples, heard by an
+/// ear that says nothing, is whole.
+fn played_whole(read: bool, heard: bool, unheard: bool) -> bool {
+    read && heard && !unheard
+}
+
+/// Watch `stream`, a recording played, for sound of it that no ear could hear ([`heard_by_no_ear`]).
+fn watch_heard(watched: &AtomicU64, stream: u64) {
+    watched.store(stream, Ordering::SeqCst);
+}
+
+/// Sound of `stream` came with no ear to hear it: the watch is cleared if it is that listening's, and no other's.
+fn heard_by_no_ear(watched: &AtomicU64, stream: u64) {
+    let _ = watched.compare_exchange(stream, 0, Ordering::SeqCst, Ordering::SeqCst);
+}
+
+/// Once its end is heard: whether all of watched `stream`'s sound came to an ear. The watch ends with it.
+fn heard_by_an_ear(watched: &AtomicU64, stream: u64) -> bool {
+    watched.swap(0, Ordering::SeqCst) == stream
+}
+
 /// `stream` is heard to its end: whether that was the listening waited for, now no longer.
 fn heard_to_end(tail: &AtomicU64, stream: u64) -> bool {
     tail.compare_exchange(stream, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
@@ -689,7 +832,7 @@ fn listen(capture: impl FnOnce(&Sender<(u64, Vec<f32>)>) + Send + 'static, sampl
         if keeping {
             writing.fetch_sub(1, Ordering::SeqCst);
         }
-        let _ = samples.send(Input::End { stream });
+        let _ = samples.send(Input::End { stream, heard: None });
     });
     thread::spawn(move || {
         capture(&raw);
@@ -697,9 +840,140 @@ fn listen(capture: impl FnOnce(&Sender<(u64, Vec<f32>)>) + Send + 'static, sampl
     });
 }
 
+/// Say a script's cases one by one, each `pause` apart, while `meeting` (its meeting, from [`Pipeline::meeting_heard`])
+/// is shown: once another is, or this one shown again, the rest are not said, to it or to any other. Each line goes
+/// with the board model's stamp read before that is checked, so even one sent as the meeting changes is the old
+/// meeting's (it is shown elsewhere first, then opened: `Workbench::show`), and dropped by both window and model.
+fn say_cases(turns: Vec<Utterance>, meeting: u64, heard_for: &AtomicU64, stamp: &AtomicU64, tx: &Sender<Event>, to_model: &Sender<Said>, mut pause: impl FnMut()) {
+    for turn in turns {
+        let stamp = stamp.load(Ordering::SeqCst);
+        if heard_for.load(Ordering::SeqCst) != meeting {
+            return;
+        }
+        let _ = tx.send(Event::Heard { meeting: stamp, speaker: turn.speaker.clone(), text: turn.text.clone(), asr_ms: None });
+        let _ = to_model.send(Said { id: None, line: turn, ended: Instant::now(), asr_ms: None, meeting: stamp, renames: 0, span: None });
+        pause();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A recording played goes on to its cases, the wait for the board and Done only once the ear has dealt with its
+    /// end, after every piece before it, however far behind; and never waits on an ear that is gone.
+    #[test]
+    fn a_recording_played_waits_for_the_ear_to_hear_it_to_the_end() {
+        let (samples, queue) = channel::<Input>();
+        let heard = Arc::new(AtomicUsize::new(0));
+        let counted = heard.clone();
+        // An ear behind: each piece takes a while; its sentences are said before the end is answered.
+        let ear = thread::spawn(move || {
+            for input in queue {
+                match input {
+                    Input::Sound { .. } => {
+                        thread::sleep(Duration::from_millis(20));
+                        counted.fetch_add(1, Ordering::SeqCst);
+                    }
+                    Input::End { heard: told, .. } => {
+                        if let Some(told) = told {
+                            let _ = told.send(3);
+                        }
+                        return;
+                    }
+                    Input::Left { .. } => {}
+                }
+            }
+        });
+        for _ in 0..10 {
+            samples.send(Input::Sound { stream: 1, meeting: 1, began_ms: 0.0, chunk: vec![0.0; 512] }).unwrap();
+        }
+        assert_eq!(end_and_wait(&samples, 1), Some(3), "with how many sentences the ear said");
+        assert_eq!(heard.load(Ordering::SeqCst), 10, "every piece heard before the end is answered");
+        ear.join().unwrap();
+        // The ear gone: the end is not sent, or is dropped unread, and nothing waits.
+        assert_eq!(end_and_wait(&samples, 2), None);
+        let (samples, queue) = channel::<Input>();
+        let dropped = thread::spawn(move || drop(queue.recv()));
+        assert_eq!(end_and_wait(&samples, 3), None, "an end dropped unread says so at once");
+        dropped.join().unwrap();
+    }
+
+    /// A recording played with no ear to hear it (no voice pack, or none would start) is not heard, though its end
+    /// is told; one an ear heard and said nothing of is, as before. Said plainly, without its words or a path.
+    #[test]
+    fn a_recording_no_ear_heard_is_not_taken_for_heard() {
+        // No voice pack, or none would start: the end comes with nothing said, and that is not a whole recording.
+        assert!(!played_whole(true, true, true));
+        // An ear that heard it all and said nothing (silence, or a file of no samples): whole, as before.
+        assert!(played_whole(true, true, false));
+        assert!(!played_whole(false, true, false), "a file that could not be read");
+        assert!(!played_whole(true, false, false), "its end not heard");
+        // Only the recording's own listening counts: the microphone opened meanwhile (another stream) with no ear for
+        // it, before, between and after the recording's pieces, leaves it heard; its own piece with none does not.
+        let watched = AtomicU64::new(0);
+        heard_by_no_ear(&watched, 7);
+        watch_heard(&watched, 8);
+        heard_by_no_ear(&watched, 7);
+        heard_by_no_ear(&watched, 9);
+        assert!(heard_by_an_ear(&watched, 8), "the microphone's streams leave the recording's watch alone");
+        assert!(!heard_by_an_ear(&watched, 8), "the watch ended with its end");
+        watch_heard(&watched, 10);
+        heard_by_no_ear(&watched, 9);
+        heard_by_no_ear(&watched, 10);
+        heard_by_no_ear(&watched, 11);
+        assert!(!heard_by_an_ear(&watched, 10), "a piece of its own given to no ear");
+        watch_heard(&watched, 12);
+        assert!(heard_by_an_ear(&watched, 12), "a later recording starts afresh");
+        // Said in plain words, with nothing of the recording's.
+        assert!(NO_EAR_HEARD.contains("voice pack") && !NO_EAR_HEARD.contains('/'));
+        // Nothing was given to the board: no wait for a first line that cannot come, as for silence.
+        assert!(!board_has_work(Some(0), false));
+    }
+
+    /// A recording nobody spoke in, or one that could not be read, heard to its end with no sentence and no cases
+    /// after it: nothing waits 240 s for a first line. Any sentence, any case, or an end not heard: it waits as before.
+    #[test]
+    fn a_run_that_gave_the_board_nothing_does_not_wait_for_it() {
+        assert!(!board_has_work(Some(0), false));
+        assert!(board_has_work(Some(1), false), "a sentence said, the last one included");
+        assert!(board_has_work(Some(0), true), "cases follow");
+        assert!(board_has_work(None, false), "not heard to its end: not known, so waited for");
+        assert!(board_has_work(None, true), "cases only");
+    }
+
+    /// A script's cases go to its own meeting only: a page turned (the board model's stamp) carries on, another
+    /// meeting shown stops them, and none reaches it.
+    #[test]
+    fn a_scripts_cases_stop_once_another_meeting_is_shown() {
+        let line = |text: &str| Utterance { speaker: None, text: text.into(), pointing: vec![] };
+        let turns = vec![line("one"), line("two"), line("three"), line("four")];
+        let (heard_for, stamp) = (AtomicU64::new(1), AtomicU64::new(10));
+        let (tx, events) = channel();
+        let (to_model, said) = channel();
+        let mut paused = 0;
+        say_cases(turns, 1, &heard_for, &stamp, &tx, &to_model, || {
+            paused += 1;
+            match paused {
+                // A page turned: the same meeting, a new stamp.
+                1 => stamp.store(11, Ordering::SeqCst),
+                // Another meeting shown, then opened, as Workbench::show does.
+                2 => {
+                    heard_for.fetch_add(1, Ordering::SeqCst);
+                    stamp.store(12, Ordering::SeqCst);
+                }
+                _ => {}
+            }
+        });
+        let heard: Vec<(u64, String)> = events.try_iter().filter_map(|e| match e { Event::Heard { meeting, text, .. } => Some((meeting, text)), _ => None }).collect();
+        assert_eq!(heard, [(10, "one".to_string()), (11, "two".to_string())], "none after the meeting changed");
+        let to_model: Vec<u64> = said.try_iter().map(|s| s.meeting).collect();
+        assert_eq!(to_model, [10, 11]);
+        // Shown again later, it is not the script's either: a meeting shown is a new one each time.
+        let (tx, events) = channel();
+        say_cases(vec![line("five")], 1, &heard_for, &stamp, &tx, &channel().0, || {});
+        assert!(events.try_recv().is_err());
+    }
 
     /// No ear, and so no speech permission prompt, until there is sound: then one, once. Failing, not again for
     /// each piece of that listening, but at the next listening or for another recognizer chosen.
@@ -722,7 +996,36 @@ mod tests {
         assert_eq!(wanted.for_sound(true), None);
         // Another recognizer chosen (a setting, a voice pack downloaded): made at the next sound.
         wanted.choose(models.clone());
+        assert_eq!(wanted.for_sound(false), Some(models.clone()));
+        // Let go as a meeting was left: made again at the next sound, for the latest choice, once.
+        wanted.let_go();
         assert_eq!(wanted.for_sound(false), Some(models));
+        assert_eq!(wanted.for_sound(true), None);
+    }
+
+    /// The ear is let go only once the meeting it heard was left and its listening heard to the end: not while paused
+    /// and resumed in the same meeting, not while the listening left with it is still on the way (its last sentences
+    /// to come), and not when the next meeting's sound came before the old listening's late end.
+    #[test]
+    fn the_ear_is_let_go_once_its_meeting_is_left_and_heard_to_the_end() {
+        let mut hearing = Hearing::default();
+        hearing.sound(1);
+        assert!(!let_go(true, &hearing, 1, None), "listening");
+        hearing.end(1);
+        assert!(!let_go(true, &hearing, 1, None), "paused, the meeting not left");
+        hearing.sound(2);
+        assert!(!let_go(true, &hearing, 1, Some(2)), "left, its listening still on the way");
+        assert!(hearing.end(2));
+        assert!(let_go(true, &hearing, 1, Some(2)), "left and heard to the end");
+        assert!(!let_go(false, &hearing, 1, Some(2)), "no ear to let go");
+        // Left, then the next meeting's listening begins before the old one's end: the ear is the new meeting's.
+        let mut hearing = Hearing::default();
+        hearing.sound(3);
+        assert!(hearing.sound(4), "the old listening is finished by the new one's sound");
+        assert!(!hearing.end(3), "its late end cuts nothing");
+        assert!(!let_go(true, &hearing, 2, Some(2)), "hearing the meeting shown");
+        assert!(hearing.end(4));
+        assert!(!let_go(true, &hearing, 2, Some(2)), "stopped in the meeting shown: kept for it");
     }
 
     #[test]
@@ -747,11 +1050,13 @@ mod tests {
                         assert_eq!(tail.load(Ordering::SeqCst), 3, "sound is waited for once it comes, keeping {keep:?}");
                         pieces += 1;
                     }
-                    Input::End { stream } => {
+                    Input::End { stream, heard: told } => {
+                        assert!(told.is_none(), "listening waits for nobody");
                         assert_eq!(stream, 3);
                         assert_eq!(writing.load(Ordering::SeqCst), 0, "the file is finished before the end is told");
                         break;
                     }
+                    Input::Left { .. } => panic!("listening never says a meeting was left"),
                 }
             }
             assert_eq!(pieces, 50, "every piece reaches the ear before the end does, keeping {keep:?}");
@@ -822,7 +1127,7 @@ mod tests {
         let tail = Arc::new(AtomicU64::new(0));
         let writing = Arc::new(AtomicUsize::new(0));
         listen(|_: &Sender<(u64, Vec<f32>)>| {}, samples, 8, Some(kept.clone()), tail.clone(), failed, writing.clone());
-        assert!(matches!(heard.recv_timeout(Duration::from_secs(10)), Ok(Input::End { stream: 8 })));
+        assert!(matches!(heard.recv_timeout(Duration::from_secs(10)), Ok(Input::End { stream: 8, heard: None })));
         assert_eq!(tail.load(Ordering::SeqCst), 0);
         assert_eq!(writing.load(Ordering::SeqCst), 0, "its file finished before the end");
         let _ = std::fs::remove_file(kept);

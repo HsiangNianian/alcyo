@@ -198,6 +198,56 @@ pub(super) struct Recording {
 /// Korean has no voice pack yet.
 pub(super) const LANGUAGES: [(&str, &str, Option<Pack>); 4] = [("zh", "中文", Some(Pack::Zh)), ("en", "English", Some(Pack::En)), ("ja", "日本語", Some(Pack::Ja)), ("ko", "한국어", None)];
 
+/// Whether Apple's recognizer hears an import: only where its helper is (`helper`: a Mac package's, the iPad's),
+/// when chosen in Settings or when no voice pack hears. A `systemSpeech` setting carried to Linux or Windows, where
+/// there is none, hears nothing and is not said to.
+pub(super) fn apple_hears(helper: bool, system_speech: bool, packs_hear: bool) -> bool {
+    helper && (system_speech || !packs_hear)
+}
+
+/// Whether anything here can hear a recording: Apple's recognizer where it is, or a voice pack.
+pub(super) fn something_hears(helper: bool, packs_hear: bool) -> bool {
+    helper || packs_hear
+}
+
+/// The pack to offer when nothing hears, and its language's name: Chinese's when Chinese is ticked (it hears the
+/// English mixed in too) or when nothing ticked has a pack, else the first ticked language's.
+pub(super) fn pack_to_offer(languages: &[&str]) -> (&'static str, Pack) {
+    let chinese = ("中文", Pack::Zh);
+    if languages.contains(&"zh") {
+        return chinese;
+    }
+    LANGUAGES.iter().filter(|(id, ..)| languages.contains(id)).find_map(|(_, label, pack)| pack.map(|pack| (*label, pack))).unwrap_or(chinese)
+}
+
+/// How the audio crate says a recording it cannot read (crates/audio/src/file.rs): its format not recognised, no sound
+/// track, no sample rate, or a kind of sound it has no decoder for. The import keeps that error as the whole message
+/// (`{e:#}`): the phrase alone, or the phrase and its cause after ": ". Anything else (a file not opened, a break while
+/// reading, a model, a stop, a part missing, other words that only begin alike) is not this and is said as it was.
+const UNREADABLE_RECORDING: [&str; 4] = ["reading the recording's format", "no sound in the file", "the file does not say its sample rate", "this kind of sound cannot be read"];
+
+/// Whether an import failed because its recording could not be read at all, from the error as kept.
+pub(super) fn unreadable_recording(error: &str) -> bool {
+    let error = error.trim();
+    UNREADABLE_RECORDING.iter().any(|known| error.strip_prefix(known).is_some_and(|rest| rest.is_empty() || rest.starts_with(": ")))
+}
+
+/// An import's error as it is shown, in the interface's language as it is now: a recording that could not be read says
+/// what to do; any other is shown as kept. Only shown, never written to the meeting.
+pub(super) fn import_error_shown(error: &str) -> String {
+    if unreadable_recording(error) {
+        crate::i18n::t("import-recording-unreadable").to_string()
+    } else {
+        error.to_string()
+    }
+}
+
+/// Whether an import, as saved (`state`), came in: done, or heard with its board still to draw. Failed or stopped, it
+/// did not, and is never shown as imported.
+pub(super) fn came_in(state: &serde_json::Value) -> bool {
+    matches!(state.as_str(), Some("done" | "later"))
+}
+
 /// The form before an import.
 pub(super) struct Form {
     pub(super) files: Vec<Recording>,
@@ -466,11 +516,42 @@ impl Workbench {
     }
 
     fn hearing_speed(&self) -> f64 {
-        if self.form.saved.system_speech || !self.packs.hears() { imp::APPLE_SPEED } else { imp::PACK_SPEED }
+        if self.uses_apple() { imp::APPLE_SPEED } else { imp::PACK_SPEED }
     }
 
+    /// Apple's recognizer hears the import: only where it is (a Mac package's helper, the iPad).
     fn uses_apple(&self) -> bool {
-        self.form.saved.system_speech || !self.packs.hears()
+        apple_hears(self.speech_helper.is_some(), self.form.saved.system_speech, self.packs.hears())
+    }
+
+    /// Something here can hear a recording: a voice pack, or Apple's recognizer where it is.
+    fn can_hear(&self) -> bool {
+        something_hears(self.speech_helper.is_some(), self.packs.hears())
+    }
+
+    /// Nothing here hears a recording: the pack to get, for the languages ticked, downloaded from the form, which
+    /// stays as it is with its recordings until the pack is here; while it comes, how far it has got.
+    fn no_hearing_note(&self, languages: &[&'static str], cx: &Context<Self>) -> Option<gpui_kit::Div> {
+        if self.can_hear() {
+            return None;
+        }
+        let p = pal();
+        let (language, pack) = pack_to_offer(languages);
+        let coming = self.packs.state(pack).under_way();
+        let said = if coming { ta!("vp-wait-note", percent = self.packs.percent()) } else { ta!("vp-needs-pack", language = language.to_string(), size = super::voice_packs::mb(pack.size())) };
+        Some(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(div().font_weight(FontWeight::MEDIUM).child(t("vp-none-yet")))
+                .child(said)
+                .when(!coming, |d| {
+                    d.child(div().id("imp-get-pack").font_weight(FontWeight::MEDIUM).text_color(rgb(p.accent)).cursor_pointer().child(ta!("vp-download-size", size = super::voice_packs::mb(pack.size()))).on_click(cx.listener(move |this, _, _, cx| this.packs_download(&[pack], cx))))
+                }),
+        )
     }
 
     /// Seconds the board model takes for a line, about: a remote model is quicker than one on this device.
@@ -754,12 +835,14 @@ impl Workbench {
                 }
                 cx.notify();
             })));
+        // On a narrow screen Auto | Exactly and the stepper go under the words rather than past the sheet's edge.
         let others_row = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(10.))
             .pt(px(12.))
-            .child(div().flex_1().text_size(px(15.)).child(t("ppl-others-not-saved")))
+            .child(div().flex_1().min_w(px(120.)).text_size(px(15.)).child(t("ppl-others-not-saved")))
             .child(segs(seg("imp-auto".into(), t("ppl-auto").to_string(), !exact, |f| f.exact = false), seg("imp-exact".into(), t("ppl-exactly").to_string(), exact, |f| f.exact = true)))
             .when(exact, |d| d.child(stepper));
         let langs: Vec<AnyElement> = LANGUAGES
@@ -845,6 +928,7 @@ impl Workbench {
                         .child(div().id("imp-model-link").text_color(rgb(p.accent)).font_weight(FontWeight::MEDIUM).cursor_pointer().child(t("imp-set-up-model")).on_click(cx.listener(|this, _, _, cx| this.open_model_settings(cx)))),
                 )
         });
+        let hear_note = self.no_hearing_note(&form.languages, cx).map(|note| warn_box(true).mt(px(10.)).child(div().flex_none().pt(px(2.)).text_color(rgb(red())).child(icon("ipad/warn").size(px(15.)))).child(note));
         let ja_note = form.languages.contains(&"ja").then(|| self.language_pack("ja", Some(Pack::Ja))).filter(|(here, _)| !here).map(|(_, size)| {
             warn_box(false).mt(px(10.)).child(div().flex_none().pt(px(2.)).text_color(rgb(orange())).child(icon("ipad/down").size(px(15.)))).child(div().flex_1().min_w_0().child(ta!("imp-pack-first", size = size.unwrap_or_default(), secs = pack_seconds(Pack::Ja))))
         });
@@ -879,11 +963,12 @@ impl Workbench {
             .child(div().flex().flex_wrap().gap(px(8.)).children(langs))
             .when_some(ja_note, |d, n| d.child(n))
             .when_some(apple_note, |d, n| d.child(n))
+            .when_some(hear_note, |d, n| d.child(n))
             .child(head(t("imp-the-board"), None))
             .child(div().flex().flex_col().gap(px(8.)).child(mode_card(Mode::DrawWhileImporting, t("imp-draw-while"), t("imp-draw-while-hint"), draw_time)).child(mode_card(Mode::DrawLater, t("imp-draw-later"), t("imp-draw-later-hint"), hear_time)).child(mode_card(Mode::TranscriptOnly, t("imp-transcript-only"), t("imp-transcript-only-hint"), only_time)))
             .when_some(no_model_note, |d, n| d.child(n))
             .when_some(cost, |d, c| d.child(c));
-        let can = chosen > 0 && !form.languages.is_empty();
+        let can = chosen > 0 && !form.languages.is_empty() && self.can_hear();
         let footer = div()
             .flex()
             .items_center()
@@ -1073,6 +1158,7 @@ impl Workbench {
                 .child(div().flex_1().min_w_0().child(t("imp-no-model-desk")).child(div().id("imp-dmodel-link").font_weight(FontWeight::MEDIUM).text_color(rgb(p.accent)).cursor_pointer().child(t("imp-settings-model")).on_click(cx.listener(|this, _, _, cx| this.open_model_settings(cx)))))
         });
         let ja = form.languages.contains(&"ja") && !self.language_pack("ja", Some(Pack::Ja)).0;
+        let hear_note = self.no_hearing_note(&form.languages, cx).map(|note| desk_warn().mt(px(8.)).child(div().flex_none().pt(px(2.)).text_color(rgb(orange())).child(icon("ipad/warn").size(px(14.)))).child(note));
         let body = div()
             .flex()
             .flex_col()
@@ -1104,11 +1190,12 @@ impl Workbench {
                             .child(desk_caption(t("imp-languages"), None))
                             .child(div().flex().flex_wrap().gap(px(6.)).children(langs))
                             .when(ja, |d| d.child(div().pt(px(8.)).px(px(2.)).text_size(px(12.)).text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.5)).child(ta!("imp-pack-first-desk", size = super::voice_packs::mb(Pack::Ja.size())))))
-                            .when(self.uses_apple(), |d| d.child(div().pt(px(8.)).px(px(2.)).text_size(px(12.)).text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.5)).child(t("imp-apple-note")))),
+                            .when(self.uses_apple(), |d| d.child(div().pt(px(8.)).px(px(2.)).text_size(px(12.)).text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.5)).child(t("imp-apple-note"))))
+                            .when_some(hear_note, |d, n| d.child(n)),
                     ),
             )
             .child(div().flex().flex_col().child(desk_caption(t("imp-the-board"), None)).child(modes).when_some(no_model_note, |d, n| d.child(n)));
-        let can = chosen > 0 && !form.languages.is_empty();
+        let can = chosen > 0 && !form.languages.is_empty() && self.can_hear();
         let footer = div()
             .flex()
             .items_center()
@@ -1122,6 +1209,11 @@ impl Workbench {
 
     /// Import what the form says: a meeting for each recording, or one for them all.
     pub(super) fn begin_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Nothing to hear it with: no meeting made, no recording copied; the form stays, its note says what to get.
+        if !self.can_hear() {
+            cx.notify();
+            return;
+        }
         let Some(form) = self.imports.form.take() else { return };
         let Some(store) = self.store.clone() else { return };
         // Speakers to tell apart and no speaker models: said, with the download.
@@ -1616,7 +1708,7 @@ impl Workbench {
             });
         }
         if let Some(e) = &job.error {
-            self.notice = Some(ta!("imp-failed", name = job.file.clone(), error = e.clone()));
+            self.notice = Some(ta!("imp-failed", name = job.file.clone(), error = import_error_shown(e)));
         } else if !job.parts.is_empty() {
             // What it came to: lines, speakers, and boards when drawn.
             let (lines, speakers, boards) = self.import_counts(&job.meeting);
@@ -1740,6 +1832,11 @@ impl Workbench {
 
     /// Try a missing stretch again: what is heard of it now joins the transcript.
     pub(super) fn retry_missing(&mut self, line: usize, cx: &mut Context<Self>) {
+        if !self.can_hear() {
+            self.notice = Some(t("vp-none-yet").to_string());
+            cx.notify();
+            return;
+        }
         let Some((a, b)) = self.live.lines.get(line).and_then(|l| Some((l["missing"][0].as_f64()?, l["missing"][1].as_f64()?))) else { return };
         let Some((file, start, _)) = self.live.audio().first().cloned() else { return };
         let Some(path) = self.store.as_ref().and_then(|s| s.audio_path(self.live.id(), &file).ok()) else { return };
@@ -2085,7 +2182,7 @@ impl Workbench {
         }
         let info = self.live.import_info();
         let seconds = info["seconds"].as_f64()?;
-        if info["state"] == "importing" {
+        if !came_in(&info["state"]) {
             return None;
         }
         Some((ta!("imp-chip-done", dur = imp::clock(seconds), n = self.live.speakers().len()), false))
@@ -2455,6 +2552,39 @@ fn stripes(color: Hsla) -> impl IntoElement {
 mod tests {
     use super::*;
 
+    /// A recording the audio crate could not read says what to do, in the language shown, from the error as kept: a
+    /// meeting saved before (the list cuts a long reason at 160 characters) reads the same. Any other failure is shown
+    /// as it was kept: a file not opened, a break while reading, a part, a model, a stop, an older wording, none.
+    #[test]
+    fn only_a_recording_that_could_not_be_read_is_said_in_the_language_shown() {
+        for error in [
+            "reading the recording's format: unsupported feature: core (probe): no suitable format reader found",
+            "reading the recording's format: malformed stream: riff: invalid riff form",
+            "  no sound in the file\n",
+            "the file does not say its sample rate",
+            "this kind of sound cannot be read: unsupported codec: core (codec):unsupported codec",
+            "reading the recording's format: unsupported feature: core (probe): no suitable form…",
+        ] {
+            assert!(unreadable_recording(error), "{error}");
+            assert_eq!(import_error_shown(error), crate::i18n::t("import-recording-unreadable"), "{error}");
+        }
+        for error in [
+            "opening /tmp/a.wav: No such file or directory (os error 2)",
+            "reading the recording: io error: unexpected end",
+            "reading audio.wav: Invalid data found when processing input",
+            "it stopped unexpectedly; try importing it again.",
+            "the import stopped unexpectedly",
+            "the board model did not start: out of memory",
+            "a stretch could not be heard: no sound in the file",
+            "no sound in the filename",
+            "reading the recording's format settings failed",
+            "",
+        ] {
+            assert!(!unreadable_recording(error), "{error}");
+            assert_eq!(import_error_shown(error), error, "kept as it was");
+        }
+    }
+
     #[test]
     fn a_final_pass_ends_by_its_own_stamp_and_is_asked_again_when_its_board_was_dropped() {
         // Ended under the stamp it was asked under: done, on screen or not.
@@ -2480,6 +2610,34 @@ mod tests {
                 Item::Kept(i, _) => format!("kept {i}"),
             })
             .collect()
+    }
+
+    #[test]
+    fn only_an_import_that_came_in_is_shown_as_imported() {
+        use serde_json::json;
+        assert!(came_in(&json!("done")) && came_in(&json!("later")));
+        assert!(!came_in(&json!("failed")) && !came_in(&json!("stopped")) && !came_in(&json!("importing")) && !came_in(&json!(null)));
+    }
+
+    #[test]
+    fn apple_is_said_to_hear_only_where_it_is() {
+        // Linux or Windows: no helper. No pack: nothing hears, whatever systemSpeech says; a pack: the pack.
+        assert!(!apple_hears(false, false, false) && !apple_hears(false, true, false) && !apple_hears(false, true, true));
+        assert!(!something_hears(false, false));
+        assert!(something_hears(false, true));
+        // A Mac or the iPad: Apple when chosen, or as the fallback with no pack; the pack otherwise.
+        assert!(apple_hears(true, true, true) && apple_hears(true, false, false) && !apple_hears(true, false, true));
+        assert!(something_hears(true, false));
+    }
+
+    #[test]
+    fn the_pack_offered_is_the_one_the_languages_ticked_need() {
+        assert_eq!(pack_to_offer(&["zh", "en"]), ("中文", Pack::Zh));
+        assert_eq!(pack_to_offer(&["en"]), ("English", Pack::En));
+        assert_eq!(pack_to_offer(&["ja"]), ("日本語", Pack::Ja));
+        // Korean has no pack of its own: Chinese's, as with nothing ticked.
+        assert_eq!(pack_to_offer(&["ko"]), ("中文", Pack::Zh));
+        assert_eq!(pack_to_offer(&[]), ("中文", Pack::Zh));
     }
 
     #[test]

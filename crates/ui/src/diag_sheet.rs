@@ -22,6 +22,27 @@ pub(crate) struct DiagState {
     pub(crate) drafted: Option<usize>,
     /// On the iPad's popover, what is always in the bundle is shown (its ⓘ was tapped).
     info: bool,
+    /// Moved on each time the sheet is opened, a choice made (even back to what it was) or another meeting shown: a
+    /// bundle asked for in an earlier round is not what the sheet asks for now.
+    round: u64,
+}
+
+impl DiagState {
+    /// The sheet asks anew: what was made or failed before is not said, nor what is still being asked for.
+    fn new_round(&mut self) {
+        self.round += 1;
+        self.result = None;
+    }
+
+    /// Whether a bundle asked for in `round` is still what the sheet, `open` or not, asks for.
+    fn still(&self, round: u64, open: bool) -> bool {
+        open && self.round == round
+    }
+
+    /// Another meeting is shown: the last bundle, made or failed, was the one before's.
+    pub(super) fn forget_result(&mut self) {
+        self.new_round();
+    }
 }
 
 impl Workbench {
@@ -116,14 +137,19 @@ impl Workbench {
         self.diag.estimating = true;
         let options = self.diag.options;
         let input = self.diag_input();
+        let meeting = self.live.id().to_string();
         let size = cx.background_executor().spawn(async move { bundle::estimate(&input, &options) });
         cx.spawn(async move |this, cx| {
             let size = size.await;
             let _ = this.update(cx, |this, cx| {
                 this.diag.estimating = false;
-                this.diag.estimate = Some((options, size));
+                // Another meeting's size is not this one's.
+                let ours = this.live.id() == meeting;
+                if ours {
+                    this.diag.estimate = Some((options, size));
+                }
                 // Changed meanwhile: once more, for what is chosen now.
-                if this.diag.options != options && this.panel == Panel::Diagnostics {
+                if (!ours || this.diag.options != options) && this.panel == Panel::Diagnostics {
                     this.diag_estimate(cx);
                 }
                 cx.notify();
@@ -134,19 +160,37 @@ impl Workbench {
 
     fn diag_choose(&mut self, change: impl FnOnce(&mut Options), cx: &mut Context<Self>) {
         change(&mut self.diag.options);
-        self.diag.result = None;
+        self.diag.new_round();
         self.diag_estimate(cx);
         cx.notify();
     }
 
-    /// Open the sheet: fresh, with its size worked out.
+    /// Open the sheet: fresh, with its size worked out. Nothing chosen before, here or for another meeting, is kept:
+    /// the sound and the model's words are asked for each time.
     pub(crate) fn diag_opened(&mut self, cx: &mut Context<Self>) {
-        self.diag.result = None;
+        self.diag.options = Options::default();
+        self.diag.estimate = None;
+        self.diag.new_round();
         self.diag.info = false;
-        if self.live.audio().is_empty() {
-            self.diag.options.audio = false;
-        }
         self.diag_estimate(cx);
+    }
+
+    /// Why the sound cannot go in the bundle, if it cannot ([`Options::allowed`] holds to it too).
+    fn diag_audio_blocked(&self) -> Option<&'static str> {
+        if self.live.audio().is_empty() {
+            Some(t("diag-no-audio"))
+        } else if !self.live.hushed().is_empty() {
+            Some(t("diag-audio-hushed"))
+        } else if !self.diag.options.whole() {
+            Some(t("diag-whole-only"))
+        } else {
+            None
+        }
+    }
+
+    /// What is always in the bundle, or in one of the last minutes what it holds, and its heading.
+    fn diag_scope(&self) -> (&'static str, &'static str) {
+        if self.diag.options.whole() { (t("diag-always"), t("diag-always-list")) } else { (t("diag-window"), t("diag-window-list")) }
     }
 
     /// Write the bundle: where the person chooses on a desktop, aside and then to the share sheet on the iPad. The
@@ -155,26 +199,33 @@ impl Workbench {
         if self.diag.busy {
             return;
         }
-        let options = self.diag.options;
         let mut input = self.diag_input();
-        let images: Vec<Option<alcyo_meetings::PageImage>> = self
-            .live
-            .board_images()
-            .iter()
-            .map(|r| {
-                r.as_ref().and_then(|r| match &self.store {
-                    Some(store) => store.page_image(self.live.id(), r).ok(),
-                    None => alcyo_meetings::decode_data_url(r).ok(),
+        // What goes in, rather than what was asked for.
+        let options = self.diag.options.allowed(&input.meeting);
+        let whole = options.whole();
+        // The boards are drawn only for the whole meeting: the last minutes take no picture.
+        let frozen = whole.then(|| {
+            let images: Vec<Option<alcyo_meetings::PageImage>> = self
+                .live
+                .board_images()
+                .iter()
+                .map(|r| {
+                    r.as_ref().and_then(|r| match &self.store {
+                        Some(store) => store.page_image(self.live.id(), r).ok(),
+                        None => alcyo_meetings::decode_data_url(r).ok(),
+                    })
                 })
-            })
-            .collect();
-        let (store, id) = (self.store.clone(), self.live.id().to_string());
-        let asset = move |name: &str| match &store {
-            Some(store) => store.page_image(&id, name).ok(),
-            None => alcyo_meetings::decode_data_url(name).ok(),
-        };
-        let frozen = alcyo_export::freeze(&self.live, !crate::i18n::chinese(), &crate::i18n::line_text, &mut self.ink.borrow_mut().glyphs, self.hanzi.clone(), &images, &asset);
-        let name = bundle::file_name(self.live.title(), chrono::Local::now());
+                .collect();
+            let (store, id) = (self.store.clone(), self.live.id().to_string());
+            let asset = move |name: &str| match &store {
+                Some(store) => store.page_image(&id, name).ok(),
+                None => alcyo_meetings::decode_data_url(name).ok(),
+            };
+            alcyo_export::freeze(&self.live, !crate::i18n::chinese(), &crate::i18n::line_text, &mut self.ink.borrow_mut().glyphs, self.hanzi.clone(), &images, &asset)
+        });
+        // The last minutes' file is not named for the meeting, whose title may be from before them.
+        let name = bundle::file_name(if whole { self.live.title() } else { "" }, chrono::Local::now());
+        let round = self.diag.round;
         let directory = self.export_dir.clone().unwrap_or_else(|| {
             let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map_or_else(|| self.data.clone(), PathBuf::from);
             Some(home.join("Documents")).filter(|d| d.is_dir()).unwrap_or(home)
@@ -188,16 +239,26 @@ impl Workbench {
             let chosen = match answer.await {
                 Ok(Ok(chosen)) => chosen,
                 Ok(Err(error)) => {
-                    let _ = this.update(cx, |this, cx| this.finish_diag(Some(Exported::Failed(format!("{error:#}"))), cx));
+                    let _ = this.update(cx, |this, cx| this.finish_diag(round, Some(Exported::Failed(format!("{error:#}"))), cx));
                     return;
                 }
                 Err(_) => None,
             };
-            let Some(path) = chosen else {
-                let _ = this.update(cx, |this, cx| this.finish_diag(None, cx));
+            // Chosen otherwise or put away while the path was asked for: nothing is written, least of all over a file of
+            // what is chosen now.
+            let still = this.update(cx, |this, _| this.diag.still(round, this.panel == Panel::Diagnostics)).unwrap_or(false);
+            let Some(path) = chosen.filter(|_| still) else {
+                let _ = this.update(cx, |this, cx| this.finish_diag(round, None, cx));
                 return;
             };
-            let path = if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) { path } else { path.with_extension("zip") };
+            // ".zip" added, as for an export, when it is not there: never over a file already there by that name.
+            let (path, claimed) = match super::export_target(path, "zip") {
+                Ok(found) => found,
+                Err(why) => {
+                    let _ = this.update(cx, |this, cx| this.finish_diag(round, Some(Exported::Failed(why)), cx));
+                    return;
+                }
+            };
             let target = path.clone();
             let written = cx
                 .background_executor()
@@ -206,16 +267,19 @@ impl Workbench {
                     alcyo_diag::flush(Duration::from_secs(2));
                     input.environment = alcyo_diag::device::describe(&data);
                     input.models = alcyo_diag::device::model_files(&models, &alcyo_diag::logs_dir(&data).join("model-hashes.json"));
-                    input.boards = frozen.every_board().into_iter().map(|(png, svg)| bundle::Board { png, svg: Some(svg) }).collect();
+                    input.boards = frozen.map(|f| f.every_board().into_iter().map(|(png, svg)| bundle::Board { png, svg: Some(svg) }).collect()).unwrap_or_default();
                     bundle::write(&input, &options, &target)
                 })
                 .await;
+            // The place held is let go whether or not the window is still there to say so.
+            if claimed && written.is_err() {
+                super::let_go(&path);
+            }
             let _ = this.update(cx, |this, cx| {
                 let result = match written {
                     Ok(written) => {
                         alcyo_diag::event("diag.exported", json!({ "bytes": written.bytes, "files": written.files }));
                         this.export_dir = path.parent().map(PathBuf::from);
-                        crate::platform::share_file(&path);
                         Exported::Saved { path, text_left_out: false }
                     }
                     Err(error) => {
@@ -223,16 +287,22 @@ impl Workbench {
                         Exported::Failed(format!("{error:#}"))
                     }
                 };
-                this.finish_diag(Some(result), cx);
+                this.finish_diag(round, Some(result), cx);
             });
         })
         .detach();
         cx.notify();
     }
 
-    fn finish_diag(&mut self, result: Option<Exported>, cx: &mut Context<Self>) {
+    /// A bundle asked for in `round` is done: no longer busy, whatever is shown, but said and shared only if the sheet
+    /// is still open and asks for it ([`DiagState::still`]): not after a choice, put away, or another meeting.
+    fn finish_diag(&mut self, round: u64, result: Option<Exported>, cx: &mut Context<Self>) {
         self.diag.busy = false;
-        self.diag.result = result;
+        let still = self.diag.still(round, self.panel == Panel::Diagnostics);
+        self.diag.result = result.filter(|_| still);
+        if let Some(Exported::Saved { path, .. }) = &self.diag.result {
+            crate::platform::share_file(path);
+        }
         cx.notify();
     }
 
@@ -266,7 +336,8 @@ impl Workbench {
         let ipad = crate::platform::ipad_layout();
         let p = pal();
         let o = self.diag.options;
-        let heard = !self.live.audio().is_empty();
+        let audio_blocked = self.diag_audio_blocked();
+        let (scope_title, scope) = self.diag_scope();
         // On the iPad, rows grouped on a soft grey as Settings has them (#341); on a desktop, hairlines between.
         let group = |rows: Vec<AnyElement>| {
             let mut list = div().flex().flex_col();
@@ -277,17 +348,16 @@ impl Workbench {
             if ipad { list.rounded(px(16.)).bg(ipad_dialogs::well()) } else { list.border_t_1().border_b_1().border_color(rgb(p.line)) }
         };
         let label = |text: &'static str| div().pt_1().text_small().font_weight(FontWeight::MEDIUM).text_color(rgb(p.muted)).child(text);
-        let audio_hint = if heard { t("diag-audio-hint") } else { t("diag-no-audio") };
         let choices = group(vec![
-            self.diag_switch("diag-audio", t("diag-audio"), audio_hint, o.audio, heard, |o, on| o.audio = on, cx),
-            self.diag_switch("diag-prompts", t("diag-prompts"), t("diag-prompts-hint"), o.prompts, true, |o, on| o.prompts = on, cx),
+            self.diag_switch("diag-audio", t("diag-audio"), audio_blocked.unwrap_or(t("diag-audio-hint")), o.audio, audio_blocked.is_none(), |o, on| o.audio = on, cx),
+            self.diag_switch("diag-prompts", t("diag-prompts"), if o.whole() { t("diag-prompts-hint") } else { t("diag-whole-only") }, o.prompts, o.whole(), |o, on| o.prompts = on, cx),
         ]);
         let always = div()
             .flex()
             .gap(px(10.))
             .when(ipad, |d| d.p(px(14.)).rounded(px(16.)).bg(ipad_dialogs::well()))
             .child(div().flex_none().pt(px(2.)).text_color(rgb(p.accent)).child(icon("ipad/check").size(px(15.))))
-            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().text_small().font_weight(FontWeight::MEDIUM).child(t("diag-always"))).child(div().text_small().text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.4)).child(t("diag-always-list"))));
+            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().text_small().font_weight(FontWeight::MEDIUM).child(scope_title)).child(div().text_small().text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.4)).child(scope)).child(div().text_small().font_weight(FontWeight::MEDIUM).child(t("diag-check"))));
         let minutes = div().flex().flex_wrap().gap_2().children(LAST_MINUTES.iter().enumerate().map(|(i, choice)| {
             let chosen = o.last_minutes == *choice;
             let text: String = match choice {
@@ -295,7 +365,7 @@ impl Workbench {
                 None => t("diag-whole-meeting").to_string(),
             };
             let choice = *choice;
-            let pick = cx.listener(move |this, _, _, cx| this.diag_choose(|o| o.last_minutes = choice, cx));
+            let pick = cx.listener(move |this, _, _, cx| this.diag_choose(|o| o.choose_time(choice), cx));
             if ipad {
                 ipad_dialogs::pill(("diag-minutes", i), text, if chosen { ipad_dialogs::Look::Main } else { ipad_dialogs::Look::Plain }, None).h(px(36.)).px(px(16.)).text_size(px(14.)).on_click(pick).into_any_element()
             } else {
@@ -345,18 +415,48 @@ impl Workbench {
             .flex()
             .flex_col()
             .gap_3()
-            .child(div().text_small().text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.4)).child(t("diag-intro")))
-            .child(choices)
-            .child(always)
-            .child(label(t("diag-time")))
-            .child(minutes)
-            .child(footer)
-            .when_some(result, |d, result| d.child(result))
+            // Each part keeps its height and the sheet scrolls, so no words are squeezed out.
+            .child(div().flex_none().text_small().text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.4)).child(t("diag-intro")))
+            .child(choices.flex_none())
+            .child(always.flex_none())
+            .child(label(t("diag-time")).flex_none())
+            .child(minutes.flex_none())
+            .child(footer.flex_none())
+            .when_some(result, |d, result| d.child(div().flex_none().child(result)))
     }
 }
 
-/// The iPad's popover: how wide it is, and how far its arrow is from its right edge at most.
+/// The iPad's popover: how wide it is at most.
 const POP_W: f32 = 360.;
+/// What the popover keeps clear of the window's safe edges, the keyboard, and the home indicator.
+const POP_GAP: f32 = 12.;
+/// The least it is ever given to scroll in.
+const POP_LEAST: f32 = 120.;
+
+/// Where the iPad's popover goes, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PopPlace {
+    width: f32,
+    /// From the window's right edge to the popover's.
+    right: f32,
+    /// Its arrow, from the popover's left edge: under the export button, kept off the rounded corners.
+    arrow_x: f32,
+    /// The most it may be high, from `top`, before it scrolls.
+    max_h: f32,
+}
+
+/// The popover in a window `w` × `h` with `safe` insets (top, right, bottom, left) and `keyboard` covering its bottom,
+/// hanging at `top` from a button `button_from_right` from the right edge: as wide as it can be up to [`POP_W`], kept
+/// inside the safe area, its arrow under the button.
+fn pop_place(w: f32, h: f32, safe: [f32; 4], keyboard: f32, top: f32, button_from_right: f32) -> PopPlace {
+    let [_, safe_right, safe_bottom, safe_left] = safe.map(|v| v.max(0.0));
+    let (left_gap, right_gap) = (safe_left + POP_GAP, safe_right + POP_GAP);
+    let width = POP_W.min(w - left_gap - right_gap).max(0.0);
+    let right = (button_from_right - 40.).max(right_gap).min((w - width - left_gap).max(right_gap));
+    let arrow_x = (width - (button_from_right - right)).clamp(24., (width - 24.).max(24.));
+    let max_h = (h - top - safe_bottom.max(keyboard.max(0.0)) - POP_GAP).max(POP_LEAST);
+    PopPlace { width, right, arrow_x, max_h }
+}
 
 impl Workbench {
     /// The bundle on the iPad (round 6, C): no modal, a compact popover hanging from the toolbar's export button with
@@ -378,10 +478,12 @@ impl Workbench {
             ipad::Mode::Compact { .. } => f.top() + 60.,
             _ => f.top() + 14. + ipad::TARGET,
         } + 10.;
-        let right = (button_from_right - 40.).max(12.);
-        let arrow_x = (POP_W - (button_from_right - right)).clamp(24., POP_W - 24.);
+        let safe = [f.safe.top, f.safe.right, f.safe.bottom, f.safe.left].map(f32::from);
+        let place = pop_place(f.w, f.h, safe, f.keyboard, top, button_from_right);
+        let (right, arrow_x, width) = (place.right, place.arrow_x, place.width);
         let o = self.diag.options;
-        let heard = !self.live.audio().is_empty();
+        let audio_blocked = self.diag_audio_blocked();
+        let (scope_title, scope) = self.diag_scope();
         let card_bg: Hsla = if dark { rgb(0x2c_2c_2e).into() } else { rgb(0xf6_f6_f4).into() };
         let cell: Hsla = if dark { alpha(0xff_ff_ff, 0.07) } else { rgb(0xff_ff_ff).into() };
         let group = |rows: Vec<AnyElement>| {
@@ -392,10 +494,12 @@ impl Workbench {
         let text = |title: &'static str, hint: Option<&'static str>| {
             div().flex_1().min_w_0().flex().flex_col().gap(px(1.)).child(div().text_size(px(15.)).text_color(rgb(p.text)).child(title)).when_some(hint, |d, hint| d.child(div().text_size(px(12.5)).text_color(rgb(p.muted)).child(hint)))
         };
-        let audio_on = o.audio && heard;
-        let audio = ipad_dialogs::ios_switch("diag-audio", audio_on, heard).when(heard, |d| d.on_click(cx.listener(move |this, _, _, cx| this.diag_choose(|o| o.audio = !audio_on, cx))));
-        let prompts_on = o.prompts;
-        let prompts = ipad_dialogs::ios_switch("diag-prompts", prompts_on, true).on_click(cx.listener(move |this, _, _, cx| this.diag_choose(|o| o.prompts = !prompts_on, cx)));
+        let audio_ok = audio_blocked.is_none();
+        let audio_on = o.audio && audio_ok;
+        let audio = ipad_dialogs::ios_switch("diag-audio", audio_on, audio_ok).when(audio_ok, |d| d.on_click(cx.listener(move |this, _, _, cx| this.diag_choose(|o| o.audio = !audio_on, cx))));
+        let whole = o.whole();
+        let prompts_on = o.prompts && whole;
+        let prompts = ipad_dialogs::ios_switch("diag-prompts", prompts_on, whole).when(whole, |d| d.on_click(cx.listener(move |this, _, _, cx| this.diag_choose(|o| o.prompts = !prompts_on, cx))));
         let minutes_text = |choice: Option<u32>| -> String {
             match choice {
                 Some(n) => ta!("diag-last-minutes", n = n),
@@ -406,7 +510,7 @@ impl Workbench {
             .iter()
             .map(|choice| {
                 let choice = *choice;
-                ipad_dialogs::MenuRow::new(minutes_text(choice), move |this, _, cx| this.diag_choose(|o| o.last_minutes = choice, cx)).checked(o.last_minutes == choice)
+                ipad_dialogs::MenuRow::new(minutes_text(choice), move |this, _, cx| this.diag_choose(|o| o.choose_time(choice), cx)).checked(o.last_minutes == choice)
             })
             .collect();
         let pull = div()
@@ -424,8 +528,8 @@ impl Workbench {
             .child(minutes_text(o.last_minutes))
             .child(icon("ipad/updown").size(px(15.)));
         let choices = group(vec![
-            row().child(text(t("diag-audio"), (!heard).then_some(t("diag-no-audio")))).child(audio).into_any_element(),
-            row().child(text(t("diag-prompts"), Some(t("diag-prompts-off")))).child(prompts).into_any_element(),
+            row().child(text(t("diag-audio"), audio_blocked)).child(audio).into_any_element(),
+            row().child(text(t("diag-prompts"), Some(if whole { t("diag-prompts-off") } else { t("diag-whole-only") }))).child(prompts).into_any_element(),
             row().child(text(t("diag-time"), None)).child(self.ipad_menu("diag-time", pull, times, false, cx)).into_any_element(),
         ]);
         let info = self.diag.info;
@@ -436,15 +540,17 @@ impl Workbench {
                 row()
                     .id("diag-info")
                     .cursor_pointer()
-                    .child(text(t("diag-always"), None))
+                    .child(text(scope_title, None))
                     .child(div().flex_none().text_color(rgb(p.accent)).child(icon("ipad/info").size(px(20.))))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.diag.info = !this.diag.info;
                         cx.notify();
                     })),
             )
+            // The last minutes: what goes in, always in sight; the ⓘ adds only the privacy note to it.
+            .when(!whole, |d| d.child(div().pb(px(12.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).child(scope)))
             .when(info, |d| {
-                d.child(div().pb(px(12.)).flex().flex_col().gap(px(6.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).child(t("diag-always-list")).child(t("diag-privacy")))
+                d.child(div().pb(px(12.)).flex().flex_col().gap(px(6.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).when(whole, |d| d.child(scope)).child(t("diag-privacy")))
             })
             .into_any_element()]);
         let size = match self.diag.estimate {
@@ -514,7 +620,7 @@ impl Workbench {
         .absolute()
         .top(px(-10.))
         .left_0()
-        .w(px(POP_W))
+        .w(px(width))
         .h(px(12.));
         let card = div()
             .id("diag-popover")
@@ -522,7 +628,7 @@ impl Workbench {
             .absolute()
             .top(px(top))
             .right(px(right))
-            .w(px(POP_W))
+            .w(px(width))
             .rounded(px(16.))
             .bg(card_bg)
             .shadow(vec![
@@ -531,17 +637,23 @@ impl Workbench {
             ])
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(arrow)
+            // As high as the window leaves it, scrolling inside, each part at its own height; the time's menu is drawn
+            // above it all, so it is not cut off.
             .child(
                 div()
+                    .id("diag-popover-body")
+                    .max_h(px(place.max_h))
+                    .overflow_y_scroll()
                     .p(px(14.))
                     .flex()
                     .flex_col()
                     .gap(px(12.))
-                    .child(head)
-                    .child(choices)
-                    .child(always)
-                    .when_some(result, |d, result| d.child(result))
-                    .child(go),
+                    .child(head.flex_none())
+                    .child(choices.flex_none())
+                    .child(always.flex_none())
+                    .when_some(result, |d, result| d.child(div().flex_none().child(result)))
+                    .child(div().flex_none().px(px(4.)).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(p.text)).child(t("diag-check")))
+                    .child(go.flex_none()),
             )
             .with_animation("diag-popover-in", gpui_kit::Animation::new(Duration::from_millis(200)).with_easing(|t: f32| 1. - (1. - t).powi(3)), |d, t| d.opacity(t));
         div()
@@ -564,4 +676,47 @@ fn alpha(color: u32, a: f32) -> Hsla {
     let mut c: Hsla = rgb(color).into();
     c.a = a;
     c
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A bundle asked for (the whole meeting, with its sound), then the last 5 minutes chosen and the whole meeting
+    /// again, or the sheet put away, or another meeting shown: no longer the sheet's to say or share.
+    #[test]
+    fn a_bundle_is_the_sheets_only_while_nothing_changed() {
+        let mut d = DiagState::default();
+        let round = d.round;
+        assert!(d.still(round, true));
+        assert!(!d.still(round, false), "the sheet put away");
+        d.new_round();
+        d.new_round();
+        assert!(!d.still(round, true), "chosen otherwise and back");
+        d.result = Some(Exported::Failed("disk full".into()));
+        d.forget_result();
+        assert!(d.result.is_none() && !d.still(round, true) && d.still(d.round, true), "another meeting");
+    }
+
+    /// The popover in the windows it was cut off in (#492): 1133 × 744 wide, 744 × 550, 320 × 744. It stays inside
+    /// the window with room to spare, scrolls in what is left below its top, and points at the export button; wide,
+    /// it is where it always was.
+    #[test]
+    fn the_popover_stays_inside_the_window() {
+        let wide = pop_place(1133., 744., [24., 0., 20., 0.], 0., 92., 103.);
+        assert_eq!(wide, PopPlace { width: POP_W, right: 63., arrow_x: 320., max_h: 744. - 92. - 20. - POP_GAP });
+        for (w, h, top, button) in [(1133., 744., 92., 103.), (744., 550., 94., 34.), (320., 744., 94., 34.), (200., 300., 94., 34.)] {
+            let p = pop_place(w, h, [24., 0., 20., 0.], 0., top, button);
+            let left = w - p.right - p.width;
+            assert!(left >= POP_GAP && p.right >= POP_GAP, "{w}×{h}: {p:?}");
+            assert!(p.width <= POP_W && p.width <= w - 2. * POP_GAP);
+            assert!(top + p.max_h <= h - 20. || p.max_h == POP_LEAST, "{w}×{h}: below the home indicator");
+            assert!((24. ..=(p.width - 24.).max(24.)).contains(&p.arrow_x), "{w}×{h}: the arrow on the card");
+        }
+        let narrow = pop_place(320., 744., [24., 0., 20., 0.], 0., 94., 34.);
+        // Under the button would be 296 - 22 = 274, but the arrow keeps 24 from the card's rounded right corner.
+        assert_eq!((narrow.width, narrow.right, narrow.arrow_x), (296., 12., 272.), "the arrow as near the button as the corner lets it");
+        let typing = pop_place(1133., 744., [24., 0., 20., 0.], 300., 92., 103.);
+        assert_eq!(typing.max_h, 744. - 92. - 300. - POP_GAP, "clear of the keyboard");
+    }
 }

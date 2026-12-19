@@ -64,6 +64,8 @@ pub const ROW_LEADING: f64 = 8.0;
 impl Row {
     /// An item written at its place, broken into lines if it is long. A formula keeps to one line.
     fn new(id: &str, prefix: String, text: String, x: f64, y: f64, size: f64, formula: bool) -> Self {
+        // A formula is measured as it is written (crate::formula: "30 × 2", a box, a revision).
+        let text = if formula { crate::formula::shown(&text).into_owned() } else { text };
         let lines = if formula { vec![text.clone()] } else { wrap(&text, size, ROW_MAX) };
         let w = lines.iter().map(|l| text_width(l, size)).fold(0.0, f64::max);
         Self { id: id.to_string(), prefix, text, lines, x, y, w, size, icon: None }
@@ -394,7 +396,7 @@ pub fn node_w(n: &Node) -> f64 {
 
 /// A flow node's width on its board: [`node_w`], or wider for the formula written under its name.
 pub fn node_width(g: &Graph, n: &Node) -> f64 {
-    let formula = boxed_formula(g, n).map_or(0.0, |f| text_width(&f.label, BOX_FORMULA) + 36.0 + if n.icon.is_some() { 40.0 } else { 0.0 });
+    let formula = boxed_formula(g, n).map_or(0.0, |f| text_width(&crate::formula::shown(&f.label), BOX_FORMULA) + 36.0 + if n.icon.is_some() { 40.0 } else { 0.0 });
     node_w(n).max(formula)
 }
 
@@ -508,14 +510,31 @@ impl StableLayout {
         })
     }
 
-    /// Put remembered positions back, so a reopened board keeps its arrangement. Malformed entries are
-    /// skipped: at worst those things are placed again.
     /// Take back what `other` remembers about things this one has forgotten or not met yet. Laying out
     /// forgets whatever is not on the board, so a replay that knows where things end up puts that back
     /// before each step, and each part appears where it will stay.
     pub fn recall(&mut self, other: &StableLayout) {
+        self.take_from(other, false);
+    }
+
+    /// Put each region back where `kept` keeps it, over wherever this one last put it, and recall the rest as
+    /// [`Self::recall`] does. A replay laying the board out step by step does this before each step: laying out keeps
+    /// where a region was pushed down to by one grown over it, so after that one shrank (a long formula taken off) it
+    /// stayed down, a gap above it, though the board as kept has it back in its place. Put back each step, it is where
+    /// the board keeps it whenever nothing is in the way, and pushed down as before while something is.
+    pub fn return_to(&mut self, kept: &StableLayout) {
+        self.take_from(kept, true);
+    }
+
+    /// What `other` remembers, taken where this one has nothing; its regions' places over this one's too when
+    /// `regions` is set.
+    fn take_from(&mut self, other: &StableLayout, regions: bool) {
         for (k, v) in &other.region_at {
-            self.region_at.entry(k.clone()).or_insert(*v);
+            if regions {
+                self.region_at.insert(k.clone(), *v);
+            } else {
+                self.region_at.entry(k.clone()).or_insert(*v);
+            }
         }
         for (k, v) in &other.box_at {
             self.box_at.entry(k.clone()).or_insert_with(|| v.clone());
@@ -529,6 +548,8 @@ impl StableLayout {
         }
     }
 
+    /// Put remembered positions back, so a reopened board keeps its arrangement. Malformed entries are
+    /// skipped: at worst those things are placed again.
     pub fn restore(&mut self, memory: &Value) {
         fn rows<'a>(memory: &'a Value, key: &str) -> impl Iterator<Item = (&'a str, &'a Value)> {
             memory[key].as_array().into_iter().flatten().filter_map(|row| Some((row.get(0)?.as_str()?, row.get(1)?)))
@@ -948,6 +969,40 @@ mod tests {
     use super::*;
     use crate::graph::parse_ops;
 
+    /// Two columns side by side, as kept; a long formula under the left one, for a while, pushes the right one down,
+    /// clear of it. Replayed with the kept places put back before each step, the right one goes back up once the
+    /// formula is gone, and the last step is laid out as the board as kept is.
+    #[test]
+    fn a_column_pushed_down_returns_to_its_kept_place() {
+        let mut kept = StableLayout::default();
+        kept.restore(&json!({ "regionAt": [["n1", { "x": 0.0, "y": 0.0 }], ["n4", { "x": 400.0, "y": 0.0 }]] }));
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「Reminders」\nL n1 「Check tyres」\nL n1 「Fill bottles」\nT 「Lunch」\nL n4 「Noodles in town」"));
+        let mut long = g.clone();
+        long.apply(&parse_ops("F n1 「1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 13 + 14 + 15 = \\boxed{120}」"));
+        let mut last = g.clone();
+        last.apply(&parse_ops("F n5 「2 \\times 20 = \\boxed{40}」"));
+        let place = |l: &Layout, id: &str| l.regions.iter().find(|r| r.rect.id == id).map(|r| r.rect.clone()).expect("a column");
+        let at = |r: &Rect| (r.x, r.y, r.w, r.h);
+        let mut as_kept = StableLayout::default();
+        as_kept.restore(&kept.snapshot());
+        let want = as_kept.layout(&last, &mut crate::sugiyama::first_diagram);
+        let mut replay = StableLayout::default();
+        let laid: Vec<Layout> = [&g, &long, &g, &last]
+            .into_iter()
+            .map(|g| {
+                replay.return_to(&kept);
+                replay.layout(g, &mut crate::sugiyama::first_diagram)
+            })
+            .collect();
+        let (left, right) = (place(&laid[1], "n1"), place(&laid[1], "n4"));
+        assert!(!overlaps(&left, &right, 0.0) && right.y > place(&want, "n4").y, "the formula's step: {left:?} {right:?}");
+        assert_eq!(at(&place(&laid[0], "n4")), at(&place(&laid[2], "n4")), "back up once the formula is gone");
+        for id in ["n1", "n4"] {
+            assert_eq!(at(&place(&laid[3], id)), at(&place(&want, id)), "{id}: as the board as kept");
+        }
+    }
+
     /// A group shows round a topic and in a diagram, and on nothing else: five lines of plain text grouped show no
     /// change, so the circle card offers One topic for them instead.
     #[test]
@@ -962,6 +1017,19 @@ mod tests {
         assert!(!shows("几点出发？"), "a question");
         assert!(!shows("带上充电宝"), "a note");
         assert!(!group_shows(&g, "n99"), "gone");
+    }
+
+    /// A formula the board writes by hand (crate::formula) is measured as written; its label stays as typed, and
+    /// one it does not read is measured as typed, as before.
+    #[test]
+    fn a_handwritten_formula_is_measured_as_it_is_written() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「账」\nF n1 「$30 \\times 2 = 60$」\nF n1 「\\frac{1}{2}」"));
+        let region = topic_region(&g, &g.nodes[0]);
+        let rows: Vec<(&str, f64, f64)> = region.rows.iter().map(|r| (r.text.as_str(), r.w, text_width(&r.text, r.size))).collect();
+        assert_eq!(rows.iter().map(|r| r.0).collect::<Vec<_>>(), ["30 × 2 = 60", "\\frac{1}{2}"]);
+        assert!(rows.iter().all(|r| r.1 == r.2), "{rows:?}");
+        assert!(g.nodes.iter().any(|n| n.label == "$30 \\times 2 = 60$"), "the label as typed");
     }
 
     #[test]

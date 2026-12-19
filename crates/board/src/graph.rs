@@ -275,9 +275,10 @@ impl Graph {
         if key.is_empty() {
             return None;
         }
-        self.nodes
-            .iter()
-            .position(|n| norm(&n.label) == key || n.aliases.iter().any(|a| norm(a) == key))
+        // What a node is called now before what another was once called: a name corrected by hand keeps the old one as
+        // an alias, and that old name may since be another's own («方案二：买 SaaS» once starred the one renamed away).
+        // Each in board order, as before.
+        self.nodes.iter().position(|n| norm(&n.label) == key).or_else(|| self.nodes.iter().position(|n| n.aliases.iter().any(|a| norm(a) == key)))
     }
 
     fn index(&self, id: &str) -> Option<usize> {
@@ -576,7 +577,7 @@ impl Graph {
                 Op::L(parent, n) => hang(parent) && named(n),
                 Op::Attached(_, parent, text) => parent.as_ref().is_none_or(&hang) && named(text),
                 Op::K(target, _) => hang(target),
-                Op::M(target, _, _) | Op::Said(target, _, _) | Op::H(target) | Op::I(target, _) | Op::R(target, _) | Op::A(target, _) | Op::D(target) | Op::C(target, _) => ours(target),
+                Op::M(target, _, _) | Op::Said(target, _, _) | Op::H(target) | Op::I(target, _) | Op::R(target, _) | Op::Spelled(target, _) | Op::A(target, _) | Op::D(target) | Op::C(target, _) => ours(target),
                 Op::E(a, b, _) | Op::X(a, b) => hang(a) && hang(b) && (ours(a) || ours(b)),
                 Op::G(_, members) => members.iter().all(&ours),
             })
@@ -1191,10 +1192,18 @@ impl Graph {
                     let to = self.resolve(to, None);
                     self.edges.retain(|e| !(from.as_ref() == Some(&e.from) && to.as_ref() == Some(&e.to)));
                 }
-                Op::R(target, name) => {
+                Op::R(target, name) | Op::Spelled(target, name) => {
+                    let typed = matches!(o, Op::Spelled(..));
+                    if typed && name.trim().is_empty() {
+                        continue;
+                    }
                     let Some(i) = self.resolve(target, None).and_then(|id| self.index(&id)) else { continue };
                     let n = &mut self.nodes[i];
+                    // The same name however written: as it was, unless typed so by hand (no alias for the old way).
                     if norm(&n.label) == norm(name) {
+                        if typed {
+                            n.label.clone_from(name);
+                        }
                         continue;
                     }
                     if !n.aliases.iter().any(|a| norm(a) == norm(&n.label)) {
@@ -1501,6 +1510,10 @@ pub enum Op {
     E(Ref, Ref, Option<String>),
     X(Ref, Ref),
     R(Ref, String),
+    /// A name typed by hand, written as typed: unlike `R`, a change of case, punctuation or spacing alone is made
+    /// too. Never read from an answer (`parse_ops` has no word for it), so a model's rename cannot undo how someone
+    /// wrote a name; empty words change nothing.
+    Spelled(Ref, String),
     A(Ref, String),
     G(String, Vec<Ref>),
     D(Ref),
@@ -1974,6 +1987,31 @@ mod pen_tests {
 
 #[cfg(test)]
 mod tests {
+    /// A name is found first as what a node is called now, and only then as what one was once called: after 「方案二：买 SaaS」
+    /// was renamed to 「方案一：自建」 and another renamed to 「方案二：买 SaaS」, the name is the second's. An old name no
+    /// one has now still finds its node; ids are ids; the aliases are kept.
+    #[test]
+    fn a_name_finds_the_node_called_so_now_before_one_once_called_so() {
+        use super::*;
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「客服系统」\nL n1 「方案二：买 SaaS」\nL n1 「备选」"));
+        g.apply(&parse_ops("R n2 「方案一：自建」\nR n3 「方案二：买 SaaS」"));
+        let node = |g: &Graph, id: &str| g.nodes.iter().find(|n| n.id == id).map(|n| (n.label.clone(), n.aliases.clone(), n.marks.clone())).unwrap();
+        assert_eq!(node(&g, "n2"), ("方案一：自建".to_string(), vec!["方案二：买 SaaS".to_string()], vec![]));
+        assert_eq!(node(&g, "n3"), ("方案二：买 SaaS".to_string(), vec!["备选".to_string()], vec![]));
+        let name = |text: &str| Ref::Name(text.to_string());
+        assert_eq!(g.peek(&name("方案二：买 SaaS")).as_deref(), Some("n3"));
+        assert_eq!(g.peek(&name("方案二：买saas")).as_deref(), Some("n3"), "written another way, as before");
+        assert_eq!(g.peek(&name("备选")).as_deref(), Some("n3"), "an old name no one has now");
+        assert_eq!(g.peek(&name("方案一：自建")).as_deref(), Some("n2"));
+        assert_eq!(g.peek(&Ref::Id("n2".into())).as_deref(), Some("n2"));
+        assert_eq!(g.peek(&Ref::Id("n9".into())), None);
+        assert_eq!(g.peek(&name("")), None);
+        g.apply(&parse_ops("M 「方案二：买 SaaS」 星标"));
+        assert_eq!(node(&g, "n3").2, ["星标"]);
+        assert_eq!(node(&g, "n2"), ("方案一：自建".to_string(), vec!["方案二：买 SaaS".to_string()], vec![]), "not marked, its alias kept");
+    }
+
 
     fn node<'a>(g: &'a Graph, id: &str) -> &'a Node {
         g.nodes.iter().find(|n| n.id == id).unwrap()
@@ -2763,5 +2801,37 @@ mod tests {
         let mut g = Graph::default();
         g.apply(&parse_ops("E n99 -> n98\nM n7 划掉\nZ 「怪」\n「只有名字」\nM 「无」 不存在的标记"));
         assert!(g.nodes.is_empty() && g.edges.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod spelled_tests {
+    use super::*;
+
+    /// A name typed by hand is kept as typed, a change of case, punctuation or spacing alone included ("API 预案" for
+    /// "Api 预案", "沿途提醒？" for "沿途提醒"), with no alias for the old way of writing it; a model's rename of the
+    /// same name, which only `R` can be, changes nothing, as before; the same words or none change nothing; another
+    /// name typed renames as before, the old one kept as an alias, and the node is found by any way of writing it.
+    #[test]
+    fn a_name_typed_by_hand_is_kept_as_typed_and_a_model_s_as_before() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「Api 预案」\nT 「沿途提醒」"));
+        let (api, tip) = (g.nodes[0].id.clone(), g.nodes[1].id.clone());
+        let before = g.clone();
+        g.apply(&parse_ops(&format!("R {api} 「api预案」")));
+        assert_eq!(g, before, "a model's rename of the same name");
+        g.apply(&[Op::Spelled(Ref::Id(api.clone()), "API 预案".into()), Op::Spelled(Ref::Id(tip.clone()), "沿途提醒？".into())]);
+        assert_eq!((g.nodes[0].label.as_str(), g.nodes[1].label.as_str()), ("API 预案", "沿途提醒？"));
+        assert!(g.nodes.iter().all(|n| n.aliases.is_empty()), "no alias for the old way of writing it");
+        assert_eq!(g.changes_from(&before).len(), 2, "a preview says both");
+        let typed = g.clone();
+        g.apply(&[Op::Spelled(Ref::Id(api.clone()), "API 预案".into()), Op::Spelled(Ref::Id(api.clone()), "  ".into())]);
+        assert_eq!(g, typed, "the same words, or none");
+        g.apply(&parse_ops(&format!("R {api} 「api 预案」")));
+        assert_eq!(g, typed, "a model's answer does not undo how it was typed");
+        g.apply(&[Op::Spelled(Ref::Id(api.clone()), "应急预案".into())]);
+        assert_eq!((g.nodes[0].label.as_str(), g.nodes[0].aliases.clone()), ("应急预案", vec!["API 预案".to_string()]));
+        assert_eq!(g.find("api预案"), Some(0), "found by its old name however written");
+        assert!(matches!(parse_ops(&format!("R {api} 「API 预案」"))[..], [Op::R(..)]));
     }
 }

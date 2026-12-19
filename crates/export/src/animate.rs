@@ -8,7 +8,7 @@
 use crate::ink::{Page, Picture};
 use crate::replay_page;
 use alcyo_board::board_layout::StableLayout;
-use alcyo_board::compose::{compose, Style, PAPER};
+use alcyo_board::compose::{compose, Style};
 use alcyo_board::glyphs::Glyphs;
 use alcyo_board::graph::Graph;
 use alcyo_board::pen::{outline, Inked, Rng};
@@ -51,6 +51,8 @@ pub struct Replay {
     pub page: Option<Page>,
     pub pictures: Vec<Shown>,
     pub end: f64,
+    /// The paper, as the hand it was written in has it.
+    pub paper: u32,
 }
 
 impl Replay {
@@ -94,7 +96,7 @@ pub fn timed(page: &replay_page::Page, glyphs: &mut Glyphs, starts: Option<&[f64
         if let Some(start) = starts.and_then(|s| s.get(i)) {
             at = f64::max(at, *start);
         }
-        layout.recall(&kept);
+        layout.return_to(&kept);
         let laid = layout.layout(g, &mut first_diagram);
         let (pieces, _) = compose(g, &laid, glyphs);
         let mut cut: HashMap<String, Picture> = crate::ink::pictures(g, &laid, &page.sources, &mut cuts).into_iter().map(|(id, p)| (format!("{id}|box"), p)).collect();
@@ -165,7 +167,7 @@ pub fn timed(page: &replay_page::Page, glyphs: &mut Glyphs, starts: Option<&[f64
     }
     let a = area.unwrap_or([0.0, 0.0, 800.0, 500.0]);
     let image = page.image.clone().zip(page.graph.underlay()).map(|(image, (w, h))| Page { image, w, h });
-    Replay { strokes, frame: (a[0] - PADDING, a[1] - PADDING, a[2] - a[0] + 2.0 * PADDING, a[3] - a[1] + 2.0 * PADDING), page: image, pictures, end: (at * k).round() }
+    Replay { strokes, frame: (a[0] - PADDING, a[1] - PADDING, a[2] - a[0] + 2.0 * PADDING, a[3] - a[1] + 2.0 * PADDING), page: image, pictures, end: (at * k).round(), paper: glyphs.paper() }
 }
 
 /// GIF and video frames a second, the GIF's longest side in pixels, and how long its finished board holds
@@ -211,7 +213,7 @@ impl<'a> Frames<'a> {
         let (dx, dy) = ((f64::from(width) - w * scale) / 2.0, (f64::from(height) - h * scale) / 2.0);
         let at = Transform::from_translate(-x as f32, -y as f32).post_scale(scale as f32, scale as f32).post_translate(dx as f32, dy as f32);
         let mut base = Pixmap::new(width, height).ok_or_else(|| anyhow::anyhow!("the animation is too big to make"))?;
-        let [_, r, g, bl] = PAPER.to_be_bytes();
+        let [_, r, g, bl] = replay.paper.to_be_bytes();
         base.fill(Color::from_rgba8(r, g, bl, 255));
         let mut page = None;
         if let Some(under) = &replay.page {
@@ -248,7 +250,7 @@ impl<'a> Frames<'a> {
         let (dx, dy) = ((f64::from(self.width) - view.2 * scale) / 2.0, (f64::from(self.height) - view.3 * scale) / 2.0);
         let at = Transform::from_translate(-view.0 as f32, -view.1 as f32).post_scale(scale as f32, scale as f32).post_translate(dx as f32, dy as f32);
         let mut canvas = Pixmap::new(self.width, self.height).ok_or_else(|| anyhow::anyhow!("the video is too big to make"))?;
-        let [_, r, g, b] = PAPER.to_be_bytes();
+        let [_, r, g, b] = self.replay.paper.to_be_bytes();
         canvas.fill(Color::from_rgba8(r, g, b, 255));
         if let (Some(page), Some(picture)) = (&self.replay.page, &self.page) {
             let fit = Transform::from_scale((page.w / f64::from(picture.width())) as f32, (page.h / f64::from(picture.height())) as f32).post_concat(at);

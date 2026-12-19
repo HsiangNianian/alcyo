@@ -164,6 +164,9 @@ pub(super) struct Chrome {
     word_search: Option<WordSearchKey>,
     word_search_hits: Vec<String>,
     word_search_task: Option<gpui_kit::Task<()>>,
+    /// Whether the open meeting's other pages say the words searched for, as read at its changes count and page: read
+    /// again when either moves, or when the search itself does (other words, library or meeting), not every frame.
+    word_search_pages: Option<(u64, usize, bool)>,
     drawer_scroll: super::VirtualList,
     /// Which of the iPad's floating menus is open (ipad_dialogs::ipad_menu), by its id.
     pub(super) menu: Option<&'static str>,
@@ -212,6 +215,7 @@ impl Chrome {
             word_search: None,
             word_search_hits: vec![],
             word_search_task: None,
+            word_search_pages: None,
             drawer_scroll: super::VirtualList::new(),
             menu: None,
             newest_for: None,
@@ -279,6 +283,11 @@ pub(super) struct Frame {
     pub(super) top_left: f32,
 }
 
+/// What the on-screen keyboard covers at the bottom of the window, nothing where there is none.
+pub(super) fn keyboard(window: &Window) -> f32 {
+    if cfg!(target_os = "ios") { f32::from(window.insets().ime.bottom) } else { 0.0 }
+}
+
 impl Frame {
     pub(super) fn of(window: &Window) -> Self {
         let size = window.viewport_size();
@@ -291,7 +300,7 @@ impl Frame {
         } else {
             Mode::Compact { label: w >= 700.0, circle: w >= 500.0 }
         };
-        let keyboard = if cfg!(target_os = "ios") { f32::from(window.insets().ime.bottom) } else { 0.0 };
+        let keyboard = keyboard(window);
         let safe = crate::platform::safe_area(window);
         let margin = if big { 24.0 } else { 20.0 };
         let top = f32::from(safe.top);
@@ -323,12 +332,72 @@ impl Frame {
         alert_room(self.w, self.h, [f32::from(s.top), f32::from(s.right), f32::from(s.bottom), f32::from(s.left)], self.keyboard, wanted_w)
     }
 
-    /// The sheet's detents that fit this screen, the tallest kept below the top bars.
+    /// The sheet's detents that fit this screen ([`sheet_detents`]): it sits on the bottom bar, the keyboard inside it.
     pub(super) fn detents(&self) -> [f32; 3] {
-        let most = (self.h - self.top() - 10.0).min(DETENTS[2]);
-        let half = DETENTS[1].min(self.h * 0.45);
-        [DETENTS[0], half, most]
+        sheet_detents(self.h, self.top(), 68.0 + (self.dock_bottom() - 16.0).max(0.0) + self.keyboard)
     }
+}
+
+/// A narrow window's sheet detents, `h` tall with `top` kept at the top and `under` taken below the sheet's own height
+/// (the bar it sits on and the keyboard in it): the tallest kept below the top bars, all of it, so the sheet never
+/// goes off the top of a short window with its tabs; half never taller than that.
+pub(super) fn sheet_detents(h: f32, top: f32, under: f32) -> [f32; 3] {
+    let most = (h - top - under - 10.0).min(DETENTS[2]).max(DETENTS[0]);
+    let half = DETENTS[1].min(h * 0.45).min(most);
+    [DETENTS[0], half, most]
+}
+
+/// Which of `detents` the sheet rests at, left at `at`: that one when it is one of them; when the window has changed
+/// since, the tallest only if it was left taller than half ever is, else the nearer of the peek and half, so a sheet
+/// at half stays at half as the window gets shorter and is not taken up to the top.
+pub(super) fn sheet_rest(at: f32, detents: [f32; 3]) -> f32 {
+    if let Some(d) = detents.into_iter().find(|d| (d - at).abs() < 0.5) {
+        return d;
+    }
+    if at > DETENTS[1] {
+        return detents[2];
+    }
+    if (at - detents[0]).abs() < (at - detents[1]).abs() { detents[0] } else { detents[1] }
+}
+
+/// How much of a narrow window's height the board always keeps, however far the sheet and the keyboard come up: a
+/// sheet pulled up all the way, or a keyboard under it, fits the board into what is left, never down to a dot.
+pub(super) const COMPACT_BOARD_LEAST: f32 = 180.0;
+
+/// What a narrow window keeps clear along the bottom of the board, from `h`'s bottom edge, `top` being kept at the top:
+/// the bar and the newest line over it (`dock_bottom` + 68 + 76 + 16, as before); or, with the transcript's sheet out,
+/// the bar it sits on (`sheet.0`), the sheet with the keyboard (`sheet.1`) and a margin. Never so much that less than
+/// [`COMPACT_BOARD_LEAST`] (or a quarter of the window) is left above it.
+pub(super) fn compact_bottom(h: f32, top: f32, dock_bottom: f32, sheet: Option<(f32, f32)>) -> f32 {
+    let wanted = match sheet {
+        Some((bar, sheet)) => bar + sheet + 16.0,
+        None => dock_bottom + 68.0 + 76.0 + 16.0,
+    };
+    let most = (h - top - COMPACT_BOARD_LEAST.max(h * 0.25)).max(0.0);
+    wanted.min(most)
+}
+
+/// Under this much height the empty board's welcome leaves out its keyboard shortcuts, and under this its line about
+/// dropping a file: the headline, the voice packs, the scenes and the templates come first.
+pub(super) const WELCOME_KEYS_FROM: f32 = 640.0;
+pub(super) const WELCOME_DROP_FROM: f32 = 480.0;
+
+/// Where the empty board's welcome is laid, in a window `h` high: below what floats over the board's top
+/// (`insets_top`, as the board is fitted, or the status pill's foot when that is lower) and above what floats over its
+/// bottom (`insets_bottom`: the dock, or the transcript's sheet); and which of its secondary lines it keeps there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct WelcomeBand {
+    pub(super) top: f32,
+    pub(super) bottom: f32,
+    pub(super) keys: bool,
+    pub(super) drop: bool,
+}
+
+pub(super) fn welcome_band(h: f32, insets_top: f32, insets_bottom: f32, status_bottom: Option<f32>) -> WelcomeBand {
+    let top = status_bottom.map_or(insets_top, |b| insets_top.max(b + 8.0)).min(h);
+    let bottom = insets_bottom.min(h - top).max(0.0);
+    let room = h - top - bottom;
+    WelcomeBand { top, bottom, keys: room >= WELCOME_KEYS_FROM, drop: room >= WELCOME_DROP_FROM }
 }
 
 /// The room an alert has, its card centred in it: the veil under it still dims the whole screen, but the card keeps
@@ -412,24 +481,49 @@ pub(super) fn glass<E: gpui_kit::Styled>(el: E, card: bool) -> E {
     el.bg(fill).border(px(0.5)).border_color(if dark { alpha(0, 0.6) } else { alpha(0, 0.08) }).shadow(shadows)
 }
 
-/// What a meeting says, as one lowercase text to look for words in: every string in it (the transcript's
-/// lines, the boards' labels, the summary, the title), and none of its names for things, its numbers, or the
-/// pictures kept in it as data.
-pub(super) fn words_of(meeting: &serde_json::Value) -> String {
-    fn gather(value: &serde_json::Value, out: &mut String) {
-        match value {
-            serde_json::Value::String(text) if !text.starts_with("data:") => {
-                out.push_str(&text.to_lowercase());
-                out.push('\n');
-            }
-            serde_json::Value::Array(items) => items.iter().for_each(|v| gather(v, out)),
-            serde_json::Value::Object(map) => map.values().for_each(|v| gather(v, out)),
-            _ => {}
-        }
+/// Whether one string, a line or a label, holds all that was searched for (`query`), in either case, with or without
+/// the spaces in either ([`found_at`](super::found_at)): 第048项 finds 第 048 项 and the other way round. Never
+/// across two strings, so the end of one line and the start of the next are not taken for it.
+pub(super) fn holds_words(text: &str, query: &str) -> bool {
+    super::found_at(&text.to_lowercase(), &query.to_lowercase()).is_some()
+}
+
+/// Whether a meeting, as saved, says `query` where it is seen ([`holds_words`], each string by itself): its title,
+/// its summary, its lines still there ([`lines_say`]) and the labels on its boards, every page's. Not what it keeps
+/// out of sight: its history, steps, underlays, keys or ids, nor a line deleted or merged into another.
+pub(super) fn says(meeting: &serde_json::Value, query: &str) -> bool {
+    let holds = |v: &serde_json::Value| v.as_str().is_some_and(|text| holds_words(text, query));
+    holds(&meeting["title"])
+        || holds(&meeting["summary"])
+        || lines_say(meeting["lines"].as_array().map(Vec::as_slice).unwrap_or_default(), query)
+        || std::iter::once(&meeting["graph"]).chain(meeting["pages"].as_array().into_iter().flatten().map(|page| &page["graph"])).any(|graph| graph["nodes"].as_array().is_some_and(|nodes| nodes.iter().any(|n| holds(&n["label"]))))
+}
+
+/// Whether one of the `lines` still there ([`alcyo_meetings::shown`]) says `query`: as it reads now, as it was heard
+/// ([`alcyo_meetings::edit::heard`]), or who said it, then or now.
+pub(super) fn lines_say(lines: &[serde_json::Value], query: &str) -> bool {
+    let holds = |text: Option<&str>| text.is_some_and(|text| holds_words(text, query));
+    alcyo_meetings::shown(lines).any(|(_, l)| holds(l["text"].as_str()) || holds(l["speaker"].as_str()) || alcyo_meetings::edit::heard(l).is_some_and(|(text, speaker)| holds(Some(text)) || holds(speaker)))
+}
+
+/// Where an open meeting says `query` ([`holds_words`]): the first of its lines still there saying it as it reads
+/// now, else as it was heard; and the first of the board's `labels` (id, label) saying it. None for either where it
+/// is not said, never the first line in its place; nothing for nothing searched for.
+pub(super) fn words_found<'a>(lines: &[serde_json::Value], labels: impl IntoIterator<Item = (&'a str, &'a str)>, query: &str) -> (Option<usize>, Option<String>) {
+    if query.trim().is_empty() {
+        return (None, None);
     }
-    let mut out = String::new();
-    gather(meeting, &mut out);
-    out
+    let now = alcyo_meetings::shown(lines).find(|(_, l)| l["text"].as_str().is_some_and(|t| holds_words(t, query)));
+    let heard = || alcyo_meetings::shown(lines).find(|(_, l)| alcyo_meetings::edit::heard(l).is_some_and(|(t, _)| holds_words(t, query)));
+    let line = now.or_else(heard).map(|(i, _)| i);
+    let node = labels.into_iter().find(|(_, label)| holds_words(label, query)).map(|(id, _)| id.to_string());
+    (line, node)
+}
+
+/// What was read of the open meeting's other pages (`cached`: its changes count, its page, whether they said it), if
+/// still so at `changes` and `page`; None to read them again.
+fn pages_said(cached: Option<(u64, usize, bool)>, changes: u64, page: usize) -> Option<bool> {
+    cached.filter(|(at, on, _)| *at == changes && *on == page).map(|(.., said)| said)
 }
 
 #[derive(Clone, PartialEq)]
@@ -492,6 +586,9 @@ pub(super) fn who(speakers: &[String], name: &str, size: f32, drawn: bool) -> gp
 /// What the layout takes from the workbench's render: the parts it builds the same way for both layouts.
 pub(super) struct Parts {
     pub board: AnyElement,
+    /// The selection's bar, or the card a title, a formula or a note is written in, over the board, lifted over the
+    /// transcript's sheet and the newest line too.
+    pub label_card: Option<AnyElement>,
     pub ground: AnyElement,
     pub welcome: Option<AnyElement>,
     pub tray: Option<AnyElement>,
@@ -599,7 +696,13 @@ impl Workbench {
                     (f.dock_bottom() + dock_h).max(panel_bottom) + BOARD_MARGIN,
                 ]
             }
-            Mode::Compact { .. } => [16.0, f.top() + 60.0 + 16.0, 16.0, f.dock_bottom() + 68.0 + 76.0 + 16.0],
+            Mode::Compact { .. } => {
+                let top = f.top() + 60.0 + 16.0;
+                // Out, the transcript's sheet sits on the bar, the keyboard under it: the board is fitted above it, at
+                // the height it rests at, not the one a drag has it at, so the board is not fitted again every frame.
+                let sheet = self.side_shown().then(|| (68.0 + (f.dock_bottom() - 16.0).max(0.0), self.ipad_sheet_rest(&f) + f.keyboard));
+                [16.0, top, 16.0, compact_bottom(f.h, top, f.dock_bottom(), sheet)]
+            }
         }
     }
 
@@ -611,6 +714,7 @@ impl Workbench {
             self.ipad.word_search_task = None;
             self.ipad.word_search = None;
             self.ipad.word_search_hits.clear();
+            self.ipad.word_search_pages = None;
             return vec![];
         };
         let id = self.live.id();
@@ -621,9 +725,12 @@ impl Workbench {
         });
         let key = WordSearchKey { query: query.to_owned(), root: store.root().to_owned(), open_id: id.to_owned(), saved_count, newest_saved };
         if self.ipad.word_search.as_ref() != Some(&key) {
-            if self.ipad.word_search.as_ref().is_some_and(|previous| previous.root != key.root) {
+            // Other words, or another library: what was found for the old ones goes at once, not when the new are.
+            if self.ipad.word_search.as_ref().is_some_and(|previous| previous.root != key.root || previous.query != key.query) {
                 self.ipad.word_search_hits.clear();
             }
+            // Never another meeting's, or other words', pages: read again.
+            self.ipad.word_search_pages = None;
             self.ipad.word_search = Some(key.clone());
             let ids: Vec<_> = saved.map(|m| m.id.clone()).collect();
             let query = query.to_owned();
@@ -631,7 +738,7 @@ impl Workbench {
                 cx.background_executor().timer(Duration::from_millis(150)).await;
                 let hits = cx.background_executor().spawn(async move {
                     ids.into_iter()
-                        .filter(|id| store.load(id).ok().flatten().is_some_and(|loaded| words_of(&serde_json::Value::Object(loaded.raw)).contains(&query)))
+                        .filter(|id| store.load(id).ok().flatten().is_some_and(|loaded| says(&serde_json::Value::Object(loaded.raw), &query)))
                         .collect()
                 }).await;
                 let _ = this.update(cx, |this, cx| {
@@ -645,14 +752,41 @@ impl Workbench {
         let mut hits = self.ipad.word_search_hits.clone();
         // The open meeting can change before it is next saved.
         hits.retain(|hit| hit != id);
-        if self.live.lines.iter().filter_map(|l| l["text"].as_str())
-            .chain(self.live.graph.nodes.iter().map(|n| n.label.as_str()))
-            .chain([self.live.summary(), self.live.title()])
-            .any(|text| text.to_lowercase().contains(query))
-        {
+        // As saved meetings are searched ([`says`]): from the open one as it is now, its other pages read once.
+        let live = &self.live;
+        let page = live.page();
+        let elsewhere = match pages_said(self.ipad.word_search_pages, live.changes, page) {
+            Some(said) => said,
+            None => {
+                let said = (0..live.pages()).filter(|p| *p != page).any(|p| live.board_of(p).nodes.iter().any(|n| holds_words(&n.label, query)));
+                self.ipad.word_search_pages = Some((live.changes, page, said));
+                said
+            }
+        };
+        if elsewhere || holds_words(live.title(), query) || holds_words(live.summary(), query) || lines_say(&live.lines, query) || live.graph.nodes.iter().any(|n| holds_words(&n.label, query)) {
             hits.push(id.to_owned());
         }
         hits
+    }
+
+    /// A meeting just opened from the iPad's meetings page while words are searched for there: the transcript at the
+    /// first line saying them, marked a moment, and the first thing on the board in view saying them, shown readably
+    /// and glowing a moment ([`words_found`]), as a passage found by meaning is opened. Nothing more when it did not
+    /// open (still listening to another, say), nothing is searched for, or only its title says it: it opens as always.
+    pub(super) fn show_words_found(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !crate::platform::ipad_layout() || self.searching_by_meaning() || self.live.id() != id || self.panel == Panel::Library {
+            return;
+        }
+        let query = self.library_query.read(cx).value().trim().to_string();
+        let (line, node) = words_found(&self.live.lines, self.live.graph.nodes.iter().map(|n| (n.id.as_str(), n.label.as_str())), &query);
+        if let Some(line) = line {
+            self.panel = Panel::Transcript;
+            self.transcript_open = true;
+            self.jumped_line = Some((line, Instant::now()));
+        }
+        if let Some(node) = node {
+            self.ink.borrow_mut().sought = Some(super::Sought { ids: vec![node], asked: Instant::now(), shown: None });
+        }
     }
 
     /// The bars along the top (the meeting's card, the model chip, the actions), which only a floating rail or the
@@ -1086,7 +1220,8 @@ impl Workbench {
                 let r = self.ipad_card_rect(&f);
                 (r.x, r.y)
             }
-            Grab::Sheet => (self.ipad.sheet, 0.0),
+            // From where it rests now, which the window may have changed since it was left.
+            Grab::Sheet => (self.ipad_sheet_rest(&f), 0.0),
             Grab::Palette => {
                 // The rail, or the puck, from where it is.
                 match self.ipad.rail.at.as_ref() {
@@ -1306,7 +1441,7 @@ impl Workbench {
         };
         // A page over the board (Meetings, Settings) keeps the meeting's card for the way back, and nothing else.
         let page_open = parts.page.is_some();
-        let Parts { board, ground, welcome, tray, offers, notices, page, dialog, preparing, replay_bar, shortcuts, transcript, summary, speakers, minimap, zoomed_in, waiting, not_drawn } = parts;
+        let Parts { board, label_card, ground, welcome, tray, offers, notices, page, dialog, preparing, replay_bar, shortcuts, transcript, summary, speakers, minimap, zoomed_in, waiting, not_drawn } = parts;
         // An import drawing as it goes is a replay too: no pens while it draws (round 8).
         let replaying = replay_bar.is_some() || self.open_import().is_some_and(|j| j.mode == crate::import_audio::Mode::DrawWhileImporting);
 
@@ -1449,7 +1584,12 @@ impl Workbench {
             .child(watch)
             .child(board)
             .child(div().absolute().inset_0().child(ground))
-            .when_some(welcome, |d, welcome| d.child(div().absolute().top_0().bottom_0().left(px(left_room)).right(px(right_room)).child(welcome)))
+            // Between what floats over the board's top and its bottom, not under them; it scrolls there when it must.
+            .when_some(welcome, |d, welcome| {
+                let [_, top, _, bottom] = self.ipad_insets(window);
+                let band = welcome_band(f.h, top, bottom, status_bottom);
+                d.child(div().absolute().top(px(band.top)).bottom(px(band.bottom)).left(px(left_room)).right(px(right_room)).child(welcome))
+            })
             .when_some(tray, |d, tray| d.child(tray))
             .when_some(minimap.filter(|_| map_shown).and_then(|map| self.ipad_map(map, cx)), |d, map| d.child(map))
             // Centred under the status pill, as that is.
@@ -1460,6 +1600,8 @@ impl Workbench {
             .when_some(card, |d, card| d.child(card))
             // Over the transcript, which it keeps clear of where it can: never hidden by it when it cannot.
             .when_some(circle_card, |d, card| d.child(card))
+            // Kept above the sheet and the newest line where there is room, and over them where there is not.
+            .when_some(label_card, |d, card| d.child(card))
             .when_some(import_card, |d, card| d.child(div().absolute().top(px(f.top() + 190.0)).left(px(left_room)).right(px(right_room)).flex().justify_center().child(card)))
             // Centred on the meeting's card, as the status pill is.
             .when_some(import_pill, |d, pill| d.child(div().absolute().top(px(f.top() + 10.0 + (CARD_H - 38.0) / 2.0)).left(px(left_room)).right(px(right_room)).flex().justify_center().child(pill)))
@@ -2597,8 +2739,80 @@ fn dashes(pb: &mut PathBuilder, points: &[Point<Pixels>]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{alert_room, AlertRoom, LISTEN_SETTLE, listen_press_counts, words_of};
+    use super::{alert_room, compact_bottom, holds_words, lines_say, pages_said, says, sheet_detents, sheet_rest, welcome_band, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
     use std::time::Duration;
+
+    /// The empty board's welcome keeps below the bars and the status pill and above the dock or the transcript's sheet,
+    /// never with less than no room; it leaves out the shortcuts first, then the line about dropping a file.
+    #[test]
+    fn the_welcome_is_laid_between_what_floats_over_the_board() {
+        let band = welcome_band(744.0, 114.0, 110.0, Some(80.0));
+        assert_eq!((band.top, band.bottom), (114.0, 110.0));
+        let below = welcome_band(744.0, 114.0, 110.0, Some(140.0));
+        assert_eq!(below.top, 148.0);
+        for (h, top, bottom, status) in [(744.0, 114.0, 110.0, None), (360.0, 100.0, 300.0, Some(120.0)), (667.0, 100.0, 400.0, None), (100.0, 150.0, 80.0, None)] {
+            let band = welcome_band(h, top, bottom, status);
+            assert!(band.top >= top.min(h) && band.top + band.bottom <= h && band.bottom >= 0.0, "{h}: {band:?}");
+            let room = h - band.top - band.bottom;
+            assert_eq!((band.keys, band.drop), (room >= WELCOME_KEYS_FROM, room >= WELCOME_DROP_FROM), "{h}: {band:?}");
+        }
+        assert!(WELCOME_KEYS_FROM > WELCOME_DROP_FROM);
+        let tall = welcome_band(1133.0, 114.0, 110.0, None);
+        assert_eq!(tall, WelcomeBand { top: 114.0, bottom: 110.0, keys: true, drop: true });
+        let short = welcome_band(360.0, 100.0, 120.0, None);
+        assert!(!short.keys && !short.drop);
+    }
+
+    /// A narrow split (642 × 834, 1d123f1): with the transcript out at its middle height (45% of the window), the board
+    /// is fitted above the sheet, not behind it, so a short board's second line is not covered; put away, the room is
+    /// as before. Pulled up all the way, or with the keyboard under it, the board keeps its least room and is not
+    /// fitted to a dot.
+    #[test]
+    fn a_narrow_board_is_fitted_above_the_transcript_sheet() {
+        let (h, top, dock_bottom) = (834.0_f32, 24.0 + 60.0 + 16.0, 20.0);
+        let bar = 68.0 + (dock_bottom - 16.0);
+        let half = 462.0_f32.min(h * 0.45);
+        let away = compact_bottom(h, top, dock_bottom, None);
+        assert_eq!(away, dock_bottom + 68.0 + 76.0 + 16.0, "put away: as before");
+        let out = compact_bottom(h, top, dock_bottom, Some((bar, half)));
+        let sheet_top = h - bar - half;
+        assert!((h - out - (sheet_top - 16.0)).abs() < 1e-3, "the board's bottom edge is just above the sheet");
+        assert!(out > away, "out, the sheet takes more than the newest line did");
+        let full = (h - top - 10.0).min(1100.0);
+        for (what, sheet) in [("pulled up all the way", full), ("the keyboard under the sheet", half + 400.0)] {
+            let bottom = compact_bottom(h, top, dock_bottom, Some((bar, sheet)));
+            assert!((h - top - bottom - COMPACT_BOARD_LEAST.max(h * 0.25)).abs() < 1e-3, "{what}: the board keeps its least room");
+        }
+        assert_eq!(compact_bottom(100.0, 90.0, 0.0, Some((68.0, 400.0))), 0.0, "never below nothing on a tiny window");
+    }
+
+    /// A narrow window's sheet, its tabs and all, stays below the top bars: its tallest detent leaves room for the bar
+    /// it sits on and the keyboard in it (600 × 360, 507 × 587, 744 × 390, once off the top). A sheet left at half, or
+    /// never moved, stays at half as the window is made shorter rather than going up to the tallest; one left at the
+    /// tallest stays there, and the detent it was left at is kept as long as the window is not changed.
+    #[test]
+    fn a_narrow_window_s_sheet_stays_under_the_top_and_at_half() {
+        let (top, bar) = (24.0_f32, 68.0_f32);
+        for (h, keyboard) in [(360.0_f32, 0.0_f32), (587.0, 0.0), (390.0, 0.0), (744.0, 0.0), (852.0, 0.0), (744.0, 316.0)] {
+            let d = sheet_detents(h, top, bar + keyboard);
+            assert!(d[0] <= d[1] && d[1] <= d[2], "{h}: {d:?}");
+            assert!(h - bar - keyboard - d[2] >= top || d[2] == DETENTS[0], "{h} {keyboard}: the sheet's top under the bars: {d:?}");
+            for at in d {
+                assert_eq!(sheet_rest(at, d), at, "{h}: left at {at}, kept");
+            }
+        }
+        // 603 × 744 and 402 × 852 as before: at half from the start.
+        assert_eq!(sheet_rest(DETENTS[1], sheet_detents(744.0, top, bar)), 744.0 * 0.45);
+        assert_eq!(sheet_rest(DETENTS[1], sheet_detents(852.0, top, bar)), 852.0 * 0.45);
+        // Made shorter: half stays half, never moved or left there at a taller window; the tallest stays the tallest.
+        for h in [360.0_f32, 587.0, 390.0] {
+            let d = sheet_detents(h, top, bar);
+            assert_eq!(sheet_rest(DETENTS[1], d), d[1], "{h}: never moved");
+            assert_eq!(sheet_rest(744.0 * 0.45, d), d[1], "{h}: left at half at 744");
+            assert_eq!(sheet_rest(sheet_detents(744.0, top, bar)[2], d), d[2], "{h}: left at the tallest");
+            assert_eq!(sheet_rest(DETENTS[0], d), DETENTS[0], "{h}: the peek");
+        }
+    }
 
     /// The iPad seen on 2026-12-18: 1133 × 744 pt across, the Chinese keyboard from y = 316. The rename alert keeps
     /// to the 316 pt above it, its field and answers there; upright with no keyboard it is centred as before; and on
@@ -2664,11 +2878,79 @@ mod tests {
             "image": "data:image/png;base64,QUJD",
             "updatedAt": 17
         });
-        let words = words_of(&meeting);
-        assert!(words.contains("weekly sync"));
-        assert!(words.contains("上线 beta"));
-        assert!(words.contains("launch plan"));
-        assert!(!words.contains("speaker"), "field names are not what was said");
-        assert!(!words.contains("base64"), "pictures are not searched");
+        assert!(says(&meeting, "weekly sync"));
+        assert!(says(&meeting, "上线 beta"));
+        assert!(says(&meeting, "launch plan"));
+        assert!(!says(&meeting, "speaker"), "field names are not what was said");
+        assert!(!says(&meeting, "base64"), "pictures are not searched");
+    }
+
+    /// Found on a 216-line meeting: 第048项 did not find 第 048 项. Spaces and case aside, in one line or label alone.
+    #[test]
+    fn words_are_found_spaces_and_case_aside_in_one_string_alone() {
+        assert!(holds_words("第 048 项：检查", "第048项"));
+        assert!(holds_words("第048项", "第 048 项"));
+        assert!(holds_words("We ship BETA", "ship beta"));
+        assert!(!holds_words("第 047 项", "第048项"));
+        assert!(!holds_words("anything", "   "));
+        let meeting = serde_json::json!({ "lines": [{ "text": "最后是第" }, { "text": "048 项" }] });
+        assert!(!says(&meeting, "第048项"), "not across two lines");
+    }
+
+    /// The other pages' answer holds only for the meeting, changes and page it was read at: the search moving on
+    /// (another meeting with as many pages, on the same page) drops it, and so does a change or another page.
+    #[test]
+    fn the_other_pages_are_read_again_when_anything_moves() {
+        let read_for_a = Some((7, 1, true));
+        assert_eq!(pages_said(read_for_a, 7, 1), Some(true), "the same meeting as it was: kept");
+        assert_eq!(pages_said(read_for_a, 8, 1), None, "changed since");
+        assert_eq!(pages_said(read_for_a, 7, 0), None, "on another page");
+        // Meeting B opened with the words kept: the search's key moved, which drops what was read for A.
+        let dropped = None;
+        assert_eq!(pages_said(dropped, 7, 1), None);
+    }
+
+    /// Found on the iPad: a meeting came up for words only its history kept, a line since deleted, or its own id
+    /// (qa-ex217). Only what is seen is searched: lines still there, as heard and who said them, the title, the
+    /// summary and every page's labels.
+    #[test]
+    fn only_what_is_seen_is_searched() {
+        let meeting = serde_json::json!({
+            "id": "qa-ex217",
+            "title": "周会",
+            "summary": "定了发布日",
+            "lines": [
+                { "id": "l-qa-ex217", "speaker": "老李", "text": "改过的", "heard": { "text": "第 048 项原话", "speaker": "说话人 2" } },
+                { "text": "删掉的那句", "deleted": true },
+                { "text": "并进去的那句", "mergedInto": "l1" }
+            ],
+            "graph": { "nodes": [{ "id": "n-qa-ex217", "label": "本页标签" }] },
+            "pages": [{ "graph": { "nodes": [{ "id": "n2", "label": "第二页标签" }] }, "steps": [{ "ops": "藏在步骤里" }], "underlay": "data:image/png;base64,QUJD" }],
+            "history": [{ "text": "只在历史里" }],
+            "steps": [{ "ops": "也在步骤里" }]
+        });
+        for said in ["周会", "发布日", "改过的", "第048项原话", "老李", "说话人2", "本页标签", "第二页标签"] {
+            assert!(says(&meeting, said), "{said}");
+        }
+        for unseen in ["qa-ex217", "删掉的", "并进去", "只在历史里", "步骤里", "base64", "speaker", "label"] {
+            assert!(!says(&meeting, unseen), "{unseen}");
+        }
+        assert!(lines_say(meeting["lines"].as_array().unwrap(), "改过"));
+        assert!(!lines_say(meeting["lines"].as_array().unwrap(), "删掉"));
+    }
+
+    /// Opened from that search: at the line saying it (as now, else as heard; not deleted), and the label saying it;
+    /// never the first line in its place, and nothing for nothing searched for or what only the title says.
+    #[test]
+    fn an_opened_meeting_is_shown_where_its_words_are() {
+        let mut lines: Vec<serde_json::Value> = (0..216).map(|i| serde_json::json!({ "text": format!("第 {i:03} 项") })).collect();
+        let labels = [("n1", "第 047 项"), ("n2", "第 048 项 跟进")];
+        assert_eq!(words_found(&lines, labels, "第048项"), (Some(48), Some("n2".to_string())));
+        assert_eq!(words_found(&lines, labels, "第 048 项"), (Some(48), Some("n2".to_string())));
+        assert_eq!(words_found(&lines, labels, "第999项"), (None, None), "said nowhere: no first line in its place");
+        assert_eq!(words_found(&lines, labels, "  "), (None, None));
+        lines[48]["deleted"] = serde_json::json!(true);
+        lines[100] = serde_json::json!({ "text": "改过的", "heard": { "text": "第048项 原话" } });
+        assert_eq!(words_found(&lines, [], "第048项").0, Some(100), "deleted: not there; as heard, where it was said");
     }
 }

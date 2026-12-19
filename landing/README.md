@@ -28,7 +28,7 @@ content and its metadata are in the HTML without JavaScript; the WebAssembly ani
 
 1. **Opening** — two columns on a wide screen. On the left the headline in the display face with its red italic
    second line, one sentence, three checks (no account, no bot, audio stays on your computer), the downloads and a
-   fine line ("Free during beta · iPad in TestFlight"). On the right **the live board**: the app's window drawing a
+   fine line ("Free to download · iPad in TestFlight"). On the right **the live board**: the app's window drawing a
    six-sentence meeting with its transcript (`board.rs`); its board scales to the window's width, and the draft of
    the sentence being said sits under the board's lower edge. Behind both, the stroke field: short words in the
    languages Alcyo hears, writing themselves in stroke order (`crates/site/src/field.rs`): a few sharp words in
@@ -39,8 +39,7 @@ content and its metadata are in the HTML without JavaScript; the WebAssembly ani
    does**, five cards, two of them with still boards and one with the "circle, then say it" figure; **away from the
    window**, four cards with small HTML/CSS drawings (the floating board, the menu bar or tray, Picture in Picture and
    the Lock Screen); **local-first**,
-   four promises; a **comparison** teaser that leads to `/compare`; **iPad**, with where the app is (TestFlight, then
-   the App Store); **downloads**, three equal cards with the visitor's system first and marked (`lib.rs` tells it
+   four promises; a **comparison** teaser that leads to `/compare`; **iPad**, with where the app is (in TestFlight); **downloads**, three equal cards with the visitor's system first and marked (`lib.rs` tells it
    from the browser; an iPad gets the iPad's line first instead), and a bar of what the first start fetches;
    **FAQ**; and a closing frame with a second stroke field. A comment marks where measured numbers return once they are reviewed.
 
@@ -74,7 +73,7 @@ the page at a moment, for screenshots.
 
 The App Store badge is Apple's own artwork, unmodified (`crates/site-gen/pages/icons/app-store-badge.svg`). Apple
 allows it only for a live listing, so until the iPad app is listed the iPad section shows its status instead (in
-TestFlight now, the App Store next); set `APP_STORE` and the section shows the badge, linked to the listing, and
+TestFlight now); set `APP_STORE` and the section shows the badge, linked to the listing, and
 the page's other mentions of the iPad follow. The board model's download size on the page and in the FAQ is the
 default model's, from the app's own catalog (`crates/models`).
 

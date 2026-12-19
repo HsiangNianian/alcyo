@@ -18,6 +18,7 @@ header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 16px;
 #meta{color:var(--muted);font-size:12px;white-space:nowrap}
 #status{font-size:12px;white-space:nowrap;color:var(--muted)}#status.on{color:#b3261e}#status.on::before{content:"● "}
 #pages{margin-left:auto;display:flex;gap:4px;overflow-x:auto;flex-shrink:0;max-width:50%}
+#look{flex-shrink:0}#look[hidden]{display:none}
 main{display:flex;flex-direction:column;min-width:0;min-height:0}
 #board{flex:1;min-height:0;width:100%;display:block;background:var(--paper);touch-action:none;cursor:grab}
 #bar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--line)}
@@ -42,11 +43,15 @@ aside p{margin:2px 0}
 @keyframes w{from{stroke-dashoffset:var(--length)}to{stroke-dashoffset:0}}
 @media (prefers-reduced-motion:reduce){.w{animation:none;stroke-dashoffset:0}}
 @media (max-width:800px){#app{grid-template:48px minmax(0,3fr) minmax(0,2fr)/minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--line)}#meta{display:none}}
+@media (max-width:600px){#bar{flex-wrap:wrap;row-gap:4px}#seek{order:-1;flex:1 0 100%}#time{margin-right:auto}}
+@media (pointer:coarse){#bar button{min-height:44px;min-width:44px}#seek{height:44px}}
+@media (pointer:coarse){#look,#pages button{min-height:44px}}
+@media (max-width:480px){header{padding:0 8px;gap:6px}#pages{max-width:34%}#pages button{min-height:44px}#look{padding:2px 8px}#bar{padding:8px;column-gap:6px}#bar button{padding:2px 6px}}
 </style>
 </head>
 <body>
 <div id="app">
-<header><span id="title"></span><span id="meta"></span><span id="status" hidden></span><nav id="pages"></nav></header>
+<header><span id="title"></span><span id="meta"></span><span id="status" hidden></span><nav id="pages"></nav><button id="look" type="button" aria-pressed="false" hidden></button></header>
 <main>
 <svg id="board" xmlns="http://www.w3.org/2000/svg" role="img"><g id="sheet"></g><g id="under" style="mix-blend-mode:multiply"></g><g id="ink"></g></svg>
 <div id="bar"><button id="toggle" type="button"></button><input id="seek" type="range" min="0" step="1"><span id="time"></span><button id="speed" type="button"></button><button id="end" type="button"></button></div>
@@ -181,6 +186,7 @@ aside p{margin:2px 0}
       inkLayer.replaceChildren(); underLayer.replaceChildren(); shown = new Map(); pictures = new Map()
       for (const index of want) drawPiece(index)
     }
+    if (following) lookAtStep()
   }
 
   function waitBefore(step) {
@@ -189,6 +195,89 @@ aside p{margin:2px 0}
     if (step <= 0) return 300
     const gap = step < frames.length - 1 ? frames[step + 1].t - frames[step].t : 0
     return Math.min(Math.max(gap, 900), 3000) / speed
+  }
+
+  /* Following the steps on a board too big to read whole: each step's new writing shown at the app's reading size,
+     the rest of the board around it. Offered only for a long board with no page under it, not shared live, whose
+     whole view leaves its writing too small; chosen, it follows playing and the slider until the board is moved by
+     hand or another board is turned to; Whole board goes back to the whole view. A turned screen (a resize) frames
+     the step again while it is followed; a board moved by hand is left where it was put. */
+  const READABLE = 0.9, LEAST = 0.75, MARGIN = 12
+  let following = false
+  /* Each piece of a board new at its frame: one whose drawing no earlier frame showed. A row moved down is a piece
+     put somewhere else with a drawing already shown, so it is not new; worked out once for a board, when asked. */
+  const freshOf = new WeakMap()
+  function fresh(b) {
+    if (freshOf.has(b)) return freshOf.get(b)
+    const seen = new Set(), out = b.frames.map((f) => f.p.filter((i) => { const s = b.pieces[i][3]; if (seen.has(s)) return false; seen.add(s); return true }))
+    freshOf.set(b, out)
+    return out
+  }
+  function canFollow() {
+    const b = board(), rect = svg.getBoundingClientRect()
+    if (LIVE || b.page || b.frames.length < 2 || !b.pieces.length || !rect.width || !rect.height) return false
+    return Math.min(rect.width / b.box[2], rect.height / b.box[3]) < READABLE / 2
+  }
+  /* The latest new writing still on the board, from the few pieces it is: each piece's box in board coordinates,
+     with how much writing it holds for its height (strokes over height: a long dashed frame round other things is
+     tall and has few, a line of words is short and has many). */
+  function stepPieces() {
+    const all = fresh(board())
+    for (let f = at; f >= 1; f--) {
+      const found = []
+      for (const i of all[f]) {
+        const group = shown.get(i)
+        if (!group) continue
+        const piece = board().pieces[i], r = group.getBBox()
+        found.push({ box: [piece[4] + r.x, piece[5] + r.y, r.width, r.height], dense: strokesOf(piece).length / Math.max(1, r.height) })
+      }
+      if (found.length) return found
+    }
+    return null
+  }
+  /* The view showing `box` whole with MARGIN round it, at the reading size or as much smaller as it needs, down to
+     LEAST; none when even that is too small. */
+  function framing(box, rect) {
+    const k = Math.min(READABLE, (rect.width - 2 * MARGIN) / box[2], (rect.height - 2 * MARGIN) / box[3])
+    if (!(k >= LEAST)) return null
+    const w = rect.width / k, h = rect.height / k
+    return [box[0] + box[2] / 2 - w / 2, box[1] + box[3] / 2 - h / 2, w, h]
+  }
+  /* The step's new writing all together when it fits; else the piece of it with the most writing for its height,
+     never a far-reaching frame; else that piece from its top left at LEAST. */
+  function lookAtStep() {
+    const found = stepPieces(), rect = svg.getBoundingClientRect()
+    if (!found || !rect.width || !rect.height) return
+    const all = found.reduce((a, p) => [Math.min(a[0], p.box[0]), Math.min(a[1], p.box[1]), Math.max(a[2], p.box[0] + p.box[2]), Math.max(a[3], p.box[1] + p.box[3])], [Infinity, Infinity, -Infinity, -Infinity])
+    const anchor = found.reduce((a, p) => (p.dense > a.dense ? p : a)).box
+    view = framing([all[0], all[1], all[2] - all[0], all[3] - all[1]], rect) || framing(anchor, rect) || [anchor[0] - MARGIN / LEAST, anchor[1] - MARGIN / LEAST, rect.width / LEAST, rect.height / LEAST]
+    showView(true)
+  }
+  /* What the button says is what it does: with the view the whole board, Follow this step; followed or moved by
+     hand, Whole board. Written only when it changes. */
+  let says = ''
+  function sayLook() {
+    const text = following || view ? W.whole : W.look
+    if (text + following === says) return
+    says = text + following
+    $('look').textContent = text
+    $('look').setAttribute('aria-pressed', String(following))
+  }
+  /* Offered to follow on a board too big to read whole; on any board moved or zoomed by hand (a short one, one
+     frame, one with a page under it, a live one), as Whole board, which puts it back as it was, and then goes again
+     where following is not offered. */
+  function showLook() {
+    const offered = canFollow()
+    if (!offered && following) { following = false; view = null; showView(true) }
+    $('look').hidden = !offered && !view
+    sayLook()
+  }
+  /* The board moved or zoomed by hand, from following or the whole view: it stays where it is put, followed no more,
+     and Whole board is there to put it back. Nothing is measured, however often the pointer moves. */
+  function moved() {
+    following = false
+    if ($('look').hidden) $('look').hidden = false
+    sayLook()
   }
 
   /* The view, once a frame however many wheel or drag events came in it; at once when the board changes. */
@@ -244,25 +333,30 @@ aside p{margin:2px 0}
     return Math.max(...DATA.boards.map((b) => b.frames[b.frames.length - 1].s || 0))
   }
 
+  /* With sound, the slider is the sound's time; without, it moves step by step, and says which step of how many:
+     the steps' own times can be a night apart (a word changed the next day), which the replay never waits out. */
   function showBar() {
+    $('toggle').textContent = playing ? W.pause : W.play
+    $('speed').textContent = speed + '×'
+    $('speed').setAttribute('aria-label', W.speed.replace('{}', speed))
+    showLook()
     if (sound) {
       const whole = length()
       $('bar').hidden = false
       seekBar.max = Math.round(whole * 10)
       seekBar.value = Math.round(sound.currentTime * 10)
-      $('toggle').textContent = playing ? W.pause : W.play
-      $('speed').textContent = speed + '×'
-      $('time').textContent = clock(sound.currentTime * 1000) + ' / ' + clock(whole * 1000)
+      const now = clock(sound.currentTime * 1000), all = clock(whole * 1000)
+      $('time').textContent = now + ' / ' + all
+      seekBar.setAttribute('aria-valuetext', W.timeOf.replace('{now}', now).replace('{all}', all))
       return
     }
-    const frames = board().frames, n = total()
+    const n = total()
     $('bar').hidden = n === 0
     seekBar.max = n
     seekBar.value = at
-    $('toggle').textContent = playing ? W.pause : W.play
-    $('speed').textContent = speed + '×'
-    const first = n ? frames[1].t : 0
-    $('time').textContent = clock(at ? frames[at].t - first : 0) + ' / ' + clock(n ? frames[n].t - first : 0)
+    const which = W.steps.replace('{at}', at).replace('{n}', n)
+    $('time').textContent = which
+    seekBar.setAttribute('aria-valuetext', which)
   }
 
   /* The board in view at this moment of the sound: the one the last step heard was on, as far as it had got. */
@@ -285,6 +379,7 @@ aside p{margin:2px 0}
       page = on
       at = reached
       view = null
+      following = false
       showAll()
     } else if (reached !== at) {
       const step = !jumped && reached === at + 1
@@ -359,6 +454,7 @@ aside p{margin:2px 0}
     at = total()
     playing = false
     view = null
+    following = false
     clearTimeout(timer)
     showAll()
   }
@@ -405,6 +501,7 @@ aside p{margin:2px 0}
     const x = b[0] + (b[2] - rect.width * scale) / 2 + (cx - rect.left) * scale
     const y = b[1] + (b[3] - rect.height * scale) / 2 + (cy - rect.top) * scale
     view = [x - (x - b[0]) * factor, y - (y - b[1]) * factor, b[2] * factor, b[3] * factor]
+    moved()
     showView()
   }
   svg.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.0015), e.clientX, e.clientY) }, { passive: false })
@@ -419,6 +516,7 @@ aside p{margin:2px 0}
       const b = (view || board().box).slice(), rect = svg.getBoundingClientRect()
       const scale = Math.max(b[2] / rect.width, b[3] / rect.height)
       view = [b[0] - (e.clientX - last[0]) * scale, b[1] - (e.clientY - last[1]) * scale, b[2], b[3]]
+      moved()
       showView()
     } else if (touches.size === 2) {
       const [a, c] = [...touches.values()], apart = Math.hypot(a[0] - c[0], a[1] - c[1])
@@ -446,6 +544,12 @@ aside p{margin:2px 0}
     sound.addEventListener('loadedmetadata', showBar)
   }
   $('toggle').addEventListener('click', toggle)
+  $('look').addEventListener('click', () => {
+    if (following || view) { following = false; view = null; showView(true) }
+    else { following = true; lookAtStep() }
+    showLook()
+  })
+  addEventListener('resize', () => { if (following) lookAtStep(); showLook() })
   $('end').addEventListener('click', toEnd)
   $('speed').addEventListener('click', () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; if (sound) sound.playbackRate = speed; showBar(); schedule() })
   seekBar.addEventListener('input', () => (sound ? hear(Number(seekBar.value) / 10) : seek(Number(seekBar.value), true, true)))
@@ -467,6 +571,7 @@ aside p{margin:2px 0}
   $('lines-title').textContent = W.transcript
   $('count').textContent = W.count.replace('{}', DATA.lines.filter((l) => !l.m).length)
   svg.setAttribute('aria-label', W.board)
+  seekBar.setAttribute('aria-label', W.position)
   if (DATA.note) { $('note').hidden = false; $('note').textContent = DATA.note }
   function showPages() {
     $('pages').replaceChildren()
@@ -531,6 +636,7 @@ aside p{margin:2px 0}
     stream.addEventListener('lines', (e) => { parts.lines = JSON.parse(e.data) })
     stream.addEventListener('meeting', (e) => {
       const m = JSON.parse(e.data)
+      if (typeof m.paper === 'string' && /^#[0-9a-f]{6}$/i.test(m.paper)) document.documentElement.style.setProperty('--paper', m.paper)
       parts.boards.length = m.boards
       receive(Object.assign({}, m, { boards: parts.boards.slice(), lines: parts.lines }))
     })

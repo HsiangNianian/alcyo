@@ -9,7 +9,7 @@
 //!   Simplified Chinese shapes. The collection with every region's shapes cannot be used: macOS reads only the
 //!   first face of a font given from memory.
 //!
-//! The fonts the handwriting strokes were made from (Excalifont, Cascadia Code, Xiaolai, KanjiVG, Hanzi
+//! The fonts the handwriting strokes were made from (Excalifont, Cascadia Code, Xiaolai, Yozai, KanjiVG, Hanzi
 //! Writer) are not here: only the strokes derived from them ship, in the glyph pack.
 
 /// A font built into the program.

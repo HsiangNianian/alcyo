@@ -11,6 +11,30 @@ use std::sync::{Arc, Mutex};
 
 /// More saved people than this, and the new meeting's grid gives way to a search and a list.
 pub(super) const GRID_MOST: usize = 12;
+
+/// The iPad's "who is in this meeting" card at its widest.
+const WHO_W: f32 = 660.;
+
+/// Where the iPad's "who is in this meeting" card goes in a window of `w` by `h` whose safe area leaves `safe_top` and `safe_bottom`: centred, as
+/// wide as it is drawn or the window less its margins, never taller than what is left, its rows stacked once narrow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct WhoFit {
+    pub margin: f32,
+    pub top: f32,
+    pub bottom: f32,
+    pub card_w: f32,
+    pub max_h: f32,
+    pub pad: f32,
+    pub low: bool,
+    pub stack: bool,
+}
+
+pub(super) fn who_fit(w: f32, h: f32, safe_top: f32, safe_bottom: f32) -> WhoFit {
+    let margin: f32 = if w < 500. || h < 500. { 12. } else { 24. };
+    let (top, bottom) = (margin.max(safe_top + 8.), margin.max(safe_bottom + 8.));
+    let card_w = WHO_W.min(w - 2. * margin).max(0.);
+    WhoFit { margin, top, bottom, card_w, max_h: (h - top - bottom).max(0.), pad: if card_w < 420. { 18. } else { 28. }, low: h < 500., stack: card_w < 440. }
+}
 /// The most people not saved the stepper counts to.
 const OTHERS_MOST: usize = 8;
 
@@ -233,6 +257,11 @@ pub(super) struct Named {
 /// speaker of its own rather than being left without one, and its slot keeps that name for the voice that follows.
 /// `slots` holds the name each slot last had.
 ///
+/// The last speaker's name is only borrowed for a slot not yet named: shown for that sentence, but not written to the
+/// slot nor added to their speech, as nothing said it was them. Otherwise the slot kept it, and every later voice in
+/// it, however unlike, joined theirs (AISHELL-4: a new slot's first 1.07 s and 0.602 s). The slot is named by the
+/// first sentence its voice can tell: someone new, or the last speaker after all.
+///
 /// Short sentences say little about a voice, so a speaker the meeting named is renamed to a saved person later, all
 /// their lines with them: once a sentence of their slot is recognised as that person and the speaker's speech so far
 /// is more like that person than like anyone else ([`slot_was_theirs`]), or once they have said enough that all their
@@ -287,6 +316,8 @@ pub(super) fn name_speaker(live: &mut Live, people: &[Person], recognise: bool, 
         named.name = slot_name.clone();
         named.how = "slot";
     }
+    // Borrowed for a slot not yet named (a named one went by its name above): for this sentence only.
+    let borrowed = named.name.is_none() && last.is_some() && slot.is_some();
     if named.name.is_none() {
         named.name = last;
         named.how = "last speaker";
@@ -295,7 +326,7 @@ pub(super) fn name_speaker(live: &mut Live, people: &[Person], recognise: bool, 
         named.name = Some(alcyo_board::speakers::next_name(live.speakers().iter().map(String::as_str)));
         named.how = "new speaker";
     }
-    if let (Some(print), Some(name)) = (print, &named.name) {
+    if let (Some(print), Some(name), false) = (print, &named.name, borrowed) {
         live.add_heard(name, print, seconds);
     }
     if named.renamed.is_none() && !known.is_empty() {
@@ -306,7 +337,7 @@ pub(super) fn name_speaker(live: &mut Live, people: &[Person], recognise: bool, 
             *name = to.clone();
         }
     }
-    if let (Some(slot), Some(name)) = (slot, &named.name) {
+    if let (Some(slot), Some(name), false) = (slot, &named.name, borrowed) {
         slots.insert(slot, name.clone());
     }
     named
@@ -475,7 +506,7 @@ impl Workbench {
     }
 
     /// The new meeting's dialog: saved people to tick, how many others, and a way to import a recording instead.
-    pub(super) fn who_dialog(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn who_dialog(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let who = self.people.who.as_ref()?;
         let ipad = crate::platform::ipad_layout();
         let (ticked, exact, others) = (who.ticked.clone(), who.exact, who.others);
@@ -497,25 +528,38 @@ impl Workbench {
                 .justify_center()
                 .map(|d| if on { d.bg(rgb(p.accent)).text_color(rgb(p.paper)).child(icon("ipad/check").size(px(13.))) } else { d.border(px(1.5)).border_color(rgb(if theme::is_dark() { 0x5a_5a_5e } else { 0xc7_c7_cc })) })
         };
+        let size = window.viewport_size();
+        let safe = crate::platform::safe_area(window);
+        let fit = who_fit(f32::from(size.width), f32::from(size.height), f32::from(safe.top), f32::from(safe.bottom));
         let body: AnyElement = if empty {
-            // Nobody saved yet: one row saying what saving people does.
+            // Nobody saved yet: one row saying what saving people does; its button below the words once narrow.
             div()
                 .flex()
-                .items_center()
-                .gap(px(16.))
-                .p(px(22.))
+                .when(fit.stack, |d| d.flex_col().items_end())
+                .when(!fit.stack, |d| d.items_center())
+                .gap(px(if fit.stack { 12. } else { 16. }))
+                .p(px(if fit.stack { 16. } else { 22. }))
                 .rounded(px(18.))
                 .bg(well())
-                .child(div().flex_none().size(px(52.)).rounded_full().flex().items_center().justify_center().bg(rgb(p.surface)).text_color(rgb(p.muted)).child(icon("ipad/people").size(px(24.))))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
+                        .when(fit.stack, |d| d.w_full())
                         .flex()
-                        .flex_col()
-                        .gap(px(3.))
-                        .child(div().text_size(px(15.5)).font_weight(FontWeight::SEMIBOLD).child(t("ppl-none-saved")))
-                        .child(div().text_size(px(13.)).text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.5)).child(t("ppl-none-saved-hint"))),
+                        .items_center()
+                        .gap(px(if fit.stack { 12. } else { 16. }))
+                        .child(div().flex_none().size(px(if fit.stack { 40. } else { 52. })).rounded_full().flex().items_center().justify_center().bg(rgb(p.surface)).text_color(rgb(p.muted)).child(icon("ipad/people").size(px(if fit.stack { 20. } else { 24. }))))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(3.))
+                                .child(div().text_size(px(15.5)).font_weight(FontWeight::SEMIBOLD).child(t("ppl-none-saved")))
+                                .child(div().text_size(px(13.)).text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.5)).child(t("ppl-none-saved-hint"))),
+                        ),
                 )
                 .child(super::sheet::pill_button("who-add-people", t("ppl-add-people"), true, Some("person-plus")).on_click(cx.listener(|this, _, window, cx| {
                     this.people.who = None;
@@ -579,8 +623,9 @@ impl Workbench {
         };
         let others_row = div()
             .flex()
-            .items_center()
-            .gap(px(14.))
+            .when(fit.stack, |d| d.flex_col().items_start())
+            .when(!fit.stack, |d| d.items_center())
+            .gap(px(if fit.stack { 10. } else { 14. }))
             .px(px(18.))
             .py(px(14.))
             .rounded(px(16.))
@@ -589,6 +634,7 @@ impl Workbench {
                 div()
                     .flex_1()
                     .min_w_0()
+                    .when(fit.stack, |d| d.w_full())
                     .flex()
                     .flex_col()
                     .gap(px(2.))
@@ -626,33 +672,114 @@ impl Workbench {
                 this.people.who = None;
                 this.pick_recordings(window, cx);
             }));
-        let footer = div()
+        // Skip and Start stay at the card's foot, whatever scrolls above them; the summary above them once narrow.
+        let buttons = div()
+            .flex_none()
             .flex()
             .items_center()
             .gap(px(10.))
-            .pt(px(6.))
-            .child(div().flex_1().min_w_0().text_size(px(13.5)).text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.4)).child(rich(&self.who_summary(&ticked, exact, others))))
             .child(super::ipad_dialogs::pill("who-skip", t("ppl-skip"), Look::Plain, None).on_click(cx.listener(|this, _, _, cx| this.start_with_people(true, cx))))
             .child(super::ipad_dialogs::pill("who-start", t("ppl-start-meeting"), Look::Main, None).on_click(cx.listener(|this, _, _, cx| this.start_with_people(false, cx))));
+        let footer = div()
+            .flex_none()
+            .flex()
+            .when(fit.stack, |d| d.flex_col().items_end().gap(px(8.)))
+            .when(!fit.stack, |d| d.items_center().gap(px(10.)))
+            .px(px(fit.pad))
+            .pt(px(12.))
+            .pb(px(16.))
+            .border_t_1()
+            .border_color(rgb(p.line))
+            .child(div().flex_1().min_w_0().when(fit.stack, |d| d.w_full()).text_size(px(13.5)).text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.4)).child(rich(&self.who_summary(&ticked, exact, others))))
+            .child(buttons);
         let content = div()
             .flex()
             .flex_col()
             .gap(px(14.))
+            .px(px(fit.pad))
+            .pt(px(2.))
+            .pb(px(16.))
             .child(div().mt(px(-2.)).text_size(px(14.)).text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.5)).child(t("ppl-who-hint")))
             .child(body)
             .child(others_row)
-            .child(import)
-            .child(footer);
-        Some(self.r8_card("who", &t("ppl-who-title"), 660., Some(if empty { 260. } else { 150. }), content, |this, cx| {
-            this.people.who = None;
-            cx.notify();
-        }, cx))
+            .child(import);
+        let dark = theme::is_dark();
+        let head = div()
+            .flex_none()
+            .flex()
+            .items_start()
+            .gap(px(12.))
+            .pt(px(if fit.low { 14. } else { 22. }))
+            .pb(px(if fit.low { 0. } else { 4. }))
+            .px(px(fit.pad))
+            .child(div().flex_1().min_w_0().pt(px(2.)).text_size(px(if fit.low { 20. } else { 23. })).font_weight(FontWeight::BOLD).text_color(rgb(p.text)).child(t("ppl-who-title")))
+            .child(
+                div()
+                    .id(name_id("who", "close"))
+                    .flex_none()
+                    .size(px(34.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(well())
+                    .text_color(rgb(p.muted))
+                    .cursor_pointer()
+                    .child(icon("x").size(px(13.)))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.people.who = None;
+                        cx.notify();
+                    })),
+            );
+        // Centred in what the window leaves, never taller than that: only the middle scrolls.
+        let card = div()
+            .id(name_id("who", "card"))
+            .occlude()
+            .w(px(fit.card_w))
+            .max_h(px(fit.max_h))
+            .flex()
+            .flex_col()
+            .rounded(px(26.))
+            .overflow_hidden()
+            .bg(rgb(p.surface))
+            .shadow(vec![
+                BoxShadow { color: alpha(0, if dark { 0.6 } else { 0.24 }), offset: point(px(0.), px(24.)), blur_radius: px(70.), spread_radius: px(0.), inset: false },
+                BoxShadow { color: if dark { alpha(0xff_ff_ff, 0.1) } else { alpha(0, 0.08) }, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(0.5), inset: false },
+            ])
+            .on_click(|_, _, cx| cx.stop_propagation())
+            .child(head)
+            .child(div().id(name_id("who", "body")).flex_1().min_h_0().overflow_y_scroll().pt(px(8.)).child(content))
+            .child(footer)
+            .with_animation(name_id("who", "in"), gpui_kit::Animation::new(Duration::from_millis(240)).with_easing(|t: f32| 1. - (1. - t).powi(3)), |d, t| d.opacity(t).mt(px(16. * (1. - t))));
+        Some(
+            div()
+                .id(name_id("who", "veil"))
+                .occlude()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .pt(px(fit.top))
+                .pb(px(fit.bottom))
+                .px(px(fit.margin))
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(alpha(0, if dark { 0.5 } else { 0.22 }))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.people.who = None;
+                    cx.notify();
+                }))
+                .child(card)
+                .into_any_element(),
+        )
     }
 
     /// The iPad's Auto | Exactly, and the stepper beside it once exact.
     fn who_count_ipad(&self, exact: bool, others: usize, cx: &mut Context<Self>) -> gpui_kit::Div {
         let p = pal();
         let stepper = div()
+            .flex_none()
             .flex()
             .items_center()
             .h(px(36.))
@@ -690,11 +817,14 @@ impl Workbench {
                     cx.notify();
                 }))
         };
+        // On a narrow screen the stepper goes under Auto | Exactly rather than past the card's edge.
         div()
+            .max_w_full()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(10.))
-            .child(div().flex().p(px(2.)).gap(px(2.)).rounded(px(10.)).bg(if theme::is_dark() { alpha(0xff_ff_ff, 0.06) } else { alpha(0x76_76_80, 0.12) }).child(seg("who-auto", t("ppl-auto"), !exact, false)).child(seg("who-exact", t("ppl-exactly"), exact, true)))
+            .child(div().flex_none().flex().p(px(2.)).gap(px(2.)).rounded(px(10.)).bg(if theme::is_dark() { alpha(0xff_ff_ff, 0.06) } else { alpha(0x76_76_80, 0.12) }).child(seg("who-auto", t("ppl-auto"), !exact, false)).child(seg("who-exact", t("ppl-exactly"), exact, true)))
             .when(exact, |d| d.child(stepper))
     }
 
@@ -983,74 +1113,6 @@ impl Workbench {
             .items_center()
             .justify_center()
             .bg(alpha(0x11_11_11, if dark { 0.45 } else { 0.18 }))
-            .on_click(cx.listener(move |this, _, _, cx| close(this, cx)))
-            .child(card)
-            .into_any_element()
-    }
-
-    /// A card over the whole window on a dimmed veil, its title and a close button at the top. A tap on the veil
-    /// closes it.
-    pub(super) fn r8_card(&self, id: &'static str, title: &str, w: f32, top: Option<f32>, content: gpui_kit::Div, close: fn(&mut Self, &mut Context<Self>), cx: &mut Context<Self>) -> AnyElement {
-        let p = pal();
-        let dark = theme::is_dark();
-        let ipad = crate::platform::ipad_layout();
-        let card = div()
-            .id(name_id(id, "card"))
-            .occlude()
-            .w(px(w))
-            .max_w_full()
-            .max_h(gpui_kit::relative(0.9))
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .rounded(px(if ipad { 26. } else { 14. }))
-            .bg(rgb(p.surface))
-            .shadow(vec![
-                BoxShadow { color: alpha(0, if dark { 0.6 } else { 0.24 }), offset: point(px(0.), px(24.)), blur_radius: px(70.), spread_radius: px(0.), inset: false },
-                BoxShadow { color: if dark { alpha(0xff_ff_ff, 0.1) } else { alpha(0, 0.08) }, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(0.5), inset: false },
-            ])
-            .on_click(|_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .pt(px(26.))
-                    .px(px(28.))
-                    .child(div().text_size(px(if ipad { 23. } else { 19. })).font_weight(FontWeight::BOLD).text_color(rgb(p.text)).child(title.to_string()))
-                    .child(
-                        div()
-                            .id(name_id(id, "close"))
-                            .size(px(34.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .bg(well())
-                            .text_color(rgb(p.muted))
-                            .cursor_pointer()
-                            .child(icon("x").size(px(13.)))
-                            .on_click(cx.listener(move |this, _, _, cx| close(this, cx))),
-                    ),
-            )
-            .child(content.px(px(28.)).pb(px(20.)).pt(px(2.)))
-            .with_animation(name_id(id, "in"), gpui_kit::Animation::new(Duration::from_millis(240)).with_easing(|t: f32| 1. - (1. - t).powi(3)), |d, t| d.opacity(t).mt(px(16. * (1. - t))));
-        div()
-            .id(name_id(id, "veil"))
-            .occlude()
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .p(px(24.))
-            .flex()
-            .justify_center()
-            .map(|d| match top {
-                Some(top) => d.items_start().pt(px(top)),
-                None => d.items_center(),
-            })
-            .bg(alpha(0, if dark { 0.5 } else { 0.22 }))
             .on_click(cx.listener(move |this, _, _, cx| close(this, cx)))
             .child(card)
             .into_any_element()
@@ -2757,9 +2819,9 @@ impl Workbench {
     }
 
     /// Everything of the people's that goes over the window.
-    pub(super) fn people_overlays(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn people_overlays(&mut self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut out = vec![];
-        out.extend(self.who_dialog(cx));
+        out.extend(self.who_dialog(window, cx));
         out.extend(self.adding_sheet(cx));
         out.extend(self.save_as_sheet(cx));
         out.extend(self.recorder_sheet(cx));
@@ -3327,7 +3389,44 @@ impl Workbench {
         self.live.change_board(graph.clone(), memory.clone());
         self.ink.borrow_mut().open(&graph, &memory);
         let history: Vec<alcyo_board::graph::Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
+        alcyo_diag::set_meeting(Some(self.live.id()));
         self.session().open(graph, history);
+    }
+}
+
+#[cfg(test)]
+mod who_fit_tests {
+    use super::*;
+
+    #[test]
+    fn on_the_ipad_the_card_is_drawn_full_width_in_what_the_safe_area_leaves() {
+        let fit = who_fit(1133., 744., 24., 20.);
+        assert_eq!(fit, WhoFit { margin: 24., top: 32., bottom: 28., card_w: 660., max_h: 684., pad: 28., low: false, stack: false });
+    }
+
+    #[test]
+    fn the_card_stays_inside_the_window_and_its_safe_area_however_small() {
+        for (w, h) in [(1133., 744.), (744., 1133.), (1024., 768.), (600., 360.), (500., 300.), (375., 667.), (320., 480.)] {
+            for (top, bottom) in [(24., 20.), (0., 0.), (47., 34.)] {
+                let fit = who_fit(w, h, top, bottom);
+                assert!(fit.card_w > 0. && fit.card_w <= WHO_W && fit.card_w + 2. * fit.margin <= w, "{w}x{h}: {fit:?}");
+                assert!(fit.top >= top + 8. && fit.bottom >= bottom + 8. && fit.top >= fit.margin && fit.bottom >= fit.margin, "{w}x{h}: {fit:?}");
+                // All the height the margins leave, so the card's middle has room to scroll even in a small window.
+                assert_eq!(fit.top + fit.max_h + fit.bottom, h, "{w}x{h}: {fit:?}");
+                assert!(fit.max_h >= 200., "{w}x{h} safe {top}/{bottom}: {fit:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn small_windows_get_small_margins_and_narrow_cards_stack_their_rows() {
+        let phone = who_fit(375., 667., 24., 20.);
+        assert_eq!((phone.margin, phone.card_w, phone.pad, phone.stack, phone.low), (12., 351., 18., true, false));
+        let short = who_fit(600., 360., 24., 20.);
+        assert_eq!((short.margin, short.card_w, short.pad, short.stack, short.low), (12., 576., 28., false, true));
+        let tiny = who_fit(320., 480., 0., 0.);
+        assert_eq!((tiny.margin, tiny.card_w, tiny.pad, tiny.stack, tiny.low), (12., 296., 18., true, true));
+        assert!(!who_fit(1024., 768., 24., 20.).stack);
     }
 }
 
@@ -3375,6 +3474,33 @@ mod speaker_tests {
         fn speakers(&self) -> Vec<String> {
             self.live.lines.iter().map(|l| l["speaker"].as_str().unwrap_or("NONE").to_string()).collect()
         }
+    }
+
+    /// AISHELL-4, four people, 270 s (04e880f): slot 1's first words were 1.07 s, too short to start a voice, and
+    /// slot 2's 0.602 s had no voiceprint; both were given the last speaker, A, and each slot then kept A for every
+    /// later voice, however unlike (47/50 lines pure by slot, 30/50 by name). A name borrowed for a slot not yet
+    /// named is shown for that sentence only: it names no slot and adds nothing to that speaker's speech. A voice
+    /// long enough then gets a speaker of its own, and one that truly is the last speaker's still joins them.
+    #[test]
+    fn a_new_slots_first_words_borrow_the_last_name_for_themselves_only() {
+        let mut m = Meeting::new(vec![]);
+        assert_eq!(m.hear(Some(mix(&[(1, 1.0)])), 2.79, Some(0)).name.as_deref(), Some("A"));
+        let a_heard = m.live.heard();
+        let first = m.hear(Some(mix(&[(2, 1.0)])), 1.07, Some(1));
+        assert_eq!((first.name.as_deref(), first.how), (Some("A"), "last speaker"), "shown as the last speaker for now");
+        let unvoiced = m.hear(None, 0.602, Some(2));
+        assert_eq!((unvoiced.name.as_deref(), unvoiced.how), (Some("A"), "last speaker"));
+        assert_eq!((m.slots.get(&1), m.slots.get(&2)), (None, None), "a borrowed name names no slot");
+        assert_eq!(m.live.heard(), a_heard, "nor adds to that speaker's speech");
+        // The same new voice, long enough now: a speaker of their own, and the slot theirs from then on.
+        assert_eq!(m.hear(Some(mix(&[(2, 1.0)])), 2.4, Some(1)).name.as_deref(), Some("B"));
+        assert_eq!(m.slots.get(&1).map(String::as_str), Some("B"));
+        assert_eq!(m.hear(None, 0.5, Some(1)).name.as_deref(), Some("B"), "a named slot still names its short pieces");
+        assert_eq!(m.hear(Some(mix(&[(3, 1.0)])), 2.0, Some(2)).name.as_deref(), Some("C"));
+        // A, back in a slot new to them (a stream restarted): still A by voice, and the slot A's.
+        assert_eq!(m.hear(Some(mix(&[(1, 0.98), (4, 0.2)])), 1.8, Some(5)).name.as_deref(), Some("A"));
+        assert_eq!(m.slots.get(&5).map(String::as_str), Some("A"));
+        assert_eq!(m.speakers(), ["A", "A", "A", "B", "B", "C", "A"]);
     }
 
     #[test]

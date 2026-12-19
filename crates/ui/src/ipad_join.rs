@@ -14,10 +14,27 @@ pub(crate) struct Joining {
     meeting: u64,
     page: usize,
     before: Graph,
+    /// How many rows of the outline are shown, a page more each time the rest is tapped.
+    shown: usize,
 }
 
-/// The most of the outline shown: the rest is said as a count.
-const OUTLINE_ROWS: usize = 12;
+/// The rows of the outline shown at first, and each time the rest is tapped. Every row is there to be scrolled to in
+/// the alert's own words, its buttons below them and always in reach, so a second topic or the last note can be
+/// checked before the change is made; only an outline longer than this is laid out a page at a time, so a vast board
+/// does not lay out all its rows at once, and is read to its end by tapping for the rest.
+const OUTLINE_PAGE: usize = 200;
+
+/// Of an outline of `total` rows with `shown` asked for, how many are laid out, and how many are left to tap for.
+pub(crate) fn outline_cut(total: usize, shown: usize) -> (usize, usize) {
+    let laid = total.min(shown);
+    (laid, total - laid)
+}
+
+/// Whether the alert opens with its name field typing: not when a request already gave the name, so the keyboard does
+/// not cover the outline to check; tapping the field still edits it.
+pub(crate) fn types_name_first(given: Option<&str>) -> bool {
+    !given.is_some_and(|title| !title.trim().is_empty())
+}
 
 /// What is said when it cannot be made, as the key of the words.
 pub(crate) fn refused_key(why: &JoinRefused) -> &'static str {
@@ -38,13 +55,21 @@ impl Workbench {
         }
         // One thing of its own circled (a title with what is under it) is renamed: its name is there to change.
         let one = self.live.graph.own_roots(&ids).ok().filter(|r| r.len() == 1).and_then(|r| self.live.graph.nodes.iter().find(|n| n.id == r[0]).map(|n| n.label.clone()));
+        let typing = types_name_first(title.as_deref());
         self.join_title.update(cx, |state, cx| {
             state.set_value(title.or(one).unwrap_or_default(), window, cx);
-            state.focus(window, cx);
+            if typing {
+                state.focus(window, cx);
+            }
         });
+        // Named already: the keyboard goes and the board's focus holds the keys, which under the alert reach nothing
+        // but Escape (Workbench::ipad_card_up), so a Return or a space just after does not make it.
+        if !typing {
+            window.focus(&self.focus, cx);
+        }
         // Naming the topic, speech is the meeting's again.
         self.circle_voice = None;
-        self.join = Some(Joining { ids, meeting: self.session().meeting(), page: self.live.page(), before: self.live.graph.clone() });
+        self.join = Some(Joining { ids, meeting: self.session().meeting(), page: self.live.page(), before: self.live.graph.clone(), shown: OUTLINE_PAGE });
         cx.notify();
     }
 
@@ -68,7 +93,7 @@ impl Workbench {
         // this view has not been told of yet, and nothing circled may have moved meanwhile.
         let made = match self.live.graph.own_roots(&ids) {
             // One thing of its own: renamed, by its id.
-            Ok(roots) if roots.len() == 1 && !title.is_empty() => self.session().edit_if_same(&ids, &joining.before, &[Op::R(Ref::Id(roots[0].clone()), title)]),
+            Ok(roots) if roots.len() == 1 && !title.is_empty() => self.session().edit_if_same(&ids, &joining.before, &[Op::Spelled(Ref::Id(roots[0].clone()), title)]),
             _ => self.session().join_topic(&title, &ids, &joining.before).ok(),
         };
         let Some(graph) = made else {
@@ -98,7 +123,7 @@ impl Workbench {
         let outline = match &roots {
             Ok(r) if r.len() == 1 => {
                 let mut after = self.live.graph.clone();
-                after.apply(&[Op::R(Ref::Id(r[0].clone()), shown_title.to_string())]);
+                after.apply(&[Op::Spelled(Ref::Id(r[0].clone()), shown_title.to_string())]);
                 Ok(after.outline(&r[0]))
             }
             _ => self.live.graph.join_preview(shown_title, &joining.ids),
@@ -115,9 +140,11 @@ impl Workbench {
         let count = roots.as_ref().map_or(0, Vec::len);
         let enabled = why.is_none();
         let rows = outline.unwrap_or_default();
-        let more = rows.len().saturating_sub(OUTLINE_ROWS);
-        let shown = rows.into_iter().take(OUTLINE_ROWS).map(|(depth, label)| {
+        let (laid, more) = outline_cut(rows.len(), joining.shown);
+        let shown = rows.into_iter().take(laid).map(|(depth, label)| {
             div()
+                // Its own height in the scroll, never squeezed to fit (its overflow would let it).
+                .flex_none()
                 .pl(px(depth as f32 * 14.0))
                 .overflow_hidden()
                 .whitespace_nowrap()
@@ -161,9 +188,17 @@ impl Workbench {
                     .pt(px(20.))
                     .pb(px(16.))
                     .child(div().text_center().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(t(if rename { "join-rename-title" } else { "join-title" })))
-                    .child(div().text_center().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(p.muted)).child(format!("{} {}", ta!("join-count", n = count), t(if rename { "join-rename-message" } else { "join-message" }))))
+                    .child(div().text_center().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(p.muted)).child(alert_message(rename, count)))
                     .child(div().w_full().h(px(34.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().child(crate::scribble::field(&self.join_title, Input::new(&self.join_title).appearance(false)))))
-                    .child(div().flex().flex_col().gap(px(3.)).pt(px(4.)).children(shown).when(more > 0, |d| d.child(div().text_size(px(12.)).text_color(rgb(p.faint)).child(ta!("join-more", n = more)))))
+                    .child(div().flex_none().flex().flex_col().gap(px(3.)).pt(px(4.)).children(shown).when(more > 0, |d| {
+                        // The rest, a page at a time, in the same scroll.
+                        d.child(div().id("join-more").flex_none().min_h(px(44.)).flex().items_center().text_size(px(13.)).text_color(rgb(p.accent)).cursor_pointer().child(ta!("join-more", n = more)).on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(joining) = this.join.as_mut() {
+                                joining.shown += OUTLINE_PAGE;
+                            }
+                            cx.notify();
+                        })))
+                    }))
                     .when_some(why, |d, why| d.child(div().text_size(px(13.)).text_color(rgb(p.warning)).child(why))),
             )
             .child(
@@ -205,6 +240,16 @@ impl Workbench {
     }
 }
 
+/// What the alert says under its title. One thing circled, a line or a title with what is under it, has only its own
+/// name changed: said as that alone. Two or more are made one topic: how many, then what that does.
+fn alert_message(rename: bool, count: usize) -> String {
+    if rename {
+        t("join-rename-message").to_string()
+    } else {
+        format!("{} {}", ta!("join-count", n = count), t("join-message"))
+    }
+}
+
 fn shade(a: f32) -> gpui_kit::Hsla {
     let mut c: gpui_kit::Hsla = rgb(0).into();
     c.a = a;
@@ -213,7 +258,7 @@ fn shade(a: f32) -> gpui_kit::Hsla {
 
 #[cfg(test)]
 mod tests {
-    use super::refused_key;
+    use super::{alert_message, outline_cut, refused_key, types_name_first, OUTLINE_PAGE};
     use alcyo_board::graph::JoinRefused;
 
     /// Every reason it cannot be made is said, in words of its own.
@@ -226,5 +271,43 @@ mod tests {
         for key in ["join-title", "join-message", "join-apply", "join-placeholder", "join-changed", "ipad-join", "join-rename-title", "join-rename-message", "join-rename-apply"] {
             assert_ne!(crate::i18n::t(key), key);
         }
+    }
+
+    /// One thing circled is only renamed, and the alert says just that, never that a lone line is a title with
+    /// things under it, nor how many were circled; two or more still say how many, and that they are made one topic.
+    #[test]
+    fn a_rename_says_only_that_its_name_changes() {
+        let one = alert_message(true, 1);
+        assert_eq!(one, crate::i18n::t("join-rename-message"));
+        assert!(!one.contains(&*crate::ta!("join-count", n = 1)), "{one}");
+        let two = alert_message(false, 2);
+        assert_eq!(two, format!("{} {}", crate::ta!("join-count", n = 2), crate::i18n::t("join-message")));
+        assert!(!two.contains(&*crate::i18n::t("join-rename-message")), "{two}");
+    }
+
+    /// Found on an iPad mini 6 in landscape: a request that named the topic opened the alert typing, and the
+    /// keyboard left one row of its outline in view.
+    #[test]
+    fn a_name_given_is_checked_not_typed() {
+        assert!(!types_name_first(Some("出门准备")), "named by the request: the outline, no keyboard");
+        assert!(types_name_first(None), "the card's button, a spoken merge, a rename: the name typed at once");
+        assert!(types_name_first(Some("  ")), "a name of nothing is no name");
+    }
+
+    /// Found on 34 boards of the Eval: a 17-row outline cut at 12 hid the second topic (row 15) and the note to check
+    /// (row 17) behind "5 more". Now every row of such an outline is laid out; only past a page is the rest tapped for,
+    /// until none is left.
+    #[test]
+    fn an_outline_is_shown_whole_or_a_page_at_a_time() {
+        assert_eq!(outline_cut(17, OUTLINE_PAGE), (17, 0), "the Eval's 17 rows, all of them");
+        assert_eq!(outline_cut(0, OUTLINE_PAGE), (0, 0));
+        let total = 2 * OUTLINE_PAGE + 5;
+        let mut shown = OUTLINE_PAGE;
+        let mut seen = vec![outline_cut(total, shown)];
+        while seen.last().unwrap().1 > 0 {
+            shown += OUTLINE_PAGE;
+            seen.push(outline_cut(total, shown));
+        }
+        assert_eq!(seen, [(OUTLINE_PAGE, OUTLINE_PAGE + 5), (2 * OUTLINE_PAGE, 5), (total, 0)], "tapped for twice, all of it");
     }
 }
