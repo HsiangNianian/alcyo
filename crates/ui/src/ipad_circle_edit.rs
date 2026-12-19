@@ -263,7 +263,7 @@ impl Workbench {
             // A name and a note typed as such are written as typed: no one is named from them, as from what was said.
             Request::Typed(Typed::Rename(name)) => {
                 match self.live.graph.own_roots(&pointed) {
-                    Ok(roots) if roots.len() == 1 => self.circle_edit_preview(vec![Op::R(Ref::Id(roots[0].clone()), name)], cx),
+                    Ok(roots) if roots.len() == 1 => self.circle_edit_preview(vec![Op::Spelled(Ref::Id(roots[0].clone()), name)], cx),
                     _ => self.circle_edit_failed("circle-edit-rename-one", cx),
                 }
                 return;

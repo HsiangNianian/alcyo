@@ -93,7 +93,7 @@ impl Workbench {
         // this view has not been told of yet, and nothing circled may have moved meanwhile.
         let made = match self.live.graph.own_roots(&ids) {
             // One thing of its own: renamed, by its id.
-            Ok(roots) if roots.len() == 1 && !title.is_empty() => self.session().edit_if_same(&ids, &joining.before, &[Op::R(Ref::Id(roots[0].clone()), title)]),
+            Ok(roots) if roots.len() == 1 && !title.is_empty() => self.session().edit_if_same(&ids, &joining.before, &[Op::Spelled(Ref::Id(roots[0].clone()), title)]),
             _ => self.session().join_topic(&title, &ids, &joining.before).ok(),
         };
         let Some(graph) = made else {
@@ -123,7 +123,7 @@ impl Workbench {
         let outline = match &roots {
             Ok(r) if r.len() == 1 => {
                 let mut after = self.live.graph.clone();
-                after.apply(&[Op::R(Ref::Id(r[0].clone()), shown_title.to_string())]);
+                after.apply(&[Op::Spelled(Ref::Id(r[0].clone()), shown_title.to_string())]);
                 Ok(after.outline(&r[0]))
             }
             _ => self.live.graph.join_preview(shown_title, &joining.ids),
