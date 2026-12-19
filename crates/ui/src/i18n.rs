@@ -455,9 +455,11 @@ mod tests {
         let text = |source: &str, id: &str| source.lines().find_map(|l| l.strip_prefix(&format!("{id} = ")).map(str::to_string));
         for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
             assert!(text(source, "import-recording-unreadable").is_some_and(|t| t.contains("WAV")), "{code}");
+            // On an iPad card, short: the failure and WAV in a line a narrow card shows whole.
+            assert!(text(source, "home-import-unreadable").is_some_and(|t| t.contains("WAV") && t.chars().count() <= 30), "{code}: home-import-unreadable");
             assert!(text(source, "imp-failed").is_some_and(|t| t.contains("{ $name }") && t.contains("{ $error }")), "{code}: imp-failed");
             if *code != "en" {
-                for id in ["import-recording-unreadable", "imp-failed"] {
+                for id in ["import-recording-unreadable", "imp-failed", "home-import-unreadable"] {
                     assert_ne!(text(source, id), text(SOURCES[ENGLISH], id), "{code}: {id} is English");
                 }
             }

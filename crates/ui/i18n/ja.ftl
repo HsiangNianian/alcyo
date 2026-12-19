@@ -275,6 +275,7 @@ could-not-be-read-and = 読み込めませんでした。ファイルはその�
 lib-import-failed = インポートに失敗しました
 lib-import-failed-why = インポートに失敗しました：{ $error }
 import-recording-unreadable = この録音を読み込めません。再生できるか確認するか、WAV に変換してもう一度お試しください。
+home-import-unreadable = 読み込めません · WAVで再試行
 imp-failed = { $name } をインポートできませんでした：{ $error }
 delete-this-pinned-meeting = 固定した会議を削除しますか？
 unpin = 固定を解除
