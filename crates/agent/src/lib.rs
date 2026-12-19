@@ -1127,6 +1127,36 @@ fn only_when_or_where(label: &str) -> bool {
 }
 
 /// Preserve the existing action when a partial update comes back as a short replacement label.
+/// A group the line names ("…都是安全保障，记在同一个主题下") whose members the board shows in different ways: a box
+/// of a diagram is framed, a topic boxed on its own, a line of text shows nothing (board_layout::group_shows). Drawn,
+/// it frames one of them and reads as if the rest were not in it. In its place, the clause of the line that names
+/// the group, as said, as a note; nothing on the board is moved, joined or grouped. A group whose members all show
+/// alike, one the line does not name, or a clause that cannot be written whole, is left as the model wrote it.
+fn visible_groups(ops: &str, said: &str, graph: &Graph) -> String {
+    use alcyo_board::board_layout::{is_diagram, is_head};
+    if !ops.lines().any(|line| line.trim_start().starts_with("G ")) {
+        return ops.to_string();
+    }
+    let mut after = graph.clone();
+    after.apply(&parse_ops(ops));
+    let written = |text: &str| ops.lines().chain(graph.nodes.iter().map(|n| n.label.as_str())).any(|other| compact(other).contains(&compact(text)));
+    ops.lines()
+        .filter_map(|line| {
+            let Some(Op::G(name, _)) = parse_ops(line.trim_start()).pop() else { return Some(line.to_string()) };
+            let Some(group) = after.groups.iter().find(|g| alcyo_board::graph::norm(&g.label) == alcyo_board::graph::norm(&name)) else { return Some(line.to_string()) };
+            let mut looks: Vec<u8> = after.nodes.iter().filter(|n| n.group.as_deref() == Some(group.id.as_str())).map(|n| if is_head(&after, n) { 0 } else if is_diagram(&after, n) { 1 } else { 2 }).collect();
+            looks.sort_unstable();
+            looks.dedup();
+            let named = clauses(said).into_iter().find(|clause| compact(clause).contains(&compact(&name))).and_then(atomic);
+            match named {
+                Some(clause) if looks.len() > 1 => (!written(&clause)).then(|| format!("N 「{clause}」")),
+                _ => Some(line.to_string()),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn keep_action_details(ops: &str, said: &str, graph: &Graph) -> String {
     let words = said.to_ascii_lowercase();
     // Only words that say the rest stays: "还是" as often means "rather" ("还是改成周五小王来做吧"), and "改" opens
@@ -1444,7 +1474,7 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
         let ops = strip_thinking(message(&reply)?);
         let ops = if local {
             let grounded = grounded_attachments(&marks_said(ops, &next.text, graph, &next.pointing), &next.text, graph);
-            keep_action_details(&grounded, &next.text, graph)
+            visible_groups(&keep_action_details(&grounded, &next.text, graph), &next.text, graph)
         } else {
             ops.to_string()
         };
@@ -3529,6 +3559,19 @@ mod tests {
 
     /// A plan said as a condition that the model asked as a question keeps the condition as said, negation and all;
     /// a question still open, a real question and a question about something else do not change.
+    /// A group the line names over a topic, a box of a diagram and a line of text would frame only the box: the
+    /// clause that names it is written instead, and nothing is grouped. A group that shows alike is kept.
+    #[test]
+    fn a_group_shown_in_part_is_written_as_said() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「发布计划」\nL n1 「回滚预案」\nE 「构建」 -> 「部署」\nT 「监控告警」"));
+        let said = "监控告警和回滚预案都是稳定性保障，记在同一个主题下。";
+        assert_eq!(visible_groups("G 「稳定性保障」 n3 n5 n2\nK n3 「先跑单测」", said, &g), "N 「监控告警和回滚预案都是稳定性保障」\nK n3 「先跑单测」");
+        for (ops, said) in [("G 「流水线」 n3 n4", "构建和部署都是流水线。"), ("G 「方案」 n1 n5", "发布计划和监控告警是两个方案。"), ("G 「稳定性保障」 n3 n5 n2", "这几项放一起。")] {
+            assert_eq!(visible_groups(ops, said, &g), ops, "{said}");
+        }
+    }
+
     #[test]
     fn a_condition_said_is_kept_rather_than_asked() {
         let said = "如果下雨活动就延期，周六下午三点在群里通知大家。";
