@@ -741,6 +741,9 @@ struct Ink {
     timings: Vec<Timing>,
     /// Where the iPad's keyboard begins, down the board; far below it with none.
     keyboard_top: f32,
+    /// Whether what the board does is said on standard output, as JSON for the scripts that read it: only in the
+    /// meeting a --case or --wav script runs in ([`script_meeting_shown`]), never in a meeting of the user's.
+    tells: bool,
     graph: Option<Graph>,
     next_tidy_batch: u64,
     /// What a click can land on, in board coordinates.
@@ -1115,7 +1118,9 @@ impl Ink {
         let mut report = check(graph, &layout, &unclear);
         // A real defect outweighs keeping things in place, unless the user is reading somewhere.
         if !report.hard.is_empty() && !self.reading {
-            println!("{{\"auto_tidy\":{}}}", report.to_json());
+            if self.tells {
+                println!("{{\"auto_tidy\":{}}}", report.to_json());
+            }
             self.board = StableLayout::default();
             layout = self.board.layout(graph, &mut first_diagram);
             (pieces, unclear) = compose(graph, &layout, &mut self.glyphs);
@@ -1173,6 +1178,10 @@ impl Ink {
         }
         let in_progress = self.queue.front().map(|q| q.key.clone());
         self.queue.retain(|q| wanted.contains(q.key.as_str()));
+        // A batch whose strokes all went before being written (redrawn or rewritten away) is never done: its timing
+        // goes with them, unreported, rather than waiting for ever or being given a time it did not take.
+        let queue = &self.queue;
+        still_writing(&mut self.timings, |batch| queue.iter().any(|q| q.batch == batch));
         if self.queue.front().map(|q| &q.key) != in_progress.as_ref() {
             self.live = 0.0;
         }
@@ -2086,6 +2095,9 @@ impl Ink {
     fn report(&mut self, id: u64, now: Instant) {
         let Some(i) = self.timings.iter().position(|t| t.id == id) else { return };
         let t = self.timings.remove(i);
+        if !self.tells {
+            return;
+        }
         let first = t.first_ink.unwrap_or(now);
         println!(
             "{{\"line\":{},\"batch\":{},\"asr_ms\":{},\"llm_ms\":{},\"to_board_ms\":{},\"to_first_ink_ms\":{},\"to_done_ms\":{},\"ui_delay_ms\":{},\"strokes\":{}}}",
@@ -3126,6 +3138,9 @@ struct Workbench {
     script_waiting_for_board: Option<(u64, u64)>,
     /// The script's meeting, once its summary is asked for (--summarize): only that summary ends the run.
     script_summary_for: Option<u64>,
+    /// The meeting (as [`Pipeline::meeting_heard`] counts them) a --case or --wav script was started in: only there,
+    /// while it is shown, is what happens said on standard output. None in a meeting of the user's own.
+    script_meeting: Option<u64>,
     /// A failed save blocked closing once; the next attempt closes anyway.
     close_refused: bool,
     /// What the iPad's screen keeps for itself (ipad.rs), its Settings sheet (sheet.rs) and first run (onboarding.rs).
@@ -4605,11 +4620,14 @@ impl Workbench {
                         continue;
                     }
                     self.exit_replay(cx);
-                    println!("{{\"ops\":{},\"board\":{}}}", serde_json::Value::from(ops.clone()), serde_json::Value::from(graph.describe()));
+                    // Said, and timed, only for a script's meeting: a user's meeting writes nothing of itself out.
+                    let tells = self.tells();
+                    if tells {
+                        println!("{{\"ops\":{},\"board\":{}}}", serde_json::json!(&ops), serde_json::json!(graph.describe()));
+                    }
                     self.next_batch += 1;
                     let id = self.next_batch;
                     let arrived = Instant::now();
-                    let text = lines.last().map_or(String::new(), |l| l.text.clone());
                     // A rewrite may have taken away what strokes were drawn over: they stay where they were.
                     let graph = if graph.has_loose_anchors() {
                         let before = self.ink.borrow().targets.clone();
@@ -4618,10 +4636,12 @@ impl Workbench {
                         graph
                     };
                     let mut ink = self.ink.borrow_mut();
+                    ink.tells = tells;
                     // The same board again (about half the replies in a long meeting, most of them "-"): not laid out
                     // anew. Everything else below goes on as for any reply.
                     let strokes = if ink.keep_if_unchanged(&graph) { 0 } else { ink.update(&graph, id) };
-                    if strokes > 0 {
+                    if strokes > 0 && tells {
+                        let text = lines.last().map_or(String::new(), |l| l.text.clone());
                         ink.timings.push(Timing { id, text, asr_ms, llm_ms, batch: lines.len(), ended, arrived, first_ink: None, strokes });
                     }
                     let memory = ink.board.snapshot();
@@ -4818,6 +4838,11 @@ impl Workbench {
         }
     }
 
+    /// Whether what happens is said on standard output now: only in a script's meeting, while it is shown.
+    fn tells(&self) -> bool {
+        script_meeting_shown(self.script_meeting, self.pipeline.meeting_heard())
+    }
+
     /// Give the saves and the screen a moment, then leave. Only used by scripted runs, for `script`, the meeting the
     /// script was started in: once another meeting is shown (or that one again), the run says so and does nothing to
     /// the meeting on screen, neither summing it up nor leaving under it. One whose recording was not heard to its end
@@ -4892,7 +4917,10 @@ impl Workbench {
         *changed = true;
         match result {
             Ok(text) => {
-                println!("{{\"summary\":{}}}", serde_json::Value::from(text.clone()));
+                // Only the script's own summary (--summarize), in its meeting.
+                if self.script_summary_for.is_some() && self.tells() {
+                    println!("{{\"summary\":{}}}", serde_json::json!(&text));
+                }
                 if job.had_text || !self.live.summary().trim().is_empty() || self.summary.edits != job.edits {
                     self.summary.draft = Some((text, job.source));
                     self.summary.draft_written = Some(chrono::Utc::now().timestamp_millis());
@@ -6554,6 +6582,8 @@ impl Workbench {
         alcyo_diag::set_meeting(Some(live.id()));
         self.session().open(live.graph.clone(), history);
         self.session().set_references(references_of(&live.boards()));
+        // Quiet before the new board is laid out: open() lays it out, and a tidy there would be said.
+        self.ink.borrow_mut().tells = self.tells();
         self.ink.borrow_mut().open(&live.graph, &live.memory);
         self.summary.reset();
         self.speaker = None;
@@ -10639,6 +10669,17 @@ fn formula_to_add((meeting, page, target): &(String, usize, String), meeting_now
 
 fn icon_button(id: &'static str, name: &'static str, tooltip: impl Into<gpui_kit::SharedString>) -> Quiet {
     Quiet::new(id).icon(name, 14.).square(px(28.)).tooltip(tooltip)
+}
+
+/// The timings of batches still being written (`writing`), the others dropped without a report.
+fn still_writing(timings: &mut Vec<Timing>, writing: impl Fn(u64) -> bool) {
+    timings.retain(|t| writing(t.id));
+}
+
+/// Whether the meeting shown (`shown`, as [`Pipeline::meeting_heard`] counts them) is a script's (`script`): never
+/// with no script, nor once another meeting is shown, nor that one shown again, which counts as another.
+fn script_meeting_shown(script: Option<u64>, shown: u64) -> bool {
+    script == Some(shown)
 }
 
 fn case_or_measurement(turns: &[Utterance], wav: &Option<PathBuf>, demo: &Option<String>, synthetic: Option<usize>) -> bool {
@@ -14833,6 +14874,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let update_data = data.clone();
     let prefix = alcyo_update::installed_prefix();
     let scripted = case_or_measurement(&turns, &wav, &demo, synthetic);
+    // What the pipeline plays itself (pipeline.rs): only such a run's meeting says what happens on standard output.
+    let script_source = !turns.is_empty() || wav.is_some();
     // Looking for updates waits a moment, so it never competes with starting up.
     let check_at = (prefix.is_some() && !scripted).then(|| Instant::now() + Duration::from_secs(8));
     let binaries = resources.binaries.clone();
@@ -14928,6 +14971,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 last: None,
                 timings: vec![],
                 keyboard_top: f32::MAX,
+                tells: false,
                 graph: None,
                 next_tidy_batch: 0,
                 targets: vec![],
@@ -15071,6 +15115,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             alcyo_diag::set_meeting(Some(live.id()));
             pipeline.session().open(live.graph.clone(), history);
             pipeline.start_script();
+            let script_meeting = script_source.then(|| pipeline.meeting_heard());
+            state.tells = script_meeting_shown(script_meeting, pipeline.meeting_heard());
             let ink = Rc::new(RefCell::new(state));
             // A hint in the interface's language is set again when the language changes: see `choose_language`.
             let input = cx.new(|cx| InputState::new(window, cx).placeholder(t("type-a-line-for-the-board")));
@@ -15432,6 +15478,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     script_heard_to_end: true,
                     script_waiting_for_board: None,
                     script_summary_for: None,
+                    script_meeting,
                     close_refused: false,
                     ipad: ipad::Chrome::new(),
                     home: home::Home::new(),
@@ -15892,6 +15939,28 @@ mod tests {
         assert_eq!(script_exit_code(false, true), 1, "not saved");
         assert_eq!(script_exit_code(true, false), 1, "the recording unreadable or not heard to its end");
         assert_eq!(script_exit_code(false, false), 1);
+    }
+
+    /// Only a --case or --wav script's own meeting, while it is shown, is said on standard output: not a user's
+    /// meeting (no script), not another shown since, not the script's shown again (counted as another).
+    #[test]
+    fn only_the_script_s_meeting_is_said_on_standard_output() {
+        assert!(!super::script_meeting_shown(None, 1), "a meeting of the user's own");
+        assert!(super::script_meeting_shown(Some(1), 1), "the script's meeting");
+        assert!(!super::script_meeting_shown(Some(1), 2), "another meeting, or the script's opened again");
+    }
+
+    /// A batch whose strokes were all taken away before being written loses its timing, unreported; one still
+    /// being written keeps it.
+    #[test]
+    fn a_batch_redrawn_away_is_not_timed() {
+        let at = std::time::Instant::now();
+        let timing = |id| super::Timing { id, text: String::new(), asr_ms: None, llm_ms: 0, batch: 1, ended: at, arrived: at, first_ink: Some(at), strokes: 3 };
+        let mut timings = vec![timing(1), timing(2), timing(3)];
+        super::still_writing(&mut timings, |batch| batch == 2);
+        assert_eq!(timings.iter().map(|t| t.id).collect::<Vec<_>>(), [2]);
+        super::still_writing(&mut timings, |_| false);
+        assert!(timings.is_empty());
     }
 
     /// A sentence written late is said as information: on its own, said once however often, and never in place of
