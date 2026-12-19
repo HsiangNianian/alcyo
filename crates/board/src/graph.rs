@@ -576,7 +576,7 @@ impl Graph {
                 Op::L(parent, n) => hang(parent) && named(n),
                 Op::Attached(_, parent, text) => parent.as_ref().is_none_or(&hang) && named(text),
                 Op::K(target, _) => hang(target),
-                Op::M(target, _, _) | Op::Said(target, _, _) | Op::H(target) | Op::I(target, _) | Op::R(target, _) | Op::A(target, _) | Op::D(target) | Op::C(target, _) => ours(target),
+                Op::M(target, _, _) | Op::Said(target, _, _) | Op::H(target) | Op::I(target, _) | Op::R(target, _) | Op::Spelled(target, _) | Op::A(target, _) | Op::D(target) | Op::C(target, _) => ours(target),
                 Op::E(a, b, _) | Op::X(a, b) => hang(a) && hang(b) && (ours(a) || ours(b)),
                 Op::G(_, members) => members.iter().all(&ours),
             })
@@ -1191,10 +1191,18 @@ impl Graph {
                     let to = self.resolve(to, None);
                     self.edges.retain(|e| !(from.as_ref() == Some(&e.from) && to.as_ref() == Some(&e.to)));
                 }
-                Op::R(target, name) => {
+                Op::R(target, name) | Op::Spelled(target, name) => {
+                    let typed = matches!(o, Op::Spelled(..));
+                    if typed && name.trim().is_empty() {
+                        continue;
+                    }
                     let Some(i) = self.resolve(target, None).and_then(|id| self.index(&id)) else { continue };
                     let n = &mut self.nodes[i];
+                    // The same name however written: as it was, unless typed so by hand (no alias for the old way).
                     if norm(&n.label) == norm(name) {
+                        if typed {
+                            n.label.clone_from(name);
+                        }
                         continue;
                     }
                     if !n.aliases.iter().any(|a| norm(a) == norm(&n.label)) {
@@ -1501,6 +1509,10 @@ pub enum Op {
     E(Ref, Ref, Option<String>),
     X(Ref, Ref),
     R(Ref, String),
+    /// A name typed by hand, written as typed: unlike `R`, a change of case, punctuation or spacing alone is made
+    /// too. Never read from an answer (`parse_ops` has no word for it), so a model's rename cannot undo how someone
+    /// wrote a name; empty words change nothing.
+    Spelled(Ref, String),
     A(Ref, String),
     G(String, Vec<Ref>),
     D(Ref),
@@ -2763,5 +2775,37 @@ mod tests {
         let mut g = Graph::default();
         g.apply(&parse_ops("E n99 -> n98\nM n7 划掉\nZ 「怪」\n「只有名字」\nM 「无」 不存在的标记"));
         assert!(g.nodes.is_empty() && g.edges.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod spelled_tests {
+    use super::*;
+
+    /// A name typed by hand is kept as typed, a change of case, punctuation or spacing alone included ("API 预案" for
+    /// "Api 预案", "沿途提醒？" for "沿途提醒"), with no alias for the old way of writing it; a model's rename of the
+    /// same name, which only `R` can be, changes nothing, as before; the same words or none change nothing; another
+    /// name typed renames as before, the old one kept as an alias, and the node is found by any way of writing it.
+    #[test]
+    fn a_name_typed_by_hand_is_kept_as_typed_and_a_model_s_as_before() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「Api 预案」\nT 「沿途提醒」"));
+        let (api, tip) = (g.nodes[0].id.clone(), g.nodes[1].id.clone());
+        let before = g.clone();
+        g.apply(&parse_ops(&format!("R {api} 「api预案」")));
+        assert_eq!(g, before, "a model's rename of the same name");
+        g.apply(&[Op::Spelled(Ref::Id(api.clone()), "API 预案".into()), Op::Spelled(Ref::Id(tip.clone()), "沿途提醒？".into())]);
+        assert_eq!((g.nodes[0].label.as_str(), g.nodes[1].label.as_str()), ("API 预案", "沿途提醒？"));
+        assert!(g.nodes.iter().all(|n| n.aliases.is_empty()), "no alias for the old way of writing it");
+        assert_eq!(g.changes_from(&before).len(), 2, "a preview says both");
+        let typed = g.clone();
+        g.apply(&[Op::Spelled(Ref::Id(api.clone()), "API 预案".into()), Op::Spelled(Ref::Id(api.clone()), "  ".into())]);
+        assert_eq!(g, typed, "the same words, or none");
+        g.apply(&parse_ops(&format!("R {api} 「api 预案」")));
+        assert_eq!(g, typed, "a model's answer does not undo how it was typed");
+        g.apply(&[Op::Spelled(Ref::Id(api.clone()), "应急预案".into())]);
+        assert_eq!((g.nodes[0].label.as_str(), g.nodes[0].aliases.clone()), ("应急预案", vec!["API 预案".to_string()]));
+        assert_eq!(g.find("api预案"), Some(0), "found by its old name however written");
+        assert!(matches!(parse_ops(&format!("R {api} 「API 预案」"))[..], [Op::R(..)]));
     }
 }

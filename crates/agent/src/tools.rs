@@ -172,7 +172,7 @@ pub(crate) fn call(op: &Op) -> Option<(&'static str, Value)> {
         Op::Said(target, mark, caption) => ("mark", json!({ "target": arg(target), "mark": mark, "caption": caption })),
         Op::I(target, icon) => ("icon", json!({ "target": arg(target), "icon": icon })),
         Op::H(target) => ("point", json!({ "target": arg(target) })),
-        Op::R(target, name) => ("rename", json!({ "target": arg(target), "name": name })),
+        Op::R(target, name) | Op::Spelled(target, name) => ("rename", json!({ "target": arg(target), "name": name })),
         Op::A(target, alias) => ("alias", json!({ "target": arg(target), "alias": alias })),
         Op::D(target) => ("delete", json!({ "target": arg(target) })),
         Op::C(target, quote) => ("crop", json!({ "target": arg(target), "quote": quote })),
