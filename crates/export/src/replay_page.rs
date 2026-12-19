@@ -778,7 +778,7 @@ mod tests {
         let look = &TEMPLATE[TEMPLATE.find("function canFollow").unwrap()..];
         let look = &look[..look.find("\n  }\n").unwrap()];
         assert!(look.contains("LIVE || b.page") && look.contains("READABLE / 2"), "{look}");
-        assert!(TEMPLATE.contains("const READABLE = 0.9, MARGIN = 24"));
+        assert!(TEMPLATE.contains("const READABLE = 0.9, LEAST = 0.75, MARGIN = 12"));
         assert!(TEMPLATE.contains(r#"<button id="look" type="button" aria-pressed="false" hidden></button>"#), "hidden until offered");
         assert!(TEMPLATE.contains("let following = false"), "the whole view first");
         for (english, look, whole) in [(true, "Follow this step", "Whole board"), (false, "看这一步", "全览")] {
@@ -806,6 +806,25 @@ mod tests {
         let drag = &drag[..drag.find("\n  })\n").unwrap()];
         assert!(drag.contains("moved()") && !drag.contains("showLook"), "{drag}");
         assert!(!TEMPLATE.contains("stopFollowing"));
+    }
+
+    /// Following frames a step's new writing all together at the reading size with a small margin, smaller as it
+    /// needs down to 0.75; past that, the new piece with the most writing for its height (a line of words, never a
+    /// long dashed frame round far-apart columns), by the same rule, and only past that again from its top left.
+    #[test]
+    fn following_frames_the_new_writing_or_its_densest_piece() {
+        let part = |from: &str| {
+            let rest = &TEMPLATE[TEMPLATE.find(from).unwrap()..];
+            &rest[..rest.find("\n  }\n").unwrap()]
+        };
+        let (pieces, framing, look) = (part("function stepPieces"), part("function framing"), part("function lookAtStep"));
+        assert!(pieces.contains("strokesOf(piece).length / Math.max(1, r.height)"), "{pieces}");
+        assert!(framing.contains("Math.min(READABLE, (rect.width - 2 * MARGIN) / box[2], (rect.height - 2 * MARGIN) / box[3])") && framing.contains("if (!(k >= LEAST)) return null"), "{framing}");
+        assert!(look.contains("p.dense > a.dense"), "{look}");
+        let order = ["framing([all[0]", "|| framing(anchor, rect)", "|| [anchor[0] - MARGIN / LEAST"];
+        let at: Vec<usize> = order.iter().map(|o| look.find(o).unwrap_or_else(|| panic!("{o}: {look}"))).collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "all together, then the densest piece, then its top left");
+        assert!(!look.contains("querySelector") && !pieces.contains("querySelector"), "only the new pieces are measured");
     }
 
     #[test]

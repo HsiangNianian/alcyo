@@ -199,8 +199,9 @@ aside p{margin:2px 0}
   /* Following the steps on a board too big to read whole: each step's new writing shown at the app's reading size,
      the rest of the board around it. Offered only for a long board with no page under it, not shared live, whose
      whole view leaves its writing too small; chosen, it follows playing and the slider until the board is moved by
-     hand or another board is turned to; Whole board goes back to the whole view. */
-  const READABLE = 0.9, MARGIN = 24
+     hand or another board is turned to; Whole board goes back to the whole view. A turned screen (a resize) frames
+     the step again while it is followed; a board moved by hand is left where it was put. */
+  const READABLE = 0.9, LEAST = 0.75, MARGIN = 12
   let following = false
   /* Each piece of a board new at its frame: one whose drawing no earlier frame showed. A row moved down is a piece
      put somewhere else with a drawing already shown, so it is not new; worked out once for a board, when asked. */
@@ -216,29 +217,39 @@ aside p{margin:2px 0}
     if (LIVE || b.page || b.frames.length < 2 || !b.pieces.length || !rect.width || !rect.height) return false
     return Math.min(rect.width / b.box[2], rect.height / b.box[3]) < READABLE / 2
   }
-  /* Where the latest new writing still on the board is, in board coordinates, from the few pieces it is. */
-  function stepBox() {
+  /* The latest new writing still on the board, from the few pieces it is: each piece's box in board coordinates,
+     with how much writing it holds for its height (strokes over height: a long dashed frame round other things is
+     tall and has few, a line of words is short and has many). */
+  function stepPieces() {
     const all = fresh(board())
     for (let f = at; f >= 1; f--) {
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+      const found = []
       for (const i of all[f]) {
         const group = shown.get(i)
         if (!group) continue
         const piece = board().pieces[i], r = group.getBBox()
-        x0 = Math.min(x0, piece[4] + r.x); y0 = Math.min(y0, piece[5] + r.y)
-        x1 = Math.max(x1, piece[4] + r.x + r.width); y1 = Math.max(y1, piece[5] + r.y + r.height)
+        found.push({ box: [piece[4] + r.x, piece[5] + r.y, r.width, r.height], dense: strokesOf(piece).length / Math.max(1, r.height) })
       }
-      if (x0 < x1) return [x0, y0, x1 - x0, y1 - y0]
+      if (found.length) return found
     }
     return null
   }
+  /* The view showing `box` whole with MARGIN round it, at the reading size or as much smaller as it needs, down to
+     LEAST; none when even that is too small. */
+  function framing(box, rect) {
+    const k = Math.min(READABLE, (rect.width - 2 * MARGIN) / box[2], (rect.height - 2 * MARGIN) / box[3])
+    if (!(k >= LEAST)) return null
+    const w = rect.width / k, h = rect.height / k
+    return [box[0] + box[2] / 2 - w / 2, box[1] + box[3] / 2 - h / 2, w, h]
+  }
+  /* The step's new writing all together when it fits; else the piece of it with the most writing for its height,
+     never a far-reaching frame; else that piece from its top left at LEAST. */
   function lookAtStep() {
-    const box = stepBox(), rect = svg.getBoundingClientRect()
-    if (!box || !rect.width) return
-    const w = rect.width / READABLE, h = rect.height / READABLE, m = MARGIN / READABLE
-    const x = box[2] + 2 * m <= w ? box[0] + box[2] / 2 - w / 2 : box[0] - m
-    const y = box[3] + 2 * m <= h ? box[1] + box[3] / 2 - h / 2 : box[1] - m
-    view = [x, y, w, h]
+    const found = stepPieces(), rect = svg.getBoundingClientRect()
+    if (!found || !rect.width || !rect.height) return
+    const all = found.reduce((a, p) => [Math.min(a[0], p.box[0]), Math.min(a[1], p.box[1]), Math.max(a[2], p.box[0] + p.box[2]), Math.max(a[3], p.box[1] + p.box[3])], [Infinity, Infinity, -Infinity, -Infinity])
+    const anchor = found.reduce((a, p) => (p.dense > a.dense ? p : a)).box
+    view = framing([all[0], all[1], all[2] - all[0], all[3] - all[1]], rect) || framing(anchor, rect) || [anchor[0] - MARGIN / LEAST, anchor[1] - MARGIN / LEAST, rect.width / LEAST, rect.height / LEAST]
     showView(true)
   }
   /* What the button says is what it does: with the view the whole board, Follow this step; followed or moved by
