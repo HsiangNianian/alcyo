@@ -279,6 +279,11 @@ pub(super) struct Frame {
     pub(super) top_left: f32,
 }
 
+/// What the on-screen keyboard covers at the bottom of the window, nothing where there is none.
+pub(super) fn keyboard(window: &Window) -> f32 {
+    if cfg!(target_os = "ios") { f32::from(window.insets().ime.bottom) } else { 0.0 }
+}
+
 impl Frame {
     pub(super) fn of(window: &Window) -> Self {
         let size = window.viewport_size();
@@ -291,7 +296,7 @@ impl Frame {
         } else {
             Mode::Compact { label: w >= 700.0, circle: w >= 500.0 }
         };
-        let keyboard = if cfg!(target_os = "ios") { f32::from(window.insets().ime.bottom) } else { 0.0 };
+        let keyboard = keyboard(window);
         let safe = crate::platform::safe_area(window);
         let margin = if big { 24.0 } else { 20.0 };
         let top = f32::from(safe.top);

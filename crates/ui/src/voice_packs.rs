@@ -1852,6 +1852,8 @@ impl Workbench {
     /// The iPad's Settings › Speech rows for the packs: what is on this iPad, then what can be added.
     pub(super) fn sheet_packs(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let p = pal();
+        // Where the page is narrow, the size and the download go under the pack's words rather than beside them.
+        let stacked = self.sheet.stacks_rows();
         let row = |pack: Pack, cx: &mut Context<Self>| {
             let status = self.packs.status(pack);
             let id = |what: &str| ElementId::Name(format!("vp-ipad-set-{what}-{}", pack.id()).into());
@@ -1879,14 +1881,10 @@ impl Workbench {
                     })))
                     .into_any_element()
             };
-            div()
-                .min_h(px(60.))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .px(px(16.))
+            let line = div().min_h(px(60.)).flex().items_center().gap(px(12.)).px(px(16.));
+            sheet::stack_if(line, stacked)
                 .when(pack == Pack::Live, |d| d.pl(px(32.)))
-                .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).py(px(8.)).child(div().flex().items_baseline().gap_2().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(pack_name(pack)).when(pack != Pack::Live, |d| d.child(div().text_size(px(13.)).font_weight(FontWeight::NORMAL).text_color(rgb(p.muted)).child(pack_tag(pack))))).child(div().text_size(px(12.5)).text_color(rgb(p.faint)).child(pack_hint(pack))))
+                .child(sheet::words_beside(div(), stacked).flex().flex_col().gap(px(2.)).py(px(8.)).child(div().flex().items_baseline().gap_2().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(pack_name(pack)).when(pack != Pack::Live, |d| d.child(div().text_size(px(13.)).font_weight(FontWeight::NORMAL).text_color(rgb(p.muted)).child(pack_tag(pack))))).child(div().text_size(px(12.5)).text_color(rgb(p.faint)).child(pack_hint(pack))))
                 .child(right)
                 .into_any_element()
         };
