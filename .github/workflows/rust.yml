@@ -15,13 +15,15 @@
 # first 32 seconds of the repository's public demo (landing/public/media/zh-phone-product.mp3, credited in
 # assets/demos/zh-phone-product.json) are made a 16 kHz mono WAV by ffmpeg.
 #
-# One run, in a network namespace with loopback alone (nothing reachable beyond this machine; the program and its
-# local model server still talk over 127.0.0.1), on an Xvfb screen of 1280 x 800 drawn by Mesa in software, with new
-# empty data and settings folders: the model linked where the app keeps the one it downloaded, the pack where it keeps
-# the packs, chosen and told (packs.json: Chinese alone, nothing more wanted, so nothing is fetched); English, light,
-# speech in Chinese (the form then ticks Chinese and English, both heard by that pack), the recording kept, no
-# speakers told apart, white paper and black ink with Shouji's hand. 127.0.0.1:18765 is held by a socket that never
-# accepts: the run must not use it, and its model server must listen elsewhere.
+# One run, in a network namespace with loopback alone (nothing reachable beyond this machine; the program and its local
+# model server still talk over 127.0.0.1), on an Xvfb screen of 1280 x 800 drawn with Mesa's software OpenGL (llvmpipe;
+# the program's Vulkan loader, by both its names, pointed at an empty folder made for the run, as lavapipe showed Xvfb
+# only black), its window focused and made active once placed, with new empty data and settings folders: the model
+# linked where the app keeps the one it downloaded, the pack where it keeps the packs, chosen and told (packs.json:
+# Chinese alone, nothing more wanted, so nothing is fetched); English, light, speech in Chinese (the form then ticks
+# Chinese and English, both heard by that pack), the recording kept, no speakers told apart, white paper and black ink
+# with Shouji's hand. 127.0.0.1:18765 is held by a socket that never accepts: the run must not use it, and its model
+# server must listen elsewhere.
 #
 # The program is started with --import <the WAV>, a first run done before (first-run-done; onboarded, less motion,
 # no meeting search), its window put at 0,0 and 1280 x 800 as a window manager would (its corner within 4 points).
@@ -357,7 +359,7 @@ jobs:
           # Chinese voice pack, draws it with the 4B model, keeps the recording, closes, and opens the meeting again unchanged.
           # python3 -I import_check.py <program> <package> <wav> <voice pack folder> <model> <display> <run folder, not there
           #   yet> <result json>: exit 0 only when it all holds. Python stdlib, and python3-xlib for the screen.
-          import hashlib, json, os, shutil, signal, socket, subprocess, sys, time
+          import hashlib, json, os, shutil, signal, socket, subprocess, sys, tempfile, time
 
           # The import, heard and drawn, then the save; then the second opening.
           LIMIT = 1500
@@ -627,6 +629,36 @@ jobs:
                   time.sleep(2)
                   return self.place(w)
 
+              def focus(self, w):
+                  # Raised, given the keyboard and said to be the active window, as a window manager would on opening it. True when
+                  # X took it, and the window has the focus after.
+                  try:
+                      w.configure(stack_mode=self.X.Above)
+                      w.set_input_focus(self.X.RevertToParent, self.X.CurrentTime)
+                      from Xlib.protocol import event
+                      active = self.d.intern_atom("_NET_ACTIVE_WINDOW")
+                      self.root.send_event(event.ClientMessage(window=w.id, client_type=active, data=(32, [1, self.X.CurrentTime, 0, 0, 0])), event_mask=self.X.SubstructureRedirectMask | self.X.SubstructureNotifyMask)
+                      self.d.sync()
+                      time.sleep(0.5)
+                      focus = self.d.get_input_focus().focus
+                      return getattr(focus, "id", focus) == w.id
+                  except Exception:
+                      return False
+
+              def window_grey(self, w):
+                  # The window's own pixels, read once, as the range of grey in them (every fourth pixel each way): whether it
+                  # draws at all, apart from what the screen shows. Numbers only.
+                  try:
+                      g = w.get_geometry()
+                      image = w.get_image(0, 0, g.width, g.height, self.X.ZPixmap, 0xFFFFFFFF)
+                      raw = image.data if isinstance(image.data, bytes) else bytes(image.data, "latin-1")
+                      if len(raw) != g.width * g.height * 4:
+                          return {"depth": image.depth, "bytes": len(raw)}
+                      greys = [(299 * raw[i + 2] + 587 * raw[i + 1] + 114 * raw[i]) // 1000 for y in range(0, g.height, 4) for i in range((y * g.width) * 4, (y * g.width + g.width) * 4, 16)]
+                      return {"size": [g.width, g.height], "min": min(greys), "max": max(greys), "mean": round(sum(greys) / len(greys))}
+                  except Exception as e:
+                      return {"error": type(e).__name__}
+
               def pixels(self):
                   # Four bytes a pixel, blue, green, red and one unused, as a 24-bit screen gives them; anything else is said
                   # (`image`) and read as nothing rather than misread.
@@ -651,7 +683,7 @@ jobs:
                   protocols, delete = self.d.intern_atom("WM_PROTOCOLS"), self.d.intern_atom("WM_DELETE_WINDOW")
                   if delete not in (w.get_wm_protocols() or []):
                       return False
-                  w.send_event(protocol.event.ClientMessage(window=w, client_type=protocols, data=(32, [delete, self.X.CurrentTime, 0, 0, 0])), event_mask=self.X.NoEventMask)
+                  w.send_event(protocol.event.ClientMessage(window=w.id, client_type=protocols, data=(32, [delete, self.X.CurrentTime, 0, 0, 0])), event_mask=self.X.NoEventMask)
                   self.d.sync()
                   return True
 
@@ -885,9 +917,12 @@ jobs:
                   f.write("pcm.!default { type null }\nctl.!default { type hw card 0 }\n")
               env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "TZ")}
               env.update(HOME=home, ALCYO_DATA=data, ALCYO_CONFIG=config, DISPLAY=display, LANG="C.UTF-8", LIBGL_ALWAYS_SOFTWARE="1", GALLIUM_DRIVER="llvmpipe", XDG_RUNTIME_DIR=home)
-              lavapipe = "/usr/share/vulkan/icd.d/lvp_icd.x86_64.json"
-              if os.path.exists(lavapipe):
-                  env["VK_ICD_FILENAMES"] = lavapipe
+              # Drawn with Mesa's software OpenGL (llvmpipe), as on the desktop the form was seen on, not lavapipe's Vulkan, which
+              # wgpu prefers and which showed Xvfb nothing but black (run 50507859609): the program's Vulkan loader is pointed,
+              # by both its old and new names, at a folder of no drivers made new for this run. Nothing of the system's changed.
+              no_vulkan = tempfile.mkdtemp(prefix="no-vulkan.", dir=home)
+              env.update(VK_ICD_FILENAMES=no_vulkan, VK_DRIVER_FILES=no_vulkan)
+              result["graphics"] = {"opengl": "mesa-llvmpipe", "vulkan_drivers": len(os.listdir(no_vulkan))}
               holder = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
               try:
                   holder.bind(("127.0.0.1", HELD))
@@ -995,6 +1030,7 @@ jobs:
                               if win is not None:
                                   r["window_as_opened"] = list(screen.place(win))
                                   r["window"] = list(screen.fit(win))
+                                  r["focused"] = screen.focus(win)
                                   if not placed_well(r["window"]):
                                       r["why"].append("window-not-%dx%d-at-0-0" % SCREEN)
                                       break
@@ -1018,8 +1054,9 @@ jobs:
                               # The screen as a grid of grey, when first looked at, a minute on and as last seen.
                               grids = r.setdefault("screen_grids", {})
                               grids.setdefault("first", digest)
-                              if now - placed_at >= 60:
-                                  grids.setdefault("minute", digest)
+                              if now - placed_at >= 60 and "minute" not in grids:
+                                  grids["minute"] = digest
+                                  r["window_grey"] = screen.window_grey(win)
                               grids["last"] = digest
                               if form["dialog"] is None and same_screen(digest, still_grid):
                                   if now - still_since >= FORM_STILL and now >= FORM_STILL_AFTER:
@@ -1235,6 +1272,7 @@ jobs:
               f.write("form window_as_opened=%s window=%s looks=%s dialogs_seen=%s dialog=%s button_matches=%s candidates=%s killed_after=%s/%s\n" % (
                   i.get("window_as_opened"), i.get("window"), i.get("form_looks"), i.get("dialogs_seen"), i.get("dialog"), i.get("button_matches"), i.get("button_candidates"), i.get("killed_after"), o.get("killed_after")))
               f.write("screen image=%s reading=%s shares=%s dialog_probe=%s\n" % (i.get("image"), (i.get("screen") or {}).get("reading"), (i.get("screen") or {}).get("shares"), i.get("dialog_probe")))
+              f.write("drawing graphics=%s focused=%s window_grey=%s\n" % (r.get("graphics"), i.get("focused"), i.get("window_grey")))
           def mem(x):
               return x["memory"].get("peak_mb") if isinstance(x.get("memory"), dict) else "not-observed"
           with open(result, "a", encoding="utf-8") as f:
