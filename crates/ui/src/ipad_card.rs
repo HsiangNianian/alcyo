@@ -828,6 +828,11 @@ impl Workbench {
             if !ink.circling || ink.pointed.is_empty() {
                 return None;
             }
+            if ink.adding {
+                let n = ink.pointed.len();
+                drop(ink);
+                return Some(self.circle_adding_bar(f, n, cx));
+            }
             let v = ink.shown();
             let loop_ = ink.loops.last()?;
             let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
@@ -882,6 +887,7 @@ impl Workbench {
                 .child(label)
         };
         let ids = pointed.clone();
+        let may_add = self.circle_may_add(&pointed);
         let plain = group_is_plain(&self.live.graph, &pointed);
         let key = self.circle_key();
         // On while it waits for the command; off again once it has had it, tapped again for another.
@@ -1002,8 +1008,44 @@ impl Workbench {
                     .text_size(px(14.))
                     .text_color(rgb(pal().muted))
                     .child(div().text_color(rgb(accent)).child(icon("pen/lasso").size(px(18.))))
-                    .child(div().text_color(rgb(pal().text)).font_weight(FontWeight::SEMIBOLD).child(ta!("ipad-circled", n = pointed.len())))
+                    .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(rgb(pal().text)).font_weight(FontWeight::SEMIBOLD).child(ta!("ipad-circled", n = pointed.len())))
                     .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(names.join(", ")))
+                    // Add to selection: the card goes, what is circled stays lit, and the next circle adds to it. A
+                    // whole finger's height, its words giving way before its plus in a narrow card; the head no taller
+                    // for it. Waits while speech or typing is about what is circled.
+                    .child(
+                        div()
+                            .id("ipad-circle-add")
+                            .min_w(px(44.))
+                            .h(px(44.))
+                            .my(px(-6.))
+                            .px(px(12.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .gap(px(6.))
+                            .overflow_hidden()
+                            .rounded_full()
+                            .bg(soft(1.))
+                            .text_color(rgb(pal().text))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .map(|d| if may_add { d.cursor_pointer().active(|d| d.bg(soft(2.2))) } else { d.opacity(0.4) })
+                            .child(div().flex_none().child(icon("ipad/plus").size(px(16.))))
+                            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(t("ipad-circle-add")))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                let pointed = this.ink.borrow().pointed.clone();
+                                if pointed.is_empty() || !this.circle_may_add(&pointed) {
+                                    return;
+                                }
+                                // Speech is the meeting's again while adding, and after: Voice is tapped again for
+                                // the whole selection.
+                                this.circle_voice = None;
+                                this.voice_take = super::ipad_circle_edit::VoiceTake::Off;
+                                this.ink.borrow_mut().adding = true;
+                                cx.notify();
+                            })),
+                    )
                     // Put away: the circle goes, the circle tool stays in hand.
                     .child(
                         div()
@@ -1225,7 +1267,70 @@ impl Workbench {
         }
         let ink = self.ink.borrow();
         let key = (ink.circle_round, self.live.page());
-        ink.circling && super::ipad_circle_edit::hears_voice(self.circle_voice, key, &ink.pointed)
+        ink.circling && !ink.adding && super::ipad_circle_edit::hears_voice(self.circle_voice, key, &ink.pointed)
+    }
+
+    /// Whether the card's Add to selection may be tapped ([`super::ipad_circle_edit::may_add`]): not while a command
+    /// said over this circle is arriving with Voice on, or matched and about to be done, nor while a request or one
+    /// topic's name is being typed.
+    fn circle_may_add(&self, pointed: &[String]) -> bool {
+        let voice = super::ipad_circle_edit::hears_voice(self.circle_voice, self.circle_key(), pointed) && self.voice_take.armed();
+        let busy = self.lasso.as_ref().is_some_and(|l| {
+            l.pointed == pointed && match l.phase {
+                Phase::Doing(_) => true,
+                Phase::Listening => voice,
+                _ => false,
+            }
+        });
+        super::ipad_circle_edit::may_add(busy, self.circle_edit.is_some() || self.join.is_some())
+    }
+
+    /// While adding to what is circled, in place of the card: a bar under the top bars saying so, with how many are
+    /// circled, and Cancel to have the card back as it was. The circle stays lit on the board under it.
+    fn circle_adding_bar(&self, f: &Frame, n: usize, cx: &mut Context<Self>) -> AnyElement {
+        let w = 440f32.min(f.w - 2.0 * f.margin);
+        let accent = pal().accent;
+        let bar = glass(div(), true)
+            .id("ipad-circle-adding")
+            .occlude()
+            .w(px(w))
+            .h(px(56.))
+            .pl(px(16.))
+            .pr(px(6.))
+            .rounded(px(28.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .text_size(px(14.))
+            .child(div().flex_none().text_color(rgb(accent)).child(icon("pen/lasso").size(px(18.))))
+            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::SEMIBOLD).child(ta!("ipad-circle-adding", n = n)))
+            .child(
+                div()
+                    .id("ipad-circle-adding-cancel")
+                    .flex_none()
+                    .h(px(44.))
+                    .px(px(14.))
+                    .flex()
+                    .items_center()
+                    .rounded_full()
+                    .bg(soft(1.))
+                    .active(|d| d.bg(soft(2.2)))
+                    .cursor_pointer()
+                    .whitespace_nowrap()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(t("cancel"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.ink.borrow_mut().adding = false;
+                        cx.notify();
+                    })),
+            );
+        div()
+            .absolute()
+            .left(px((f.w - w) / 2.0))
+            .top(px(f.top() + 70.0))
+            .child(arrive("ipad-circle-adding-in", div().child(bar), 0., -12., 0.))
+            .into_any_element()
     }
 
     /// The words of a command as they arrive, before its sentence is finished.

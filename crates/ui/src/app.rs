@@ -828,6 +828,10 @@ struct Ink {
     drawing: Option<Vec<[f32; 2]>>,
     /// What the circles took in, first circled first; the next line carries it to the model.
     pointed: Vec<String>,
+    /// On the iPad, Add to selection was tapped: the card is away, what is circled stays lit, and the next circle adds
+    /// to it rather than replacing it. Gone once that circle closes, or with Cancel, Escape, the circle cleared or put
+    /// down, or another page or meeting opened.
+    adding: bool,
     /// Dragging cuts a box out of the imported page rather than moving the board.
     cropping: bool,
     /// The box being dragged out, from where it started to where the pointer is, in board coordinates.
@@ -1458,8 +1462,8 @@ impl Ink {
         } else if self.cropping {
             self.crop = Some((start, start));
         } else if self.circling {
-            // One circle at a time on the iPad, with its card; a new one replaces it.
-            if crate::platform::ipad_layout() {
+            // One circle at a time on the iPad, with its card; a new one replaces it, unless it is added to.
+            if ipad_circle_edit::circle_starts_afresh(crate::platform::ipad_layout(), self.adding) {
                 self.loops.clear();
                 self.pointed.clear();
                 self.circle_round += 1;
@@ -1537,13 +1541,14 @@ impl Ink {
     }
 
     /// Close the circle being drawn, and take in whatever has its middle inside it.
+    /// Added to a selection, only what was not in it yet comes in; a circle round nothing new leaves it as it was.
     fn close_loop(&mut self) {
+        // Adding ends here, whatever the circle took in: the card is back, with all of it.
+        let adding = std::mem::take(&mut self.adding);
         let Some(shape) = self.drawing.take().filter(|s| s.len() >= 3) else { return };
-        for t in &self.targets {
-            let middle = [(t.x + t.w / 2.0) as f32, (t.y + t.h / 2.0) as f32];
-            if encloses(&shape, middle) && !self.pointed.contains(&t.id) {
-                self.pointed.push(t.id.clone());
-            }
+        let inside: Vec<String> = self.targets.iter().filter(|t| encloses(&shape, [(t.x + t.w / 2.0) as f32, (t.y + t.h / 2.0) as f32])).map(|t| t.id.clone()).collect();
+        if !ipad_circle_edit::take_in(&mut self.pointed, inside, adding) {
+            return;
         }
         // On the desktop the next line points at what is circled, and a line points at eight at most: the latest are
         // kept. On the iPad the card acts on what is circled itself, so all of it is kept; only what goes to the model
@@ -1604,6 +1609,7 @@ impl Ink {
     fn clear_circles(&mut self) {
         self.circle_round += 1;
         self.circling = false;
+        self.adding = false;
         self.loops.clear();
         self.drawing = None;
         self.pointed.clear();
@@ -1688,6 +1694,8 @@ impl Ink {
         self.laid = None;
         self.live = 0.0;
         self.selected = None;
+        // Adding to a selection was on the board before.
+        self.adding = false;
         // A label or formula being written was for the board before: its field goes with the selection, and
         // nothing typed in it is put anywhere.
         self.editing = false;
@@ -8495,7 +8503,12 @@ impl Workbench {
             return;
         }
         match keys.key.as_str() {
-            // Closes the nearest thing first: the selection, then a page or a dialog.
+            // Closes the nearest thing first: adding to what is circled (its card back), the selection, then a page or a
+            // dialog.
+            "escape" if self.ink.borrow().adding => {
+                self.ink.borrow_mut().adding = false;
+                cx.notify();
+            }
             "escape" if self.ink.borrow().circling => {
                 self.ink.borrow_mut().clear_circles();
                 cx.notify();
@@ -15552,6 +15565,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 hand_rub: None,
                 by_hand: false,
                 circle_round: 0,
+                adding: false,
                 overview: false,
                 opened: false,
                 sought: None,
