@@ -407,6 +407,9 @@ impl Workbench {
     /// Whether a narrow window's newest line is put away for now: while the circle card is up on a screen too short
     /// for both. Otherwise, and once the circle goes, it shows as ever.
     pub(super) fn last_line_hidden(&self, f: &Frame) -> bool {
+        if self.writing_note() {
+            return false;
+        }
         let pointed = {
             let ink = self.ink.borrow();
             if !ink.circling || ink.pointed.is_empty() || ink.loops.is_empty() {
@@ -771,6 +774,10 @@ impl Workbench {
         if let Some(toast) = self.lasso_toast(cx) {
             return Some(toast);
         }
+        // A note being written from it: its field is by what it goes under, and the card is away until it is done.
+        if self.writing_note() {
+            return None;
+        }
         let (bounds, pointed) = {
             let ink = self.ink.borrow();
             if !ink.circling || ink.pointed.is_empty() {
@@ -1009,16 +1016,12 @@ impl Workbench {
                     })))
                     .child(button("ipad-circle-note", "transcript", t("ipad-note"), false).on_click(cx.listener({
                         let ids = ids.clone();
+                        // Only a draft: the note is written in the field and put there by its check or Return, under
+                        // the first thing circled; nothing is on the board before.
                         move |this, _, window, cx| {
                             let Some(first) = ids.first().cloned() else { return };
-                            let note = t("ipad-note-text").to_string();
-                            this.ipad_circle_done(&[Op::K(Ref::Id(first.clone()), note.clone())], cx);
-                            // The note is written straight away, in its own words.
-                            let made = this.live.graph.nodes.iter().find(|n| n.label == note && n.parent.as_deref() == Some(first.as_str())).map(|n| n.id.clone());
-                            if let Some(id) = made {
-                                this.ink.borrow_mut().selected = Some(id.clone());
-                                this.start_label(&id, window, cx);
-                            }
+                            this.lasso = None;
+                            this.start_note(&first, window, cx);
                         }
                     })))
                     .child(button("ipad-circle-board", "crop", t("ipad-new-board"), false).on_click(cx.listener({
@@ -1408,7 +1411,7 @@ impl Workbench {
     }
     /// A button on the circle card did its work: the board changes, and the circle goes, the Pencil still
     /// holding the circle tool for the next.
-    fn ipad_circle_done(&mut self, ops: &[Op], cx: &mut Context<Self>) {
+    pub(super) fn ipad_circle_done(&mut self, ops: &[Op], cx: &mut Context<Self>) {
         let pointed = self.ink.borrow().pointed.clone();
         self.lasso = None;
         if !self.edit_circled(ops.to_vec(), &pointed, cx) {
@@ -1437,19 +1440,7 @@ impl Workbench {
                 true
             }
             Err(alcyo_agent::lasso::Circled::Uncircled(_)) => {
-                let refused = Phase::Failed("circle-remove-uncircled");
-                match self.lasso.as_mut() {
-                    Some(l) => {
-                        l.phase = refused;
-                        l.since = Instant::now();
-                    }
-                    None => {
-                        self.lasso_seq += 1;
-                        let (circle, seq) = (self.circle_key(), self.lasso_seq);
-                        self.lasso = Some(LassoCmd { text: String::new(), phase: refused, since: Instant::now(), pointed: pointed.to_vec(), circle, seq, sentence: None, finished: None, held: None, span: None, at: Cell::new(Default::default()), drafted: false });
-                    }
-                }
-                cx.notify();
+                self.circle_refused("circle-remove-uncircled", pointed, cx);
                 false
             }
             Err(_) => {
@@ -1461,6 +1452,31 @@ impl Workbench {
                 false
             }
         }
+    }
+}
+
+impl Workbench {
+    /// Whether a note asked for on the circle card is being written: its edit still open, not one closed with its
+    /// board.
+    fn writing_note(&self) -> bool {
+        self.note_under.is_some() && self.ink.borrow().editing
+    }
+
+    /// Why something asked of the circle was not done, said on its card, the circle kept to try something else.
+    pub(super) fn circle_refused(&mut self, why: &'static str, pointed: &[String], cx: &mut Context<Self>) {
+        let refused = Phase::Failed(why);
+        match self.lasso.as_mut() {
+            Some(l) => {
+                l.phase = refused;
+                l.since = Instant::now();
+            }
+            None => {
+                self.lasso_seq += 1;
+                let (circle, seq) = (self.circle_key(), self.lasso_seq);
+                self.lasso = Some(LassoCmd { text: String::new(), phase: refused, since: Instant::now(), pointed: pointed.to_vec(), circle, seq, sentence: None, finished: None, held: None, span: None, at: Cell::new(Default::default()), drafted: false });
+            }
+        }
+        cx.notify();
     }
 }
 

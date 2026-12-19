@@ -1193,6 +1193,7 @@ ipad-listen-to-say = Escuchar y luego decir qué hacer con ellos
 ipad-circled = { $n } rodeados
 ipad-group-name = Grupo
 ipad-note-text = Nota
+ipad-note-for = Nota para «{ $label }»
 lasso-still-in-hand = El lazo sigue activo: rodea lo siguiente
 lasso-panel-tag = Orden de círculo
 lasso-panel-off = ni en la transcripción ni en el resumen
