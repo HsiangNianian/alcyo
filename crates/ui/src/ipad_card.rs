@@ -1411,7 +1411,7 @@ impl Workbench {
     }
     /// A button on the circle card did its work: the board changes, and the circle goes, the Pencil still
     /// holding the circle tool for the next.
-    fn ipad_circle_done(&mut self, ops: &[Op], cx: &mut Context<Self>) {
+    pub(super) fn ipad_circle_done(&mut self, ops: &[Op], cx: &mut Context<Self>) {
         let pointed = self.ink.borrow().pointed.clone();
         self.lasso = None;
         if !self.edit_circled(ops.to_vec(), &pointed, cx) {

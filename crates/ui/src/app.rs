@@ -7911,13 +7911,7 @@ impl Workbench {
                 ink.pointed.clone()
             };
             match note_to_add(&under, self.live.id(), self.live.page(), &self.live.graph, &pointed, &label).filter(|_| keep) {
-                Some(Ok(op)) => {
-                    if self.edit_circled(vec![op], &pointed, cx) {
-                        let mut ink = self.ink.borrow_mut();
-                        ink.clear_circles();
-                        ink.circling = true;
-                    }
-                }
+                Some(Ok(op)) => self.ipad_circle_done(&[op], cx),
                 Some(Err(why)) => self.circle_refused(why, &pointed, cx),
                 None => {}
             }
