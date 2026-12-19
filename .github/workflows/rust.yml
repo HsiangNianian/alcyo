@@ -25,10 +25,11 @@
 #
 # The program is started with --import <the WAV>: its desktop form comes up over the board. The form's Import button
 # is looked for where it was measured on a desktop with the same package (x 897..978, y 620..651 with a board model
-# set; lower without one, and then not taken): a dark box that size, there, labelled, seen alike twice; then clicked
-# once, never again. The import must start within a minute, say done, every line heard drawn and none failed or
-# waiting, nothing left unheard, and the meeting unchanged for 20 seconds; then the window gets WM_DELETE_WINDOW and
-# the program, its model server and all they started must be gone. Started again with --open <the meeting>, closed
+# set; lower without one, and then not taken), the window first put at 0,0 and 1280 x 800 (as a window manager
+# would; its corner within 4 points after), the button read from where the window is: a dark box that size, there,
+# labelled, seen alike twice, within 4 minutes; then clicked once, never again. The import must start within a
+# minute, say done, every line heard drawn and none failed, waiting or unheard, and the meeting unchanged for 20
+# seconds; then the window gets WM_DELETE_WINDOW and the program, its model server and all they started must be gone. Started again with --open <the meeting>, closed
 # the same way after 45 seconds, the meeting must be as it was and its transcript to be seen beside the board.
 # Throughout: resident memory and CPU time of all of it, read once a second, under their limits; the run within its
 # time. One meeting imported and no other with lines, its recording there and read to its end by ffmpeg, 30 to 33
@@ -370,6 +371,13 @@ jobs:
           TOPIC_WORDS = ["手机", "产品"]
           # Settled: the import said done, no line waiting, and its file unchanged this long.
           QUIET = 20
+          # The window, put at 0,0 and 1280 x 800 (with no window manager the program's own place is a few points off): its
+          # corner may be off by this much once settled, and every place on screen is read from where it is.
+          SLACK = 4
+          # The form's button looked for this long after the window is in place; not seen by then, it is not there.
+          FORM_LIMIT = 240
+          # The program's window looked for this long from its start.
+          WINDOW_LIMIT = 180
 
 
           def proc_pids():
@@ -594,6 +602,13 @@ jobs:
                   at = w.translate_coords(self.root, 0, 0)
                   return (-at.x, -at.y, g.width, g.height)
 
+              def fit(self, w):
+                  # At 0,0 and the screen's size, as a window manager would place it; then read again once it has settled.
+                  w.configure(x=0, y=0, width=SCREEN[0], height=SCREEN[1])
+                  self.d.sync()
+                  time.sleep(2)
+                  return self.place(w)
+
               def pixels(self):
                   w, h = SCREEN
                   raw = self.root.get_image(0, 0, w, h, self.X.ZPixmap, 0xFFFFFFFF).data
@@ -624,6 +639,14 @@ jobs:
               return max(px[i], px[i + 1], px[i + 2]) < 70
 
 
+          def shifted(box, at):
+              return (box[0] + at[0], box[1] + at[1], box[2] + at[0], box[3] + at[1])
+
+
+          def placed_well(place):
+              return abs(place[0]) <= SLACK and abs(place[1]) <= SLACK and tuple(place[2:]) == SCREEN
+
+
           def button_in(px, width, box=BUTTON, tol=TOLERANCE):
               # The dark boxes near the measured one: each found by its connected dark pixels, kept when its edges are where
               # measured (within tol), most of it dark and some of it light (its label). Returns the boxes kept.
@@ -650,7 +673,8 @@ jobs:
               return kept
 
 
-          def ink_in(px, width, box=TRANSCRIPT):
+          def ink_in(px, width, box=TRANSCRIPT, at=(0, 0)):
+              box = shifted(box, at)
               return sum(1 for y in range(box[1], box[3], 2) for x in range(box[0], box[2], 2) if dark(px, width, x, y))
 
 
@@ -774,9 +798,9 @@ jobs:
               peak, samples, cpu = 0, 0, 0.0
               ports, touched = set(), 0
               phase = "form" if first else "open"
-              seen_button, clicked_at, began_at, settled_at, close_sent = None, None, None, None, None
+              seen_button, clicked_at, began_at, settled_at, close_sent, placed_at = None, None, None, None, None, None
               last_digest, quiet_since, state = None, None, None
-              win = None
+              win, at = None, (0, 0)
               with open(os.path.join(root, "out-%s.txt" % ("import" if first else "reopen")), "wb") as out:
                   p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=root, env=env, start_new_session=True)
                   try:
@@ -806,21 +830,29 @@ jobs:
                           if close_sent is not None and now - close_sent > 120:
                               r["why"].append("still-running-120s-after-close,stopped")
                               break
+                          if win is None and now > WINDOW_LIMIT:
+                              r["why"].append("no-window-in-%ds" % WINDOW_LIMIT)
+                              break
                           if win is None:
                               try:
                                   win = screen.window(pids)
                               except Exception:
                                   win = None
                               if win is not None:
-                                  r["window"] = list(screen.place(win))
-                                  if r["window"] != [0, 0, SCREEN[0], SCREEN[1]]:
+                                  r["window_as_opened"] = list(screen.place(win))
+                                  r["window"] = list(screen.fit(win))
+                                  if not placed_well(r["window"]):
                                       r["why"].append("window-not-%dx%d-at-0-0" % SCREEN)
                                       break
-                          elif phase == "form" and int(now) % 2 == 0:
+                                  at, placed_at = tuple(r["window"][:2]), time.monotonic() - started
+                          elif phase == "form" and now - placed_at > FORM_LIMIT:
+                              r["why"].append("import-button-not-found-in-%ds" % FORM_LIMIT)
+                              break
+                          elif phase == "form":
                               px = screen.pixels()
-                              found = button_in(px, SCREEN[0])
+                              found = button_in(px, SCREEN[0], box=shifted(BUTTON, at))
                               if len(found) == 1 and found[0] == seen_button:
-                                  r["ink_before"] = ink_in(px, SCREEN[0])
+                                  r["ink_before"] = ink_in(px, SCREEN[0], at=at)
                                   l, t, rr, b = found[0]
                                   r["button"] = list(found[0])
                                   screen.click((l + rr) // 2, (t + b) // 2)
@@ -842,8 +874,11 @@ jobs:
                                   state = m["imported"].get("state")
                                   d = drawing_of(shown(m))
                                   digest = content_of(m)
-                                  if state == "failed" or m["imported"].get("error"):
-                                      r["why"].append("import-failed")
+                                  if state in ("failed", "stopped", "later") or m["imported"].get("error"):
+                                      r["why"].append("import-%s" % (state if state in ("stopped", "later") else "failed"))
+                                      phase = "close"
+                                  elif state == "done" and not d["lines"]:
+                                      r["why"].append("import-done-with-nothing-heard")
                                       phase = "close"
                                   elif state == "done" and d["lines"] and not d["waiting"]:
                                       if digest != last_digest or quiet_since is None:
@@ -857,7 +892,7 @@ jobs:
                                   phase = "close"
                           if phase == "close" and win is not None:
                               px = screen.pixels()
-                              r["ink_at_close"] = ink_in(px, SCREEN[0])
+                              r["ink_at_close"] = ink_in(px, SCREEN[0], at=at)
                               if not screen.close(win):
                                   r["why"].append("window-takes-no-wm-delete")
                                   break
@@ -989,9 +1024,12 @@ jobs:
           # The run's folders in a new folder of the run's own, made here, unique; the checker makes its own inside.
           mkdir "$ROOT/run"
           work=$(mktemp -d "$ROOT/run/import.XXXXXX")
+          # Its exit kept, not ended on (the step's shell stops at the first failure): the result is completed and
+          # written below either way, and the step then fails with it.
+          code=0
           sudo unshare --net -- sh -c 'ip link set lo up && u=$1 && g=$2 && shift 2 && exec setpriv --reuid="$u" --regid="$g" --init-groups -- env -i PATH=/usr/bin:/bin LANG=C.UTF-8 /usr/bin/python3 -I "$@"' \
-            sh "$(id -u)" "$(id -g)" "$ROOT/import_check.py" "$EXE" "$PACKAGE" "$WAV" "$VOICE" "$MODEL" ":99" "$work/run" "$IMPORT_JSON" >> "$RESULT"
-          code=$?
+            sh "$(id -u)" "$(id -g)" "$ROOT/import_check.py" "$EXE" "$PACKAGE" "$WAV" "$VOICE" "$MODEL" ":99" "$work/run" "$IMPORT_JSON" >> "$RESULT" || code=$?
+          echo "import_check_exit=$code" >> "$RESULT"
           # The run's counts in lines: nothing heard, no label, no path.
           python3 -I - "$IMPORT_JSON" "$TAG" "${MODEL_SOURCE:-none}" "$RESULT" <<'PY'
           import json, os, sys
@@ -1012,7 +1050,7 @@ jobs:
                   o.get("exit"), o.get("secs"), r.get("unchanged_by_reopening"), o.get("ink_at_close"), i.get("ink_before"), mem(o), (o.get("left_behind") or {}).get("processes"),
                   r.get("meetings"), r.get("data_mb"), r.get("files"), r.get("voice_packs_wanted"), "" if r.get("ok") else " why=" + ",".join(r.get("why", []))))
           PY
-          exit $code
+          [ "$code" = 0 ] || { echo "::error::the import check failed (exit $code)"; exit 1; }
 
       - name: The result
         if: always()
