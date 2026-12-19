@@ -771,6 +771,7 @@ circle-group-plain-many = Plain text shows no group. To put these together: one 
 circle-group-plain-one = Plain text shows no group. This one can be renamed, e.g. rename to “Getting ready”.
 circle-remove-uncircled = This also holds things not circled. Circle them too, then remove.
 circle-edit-rename-one = Renaming takes one thing; circle just the one to rename.
+circle-edit-unclear = Write just one change to make, or use the buttons on the circle card.
 circle-change-renamed = Rename “{ $from }” to “{ $to }”
 circle-change-added = Add “{ $label }”
 circle-change-added-under = Add “{ $label }” under “{ $under }”

@@ -707,6 +707,7 @@ circle-group-plain-many = 正文不会显示分组。要把这几项放到一起
 circle-group-plain-one = 正文不会显示分组。这一项可以改名，例如：改名为「出门准备」。
 circle-remove-uncircled = 还包含未圈中的内容，请一起圈选后再删除。
 circle-edit-rename-one = 改名一次只能改一项，请只圈要改名的那一项。
+circle-edit-unclear = 请只写一个要做的改动，或点圈选卡片上的按钮。
 circle-change-renamed = 把「{ $from }」改名为「{ $to }」
 circle-change-added = 添加「{ $label }」
 circle-change-added-under = 在「{ $under }」下添加「{ $label }」
