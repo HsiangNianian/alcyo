@@ -74,7 +74,7 @@ const SHOT_WAIT: Duration = Duration::from_secs(210);
 /// 50336887296). Past this it looks anyway and the check fails as it reads: waiting is never counted as passing.
 const KEYBOARD_WAIT: Duration = Duration::from_secs(15);
 /// The looks, each with its screenshot, in order: the workflow and the summary count them.
-const SHOTS: usize = 32;
+const SHOTS: usize = 33;
 /// The checks besides the screenshots: twelve of the circle made one topic and undone, four of the rename, four of
 /// the typing through UIKit (02, 03, 05, 06), three of the name typed again (06b, 06c), and four of the alert opened
 /// with no name (09, 10, cancelled), and eight of two titles made one ([`TWO`]: on the board, the preview, made,
@@ -85,8 +85,9 @@ const SHOTS: usize = 32;
 /// changed: nothing put anywhere, the field emptied and the board given the keys), and nine of a note already on the
 /// board (on the board; typed, its draft kept, said, the card on screen; more typed, put there, closed; undone), and
 /// eight of names written differently (on the board; "？" added; "API" typed and kept; the circle's rename typed and
-/// read here; applied as typed; undone).
-const CHECKS: usize = 89;
+/// read here; applied as typed; undone), and two of the first's pencil taken (its name, focus and keyboard; its card
+/// on screen).
+const CHECKS: usize = 91;
 
 /// Whether the workflow has taken `shot`: it leaves `shot-<name>` in the check's data folder once the picture is
 /// saved. Without the folder (not the workflow), only the wait.
@@ -407,9 +408,12 @@ impl Workbench {
     /// The selection's bar, or its writing card, where it is drawn, in window points, said, measured as the app measures
     /// it ([`bar_span`]); whether it is wholly in the window, between what floats over the board's sides, and above the
     /// keyboard (`ime`, from the bottom), the check at the card's end with it.
-    fn qa_bar(&self, w: f32, h: f32, ime: f32) -> bool {
+    fn qa_bar(&self, window: &Window, w: f32, h: f32, ime: f32) -> bool {
+        // Where what lies over the board's foot begins, as the app places the bar above it (the keyboard, a narrow
+        // window's sheet or newest line).
+        let below = self.board_covered_from(window);
         let ink = self.ink.borrow();
-        let (Some((x, y)), Some(id)) = (ink.toolbar_at(), ink.selected.clone()) else {
+        let (Some((x, y)), Some(id)) = (ink.toolbar_at(below), ink.selected.clone()) else {
             println!("{}", serde_json::json!({ "qa_keyboard": "bar", "shown": false }));
             return false;
         };
@@ -424,7 +428,7 @@ impl Workbench {
         let (left, top) = (ox + x, oy + y);
         let (right, bottom) = (left + bar_w, top + bar_h);
         let keyboard = if ime > 0.0 { h - ime } else { h };
-        let board_keyboard = (ink.keyboard_top < f32::MAX).then_some(oy + ink.keyboard_top);
+        let board_keyboard = (below < f32::MAX).then_some(oy + below);
         let between = left >= ox + span_l && right <= ox + span_r;
         let inside = left >= 0.0 && top >= 0.0 && right <= w && between && bottom <= keyboard && board_keyboard.is_none_or(|k| bottom <= k);
         let check = ink.editing.then(|| [right - IPAD_EDIT_PAD_R - IPAD_EDIT_CHECK, right - IPAD_EDIT_PAD_R]);
@@ -512,7 +516,7 @@ impl Workbench {
         let mut check = CHECK.lock().expect("qa lock");
         let now = Instant::now();
         let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None, left: None });
-        if check.step >= 83 {
+        if check.step >= 84 {
             return;
         }
         window.request_animation_frame();
@@ -539,7 +543,7 @@ impl Workbench {
         let focused = self.qa_focused(window, cx);
         // The two looks the keyboard is asked for at: wait for it, up to KEYBOARD_WAIT from the step, and say how long
         // it took past SETTLE, and what was read first, when it was not up at once.
-        if matches!(check.step, 3 | 9 | 15 | 23 | 36 | 44 | 50 | 55 | 66) {
+        if matches!(check.step, 3 | 9 | 15 | 23 | 36 | 44 | 50 | 55 | 66 | 72) {
             let first = *check.first_ime.get_or_insert(ime);
             let waited = now - check.last;
             if ime <= 0.0 && waited < KEYBOARD_WAIT {
@@ -552,7 +556,7 @@ impl Workbench {
             check.first_ime = None;
         }
         // The alert a request named: the keyboard going, waited for as its coming is; never counted as gone unless read so.
-        if matches!(check.step, 13 | 28 | 40 | 57 | 68 | 75) && ime > 0.0 && now - check.last < KEYBOARD_WAIT {
+        if matches!(check.step, 13 | 28 | 40 | 57 | 68 | 76) && ime > 0.0 && now - check.last < KEYBOARD_WAIT {
             return;
         }
         // Every look has the window, the keyboard and the focus as they are, and names the screenshot to take of it.
@@ -764,7 +768,7 @@ impl Workbench {
             }
             34 => {
                 look(check, "formula: the topic's bar", "13-formula-bar");
-                ok(check, "formula: the bar, Formula in it, wholly on screen", !self.ink.borrow().editing && self.qa_bar(w, h, ime));
+                ok(check, "formula: the bar, Formula in it, wholly on screen", !self.ink.borrow().editing && self.qa_bar(window, w, h, ime));
             }
             // Formula, as its button opens it: the empty field, focused.
             35 => {
@@ -777,7 +781,7 @@ impl Workbench {
                 look(check, "formula field", "14-formula-field");
                 let under = self.formula_under.as_ref().map(|(_, _, target)| target.clone());
                 ok(check, "formula: its field focused with the keyboard, empty, for the topic, nothing added", self.ink.borrow().editing && focused == "label" && ime > 0.0 && self.label_input.read(cx).value().is_empty() && under == self.qa_parent() && same);
-                ok(check, "formula: the card and its check wholly on screen, above the keyboard", self.qa_bar(w, h, ime));
+                ok(check, "formula: the card and its check wholly on screen, above the keyboard", self.qa_bar(window, w, h, ime));
             }
             37 => type_keys(vec![Key::SelectAll, Key::Insert(FORMULA)]),
             38 => {
@@ -785,7 +789,7 @@ impl Workbench {
                 look(check, "formula typed", "15-formula-typed");
                 ok(check, "15 typed through UIKit: the formula", typed("15"));
                 ok(check, "formula: in the field as typed, the keyboard up, nothing added yet", self.label_input.read(cx).value().to_string() == FORMULA && focused == "label" && ime > 0.0 && same);
-                ok(check, "formula typed: the card and its check still on screen, above the keyboard", self.qa_bar(w, h, ime));
+                ok(check, "formula typed: the card and its check still on screen, above the keyboard", self.qa_bar(window, w, h, ime));
             }
             // Return, as the keyboard gives it: the formula put under the topic.
             39 => type_keys(vec![Key::Insert("\n")]),
@@ -800,7 +804,7 @@ impl Workbench {
                 let rest_same = check.before_join.as_ref().is_some_and(|g| g.nodes.iter().all(|n| graph.nodes.iter().any(|m| m.id == n.id && m.label == n.label && m.parent == n.parent && m.kind == n.kind)));
                 ok(check, "formula: one, under the topic, as typed, every other node as it was", graph.nodes.len() == before + 1 && added.len() == 1 && added[0].label == FORMULA && added[0].parent == parent && parent.is_some() && rest_same);
                 ok(check, "formula: the card closed, its field emptied, the board has the keys", !self.ink.borrow().editing && self.formula_under.is_none() && self.label_input.read(cx).value().is_empty() && focused == "board");
-                ok(check, "formula: the topic no longer selected, no bar over the formula", self.ink.borrow().selected.is_none() && self.ink.borrow().toolbar_at().is_none());
+                ok(check, "formula: the topic no longer selected, no bar over the formula", self.ink.borrow().selected.is_none() && self.ink.borrow().toolbar_at(f32::MAX).is_none());
             }
             41 => self.step(false, cx),
             42 => {
@@ -867,14 +871,14 @@ impl Workbench {
             50 => {
                 look(check, "note field", "21-note-field");
                 ok(check, "note: only its field, for the first circled, focused with the keyboard, empty, the circle card away, nothing added", self.qa_note_open() && ime > 0.0 && focused == "label" && self.label_input.read(cx).value().is_empty() && check.before_join.as_ref() == Some(&self.live.graph));
-                ok(check, "note: the card and its check wholly on screen, above the keyboard", self.qa_bar(w, h, ime));
+                ok(check, "note: the card and its check wholly on screen, above the keyboard", self.qa_bar(window, w, h, ime));
             }
             51 => type_keys(vec![Key::SelectAll, Key::Mark("yusuan"), Key::Insert(NOTE)]),
             52 => {
                 look(check, "note typed", "22-note-typed");
                 ok(check, "22 typed through UIKit: the note composed and committed", typed("22"));
                 ok(check, "note: in the field as typed, the keyboard up, nothing added, no model asked", self.label_input.read(cx).value().to_string() == NOTE && focused == "label" && ime > 0.0 && self.qa_note_open() && check.before_join.as_ref() == Some(&self.live.graph) && self.lasso_seq == check.asked_before);
-                ok(check, "note typed: the card and its check still on screen, above the keyboard", self.qa_bar(w, h, ime));
+                ok(check, "note typed: the card and its check still on screen, above the keyboard", self.qa_bar(window, w, h, ime));
             }
             // Cancelled as Escape cancels it.
             53 => {
@@ -904,7 +908,7 @@ impl Workbench {
                 let rest_same = check.before_join.as_ref().is_some_and(|g| g.nodes.iter().all(|n| graph.nodes.iter().any(|m| m.id == n.id && m.label == n.label && m.parent == n.parent && m.kind == n.kind && m.marks == n.marks)));
                 ok(check, "note: one K under the first circled alone, as typed, every other node as it was, no model asked", graph.nodes.len() == before + 1 && notes.len() == 1 && notes[0].label == NOTE && ids.first().is_some_and(|f| notes[0].parent.as_deref() == Some(f.as_str())) && rest_same && self.lasso_seq == check.asked_before);
                 ok(check, "note: the card closed, its field emptied, no target, the board has the keys", !self.ink.borrow().editing && self.note_under.is_none() && self.label_input.read(cx).value().is_empty() && focused == "board");
-                ok(check, "note: nothing selected, no bar over it, the circle gone", self.ink.borrow().selected.is_none() && self.ink.borrow().toolbar_at().is_none() && self.ink.borrow().pointed.is_empty());
+                ok(check, "note: nothing selected, no bar over it, the circle gone", self.ink.borrow().selected.is_none() && self.ink.borrow().toolbar_at(f32::MAX).is_none() && self.ink.borrow().pointed.is_empty());
             }
             58 => self.step(false, cx),
             59 => ok(check, "note: one undo gives back the board as it was", check.before_join.as_ref() == Some(&self.live.graph)),
@@ -959,7 +963,7 @@ impl Workbench {
                 println!("{}", serde_json::json!({ "qa_keyboard": "note refused", "notice": self.notice, "field": self.label_input.read(cx).value().to_string(), "editing": self.ink.borrow().editing, "note_under": self.note_under.as_ref().map(|(m, p, t)| format!("{m} {p} {t}")), "nodes": self.live.graph.nodes.len() }));
                 ok(check, "note taken: the draft kept as typed, its field focused with the keyboard, for the first, nothing read as a command, no model asked, the board as it was", self.label_input.read(cx).value().to_string() == NOTE && focused == "label" && ime > 0.0 && self.qa_note_open() && self.lasso.is_none() && self.lasso_seq == check.asked_before && check.before_join.as_ref() == Some(&self.live.graph));
                 ok(check, "note taken: said over the board that the words are on it already", self.notice.as_deref() == Some(crate::i18n::t("note-already-on-board")));
-                ok(check, "note taken: the card and its check still on screen, above the keyboard", self.qa_bar(w, h, ime));
+                ok(check, "note taken: the card and its check still on screen, above the keyboard", self.qa_bar(window, w, h, ime));
             }
             // More typed after the words, where they are, and Return.
             67 => type_keys(vec![Key::Mark("zhouwu"), Key::Insert(NOTE_MORE), Key::Insert("\n")]),
@@ -994,9 +998,21 @@ impl Workbench {
                     self.start_label(first, window, cx);
                 }
             }
+            // Its pencil taken, before anything is typed: the card, over whatever lies over the board where it must be, with
+            // the name in its field, focused, and the keyboard up.
+            72 => {
+                look(check, "label open", "30-label-open");
+                let first = self.qa_spelled().first().cloned();
+                let (editing, selected) = {
+                    let ink = self.ink.borrow();
+                    (ink.editing, ink.selected.clone())
+                };
+                ok(check, "label open: the name as on the board in its field, focused, the keyboard up, the first selected, no note or formula", self.label_input.read(cx).value().to_string() == SPELLED[0].0 && focused == "label" && ime > 0.0 && editing && first.is_some() && selected == first && self.note_under.is_none() && self.formula_under.is_none());
+                ok(check, "label open: the card and its check wholly on screen, above the keyboard and what lies over the board", self.qa_bar(window, w, h, ime));
+            }
             // The caret after the last word, "？" typed, and Return.
-            72 => type_keys(vec![Key::End, Key::Insert("？"), Key::Insert("\n")]),
-            73 => {
+            73 => type_keys(vec![Key::End, Key::Insert("？"), Key::Insert("\n")]),
+            74 => {
                 let first = self.qa_spelled_as(0);
                 ok(check, "spelling: \"？\" added and Return: the name as typed, nothing else changed, the board has the keys", typed("spelling ？") && first.as_deref() == Some(SPELLED[0].1) && self.qa_spelled_rest(check.before_join.as_ref(), 1) && !self.ink.borrow().editing && focused == "board");
                 // The second, as the first.
@@ -1006,8 +1022,8 @@ impl Workbench {
                 }
             }
             // Its words typed over, letters and then pinyin, and Return.
-            74 => type_keys(vec![Key::SelectAll, Key::Insert("API "), Key::Mark("yuan"), Key::Insert("预案"), Key::Insert("\n")]),
-            75 => {
+            75 => type_keys(vec![Key::SelectAll, Key::Insert("API "), Key::Mark("yuan"), Key::Insert("预案"), Key::Insert("\n")]),
+            76 => {
                 look(check, "names typed with case and marks", "28-label-spelled");
                 ok(check, "28 typed through UIKit: letters, then pinyin composed and committed, then Return", typed("28"));
                 let said: Vec<Option<String>> = (0..2).map(|i| self.qa_spelled_as(i)).collect();
@@ -1015,30 +1031,30 @@ impl Workbench {
                 ok(check, "spelling: both names as typed, no alias for the old way, nothing else changed, no model asked, the board has the keys", said == [Some(SPELLED[0].1.to_string()), Some(SPELLED[1].1.to_string())] && self.qa_spelled_rest(check.before_join.as_ref(), 2) && self.lasso_seq == check.asked_before && !self.ink.borrow().editing && focused == "board");
             }
             // The third alone circled and its request field opened, as for the five.
-            76 => {
+            77 => {
                 self.ink.borrow_mut().selected = None;
                 let third = self.qa_spelled().get(2).cloned();
                 self.ink.borrow_mut().pointed = third.into_iter().collect();
                 check.left = Some((self.live.id().to_string(), self.live.graph.clone()));
                 self.open_circle_edit(window, cx);
             }
-            77 => type_keys(vec![Key::SelectAll, Key::Mark("gaimingwei"), Key::Insert("改名为示例名单"), Key::Insert("\n")]),
-            78 => {
+            78 => type_keys(vec![Key::SelectAll, Key::Mark("gaimingwei"), Key::Insert("改名为示例名单"), Key::Insert("\n")]),
+            79 => {
                 look(check, "circle rename previewed", "29-circle-spelled");
                 ok(check, "29 typed through UIKit: the rename composed and committed, then Return", typed("29"));
                 let same = check.left.as_ref().is_some_and(|(_, g)| g == &self.live.graph);
                 ok(check, "spelling: the circle's rename read here (no model), its card up to apply, nothing changed yet", self.circle_edit.is_some() && same && self.lasso_seq == check.asked_before);
             }
             // Apply, as its button takes it.
-            79 => self.apply_circle_edit(window, cx),
-            80 => {
+            80 => self.apply_circle_edit(window, cx),
+            81 => {
                 let third = self.qa_spelled_as(2);
                 let changes = check.left.as_ref().map(|(_, g)| self.live.graph.changes_from(g)).unwrap_or_default();
                 println!("{}", serde_json::json!({ "qa_keyboard": "circle renamed", "name": third, "changes": changes.len() }));
                 ok(check, "spelling: applied, the name as typed without its space, no alias, the one change, the card gone", third.as_deref() == Some(SPELLED[2].1) && self.qa_spelled_rest(check.before_join.as_ref(), 3) && changes.len() == 1 && self.circle_edit.is_none());
                 self.step(false, cx);
             }
-            81 => ok(check, "spelling: one undo gives back the board as before the circle's rename", check.left.as_ref().is_some_and(|(_, g)| g == &self.live.graph)),
+            82 => ok(check, "spelling: one undo gives back the board as before the circle's rename", check.left.as_ref().is_some_and(|(_, g)| g == &self.live.graph)),
             // Every step and screenshot counted: any one not verified, or the window not in landscape, and so is all.
             _ => {
                 let landscape = if w > h { "verified" } else { "NOT VERIFIED (window is not landscape)" };
