@@ -11601,7 +11601,7 @@ impl Workbench {
         let detail = match (&m.read_error, &m.import_failed) {
             (Some(error), _) => crate::ta!("could-not-be-read-and", error = format!("{error}")),
             (None, Some(why)) if why.is_empty() => format!("{} · {when}", crate::i18n::t("lib-import-failed")),
-            (None, Some(why)) => format!("{} · {when}", ta!("lib-import-failed-why", error = why.clone())),
+            (None, Some(why)) => format!("{} · {when}", ta!("lib-import-failed-why", error = import_ui::import_error_shown(why))),
             (None, None) if m.pages > 1 => format!("{when} · {} · {}", ta!("line-count", n = m.lines), ta!("board-count", n = m.pages)),
             (None, None) => format!("{when} · {}", ta!("line-count", n = m.lines)),
         };

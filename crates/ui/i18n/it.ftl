@@ -274,6 +274,8 @@ earlier-2 = Precedenti
 could-not-be-read-and = Impossibile leggere; il file resta com'è: { $error }
 lib-import-failed = Importazione non riuscita
 lib-import-failed-why = Importazione non riuscita: { $error }
+import-recording-unreadable = impossibile leggere la registrazione. Verifica che si riproduca o convertila in WAV e riprova.
+imp-failed = Impossibile importare { $name }: { $error }
 delete-this-pinned-meeting = Eliminare questa riunione fissata?
 unpin = Sblocca
 pin-to-the-top = Fissa in alto
@@ -1034,7 +1036,11 @@ circle-change-grouped = Metti «{ $label }» in «{ $group }»
 circle-change-other = Modifica «{ $label }»
 ipad-circle-voice = Voce
 ipad-circle-add = Aggiungi
-ipad-circle-adding = Cerchia altro da aggiungere · { $n } selezionati
+ipad-circle-adding =
+    { $n ->
+        [one] { $n } selezionato · Cerchia altro
+       *[other] { $n } selezionati · Cerchia altro
+    }
 ipad-rename = Rinomina
 lasso-try = Di’ “highlight”, “group”, “one topic”, “note” o “new board” in inglese, oppure tocca un pulsante. Per rimuovere, solo toccando «Rimuovi».
 lasso-written-late = Aggiunto alla trascrizione nel momento in cui è stato detto. La lavagna non cambia.
