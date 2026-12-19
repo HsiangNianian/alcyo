@@ -275,6 +275,7 @@ could-not-be-read-and = Konnte nicht gelesen werden, die Datei bleibt unverände
 lib-import-failed = Import fehlgeschlagen
 lib-import-failed-why = Import fehlgeschlagen: { $error }
 import-recording-unreadable = Die Aufnahme lässt sich nicht lesen. Prüfen, ob sie abspielbar ist, oder in WAV umwandeln und erneut versuchen.
+home-import-unreadable = Audio unlesbar · WAV nutzen
 imp-failed = { $name } konnte nicht importiert werden: { $error }
 delete-this-pinned-meeting = Diese angeheftete Besprechung löschen?
 unpin = Lösen

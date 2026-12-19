@@ -47,6 +47,26 @@ A file someone converted (to ONNX, or to int8) names that conversion apart: what
 - **Remote by choice**: under **Remote**, pick OpenAI, Anthropic, Google Gemini, Mistral, xAI, Groq, OpenRouter or DeepSeek, or Custom for any OpenAI-compatible address (Ollama, LM Studio, vLLM or a company gateway), enter the key, and type a model or pick one from the list the provider returns; then **Test** and **Save**. Lines, speaker names and board text go to that service only; audio does not. The local model stays the default.
 - **Key storage**: the API key and the proxy password are kept in the system keychain (the macOS Keychain, the Windows Credential Manager, or GNOME Keyring / KWallet on Linux), never in the settings file, and never logged. On a Linux desktop without a keychain they go to `secrets.json` in the settings folder, readable only by you and encrypted with a key tied to this computer, so a copy of the file is useless elsewhere.
 
+## Diagnostic bundle
+
+**Export diagnostic bundle** in a meeting makes one .zip to send to the developers.
+
+Each time it opens, **Recorded sound** and **Model prompts and replies** are off. They can be turned on only with **Whole meeting** chosen.
+
+**Whole meeting** holds the meeting's own record. That includes each line as it was before an edit or deletion. It also holds the transcript with its timing, the board step by step and as it looks, and the settings and settings files. Settings files may hold your own glossary and templates.
+
+With **Model prompts and replies** on, the prompts and replies known to be this meeting's go in. With it off, only their sizes and times go in. With **Recorded sound** on, the sound goes in.
+
+Part of the sound may have been kept out of the meeting, such as a command said over a circle. Then the raw sound cannot go in. For the sound, export **Recording (WAV)**, which keeps that part silent.
+
+**Last N minutes** counts back from now. An older meeting may have nothing in that time. It holds the lines said in those minutes, how much each board change touched, the model's requests by time and size, and the log's times. It also holds the settings the app offers, the device and versions. The rest of the meeting stays out, with its title, the board's words and picture, the sound, the model's words and the settings files.
+
+The app masks the API key and proxy password it knows of. It does not hide the meeting's own words. The app log's words are left out, and so is model text not known to be this meeting's.
+
+Open the .zip and look through it before you share it.
+
+Don't share a bundle exported by 0.37.1 or earlier. Export again with 0.37.2 or later, and check the new one.
+
 ## Where your data is
 
 | | Meetings and models | Settings (`remote.json`) |

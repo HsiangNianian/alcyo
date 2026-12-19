@@ -19,6 +19,9 @@ struct Words {
     question: &'static str,
     colon: &'static str,
     omitted: &'static str,
+    /// Before when the meeting began and when the file was made, where both are said.
+    began: &'static str,
+    exported: &'static str,
 }
 
 const ZH: Words = Words {
@@ -32,6 +35,8 @@ const ZH: Words = Words {
     note: "备注：",
     question: "？",
     colon: "：",
+    began: "会议",
+    exported: "导出",
     omitted: "\n\n> 此 Markdown 不包含自由图形、笔迹、图片和自定义视觉样式；请同时导出 SVG、PDF 或 Excalidraw 保留完整视觉内容。\n",
 };
 
@@ -46,6 +51,8 @@ const EN: Words = Words {
     note: "Note: ",
     question: "? ",
     colon: ": ",
+    began: "Meeting",
+    exported: "Exported",
     omitted: "\n\n> This Markdown omits free drawings, strokes, images and custom visual styling. Export SVG, PDF or Excalidraw alongside it to preserve the complete visual board.\n",
 };
 
@@ -365,10 +372,23 @@ fn board(g: &Graph, h: &str, w: &Words, english: bool, out: &mut Vec<String>) {
     }
 }
 
+/// When, under the title: the meeting's time, as the PDF and the replay say it, and the file's, where they differ (a
+/// meeting reopened another day); one time alone as it is, the file's first.
+fn when(doc: &Doc, w: &Words) -> String {
+    let (began, exported) = (doc.began.trim(), doc.exported.trim());
+    if !began.is_empty() && !exported.is_empty() && began != exported {
+        format!("{} {began} · {} {exported}", w.began, w.exported)
+    } else if exported.is_empty() && !began.is_empty() {
+        began.to_string()
+    } else {
+        doc.exported.clone()
+    }
+}
+
 pub fn markdown(doc: &Doc, current: usize) -> String {
     let w = if doc.english { &EN } else { &ZH };
     let board_name = |n: u64| w.board.replace("{}", &n.to_string());
-    let mut out = vec![format!("# {}", text(&doc.title)), String::new(), format!("> {} · Alcyo", doc.exported), String::new()];
+    let mut out = vec![format!("# {}", text(&doc.title)), String::new(), format!("> {} · Alcyo", when(doc, w)), String::new()];
     if !doc.summary.trim().is_empty() {
         out.extend([format!("## {}", w.summary), String::new(), doc.summary.trim().to_string(), String::new()]);
     }
@@ -451,6 +471,35 @@ mod tests {
             assert_eq!(markdown(&doc, 0), expected, "{}", case["name"]);
         }
         assert_eq!(found, reviewed.len(), "every reviewed case is still in the frozen file");
+    }
+
+    /// A meeting exported another day says when it was and when the file was made, the meeting first, in the
+    /// headings' language; the same minute, or one time alone, is the one line as before, with no word for what is not
+    /// there.
+    #[test]
+    fn a_meeting_exported_another_day_says_both_times() {
+        let doc = |english: bool, began: &str, exported: &str| Doc {
+            title: "t".into(),
+            exported: exported.into(),
+            began: began.into(),
+            summary: String::new(),
+            boards: vec![],
+            lines: vec![],
+            english,
+            omits_visuals: false,
+        };
+        let head = |d: &Doc| markdown(d, 0).lines().nth(2).unwrap().to_string();
+        assert_eq!(head(&doc(false, "2026-12-19 12:55", "2026-12-20 02:59")), "> 会议 2026-12-19 12:55 · 导出 2026-12-20 02:59 · Alcyo");
+        assert_eq!(head(&doc(true, "2026-12-19 12:57", "2026-12-20 02:59")), "> Meeting 2026-12-19 12:57 · Exported 2026-12-20 02:59 · Alcyo");
+        assert_eq!(head(&doc(false, "2026-12-20 02:59", "2026-12-20 02:59")), "> 2026-12-20 02:59 · Alcyo");
+        assert_eq!(head(&doc(true, "", "2026-12-20 02:59")), "> 2026-12-20 02:59 · Alcyo");
+        assert_eq!(head(&doc(true, "2026-12-19 12:57", "")), "> 2026-12-19 12:57 · Alcyo");
+        // The rest as it was.
+        let mut later = doc(true, "2026-12-19 12:57", "2026-12-20 02:59");
+        later.lines = Said::from_stored(&[serde_json::json!({ "speaker": "A", "text": "Hello" })], &crate::kept_text);
+        let same = Doc { began: String::new(), ..later.clone() };
+        let (a, b) = (markdown(&later, 0), markdown(&same, 0));
+        assert_eq!(a.lines().skip(3).collect::<Vec<_>>(), b.lines().skip(3).collect::<Vec<_>>());
     }
 
     /// A heading the flow runs through is drawn in it, escaped as any box, and its items, note and mark stay under
