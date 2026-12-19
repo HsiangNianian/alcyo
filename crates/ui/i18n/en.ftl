@@ -864,7 +864,7 @@ ipad-search-by-meaning = Search by meaning
 ipad-search-by-meaning-hint = Also finds what was said in other words, or in another language. The search model runs on this iPad; nothing leaves it.
 ipad-search-off = Off: the search box on the meetings page finds the words themselves.
 ipad-search-no-model = This build has no search model: the search box finds the words themselves.
-ipad-search-no-memory = Not memory enough free beside the board model now: the search box finds the words themselves until there is.
+ipad-search-no-memory = Not enough memory is free beside the board model right now: until there is, the search box finds the words themselves.
 ipad-search-failed = { $error }. Until it runs, the search box finds the words themselves.
 home-found-passages = { $n ->
         [one] { $n } passage found
