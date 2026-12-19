@@ -2664,14 +2664,16 @@ enum UpdateStage {
 
 /// What a failed update (of `size` bytes) says in Settings › About, in the interface's language, with what to do next;
 /// never the error's own words, which carry addresses and paths. A download said to go on from where it stopped, or
-/// to have been discarded, only where the error says so.
+/// to have been discarded, only where the error says so, and the first only with something kept ("stopped at 0 of"
+/// is nothing).
 fn update_trouble(stage: UpdateStage, error: &str, size: u64) -> String {
     let error = error.to_lowercase();
+    let kept = error.split_once("stopped at ").and_then(|(_, rest)| rest.split(' ').next()?.parse::<u64>().ok()).is_some_and(|bytes| bytes > 0);
     match stage {
         UpdateStage::Check => t("update-check-failed").to_string(),
         UpdateStage::Download if error.contains("not enough disk space") => ta!("update-no-space", size = crate::storage::human(size)),
         UpdateStage::Download if error.contains("failed verification") => t("update-discarded").to_string(),
-        UpdateStage::Download if error.contains("next attempt continues") => t("update-download-stopped").to_string(),
+        UpdateStage::Download if kept && error.contains("next attempt continues") => t("update-download-stopped").to_string(),
         UpdateStage::Download => t("update-download-failed").to_string(),
         UpdateStage::Install if error.contains("not signed by alcyo") => t("update-not-signed").to_string(),
         UpdateStage::Install if error.contains("cannot be written to") => t("update-not-writable").to_string(),
@@ -15951,6 +15953,9 @@ mod tests {
             }
         }
         assert!(said[1].contains("10 MB"), "the size as Settings says sizes: {}", said[1]);
+        // A server's 503 before any byte came: nothing kept to go on from.
+        let none = update_trouble(UpdateStage::Download, &format!("Alcyo stopped at 0 of 10485760 bytes; the next attempt continues from there: GitHub: {url}: status code 503"), 1);
+        assert_eq!(none, super::t("update-download-failed"));
         // Only a download that says so goes on from where it stopped, or was discarded.
         assert_ne!(said[4], said[3]);
         assert_ne!(said[4], said[2]);
