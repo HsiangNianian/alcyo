@@ -1002,7 +1002,7 @@ mod tests {
         // Read from disk, saved before scenes and empty: never given one, its file as it was.
         let dir = std::env::temp_dir().join(format!("alcyo-scene-launch-{}", std::process::id()));
         let store = alcyo_meetings::Store::new(dir.clone());
-        let old = fresh();
+        let mut old = fresh();
         let id = old.id().to_string();
         store.save(&id, old.snapshot(), &old.origin, old.revision).unwrap();
         let opened = Live::from_loaded(store.load(&id).unwrap().unwrap());
