@@ -488,7 +488,7 @@ impl Workbench {
 
     /// Put the sheet away, keeping what was typed for the remote model as iPadOS settings keep what is typed.
     /// Done, a tap on the scrim around the sheet, a pull down and Escape all come here, so each keeps the same.
-    fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.form_settings(cx);
         // Remote is chosen where it is picked, or where it is the only way, as on an iPad with too little memory for
         // the local model, whose card is shown chosen without ever being tapped.

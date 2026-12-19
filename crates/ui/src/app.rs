@@ -89,6 +89,10 @@ mod ipad_speakers;
 mod ipad_join;
 #[path = "ipad_circle_edit.rs"]
 mod ipad_circle_edit;
+// A white paper and black ink check on the iOS simulator only, behind ALCYO_QA_PAPER (qa/ipad-paper-rc2, never merged).
+#[cfg(all(target_os = "ios", target_abi = "sim"))]
+#[path = "qa_paper.rs"]
+mod qa_paper;
 #[path = "transcript_edit.rs"]
 mod transcript_edit;
 #[path = "tail_wait.rs"]
@@ -10693,6 +10697,8 @@ impl Render for Workbench {
         self.sync_people_fields(window, cx);
         // Pencil handwriting in the text fields, on the iPad.
         crate::scribble::install(window, cx);
+        #[cfg(all(target_os = "ios", target_abi = "sim"))]
+        self.qa_paper(window, cx);
         // A spoken "merge": asked now, over what is still circled.
         if let Some(ids) = self.join_asked.take().filter(|ids| *ids == self.ink.borrow().pointed) {
             self.open_join(ids, None, window, cx);
