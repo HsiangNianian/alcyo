@@ -655,7 +655,7 @@ pub fn write(input: &Input, options: &Options, out: &Path) -> Result<Written> {
 /// A new file beside `out` to write it in, under a name nothing has: made only if no file or link is there, else tried
 /// under another. Only this file is ever removed after.
 fn temporary_beside(out: &Path) -> Result<(std::fs::File, PathBuf)> {
-    let name = out.file_name().context("the path has no file name")?.to_string_lossy().into_owned();
+    out.file_name().context("the path has no file name")?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     for attempt in 0..100_u32 {
         let path = out.with_file_name(format!(".alcyo-{}-{stamp}-{attempt}.part", std::process::id()));
