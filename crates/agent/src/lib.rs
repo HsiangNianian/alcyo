@@ -795,9 +795,13 @@ fn grounded_attachments(ops: &str, said: &str, graph: &Graph) -> String {
         })
     };
     // Something the reply or the board already has, word for word, is not written again.
+    // What this turn has already put back in said words, so a second formula or question of the same clause adds
+    // nothing.
+    let given_back = std::cell::RefCell::new(Vec::<String>::new());
     let written = |text: &str| {
         let text = compact(text);
-        ops.lines().chain(graph.nodes.iter().map(|n| n.label.as_str())).any(|other| compact(other).contains(&text))
+        let back = given_back.borrow();
+        ops.lines().chain(graph.nodes.iter().map(|n| n.label.as_str())).chain(back.iter().map(String::as_str)).any(|other| compact(other).contains(&text))
     };
     ops.lines().filter_map(|line| {
         let command = line.trim_start();
@@ -829,6 +833,7 @@ fn grounded_attachments(ops: &str, said: &str, graph: &Graph) -> String {
                     if stated || written(&rule) {
                         return None;
                     }
+                    given_back.borrow_mut().push(rule.clone());
                     return Some(Cow::Owned(match place(target) {
                         Some(target) => format!("L {target} 「{rule}」"),
                         None => format!("N 「{rule}」"),
@@ -848,8 +853,14 @@ fn grounded_attachments(ops: &str, said: &str, graph: &Graph) -> String {
             Some(Op::Attached(Kind::Formula, target, label)) => {
                 let supported = (looks_like_formula(&label) && (math_spoken || looks_like_formula(said)))
                     || (math_spoken && label.contains(['/', '+', '*', '^']));
-                if supported {
+                // A number with a unit ("100元", "30%") the line never said nor the board has is made up, math words or
+                // not: the formula goes. Symbols and bare numbers, as a lesson's formulas have them, are not judged.
+                if supported && amounts(&label).iter().all(|n| digit_numbers(said).contains(n) || graph.nodes.iter().any(|g| digit_numbers(&g.label).contains(n))) {
                     return Some(Cow::Borrowed(line));
+                }
+                // Nothing is put back from a line that is still open or asks.
+                if supported || still_open || asks_a_question(said) {
+                    return None;
                 }
                 // A sum the line says in words ("合计40元", "两项加起来是160元"): what was said of it, with the
                 // quantities and prices said just before, in place of the model's own working.
@@ -867,6 +878,7 @@ fn grounded_attachments(ops: &str, said: &str, graph: &Graph) -> String {
                 if ops.lines().filter(|other| !other.trim_start().starts_with("F ")).chain(graph.nodes.iter().map(|n| n.label.as_str())).any(given) {
                     return None;
                 }
+                given_back.borrow_mut().push(total.clone());
                 Some(Cow::Owned(format!("L {} 「{total}」", place(target)?)))
             }
             Some(Op::L(target, label)) => {
@@ -919,9 +931,20 @@ fn atomic(text: &str) -> Option<String> {
 /// A line that takes back, corrects or only supposes what it says ("不是", "实际", "只是举例", "并未决定"): no
 /// clause of it is written as if settled.
 fn takes_back(said: &str) -> bool {
-    ["不是", "不对", "并非", "实际", "其实", "更正", "说错", "举例", "比如", "并未", "未决定", "没决定", "还没定", "待定", "不一定", "可能", "也许", "看情况"]
+    ["不是", "不对", "并非", "实际", "其实", "更正", "说错", "作废", "撤回", "不算", "举例", "比如", "并未", "未决定", "没决定", "还没定", "待定", "不一定", "可能", "也许", "看情况"]
         .iter()
         .any(|cue| said.contains(cue))
+}
+
+/// Words that open a condition: what follows is supposed, not settled.
+const CONDITION_OPENERS: [&str; 4] = ["如果", "要是", "假如", "万一"];
+
+/// The numbers in `text` written with a unit after them ("100元", "30%", "10条"), as an amount is, rather than alone
+/// or with letters, as a formula's are.
+fn amounts(text: &str) -> Vec<String> {
+    static AMOUNT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let amount = AMOUNT.get_or_init(|| regex::Regex::new(r"([0-9]+(?:\.[0-9]+)?)\s*[\p{Han}%％]").expect("amount pattern"));
+    amount.captures_iter(text).map(|c| digit_numbers(&c[1]).remove(0)).collect()
 }
 
 /// Words that say a number is a total.
@@ -932,7 +955,8 @@ const TOTAL_CUES: [&str; 10] = ["合计", "一共", "共计", "总共", "总计"
 /// other numbers. The model's numbers only find the clauses; nothing it worked out is written. Only when its
 /// total is said with a word for a total, and each of its numbers was said in the line or is on the board.
 fn spoken_total(label: &str, said: &str, graph: &Graph, written: &dyn Fn(&str) -> bool) -> Option<String> {
-    if takes_back(said) {
+    // Nor from one that only supposes it ("如果…合计40元").
+    if takes_back(said) || CONDITION_OPENERS.iter().any(|cue| said.contains(cue)) {
         return None;
     }
     let numbers = digit_numbers(label);
@@ -990,18 +1014,29 @@ fn spoken_condition(question: &str, said: &str) -> Option<(String, String, Strin
 
 /// A note or item saying something is already done ("已同步") that the line does not say is done. A claim that is
 /// a clause of its own is taken out and the rest kept ("集合地点变更，已同步" to "集合地点变更"); one inside other
-/// words ("报告已完成") takes the whole label with it; nothing is left of a label that was only the claim. Said
-/// done is "已同步", "已经同步" or "同步了" with no 没 or 未 before it: "未同步" or "还没同步" is not.
+/// words ("报告已完成") takes the whole label with it; nothing is left of a label that was only the claim.
+///
+/// Said done is a clause of the line with "已同步", "已经同步" or "同步了" in it, that does not ask ("已同步了吗") and
+/// has no 不, 没, 未 or 非 just before it ("还没同步", "不是已同步"). Where the line speaks of the verb in more than one
+/// clause, the clauses that share words with the rest of the label are the ones that count ("雨天方案已同步，活动日程
+/// 还没同步" does not make "活动日程，已同步"); every one of them must say it done.
 fn unsaid_done<'a>(label: &'a str, said: &str) -> Option<std::borrow::Cow<'a, str>> {
     static DONE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let done = DONE.get_or_init(|| regex::Regex::new(r"已经?(同步|完成|通知|发送|确认|提交|上线|修复)了?").expect("done pattern"));
+    let rest: Vec<char> = compact(&done.replace_all(label, "")).chars().collect();
+    let shares = |clause: &str| rest.windows(2).any(|pair| clause.contains(&pair.iter().collect::<String>()));
     let said_done = |verb: &str| {
-        said.contains(&format!("已{verb}"))
-            || said.contains(&format!("已经{verb}"))
-            || said.match_indices(verb).any(|(at, _)| {
-                let before = &said[..at];
-                said[at + verb.len()..].starts_with('了') && !before.ends_with(['没', '未']) && !before.ends_with("没有")
+        let speaking: Vec<&str> = clauses(said).into_iter().filter(|c| c.contains(verb)).collect();
+        let about: Vec<&str> = speaking.iter().copied().filter(|c| shares(c)).collect();
+        let counted = if about.is_empty() { speaking } else { about };
+        let affirmed = |clause: &str| {
+            let at = [format!("已{verb}"), format!("已经{verb}"), format!("{verb}了")].iter().find_map(|form| clause.find(form.as_str()));
+            at.is_some_and(|at| {
+                let before: Vec<char> = clause[..at].chars().collect();
+                !asks_a_question(clause) && !before.iter().rev().take(4).any(|c| matches!(c, '不' | '没' | '未' | '非'))
             })
+        };
+        !counted.is_empty() && counted.iter().all(|c| affirmed(c))
     };
     let separator = ['，', ',', '、', '；', ';'];
     let mut kept = String::new();
@@ -3414,6 +3449,19 @@ mod tests {
         let quote = board("T 「采购」\nL n1 「旧报价：3台合计600元」");
         assert!(grounded_attachments("F n1 「3 × 200 = 600」", "数量改成4台，单价还是200元。", &quote).is_empty());
         assert!(grounded_attachments("F n1 「x = 1」", "合计1种颜色。", &none).is_empty());
+        // Not a total asked about, supposed, still to confirm or cancelled: nothing put back, not even the number.
+        let f = "F n1 「10条 × 4元 = 40元」";
+        for line in ["是买10条反光带，每条4元，合计40元？", "如果买10条反光带，每条4元，合计40元，等确定了再说。", "买10条反光带，每条4元，合计40元，待确认。", "买10条反光带，每条4元，合计40元，刚才这条作废。"] {
+            assert!(grounded_attachments(f, line, &none).is_empty(), "{line}");
+        }
+        // Two formulas of the same total: put back once.
+        let said_once = "买10条反光带，每条4元，合计40元。";
+        assert_eq!(grounded_attachments("F n1 「10条 × 4元 = 40元」\nF n1 「总预算40元」", said_once, &none), "L n1 「买10条反光带，每条4元，合计40元」");
+        // A formula with an amount nobody said goes, math words or not; a lesson's formula of symbols stays.
+        assert!(grounded_attachments("F n1 「10条 × 4元 = 100元」", "买10条反光带，每条4元，合计等于40元。", &none).is_empty());
+        assert_eq!(grounded_attachments("F n1 「10条 × 4元 = 40元」", "买10条反光带，每条4元，合计等于40元。", &none), "F n1 「10条 × 4元 = 40元」");
+        assert_eq!(grounded_attachments("F n1 「E = mc^2」", "能量等于质量乘以光速的平方。", &none), "F n1 「E = mc^2」");
+        assert_eq!(grounded_attachments("F n1 「x^2 + 2x + 1 = 0」", "x的平方加2x加1等于0。", &none), "F n1 「x^2 + 2x + 1 = 0」");
         // Not a total taken back or corrected.
         assert!(grounded_attachments("F n1 「总预算：160元」", "合计不是160元，实际180元。", &none).is_empty());
         // Nor said words that would end the label or start another command: given up, not changed.
@@ -3464,6 +3512,13 @@ mod tests {
         assert!(grounded_attachments("K n1 「报告已完成」", "报告还未完成。", &g).is_empty());
         assert_eq!(grounded_attachments("L n2 「尚未完成」", "这件事尚未完成。", &g), "L n2 「尚未完成」");
         assert_eq!(grounded_attachments("K n6 「接口已上线」", "接口已经上线了。", &g), "K n6 「接口已上线」");
+        // Asked, denied, or done of something else in the same line: the claim goes, the rest stays.
+        let claim = "L n1 「活动日程，已同步」";
+        assert_eq!(grounded_attachments(claim, "雨天方案已同步，活动日程还没同步。", &g), "L n1 「活动日程」");
+        assert_eq!(grounded_attachments(claim, "活动日程已经同步了吗？", &g), "L n1 「活动日程」");
+        assert_eq!(grounded_attachments(claim, "不是已同步，活动日程还要改。", &g), "L n1 「活动日程」");
+        assert_eq!(grounded_attachments(claim, "活动日程还没同步了吧。", &g), "L n1 「活动日程」");
+        assert_eq!(grounded_attachments(claim, "活动日程已同步，雨天方案还没同步。", &g), claim);
     }
 
     /// A topic renamed to only when or where it is keeps its name, with the detail under it; a new title said as
