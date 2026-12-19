@@ -250,7 +250,8 @@ const TAIL: usize = SAMPLE_RATE as usize * 10;
 /// A window this far below the loud part of the audio before speech, 20 dB, is silence the diarization
 /// model need not hear.
 const ONSET_RATIO: f32 = 0.1;
-/// A piece of a sentence shorter than this, in samples, is too short to read: a quarter second.
+/// A piece of a sentence shorter than this, in samples, is too short to read on its own, a quarter second: it is read
+/// with the piece next to it (turns::split), never left out.
 const MIN_PIECE: usize = SAMPLE_RATE as usize / 4;
 
 /// Shorter than this says too little about a voice, so "yeah" and "right" carry no voiceprint.
@@ -1163,10 +1164,9 @@ impl Ear {
             }
             let pieces = turns.split(*start, samples.len());
             let (samples, start, utterance) = self.waiting.pop_front().expect("a waiting sentence");
+            // Every sample of the sentence, in pieces none too short to read (turns::split): none is left out.
             for piece in pieces {
-                if piece.len >= MIN_PIECE {
-                    self.hear_piece(&samples[piece.from..piece.from + piece.len], start + piece.from, piece.slot, piece.also, utterance, heard);
-                }
+                self.hear_piece(&samples[piece.from..piece.from + piece.len], start + piece.from, piece.slot, piece.also, utterance, heard);
             }
         }
         if behind {
