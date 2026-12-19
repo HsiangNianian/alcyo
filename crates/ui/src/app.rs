@@ -14595,6 +14595,14 @@ impl Workbench {
         // (720 x 480 with both panes, tinyfix37-meeting-720.png) the line saying why is left out, its link kept.
         let board_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if side_shown { SIDE_W } else { 0. };
         let pack_words = ipad || (board_w * 0.92).min(WELCOME_W) >= 220.;
+        // On the iPad, what fits the band it is laid in (ipad.rs): short, the shortcuts go first, then the drop line.
+        let (keys_row, drop_row) = if ipad {
+            let [_, top, _, bottom] = self.ipad_insets(window);
+            let band = ipad::welcome_band(f32::from(window.viewport_size().height), top, bottom, None);
+            (band.keys, band.drop)
+        } else {
+            (true, true)
+        };
         let welcome = (blank && self.open_import().is_none()).then(|| {
             // Written on the board, so in the board's colours.
             let pal = theme::board;
@@ -14614,7 +14622,8 @@ impl Workbench {
             let rule = || div().flex_1().h(px(1.)).bg(rgb(pal().line));
             // On the desktop it keeps above the tools along the bottom: on a short board (1024 x 700, small.png) the
             // templates ran under them and the headline off the top. It is centred while it fits (the auto margins)
-            // and scrolls from its top when it does not. The iPad's is as it was.
+            // and scrolls from its top when it does not. The iPad lays it between its bars and its dock already, and
+            // centres and scrolls it the same way.
             div()
                 .id("welcome-area")
                 .absolute()
@@ -14624,13 +14633,16 @@ impl Workbench {
                 .flex()
                 .flex_col()
                 .items_center()
-                .map(|d| if ipad { d.bottom_0().justify_center().pb(px(TOOLS_H + TOOLS_GAP)) } else { d.bottom(px(TOOLS_H + TOOLS_GAP)).overflow_y_scroll() })
+                .map(|d| if ipad { d.bottom_0() } else { d.bottom(px(TOOLS_H + TOOLS_GAP)) })
+                .overflow_y_scroll()
                 .child(
                 // Its words are written over the board, and a stroke may start on them; only its buttons, tapped with
                 // the Pencil too, keep the touch from the board under them.
                 div()
                     .id("welcome")
-                    .when(!ipad, |d| d.flex_none().my_auto().py(px(theme::space::L)))
+                    .flex_none()
+                    .my_auto()
+                    .py(px(theme::space::L))
                     .w(px(WELCOME_W))
                     .max_w(gpui_kit::relative(0.92))
                     .flex()
@@ -14642,7 +14654,7 @@ impl Workbench {
                         None => d.child(div().text_page().child(headline)),
                     })
                     .child(div().mt(px(theme::space::M)).max_w(px(400.)).text_ui().line_height(px(21.)).text_color(rgb(pal().muted)).child(t("flows-notes-decisions-and-to")))
-                    .child(
+                    .when(keys_row, |d| d.child(
                         div()
                             .mt(px(theme::space::XL))
                             .flex()
@@ -14655,7 +14667,7 @@ impl Workbench {
                             .when_some(hint(self.keys.label(Action::TypeLine), t("type-a-line")), |d, h| d.child(h))
                             .child(dot())
                             .when_some(hint(self.keys.label(Action::Shortcuts), t("all-shortcuts")), |d, h| d.child(h)),
-                    )
+                    ))
                     .when(needs_pack, |d| {
                         // As wide as the welcome and no wider, one above the other: as a row its width was its words' on
                         // one line, which the centring cut at both ends on a narrow board (1024 x 700 down to 720 x 480
@@ -14710,7 +14722,7 @@ impl Workbench {
                             })),
                         )
                     })
-                    .child(
+                    .when(drop_row, |d| d.child(
                         div()
                             .mt(px(theme::space::XXL))
                             .flex()
@@ -14720,7 +14732,7 @@ impl Workbench {
                             .text_color(rgb(pal().faint))
                             .child(icon("import").size(px(12.)))
                             .child(t("drop-a-pdf-or-an")),
-                    ),
+                    )),
             )
         });
         // The board fills its column; what works on it floats over its edges.

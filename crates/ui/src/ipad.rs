@@ -373,6 +373,29 @@ pub(super) fn compact_bottom(h: f32, top: f32, dock_bottom: f32, sheet: Option<(
     wanted.min(most)
 }
 
+/// Under this much height the empty board's welcome leaves out its keyboard shortcuts, and under this its line about
+/// dropping a file: the headline, the voice packs, the scenes and the templates come first.
+pub(super) const WELCOME_KEYS_FROM: f32 = 640.0;
+pub(super) const WELCOME_DROP_FROM: f32 = 480.0;
+
+/// Where the empty board's welcome is laid, in a window `h` high: below what floats over the board's top
+/// (`insets_top`, as the board is fitted, or the status pill's foot when that is lower) and above what floats over its
+/// bottom (`insets_bottom`: the dock, or the transcript's sheet); and which of its secondary lines it keeps there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct WelcomeBand {
+    pub(super) top: f32,
+    pub(super) bottom: f32,
+    pub(super) keys: bool,
+    pub(super) drop: bool,
+}
+
+pub(super) fn welcome_band(h: f32, insets_top: f32, insets_bottom: f32, status_bottom: Option<f32>) -> WelcomeBand {
+    let top = status_bottom.map_or(insets_top, |b| insets_top.max(b + 8.0)).min(h);
+    let bottom = insets_bottom.min(h - top).max(0.0);
+    let room = h - top - bottom;
+    WelcomeBand { top, bottom, keys: room >= WELCOME_KEYS_FROM, drop: room >= WELCOME_DROP_FROM }
+}
+
 /// The room an alert has, its card centred in it: the veil under it still dims the whole screen, but the card keeps
 /// out of the keyboard and the safe area, as narrow and as short as it must, its words scrolling in it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1501,7 +1524,12 @@ impl Workbench {
             .child(watch)
             .child(board)
             .child(div().absolute().inset_0().child(ground))
-            .when_some(welcome, |d, welcome| d.child(div().absolute().top_0().bottom_0().left(px(left_room)).right(px(right_room)).child(welcome)))
+            // Between what floats over the board's top and its bottom, not under them; it scrolls there when it must.
+            .when_some(welcome, |d, welcome| {
+                let [_, top, _, bottom] = self.ipad_insets(window);
+                let band = welcome_band(f.h, top, bottom, status_bottom);
+                d.child(div().absolute().top(px(band.top)).bottom(px(band.bottom)).left(px(left_room)).right(px(right_room)).child(welcome))
+            })
             .when_some(tray, |d, tray| d.child(tray))
             .when_some(minimap.filter(|_| map_shown).and_then(|map| self.ipad_map(map, cx)), |d, map| d.child(map))
             // Centred under the status pill, as that is.
@@ -2651,8 +2679,29 @@ fn dashes(pb: &mut PathBuilder, points: &[Point<Pixels>]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{alert_room, compact_bottom, sheet_detents, sheet_rest, AlertRoom, COMPACT_BOARD_LEAST, DETENTS, LISTEN_SETTLE, listen_press_counts, words_of};
+    use super::{alert_room, compact_bottom, sheet_detents, sheet_rest, welcome_band, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, LISTEN_SETTLE, listen_press_counts, words_of, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
     use std::time::Duration;
+
+    /// The empty board's welcome keeps below the bars and the status pill and above the dock or the transcript's sheet,
+    /// never with less than no room; it leaves out the shortcuts first, then the line about dropping a file.
+    #[test]
+    fn the_welcome_is_laid_between_what_floats_over_the_board() {
+        let band = welcome_band(744.0, 114.0, 110.0, Some(80.0));
+        assert_eq!((band.top, band.bottom), (114.0, 110.0));
+        let below = welcome_band(744.0, 114.0, 110.0, Some(140.0));
+        assert_eq!(below.top, 148.0);
+        for (h, top, bottom, status) in [(744.0, 114.0, 110.0, None), (360.0, 100.0, 300.0, Some(120.0)), (667.0, 100.0, 400.0, None), (100.0, 150.0, 80.0, None)] {
+            let band = welcome_band(h, top, bottom, status);
+            assert!(band.top >= top.min(h) && band.top + band.bottom <= h && band.bottom >= 0.0, "{h}: {band:?}");
+            let room = h - band.top - band.bottom;
+            assert_eq!((band.keys, band.drop), (room >= WELCOME_KEYS_FROM, room >= WELCOME_DROP_FROM), "{h}: {band:?}");
+        }
+        assert!(WELCOME_KEYS_FROM > WELCOME_DROP_FROM);
+        let tall = welcome_band(1133.0, 114.0, 110.0, None);
+        assert_eq!(tall, WelcomeBand { top: 114.0, bottom: 110.0, keys: true, drop: true });
+        let short = welcome_band(360.0, 100.0, 120.0, None);
+        assert!(!short.keys && !short.drop);
+    }
 
     /// A narrow split (642 × 834, 1d123f1): with the transcript out at its middle height (45% of the window), the board
     /// is fitted above the sheet, not behind it, so a short board's second line is not covered; put away, the room is
