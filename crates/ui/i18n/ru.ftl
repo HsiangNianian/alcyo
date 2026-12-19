@@ -1187,6 +1187,7 @@ ipad-listen-to-say = Включите запись и скажите, что с 
 ipad-circled = Обведено: { $n }
 ipad-group-name = Группа
 ipad-note-text = Заметка
+ipad-note-for = Заметка к «{ $label }»
 lasso-still-in-hand = Лассо всё ещё выбрано: обведите следующее
 lasso-panel-tag = Команда обводки
 lasso-panel-off = не попадает ни в расшифровку, ни в сводку

@@ -1131,6 +1131,7 @@ ipad-listen-to-say = 開始收音，然後說出要怎麼處理
 ipad-circled = 圈中 { $n } 個
 ipad-group-name = 分組
 ipad-note-text = 備註
+ipad-note-for = 給「{ $label }」加備註
 lasso-still-in-hand = 套索還在手上，可以接著圈
 lasso-panel-tag = 圈選指令
 lasso-panel-off = 不進逐字稿，也不進摘要

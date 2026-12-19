@@ -1192,6 +1192,7 @@ ipad-listen-to-say = Ouvir e então dizer o que fazer com eles
 ipad-circled = { $n } circulados
 ipad-group-name = Grupo
 ipad-note-text = Nota
+ipad-note-for = Nota para “{ $label }”
 lasso-still-in-hand = O laço continua ativo: circule o próximo
 lasso-panel-tag = Comando de círculo
 lasso-panel-off = nem na transcrição nem no resumo

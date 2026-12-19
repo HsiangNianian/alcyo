@@ -1196,6 +1196,7 @@ ipad-listen-to-say = Zuhören starten, dann sagen, was damit geschehen soll
 ipad-circled = { $n } eingekreist
 ipad-group-name = Gruppe
 ipad-note-text = Notiz
+ipad-note-for = Notiz zu „{ $label }“
 lasso-still-in-hand = Das Lasso bleibt aktiv: das Nächste einkreisen
 lasso-panel-tag = Kreisbefehl
 lasso-panel-off = nicht in Mitschrift oder Zusammenfassung
