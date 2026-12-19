@@ -116,14 +116,19 @@ impl Workbench {
         self.diag.estimating = true;
         let options = self.diag.options;
         let input = self.diag_input();
+        let meeting = self.live.id().to_string();
         let size = cx.background_executor().spawn(async move { bundle::estimate(&input, &options) });
         cx.spawn(async move |this, cx| {
             let size = size.await;
             let _ = this.update(cx, |this, cx| {
                 this.diag.estimating = false;
-                this.diag.estimate = Some((options, size));
+                // Another meeting's size is not this one's.
+                let ours = this.live.id() == meeting;
+                if ours {
+                    this.diag.estimate = Some((options, size));
+                }
                 // Changed meanwhile: once more, for what is chosen now.
-                if this.diag.options != options && this.panel == Panel::Diagnostics {
+                if (!ours || this.diag.options != options) && this.panel == Panel::Diagnostics {
                     this.diag_estimate(cx);
                 }
                 cx.notify();
@@ -139,14 +144,32 @@ impl Workbench {
         cx.notify();
     }
 
-    /// Open the sheet: fresh, with its size worked out.
+    /// Open the sheet: fresh, with its size worked out. Nothing chosen before, here or for another meeting, is kept:
+    /// the sound and the model's words are asked for each time.
     pub(crate) fn diag_opened(&mut self, cx: &mut Context<Self>) {
+        self.diag.options = Options::default();
+        self.diag.estimate = None;
         self.diag.result = None;
         self.diag.info = false;
-        if self.live.audio().is_empty() {
-            self.diag.options.audio = false;
-        }
         self.diag_estimate(cx);
+    }
+
+    /// Why the sound cannot go in the bundle, if it cannot ([`Options::allowed`] holds to it too).
+    fn diag_audio_blocked(&self) -> Option<&'static str> {
+        if self.live.audio().is_empty() {
+            Some(t("diag-no-audio"))
+        } else if !self.live.hushed().is_empty() {
+            Some(t("diag-audio-hushed"))
+        } else if !self.diag.options.whole() {
+            Some(t("diag-whole-only"))
+        } else {
+            None
+        }
+    }
+
+    /// What is always in the bundle, or in one of the last minutes what it holds, and its heading.
+    fn diag_scope(&self) -> (&'static str, &'static str) {
+        if self.diag.options.whole() { (t("diag-always"), t("diag-always-list")) } else { (t("diag-window"), t("diag-window-list")) }
     }
 
     /// Write the bundle: where the person chooses on a desktop, aside and then to the share sheet on the iPad. The
@@ -155,26 +178,33 @@ impl Workbench {
         if self.diag.busy {
             return;
         }
-        let options = self.diag.options;
         let mut input = self.diag_input();
-        let images: Vec<Option<alcyo_meetings::PageImage>> = self
-            .live
-            .board_images()
-            .iter()
-            .map(|r| {
-                r.as_ref().and_then(|r| match &self.store {
-                    Some(store) => store.page_image(self.live.id(), r).ok(),
-                    None => alcyo_meetings::decode_data_url(r).ok(),
+        // What goes in, rather than what was asked for.
+        let options = self.diag.options.allowed(&input.meeting);
+        let whole = options.whole();
+        // The boards are drawn only for the whole meeting: the last minutes take no picture.
+        let frozen = whole.then(|| {
+            let images: Vec<Option<alcyo_meetings::PageImage>> = self
+                .live
+                .board_images()
+                .iter()
+                .map(|r| {
+                    r.as_ref().and_then(|r| match &self.store {
+                        Some(store) => store.page_image(self.live.id(), r).ok(),
+                        None => alcyo_meetings::decode_data_url(r).ok(),
+                    })
                 })
-            })
-            .collect();
-        let (store, id) = (self.store.clone(), self.live.id().to_string());
-        let asset = move |name: &str| match &store {
-            Some(store) => store.page_image(&id, name).ok(),
-            None => alcyo_meetings::decode_data_url(name).ok(),
-        };
-        let frozen = alcyo_export::freeze(&self.live, !crate::i18n::chinese(), &crate::i18n::line_text, &mut self.ink.borrow_mut().glyphs, self.hanzi.clone(), &images, &asset);
-        let name = bundle::file_name(self.live.title(), chrono::Local::now());
+                .collect();
+            let (store, id) = (self.store.clone(), self.live.id().to_string());
+            let asset = move |name: &str| match &store {
+                Some(store) => store.page_image(&id, name).ok(),
+                None => alcyo_meetings::decode_data_url(name).ok(),
+            };
+            alcyo_export::freeze(&self.live, !crate::i18n::chinese(), &crate::i18n::line_text, &mut self.ink.borrow_mut().glyphs, self.hanzi.clone(), &images, &asset)
+        });
+        // The last minutes' file is not named for the meeting, whose title may be from before them.
+        let name = bundle::file_name(if whole { self.live.title() } else { "" }, chrono::Local::now());
+        let meeting = self.live.id().to_string();
         let directory = self.export_dir.clone().unwrap_or_else(|| {
             let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map_or_else(|| self.data.clone(), PathBuf::from);
             Some(home.join("Documents")).filter(|d| d.is_dir()).unwrap_or(home)
@@ -206,7 +236,7 @@ impl Workbench {
                     alcyo_diag::flush(Duration::from_secs(2));
                     input.environment = alcyo_diag::device::describe(&data);
                     input.models = alcyo_diag::device::model_files(&models, &alcyo_diag::logs_dir(&data).join("model-hashes.json"));
-                    input.boards = frozen.every_board().into_iter().map(|(png, svg)| bundle::Board { png, svg: Some(svg) }).collect();
+                    input.boards = frozen.map(|f| f.every_board().into_iter().map(|(png, svg)| bundle::Board { png, svg: Some(svg) }).collect()).unwrap_or_default();
                     bundle::write(&input, &options, &target)
                 })
                 .await;
@@ -223,7 +253,9 @@ impl Workbench {
                         Exported::Failed(format!("{error:#}"))
                     }
                 };
-                this.finish_diag(Some(result), cx);
+                // Done after another meeting was opened: not said as this one's.
+                let ours = this.live.id() == meeting;
+                this.finish_diag(ours.then_some(result), cx);
             });
         })
         .detach();
@@ -266,7 +298,8 @@ impl Workbench {
         let ipad = crate::platform::ipad_layout();
         let p = pal();
         let o = self.diag.options;
-        let heard = !self.live.audio().is_empty();
+        let audio_blocked = self.diag_audio_blocked();
+        let (scope_title, scope) = self.diag_scope();
         // On the iPad, rows grouped on a soft grey as Settings has them (#341); on a desktop, hairlines between.
         let group = |rows: Vec<AnyElement>| {
             let mut list = div().flex().flex_col();
@@ -277,17 +310,16 @@ impl Workbench {
             if ipad { list.rounded(px(16.)).bg(ipad_dialogs::well()) } else { list.border_t_1().border_b_1().border_color(rgb(p.line)) }
         };
         let label = |text: &'static str| div().pt_1().text_small().font_weight(FontWeight::MEDIUM).text_color(rgb(p.muted)).child(text);
-        let audio_hint = if heard { t("diag-audio-hint") } else { t("diag-no-audio") };
         let choices = group(vec![
-            self.diag_switch("diag-audio", t("diag-audio"), audio_hint, o.audio, heard, |o, on| o.audio = on, cx),
-            self.diag_switch("diag-prompts", t("diag-prompts"), t("diag-prompts-hint"), o.prompts, true, |o, on| o.prompts = on, cx),
+            self.diag_switch("diag-audio", t("diag-audio"), audio_blocked.unwrap_or(t("diag-audio-hint")), o.audio, audio_blocked.is_none(), |o, on| o.audio = on, cx),
+            self.diag_switch("diag-prompts", t("diag-prompts"), if o.whole() { t("diag-prompts-hint") } else { t("diag-whole-only") }, o.prompts, o.whole(), |o, on| o.prompts = on, cx),
         ]);
         let always = div()
             .flex()
             .gap(px(10.))
             .when(ipad, |d| d.p(px(14.)).rounded(px(16.)).bg(ipad_dialogs::well()))
             .child(div().flex_none().pt(px(2.)).text_color(rgb(p.accent)).child(icon("ipad/check").size(px(15.))))
-            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().text_small().font_weight(FontWeight::MEDIUM).child(t("diag-always"))).child(div().text_small().text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.4)).child(t("diag-always-list"))));
+            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().text_small().font_weight(FontWeight::MEDIUM).child(scope_title)).child(div().text_small().text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.4)).child(scope)).child(div().text_small().font_weight(FontWeight::MEDIUM).child(t("diag-check"))));
         let minutes = div().flex().flex_wrap().gap_2().children(LAST_MINUTES.iter().enumerate().map(|(i, choice)| {
             let chosen = o.last_minutes == *choice;
             let text: String = match choice {
@@ -295,7 +327,7 @@ impl Workbench {
                 None => t("diag-whole-meeting").to_string(),
             };
             let choice = *choice;
-            let pick = cx.listener(move |this, _, _, cx| this.diag_choose(|o| o.last_minutes = choice, cx));
+            let pick = cx.listener(move |this, _, _, cx| this.diag_choose(|o| o.choose_time(choice), cx));
             if ipad {
                 ipad_dialogs::pill(("diag-minutes", i), text, if chosen { ipad_dialogs::Look::Main } else { ipad_dialogs::Look::Plain }, None).h(px(36.)).px(px(16.)).text_size(px(14.)).on_click(pick).into_any_element()
             } else {
@@ -345,13 +377,14 @@ impl Workbench {
             .flex()
             .flex_col()
             .gap_3()
-            .child(div().text_small().text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.4)).child(t("diag-intro")))
-            .child(choices)
-            .child(always)
-            .child(label(t("diag-time")))
-            .child(minutes)
-            .child(footer)
-            .when_some(result, |d, result| d.child(result))
+            // Each part keeps its height and the sheet scrolls, so no words are squeezed out.
+            .child(div().flex_none().text_small().text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.4)).child(t("diag-intro")))
+            .child(choices.flex_none())
+            .child(always.flex_none())
+            .child(label(t("diag-time")).flex_none())
+            .child(minutes.flex_none())
+            .child(footer.flex_none())
+            .when_some(result, |d, result| d.child(div().flex_none().child(result)))
     }
 }
 
@@ -381,7 +414,8 @@ impl Workbench {
         let right = (button_from_right - 40.).max(12.);
         let arrow_x = (POP_W - (button_from_right - right)).clamp(24., POP_W - 24.);
         let o = self.diag.options;
-        let heard = !self.live.audio().is_empty();
+        let audio_blocked = self.diag_audio_blocked();
+        let (scope_title, scope) = self.diag_scope();
         let card_bg: Hsla = if dark { rgb(0x2c_2c_2e).into() } else { rgb(0xf6_f6_f4).into() };
         let cell: Hsla = if dark { alpha(0xff_ff_ff, 0.07) } else { rgb(0xff_ff_ff).into() };
         let group = |rows: Vec<AnyElement>| {
@@ -392,10 +426,12 @@ impl Workbench {
         let text = |title: &'static str, hint: Option<&'static str>| {
             div().flex_1().min_w_0().flex().flex_col().gap(px(1.)).child(div().text_size(px(15.)).text_color(rgb(p.text)).child(title)).when_some(hint, |d, hint| d.child(div().text_size(px(12.5)).text_color(rgb(p.muted)).child(hint)))
         };
-        let audio_on = o.audio && heard;
-        let audio = ipad_dialogs::ios_switch("diag-audio", audio_on, heard).when(heard, |d| d.on_click(cx.listener(move |this, _, _, cx| this.diag_choose(|o| o.audio = !audio_on, cx))));
-        let prompts_on = o.prompts;
-        let prompts = ipad_dialogs::ios_switch("diag-prompts", prompts_on, true).on_click(cx.listener(move |this, _, _, cx| this.diag_choose(|o| o.prompts = !prompts_on, cx)));
+        let audio_ok = audio_blocked.is_none();
+        let audio_on = o.audio && audio_ok;
+        let audio = ipad_dialogs::ios_switch("diag-audio", audio_on, audio_ok).when(audio_ok, |d| d.on_click(cx.listener(move |this, _, _, cx| this.diag_choose(|o| o.audio = !audio_on, cx))));
+        let whole = o.whole();
+        let prompts_on = o.prompts && whole;
+        let prompts = ipad_dialogs::ios_switch("diag-prompts", prompts_on, whole).when(whole, |d| d.on_click(cx.listener(move |this, _, _, cx| this.diag_choose(|o| o.prompts = !prompts_on, cx))));
         let minutes_text = |choice: Option<u32>| -> String {
             match choice {
                 Some(n) => ta!("diag-last-minutes", n = n),
@@ -406,7 +442,7 @@ impl Workbench {
             .iter()
             .map(|choice| {
                 let choice = *choice;
-                ipad_dialogs::MenuRow::new(minutes_text(choice), move |this, _, cx| this.diag_choose(|o| o.last_minutes = choice, cx)).checked(o.last_minutes == choice)
+                ipad_dialogs::MenuRow::new(minutes_text(choice), move |this, _, cx| this.diag_choose(|o| o.choose_time(choice), cx)).checked(o.last_minutes == choice)
             })
             .collect();
         let pull = div()
@@ -424,8 +460,8 @@ impl Workbench {
             .child(minutes_text(o.last_minutes))
             .child(icon("ipad/updown").size(px(15.)));
         let choices = group(vec![
-            row().child(text(t("diag-audio"), (!heard).then_some(t("diag-no-audio")))).child(audio).into_any_element(),
-            row().child(text(t("diag-prompts"), Some(t("diag-prompts-off")))).child(prompts).into_any_element(),
+            row().child(text(t("diag-audio"), audio_blocked)).child(audio).into_any_element(),
+            row().child(text(t("diag-prompts"), Some(if whole { t("diag-prompts-off") } else { t("diag-whole-only") }))).child(prompts).into_any_element(),
             row().child(text(t("diag-time"), None)).child(self.ipad_menu("diag-time", pull, times, false, cx)).into_any_element(),
         ]);
         let info = self.diag.info;
@@ -436,7 +472,7 @@ impl Workbench {
                 row()
                     .id("diag-info")
                     .cursor_pointer()
-                    .child(text(t("diag-always"), None))
+                    .child(text(scope_title, None))
                     .child(div().flex_none().text_color(rgb(p.accent)).child(icon("ipad/info").size(px(20.))))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.diag.info = !this.diag.info;
@@ -444,7 +480,7 @@ impl Workbench {
                     })),
             )
             .when(info, |d| {
-                d.child(div().pb(px(12.)).flex().flex_col().gap(px(6.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).child(t("diag-always-list")).child(t("diag-privacy")))
+                d.child(div().pb(px(12.)).flex().flex_col().gap(px(6.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).child(scope).child(t("diag-privacy")))
             })
             .into_any_element()]);
         let size = match self.diag.estimate {
@@ -539,8 +575,11 @@ impl Workbench {
                     .gap(px(12.))
                     .child(head)
                     .child(choices)
+                    // The last minutes: what goes in, in sight rather than behind the ⓘ.
+                    .when(!whole, |d| d.child(div().px(px(4.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).child(scope)))
                     .child(always)
                     .when_some(result, |d, result| d.child(result))
+                    .child(div().px(px(4.)).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(p.text)).child(t("diag-check")))
                     .child(go),
             )
             .with_animation("diag-popover-in", gpui_kit::Animation::new(Duration::from_millis(200)).with_easing(|t: f32| 1. - (1. - t).powi(3)), |d, t| d.opacity(t));
