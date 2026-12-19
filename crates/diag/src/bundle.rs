@@ -145,7 +145,7 @@ const PLAIN_SETTINGS: [(&str, &[&str]); 14] = [
     ("ipad_layout", &[]),
 ];
 /// What the bundle's app log says first.
-const LOG_NOTE: &str = "# For privacy, the app log's words are left out: it says no meeting, and an error may quote what the model was told or said. Each line: when it was written, and how long it was.";
+pub(crate) const LOG_NOTE: &str = "# For privacy, the app log's words are left out: it says no meeting, and an error may quote what the model was told or said. Each line: when it was written, and how long it was.";
 /// The largest settings file carried.
 const CONFIG_LIMIT: u64 = 1 << 20;
 
