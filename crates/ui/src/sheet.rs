@@ -581,7 +581,7 @@ impl Workbench {
                 .size_full()
                 .child(screen)
                 .when_some(packs_toast, |d, toast| d.child(div().absolute().top(px(12.)).left(px(left)).right(px(right)).flex().justify_center().child(toast)))
-                .when_some(packs_note, |d, note| d.child(div().absolute().bottom(px(96.)).left(px(left)).right(px(right)).flex().justify_center().child(note)))
+                .when_some(packs_note, |d, note| d.child(div().absolute().bottom(px(96.)).left(px(left)).right(px(right)).px(px(12.)).flex().justify_center().child(note)))
                 .when_some(packs_sheet, |d, sheet| d.child(sheet))
                 .into_any_element()
         } else {

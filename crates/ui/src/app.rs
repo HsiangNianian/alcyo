@@ -15057,7 +15057,7 @@ impl Workbench {
             .when_some(self.import_card(cx), |d, card| d.child(div().absolute().top(px(150.)).left_0().right_0().flex().justify_center().child(card)))
             .when_some(import_notice, |d, notice| d.child(div().absolute().top(px(20.)).left_0().right_0().flex().justify_center().child(notice)))
             .when_some(self.import_bar(false, cx), |d, bar| d.child(div().absolute().bottom(px(16.)).left_0().right_0().flex().justify_center().child(bar)))
-            .when_some(packs_note, |d, note| d.child(div().absolute().bottom(px(TOOLS_GAP + TOOLS_H + 12.0)).left_0().right_0().flex().justify_center().child(note)))
+            .when_some(packs_note, |d, note| d.child(div().absolute().bottom(px(TOOLS_GAP + TOOLS_H + 12.0)).left_0().right_0().px(px(12.)).flex().justify_center().child(note)))
             .when_some(swatches.filter(|_| !replaying), |d, bar| d.child(div().absolute().bottom(px(TOOLS_GAP + TOOLS_H + 8.0)).left_0().right_0().flex().justify_center().child(bar)))
             // One row along the lower edge: the zoom, the tools and the boards, never over each other. The tools
             // stay in the middle while both sides have room for what they hold; otherwise the three share the

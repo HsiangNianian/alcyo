@@ -813,12 +813,14 @@ impl Workbench {
                 }
                 cx.notify();
             })));
+        // On a narrow screen Auto | Exactly and the stepper go under the words rather than past the sheet's edge.
         let others_row = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(10.))
             .pt(px(12.))
-            .child(div().flex_1().text_size(px(15.)).child(t("ppl-others-not-saved")))
+            .child(div().flex_1().min_w(px(120.)).text_size(px(15.)).child(t("ppl-others-not-saved")))
             .child(segs(seg("imp-auto".into(), t("ppl-auto").to_string(), !exact, |f| f.exact = false), seg("imp-exact".into(), t("ppl-exactly").to_string(), exact, |f| f.exact = true)))
             .when(exact, |d| d.child(stepper));
         let langs: Vec<AnyElement> = LANGUAGES
