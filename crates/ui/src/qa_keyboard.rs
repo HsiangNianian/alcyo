@@ -61,6 +61,9 @@ struct Check {
     first_ime: Option<f32>,
     /// The meeting left with a formula's field open and a composition unfinished: its id and its board then.
     left: Option<(String, Graph)>,
+    /// Whether the circle's rename was applied in the round being checked: only then is it undone, so a rename never
+    /// applied never takes back the step before it.
+    applied: bool,
 }
 
 /// How long a step's result is left on screen before it is looked at, and a look before the next step: at least this,
@@ -74,7 +77,7 @@ const SHOT_WAIT: Duration = Duration::from_secs(210);
 /// 50336887296). Past this it looks anyway and the check fails as it reads: waiting is never counted as passing.
 const KEYBOARD_WAIT: Duration = Duration::from_secs(15);
 /// The looks, each with its screenshot, in order: the workflow and the summary count them.
-const SHOTS: usize = 33;
+const SHOTS: usize = 34;
 /// The checks besides the screenshots: twelve of the circle made one topic and undone, four of the rename, four of
 /// the typing through UIKit (02, 03, 05, 06), three of the name typed again (06b, 06c), and four of the alert opened
 /// with no name (09, 10, cancelled), and eight of two titles made one ([`TWO`]: on the board, the preview, made,
@@ -86,8 +89,9 @@ const SHOTS: usize = 33;
 /// board (on the board; typed, its draft kept, said, the card on screen; more typed, put there, closed; undone), and
 /// eight of names written differently (on the board; "？" added; "API" typed and kept; the circle's rename typed and
 /// read here; applied as typed; undone), and two of the first's pencil taken (its name, focus and keyboard; its card
-/// on screen).
-const CHECKS: usize = 91;
+/// on screen), and eight of the circle's rename again with its Return a step after its words (circled and opened;
+/// typed, still typing; Return, read here; the card's Preview; applied; undone).
+const CHECKS: usize = 99;
 
 /// Whether the workflow has taken `shot`: it leaves `shot-<name>` in the check's data folder once the picture is
 /// saved. Without the folder (not the workflow), only the wait.
@@ -125,6 +129,31 @@ const NOTE_MORE: &str = "，周五再议";
 /// Made-up topics whose names are written again differently only in case, marks or spaces: as on the board, and as
 /// typed (the first by adding "？" at its end).
 const SPELLED: [(&str, &str); 3] = [("沿途提醒", "沿途提醒？"), ("Api 预案", "API 预案"), ("示例 名单", "示例名单")];
+/// The third's rename, typed over the circle: read here, with no model.
+const SPELL_REQUEST: &str = "改名为示例名单";
+
+/// What the circle's field said to the board (Return, a change of its text), in order, each with the request's phase
+/// as the card left it after (`app.rs`'s subscription, on the simulator only).
+static CIRCLE_EVENTS: Mutex<Vec<(&'static str, String)>> = Mutex::new(Vec::new());
+
+/// Note what the circle's field said, and the phase the card's own handler left the request at.
+pub(super) fn note_circle_event(event: &InputEvent, this: &Workbench) {
+    if !on() {
+        return;
+    }
+    let name = match event {
+        InputEvent::PressEnter { .. } => "enter",
+        InputEvent::Change => "change",
+        _ => return,
+    };
+    CIRCLE_EVENTS.lock().expect("circle events lock").push((name, this.qa_circle_phase()));
+}
+
+/// What the circle's field said since last asked, said and forgotten.
+fn circle_events(what: &str) {
+    let events = std::mem::take(&mut *CIRCLE_EVENTS.lock().expect("circle events lock"));
+    println!("{}", serde_json::json!({ "qa_keyboard": "circle field events", "what": what, "events": events.iter().map(|(e, phase)| [*e, phase.as_str()]).collect::<Vec<_>>() }));
+}
 
 fn on() -> bool {
     std::env::var("ALCYO_QA_KEYBOARD").is_ok_and(|v| v == "1")
@@ -473,6 +502,45 @@ impl Workbench {
         want == self.live.graph
     }
 
+    /// The circle's request as its card has it, said: the field, its phase, the preview, and whether it holds.
+    fn qa_circle_said(&self, what: &str, cx: &App) {
+        println!("{}", serde_json::json!({ "qa_keyboard": "circle request", "what": what, "third": self.qa_spelled().get(2), "meeting": self.live.id(), "state": self.qa_circle_state(cx) }));
+    }
+
+    /// The third's rename read here, by the card's own phase and not by its being up: its preview the one rename of
+    /// the third, as typed, with one change; the field as typed; the circle, meeting and page holding; the board as it
+    /// was when the card opened, and no model asked.
+    fn qa_circle_rename_previewed(&self, check: &Check, cx: &App) -> bool {
+        let want = self.qa_spelled().get(2).map(|third| vec![Op::Spelled(Ref::Id(third.clone()), SPELLED[2].1.to_string())]);
+        let preview = self.qa_circle_preview().is_some_and(|(ops, changes)| want == Some(ops) && changes == 1);
+        let same = check.left.as_ref().is_some_and(|(id, g)| id == self.live.id() && g == &self.live.graph);
+        preview && self.circle_request.read(cx).value() == SPELL_REQUEST && self.qa_circle_holds() && same && self.lasso_seq == check.asked_before
+    }
+
+    /// The circle's rename applied: the third as typed, the rest as when the card opened, one change, the card gone.
+    fn qa_circle_renamed(&self, check: &Check) -> bool {
+        let third = self.qa_spelled_as(2);
+        let changes = check.left.as_ref().map(|(_, g)| self.live.graph.changes_from(g)).unwrap_or_default();
+        let mut want = check.left.as_ref().map(|(_, g)| g.clone());
+        if let Some(n) = want.as_mut().and_then(|g| g.nodes.iter_mut().find(|n| n.parent.is_none() && n.label == SPELLED[2].0)) {
+            n.label = SPELLED[2].1.to_string();
+        }
+        println!("{}", serde_json::json!({ "qa_keyboard": "circle renamed", "name": third, "changes": changes.len(), "card": self.circle_edit.is_some() }));
+        third.as_deref() == Some(SPELLED[2].1) && want.as_ref() == Some(&self.live.graph) && changes.len() == 1 && self.circle_edit.is_none()
+    }
+
+    /// After a round of the circle's rename: undone only if it was applied, as one undo; else nothing is undone, and
+    /// its card, if still up, is put away as Cancel puts it, with nothing changed.
+    fn qa_circle_round_end(&mut self, check: &mut Check, what: &str, window: &mut Window, cx: &mut Context<Self>) {
+        check.applied = check.left.as_ref().is_some_and(|(id, g)| id == self.live.id() && g != &self.live.graph);
+        if check.applied {
+            self.step(false, cx);
+        } else if self.circle_edit.is_some() {
+            self.escape_ipad_card(super::ipad_circle_edit::Card::Circle, window, cx);
+        }
+        println!("{}", serde_json::json!({ "qa_keyboard": "circle round end", "what": what, "applied": check.applied, "undone": check.applied }));
+    }
+
     /// The notes' ids, as the board has them.
     fn qa_notes(&self) -> Vec<String> {
         NOTES.iter().filter_map(|label| self.live.graph.nodes.iter().find(|n| n.label == *label).map(|n| n.id.clone())).collect()
@@ -515,8 +583,8 @@ impl Workbench {
         }
         let mut check = CHECK.lock().expect("qa lock");
         let now = Instant::now();
-        let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None, left: None });
-        if check.step >= 84 {
+        let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None, left: None, applied: false });
+        if check.step >= 92 {
             return;
         }
         window.request_animation_frame();
@@ -1037,24 +1105,75 @@ impl Workbench {
                 self.ink.borrow_mut().pointed = third.into_iter().collect();
                 check.left = Some((self.live.id().to_string(), self.live.graph.clone()));
                 self.open_circle_edit(window, cx);
+                circle_events("opened");
             }
-            78 => type_keys(vec![Key::SelectAll, Key::Mark("gaimingwei"), Key::Insert("改名为示例名单"), Key::Insert("\n")]),
+            // Its words and Return at once, as the keyboard gives them.
+            78 => type_keys(vec![Key::SelectAll, Key::Mark("gaimingwei"), Key::Insert(SPELL_REQUEST), Key::Insert("\n")]),
             79 => {
                 look(check, "circle rename previewed", "29-circle-spelled");
                 ok(check, "29 typed through UIKit: the rename composed and committed, then Return", typed("29"));
-                let same = check.left.as_ref().is_some_and(|(_, g)| g == &self.live.graph);
-                ok(check, "spelling: the circle's rename read here (no model), its card up to apply, nothing changed yet", self.circle_edit.is_some() && same && self.lasso_seq == check.asked_before);
+                circle_events("29: words and Return at once");
+                self.qa_circle_said("29: after Return", cx);
+                ok(check, "spelling: Return read the circle's rename here (no model): its preview the one rename as typed, the field as typed, the circle, meeting and page holding, nothing changed yet", self.qa_circle_rename_previewed(check, cx));
             }
-            // Apply, as its button takes it.
+            // Apply, as its button takes it: it does nothing with no preview up.
             80 => self.apply_circle_edit(window, cx),
             81 => {
-                let third = self.qa_spelled_as(2);
-                let changes = check.left.as_ref().map(|(_, g)| self.live.graph.changes_from(g)).unwrap_or_default();
-                println!("{}", serde_json::json!({ "qa_keyboard": "circle renamed", "name": third, "changes": changes.len() }));
-                ok(check, "spelling: applied, the name as typed without its space, no alias, the one change, the card gone", third.as_deref() == Some(SPELLED[2].1) && self.qa_spelled_rest(check.before_join.as_ref(), 3) && changes.len() == 1 && self.circle_edit.is_none());
-                self.step(false, cx);
+                circle_events("29: Apply");
+                ok(check, "spelling: applied, the name as typed without its space, no alias, the one change, the card gone", self.qa_circle_renamed(check) && self.qa_spelled_rest(check.before_join.as_ref(), 3));
+                self.qa_circle_round_end(check, "29", window, cx);
             }
-            82 => ok(check, "spelling: one undo gives back the board as before the circle's rename", check.left.as_ref().is_some_and(|(_, g)| g == &self.live.graph)),
+            82 => ok(check, "spelling: one undo gives back the board as before the circle's rename", check.applied && check.left.as_ref().is_some_and(|(_, g)| g == &self.live.graph)),
+            // Again, the board as it was before the rename, the same third circled again: its words now, and its Return
+            // only at the next step, frames later.
+            83 => {
+                self.ink.borrow_mut().selected = None;
+                let third = self.qa_spelled().get(2).cloned();
+                self.ink.borrow_mut().pointed = third.clone().into_iter().collect();
+                check.left = Some((self.live.id().to_string(), self.live.graph.clone()));
+                check.applied = false;
+                self.open_circle_edit(window, cx);
+                circle_events("apart: opened");
+                self.qa_circle_said("apart: opened", cx);
+                ok(check, "apart: the third, as on the board before the rename, alone circled, its request open and empty", third.is_some() && self.qa_spelled_as(2).as_deref() == Some(SPELLED[2].0) && self.circle_edit.is_some() && self.circle_request.read(cx).value().is_empty() && self.qa_circle_holds());
+            }
+            84 => type_keys(vec![Key::SelectAll, Key::Mark("gaimingwei"), Key::Insert(SPELL_REQUEST)]),
+            85 => {
+                ok(check, "apart typed through UIKit: the rename composed and committed, no Return", typed("apart: words"));
+                circle_events("apart: words");
+                self.qa_circle_said("apart: words, before Return", cx);
+                let typing = self.qa_circle_phase() == "typing";
+                ok(check, "apart: the words in the field as typed, still typing, the circle holding, nothing changed", typing && self.circle_request.read(cx).value() == SPELL_REQUEST && self.qa_circle_holds() && check.left.as_ref().is_some_and(|(_, g)| g == &self.live.graph));
+                // Return alone, a step (frames) after the words.
+                type_keys(vec![Key::Insert("\n")]);
+            }
+            86 => {
+                look(check, "circle rename, Return apart", "31-circle-apart");
+                ok(check, "apart typed through UIKit: Return alone", typed("apart: Return"));
+                circle_events("apart: Return");
+                self.qa_circle_said("apart: after Return", cx);
+                ok(check, "apart: Return alone read the circle's rename here: its preview the one rename as typed, nothing changed yet", self.qa_circle_rename_previewed(check, cx));
+            }
+            // With no preview up, the card's Preview, as its button takes it; else nothing.
+            87 => {
+                let pressed = self.qa_circle_preview().is_none() && self.circle_edit.is_some();
+                if pressed {
+                    self.send_circle_edit(super::ipad_circle_edit::Press::Button, window, cx);
+                }
+                circle_events("apart: Preview button");
+                println!("{}", serde_json::json!({ "qa_keyboard": "circle preview button", "pressed": pressed }));
+            }
+            88 => {
+                self.qa_circle_said("apart: before Apply", cx);
+                ok(check, "apart: the card's preview is the one rename as typed, the circle holding, nothing changed yet", self.qa_circle_rename_previewed(check, cx));
+                self.apply_circle_edit(window, cx);
+            }
+            89 => {
+                circle_events("apart: Apply");
+                ok(check, "apart: applied, the name as typed without its space, the one change, the card gone", self.qa_circle_renamed(check));
+                self.qa_circle_round_end(check, "apart", window, cx);
+            }
+            90 => ok(check, "apart: one undo gives back the board as before the circle's rename", check.applied && check.left.as_ref().is_some_and(|(_, g)| g == &self.live.graph)),
             // Every step and screenshot counted: any one not verified, or the window not in landscape, and so is all.
             _ => {
                 let landscape = if w > h { "verified" } else { "NOT VERIFIED (window is not landscape)" };

@@ -15543,11 +15543,16 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     _ => {}
                 })
                 .detach();
-                cx.subscribe_in(&circle_request, window, |this: &mut Workbench, _, event, window, cx| match event {
-                    InputEvent::PressEnter { .. } => this.send_circle_edit(ipad_circle_edit::Press::Key, window, cx),
-                    // A preview is of what was sent: typing again asks again.
-                    InputEvent::Change => this.circle_request_changed(cx),
-                    _ => {}
+                cx.subscribe_in(&circle_request, window, |this: &mut Workbench, _, event, window, cx| {
+                    match event {
+                        InputEvent::PressEnter { .. } => this.send_circle_edit(ipad_circle_edit::Press::Key, window, cx),
+                        // A preview is of what was sent: typing again asks again.
+                        InputEvent::Change => this.circle_request_changed(cx),
+                        _ => {}
+                    }
+                    // The keyboard check notes each, with the phase it left (qa/ipad-edit-probe, never merged).
+                    #[cfg(all(target_os = "ios", target_abi = "sim"))]
+                    qa_keyboard::note_circle_event(event, this);
                 })
                 .detach();
                 cx.subscribe_in(&speaker_name, window, |this: &mut Workbench, _, event, window, cx| {

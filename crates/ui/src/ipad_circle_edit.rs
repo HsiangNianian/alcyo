@@ -433,6 +433,52 @@ impl Workbench {
         self.ipad_card_closed(window, cx);
     }
 
+    /// The request's phase, as the keyboard check says it (on this QA branch, never merged; the simulator only).
+    #[cfg(all(target_os = "ios", target_abi = "sim"))]
+    pub(super) fn qa_circle_phase(&self) -> String {
+        match self.circle_edit.as_ref().map(|e| &e.phase) {
+            None => "closed".into(),
+            Some(EditPhase::Typing) => "typing".into(),
+            Some(EditPhase::Asking) => "asking".into(),
+            Some(EditPhase::Preview { .. }) => "preview".into(),
+            Some(EditPhase::Failed(why)) => format!("failed:{why}"),
+        }
+    }
+
+    /// What the preview up would make, and how many changes it shows (QA only, as above).
+    #[cfg(all(target_os = "ios", target_abi = "sim"))]
+    pub(super) fn qa_circle_preview(&self) -> Option<(Vec<Op>, usize)> {
+        match &self.circle_edit.as_ref()?.phase {
+            EditPhase::Preview { ops, changes } => Some((ops.clone(), changes.len())),
+            _ => None,
+        }
+    }
+
+    /// Whether the request up still holds, by the card's own judgement (QA only, as above).
+    #[cfg(all(target_os = "ios", target_abi = "sim"))]
+    pub(super) fn qa_circle_holds(&self) -> bool {
+        self.circle_edit.as_ref().is_some_and(|edit| self.circle_edit_holds(edit))
+    }
+
+    /// The request as the card has it, said by its own judgements: the field, its phase and preview, whether Return
+    /// acts at it, whether it holds, and each part of that, the circle now and when it opened (QA only, as above).
+    #[cfg(all(target_os = "ios", target_abi = "sim"))]
+    pub(super) fn qa_circle_state(&self, cx: &App) -> serde_json::Value {
+        let pointed = self.ink.borrow().pointed.clone();
+        let field = self.circle_request.read(cx).value().to_string();
+        let Some(edit) = self.circle_edit.as_ref() else {
+            return serde_json::json!({ "open": false, "field": field, "pointed_now": pointed });
+        };
+        let preview = self.qa_circle_preview().map(|(ops, changes)| serde_json::json!({ "ops": ops.iter().map(|op| format!("{op:?}")).collect::<Vec<_>>(), "changes": changes }));
+        serde_json::json!({
+            "open": true, "field": field, "phase": self.qa_circle_phase(), "preview": preview, "told": edit.told.is_some(),
+            "return_acts": key_acts(&edit.phase), "holds": self.circle_edit_holds(edit), "editable": self.editable(),
+            "pointed_edit": edit.pointed, "pointed_now": pointed, "pointed_same": edit.pointed == pointed,
+            "meeting_same": edit.meeting == self.session().meeting(), "page_same": edit.page == self.live.page(),
+            "circled_unchanged": self.live.graph.same_for(&edit.before, &edit.pointed), "voice": edit.voice.is_some(),
+        })
+    }
+
     /// The card over the board that has the keys, if any: under the wait for the last sentence or a dialog page, none.
     pub(super) fn ipad_card_up(&self) -> Option<Card> {
         let covered = self.tail_alert_up() || matches!(self.panel, Panel::Export | Panel::Import | Panel::Share | Panel::Diagnostics);
