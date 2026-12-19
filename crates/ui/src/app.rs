@@ -459,6 +459,22 @@ fn bar_rows(first: f32, actions: f32, room: f32) -> (f32, usize) {
     (room, ((first / room).ceil() as usize).max(1) + usize::from(actions > 0.0))
 }
 
+/// Across a board `w` wide, where the selection's bar may go, 8 in from either side: on the iPad, also clear of what
+/// floats over the board's sides (`insets`, each with the board's margin: the rail, a panel such as the transcript
+/// beside it), unless that leaves less than its narrowest card, when it is the whole board as before.
+fn bar_span(w: f32, insets: [f32; 4], ipad: bool) -> (f32, f32) {
+    let whole = (8.0, w - 8.0);
+    if !ipad {
+        return whole;
+    }
+    let (left, right) = ((insets[0] - BOARD_MARGIN).max(8.0), w - (insets[2] - BOARD_MARGIN).max(8.0));
+    if right - left < IPAD_EDIT_FIELD_MIN + IPAD_EDIT_CHROME {
+        whole
+    } else {
+        (left, right)
+    }
+}
+
 /// Where a bar `height` tall goes for a node from `node.0` to `node.1` down the board: under it where it fits between
 /// `top` and `floor`, else over it where it fits, else as near under it as the room allows, the node off the board
 /// too. Always within the room; where the room is shorter than the bar (a short window, the keyboard up), at its top.
@@ -1490,8 +1506,9 @@ impl Ink {
         let x = (t.x as f32 - v.x) * v.k;
         let node = ((t.y as f32 - v.y) * v.k, (t.y as f32 + t.h as f32 - v.y) * v.k);
         let ipad = crate::platform::ipad_layout();
+        let (left, right) = bar_span(w, self.insets, ipad);
         let (width, height) = match self.editing {
-            true if ipad => (ipad_edit_card(w).0, IPAD_EDIT_H),
+            true if ipad => (ipad_edit_card(right - left + 16.0).0, IPAD_EDIT_H),
             true => (TOOLBAR_W_EDITING, TOOLBAR_H),
             false => {
                 let (width, rows) = self.bar_shape(id);
@@ -1502,7 +1519,7 @@ impl Ink {
         // bar, a sheet, the keyboard), short of its margin, so neither covers it.
         let top = if ipad { (self.insets[1] - BOARD_MARGIN).max(8.0) } else { 8.0 };
         let floor = (h - (self.insets[3] - BOARD_MARGIN).max(TOOLS_H + TOOLS_GAP)).min(self.keyboard_top) - 8.0;
-        Some((x.clamp(8.0, (w - width - 8.0).max(8.0)), bar_y(node, height, top, floor)))
+        Some((x.clamp(left, (right - width).max(left)), bar_y(node, height, top, floor)))
     }
 
     /// The selection's bar for `id` on the board as wide as now: its width and rows ([`bar_rows`]). Imported text also
@@ -1515,7 +1532,8 @@ impl Ink {
         let opens = node.is_some_and(|n| n.opens().is_some());
         let first = (if has_text { TOOLBAR_W_WITH_UNITS } else { TOOLBAR_W }) + if raised { TOOLBAR_W_SPEAKER } else { 0.0 } + if opens { TOOLBAR_W_OPEN } else { 0.0 };
         let actions = if fixed { 0.0 } else { TOOLBAR_W_EDIT + if node.is_some_and(takes_formula) { TOOLBAR_W_FORMULA } else { 0.0 } };
-        bar_rows(first, actions, f32::from(self.canvas.size.width) - 16.0)
+        let (left, right) = bar_span(f32::from(self.canvas.size.width), self.insets, crate::platform::ipad_layout());
+        bar_rows(first, actions, right - left)
     }
 
     /// Draw what is on the board again, in the palette now in use.
@@ -7812,6 +7830,8 @@ impl Workbench {
         if let Some(under) = formula {
             if let Some(op) = formula_to_add(&under, self.live.id(), self.live.page(), &self.live.graph, &label).filter(|_| keep) {
                 self.edit_board(&[op], cx);
+                // Put there: its bar would come back over the formula just written, under what it was for.
+                self.ink.borrow_mut().selected = None;
             }
             self.label_input.update(cx, |state, cx| state.set_value("", window, cx));
             window.focus(&self.focus, cx);
@@ -11896,7 +11916,8 @@ impl Workbench {
                     // On the iPad the words being written are a card of their own, as the circle's card is: a roomy
                     // field and a check that puts them on the board, as the keyboard's return does.
                     .when(editing && crate::platform::ipad_layout(), |d| {
-                        let (card, field) = ipad_edit_card(f32::from(self.ink.borrow().canvas.size.width));
+                        let (left, right) = bar_span(f32::from(self.ink.borrow().canvas.size.width), self.ink.borrow().insets, true);
+                        let (card, field) = ipad_edit_card(right - left + 16.0);
                         d.h(px(IPAD_EDIT_H))
                             .w(px(card))
                             .gap(px(IPAD_EDIT_GAP))
@@ -15906,6 +15927,33 @@ mod tests {
         assert_eq!(ipad_edit_card(320.0), (304.0, 304.0 - IPAD_EDIT_CHROME));
         assert_eq!(ipad_edit_card(1024.0).1, IPAD_EDIT_FIELD, "as wide as before where there is room");
         assert_eq!(ipad_edit_card(100.0).1, IPAD_EDIT_FIELD_MIN);
+    }
+
+    /// On the iPad, 1133 points wide with the rail at the left and the transcript open from 867, the bar of an item
+    /// (「镇上吃面」 at 585, or one in the column nearest the transcript, or at the left edge) is placed with its last
+    /// action, remove, clear of both, and the writing card fits between them; with less room the bar wraps within it.
+    /// At 320 points and on the desktop, as before; too narrow between them for a card, the whole board.
+    #[test]
+    fn the_ipad_s_bar_keeps_clear_of_the_transcript() {
+        use super::{bar_rows, bar_span, ipad_edit_card, BOARD_MARGIN, TOOLBAR_W, TOOLBAR_W_EDIT, TOOLBAR_W_FORMULA};
+        let beside = |w: f32, rail: f32, panel: f32| [rail + BOARD_MARGIN, 120.0, w - panel + BOARD_MARGIN, 100.0];
+        let (left, right) = bar_span(1133.0, beside(1133.0, 66.0, 867.0), true);
+        assert_eq!((left, right), (66.0, 867.0));
+        let actions = TOOLBAR_W_EDIT + TOOLBAR_W_FORMULA;
+        let (width, rows) = bar_rows(TOOLBAR_W, actions, right - left);
+        assert_eq!(rows, 1);
+        for node in [585.0_f32, 820.0, 20.0] {
+            let x = node.clamp(left, (right - width).max(left));
+            assert!(x >= left && x + width <= right, "{node}: from {x}, {width} wide");
+        }
+        assert!(ipad_edit_card(right - left + 16.0).0 <= right - left);
+        let (left, right) = bar_span(700.0, beside(700.0, 66.0, 420.0), true);
+        assert_eq!((left, right), (66.0, 420.0));
+        let (width, rows) = bar_rows(TOOLBAR_W, actions, right - left);
+        assert!(rows == 2 && width <= right - left, "{width} in {rows} rows");
+        assert_eq!(bar_span(320.0, [16.0, 76.0, 16.0, 200.0], true), (8.0, 312.0));
+        assert_eq!(bar_span(1133.0, beside(1133.0, 66.0, 867.0), false), (8.0, 1125.0));
+        assert_eq!(bar_span(400.0, beside(400.0, 66.0, 200.0), true), (8.0, 392.0));
     }
 
     /// The selection's bar keeps one row where the board has room, as on the desktop; at 320 and 378 points wide
