@@ -578,7 +578,7 @@ topic-background = 背景
 topic-options = 方案
 topic-decision = 结论
 heard-in-ms = 识别 { $ms } ms
-drawn-in-ms = 上板 { $ms } ms
+board-model-in-ms = 板书处理 { $ms } ms
 connected-in-ms = 连接成功，用时 { $ms } ms
 name-is-ready = { $name } 已就绪。
 downloading-the-model-percent = 正在下载搜索模型 { $percent }%
@@ -1619,8 +1619,8 @@ model-download-failed = 下载没能完成。已下载的部分会保留，点�
 open-board-model-settings = 板书模型设置
 
 # A line asked for by hand that put nothing new on the board (app.rs)
-nothing-new-to-draw-from-line = 这句话没有可新画上板的内容
-line-already-on-the-board = 板上已有
+line-board-unchanged-said = 板书未变，原话在转写中
+line-board-unchanged = 板书未变
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = 收音前需要先下载语音包：语音包负责听写，板书模型负责上板。

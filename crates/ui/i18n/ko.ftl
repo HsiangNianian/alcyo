@@ -463,7 +463,7 @@ topic-decision = 결정
 api-key = API 키
 list-separator = {"; "}
 heard-in-ms = { $ms } ms 만에 인식
-drawn-in-ms = { $ms } ms 만에 보드에 그림
+board-model-in-ms = 보드 모델 { $ms } ms
 connected-in-ms = { $ms } ms 만에 연결됨
 name-is-ready = { $name } 준비가 완료되었습니다.
 downloading-the-model-percent = 모델 다운로드 중 { $percent }%
@@ -854,8 +854,8 @@ board-model-did-not-start = 보드 모델을 시작하지 못했습니다
 open-board-model-settings = 보드 모델 설정
 
 # A line asked for by hand that put nothing new on the board (app.rs)
-nothing-new-to-draw-from-line = 이 줄에서 새로 그릴 내용이 없습니다
-line-already-on-the-board = 이미 보드에 있습니다
+line-board-unchanged-said = 보드는 그대로입니다. 발언은 기록에 있습니다
+line-board-unchanged = 보드는 그대로입니다
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = 듣기 전에 음성 팩이 먼저 필요합니다.

@@ -463,7 +463,7 @@ topic-decision = Décision
 api-key = Clé d'API
 list-separator = {" ; "}
 heard-in-ms = Entendu en { $ms } ms
-drawn-in-ms = dessiné en { $ms } ms
+board-model-in-ms = Modèle de tableau { $ms } ms
 connected-in-ms = Connecté en { $ms } ms
 name-is-ready = { $name } est prêt.
 downloading-the-model-percent = Téléchargement du modèle { $percent } %
@@ -955,8 +955,8 @@ board-model-did-not-start = Le modèle de tableau n’a pas démarré
 open-board-model-settings = Réglages du modèle de tableau
 
 # A line asked for by hand that put nothing new on the board (app.rs)
-nothing-new-to-draw-from-line = Rien de nouveau à dessiner pour cette ligne
-line-already-on-the-board = Déjà au tableau
+line-board-unchanged-said = Tableau inchangé ; la phrase est dans la transcription
+line-board-unchanged = Tableau inchangé
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = L’écoute nécessite d’abord un pack vocal.
