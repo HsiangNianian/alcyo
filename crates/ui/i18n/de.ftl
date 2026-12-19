@@ -353,6 +353,16 @@ a-messier-hand-leans-and = Eine unordentlichere Hand neigt sich und rundet Ecken
 neat = Ordentlich
 how-messy-the-handwriting-is = Wie unordentlich die Handschrift ist
 messy = Unordentlich
+board-look = Tafel
+board-look-hint = Was Alcyo schreibt, ist schwarz, Wichtiges wird mit Linien markiert. Ihre Zeichnungen, Bilder und importierten Seiten behalten ihre Farben. Exporte und Teilen folgen der Tafel, die Besprechungen bleiben unverändert.
+board-look-mono = Schwarz auf Weiß
+board-look-colour = Farbig
+chinese-handwriting = Chinesische Handschrift
+chinese-handwriting-hint = Shouji schreibt einen Teil der chinesischen Schriftzeichen nach den Umrissen der Schrift Yozai. Andere Zeichen bleiben, wie sie sind. Exporte folgen der Tafel, die Besprechungen bleiben unverändert.
+chinese-hand-standard = Standard
+chinese-hand-shouji = Shouji
+shouji-license-show = Lizenz von Shouji (SIL Open Font License)
+shouji-license-hide = Lizenz von Shouji ausblenden
 search-meetings-by-meaning = Besprechungen nach Bedeutung suchen
 finds-what-was-said-in = Findet Gesagtes in jeder Besprechung anhand einer Frage in Ihren eigenen Worten. Das Modell wird mit der App geliefert und läuft auf diesem Computer.
 keep-the-meeting-s-audio = Audio der Besprechung behalten
@@ -998,7 +1008,7 @@ join-count =
        *[other] { $n } eigenständige Dinge eingekreist.
     }
 join-rename-title = Umbenennen
-join-rename-message = Das ist ein Titel mit allem darunter. Einen neuen Namen geben. Ein Rückgängig nimmt es zurück.
+join-rename-message = Ändert nur den Namen dieses Eintrags. Lässt sich rückgängig machen.
 join-rename-apply = Umbenennen
 circle-edit-open = Eintippen, was sich ändern soll…
 circle-edit-placeholder = z. B. one topic “Vorbereitung”, oder note: bis Freitag

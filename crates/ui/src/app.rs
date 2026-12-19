@@ -2432,6 +2432,17 @@ impl ModelStatus {
     }
 }
 
+/// The id of the settings page's scrolling body: one for each tab, and one for a scene's own page, as the iPad's sheet
+/// names its pages. Its scroll is kept by the id, so with one id for all a tab opened where another was left, Speech
+/// at its glossary after General was scrolled to Shouji's sample; now each opens at its top, by whichever way it is
+/// opened, and keeps its own place while it is the one shown.
+fn settings_page_id(tab: SettingsTab, scene: Option<alcyo_agent::scene::Scene>) -> String {
+    match scene.filter(|_| tab == SettingsTab::Scenes) {
+        Some(scene) => format!("settings-page-body-scene-{}", scene.id()),
+        None => format!("settings-page-body-{}", tab as u8),
+    }
+}
+
 /// The parts of the settings page.
 #[derive(Clone, Copy, PartialEq)]
 enum SettingsTab {
@@ -11336,7 +11347,7 @@ impl Render for Workbench {
         }
         let main = self.render_main(window, cx);
         // People and imports lay their dialogs, sheets and toasts over everything (round 8).
-        let mut over = self.people_overlays(cx);
+        let mut over = self.people_overlays(window, cx);
         over.extend(self.import_form(cx));
         over.extend(self.permission_dialog(cx));
         let toast = if self.panel == Panel::Library { self.import_toast(cx) } else { None };
@@ -14305,7 +14316,7 @@ impl Workbench {
                                 cx.notify();
                             }))
                     })))
-                    .child(div().id("settings-page-body").flex_1().min_h_0().overflow_y_scroll().child(div().px_10().pb_12().child(page))),
+                    .child(div().id(gpui_kit::ElementId::Name(settings_page_id(self.settings_tab, self.scenes.open).into())).flex_1().min_h_0().overflow_y_scroll().child(div().px_10().pb_12().child(page))),
             );
         let summary_panel = (self.panel == Panel::Summary).then(|| self.summary_panel(editable, cx));
         let export_panel = (self.panel == Panel::Export).then(|| self.export_panel(cx));
@@ -14590,6 +14601,14 @@ impl Workbench {
         // (720 x 480 with both panes, tinyfix37-meeting-720.png) the line saying why is left out, its link kept.
         let board_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if side_shown { SIDE_W } else { 0. };
         let pack_words = ipad || (board_w * 0.92).min(WELCOME_W) >= 220.;
+        // On the iPad, what fits the band it is laid in (ipad.rs): short, the shortcuts go first, then the drop line.
+        let (keys_row, drop_row) = if ipad {
+            let [_, top, _, bottom] = self.ipad_insets(window);
+            let band = ipad::welcome_band(f32::from(window.viewport_size().height), top, bottom, None);
+            (band.keys, band.drop)
+        } else {
+            (true, true)
+        };
         let welcome = (blank && self.open_import().is_none()).then(|| {
             // Written on the board, so in the board's colours.
             let pal = theme::board;
@@ -14609,7 +14628,8 @@ impl Workbench {
             let rule = || div().flex_1().h(px(1.)).bg(rgb(pal().line));
             // On the desktop it keeps above the tools along the bottom: on a short board (1024 x 700, small.png) the
             // templates ran under them and the headline off the top. It is centred while it fits (the auto margins)
-            // and scrolls from its top when it does not. The iPad's is as it was.
+            // and scrolls from its top when it does not. The iPad lays it between its bars and its dock already, and
+            // centres and scrolls it the same way.
             div()
                 .id("welcome-area")
                 .absolute()
@@ -14619,13 +14639,16 @@ impl Workbench {
                 .flex()
                 .flex_col()
                 .items_center()
-                .map(|d| if ipad { d.bottom_0().justify_center().pb(px(TOOLS_H + TOOLS_GAP)) } else { d.bottom(px(TOOLS_H + TOOLS_GAP)).overflow_y_scroll() })
+                .map(|d| if ipad { d.bottom_0() } else { d.bottom(px(TOOLS_H + TOOLS_GAP)) })
+                .overflow_y_scroll()
                 .child(
                 // Its words are written over the board, and a stroke may start on them; only its buttons, tapped with
                 // the Pencil too, keep the touch from the board under them.
                 div()
                     .id("welcome")
-                    .when(!ipad, |d| d.flex_none().my_auto().py(px(theme::space::L)))
+                    .flex_none()
+                    .my_auto()
+                    .py(px(theme::space::L))
                     .w(px(WELCOME_W))
                     .max_w(gpui_kit::relative(0.92))
                     .flex()
@@ -14637,7 +14660,7 @@ impl Workbench {
                         None => d.child(div().text_page().child(headline)),
                     })
                     .child(div().mt(px(theme::space::M)).max_w(px(400.)).text_ui().line_height(px(21.)).text_color(rgb(pal().muted)).child(t("flows-notes-decisions-and-to")))
-                    .child(
+                    .when(keys_row, |d| d.child(
                         div()
                             .mt(px(theme::space::XL))
                             .flex()
@@ -14650,7 +14673,7 @@ impl Workbench {
                             .when_some(hint(self.keys.label(Action::TypeLine), t("type-a-line")), |d, h| d.child(h))
                             .child(dot())
                             .when_some(hint(self.keys.label(Action::Shortcuts), t("all-shortcuts")), |d, h| d.child(h)),
-                    )
+                    ))
                     .when(needs_pack, |d| {
                         // As wide as the welcome and no wider, one above the other: as a row its width was its words' on
                         // one line, which the centring cut at both ends on a narrow board (1024 x 700 down to 720 x 480
@@ -14705,7 +14728,7 @@ impl Workbench {
                             })),
                         )
                     })
-                    .child(
+                    .when(drop_row, |d| d.child(
                         div()
                             .mt(px(theme::space::XXL))
                             .flex()
@@ -14715,7 +14738,7 @@ impl Workbench {
                             .text_color(rgb(pal().faint))
                             .child(icon("import").size(px(12.)))
                             .child(t("drop-a-pdf-or-an")),
-                    ),
+                    )),
             )
         });
         // The board fills its column; what works on it floats over its edges.
@@ -16411,6 +16434,21 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// Each tab of the settings page, and a scene's own page, scrolls by itself: none shares another's place.
+    #[test]
+    fn each_settings_tab_scrolls_by_itself() {
+        use super::{settings_page_id, SettingsTab};
+        use alcyo_agent::scene::Scene;
+        let tabs = [SettingsTab::Model, SettingsTab::Speech, SettingsTab::General, SettingsTab::Storage, SettingsTab::Shortcuts, SettingsTab::About, SettingsTab::People, SettingsTab::Scenes];
+        let ids: std::collections::HashSet<String> = tabs.iter().map(|t| settings_page_id(*t, None)).collect();
+        assert_eq!(ids.len(), tabs.len());
+        assert_eq!(settings_page_id(SettingsTab::Speech, None), settings_page_id(SettingsTab::Speech, None));
+        let pack = Scene::ALL.iter().copied().find(|s| *s != Scene::General).expect("a scene with its own page");
+        assert_ne!(settings_page_id(SettingsTab::Scenes, Some(pack)), settings_page_id(SettingsTab::Scenes, None));
+        // A scene left open does not change another tab's.
+        assert_eq!(settings_page_id(SettingsTab::Speech, Some(pack)), settings_page_id(SettingsTab::Speech, None));
+    }
+
     /// A failed update says, in the interface's language, what happened and what to do, never the error's words
     /// (addresses, paths, the system's); going on from where it stopped, or discarded, only where the error says so.
     #[test]

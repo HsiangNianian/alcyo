@@ -379,11 +379,11 @@ neat = Neat
 how-messy-the-handwriting-is = How messy the handwriting is
 messy = Messy
 board-look = Board
-board-look-hint = White paper and black ink: plain white paper, and what Alcyo writes in black, with lines under the words in place of colours. What you draw by hand keeps its colours, and pictures and pages stay as they are. Pictures, PDFs, replays and sharing follow the board; meetings themselves are not changed.
+board-look-hint = What Alcyo writes is black, with lines to mark what matters. Your drawing, pictures and imported pages keep their colours. Exports and sharing follow the board, and meetings stay unchanged.
 board-look-mono = White paper, black ink
 board-look-colour = Colours
 chinese-handwriting = Chinese handwriting
-chinese-handwriting-hint = Shouji writes the Chinese characters it has in a looser hand, traced from the Yozai font; everything else is written as before. Meetings stay as they are, and exports follow the board.
+chinese-handwriting-hint = Shouji writes some Chinese characters with outlines from the Yozai font. Other characters stay as they are. Exports follow the board, and meetings stay unchanged.
 chinese-hand-standard = Standard
 chinese-hand-shouji = Shouji
 shouji-license-show = Shouji's license (SIL Open Font License)
@@ -776,7 +776,7 @@ join-count = { $n ->
    *[other] { $n } things of their own circled.
 }
 join-rename-title = Rename
-join-rename-message = It is one title with what is under it: give it a new name. One undo takes it back.
+join-rename-message = Only this item's name changes. You can undo it.
 join-rename-apply = Rename
 circle-edit-open = Type what to change…
 circle-edit-placeholder = e.g. one topic “Getting ready”, or note: due Friday
@@ -864,7 +864,7 @@ ipad-search-by-meaning = Search by meaning
 ipad-search-by-meaning-hint = Also finds what was said in other words, or in another language. The search model runs on this iPad; nothing leaves it.
 ipad-search-off = Off: the search box on the meetings page finds the words themselves.
 ipad-search-no-model = This build has no search model: the search box finds the words themselves.
-ipad-search-no-memory = Not memory enough free beside the board model now: the search box finds the words themselves until there is.
+ipad-search-no-memory = Search by meaning needs more memory. You can still search for exact words.
 ipad-search-failed = { $error }. Until it runs, the search box finds the words themselves.
 home-found-passages = { $n ->
         [one] { $n } passage found

@@ -353,6 +353,16 @@ a-messier-hand-leans-and = Чем неряшливее рука, тем силь
 neat = Аккуратный
 how-messy-the-handwriting-is = Насколько небрежен почерк
 messy = Небрежный
+board-look = Доска
+board-look-hint = Всё, что пишет Alcyo, выводится чёрным, а важное отмечено линиями. Ваши рисунки, изображения и импортированные страницы сохраняют цвета. Экспорт и общий доступ следуют доске, встречи не меняются.
+board-look-mono = Чёрное на белом
+board-look-colour = Цветная
+chinese-handwriting = Китайский почерк
+chinese-handwriting-hint = Shouji пишет часть китайских иероглифов по контурам шрифта Yozai. Остальные знаки остаются прежними. Экспорт следует доске, встречи не меняются.
+chinese-hand-standard = Стандартный
+chinese-hand-shouji = Shouji
+shouji-license-show = Лицензия Shouji (SIL Open Font License)
+shouji-license-hide = Скрыть лицензию Shouji
 search-meetings-by-meaning = Искать встречи по смыслу
 finds-what-was-said-in = Находит сказанное в любой встрече по вопросу вашими словами. Модель входит в приложение и работает на этом компьютере.
 keep-the-meeting-s-audio = Сохранять аудио встречи
@@ -989,7 +999,7 @@ join-count =
        *[other] Обведено { $n } самостоятельного элемента.
     }
 join-rename-title = Переименовать
-join-rename-message = Это один заголовок со всем, что под ним. Дайте ему новое имя. Одна отмена вернёт всё назад.
+join-rename-message = Меняется только название этого элемента. Это можно отменить.
 join-rename-apply = Переименовать
 circle-edit-open = Напишите, что изменить…
 circle-edit-placeholder = например: one topic “Подготовка” или note: до пятницы

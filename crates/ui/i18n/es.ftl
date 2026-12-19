@@ -353,6 +353,16 @@ a-messier-hand-leans-and = Una letra más descuidada se inclina y redondea las e
 neat = Pulcra
 how-messy-the-handwriting-is = Cuán descuidada es la letra
 messy = Descuidada
+board-look = Pizarra
+board-look-hint = Lo que escribe Alcyo va en negro, con líneas para marcar lo importante. Tus dibujos, imágenes y páginas importadas conservan sus colores. Lo exportado y compartido sigue la pizarra, y las reuniones no cambian.
+board-look-mono = Blanco y negro
+board-look-colour = En color
+chinese-handwriting = Escritura china
+chinese-handwriting-hint = Shouji escribe parte de los caracteres chinos con los contornos de la fuente Yozai. Los demás caracteres no cambian. Lo exportado sigue la pizarra, y las reuniones no cambian.
+chinese-hand-standard = Estándar
+chinese-hand-shouji = Shouji
+shouji-license-show = Licencia de Shouji (SIL Open Font License)
+shouji-license-hide = Ocultar la licencia de Shouji
 search-meetings-by-meaning = Buscar reuniones por significado
 finds-what-was-said-in = Encuentra lo dicho en cualquier reunión a partir de una pregunta con tus propias palabras. Su modelo viene con la aplicación y se ejecuta en este equipo.
 keep-the-meeting-s-audio = Conservar el audio de la reunión
@@ -995,7 +1005,7 @@ join-count =
        *[other] { $n } elementos independientes rodeados.
     }
 join-rename-title = Renombrar
-join-rename-message = Es un título con lo que tiene debajo. Ponle un nombre nuevo. Se deshace con un solo Deshacer.
+join-rename-message = Solo cambia el nombre de este elemento. Se puede deshacer.
 join-rename-apply = Renombrar
 circle-edit-open = Escribe qué cambiar…
 circle-edit-placeholder = p. ej. one topic “Preparativos”, o note: antes del viernes

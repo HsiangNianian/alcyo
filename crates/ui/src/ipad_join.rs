@@ -188,7 +188,7 @@ impl Workbench {
                     .pt(px(20.))
                     .pb(px(16.))
                     .child(div().text_center().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(t(if rename { "join-rename-title" } else { "join-title" })))
-                    .child(div().text_center().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(p.muted)).child(format!("{} {}", ta!("join-count", n = count), t(if rename { "join-rename-message" } else { "join-message" }))))
+                    .child(div().text_center().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(p.muted)).child(alert_message(rename, count)))
                     .child(div().w_full().h(px(34.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().child(crate::scribble::field(&self.join_title, Input::new(&self.join_title).appearance(false)))))
                     .child(div().flex_none().flex().flex_col().gap(px(3.)).pt(px(4.)).children(shown).when(more > 0, |d| {
                         // The rest, a page at a time, in the same scroll.
@@ -240,6 +240,16 @@ impl Workbench {
     }
 }
 
+/// What the alert says under its title. One thing circled, a line or a title with what is under it, has only its own
+/// name changed: said as that alone. Two or more are made one topic: how many, then what that does.
+fn alert_message(rename: bool, count: usize) -> String {
+    if rename {
+        t("join-rename-message").to_string()
+    } else {
+        format!("{} {}", ta!("join-count", n = count), t("join-message"))
+    }
+}
+
 fn shade(a: f32) -> gpui_kit::Hsla {
     let mut c: gpui_kit::Hsla = rgb(0).into();
     c.a = a;
@@ -248,7 +258,7 @@ fn shade(a: f32) -> gpui_kit::Hsla {
 
 #[cfg(test)]
 mod tests {
-    use super::{outline_cut, refused_key, types_name_first, OUTLINE_PAGE};
+    use super::{alert_message, outline_cut, refused_key, types_name_first, OUTLINE_PAGE};
     use alcyo_board::graph::JoinRefused;
 
     /// Every reason it cannot be made is said, in words of its own.
@@ -261,6 +271,18 @@ mod tests {
         for key in ["join-title", "join-message", "join-apply", "join-placeholder", "join-changed", "ipad-join", "join-rename-title", "join-rename-message", "join-rename-apply"] {
             assert_ne!(crate::i18n::t(key), key);
         }
+    }
+
+    /// One thing circled is only renamed, and the alert says just that, never that a lone line is a title with
+    /// things under it, nor how many were circled; two or more still say how many, and that they are made one topic.
+    #[test]
+    fn a_rename_says_only_that_its_name_changes() {
+        let one = alert_message(true, 1);
+        assert_eq!(one, crate::i18n::t("join-rename-message"));
+        assert!(!one.contains(&*crate::ta!("join-count", n = 1)), "{one}");
+        let two = alert_message(false, 2);
+        assert_eq!(two, format!("{} {}", crate::ta!("join-count", n = 2), crate::i18n::t("join-message")));
+        assert!(!two.contains(&*crate::i18n::t("join-rename-message")), "{two}");
     }
 
     /// Found on an iPad mini 6 in landscape: a request that named the topic opened the alert typing, and the
