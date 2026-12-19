@@ -510,14 +510,31 @@ impl StableLayout {
         })
     }
 
-    /// Put remembered positions back, so a reopened board keeps its arrangement. Malformed entries are
-    /// skipped: at worst those things are placed again.
     /// Take back what `other` remembers about things this one has forgotten or not met yet. Laying out
     /// forgets whatever is not on the board, so a replay that knows where things end up puts that back
     /// before each step, and each part appears where it will stay.
     pub fn recall(&mut self, other: &StableLayout) {
+        self.take_from(other, false);
+    }
+
+    /// Put each region back where `kept` keeps it, over wherever this one last put it, and recall the rest as
+    /// [`Self::recall`] does. A replay laying the board out step by step does this before each step: laying out keeps
+    /// where a region was pushed down to by one grown over it, so after that one shrank (a long formula taken off) it
+    /// stayed down, a gap above it, though the board as kept has it back in its place. Put back each step, it is where
+    /// the board keeps it whenever nothing is in the way, and pushed down as before while something is.
+    pub fn return_to(&mut self, kept: &StableLayout) {
+        self.take_from(kept, true);
+    }
+
+    /// What `other` remembers, taken where this one has nothing; its regions' places over this one's too when
+    /// `regions` is set.
+    fn take_from(&mut self, other: &StableLayout, regions: bool) {
         for (k, v) in &other.region_at {
-            self.region_at.entry(k.clone()).or_insert(*v);
+            if regions {
+                self.region_at.insert(k.clone(), *v);
+            } else {
+                self.region_at.entry(k.clone()).or_insert(*v);
+            }
         }
         for (k, v) in &other.box_at {
             self.box_at.entry(k.clone()).or_insert_with(|| v.clone());
@@ -531,18 +548,8 @@ impl StableLayout {
         }
     }
 
-    /// Put each region back where `kept` keeps it, over wherever this one last put it, and recall the rest as
-    /// [`Self::recall`] does. A replay laying the board out step by step does this before each step: laying out keeps
-    /// where a region was pushed down to by one grown over it, so after that one shrank (a long formula taken off) it
-    /// stayed down, a gap above it, though the board as kept has it back in its place. Put back each step, it is where
-    /// the board keeps it whenever nothing is in the way, and pushed down as before while something is.
-    pub fn return_to(&mut self, kept: &StableLayout) {
-        for (k, v) in &kept.region_at {
-            self.region_at.insert(k.clone(), *v);
-        }
-        self.recall(kept);
-    }
-
+    /// Put remembered positions back, so a reopened board keeps its arrangement. Malformed entries are
+    /// skipped: at worst those things are placed again.
     pub fn restore(&mut self, memory: &Value) {
         fn rows<'a>(memory: &'a Value, key: &str) -> impl Iterator<Item = (&'a str, &'a Value)> {
             memory[key].as_array().into_iter().flatten().filter_map(|row| Some((row.get(0)?.as_str()?, row.get(1)?)))
