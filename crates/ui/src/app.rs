@@ -426,6 +426,22 @@ const TOOLBAR_W_EDIT: f32 = 72.0;
 const TOOLBAR_W_OPEN: f32 = 64.0;
 /// The bar while a label is being rewritten.
 const TOOLBAR_W_EDITING: f32 = 300.0;
+/// On the iPad the words being written are a card: padded left and right, a gap, the check and the border around.
+const IPAD_EDIT_PAD_L: f32 = 14.0;
+const IPAD_EDIT_PAD_R: f32 = 6.0;
+const IPAD_EDIT_GAP: f32 = 6.0;
+const IPAD_EDIT_CHECK: f32 = 40.0;
+const IPAD_EDIT_CHROME: f32 = IPAD_EDIT_PAD_L + IPAD_EDIT_GAP + IPAD_EDIT_CHECK + IPAD_EDIT_PAD_R + 2.0;
+/// Its field, as wide as there is room for, up to this and down to this.
+const IPAD_EDIT_FIELD: f32 = 260.0;
+const IPAD_EDIT_FIELD_MIN: f32 = 120.0;
+
+/// The iPad's card for the words being written on a board `canvas` wide, 8 clear on either side: its width and its
+/// field's. The width is the card's own, all it holds counted, so it is placed where it fits.
+fn ipad_edit_card(canvas: f32) -> (f32, f32) {
+    let field = (canvas - 16.0 - IPAD_EDIT_CHROME).clamp(IPAD_EDIT_FIELD_MIN, IPAD_EDIT_FIELD);
+    (field + IPAD_EDIT_CHROME, field)
+}
 /// A topic, an item or a box also offers to add a formula under it, by name ("Formula")…
 const TOOLBAR_W_FORMULA: f32 = 84.0;
 /// …or, where the board is too narrow for that, by a ∑.
@@ -1469,6 +1485,7 @@ impl Ink {
         let y = if below + TOOLBAR_H > floor { above } else { below };
         let rest = self.bar_rest(id);
         let width = match self.editing {
+            true if crate::platform::ipad_layout() => ipad_edit_card(w).0,
             true => TOOLBAR_W_EDITING,
             false => rest + self.formula_offer_for(id, rest).width(),
         };
@@ -11797,20 +11814,22 @@ impl Workbench {
                     // On the iPad the words being written are a card of their own, as the circle's card is: a roomy
                     // field and a check that puts them on the board, as the keyboard's return does.
                     .when(editing && crate::platform::ipad_layout(), |d| {
+                        let (card, field) = ipad_edit_card(f32::from(self.ink.borrow().canvas.size.width));
                         d.h(px(52.))
-                            .gap(px(6.))
-                            .pl(px(14.))
-                            .pr(px(6.))
+                            .w(px(card))
+                            .gap(px(IPAD_EDIT_GAP))
+                            .pl(px(IPAD_EDIT_PAD_L))
+                            .pr(px(IPAD_EDIT_PAD_R))
                             .rounded(px(18.))
                             .border_color(rgb(pal().line))
                             .bg(rgb(pal().surface))
                             .shadow(theme::shadow(theme::Lift::Sheet))
-                            .child(div().w(px(TOOLBAR_W_EDITING - 40.0)).text_size(px(16.)).child(crate::scribble::field(&self.label_input, Input::new(&self.label_input).appearance(false))))
+                            .child(div().w(px(field)).flex_none().overflow_hidden().text_size(px(16.)).child(crate::scribble::field(&self.label_input, Input::new(&self.label_input).appearance(false))))
                             .child(
                                 div()
                                     .id("ipad-label-done")
                                     .flex_none()
-                                    .size(px(40.))
+                                    .size(px(IPAD_EDIT_CHECK))
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -15739,6 +15758,23 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// The iPad's card for words being written fits the board with 8 clear on either side, at 320 and 378 points
+    /// as on a full iPad, its field and check side by side within it; on a board too narrow for even the smallest
+    /// field the field stays usable.
+    #[test]
+    fn the_ipad_s_writing_card_fits_the_board() {
+        use super::{ipad_edit_card, IPAD_EDIT_CHROME, IPAD_EDIT_FIELD, IPAD_EDIT_FIELD_MIN};
+        for canvas in [320.0, 378.0, 1024.0] {
+            let (card, field) = ipad_edit_card(canvas);
+            assert!(card + 16.0 <= canvas, "{canvas}: {card} wide");
+            assert_eq!(card, field + IPAD_EDIT_CHROME, "{canvas}: what it holds is what it is");
+            assert!((IPAD_EDIT_FIELD_MIN..=IPAD_EDIT_FIELD).contains(&field));
+        }
+        assert_eq!(ipad_edit_card(320.0), (304.0, 304.0 - IPAD_EDIT_CHROME));
+        assert_eq!(ipad_edit_card(1024.0).1, IPAD_EDIT_FIELD, "as wide as before where there is room");
+        assert_eq!(ipad_edit_card(100.0).1, IPAD_EDIT_FIELD_MIN);
+    }
+
     /// The bar names the formula where the board has room, gives a ∑ where it is narrower, and nothing where even
     /// that would push Change and Remove off it; a node that takes none is offered none.
     #[test]
