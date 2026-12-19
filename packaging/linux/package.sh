@@ -38,7 +38,7 @@ copy_search "$lib/search"
 
 cp LICENSE assets/licenses/* crates/fonts/files/OFL-*.txt assets/hanzi/ARPHICPL.TXT "$out/share/licenses/alcyo/"
 # The fonts built into the program (crates/fonts) go with their licenses.
-for f in OFL-DMSans.txt OFL-JetBrainsMono.txt OFL-NotoSansCJK.txt; do test -f "$out/share/licenses/alcyo/$f" || { echo "missing font license $f" >&2; exit 1; }; done
+for f in OFL-DMSans.txt OFL-JetBrainsMono.txt OFL-NotoSansCJK.txt handwritten-shouji-OFL.txt; do test -f "$out/share/licenses/alcyo/$f" || { echo "missing font license $f" >&2; exit 1; }; done
 cp target/pdfium/LICENSE "$out/share/licenses/alcyo/pdfium-LICENSE"
 install -m644 packaging/icons/128x128@2x.png "$out/share/app.alcyo.board.png"
 install -m644 packaging/linux/app.alcyo.board.desktop.in "$out/share/app.alcyo.board.desktop.in"

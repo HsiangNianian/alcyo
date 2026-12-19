@@ -2337,6 +2337,9 @@ impl Sound {
 
 /// How long the Settings sample of the hand takes to write.
 const HAND_SAMPLE_WRITING: Duration = Duration::from_millis(1400);
+/// Shouji's license, the SIL Open Font License with what was adapted from Yozai, shown in Settings beside the
+/// choice: the packages carry it as a file too, but an iPad's user cannot open those.
+const SHOUJI_LICENSE: &str = include_str!("../../../assets/licenses/handwritten-shouji-OFL.txt");
 
 /// A topic and a point under it, laid out and written as the board writes them, moved to start at (0, 0);
 /// with how wide and tall they are.
@@ -2551,6 +2554,8 @@ struct SettingsForm {
     glossary_as_text: bool,
     /// What the last import or export did.
     glossary_note: Option<String>,
+    /// Shouji's license is open under the Chinese handwriting.
+    shouji_license: bool,
     base_url: Entity<InputState>,
     model: Entity<InputState>,
     key: Entity<InputState>,
@@ -8420,6 +8425,33 @@ impl Workbench {
         }
     }
 
+    /// A line to open Shouji's license, and the license under it while it is open: in Settings on the computer
+    /// and the iPad, each its own `id`.
+    fn shouji_license_view(&self, id: &'static str, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let open = self.form.shouji_license;
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .id(id)
+                    .min_h(px(44.))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .text_size(px(12.5))
+                    .text_color(rgb(pal().muted))
+                    .hover(|d| d.underline())
+                    .child(if open { t("shouji-license-hide") } else { t("shouji-license-show") }.to_string())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.form.shouji_license = !this.form.shouji_license;
+                        cx.notify();
+                    })),
+            )
+            .when(open, |d| d.child(div().text_size(px(11.5)).line_height(gpui_kit::relative(1.4)).text_color(rgb(pal().muted)).child(SHOUJI_LICENSE)))
+    }
+
     /// How the board is written, as Settings has it.
     fn writing(&self) -> Writing {
         Writing { shouji: self.form.saved.shouji, mono: self.form.saved.board_mono }
@@ -13345,6 +13377,7 @@ impl Workbench {
                                 .bg(rgb(pal().paper))
                                 .child(crate::splash::written(sample_strokes, sample_w, sample_h, sample_started, HAND_SAMPLE_WRITING, window))
                                 .into_any_element(),
+                            div().px_4().child(self.shouji_license_view("shouji-license", cx)).into_any_element(),
                         ],
                     ))
                     .child(section(
@@ -15110,7 +15143,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     outputs: vec![],
                     library_query,
                     label_input,
-                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_scroll: VirtualList::new(), glossary_as_text: false, glossary_note: None, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None },
+                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_scroll: VirtualList::new(), glossary_as_text: false, glossary_note: None, shouji_license: false, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None },
                     summary: SummaryPanel { editor, reading: ParsedSummary::default(), proposed: ParsedSummary::default(), editing: false, job: None, draft: None, draft_written: None, cleared: None, edits: 0, note: None, current: None },
                     replay: None,
                     import: ImportState::Idle,

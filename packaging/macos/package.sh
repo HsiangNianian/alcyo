@@ -53,7 +53,7 @@ copy_voice "$lib/voice"
 copy_search "$lib/search"
 cp LICENSE assets/licenses/* crates/fonts/files/OFL-*.txt assets/hanzi/ARPHICPL.TXT "$lib/licenses/"
 # The fonts built into the program (crates/fonts) go with their licenses.
-for f in OFL-DMSans.txt OFL-JetBrainsMono.txt OFL-NotoSansCJK.txt; do test -f "$lib/licenses/$f" || { echo "missing font license $f" >&2; exit 1; }; done
+for f in OFL-DMSans.txt OFL-JetBrainsMono.txt OFL-NotoSansCJK.txt handwritten-shouji-OFL.txt; do test -f "$lib/licenses/$f" || { echo "missing font license $f" >&2; exit 1; }; done
 cp target/pdfium/LICENSE "$lib/licenses/pdfium-LICENSE"
 
 sign_app "$out/Alcyo.app"

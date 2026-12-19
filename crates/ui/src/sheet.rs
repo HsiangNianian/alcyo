@@ -1461,7 +1461,8 @@ impl Workbench {
                 hand_choice(saved.shouji, "ipad-chinese-hand-shouji", t("chinese-hand-shouji"), |this, cx| this.choose_shouji(true, cx), cx).into_any_element(),
                 div().px(px(16.)).py(px(12.)).bg(rgb(pal().paper)).child(crate::splash::written(sample, sample_w, sample_h, sample_started, super::HAND_SAMPLE_WRITING, window)).into_any_element(),
             ]))
-            .child(hint(t("chinese-handwriting-hint")));
+            .child(hint(t("chinese-handwriting-hint")))
+            .child(div().px(px(4.)).child(self.shouji_license_view("ipad-shouji-license", cx)));
         let (search_said, search_failed) = self.search_status().unwrap_or_else(|| (t("ipad-search-off").to_string(), false));
         vec![
             look_group.into_any_element(),
