@@ -30,8 +30,11 @@
 # with the window dimmed by its veil all round it; the button the one dark, filled, labelled box in its lower right,
 # 26 to 44 high, of any width, about as far inside the dialog's right and bottom as measured (20 and 16), white
 # beside and under it. Seen alike twice, within 10 minutes (the model may still be loading), it is clicked once,
-# never again; no single such box, no click. The import must start within a
-# minute, say done, every line heard drawn and none failed, waiting or unheard, and the meeting unchanged for 20
+# never again; no single such box, no click. The same screen with no dialog on it for 90 seconds, past the first 100,
+# ends the run there. To tell why when none is found, the screen is also read as 64 x 40 cells of grey in ten steps
+# (first, after a minute, last), with its shares of white, dark and veil grey, and what the search for the dialog saw
+# (white rows, the white block's edges, the veil round it, why not): numbers only, of a synthetic first screen.
+# The import must start within a minute, say done, every line heard drawn and none failed, waiting or unheard, and the meeting unchanged for 20
 # seconds; then the window gets WM_DELETE_WINDOW and the program, its model server and all they started must be
 # gone. Started again with --open <the meeting>, closed the same way after 45 seconds, the meeting must be as it was
 # and its transcript to be seen beside the board.
@@ -388,6 +391,9 @@ jobs:
           SLACK = 4
           # The form's button looked for this long after the window is in place; not seen by then, it is not there.
           FORM_LIMIT = 600
+          # The same screen, no dialog on it, this long, and the program this long up: it is not coming; said, and stopped.
+          FORM_STILL = 90
+          FORM_STILL_AFTER = 100
           # The program's window looked for this long from its start.
           WINDOW_LIMIT = 180
 
@@ -622,9 +628,13 @@ jobs:
                   return self.place(w)
 
               def pixels(self):
+                  # Four bytes a pixel, blue, green, red and one unused, as a 24-bit screen gives them; anything else is said
+                  # (`image`) and read as nothing rather than misread.
                   w, h = SCREEN
-                  raw = self.root.get_image(0, 0, w, h, self.X.ZPixmap, 0xFFFFFFFF).data
-                  return raw if isinstance(raw, bytes) else bytes(raw, "latin-1")
+                  image = self.root.get_image(0, 0, w, h, self.X.ZPixmap, 0xFFFFFFFF)
+                  raw = image.data if isinstance(image.data, bytes) else bytes(image.data, "latin-1")
+                  self.image = {"depth": image.depth, "bytes": len(raw), "per_pixel": round(len(raw) / (w * h), 2)}
+                  return raw if len(raw) == w * h * 4 else bytes(w * h * 4)
 
               def click(self, x, y):
                   for kind, arg in ((self.X.MotionNotify, None), (self.X.ButtonPress, 1), (self.X.ButtonRelease, 1)):
@@ -669,10 +679,13 @@ jobs:
               return VEIL[0] <= min(px[i], px[i + 1], px[i + 2]) and max(px[i], px[i + 1], px[i + 2]) < VEIL[1]
 
 
-          def dialog_in(px, width, height):
+          def dialog_probe(px, width, height):
               # The rows that are mostly white, in their longest run (a hairline or two across it allowed); its left and right
-              # where the white ends, alike on most rows; the dimmed window round it. (left, top, right, bottom) or None.
+              # where the white ends, alike on most rows; the dimmed window round it. Returns the dialog (left, top, right,
+              # bottom) or None, and what was seen on the way, numbers only: why none, the white block, its veil.
+              seen = {"white_rows": 0, "white_block": None, "veil_share": None, "why": None}
               rows = [y for y in range(height) if sum(1 for x in range(0, width, 2) if white(px, width, x, y)) >= DIALOG_W[0] // 4]
+              seen["white_rows"] = len(rows)
               runs, start, last = [], None, None
               for y in rows:
                   if start is None or y - last > 4:
@@ -683,10 +696,13 @@ jobs:
               if start is not None:
                   runs.append((start, last))
               if not runs:
-                  return None
+                  seen["why"] = "no-white-rows"
+                  return None, seen
               top, bottom = max(runs, key=lambda r: r[1] - r[0])
+              seen["white_block"] = [None, top, None, bottom]
               if bottom - top < 150:
-                  return None
+                  seen["why"] = "white-too-short"
+                  return None, seen
               lefts, rights = [], []
               for k in range(1, 10):
                   y = top + (bottom - top) * k // 10
@@ -695,22 +711,78 @@ jobs:
                       lefts.append(xs[0])
                       rights.append(xs[-1])
               if len(lefts) < 7:
-                  return None
+                  seen["why"] = "white-rows-uneven"
+                  return None, seen
               left, right = sorted(lefts)[len(lefts) // 2], sorted(rights)[len(rights) // 2]
-              if sum(1 for a, b in zip(lefts, rights) if abs(a - left) <= 2 and abs(b - right) <= 2) < 7 or not DIALOG_W[0] <= right - left + 1 <= DIALOG_W[1]:
-                  return None
+              seen["white_block"] = [left, top, right, bottom]
+              if bottom - top + 1 > 0.95 * height:
+                  seen["why"] = "white-full-height"
+              if sum(1 for a, b in zip(lefts, rights) if abs(a - left) <= 2 and abs(b - right) <= 2) < 7:
+                  seen["why"] = seen["why"] or "white-edges-uneven"
+                  return None, seen
+              if not DIALOG_W[0] <= right - left + 1 <= DIALOG_W[1]:
+                  seen["why"] = seen["why"] or ("white-too-narrow" if right - left + 1 < DIALOG_W[0] else "white-too-wide")
+                  return None, seen
               around = [(left - 12, top + (bottom - top) * k // 10) for k in range(1, 10)] + [(right + 12, top + (bottom - top) * k // 10) for k in range(1, 10)]
               around += [(left + (right - left) * k // 10, y) for k in range(1, 10) for y in (top - 12, bottom + 12)]
               around = [(x, y) for x, y in around if 0 <= x < width and 0 <= y < height]
-              if not around or sum(1 for x, y in around if veiled(px, width, x, y)) < 0.8 * len(around):
-                  return None
-              return (left, top, right, bottom)
+              share = sum(1 for x, y in around if veiled(px, width, x, y)) / len(around) if around else 0.0
+              seen["veil_share"] = round(share, 2)
+              if share < 0.8:
+                  seen["why"] = "no-veil-round-it"
+                  return None, seen
+              seen["why"] = None
+              return (left, top, right, bottom), seen
+
+
+          def dialog_in(px, width, height):
+              return dialog_probe(px, width, height)[0]
+
+
+          GRID = (64, 40)
+
+
+          def screen_digest(px, width, height):
+              # The screen as GRID cells of grey, each its mean brightness in ten steps ("0" black .. "9" white), one string a
+              # row: a synthetic screen's shape, no picture. With it, shares of white, dark and veil grey, and a reading.
+              cw, ch = width // GRID[0], height // GRID[1]
+              rows, white_n, dark_n, veil_n, total, luma_sum = [], 0, 0, 0, 0, 0
+              for gy in range(GRID[1]):
+                  row = []
+                  for gx in range(GRID[0]):
+                      cell = 0
+                      n = 0
+                      for y in range(gy * ch, gy * ch + ch, 4):
+                          for x in range(gx * cw, gx * cw + cw, 4):
+                              i = (y * width + x) * 4
+                              b, g, r = px[i], px[i + 1], px[i + 2]
+                              lo, hi = min(b, g, r), max(b, g, r)
+                              luma = (299 * r + 587 * g + 114 * b) // 1000
+                              cell += luma
+                              n += 1
+                              white_n += lo >= WHITE
+                              dark_n += hi < 70
+                              veil_n += VEIL[0] <= lo and hi < VEIL[1]
+                      luma_sum += cell
+                      total += n
+                      row.append(str(min(9, cell // n * 10 // 256)))
+                  rows.append("".join(row))
+              mean = luma_sum / total
+              shares = {"white": round(white_n / total, 3), "dark": round(dark_n / total, 3), "veil": round(veil_n / total, 3), "mean_luma": round(mean)}
+              reading = "all-black" if mean < 8 else "all-white" if mean > 250 else "mostly-dark" if shares["dark"] > 0.5 else "no-white" if shares["white"] < 0.01 else "light"
+              return rows, shares, reading
+
+
+          def same_screen(a, b):
+              # Alike but for a few cells (a blinking caret, a spinner).
+              return a is not None and b is not None and sum(1 for ra, rb in zip(a, b) for ca, cb in zip(ra, rb) if ca != cb) <= GRID[0] * GRID[1] // 100
 
 
           def find_form(px, width, height):
               # The dialog, and in its lower right the dark boxes there: those like the Import button kept. The boxes near in
               # size are said too (their edges only), to tell why none or several were taken.
-              found = {"dialog": dialog_in(px, width, height), "candidates": [], "button": None}
+              dialog, probe = dialog_probe(px, width, height)
+              found = {"dialog": dialog, "probe": probe, "candidates": [], "button": None}
               if not found["dialog"]:
                   return found
               left, top, right, bottom = found["dialog"]
@@ -882,6 +954,7 @@ jobs:
               last_digest, quiet_since, state = None, None, None
               win, at = None, (0, 0)
               stopped_by_check = False
+              still_grid, still_since = None, 0.0
               with open(os.path.join(root, "out-%s.txt" % ("import" if first else "reopen")), "wb") as out:
                   p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, cwd=root, env=env, start_new_session=True)
                   try:
@@ -938,6 +1011,22 @@ jobs:
                               r["dialog"] = list(form["dialog"]) if form["dialog"] else r.get("dialog")
                               r["button_candidates"] = [list(c) for c in form["candidates"][:6]]
                               r["button_matches"] = form.get("matches", 0)
+                              r["dialog_probe"] = form["probe"]
+                              r["image"] = getattr(screen, "image", None)
+                              digest, shares, reading = screen_digest(px, SCREEN[0], SCREEN[1])
+                              r["screen"] = {"shares": shares, "reading": reading}
+                              # The screen as a grid of grey, when first looked at, a minute on and as last seen.
+                              grids = r.setdefault("screen_grids", {})
+                              grids.setdefault("first", digest)
+                              if now - placed_at >= 60:
+                                  grids.setdefault("minute", digest)
+                              grids["last"] = digest
+                              if form["dialog"] is None and same_screen(digest, still_grid):
+                                  if now - still_since >= FORM_STILL and now >= FORM_STILL_AFTER:
+                                      r["why"].append("form-not-shown-screen-still-%ds" % FORM_STILL)
+                                      break
+                              else:
+                                  still_grid, still_since = digest, now
                               look_now = (form["dialog"], form["button"]) if form["button"] else None
                               if look_now is not None and look_now == seen_button:
                                   r["ink_before"] = ink_in(px, SCREEN[0], at=at)
@@ -1145,6 +1234,7 @@ jobs:
           with open(result, "a", encoding="utf-8") as f:
               f.write("form window_as_opened=%s window=%s looks=%s dialogs_seen=%s dialog=%s button_matches=%s candidates=%s killed_after=%s/%s\n" % (
                   i.get("window_as_opened"), i.get("window"), i.get("form_looks"), i.get("dialogs_seen"), i.get("dialog"), i.get("button_matches"), i.get("button_candidates"), i.get("killed_after"), o.get("killed_after")))
+              f.write("screen image=%s reading=%s shares=%s dialog_probe=%s\n" % (i.get("image"), (i.get("screen") or {}).get("reading"), (i.get("screen") or {}).get("shares"), i.get("dialog_probe")))
           def mem(x):
               return x["memory"].get("peak_mb") if isinstance(x.get("memory"), dict) else "not-observed"
           with open(result, "a", encoding="utf-8") as f:
