@@ -269,6 +269,11 @@ impl Pipeline {
         let streams = Arc::new(AtomicU64::new(0));
         let tail = Arc::new(AtomicU64::new(0));
         let ear_tail = tail.clone();
+        // The recording played's listening, while it plays and until its end is heard: some of its sound coming while
+        // no ear could hear it (no voice pack, or none would start) clears it, and so the recording was not heard
+        // ([`watch_heard`]). The microphone's listenings, at the same time or not, touch it never.
+        let watched = Arc::new(AtomicU64::new(0));
+        let ear_watched = watched.clone();
         let (updates_tx, updates_rx) = channel::<Update>();
         let session = Session::start(backend, guidance, said_rx, ready_tx, drained_tx, updates_tx);
         let tx = event_tx.clone();
@@ -356,6 +361,8 @@ impl Pipeline {
                         if let Some(ear) = ear.as_mut() {
                             clock.lock().expect("the sound clock").ear_at(ear.samples_given());
                             ear.feed(&chunk, &mut heard);
+                        } else if !chunk.is_empty() {
+                            heard_by_no_ear(&ear_watched, stream);
                         }
                         clock.lock().expect("the sound clock").heard(chunk.len());
                     }
@@ -403,6 +410,7 @@ impl Pipeline {
         let heard_for = Arc::new(AtomicU64::new(1));
         let script_heard_for = heard_for.clone();
         let script_streams = streams.clone();
+        let script_watched = watched.clone();
         let scripted = !script.turns.is_empty() || script.wav.is_some();
         let working = session.working();
         let (script_start, script_go) = channel::<u64>();
@@ -421,6 +429,8 @@ impl Pipeline {
             if let Some(path) = script.wav.as_ref().filter(|_| shown()) {
                 // Played as listening is heard: every piece the meeting's it began playing in, then its end.
                 let stream = script_streams.fetch_add(1, Ordering::SeqCst) + 1;
+                // Watched before its first piece goes to the ear.
+                watch_heard(&script_watched, stream);
                 let (raw, played) = channel::<Vec<f32>>();
                 let (out, playing_for) = (feed.clone(), script_heard_for.clone());
                 let tag = thread::spawn(move || {
@@ -441,14 +451,18 @@ impl Pipeline {
                 // behind under load once said the last sentences after Done (283 s, the last at 287.5 s).
                 said = end_and_wait(&feed, stream);
                 let heard = said.is_some();
-                // A file that could not be read, one stopped partway, or a recording not heard to its end, is not the
-                // whole meeting: said once, as what went wrong, and again with Done, so neither a person nor a script
-                // takes it for whole. Stopped because another meeting is shown, it is not said to that one: Done says
-                // the script's meeting was left.
-                heard_to_end = heard && result.is_ok();
+                // Sound of it given to no ear: its end is told all the same, with nothing said.
+                let unheard = !heard_by_an_ear(&script_watched, stream);
+                // A file that could not be read, one stopped partway, a recording not heard to its end, or one played
+                // with nothing to hear it, is not the whole meeting: said once, as what went wrong, and again with
+                // Done, so neither a person nor a script takes it for whole. Stopped because another meeting is shown,
+                // it is not said to that one: Done says the script's meeting was left.
+                heard_to_end = played_whole(result.is_ok(), heard, unheard);
                 if shown() {
                     if let Err(e) = result {
                         let _ = tx.send(Event::Failed(format!("{e:#}")));
+                    } else if unheard {
+                        let _ = tx.send(Event::Failed(NO_EAR_HEARD.into()));
                     } else if !heard {
                         let _ = tx.send(Event::Failed("the recording played was not heard to its end: its last sentences may be missing".into()));
                     }
@@ -736,6 +750,31 @@ fn board_has_work(said: Option<usize>, cases: bool) -> bool {
     cases || said != Some(0)
 }
 
+/// What a recording played with nothing to hear it says went wrong: no words of it, nor any path.
+const NO_EAR_HEARD: &str = "the recording played was not heard: no speech recognizer could hear it (no voice pack installed, or none would start); install or check the voice packs, then play it again";
+
+/// Whether a recording played was heard whole: read to its end (`read`), its end heard (`heard`, [`end_and_wait`]), and
+/// none of its sound come while no ear could hear it (`unheard`). A silent recording, or one of no samples, heard by an
+/// ear that says nothing, is whole.
+fn played_whole(read: bool, heard: bool, unheard: bool) -> bool {
+    read && heard && !unheard
+}
+
+/// Watch `stream`, a recording played, for sound of it that no ear could hear ([`heard_by_no_ear`]).
+fn watch_heard(watched: &AtomicU64, stream: u64) {
+    watched.store(stream, Ordering::SeqCst);
+}
+
+/// Sound of `stream` came with no ear to hear it: the watch is cleared if it is that listening's, and no other's.
+fn heard_by_no_ear(watched: &AtomicU64, stream: u64) {
+    let _ = watched.compare_exchange(stream, 0, Ordering::SeqCst, Ordering::SeqCst);
+}
+
+/// Once its end is heard: whether all of watched `stream`'s sound came to an ear. The watch ends with it.
+fn heard_by_an_ear(watched: &AtomicU64, stream: u64) -> bool {
+    watched.swap(0, Ordering::SeqCst) == stream
+}
+
 /// `stream` is heard to its end: whether that was the listening waited for, now no longer.
 fn heard_to_end(tail: &AtomicU64, stream: u64) -> bool {
     tail.compare_exchange(stream, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok()
@@ -858,6 +897,38 @@ mod tests {
         let dropped = thread::spawn(move || drop(queue.recv()));
         assert_eq!(end_and_wait(&samples, 3), None, "an end dropped unread says so at once");
         dropped.join().unwrap();
+    }
+
+    /// A recording played with no ear to hear it (no voice pack, or none would start) is not heard, though its end
+    /// is told; one an ear heard and said nothing of is, as before. Said plainly, without its words or a path.
+    #[test]
+    fn a_recording_no_ear_heard_is_not_taken_for_heard() {
+        // No voice pack, or none would start: the end comes with nothing said, and that is not a whole recording.
+        assert!(!played_whole(true, true, true));
+        // An ear that heard it all and said nothing (silence, or a file of no samples): whole, as before.
+        assert!(played_whole(true, true, false));
+        assert!(!played_whole(false, true, false), "a file that could not be read");
+        assert!(!played_whole(true, false, false), "its end not heard");
+        // Only the recording's own listening counts: the microphone opened meanwhile (another stream) with no ear for
+        // it, before, between and after the recording's pieces, leaves it heard; its own piece with none does not.
+        let watched = AtomicU64::new(0);
+        heard_by_no_ear(&watched, 7);
+        watch_heard(&watched, 8);
+        heard_by_no_ear(&watched, 7);
+        heard_by_no_ear(&watched, 9);
+        assert!(heard_by_an_ear(&watched, 8), "the microphone's streams leave the recording's watch alone");
+        assert!(!heard_by_an_ear(&watched, 8), "the watch ended with its end");
+        watch_heard(&watched, 10);
+        heard_by_no_ear(&watched, 9);
+        heard_by_no_ear(&watched, 10);
+        heard_by_no_ear(&watched, 11);
+        assert!(!heard_by_an_ear(&watched, 10), "a piece of its own given to no ear");
+        watch_heard(&watched, 12);
+        assert!(heard_by_an_ear(&watched, 12), "a later recording starts afresh");
+        // Said in plain words, with nothing of the recording's.
+        assert!(NO_EAR_HEARD.contains("voice pack") && !NO_EAR_HEARD.contains('/'));
+        // Nothing was given to the board: no wait for a first line that cannot come, as for silence.
+        assert!(!board_has_work(Some(0), false));
     }
 
     /// A recording nobody spoke in, or one that could not be read, heard to its end with no sentence and no cases
