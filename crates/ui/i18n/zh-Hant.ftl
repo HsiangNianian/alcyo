@@ -896,6 +896,7 @@ circle-group-plain-many = 正文不會顯示分組。要把這幾項放在一起
 circle-group-plain-one = 正文不會顯示分組。這一項可以改名，例如：改名為「出門準備」。
 circle-remove-uncircled = 還包含未圈中的內容，請一起圈選後再刪除。
 circle-edit-rename-one = 改名一次只能改一項，請只圈要改名的那一項。
+circle-edit-unclear = 請只寫一個要做的改動，或點圈選卡片上的按鈕。
 circle-change-renamed = 把「{ $from }」改名為「{ $to }」
 circle-change-added = 新增「{ $label }」
 circle-change-removed = 刪除「{ $label }」
