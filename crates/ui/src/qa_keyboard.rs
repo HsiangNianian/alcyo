@@ -11,7 +11,11 @@
 //! with no name: its field types at once; the name typed, Cancel, nothing made. Then two made-up top-level topics,
 //! one with twelve notes and one with two, are put on the board, those two titles alone circled, and the one-topic
 //! alert opened with a name already given: its preview is looked at (seventeen rows, the keyboard down), it is made,
-//! and one undo takes the board back as it was. Everything typed, Return included,
+//! and one undo takes the board back as it was. Then a formula: the made-up topic selected, its bar looked at, its
+//! Formula button's field opened (the keyboard up, the card and its check on screen above it), `30 \times 4 + 40 =
+//! \boxed{160}` typed and put there by Return, the one formula read back from the board under the topic, and one undo;
+//! last, the field opened again, a composition left unfinished in it, and a new meeting started: nothing put in either.
+//! Everything typed, Return included,
 //! goes in as the software keyboard's Chinese input gives it: to UIKit's first responder, through its UITextInput,
 //! marked text (`setMarkedText:selectedRange:`) and then the text (`insertText:`), and Return as `insertText:` of a
 //! line break, each on a later turn of the main run loop, never inside a frame ([`type_keys`]). Nothing is set in a
@@ -40,6 +44,8 @@ struct Check {
     results: Vec<(String, bool)>,
     /// What a look that wants the keyboard read for it when it first could ([`KEYBOARD_WAIT`]).
     first_ime: Option<f32>,
+    /// The meeting left with a formula's field open and a composition unfinished: its id and its board then.
+    left: Option<(String, Graph)>,
 }
 
 /// How long a step's result is left on screen before it is looked at, and a look before the next step: at least this,
@@ -53,12 +59,13 @@ const SHOT_WAIT: Duration = Duration::from_secs(210);
 /// 50336887296). Past this it looks anyway and the check fails as it reads: waiting is never counted as passing.
 const KEYBOARD_WAIT: Duration = Duration::from_secs(15);
 /// The looks, each with its screenshot, in order: the workflow and the summary count them.
-const SHOTS: usize = 15;
+const SHOTS: usize = 23;
 /// The checks besides the screenshots: twelve of the circle made one topic and undone, four of the rename, four of
 /// the typing through UIKit (02, 03, 05, 06), three of the name typed again (06b, 06c), and four of the alert opened
 /// with no name (09, 10, cancelled), and eight of two titles made one ([`TWO`]: on the board, the preview, made,
-/// undone).
-const CHECKS: usize = 35;
+/// undone), and sixteen of the formula (selected, its bar, the field, typed, put there, undone, opened again, a
+/// composition left, and the meeting changed).
+const CHECKS: usize = 51;
 
 /// Whether the workflow has taken `shot`: it leaves `shot-<name>` in the check's data folder once the picture is
 /// saved. Without the folder (not the workflow), only the wait.
@@ -83,6 +90,8 @@ const TOPIC: &str = "出门准备";
 /// Two made-up top-level topics, the first with twelve notes and the second with two, made one under a name given.
 const TWO: [(&str, &[&str]); 2] = [("采购水果", &["苹果", "香蕉", "橙子", "葡萄", "西瓜", "草莓", "芒果", "菠萝", "桃子", "梨子", "樱桃", "柠檬"]), ("例会安排", &["定议程", "发纪要"])];
 const TWO_NAME: &str = "本月清单";
+/// A made-up formula, put under the made-up topic as typed, every character of it.
+const FORMULA: &str = r"30 \times 4 + 40 = \boxed{160}";
 /// The rows the alert lays out at first (ipad_join's OUTLINE_PAGE): the preview's seventeen are all laid out.
 const OUTLINE_FIRST: usize = 200;
 
@@ -351,9 +360,36 @@ impl Workbench {
             "circle request"
         } else if has(&self.join_title) {
             "topic name"
+        } else if has(&self.label_input) {
+            "label"
         } else {
             "none"
         }
+    }
+
+    /// The selection's bar, or its writing card, where it is drawn, in window points, said; whether it is wholly in
+    /// the window and above the keyboard (`ime`, from the bottom), the check at the card's end with it.
+    fn qa_bar(&self, w: f32, h: f32, ime: f32) -> bool {
+        let ink = self.ink.borrow();
+        let (Some((x, y)), Some(id)) = (ink.toolbar_at(), ink.selected.clone()) else {
+            println!("{}", serde_json::json!({ "qa_keyboard": "bar", "shown": false }));
+            return false;
+        };
+        let (ox, oy, canvas_w) = (f32::from(ink.canvas.origin.x), f32::from(ink.canvas.origin.y), f32::from(ink.canvas.size.width));
+        let (bar_w, bar_h) = if ink.editing {
+            (ipad_edit_card(canvas_w).0, IPAD_EDIT_H)
+        } else {
+            let (width, rows) = ink.bar_shape(&id);
+            (width, rows as f32 * TOOLBAR_H)
+        };
+        let (left, top) = (ox + x, oy + y);
+        let (right, bottom) = (left + bar_w, top + bar_h);
+        let keyboard = if ime > 0.0 { h - ime } else { h };
+        let board_keyboard = (ink.keyboard_top < f32::MAX).then_some(oy + ink.keyboard_top);
+        let inside = left >= 0.0 && top >= 0.0 && right <= w && bottom <= keyboard && board_keyboard.is_none_or(|k| bottom <= k);
+        let check = ink.editing.then(|| [right - IPAD_EDIT_PAD_R - IPAD_EDIT_CHECK, right - IPAD_EDIT_PAD_R]);
+        println!("{}", serde_json::json!({ "qa_keyboard": "bar", "shown": true, "editing": ink.editing, "left": left, "top": top, "right": right, "bottom": bottom, "check_x": check, "keyboard_top": keyboard, "board_keyboard_top": board_keyboard, "window_w": w, "window_h": h, "inside_above_keyboard": inside }));
+        inside
     }
 
     /// The notes' ids, as the board has them.
@@ -398,8 +434,8 @@ impl Workbench {
         }
         let mut check = CHECK.lock().expect("qa lock");
         let now = Instant::now();
-        let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None });
-        if check.step >= 34 {
+        let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None, left: None });
+        if check.step >= 50 {
             return;
         }
         window.request_animation_frame();
@@ -426,7 +462,7 @@ impl Workbench {
         let focused = self.qa_focused(window, cx);
         // The two looks the keyboard is asked for at: wait for it, up to KEYBOARD_WAIT from the step, and say how long
         // it took past SETTLE, and what was read first, when it was not up at once.
-        if matches!(check.step, 3 | 9 | 15 | 23) {
+        if matches!(check.step, 3 | 9 | 15 | 23 | 36 | 44) {
             let first = *check.first_ime.get_or_insert(ime);
             let waited = now - check.last;
             if ime <= 0.0 && waited < KEYBOARD_WAIT {
@@ -439,7 +475,7 @@ impl Workbench {
             check.first_ime = None;
         }
         // The alert a request named: the keyboard going, waited for as its coming is; never counted as gone unless read so.
-        if matches!(check.step, 13 | 28) && ime > 0.0 && now - check.last < KEYBOARD_WAIT {
+        if matches!(check.step, 13 | 28 | 40) && ime > 0.0 && now - check.last < KEYBOARD_WAIT {
             return;
         }
         // Every look has the window, the keyboard and the focus as they are, and names the screenshot to take of it.
@@ -639,6 +675,95 @@ impl Workbench {
             }
             31 => self.step(false, cx),
             32 => ok(check, "two titles: one undo gives back the board as it was", check.before_join.as_ref() == Some(&self.live.graph)),
+            // The made-up topic selected, as a tap with the Hand gives it: its bar, with Formula, under it.
+            33 => {
+                let parent = self.qa_parent();
+                check.before_join = Some(self.live.graph.clone());
+                let mut ink = self.ink.borrow_mut();
+                ink.pointed.clear();
+                ink.selected = parent.clone();
+                drop(ink);
+                ok(check, "formula: the topic selected, one a formula goes under", parent.is_some_and(|p| self.live.graph.nodes.iter().any(|n| n.id == p && takes_formula(n))));
+            }
+            34 => {
+                look(check, "formula: the topic's bar", "13-formula-bar");
+                ok(check, "formula: the bar, Formula in it, wholly on screen", !self.ink.borrow().editing && self.qa_bar(w, h, ime));
+            }
+            // Formula, as its button opens it: the empty field, focused.
+            35 => {
+                if let Some(parent) = self.qa_parent() {
+                    self.start_formula(&parent, window, cx);
+                }
+            }
+            36 => {
+                let same = check.before_join.as_ref() == Some(&self.live.graph);
+                look(check, "formula field", "14-formula-field");
+                let under = self.formula_under.as_ref().map(|(_, _, target)| target.clone());
+                ok(check, "formula: its field focused with the keyboard, empty, for the topic, nothing added", self.ink.borrow().editing && focused == "label" && ime > 0.0 && self.label_input.read(cx).value().is_empty() && under == self.qa_parent() && same);
+                ok(check, "formula: the card and its check wholly on screen, above the keyboard", self.qa_bar(w, h, ime));
+            }
+            37 => type_keys(vec![Key::SelectAll, Key::Insert(FORMULA)]),
+            38 => {
+                let same = check.before_join.as_ref() == Some(&self.live.graph);
+                look(check, "formula typed", "15-formula-typed");
+                ok(check, "15 typed through UIKit: the formula", typed("15"));
+                ok(check, "formula: in the field as typed, the keyboard up, nothing added yet", self.label_input.read(cx).value().to_string() == FORMULA && focused == "label" && ime > 0.0 && same);
+                ok(check, "formula typed: the card and its check still on screen, above the keyboard", self.qa_bar(w, h, ime));
+            }
+            // Return, as the keyboard gives it: the formula put under the topic.
+            39 => type_keys(vec![Key::Insert("\n")]),
+            40 => {
+                look(check, "formula added", "16-formula-added");
+                ok(check, "16 Return given through UIKit", typed("16"));
+                let graph = &self.live.graph;
+                let parent = self.qa_parent();
+                let before = check.before_join.as_ref().map_or(0, |g| g.nodes.len());
+                let added: Vec<&alcyo_board::graph::Node> = graph.nodes.iter().filter(|n| n.kind == Kind::Formula).collect();
+                println!("{}", serde_json::json!({ "qa_keyboard": "formula saved", "nodes_before": before, "nodes_after": graph.nodes.len(), "formulas": added.iter().map(|n| serde_json::json!({ "id": n.id, "kind": format!("{:?}", n.kind), "parent": n.parent, "label": n.label })).collect::<Vec<_>>(), "parent": parent }));
+                let rest_same = check.before_join.as_ref().is_some_and(|g| g.nodes.iter().all(|n| graph.nodes.iter().any(|m| m.id == n.id && m.label == n.label && m.parent == n.parent && m.kind == n.kind)));
+                ok(check, "formula: one, under the topic, as typed, every other node as it was", graph.nodes.len() == before + 1 && added.len() == 1 && added[0].label == FORMULA && added[0].parent == parent && parent.is_some() && rest_same);
+                ok(check, "formula: the card closed, its field emptied, the board has the keys", !self.ink.borrow().editing && self.formula_under.is_none() && self.label_input.read(cx).value().is_empty() && focused == "board");
+            }
+            41 => self.step(false, cx),
+            42 => {
+                let same = check.before_join.as_ref() == Some(&self.live.graph);
+                look(check, "formula undone", "17-formula-undo");
+                ok(check, "formula: one undo gives back the board as it was", same);
+            }
+            // Opened again, on the same topic, to leave a composition in it.
+            43 => {
+                let parent = self.qa_parent();
+                self.ink.borrow_mut().selected = parent.clone();
+                if let Some(parent) = parent {
+                    self.start_formula(&parent, window, cx);
+                }
+            }
+            44 => {
+                look(check, "formula field again", "18-formula-again");
+                ok(check, "formula again: its field focused with the keyboard, empty", self.ink.borrow().editing && focused == "label" && ime > 0.0 && self.label_input.read(cx).value().is_empty());
+            }
+            // Pinyin being typed, not committed.
+            45 => type_keys(vec![Key::SelectAll, Key::Mark("sanshi")]),
+            46 => {
+                let same = check.before_join.as_ref() == Some(&self.live.graph);
+                look(check, "formula composing", "19-formula-composing");
+                ok(check, "19 typed through UIKit: a composition shown", typed("19") && TYPING.lock().expect("typing lock").as_ref().is_some_and(|t| t.marked == Some(true)));
+                ok(check, "composing: nothing added, the field still open", self.ink.borrow().editing && same);
+            }
+            // A new meeting, as its button starts it, the composition still in the field.
+            47 => {
+                check.left = Some((self.live.id().to_string(), self.live.graph.clone()));
+                self.new_meeting(cx);
+            }
+            48 => {
+                look(check, "meeting changed while composing", "20-formula-switched");
+                let left = check.left.clone();
+                let none_here = !self.live.graph.nodes.iter().any(|n| n.kind == Kind::Formula || n.label.contains("sanshi") || n.label == FORMULA);
+                println!("{}", serde_json::json!({ "qa_keyboard": "after the change", "left": left.as_ref().map(|(id, _)| id), "now": self.live.id(), "nodes_now": self.live.graph.nodes.len(), "formula_under": self.formula_under.as_ref().map(|(m, p, t)| format!("{m} {p} {t}")), "field": self.label_input.read(cx).value().to_string(), "editing": self.ink.borrow().editing }));
+                let left_ok = left.is_some_and(|(id, g)| id != self.live.id() && check.before_join.as_ref() == Some(&g));
+                ok(check, "changed: another meeting, nothing put in it, the one left as before the field was opened", left_ok && none_here);
+                ok(check, "changed: no card left open over the new meeting", !self.ink.borrow().editing);
+            }
             // Every step and screenshot counted: any one not verified, or the window not in landscape, and so is all.
             _ => {
                 let landscape = if w > h { "verified" } else { "NOT VERIFIED (window is not landscape)" };
