@@ -529,6 +529,8 @@ pub(super) fn who(speakers: &[String], name: &str, size: f32, drawn: bool) -> gp
 /// What the layout takes from the workbench's render: the parts it builds the same way for both layouts.
 pub(super) struct Parts {
     pub board: AnyElement,
+    /// The card a title, a formula or a note is written in, over the board, lifted over the transcript's sheet too.
+    pub label_card: Option<AnyElement>,
     pub ground: AnyElement,
     pub welcome: Option<AnyElement>,
     pub tray: Option<AnyElement>,
@@ -1350,7 +1352,7 @@ impl Workbench {
         };
         // A page over the board (Meetings, Settings) keeps the meeting's card for the way back, and nothing else.
         let page_open = parts.page.is_some();
-        let Parts { board, ground, welcome, tray, offers, notices, page, dialog, preparing, replay_bar, shortcuts, transcript, summary, speakers, minimap, zoomed_in, waiting, not_drawn } = parts;
+        let Parts { board, label_card, ground, welcome, tray, offers, notices, page, dialog, preparing, replay_bar, shortcuts, transcript, summary, speakers, minimap, zoomed_in, waiting, not_drawn } = parts;
         // An import drawing as it goes is a replay too: no pens while it draws (round 8).
         let replaying = replay_bar.is_some() || self.open_import().is_some_and(|j| j.mode == crate::import_audio::Mode::DrawWhileImporting);
 
@@ -1504,6 +1506,8 @@ impl Workbench {
             .when_some(card, |d, card| d.child(card))
             // Over the transcript, which it keeps clear of where it can: never hidden by it when it cannot.
             .when_some(circle_card, |d, card| d.child(card))
+            // Kept above the sheet and the newest line where there is room, and over them where there is not.
+            .when_some(label_card, |d, card| d.child(card))
             .when_some(import_card, |d, card| d.child(div().absolute().top(px(f.top() + 190.0)).left(px(left_room)).right(px(right_room)).flex().justify_center().child(card)))
             // Centred on the meeting's card, as the status pill is.
             .when_some(import_pill, |d, pill| d.child(div().absolute().top(px(f.top() + 10.0 + (CARD_H - 38.0) / 2.0)).left(px(left_room)).right(px(right_room)).flex().justify_center().child(pill)))
