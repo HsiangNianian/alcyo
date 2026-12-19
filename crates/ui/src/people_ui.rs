@@ -233,6 +233,11 @@ pub(super) struct Named {
 /// speaker of its own rather than being left without one, and its slot keeps that name for the voice that follows.
 /// `slots` holds the name each slot last had.
 ///
+/// The last speaker's name is only borrowed for a slot not yet named: shown for that sentence, but not written to the
+/// slot nor added to their speech, as nothing said it was them. Otherwise the slot kept it, and every later voice in
+/// it, however unlike, joined theirs (AISHELL-4: a new slot's first 1.07 s and 0.602 s). The slot is named by the
+/// first sentence its voice can tell: someone new, or the last speaker after all.
+///
 /// Short sentences say little about a voice, so a speaker the meeting named is renamed to a saved person later, all
 /// their lines with them: once a sentence of their slot is recognised as that person and the speaker's speech so far
 /// is more like that person than like anyone else ([`slot_was_theirs`]), or once they have said enough that all their
@@ -287,6 +292,8 @@ pub(super) fn name_speaker(live: &mut Live, people: &[Person], recognise: bool, 
         named.name = slot_name.clone();
         named.how = "slot";
     }
+    // Borrowed for a slot not yet named (a named one went by its name above): for this sentence only.
+    let borrowed = named.name.is_none() && last.is_some() && slot.is_some();
     if named.name.is_none() {
         named.name = last;
         named.how = "last speaker";
@@ -295,7 +302,7 @@ pub(super) fn name_speaker(live: &mut Live, people: &[Person], recognise: bool, 
         named.name = Some(alcyo_board::speakers::next_name(live.speakers().iter().map(String::as_str)));
         named.how = "new speaker";
     }
-    if let (Some(print), Some(name)) = (print, &named.name) {
+    if let (Some(print), Some(name), false) = (print, &named.name, borrowed) {
         live.add_heard(name, print, seconds);
     }
     if named.renamed.is_none() && !known.is_empty() {
@@ -306,7 +313,7 @@ pub(super) fn name_speaker(live: &mut Live, people: &[Person], recognise: bool, 
             *name = to.clone();
         }
     }
-    if let (Some(slot), Some(name)) = (slot, &named.name) {
+    if let (Some(slot), Some(name), false) = (slot, &named.name, borrowed) {
         slots.insert(slot, name.clone());
     }
     named
@@ -3376,6 +3383,33 @@ mod speaker_tests {
         fn speakers(&self) -> Vec<String> {
             self.live.lines.iter().map(|l| l["speaker"].as_str().unwrap_or("NONE").to_string()).collect()
         }
+    }
+
+    /// AISHELL-4, four people, 270 s (04e880f): slot 1's first words were 1.07 s, too short to start a voice, and
+    /// slot 2's 0.602 s had no voiceprint; both were given the last speaker, A, and each slot then kept A for every
+    /// later voice, however unlike (47/50 lines pure by slot, 30/50 by name). A name borrowed for a slot not yet
+    /// named is shown for that sentence only: it names no slot and adds nothing to that speaker's speech. A voice
+    /// long enough then gets a speaker of its own, and one that truly is the last speaker's still joins them.
+    #[test]
+    fn a_new_slots_first_words_borrow_the_last_name_for_themselves_only() {
+        let mut m = Meeting::new(vec![]);
+        assert_eq!(m.hear(Some(mix(&[(1, 1.0)])), 2.79, Some(0)).name.as_deref(), Some("A"));
+        let a_heard = m.live.heard();
+        let first = m.hear(Some(mix(&[(2, 1.0)])), 1.07, Some(1));
+        assert_eq!((first.name.as_deref(), first.how), (Some("A"), "last speaker"), "shown as the last speaker for now");
+        let unvoiced = m.hear(None, 0.602, Some(2));
+        assert_eq!((unvoiced.name.as_deref(), unvoiced.how), (Some("A"), "last speaker"));
+        assert_eq!((m.slots.get(&1), m.slots.get(&2)), (None, None), "a borrowed name names no slot");
+        assert_eq!(m.live.heard(), a_heard, "nor adds to that speaker's speech");
+        // The same new voice, long enough now: a speaker of their own, and the slot theirs from then on.
+        assert_eq!(m.hear(Some(mix(&[(2, 1.0)])), 2.4, Some(1)).name.as_deref(), Some("B"));
+        assert_eq!(m.slots.get(&1).map(String::as_str), Some("B"));
+        assert_eq!(m.hear(None, 0.5, Some(1)).name.as_deref(), Some("B"), "a named slot still names its short pieces");
+        assert_eq!(m.hear(Some(mix(&[(3, 1.0)])), 2.0, Some(2)).name.as_deref(), Some("C"));
+        // A, back in a slot new to them (a stream restarted): still A by voice, and the slot A's.
+        assert_eq!(m.hear(Some(mix(&[(1, 0.98), (4, 0.2)])), 1.8, Some(5)).name.as_deref(), Some("A"));
+        assert_eq!(m.slots.get(&5).map(String::as_str), Some("A"));
+        assert_eq!(m.speakers(), ["A", "A", "A", "B", "B", "C", "A"]);
     }
 
     #[test]

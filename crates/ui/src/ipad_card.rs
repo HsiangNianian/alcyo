@@ -35,6 +35,9 @@ pub(super) struct LassoCmd {
     span: Option<(f64, f64)>,
     /// Where the card was, for the toast that takes its place.
     pub(super) at: Cell<(f32, f32)>,
+    /// Its words were taken once into the typed request ([`Workbench::take_voice_draft`]): never again, even after
+    /// that request is cancelled.
+    drafted: bool,
 }
 
 /// The place kept in a meeting's transcript for a sentence taken as a command over a circle (`Live::hold_line`): in
@@ -97,17 +100,25 @@ pub(super) enum Phase {
     Listening,
     /// Read as one of the known things to do, about to be done.
     Doing(Verb),
-    /// Asked of the model, as no verb in it was known.
-    Asking,
     /// Done: the toast says what, and how Undo can take it back, if it can.
     Applied { said: String, undo: Option<UndoMark> },
-    /// Not done, and why (a message id): neither the verbs nor the model made anything of it, or it would have taken
-    /// off something not circled. The circle stays.
+    /// Not done, and why (a message id): no verb in it was known (`NOT_UNDERSTOOD`, which the model is never asked to
+    /// guess: its words can be taken into the typed request instead), a removal was said, or it would have taken off
+    /// something not circled. The circle stays.
     Failed(&'static str),
 }
 
 /// Why a spoken command that would remove was refused: only the card's Remove, tapped, removes.
-const SPOKEN_REMOVE: &str = "lasso-remove-tap";
+pub(super) const SPOKEN_REMOVE: &str = "lasso-remove-tap";
+/// A sentence said over a circle with no verb known in it: not done, and the model not asked.
+const NOT_UNDERSTOOD: &str = "lasso-not-understood";
+
+/// Whether a spoken command's words may go into the typed request as its draft: one not understood (no verb known in
+/// it, so nothing was done), said in this meeting over this very circle (the same round and page, the same things),
+/// and not taken before.
+pub(super) fn voice_draft_holds(phase: &Phase, drafted: bool, said_in: Option<u64>, circle: (super::ipad_circle_edit::CircleKey, &[String]), meeting: u64, now: (super::ipad_circle_edit::CircleKey, &[String])) -> bool {
+    !drafted && matches!(phase, Phase::Failed(why) if *why == NOT_UNDERSTOOD) && said_in == Some(meeting) && circle == now
+}
 
 /// Whether a command spoken over a circle would remove anything: the word for it, or any removal among what the
 /// model read it as, with whatever else. Such a command is not done, none of it.
@@ -288,13 +299,13 @@ pub(super) fn circle_card_h(w: f32, labels: &[&str]) -> f32 {
     CIRCLE_CARD_BASE + rows * CIRCLE_BUTTON_H + (rows - 1.0) * CIRCLE_BUTTON_GAP
 }
 
-/// What the circle card offers under its command: to try again (type what to change, or Voice for the next sentence)
-/// when it failed and Voice is not on again, and to put the words back in the transcript when it was said and has
-/// failed or is still being read. None for nothing to offer. A refusal of a button's has words of none, and still
+/// What the circle card offers under its command: to try again (type what to change, the words said taken into it once,
+/// or Voice for the next sentence) when it failed and Voice is not on again, and to put the words back in the
+/// transcript when it was said and has failed. None for nothing to offer. A refusal of a button's has words of none, and still
 /// offers the way on, so the card never holds only its refusal.
-pub(super) fn circle_escape(failed: bool, asking: bool, voice: bool, said: bool) -> Option<(bool, bool)> {
+pub(super) fn circle_escape(failed: bool, voice: bool, said: bool) -> Option<(bool, bool)> {
     let retry = failed && !voice;
-    let said = said && (failed || asking);
+    let said = said && failed;
     (retry || said).then_some((retry, said))
 }
 
@@ -869,7 +880,6 @@ impl Workbench {
         well = match command.map(|l| (&l.phase, l.text.as_str())) {
             Some((Phase::Listening, text)) if !text.is_empty() => well.child(wave(listening)).child(quote(text, true)).child(not_kept()),
             Some((Phase::Doing(verb), text)) => well.child(wave(false)).child(quote(text, false)).child(busy(doing(verb))),
-            Some((Phase::Asking, text)) => well.child(wave(false)).child(quote(text, false)).child(busy(t("lasso-asking"))),
             // Said: the words, and that they were not understood. A button's refusal has no words: why, in full. Voice
             // tapped again since, it listens as before (below). Only the short "not understood" goes on one line beside
             // the words; any longer reason (a removal said, too many for the model, something not circled under it) is
@@ -897,7 +907,7 @@ impl Workbench {
         // Under a command that failed: what can be done instead, typing what to change or Voice for the next sentence,
         // each only when tapped (the keyboard, a request); and under one the model is still reading too, a way to
         // put someone else's speech, taken for a command, back in the transcript. No more saying what to say.
-        let offer = circle_escape(failed, command.is_some_and(|l| matches!(l.phase, Phase::Asking)), voice, command.is_some_and(|l| l.sentence.is_some()));
+        let offer = circle_escape(failed, voice, command.is_some_and(|l| l.sentence.is_some()));
         let retry = offer.is_some_and(|(retry, _)| retry);
         let chip = retry.then(|| voice_chip(false));
         // Under a failure, as wide as its words need at least, the row wrapping before it is any narrower.
@@ -1142,7 +1152,6 @@ impl Workbench {
             .when_some(
                 match &l.phase {
                     Phase::Doing(verb) => Some(foot(button_icon(verb), format!("→ {}", action_name(verb)), p.accent)),
-                    Phase::Asking => Some(foot("pen/lasso", t("lasso-asking").to_string(), p.accent)),
                     Phase::Failed(why) => Some(foot("ipad/warn", t(why).to_string(), p.danger)),
                     _ => None,
                 },
@@ -1180,13 +1189,15 @@ impl Workbench {
             _ => {
                 self.lasso_seq += 1;
                 let at = self.lasso.as_ref().map(|l| l.at.get()).unwrap_or_default();
-                self.lasso = Some(LassoCmd { text: draft.text, phase: Phase::Listening, since: Instant::now(), pointed, circle, seq: self.lasso_seq, sentence: None, finished: None, held: None, span: None, at: Cell::new(at) });
+                self.lasso = Some(LassoCmd { text: draft.text, phase: Phase::Listening, since: Instant::now(), pointed, circle, seq: self.lasso_seq, sentence: None, finished: None, held: None, span: None, at: Cell::new(at), drafted: false });
             }
         }
     }
 
-    /// A sentence said over a circle: read as a command and done, or asked of the model, but never written in the
-    /// transcript, sent to the board model as a line, or kept in its history. Only when it was said is kept, so
+    /// A sentence said over a circle: read as a command and done when its verb is known here, refused when it would
+    /// remove, and else only shown, with nothing done and no model asked to guess (its words can be taken into the
+    /// typed request, [`Workbench::take_voice_draft`]); never written in the transcript, sent to the board model as a
+    /// line, or kept in its history. Only when it was said is kept, so
     /// a replay and a video with sound are silent there.
     pub(super) fn lasso_heard(&mut self, meeting: u64, sentence: alcyo_audio::Sentence, said: Option<[u64; 2]>, speech: u64, cx: &mut Context<Self>) {
         let pointed = self.ink.borrow().pointed.clone();
@@ -1212,19 +1223,15 @@ impl Workbench {
         }));
         let at = self.lasso.as_ref().map(|l| l.at.get()).unwrap_or_default();
         let utterance = sentence.utterance;
-        // No verb in it, and more circled than the model may be asked about: said, not sent cut down.
-        let too_many = command.is_none() && !super::ipad_circle_edit::model_may_take(pointed.len());
         // A removal said is refused at once, never shown as being done; the circle and the way back to the transcript
         // stay, and the card's Remove can be tapped.
         let refused = command.as_ref().is_some_and(|c| spoken_removes(&c.verb, None));
         self.lasso = Some(LassoCmd {
             text: text.clone(),
-            phase: if too_many {
-                Phase::Failed("circle-too-many-for-model")
-            } else if refused {
+            phase: if refused {
                 Phase::Failed(SPOKEN_REMOVE)
             } else {
-                command.as_ref().map_or(Phase::Asking, |c| Phase::Doing(c.verb.clone()))
+                command.as_ref().map_or(Phase::Failed(NOT_UNDERSTOOD), |c| Phase::Doing(c.verb.clone()))
             },
             since: Instant::now(),
             pointed: pointed.clone(),
@@ -1235,6 +1242,7 @@ impl Workbench {
             held,
             span: Some(span),
             at: Cell::new(at),
+            drafted: false,
         });
         match command {
             Some(_) if refused => {}
@@ -1242,39 +1250,18 @@ impl Workbench {
             Some(command) => {
                 cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(HEARD_SHOWN).await;
-                    let _ = this.update(cx, |this, cx| this.lasso_do(seq, &command.verb, None, cx));
+                    let _ = this.update(cx, |this, cx| this.lasso_do(seq, &command.verb, cx));
                 })
                 .detach();
             }
-            None if too_many => {}
-            None => self.session().command(seq, text, pointed),
+            // Not known here: shown with its words, nothing done; the model is not asked to guess what it means.
+            None => {}
         }
         cx.notify();
     }
 
-    /// The model's reading of a command came back: done, or said it was not understood.
-    pub(super) fn lasso_answered(&mut self, seq: u64, ops: Result<Vec<Op>, String>, cx: &mut Context<Self>) {
-        if !self.lasso.as_ref().is_some_and(|l| l.seq == seq && matches!(l.phase, Phase::Asking)) {
-            return;
-        }
-        match ops {
-            Ok(ops) if !ops.is_empty() => self.lasso_do(seq, &Verb::Note(None), Some(ops), cx),
-            other => {
-                if let Err(e) = other {
-                    eprintln!("lasso command: {e}");
-                }
-                if let Some(l) = self.lasso.as_mut() {
-                    l.phase = Phase::Failed("lasso-not-understood");
-                    l.since = Instant::now();
-                }
-                cx.notify();
-            }
-        }
-    }
-
-    /// Do a command to what is still circled, as the card's buttons do, and leave the lasso in hand. `ops` are the
-    /// model's, when it was the model that read it.
-    fn lasso_do(&mut self, seq: u64, verb: &Verb, ops: Option<Vec<Op>>, cx: &mut Context<Self>) {
+    /// Do a command to what is still circled, as the card's buttons do, and leave the lasso in hand.
+    fn lasso_do(&mut self, seq: u64, verb: &Verb, cx: &mut Context<Self>) {
         let Some((pointed, circle)) = self.lasso.as_ref().filter(|l| l.seq == seq).map(|l| (l.pointed.clone(), l.circle)) else { return };
         // The circle must still be the one it was said over: not another, nor the same things circled again; and
         // speech must still be its command, not turned off for typing or closed meanwhile (`circle_voice`).
@@ -1283,8 +1270,8 @@ impl Workbench {
             cx.notify();
             return;
         }
-        // Spoken, a removal is not done, nor anything the model read with it: only the card's Remove removes.
-        if spoken_removes(verb, ops.as_deref()) {
+        // Spoken, a removal is not done: only the card's Remove removes.
+        if spoken_removes(verb, None) {
             if let Some(l) = self.lasso.as_mut() {
                 l.phase = Phase::Failed(SPOKEN_REMOVE);
                 l.since = Instant::now();
@@ -1295,28 +1282,21 @@ impl Workbench {
         let n = pointed.len();
         let text = self.lasso.as_ref().map(|l| l.text.clone()).unwrap_or_default();
         let before = self.live.undo_mark();
-        let (said, undo) = match (verb, ops) {
-            (_, Some(ops)) => {
-                let ops = self.session().name_command(ops, &text);
-                if !self.edit_circled(ops, &pointed, cx) {
-                    return;
-                }
-                (t("lasso-done-other").to_string(), true)
-            }
-            (Verb::NewBoard, None) => {
+        let (said, undo) = match verb {
+            Verb::NewBoard => {
                 self.circle_to_new_board(&pointed, cx);
                 (t("lasso-done-new-board").to_string(), false)
             }
             // Merging said aloud is asked as the button asks it: the topic's name and its outline, then Make or
             // Cancel. Nothing is done here; the alert opens with the next frame, which has the window it needs.
-            (Verb::Join, None) => {
+            Verb::Join => {
                 self.lasso = None;
                 self.join_asked = Some(pointed);
                 cx.notify();
                 return;
             }
             // A group said over plain text would show nothing: what to do instead is said, nothing is made.
-            (Verb::Group, None) if group_is_plain(&self.live.graph, &pointed) => {
+            Verb::Group if group_is_plain(&self.live.graph, &pointed) => {
                 let why = plain_group_guide(&self.live.graph, &pointed);
                 if let Some(l) = self.lasso.as_mut() {
                     l.phase = Phase::Failed(why);
@@ -1325,7 +1305,7 @@ impl Workbench {
                 cx.notify();
                 return;
             }
-            (verb, None) => {
+            verb => {
                 let ops = alcyo_agent::lasso::Command { verb: verb.clone() }.ops(&pointed, t("ipad-group-name"), t("ipad-note-text"));
                 let ops = self.session().name_command(ops, &text);
                 if !self.edit_circled(ops, &pointed, cx) {
@@ -1355,6 +1335,10 @@ impl Workbench {
     fn lasso_to_transcript(&mut self, cx: &mut Context<Self>) {
         let Some(mut l) = self.lasso.take() else { return };
         self.lasso_seq += 1;
+        // A request drafted from these words goes with them: they are a line now, not a request to send.
+        if self.circle_edit.as_ref().is_some_and(|e| e.from_voice() == Some(l.seq)) {
+            self.circle_edit = None;
+        }
         let here = l.held.as_ref().is_none_or(|h| h.live == self.live.id());
         if let Phase::Applied { undo: Some(mark), .. } = &l.phase {
             self.undo_command(mark, cx);
@@ -1373,6 +1357,21 @@ impl Workbench {
             }
         }
         cx.notify();
+    }
+
+    /// The words of the sentence said over this circle and not understood, to start the typed request with, and its
+    /// command's number; taken once only ([`voice_draft_holds`]). None for anything else: another meeting, page or
+    /// circle, a command done or refused, words already taken.
+    pub(super) fn take_voice_draft(&mut self) -> Option<(String, u64)> {
+        let (circle, meeting) = (self.circle_key(), self.session().meeting());
+        let pointed = self.ink.borrow().pointed.clone();
+        let l = self.lasso.as_mut()?;
+        let said_in = l.sentence.as_ref().map(|(meeting, ..)| *meeting);
+        if !voice_draft_holds(&l.phase, l.drafted, said_in, (l.circle, &l.pointed[..]), meeting, (circle, &pointed[..])) {
+            return None;
+        }
+        l.drafted = true;
+        Some((l.text.clone(), l.seq))
     }
 
     /// Take back what a command over a circle did, if that is still the last change; if anything changed since, the
@@ -1442,7 +1441,7 @@ impl Workbench {
                     None => {
                         self.lasso_seq += 1;
                         let (circle, seq) = (self.circle_key(), self.lasso_seq);
-                        self.lasso = Some(LassoCmd { text: String::new(), phase: refused, since: Instant::now(), pointed: pointed.to_vec(), circle, seq, sentence: None, finished: None, held: None, span: None, at: Cell::new(Default::default()) });
+                        self.lasso = Some(LassoCmd { text: String::new(), phase: refused, since: Instant::now(), pointed: pointed.to_vec(), circle, seq, sentence: None, finished: None, held: None, span: None, at: Cell::new(Default::default()), drafted: false });
                     }
                 }
                 cx.notify();
@@ -1490,7 +1489,7 @@ pub(super) fn lasso_still_holds(said_over: &[String], said_in: super::ipad_circl
 
 #[cfg(test)]
 mod tests {
-    use super::{circle_button_rows, circle_card_h, circle_escape, circle_card_place, circle_gap, group_is_plain, lasso_still_holds, last_line_gives_way, reason_beside_words, spoken_removes, undo_still_last, CircleTail, UndoMark, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H, SPOKEN_REMOVE};
+    use super::{circle_button_rows, circle_card_h, circle_escape, circle_card_place, voice_draft_holds, Phase, NOT_UNDERSTOOD, circle_gap, group_is_plain, lasso_still_holds, last_line_gives_way, reason_beside_words, spoken_removes, undo_still_last, CircleTail, UndoMark, CIRCLE_BUTTON_H, CIRCLE_CARD_W, COMPACT_LAST_H, SPOKEN_REMOVE};
     use alcyo_agent::lasso::Verb;
     use alcyo_board::graph::{Op, Ref};
 
@@ -1677,18 +1676,35 @@ mod tests {
         assert_eq!(circle_gap(Some(&last), &now, 310), None, "nothing between");
     }
 
+    /// A sentence said over a circle that was not understood may start the typed request, once, in the meeting and over
+    /// the very circle it was said over: not another meeting, page, round or set of things, not one done or refused
+    /// (a removal said among them), and never twice, so a request cancelled starts empty.
+    #[test]
+    fn only_a_sentence_not_understood_over_this_circle_drafts_a_request_once() {
+        let things = ["n1".to_string(), "n2".to_string()];
+        let here = ((3, 0), &things[..]);
+        let failed = Phase::Failed(NOT_UNDERSTOOD);
+        assert!(voice_draft_holds(&failed, false, Some(7), here, 7, here));
+        assert!(!voice_draft_holds(&failed, true, Some(7), here, 7, here), "taken already");
+        assert!(!voice_draft_holds(&failed, false, Some(6), here, 7, here), "said in another meeting");
+        assert!(!voice_draft_holds(&failed, false, None, here, 7, here), "a button's refusal: nothing said");
+        assert!(!voice_draft_holds(&failed, false, Some(7), here, 7, ((4, 0), &things[..])), "circled again");
+        assert!(!voice_draft_holds(&failed, false, Some(7), here, 7, ((3, 1), &things[..])), "another page");
+        assert!(!voice_draft_holds(&failed, false, Some(7), here, 7, ((3, 0), &things[..1])), "other things");
+        assert!(!voice_draft_holds(&Phase::Failed(super::SPOKEN_REMOVE), false, Some(7), here, 7, here), "a removal said");
+        assert!(!voice_draft_holds(&Phase::Listening, false, Some(7), here, 7, here));
+    }
+
     /// latearm38's card: a command not understood said why and only "say highlight…" and Add to transcript, so with
     /// Voice off after its one sentence there was no way on but speech, which was the meeting's. Failed, it offers typing
     /// and Voice again, and Add to transcript while it was said; a button's refusal (nothing said) the first two, never
-    /// only the refusal. Voice tapped again, it listens, Add to transcript staying; while the model reads, only that.
+    /// only the refusal. Voice tapped again, it listens, Add to transcript staying.
     #[test]
     fn a_failed_command_offers_typing_and_voice_again() {
-        assert_eq!(circle_escape(true, false, false, true), Some((true, true)), "said, not understood");
-        assert_eq!(circle_escape(true, false, false, false), Some((true, false)), "a button refused");
-        assert_eq!(circle_escape(true, false, true, true), Some((false, true)), "Voice on again");
-        assert_eq!(circle_escape(false, true, false, true), Some((false, true)), "still being read");
-        assert_eq!(circle_escape(false, true, false, false), None);
-        assert_eq!(circle_escape(false, false, false, true), None, "nothing failed");
-        assert_eq!(circle_escape(false, false, true, false), None);
+        assert_eq!(circle_escape(true, false, true), Some((true, true)), "said, not understood");
+        assert_eq!(circle_escape(true, false, false), Some((true, false)), "a button refused");
+        assert_eq!(circle_escape(true, true, true), Some((false, true)), "Voice on again");
+        assert_eq!(circle_escape(false, false, true), None, "nothing failed");
+        assert_eq!(circle_escape(false, true, false), None);
     }
 }

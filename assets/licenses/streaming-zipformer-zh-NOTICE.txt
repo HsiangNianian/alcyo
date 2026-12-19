@@ -1,10 +1,20 @@
 Streaming Chinese zipformer used for drafts while someone speaks
 Shipped as voice/draft-zh/ (encoder.int8.onnx, decoder.onnx, joiner.int8.onnx, tokens.txt).
 
-Source: https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30
-        (revision ad658fa0201659a09ea3c176129a191c77ecae8f), converted by sherpa-onnx from
-        https://huggingface.co/yuekai/icefall-asr-multi-zh-hans-zipformer-large
-Training code: https://github.com/k2-fsa/icefall (Apache License 2.0)
+Two things are named here, and they are not the same:
 
-License: neither model page states a license for the weights. Alcyo's maintainer has asked the
-authors for one; this notice will be replaced by the license they give.
+1. The conversion Alcyo downloads
+   https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30
+   Alcyo pins revision ad658fa0201659a09ea3c176129a191c77ecae8f, and checks each file's size and SHA-256.
+   The repository's model card, as of revision a65c41b60ff6b0a4da38b0e64eabf038861c2318 (dated 3 December),
+   states the Apache License 2.0. The four files above at that revision were checked, one by one, to be the
+   same as at the pinned revision; between the two only README.md changed.
+   That statement is the conversion repository's.
+
+2. The original weights it was converted from
+   https://huggingface.co/yuekai/icefall-asr-multi-zh-hans-zipformer-large
+   This page states no license for the weights. Alcyo does not assume one, and does not take the
+   conversion's Apache-2.0 card, or the training code's license, as the license of the weights.
+
+Training code: https://github.com/k2-fsa/icefall (Apache License 2.0; this is the code's license, not the
+weights').

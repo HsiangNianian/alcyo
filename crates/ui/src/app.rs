@@ -121,6 +121,9 @@ mod onboarding;
 // Voice packs: the speech models, chosen and downloaded rather than carried in the package.
 #[path = "voice_packs.rs"]
 mod voice_packs;
+// Sizes, sources and terms of the models, opened where they are downloaded or chosen (#446).
+#[path = "model_facts.rs"]
+mod model_facts;
 // People (round 8): who is in a meeting, Settings › People, voiceprints, saving a speaker as a person.
 #[path = "people_ui.rs"]
 mod people_ui;
@@ -641,7 +644,26 @@ struct Rebuilt {
 }
 
 /// Everything the canvas needs while painting. Finished strokes live in textures.
+/// What a board was laid out for besides the board itself: the canvas, the controls over it, and whether the user
+/// was reading somewhere or drawing by hand (both keep it from being packed or tidied).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LaidFor {
+    size: (f32, f32),
+    insets: [f32; 4],
+    reading: bool,
+    by_hand: bool,
+}
+
+/// Whether taking `graph` again would change nothing: it is the board shown, equal in full (a mark said twice is one
+/// mark, #436), laid out for the same as now, and no defect was left then for a tidy to put right.
+fn board_unchanged(shown: Option<&Graph>, laid: Option<LaidFor>, now: LaidFor, defect_left: bool, graph: &Graph) -> bool {
+    !defect_left && laid == Some(now) && shown == Some(graph)
+}
+
 struct Ink {
+    /// What the board shown was last laid out for, and whether a defect was left on it ([`board_unchanged`]).
+    laid: Option<LaidFor>,
+    defect_left: bool,
     glyphs: Glyphs,
     board: StableLayout,
     /// The whole board at the sharpness of the fit view. Cheap, and always ready when panning.
@@ -787,6 +809,9 @@ struct Ink {
     replaying: bool,
     /// Where on the board the last update added or changed something, for the automatic view to follow.
     changed: Option<Changed>,
+    /// Where the newest nodes are laid out ([`newest_area`]), found when first asked after the board was laid out (none,
+    /// with no node to find there: a page of only hand ink or notes), so the frames that ask find it at once.
+    newest: std::cell::OnceCell<Option<Changed>>,
     /// The name the page under the board is stored under, to show where a clip of it came from.
     page_src: Option<String>,
     zoom_test: Option<ZoomTest>,
@@ -956,14 +981,23 @@ fn focus(changed: &Changed, free: [f32; 4]) -> Option<(Area, bool)> {
     })
 }
 
-/// Where "back to the latest" goes: on a long board read live ([`Ink::auto_reads`], fitting whole below
-/// [`READABLE_ZOOM`]) what was last written, at [`READING_ZOOM`]; else the whole board (None).
+/// Where "back to the latest" goes: on a long board (fitting whole below [`READABLE_ZOOM`]) that may be read there
+/// (`auto_reads`: by itself, [`Ink::auto_reads`]; or asked, [`Ink::reads_by_hand`]) what was last written, at
+/// [`READING_ZOOM`]; else the whole board (None).
 fn latest_view(auto_reads: bool, fit_k: f32, changed: Option<&Changed>, free: [f32; 4]) -> Option<View> {
     if !auto_reads || fit_k >= READABLE_ZOOM {
         return None;
     }
     let (area, end) = focus(changed?, free)?;
     Some(reading_view(area, free, READING_ZOOM, end))
+}
+
+/// Whether the board offers its way back to the latest: when the view was moved off the board's ink (`away`), or when
+/// a long board (whole below [`READABLE_ZOOM`]) is shown whole, too small to read, where the latest can be read by
+/// hand (`by_hand`: not a replay nor an imported page) and there is something written to read (`located`: a node
+/// laid out, not only hand ink or notes), asked last as it may look. A board readable whole offers none.
+fn offers_back(away: bool, whole: bool, fit_k: f32, by_hand: bool, located: impl FnOnce() -> bool) -> bool {
+    away || (whole && by_hand && fit_k < READABLE_ZOOM && located())
 }
 
 /// Whether a closed shape holds a point, by counting crossings.
@@ -1043,7 +1077,10 @@ impl Ink {
             report = check(graph, &layout, &unclear);
         }
         self.hints = report.hint();
+        self.laid = Some(self.laid_for());
+        self.defect_left = !report.hard.is_empty();
         self.targets = layout.targets();
+        self.newest.take();
         self.clips = layout.clips.iter().filter_map(|r| Some((r.clone(), graph.nodes.iter().find(|n| n.id == r.id)?.clip()?))).collect();
         self.ink_boxes = ink_boxes(&pieces);
         if let Some(id) = &self.selected {
@@ -1158,6 +1195,23 @@ impl Ink {
         }
         self.jump = false;
         added
+    }
+
+    /// What the board would be laid out for now ([`LaidFor`]).
+    fn laid_for(&self) -> LaidFor {
+        LaidFor { size: (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height)), insets: self.insets, reading: self.reading, by_hand: self.by_hand }
+    }
+
+    /// The model's board, when it is the one shown and nothing it was laid out for has changed: what [`Ink::update`]
+    /// would do with it is done without laying it out, composing or checking it again (nothing written since, the
+    /// next board not jumping), and true is given. Else false, and nothing is done.
+    fn keep_if_unchanged(&mut self, graph: &Graph) -> bool {
+        if !board_unchanged(self.graph.as_ref(), self.laid, self.laid_for(), self.defect_left, graph) {
+            return false;
+        }
+        self.changed = None;
+        self.jump = false;
+        true
     }
 
     /// Forget every position and lay the board out again in one go.
@@ -1435,6 +1489,8 @@ impl Ink {
         self.drawn.clear();
         self.timings.clear();
         self.targets.clear();
+        self.newest.take();
+        self.laid = None;
         self.live = 0.0;
         self.selected = None;
         self.hints = None;
@@ -1626,6 +1682,38 @@ impl Ink {
         }
         let [x0, y0, x1, y1] = self.visible();
         !(e.x0 as f32 >= x0 && e.y0 as f32 >= y0 && e.x1 as f32 <= x1 && e.y1 as f32 <= y1)
+    }
+
+    /// Whether the latest can be read by hand here: on the desktop and the iPad alike, not in a replay nor on an imported
+    /// page, which are shown whole.
+    fn reads_by_hand(&self) -> bool {
+        !self.replaying && self.page.is_none()
+    }
+
+    /// A long board shown whole, too small to read, where the latest could be read by hand ([`offers_back`]).
+    fn long_shown_whole(&self) -> bool {
+        let e = &self.extent;
+        let whole = self.view.is_none() && !self.reading && e.x1 > e.x0 && e.y1 > e.y0;
+        offers_back(false, whole, self.fit().k, self.reads_by_hand(), || self.latest_area().is_some())
+    }
+
+    /// What was last written: this update's, or with none recorded, the newest nodes ([`Ink::newest`]).
+    fn latest_area(&self) -> Option<Changed> {
+        self.changed.or_else(|| *self.newest.get_or_init(|| self.graph.as_ref().and_then(|g| newest_area(g, &self.targets))))
+    }
+
+    /// "Back to the latest", tapped: what was last written, readably, on a long board, on the desktop and the iPad, even
+    /// when shown whole by Fit (0.37: 683 lines, 19%, and no way back but zooming in first); the whole board where that
+    /// reads. What was last written is this update's, or, with none (a reply that changed nothing, a tidy, a page turned),
+    /// the newest few nodes, found only now. Only asked for: following the talk goes on as it always did, and the iPad
+    /// is not zoomed by itself.
+    fn back_to_latest(&mut self) {
+        let latest = self.latest_area();
+        self.glide_from_here();
+        self.reading = false;
+        self.overview = false;
+        self.view = latest_view(self.reads_by_hand(), self.fit().k, latest.as_ref(), self.free());
+        self.zoomed_at = Instant::now();
     }
 
     /// Back to the latest: the whole board, or on a long one drawn live, what was last written, readably, at once rather
@@ -2725,6 +2813,8 @@ struct Workbench {
     keys: Shortcuts,
     /// The window listing them is open.
     shortcuts_shown: bool,
+    /// Which list of the models' sizes, sources and terms is open, if one is (model_facts).
+    model_facts_open: Option<&'static str>,
     /// A shortcut waiting in Settings for the keys that will start it, and why the last keys pressed were not
     /// taken.
     recording_keys: Option<Action>,
@@ -2957,6 +3047,8 @@ struct Workbench {
     /// The eraser's drag under way, rubbing out as it goes.
     rubbing: Option<Rubbing>,
     exit_when_done: bool,
+    /// The scripted run's recording was heard to its end ([`Event::Done`]).
+    script_heard_to_end: bool,
     /// A finished script's wrap-up under way: the board model's stamp its answer comes with, and the script's meeting
     /// ([`Event::Done`]).
     script_waiting_for_board: Option<(u64, u64)>,
@@ -4461,7 +4553,9 @@ impl Workbench {
                     };
                     let mut ink = self.ink.borrow_mut();
                     ink.tells = tells;
-                    let strokes = ink.update(&graph, id);
+                    // The same board again (about half the replies in a long meeting, most of them "-"): not laid out
+                    // anew. Everything else below goes on as for any reply.
+                    let strokes = if ink.keep_if_unchanged(&graph) { 0 } else { ink.update(&graph, id) };
                     if strokes > 0 && tells {
                         let text = lines.last().map_or(String::new(), |l| l.text.clone());
                         ink.timings.push(Timing { id, text, asr_ms, llm_ms, batch: lines.len(), ended, arrived, first_ink: None, strokes });
@@ -4514,10 +4608,9 @@ impl Workbench {
                 }
                 Event::Agent(Update::Commanded { meeting, seq, ops }) => {
                     if meeting == self.session().meeting() {
+                        // Only a typed request asks the model; an answer for any other is no one's.
                         if self.circle_edit_asked(seq) {
                             self.circle_edit_answered(ops, cx);
-                        } else {
-                            self.lasso_answered(seq, ops, cx);
                         }
                     }
                 }
@@ -4570,7 +4663,8 @@ impl Workbench {
                     }
                 }
                 Event::HeardToEnd { stream } => self.tail_heard(stream, cx),
-                Event::Done { meeting } => {
+                Event::Done { meeting, heard_to_end } => {
+                    self.script_heard_to_end = heard_to_end;
                     // Wrapped up only while the script's meeting is the one shown, never another opened since.
                     if meeting == self.pipeline.meeting_heard() && self.session().wrap_up_now() {
                         self.script_waiting_for_board = Some((self.session().meeting(), meeting));
@@ -4667,14 +4761,20 @@ impl Workbench {
 
     /// Give the saves and the screen a moment, then leave. Only used by scripted runs, for `script`, the meeting the
     /// script was started in: once another meeting is shown (or that one again), the run says so and does nothing to
-    /// the meeting on screen, neither summing it up nor leaving under it.
+    /// the meeting on screen, neither summing it up nor leaving under it. One whose recording was not heard to its end
+    /// says so on its done line, and is not summed up from what part of it was heard, nor when nothing was said.
     fn finish_script(&mut self, script: u64, cx: &mut Context<Self>) {
         if script != self.pipeline.meeting_heard() {
             println!("{{\"done\":true,\"rss_mb\":{},\"meeting_left\":true}}", rss_mb());
             return;
         }
-        println!("{{\"done\":true,\"rss_mb\":{}}}", rss_mb());
-        if self.summarize_when_done {
+        if self.script_heard_to_end {
+            println!("{{\"done\":true,\"rss_mb\":{}}}", rss_mb());
+        } else {
+            println!("{{\"done\":true,\"rss_mb\":{},\"heard_to_end\":false}}", rss_mb());
+        }
+        let said = self.live.lines.iter().any(Line::is_spoken);
+        if sums_up_script(self.summarize_when_done, self.script_heard_to_end, said) {
             self.panel = Panel::Summary;
             self.script_summary_for = Some(script);
             self.make_summary(cx);
@@ -4683,17 +4783,27 @@ impl Workbench {
         }
     }
 
-    /// Leave in a moment, unless by then another meeting than the script's is shown.
+    /// Leave in a moment, unless by then another meeting than the script's is shown: with 0 only when the meeting was
+    /// saved and its recording, if it had one, heard to its end ([`script_exit_code`]).
     fn exit_soon(&self, script: u64, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(6)).await;
-            let saved = this.update(cx, |this, _| (this.pipeline.meeting_heard() == script).then(|| this.flush()));
-            if matches!(saved, Ok(None)) {
-                eprintln!("not leaving: another meeting is shown than the script's");
-                return;
+            let left = this.update(cx, |this, _| (this.pipeline.meeting_heard() == script).then(|| (this.flush().is_ok(), this.script_heard_to_end)));
+            let (saved, heard_to_end) = match left {
+                Ok(None) => {
+                    eprintln!("not leaving: another meeting is shown than the script's");
+                    return;
+                }
+                Ok(Some(done)) => done,
+                // The window gone first: nothing is known to be saved.
+                Err(_) => (false, false),
+            };
+            println!("{{\"exit_save_ok\":{saved}}}");
+            let code = script_exit_code(saved, heard_to_end);
+            if code != 0 {
+                eprintln!("leaving with {code}: {}", if saved { "the recording was not heard to its end" } else { "the meeting was not saved" });
             }
-            println!("{{\"exit_save_ok\":{}}}", matches!(saved, Ok(Some(Ok(())))));
-            std::process::exit(0);
+            std::process::exit(code);
         })
         .detach();
     }
@@ -10502,6 +10612,24 @@ fn synthetic_board(chars: usize) -> Graph {
     g
 }
 
+/// Whether a scripted run, once done, is summed up (--summarize): not from part of a recording, one that could not be
+/// read or was not heard to its end, nor when nothing was said (`said`: a line in the transcript), which would leave
+/// the model nothing to sum up but to make up; that run still ends with --exit-when-done.
+fn sums_up_script(summarize: bool, heard_to_end: bool, said: bool) -> bool {
+    summarize && heard_to_end && said
+}
+
+/// How a scripted run that leaves by itself (--exit-when-done) exits, for a caller that reads only that: 0 when the
+/// meeting was saved and its recording, if it had one, was heard to its end, whatever the board or a summary did;
+/// else 1, as its `exit_save_ok` and done lines say.
+fn script_exit_code(saved: bool, heard_to_end: bool) -> i32 {
+    if saved && heard_to_end {
+        0
+    } else {
+        1
+    }
+}
+
 fn rss_mb() -> u64 {
     std::fs::read_to_string("/proc/self/statm")
         .ok()
@@ -10875,7 +11003,7 @@ impl Workbench {
         }
         let (away, zoom) = {
             let ink = self.ink.borrow();
-            (ink.away_from_latest(), ink.shown().k)
+            (ink.away_from_latest() || ink.long_shown_whole(), ink.shown().k)
         };
         let ink = self.ink.clone();
         let (touch_ink, touch_this) = (self.ink.clone(), cx.entity().downgrade());
@@ -12213,7 +12341,7 @@ impl Workbench {
             .when(offers_latest, |d| {
                 let back = self.ink.clone();
                 d.child(offer("latest", pal().text).child(t("back-to-latest")).on_click(cx.listener(move |_, _, _, cx| {
-                    back.borrow_mut().show_latest();
+                    back.borrow_mut().back_to_latest();
                     cx.notify();
                 })))
             })
@@ -12899,6 +13027,7 @@ impl Workbench {
                 if remote_shown {
                     self.watch_models(cx);
                 }
+                let facts = (!remote_shown).then(|| self.model_facts("model-facts-board", model_facts::board_facts(), cx));
                 div()
                     .flex()
                     .flex_col()
@@ -12911,6 +13040,7 @@ impl Workbench {
                     }))
                     .when(local, |d| d.child(section(None, vec![place.into_any_element()])))
                     .when(!remote_shown, |d| d.child(section(Some(t("models")), models)))
+                    .when_some(facts, |d, facts| d.child(div().px_1().pt_2().child(facts)))
                     .when(remote_shown, |d| d.child(section(Some(t("remote-model")), vec![remote.into_any_element()])))
                     // Leaving the remote model takes effect on saving, like choosing it does.
                     .when(!self.form.remote && self.form.saved.enabled, |d| {
@@ -14552,6 +14682,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             let mut state = Ink {
                 glyphs,
                 board: StableLayout::default(),
+                laid: None,
+                defect_left: false,
                 base: Tier::new(1.0),
                 detail: None,
                 mini: None,
@@ -14626,6 +14758,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 opened: false,
                 replaying: false,
                 changed: None,
+                newest: std::cell::OnceCell::new(),
                 clips: vec![],
                 clip_images: HashMap::new(),
                 page_src: None,
@@ -14942,6 +15075,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     confirm_delete: None,
                     keys: Shortcuts::new(&settings.shortcuts),
                     shortcuts_shown: false,
+                    model_facts_open: None,
                     recording_keys: None,
                     keys_note: None,
                     inputs: vec![],
@@ -15062,6 +15196,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     next_batch: 0,
                     rubbing: None,
                     exit_when_done,
+                    script_heard_to_end: true,
                     script_waiting_for_board: None,
                     script_summary_for: None,
                     script_meeting,
@@ -15405,6 +15540,27 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// A scripted run whose recording could not be read or was not heard to its end is not summed up from part of it,
+    /// nor one in which nobody said anything.
+    #[test]
+    fn a_run_not_heard_to_its_end_is_not_summed_up() {
+        assert!(super::sums_up_script(true, true, true));
+        assert!(!super::sums_up_script(true, false, true), "not heard to its end, or unreadable: no summary");
+        assert!(!super::sums_up_script(true, true, false), "nothing said: nothing sent to the model");
+        assert!(!super::sums_up_script(false, true, true));
+    }
+
+    /// Seen with 216eb06: a folder it could not write to said exit_save_ok:false, and a WAV it could not read
+    /// heard_to_end:false, both leaving with 0, taken for saved by anything reading the code alone.
+    #[test]
+    fn a_scripted_run_leaves_with_0_only_when_saved_and_heard_to_its_end() {
+        use super::script_exit_code;
+        assert_eq!(script_exit_code(true, true), 0, "saved: a case, a WAV heard through (silent or empty too), no model");
+        assert_eq!(script_exit_code(false, true), 1, "not saved");
+        assert_eq!(script_exit_code(true, false), 1, "the recording unreadable or not heard to its end");
+        assert_eq!(script_exit_code(false, false), 1);
+    }
+
     /// Only a --case or --wav script's own meeting, while it is shown, is said on standard output: not a user's
     /// meeting (no script), not another shown since, not the script's shown again (counted as another).
     #[test]
@@ -15749,6 +15905,32 @@ mod tests {
 
     /// A long meeting's board read live (2026-12-18: 38 nodes at 300 s fit at 48% on 1360×860, 29% at 11 minutes):
     /// the view goes to what was just written, at a reading scale, rather than shrinking the whole board out of reading.
+    /// A reply that leaves the board as it was is not laid out again: a "-", or a mark said twice (#436: the second
+    /// is no change, and no step), as the meeting heard live on 2026-12-18 had it. Anything that changes the board,
+    /// the room it is laid out in, or the reading, or a defect left for a tidy, lays it out as before.
+    #[test]
+    fn the_same_board_again_is_not_laid_out_again() {
+        use super::{board_unchanged, LaidFor};
+        use alcyo_board::graph::{parse_ops, Graph};
+        let mut shown = Graph::default();
+        shown.apply(&parse_ops("T 「发布」\nL n1 「灰度」\nM n2 星标"));
+        let mut again = shown.clone();
+        again.apply(&parse_ops("M n2 星标"));
+        assert_eq!(again, shown, "a mark said twice is one mark");
+        assert!(alcyo_board::steps::diff(&shown, &again).is_none(), "and no step");
+        let now = LaidFor { size: (1200.0, 800.0), insets: [0.0, 48.0, 0.0, 72.0], reading: false, by_hand: false };
+        assert!(board_unchanged(Some(&shown), Some(now), now, false, &again));
+        let mut changed = shown.clone();
+        changed.apply(&parse_ops("M n2 圈出"));
+        assert!(!board_unchanged(Some(&shown), Some(now), now, false, &changed), "another mark");
+        assert!(!board_unchanged(None, Some(now), now, false, &again), "nothing shown yet");
+        assert!(!board_unchanged(Some(&shown), None, now, false, &again), "never laid out");
+        for moved in [LaidFor { size: (900.0, 800.0), ..now }, LaidFor { insets: [0.0, 48.0, 320.0, 72.0], ..now }, LaidFor { reading: true, ..now }, LaidFor { by_hand: true, ..now }] {
+            assert!(!board_unchanged(Some(&shown), Some(now), moved, false, &again), "{moved:?}");
+        }
+        assert!(!board_unchanged(Some(&shown), Some(now), now, true, &again), "a defect waits for a tidy");
+    }
+
     #[test]
     fn a_long_board_is_read_where_it_was_just_written() {
         use super::{auto_view, changed_area, reading_view, shows, Changed, Rect, READABLE_ZOOM, READING_ZOOM};
@@ -15824,8 +16006,38 @@ mod tests {
         assert_eq!(v.k, READING_ZOOM);
         assert!(shows(v, free, last.added.unwrap()));
         assert_eq!(latest_view(true, 0.8, Some(&last), free), None, "readable whole");
-        assert_eq!(latest_view(false, 0.12, Some(&last), free), None, "Fit, a replay, an imported page or the iPad");
+        assert_eq!(latest_view(false, 0.12, Some(&last), free), None, "following by itself, after Fit or on the iPad; a replay; an imported page");
         assert_eq!(latest_view(true, 0.12, None, free), None, "nothing written yet, or just tidied");
+    }
+
+    /// A long board shown whole (0.37: 683 lines at 19% after Fit; the iPad's whole board) offers the way back, which
+    /// reads what was last written there, by hand, on the desktop and the iPad alike; or, after a reply that changed
+    /// nothing or a tidy, the newest nodes. A board readable whole, one with only hand ink or notes (nowhere to read),
+    /// a replay or an imported page offers nothing while shown whole, the nodes not even looked for; a view moved off
+    /// the ink always does.
+    #[test]
+    fn a_long_board_shown_whole_offers_the_way_back_to_reading() {
+        use super::{latest_view, newest_area, offers_back, shows, Rect, READING_ZOOM};
+        use alcyo_board::graph::{parse_ops, Graph};
+        let never = || -> bool { unreachable!("not looked for") };
+        assert!(offers_back(false, true, 0.19, true, || true), "long, whole, by hand");
+        assert!(!offers_back(false, true, 0.8, true, never), "readable whole: no jump for nothing");
+        assert!(!offers_back(false, false, 0.19, true, never), "already read where it was written");
+        assert!(!offers_back(false, true, 0.19, false, never), "a replay or an imported page stays whole");
+        assert!(!offers_back(false, true, 0.19, true, || false), "only hand ink or notes: nothing to read there");
+        assert!(offers_back(true, false, 0.8, false, never), "moved off the ink, as before");
+        // A long page of only hand ink or notes: no node, so nowhere to go, and the way back is not offered for it.
+        assert_eq!(newest_area(&Graph::default(), &[]), None);
+        assert_eq!(latest_view(true, 0.19, None, [0.0, 0.0, 780.0, 760.0]), None);
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「A」\nL n1 「a1」\nL n1 「a2」"));
+        let rect = |id: &str, y: f64| Rect { id: id.into(), x: 0.0, y, w: 200.0, h: 24.0 };
+        let targets = [rect("n1", 0.0), rect("n2", 4000.0), rect("n3", 4040.0)];
+        // No `changed` (a reply that changed nothing, a tidy): the newest nodes are read.
+        let free = [0.0, 0.0, 780.0, 760.0];
+        let v = latest_view(true, 0.19, newest_area(&g, &targets).as_ref(), free).unwrap();
+        assert_eq!(v.k, READING_ZOOM);
+        assert!(shows(v, free, [0.0, 4040.0, 200.0, 4064.0]), "{v:?}");
     }
 
     /// The tester's 12-minute meeting (79 nodes): opened whole, then a middle node reworded and, separately, the first

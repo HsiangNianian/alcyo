@@ -107,8 +107,7 @@ impl Line {
     pub fn spoken(lines: &[Value]) -> Vec<Self> {
         lines
             .iter()
-            // Deleted lines, and lines merged into another, were taken out of the transcript (#362).
-            .filter(|l| !l["manual"].as_bool().unwrap_or(false) && !l["deleted"].as_bool().unwrap_or(false) && l["mergedInto"].is_null())
+            .filter(|l| Self::is_spoken(l))
             .map(|l| Self {
                 speaker: l["speaker"].as_str().map(str::to_string),
                 text: l["text"].as_str().unwrap_or_default().to_string(),
@@ -116,6 +115,12 @@ impl Line {
                 has_page: l["page"].is_u64(),
             })
             .collect()
+    }
+
+    /// Whether a stored transcript line is one of its spoken lines ([`Line::spoken`]), without copying it.
+    pub fn is_spoken(line: &Value) -> bool {
+        // Deleted lines, and lines merged into another, were taken out of the transcript (#362).
+        !line["manual"].as_bool().unwrap_or(false) && !line["deleted"].as_bool().unwrap_or(false) && line["mergedInto"].is_null()
     }
 }
 

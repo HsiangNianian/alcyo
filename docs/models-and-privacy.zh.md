@@ -17,6 +17,30 @@
 
 用自己的话提问，就能在所有会议里找到相关的那段。用的是 [EmbeddingGemma 300M](https://huggingface.co/google/embeddinggemma-300m)，每个安装包都自带，在本机运行，遵循 [Gemma 使用条款](https://ai.google.dev/gemma/terms)。默认打开，可以在**设置 › 通用**里关掉；第一次启动会给所有会议建索引，需要一些时间。
 
+## 模型清单
+
+应用下载或自带的每个模型：用途、下载内容、来源，以及其权重写明适用的条款（链接到写明之处）。应用里在下载或选择模型的地方（首次启动、**设置 › 板书模型**、**设置 › 语音**，iPad 上相同位置）有**大小、来源与条款**一行，点开才显示同样内容。大小指下载的文件，十进制单位；每个文件都按大小和 SHA-256 校验。
+
+别人转换过（转成 ONNX 或 int8）的文件另列其转换：转换页写明的内容只针对转换本身，从不当作原始权重的条款；页面未写明的，不作推定。本清单不是法律意见，某种用途是否允许以条款原文为准。
+
+**来源**：*Alcyo* 指 Alcyo 自己的镜像（models.alcyo.app），按哈希存放同样的文件；在中国大陆优先连 ModelScope 和 hf-mirror；GitHub 只在注明处使用。
+
+| 模型 | 用途 | 文件 | 下载大小 | 来源 | 权重条款 | 转换文件 |
+|---|---|---|---|---|---|---|
+| [Qwen3-4B（Instruct 2507）· Q4_K_M](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF) | 板书模型（默认） | `Qwen3-4B-Instruct-2507-Q4_K_M.gguf` | 2.50 GB | Alcyo · ModelScope · hf-mirror · Hugging Face | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | — |
+| [Qwen3.5-4B · Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) | 能读图的板书模型 | `Qwen3.5-4B-Q4_K_M.gguf` | 2.74 GB | Alcyo · ModelScope · hf-mirror · Hugging Face | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | — |
+| [Qwen3.5-4B 看图插件 · mmproj F16](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) | 让 Qwen3.5-4B 读懂图片 | `Qwen3.5-4B-mmproj-F16.gguf` | 672 MB | Alcyo · ModelScope · hf-mirror · Hugging Face | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | — |
+| [EmbeddingGemma 300M · Q8_0](https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF) | 会议搜索（应用自带） | `embeddinggemma-300M-Q8_0.gguf` | 334 MB | Alcyo · ModelScope · hf-mirror · Hugging Face | [Gemma 使用条款](https://ai.google.dev/gemma/terms)（另见 `assets/licenses/gemma-*`） | — |
+| [SenseVoiceSmall](https://huggingface.co/FunAudioLLM/SenseVoiceSmall) | 语音识别：中文，含粤语和夹杂的英语 | `sense-voice/model.int8.onnx` 239.2 MB、`tokens.txt` 0.3 MB | 239.5 MB | Alcyo · ModelScope · hf-mirror · Hugging Face | [FunASR Model License 1.1](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE) | [sherpa-onnx int8](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17) |
+| [流式 Zipformer（中文）· int8](https://huggingface.co/yuekai/icefall-asr-multi-zh-hans-zipformer-large) | 边说边出字幕 | `draft-zh/encoder.int8.onnx` 161.1 MB、`decoder.onnx` 5.2 MB、`joiner.int8.onnx` 1.0 MB、`tokens.txt` 0.02 MB | 167.4 MB | Alcyo · hf-mirror · Hugging Face | 权重页未写明（见 `assets/licenses/streaming-zipformer-zh-NOTICE.txt`） | [sherpa-onnx int8](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30)：其模型卡写明 Apache-2.0，针对转换本身 |
+| [Parakeet unified 0.6B（英语）· int8](https://huggingface.co/nvidia/parakeet-unified-en-0.6b) | 语音识别：英语 | `parakeet-en/encoder.int8.onnx` 654.0 MB、`decoder.int8.onnx` 7.3 MB、`joiner.int8.onnx` 1.7 MB、`tokens.txt` 0.01 MB | 663.0 MB | Alcyo · hf-mirror · Hugging Face | [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/) | [sherpa-onnx int8](https://huggingface.co/csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming) |
+| [ReazonSpeech K2 v2（日语）· int8](https://huggingface.co/reazon-research/reazonspeech-k2-v2) | 语音识别：日语 | `reazon-ja/encoder-epoch-99-avg-1.int8.onnx` 154.7 MB、`decoder-…` 3.0 MB、`joiner-…` 2.7 MB、`tokens.txt` 0.05 MB | 160.4 MB | Alcyo · hf-mirror · Hugging Face | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | — |
+| [CAM++ 声纹（中英）](https://modelscope.cn/models/iic/speech_campplus_sv_zh_en_16k-common_advanced) | 区分说话人 | `speaker/campplus_zh_en.onnx` | 28.3 MB | Alcyo · hf-mirror · Hugging Face | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)（模型的 ModelScope 元数据） | [ONNX 导出](https://huggingface.co/csukuangfj/speaker-embedding-models)：未单独写明条款 |
+| [Nemotron-3-Diarization · int8](https://huggingface.co/nvidia/Nemotron-3-Diarization) | 区分说话人 | `speaker/nemotron-3-diarization.int8.onnx` | 104.0 MB | Alcyo · GitHub | [OpenMDW-1.1](https://openmdw.ai/license/1-1/)（另见 `assets/licenses/nemotron-3-diarization-OpenMDW-1.1.txt`） | [Alcyo 的 int8 导出](https://github.com/HsiangNianian/sherpa-onnx/releases/tag/alcyo-2.0.1-4) |
+| [Silero VAD v4](https://github.com/snakers4/silero-vad) | 判断有没有人在说话（应用自带） | `silero_vad.onnx` | 1.8 MB | Alcyo · ModelScope · hf-mirror · Hugging Face | [MIT](https://github.com/snakers4/silero-vad/blob/master/LICENSE) | — |
+
+**合计**：语音包分别下载 239.5 MB（中文）、167.4 MB（实时字幕）、663.0 MB（英语）、160.4 MB（日语）和 132.2 MB（区分说话人），共 1.36 GB；应用自带 335 MB（会议搜索和人声检测）；板书模型 2.50 GB，或 2.74 GB 再加 672 MB 看图插件。全部加起来约 7.61 GB。
+
 ## 隐私
 
 - **默认本地**：音频在本机识别，会议也留在本机。不需要账号或 API key，也不会有机器人加入你的通话：它通过你自己的麦克风或电脑声音收听。

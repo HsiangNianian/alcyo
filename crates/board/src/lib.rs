@@ -10,6 +10,7 @@ pub mod graph;
 pub mod hand;
 pub mod identity;
 pub mod spoken;
+pub mod speaker_head;
 pub mod icons;
 pub mod names;
 pub mod pen;
