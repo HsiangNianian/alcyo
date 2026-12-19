@@ -503,7 +503,7 @@ topic-decision = 結論
 api-key = API 金鑰
 list-separator = ；
 heard-in-ms = 辨識耗時 { $ms } ms
-drawn-in-ms = 上板耗時 { $ms } ms
+board-model-in-ms = 板書處理 { $ms } ms
 connected-in-ms = 連線成功，耗時 { $ms } ms
 name-is-ready = { $name } 已就緒。
 downloading-the-model-percent = 正在下載搜尋模型 { $percent }%
@@ -907,8 +907,8 @@ model-download-failed = 下載沒能完成。已下載的部分會保留，點�
 open-board-model-settings = 板書模型設定
 
 # A line asked for by hand that put nothing new on the board (app.rs)
-nothing-new-to-draw-from-line = 這句話沒有可新畫上板的內容
-line-already-on-the-board = 板上已有
+line-board-unchanged-said = 板書未變，原話在逐字稿中
+line-board-unchanged = 板書未變
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = 收音前需要先下載語音包：語音包負責聽寫，板書模型負責上板。

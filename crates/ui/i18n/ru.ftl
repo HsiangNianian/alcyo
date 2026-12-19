@@ -463,7 +463,7 @@ topic-decision = Решение
 api-key = API-ключ
 list-separator = {"; "}
 heard-in-ms = Услышано за { $ms } мс
-drawn-in-ms = нарисовано за { $ms } мс
+board-model-in-ms = Модель доски { $ms } мс
 connected-in-ms = Подключено за { $ms } мс
 name-is-ready = { $name } готов.
 downloading-the-model-percent = Загрузка модели: { $percent }%
@@ -947,8 +947,8 @@ board-model-did-not-start = Модель доски не запустилась
 open-board-model-settings = Настройки модели доски
 
 # A line asked for by hand that put nothing new on the board (app.rs)
-nothing-new-to-draw-from-line = Из этой строки нечего добавить на доску
-line-already-on-the-board = Уже есть на доске
+line-board-unchanged-said = Доска не изменилась, фраза есть в расшифровке
+line-board-unchanged = Доска не изменилась
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Чтобы слушать, сначала нужен голосовой пакет.

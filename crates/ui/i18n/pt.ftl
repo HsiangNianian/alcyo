@@ -463,7 +463,7 @@ topic-decision = Decisão
 api-key = Chave de API
 list-separator = {"; "}
 heard-in-ms = Ouvido em { $ms } ms
-drawn-in-ms = desenhado em { $ms } ms
+board-model-in-ms = Modelo do quadro { $ms } ms
 connected-in-ms = Conectado em { $ms } ms
 name-is-ready = { $name } está pronto.
 downloading-the-model-percent = Baixando o modelo: { $percent }%
@@ -954,8 +954,8 @@ board-model-did-not-start = O modelo de quadro não iniciou
 open-board-model-settings = Ajustes do modelo de quadro
 
 # A line asked for by hand that put nothing new on the board (app.rs)
-nothing-new-to-draw-from-line = Nada de novo para desenhar desta linha
-line-already-on-the-board = Já está no quadro
+line-board-unchanged-said = Quadro sem mudanças; a frase está na transcrição
+line-board-unchanged = Quadro sem mudanças
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Para ouvir, é preciso primeiro um pacote de voz.
