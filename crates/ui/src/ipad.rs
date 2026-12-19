@@ -164,9 +164,9 @@ pub(super) struct Chrome {
     word_search: Option<WordSearchKey>,
     word_search_hits: Vec<String>,
     word_search_task: Option<gpui_kit::Task<()>>,
-    /// Whether the open meeting's other pages say the words searched for: (words, page, pages, said), read again only
-    /// when one of those changes, not every frame.
-    word_search_pages: Option<(String, usize, usize, bool)>,
+    /// Whether the open meeting's other pages say the words searched for, as read at its changes count and page: read
+    /// again when either moves, or when the search itself does (other words, library or meeting), not every frame.
+    word_search_pages: Option<(u64, usize, bool)>,
     drawer_scroll: super::VirtualList,
     /// Which of the iPad's floating menus is open (ipad_dialogs::ipad_menu), by its id.
     pub(super) menu: Option<&'static str>,
@@ -521,6 +521,12 @@ pub(super) fn words_found<'a>(lines: &[serde_json::Value], labels: impl IntoIter
 }
 
 #[derive(Clone, PartialEq)]
+/// What was read of the open meeting's other pages (`cached`: its changes count, its page, whether they said it), if
+/// still so at `changes` and `page`; None to read them again.
+fn pages_said(cached: Option<(u64, usize, bool)>, changes: u64, page: usize) -> Option<bool> {
+    cached.filter(|(at, on, _)| *at == changes && *on == page).map(|(.., said)| said)
+}
+
 struct WordSearchKey {
     query: String,
     root: PathBuf,
@@ -723,6 +729,8 @@ impl Workbench {
             if self.ipad.word_search.as_ref().is_some_and(|previous| previous.root != key.root || previous.query != key.query) {
                 self.ipad.word_search_hits.clear();
             }
+            // Never another meeting's, or other words', pages: read again.
+            self.ipad.word_search_pages = None;
             self.ipad.word_search = Some(key.clone());
             let ids: Vec<_> = saved.map(|m| m.id.clone()).collect();
             let query = query.to_owned();
@@ -746,12 +754,15 @@ impl Workbench {
         hits.retain(|hit| hit != id);
         // As saved meetings are searched ([`says`]): from the open one as it is now, its other pages read once.
         let live = &self.live;
-        let (page, pages) = (live.page(), live.pages());
-        if !self.ipad.word_search_pages.as_ref().is_some_and(|(q, at, of, _)| q == query && *at == page && *of == pages) {
-            let said = (0..pages).filter(|p| *p != page).any(|p| live.board_of(p).nodes.iter().any(|n| holds_words(&n.label, query)));
-            self.ipad.word_search_pages = Some((query.to_owned(), page, pages, said));
-        }
-        let elsewhere = self.ipad.word_search_pages.as_ref().is_some_and(|(.., said)| *said);
+        let page = live.page();
+        let elsewhere = match pages_said(self.ipad.word_search_pages, live.changes, page) {
+            Some(said) => said,
+            None => {
+                let said = (0..live.pages()).filter(|p| *p != page).any(|p| live.board_of(p).nodes.iter().any(|n| holds_words(&n.label, query)));
+                self.ipad.word_search_pages = Some((live.changes, page, said));
+                said
+            }
+        };
         if elsewhere || holds_words(live.title(), query) || holds_words(live.summary(), query) || lines_say(&live.lines, query) || live.graph.nodes.iter().any(|n| holds_words(&n.label, query)) {
             hits.push(id.to_owned());
         }
@@ -2728,7 +2739,7 @@ fn dashes(pb: &mut PathBuilder, points: &[Point<Pixels>]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{alert_room, compact_bottom, holds_words, lines_say, says, sheet_detents, sheet_rest, welcome_band, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
+    use super::{alert_room, compact_bottom, holds_words, lines_say, pages_said, says, sheet_detents, sheet_rest, welcome_band, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
     use std::time::Duration;
 
     /// The empty board's welcome keeps below the bars and the status pill and above the dock or the transcript's sheet,
@@ -2884,6 +2895,19 @@ mod tests {
         assert!(!holds_words("anything", "   "));
         let meeting = serde_json::json!({ "lines": [{ "text": "最后是第" }, { "text": "048 项" }] });
         assert!(!says(&meeting, "第048项"), "not across two lines");
+    }
+
+    /// The other pages' answer holds only for the meeting, changes and page it was read at: the search moving on
+    /// (another meeting with as many pages, on the same page) drops it, and so does a change or another page.
+    #[test]
+    fn the_other_pages_are_read_again_when_anything_moves() {
+        let read_for_a = Some((7, 1, true));
+        assert_eq!(pages_said(read_for_a, 7, 1), Some(true), "the same meeting as it was: kept");
+        assert_eq!(pages_said(read_for_a, 8, 1), None, "changed since");
+        assert_eq!(pages_said(read_for_a, 7, 0), None, "on another page");
+        // Meeting B opened with the words kept: the search's key moved, which drops what was read for A.
+        let dropped = None;
+        assert_eq!(pages_said(dropped, 7, 1), None);
     }
 
     /// Found on the iPad: a meeting came up for words only its history kept, a line since deleted, or its own id
