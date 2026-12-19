@@ -91,7 +91,10 @@ const SHOTS: usize = 34;
 /// read here; applied as typed; undone), and two of the first's pencil taken (its name, focus and keyboard; its card
 /// on screen), and eight of the circle's rename again with its Return a step after its words (circled and opened;
 /// typed, still typing; Return, read here; the card's Preview; applied; undone).
-const CHECKS: usize = 99;
+/// And, with no screenshot, fourteen of Return over the circle's rename twice and a space after it (circled and
+/// opened; Return, read here; Return again, nothing more; a space: the preview gone, Apply doing nothing; the words
+/// back, still to read; Return, read here; applied; undone), each key typed through UIKit counted too.
+const CHECKS: usize = 113;
 
 /// Whether the workflow has taken `shot`: it leaves `shot-<name>` in the check's data folder once the picture is
 /// saved. Without the folder (not the workflow), only the wait.
@@ -584,7 +587,7 @@ impl Workbench {
         let mut check = CHECK.lock().expect("qa lock");
         let now = Instant::now();
         let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None, left: None, applied: false });
-        if check.step >= 92 {
+        if check.step >= 101 {
             return;
         }
         window.request_animation_frame();
@@ -1174,6 +1177,70 @@ impl Workbench {
                 self.qa_circle_round_end(check, "apart", window, cx);
             }
             90 => ok(check, "apart: one undo gives back the board as before the circle's rename", check.applied && check.left.as_ref().is_some_and(|(_, g)| g == &self.live.graph)),
+            // Once more, no screenshot: Return previews, Return again does no more, a space after the words takes the
+            // preview back and Apply then makes nothing, the words as they were still need Return, which previews,
+            // then Apply and one undo.
+            91 => {
+                self.ink.borrow_mut().selected = None;
+                let third = self.qa_spelled().get(2).cloned();
+                self.ink.borrow_mut().pointed = third.clone().into_iter().collect();
+                check.left = Some((self.live.id().to_string(), self.live.graph.clone()));
+                check.applied = false;
+                self.open_circle_edit(window, cx);
+                circle_events("twice: opened");
+                ok(check, "twice: the third, as before the rename, alone circled, its request open and empty", third.is_some() && self.qa_spelled_as(2).as_deref() == Some(SPELLED[2].0) && self.circle_edit.is_some() && self.circle_request.read(cx).value().is_empty() && self.qa_circle_holds());
+            }
+            92 => type_keys(vec![Key::SelectAll, Key::Mark("gaimingwei"), Key::Insert(SPELL_REQUEST), Key::Insert("\n")]),
+            93 => {
+                ok(check, "twice typed through UIKit: the rename composed and committed, then Return", typed("twice: words and Return"));
+                circle_events("twice: first Return");
+                self.qa_circle_said("twice: first Return", cx);
+                ok(check, "twice: the first Return read the rename here: its preview the one rename as typed, nothing changed", self.qa_circle_rename_previewed(check, cx));
+                type_keys(vec![Key::Insert("\n")]);
+            }
+            94 => {
+                ok(check, "twice typed through UIKit: Return again", typed("twice: second Return"));
+                circle_events("twice: second Return");
+                self.qa_circle_said("twice: second Return", cx);
+                ok(check, "twice: Return again keeps the same preview and applies nothing, the card up", self.qa_circle_rename_previewed(check, cx) && self.circle_edit.is_some());
+                type_keys(vec![Key::End, Key::Insert(" ")]);
+            }
+            95 => {
+                ok(check, "twice typed through UIKit: a space after the words", typed("twice: a space"));
+                circle_events("twice: a space");
+                self.qa_circle_said("twice: a space", cx);
+                let spaced = format!("{SPELL_REQUEST} ");
+                let back = |this: &Self, left: Option<&Graph>| this.qa_circle_phase() == "typing" && this.qa_circle_preview().is_none() && left == Some(&this.live.graph);
+                let gone = back(self, check.left.as_ref().map(|(_, g)| g)) && self.circle_request.read(cx).value() == spaced.as_str();
+                ok(check, "twice: the space takes the preview back: typing, the field with its space, nothing changed", gone);
+                // The Apply of the preview gone, as its button would have taken it.
+                self.apply_circle_edit(window, cx);
+                circle_events("twice: Apply after the space");
+                let still = back(self, check.left.as_ref().map(|(_, g)| g)) && self.circle_edit.is_some();
+                ok(check, "twice: Apply after the space makes nothing, the card still up, still typing", still);
+                // The words as they were, typed over the field.
+                type_keys(vec![Key::SelectAll, Key::Insert(SPELL_REQUEST)]);
+            }
+            96 => {
+                ok(check, "twice typed through UIKit: the words as they were, over them", typed("twice: words back"));
+                circle_events("twice: words back");
+                self.qa_circle_said("twice: words back", cx);
+                ok(check, "twice: the words back as they were still want Return: typing, no preview, nothing changed", self.qa_circle_phase() == "typing" && self.qa_circle_preview().is_none() && self.circle_request.read(cx).value() == SPELL_REQUEST && check.left.as_ref().is_some_and(|(_, g)| g == &self.live.graph));
+                type_keys(vec![Key::Insert("\n")]);
+            }
+            97 => {
+                ok(check, "twice typed through UIKit: Return over the words back", typed("twice: Return again over them"));
+                circle_events("twice: Return over the words back");
+                self.qa_circle_said("twice: Return over the words back", cx);
+                ok(check, "twice: Return over the words back reads the rename again: its preview the one rename as typed", self.qa_circle_rename_previewed(check, cx));
+                self.apply_circle_edit(window, cx);
+            }
+            98 => {
+                circle_events("twice: Apply");
+                ok(check, "twice: applied, the name as typed without its space, the one change, the card gone", self.qa_circle_renamed(check));
+                self.qa_circle_round_end(check, "twice", window, cx);
+            }
+            99 => ok(check, "twice: one undo gives back the board as before the circle's rename", check.applied && check.left.as_ref().is_some_and(|(_, g)| g == &self.live.graph)),
             // Every step and screenshot counted: any one not verified, or the window not in landscape, and so is all.
             _ => {
                 let landscape = if w > h { "verified" } else { "NOT VERIFIED (window is not landscape)" };

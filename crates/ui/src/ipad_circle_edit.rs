@@ -511,6 +511,7 @@ impl Workbench {
             "pointed_edit": edit.pointed, "pointed_now": pointed, "pointed_same": edit.pointed == pointed,
             "meeting_same": edit.meeting == self.session().meeting(), "page_same": edit.page == self.live.page(),
             "circled_unchanged": self.live.graph.same_for(&edit.before, &edit.pointed), "voice": edit.voice.is_some(),
+            "made_for": edit.made_for.is_some(), "made_for_same": !asks_again(edit.made_for.as_deref(), &field),
         })
     }
 
