@@ -229,6 +229,14 @@ fn worth_writing_live(live: &Live) -> bool {
     worth_writing(live.has_content() || live.kept_sound(), &live.origin)
 }
 
+/// Whether the meeting shown has something to look at, which the board model's settings and the page saying the model
+/// gets ready must not cover: anything in it, or any sound noted with it, however short. Older meetings (0.36.3) and
+/// imported recordings note their sound without its being told finished, so this is not [`Live::kept_sound`], which only
+/// decides whether a new meeting is written.
+fn shows_something(live: &Live) -> bool {
+    live.has_content() || live.recorded_secs() > 0.0
+}
+
 /// A new meeting left with nothing in it but sound whose file was not finished yet: as it was, to be saved once the
 /// file is told finished with sound in it (`Event::Kept`, which can come after the meeting was left).
 struct LeftSound {
@@ -4931,7 +4939,7 @@ impl Workbench {
                     self.preparing = None;
                     self.needs_model = true;
                     // Not over a meeting with something in it, its kept sound included: that can be replayed and exported.
-                    if !self.live.has_content() && !self.live.kept_sound() {
+                    if !shows_something(&self.live) {
                         self.panel = Panel::Settings;
                         self.settings_tab = SettingsTab::Model;
                     }
@@ -5193,7 +5201,7 @@ impl Workbench {
         }
         // A meeting with something in it is never covered while the model gets ready; looked at only until it is.
         if let Some(preparing) = &mut self.preparing {
-            preparing.step_aside_for(|| self.live.has_content() || self.live.kept_sound());
+            preparing.step_aside_for(|| shows_something(&self.live));
         }
         // The bar has to keep moving even while nothing is reported.
         changed |= self.preparing.as_ref().is_some_and(Preparing::showing);
@@ -14557,7 +14565,7 @@ impl Workbench {
             _ => None,
         };
         // Never over a meeting with something in it, even in the frame before `pump` has seen it (`Preparing::covers`).
-        let preparing_page = self.preparing.as_ref().filter(|p| p.covers(|| self.live.has_content() || self.live.kept_sound())).map(|p| {
+        let preparing_page = self.preparing.as_ref().filter(|p| p.covers(|| shows_something(&self.live))).map(|p| {
             let fraction = p.fraction();
             let (title, detail) = if p.first_time {
                 (
@@ -16607,6 +16615,25 @@ mod tests {
         assert!(opened.kept_sound() && opened.has_recording() && !opened.has_content() && opened.audio().len() == 1);
         assert!(worth_writing_live(&opened), "on disk now: written when it changes");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A meeting with sound noted the old way (0.36.3, or an import: its file, start and length, never told finished) is
+    /// something to look at, so no model page covers it, though a new one so noted is still not written; an empty one,
+    /// or one whose sound lasted nothing, is neither.
+    #[test]
+    fn sound_noted_the_old_way_is_not_covered_and_is_not_written_new() {
+        use super::{shows_something, worth_writing_live};
+        use alcyo_meetings::Live;
+        let empty = Live::new();
+        assert!(!shows_something(&empty) && !worth_writing_live(&empty));
+        let mut old = Live::new();
+        old.add_audio("audio-1797516000000.opus", 1_797_516_000_000.0, 32_000.0);
+        assert!(!old.kept_sound() && !old.has_content());
+        assert!(shows_something(&old), "its sound is there to export and replay");
+        assert!(!worth_writing_live(&old), "a new meeting is written only once its sound is told finished");
+        let mut nothing = Live::new();
+        nothing.add_audio("audio-1797516100000.opus", 1_797_516_100_000.0, 0.0);
+        assert!(!shows_something(&nothing));
     }
 
     /// A file finished after its new meeting was left goes to that meeting alone, which is then saved: not to another
