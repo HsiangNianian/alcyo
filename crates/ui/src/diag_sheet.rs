@@ -388,8 +388,37 @@ impl Workbench {
     }
 }
 
-/// The iPad's popover: how wide it is, and how far its arrow is from its right edge at most.
+/// The iPad's popover: how wide it is at most.
 const POP_W: f32 = 360.;
+/// What the popover keeps clear of the window's safe edges, the keyboard, and the home indicator.
+const POP_GAP: f32 = 12.;
+/// The least it is ever given to scroll in.
+const POP_LEAST: f32 = 120.;
+
+/// Where the iPad's popover goes, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PopPlace {
+    width: f32,
+    /// From the window's right edge to the popover's.
+    right: f32,
+    /// Its arrow, from the popover's left edge: under the export button, kept off the rounded corners.
+    arrow_x: f32,
+    /// The most it may be high, from `top`, before it scrolls.
+    max_h: f32,
+}
+
+/// The popover in a window `w` × `h` with `safe` insets (top, right, bottom, left) and `keyboard` covering its bottom,
+/// hanging at `top` from a button `button_from_right` from the right edge: as wide as it can be up to [`POP_W`], kept
+/// inside the safe area, its arrow under the button.
+fn pop_place(w: f32, h: f32, safe: [f32; 4], keyboard: f32, top: f32, button_from_right: f32) -> PopPlace {
+    let [_, safe_right, safe_bottom, safe_left] = safe.map(|v| v.max(0.0));
+    let (left_gap, right_gap) = (safe_left + POP_GAP, safe_right + POP_GAP);
+    let width = POP_W.min(w - left_gap - right_gap).max(0.0);
+    let right = (button_from_right - 40.).max(right_gap).min((w - width - left_gap).max(right_gap));
+    let arrow_x = (width - (button_from_right - right)).clamp(24., (width - 24.).max(24.));
+    let max_h = (h - top - safe_bottom.max(keyboard.max(0.0)) - POP_GAP).max(POP_LEAST);
+    PopPlace { width, right, arrow_x, max_h }
+}
 
 impl Workbench {
     /// The bundle on the iPad (round 6, C): no modal, a compact popover hanging from the toolbar's export button with
@@ -411,8 +440,9 @@ impl Workbench {
             ipad::Mode::Compact { .. } => f.top() + 60.,
             _ => f.top() + 14. + ipad::TARGET,
         } + 10.;
-        let right = (button_from_right - 40.).max(12.);
-        let arrow_x = (POP_W - (button_from_right - right)).clamp(24., POP_W - 24.);
+        let safe = [f.safe.top, f.safe.right, f.safe.bottom, f.safe.left].map(f32::from);
+        let place = pop_place(f.w, f.h, safe, f.keyboard, top, button_from_right);
+        let (right, arrow_x, width) = (place.right, place.arrow_x, place.width);
         let o = self.diag.options;
         let audio_blocked = self.diag_audio_blocked();
         let (scope_title, scope) = self.diag_scope();
@@ -479,8 +509,10 @@ impl Workbench {
                         cx.notify();
                     })),
             )
+            // The last minutes: what goes in, always in sight; the ⓘ adds only the privacy note to it.
+            .when(!whole, |d| d.child(div().pb(px(12.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).child(scope)))
             .when(info, |d| {
-                d.child(div().pb(px(12.)).flex().flex_col().gap(px(6.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).child(scope).child(t("diag-privacy")))
+                d.child(div().pb(px(12.)).flex().flex_col().gap(px(6.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).when(whole, |d| d.child(scope)).child(t("diag-privacy")))
             })
             .into_any_element()]);
         let size = match self.diag.estimate {
@@ -550,7 +582,7 @@ impl Workbench {
         .absolute()
         .top(px(-10.))
         .left_0()
-        .w(px(POP_W))
+        .w(px(width))
         .h(px(12.));
         let card = div()
             .id("diag-popover")
@@ -558,7 +590,7 @@ impl Workbench {
             .absolute()
             .top(px(top))
             .right(px(right))
-            .w(px(POP_W))
+            .w(px(width))
             .rounded(px(16.))
             .bg(card_bg)
             .shadow(vec![
@@ -567,20 +599,23 @@ impl Workbench {
             ])
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(arrow)
+            // As high as the window leaves it, scrolling inside, each part at its own height; the time's menu is drawn
+            // above it all, so it is not cut off.
             .child(
                 div()
+                    .id("diag-popover-body")
+                    .max_h(px(place.max_h))
+                    .overflow_y_scroll()
                     .p(px(14.))
                     .flex()
                     .flex_col()
                     .gap(px(12.))
-                    .child(head)
-                    .child(choices)
-                    // The last minutes: what goes in, in sight rather than behind the ⓘ.
-                    .when(!whole, |d| d.child(div().px(px(4.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).child(scope)))
-                    .child(always)
-                    .when_some(result, |d, result| d.child(result))
-                    .child(div().px(px(4.)).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(p.text)).child(t("diag-check")))
-                    .child(go),
+                    .child(head.flex_none())
+                    .child(choices.flex_none())
+                    .child(always.flex_none())
+                    .when_some(result, |d, result| d.child(div().flex_none().child(result)))
+                    .child(div().flex_none().px(px(4.)).text_size(px(12.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(p.text)).child(t("diag-check")))
+                    .child(go.flex_none()),
             )
             .with_animation("diag-popover-in", gpui_kit::Animation::new(Duration::from_millis(200)).with_easing(|t: f32| 1. - (1. - t).powi(3)), |d, t| d.opacity(t));
         div()
@@ -603,4 +638,30 @@ fn alpha(color: u32, a: f32) -> Hsla {
     let mut c: Hsla = rgb(color).into();
     c.a = a;
     c
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The popover in the windows it was cut off in (#492): 1133 × 744 wide, 744 × 550, 320 × 744. It stays inside
+    /// the window with room to spare, scrolls in what is left below its top, and points at the export button; wide,
+    /// it is where it always was.
+    #[test]
+    fn the_popover_stays_inside_the_window() {
+        let wide = pop_place(1133., 744., [24., 0., 20., 0.], 0., 92., 103.);
+        assert_eq!(wide, PopPlace { width: POP_W, right: 63., arrow_x: 320., max_h: 744. - 92. - 20. - POP_GAP });
+        for (w, h, top, button) in [(1133., 744., 92., 103.), (744., 550., 94., 34.), (320., 744., 94., 34.), (200., 300., 94., 34.)] {
+            let p = pop_place(w, h, [24., 0., 20., 0.], 0., top, button);
+            let left = w - p.right - p.width;
+            assert!(left >= POP_GAP && p.right >= POP_GAP, "{w}×{h}: {p:?}");
+            assert!(p.width <= POP_W && p.width <= w - 2. * POP_GAP);
+            assert!(top + p.max_h <= h - 20. || p.max_h == POP_LEAST, "{w}×{h}: below the home indicator");
+            assert!((24. ..=(p.width - 24.).max(24.)).contains(&p.arrow_x), "{w}×{h}: the arrow on the card");
+        }
+        let narrow = pop_place(320., 744., [24., 0., 20., 0.], 0., 94., 34.);
+        assert_eq!((narrow.width, narrow.right, narrow.arrow_x), (296., 12., 274.), "the arrow still under the button");
+        let typing = pop_place(1133., 744., [24., 0., 20., 0.], 300., 92., 103.);
+        assert_eq!(typing.max_h, 744. - 92. - 300. - POP_GAP, "clear of the keyboard");
+    }
 }
