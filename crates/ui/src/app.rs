@@ -3693,16 +3693,39 @@ struct Preparing {
     first_time: bool,
     done: u64,
     total: u64,
-    /// The user chose to carry on without waiting.
+    /// The user chose to carry on without waiting, or the meeting shown had something in it (`step_aside_for`).
     dismissed: bool,
 }
 
 impl Preparing {
+    /// Whether the page covers the meeting now: only one with nothing in it yet, as a first empty meeting is told why
+    /// it waits. A meeting with lines, a board, drawing or a summary stays to be read and worked on, the wait said in
+    /// the status as ever. `has_content` is asked only when the page would show.
+    fn covers(&self, has_content: impl FnOnce() -> bool) -> bool {
+        self.covers_on(crate::platform::ipad_layout(), has_content)
+    }
+
+    fn covers_on(&self, ipad: bool, has_content: impl FnOnce() -> bool) -> bool {
+        self.shows_on(ipad) && !has_content()
+    }
+
+    /// The meeting shown has something in it: as if Carry on were chosen, so the page does not come back over it, nor
+    /// over another meeting opened, until this start of the model ends (ready, failed, or started again). Once it has
+    /// stepped aside (or Carry on was chosen), `has_content` is not asked again.
+    fn step_aside_for(&mut self, has_content: impl FnOnce() -> bool) {
+        if !self.dismissed && has_content() {
+            self.dismissed = true;
+        }
+    }
+
     fn showing(&self) -> bool {
-        // On the iPad a later start, as after the background, is only said in the status pill: the page over
-        // everything is for the first, which takes long enough to need explaining.
-        let slow = !crate::platform::ipad_layout() && self.started.elapsed() > PREPARING_PAGE_AFTER;
-        !self.dismissed && (self.first_time || slow)
+        self.shows_on(crate::platform::ipad_layout())
+    }
+
+    /// On the iPad a later start, as after the background, is only said in the status pill: the page over everything is
+    /// for the first, which takes long enough to need explaining. The clock is read only when it decides.
+    fn shows_on(&self, ipad: bool) -> bool {
+        !self.dismissed && (self.first_time || (!ipad && self.started.elapsed() > PREPARING_PAGE_AFTER))
     }
 
     /// How far along, from 0 to 1. Compiling reports nothing, so until tokens are counted this is an
@@ -5129,6 +5152,10 @@ impl Workbench {
                 !(typed && typing.started.elapsed() > JUMP_SCROLLING)
             });
             changed = true;
+        }
+        // A meeting with something in it is never covered while the model gets ready; looked at only until it is.
+        if let Some(preparing) = &mut self.preparing {
+            preparing.step_aside_for(|| self.live.has_content());
         }
         // The bar has to keep moving even while nothing is reported.
         changed |= self.preparing.as_ref().is_some_and(Preparing::showing);
@@ -14465,7 +14492,8 @@ impl Workbench {
             ),
             _ => None,
         };
-        let preparing_page = self.preparing.as_ref().filter(|p| p.showing()).map(|p| {
+        // Never over a meeting with something in it, even in the frame before `pump` has seen it (`Preparing::covers`).
+        let preparing_page = self.preparing.as_ref().filter(|p| p.covers(|| self.live.has_content())).map(|p| {
             let fraction = p.fraction();
             let (title, detail) = if p.first_time {
                 (
@@ -16487,6 +16515,62 @@ mod tests {
         store.save(&id, opened.snapshot(), &origin, opened.revision).unwrap();
         assert_eq!(Live::from_loaded(store.load(&id).unwrap().unwrap()).import_info()["state"], "failed");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A saved meeting reopened while the model warms up on the CPU stayed under "Getting the model ready" for minutes.
+    /// The page covers only a meeting with nothing in it; a meeting with something in it is as if Carry on were chosen,
+    /// until this start of the model ends, even if it is emptied or another is opened meanwhile. An empty one still gets
+    /// the page as before: on the desktop past five seconds or at the first compile, on the iPad at the first compile
+    /// only. Whether the meeting has something in it is asked only when the page would show, and not again once it
+    /// stepped aside.
+    #[test]
+    fn the_model_getting_ready_never_covers_a_meeting_with_something_in_it() {
+        use std::cell::Cell;
+        use std::time::{Duration, Instant};
+        let wait = |first_time: bool, slow: bool| super::Preparing {
+            started: if slow { Instant::now() - super::PREPARING_PAGE_AFTER - Duration::from_secs(1) } else { Instant::now() },
+            first_time,
+            done: 0,
+            total: 0,
+            dismissed: false,
+        };
+        // (iPad, first compile, past five seconds) → whether an empty meeting gets the page.
+        for (ipad, first_time, slow, page) in [
+            (false, false, false, false),
+            (false, false, true, true),
+            (false, true, false, true),
+            (true, false, false, false),
+            (true, false, true, false),
+            (true, true, false, true),
+            (true, true, true, true),
+        ] {
+            let p = wait(first_time, slow);
+            assert_eq!(p.covers_on(ipad, || false), page, "ipad {ipad}, first {first_time}, slow {slow}");
+            assert!(!p.covers_on(ipad, || true), "never over something: ipad {ipad}, first {first_time}, slow {slow}");
+        }
+        // Asked only when the page would show.
+        let asked = Cell::new(0);
+        assert!(!wait(false, false).covers_on(false, || {
+            asked.set(asked.get() + 1);
+            false
+        }));
+        assert_eq!(asked.get(), 0);
+        // Something in it once: not again, on either, until this start ends; and not asked again.
+        for ipad in [false, true] {
+            let mut p = wait(true, true);
+            p.step_aside_for(|| false);
+            assert!(p.covers_on(ipad, || false), "nothing in it: as before");
+            p.step_aside_for(|| true);
+            assert!(!p.covers_on(ipad, || false), "stepped aside, even emptied");
+            p.step_aside_for(|| panic!("not asked again"));
+            // A new start of the model is a new wait.
+            assert!(wait(true, true).covers_on(ipad, || false));
+        }
+        // Carry on, as before.
+        let mut chosen = wait(true, true);
+        chosen.dismissed = true;
+        assert!(!chosen.covers_on(false, || false) && !chosen.covers_on(true, || false));
+        chosen.step_aside_for(|| panic!("not asked after Carry on"));
     }
 
     /// Each tab of the settings page, and a scene's own page, scrolls by itself: none shares another's place.
