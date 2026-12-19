@@ -1126,12 +1126,13 @@ fn only_when_or_where(label: &str) -> bool {
     place || (time_said && compact(&rest).is_empty())
 }
 
-/// Preserve the existing action when a partial update comes back as a short replacement label.
 /// A group the line names ("…都是安全保障，记在同一个主题下") whose members the board shows in different ways: a box
 /// of a diagram is framed, a topic boxed on its own, a line of text shows nothing (board_layout::group_shows). Drawn,
-/// it frames one of them and reads as if the rest were not in it. In its place, the clause of the line that names
-/// the group, as said, as a note; nothing on the board is moved, joined or grouped. A group whose members all show
-/// alike, one the line does not name, or a clause that cannot be written whole, is left as the model wrote it.
+/// it frames one of them and reads as if the rest were not in it. Nor can a group of lines of text alone be seen at
+/// all: the line's grouping, and anything else the model put in it, would be on the board unseen. In its place, the
+/// clause of the line that names the group, as said, as a note, once however often it is grouped; nothing on the
+/// board is moved, joined or grouped, and the rest of the reply stays. A group whose members all show it, one the
+/// line does not name, or a clause that cannot be written whole, is left as the model wrote it.
 fn visible_groups(ops: &str, said: &str, graph: &Graph) -> String {
     use alcyo_board::board_layout::{is_diagram, is_head};
     if !ops.lines().any(|line| line.trim_start().starts_with("G ")) {
@@ -1140,6 +1141,7 @@ fn visible_groups(ops: &str, said: &str, graph: &Graph) -> String {
     let mut after = graph.clone();
     after.apply(&parse_ops(ops));
     let written = |text: &str| ops.lines().chain(graph.nodes.iter().map(|n| n.label.as_str())).any(|other| compact(other).contains(&compact(text)));
+    let mut noted: Vec<String> = vec![];
     ops.lines()
         .filter_map(|line| {
             let Some(Op::G(name, _)) = parse_ops(line.trim_start()).pop() else { return Some(line.to_string()) };
@@ -1148,8 +1150,14 @@ fn visible_groups(ops: &str, said: &str, graph: &Graph) -> String {
             looks.sort_unstable();
             looks.dedup();
             let named = clauses(said).into_iter().find(|clause| compact(clause).contains(&compact(&name))).and_then(atomic);
+            // Shown in part, or not at all: every member a line of text.
+            let unseen = looks.len() > 1 || looks == [2];
             match named {
-                Some(clause) if looks.len() > 1 => (!written(&clause)).then(|| format!("N 「{clause}」")),
+                Some(clause) if unseen => {
+                    let new = !written(&clause) && !noted.iter().any(|n| compact(n) == compact(&clause));
+                    noted.push(clause.clone());
+                    new.then(|| format!("N 「{clause}」"))
+                }
                 _ => Some(line.to_string()),
             }
         })
@@ -1157,6 +1165,7 @@ fn visible_groups(ops: &str, said: &str, graph: &Graph) -> String {
         .join("\n")
 }
 
+/// Preserve the existing action when a partial update comes back as a short replacement label.
 fn keep_action_details(ops: &str, said: &str, graph: &Graph) -> String {
     let words = said.to_ascii_lowercase();
     // Only words that say the rest stays: "还是" as often means "rather" ("还是改成周五小王来做吧"), and "改" opens
@@ -3557,8 +3566,6 @@ mod tests {
         assert!(grounded_attachments("F n1 「总价：40元」", "合计40元\nN 「乱写」", &none).is_empty());
     }
 
-    /// A plan said as a condition that the model asked as a question keeps the condition as said, negation and all;
-    /// a question still open, a real question and a question about something else do not change.
     /// A group the line names over a topic, a box of a diagram and a line of text would frame only the box: the
     /// clause that names it is written instead, and nothing is grouped. A group that shows alike is kept.
     #[test]
@@ -3572,6 +3579,37 @@ mod tests {
         }
     }
 
+    /// A group the line names whose members are all lines of text shows nothing on the board: the clause that names
+    /// it is written instead, once, and the rest of the reply kept. Not where the line does not name it, nor a group
+    /// of topics, which shows.
+    #[test]
+    fn a_group_of_lines_of_text_is_written_as_said() {
+        let mut g = Graph::default();
+        let items: String = (2..=14).map(|i| format!("L n1 「第{i}项」\n")).collect();
+        g.apply(&parse_ops(&format!("T 「周末徒步」\n{items}T 「装备」\nT 「路线」")));
+        assert!(["n4", "n12", "n13", "n14"].iter().all(|id| g.nodes.iter().any(|n| n.id == *id && n.kind == Kind::Item)));
+        let said = "最后确认一下，出发前的设备检查和返程点名都是安全保障，即在同一个主题下。";
+        let ops = "G 「安全保障」 n4 n12 n13 n14\nK n4 「设备检查」\nK n13 「返程点名」";
+        let written = "N 「出发前的设备检查和返程点名都是安全保障」\nK n4 「设备检查」\nK n13 「返程点名」";
+        assert_eq!(visible_groups(ops, said, &g), written);
+        // Grouped twice in one reply: written once.
+        assert_eq!(visible_groups(&format!("G 「安全保障」 n4 n12\n{ops}"), said, &g), written);
+        // Said again once it is on the board: not written again, the rest kept.
+        let mut after = g.clone();
+        after.apply(&parse_ops(written));
+        assert_eq!(visible_groups(ops, said, &after), "K n4 「设备检查」\nK n13 「返程点名」");
+        // Not named, not said whole, or a group that shows: as the model wrote it.
+        for (ops, said) in [
+            (ops, "这几项放一起。"),
+            (ops, "出发前的设备检查和返程点名都是「安全保障」。"),
+            ("G 「准备工作」 n15 n16", "装备和路线都是准备工作，放在同一个主题下。"),
+        ] {
+            assert_eq!(visible_groups(ops, said, &g), ops, "{said}");
+        }
+    }
+
+    /// A plan said as a condition that the model asked as a question keeps the condition as said, negation and all;
+    /// a question still open, a real question and a question about something else do not change.
     #[test]
     fn a_condition_said_is_kept_rather_than_asked() {
         let said = "如果下雨活动就延期，周六下午三点在群里通知大家。";
