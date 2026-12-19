@@ -29,8 +29,9 @@
 # would; its corner within 4 points after), the button read from where the window is: a dark box that size, there,
 # labelled, seen alike twice, within 4 minutes; then clicked once, never again. The import must start within a
 # minute, say done, every line heard drawn and none failed, waiting or unheard, and the meeting unchanged for 20
-# seconds; then the window gets WM_DELETE_WINDOW and the program, its model server and all they started must be gone. Started again with --open <the meeting>, closed
-# the same way after 45 seconds, the meeting must be as it was and its transcript to be seen beside the board.
+# seconds; then the window gets WM_DELETE_WINDOW and the program, its model server and all they started must be
+# gone. Started again with --open <the meeting>, closed the same way after 45 seconds, the meeting must be as it was
+# and its transcript to be seen beside the board.
 # Throughout: resident memory and CPU time of all of it, read once a second, under their limits; the run within its
 # time. One meeting imported and no other with lines, its recording there and read to its end by ffmpeg, 30 to 33
 # seconds; the WAV given unchanged; the pack and the choice unchanged; no model or large file come; within 300 MB.
