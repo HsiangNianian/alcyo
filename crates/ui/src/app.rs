@@ -16172,6 +16172,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 if !cfg!(target_os = "ios") {
                     cx.observe_window_activation(window, |this: &mut Workbench, window, cx| this.main_activation(window.is_window_active(), cx)).detach();
                 }
+                // The meeting on screen as `show` gives it: a new, empty one in the scene last chosen (scenes_ui.rs).
+                workbench.launched(scripted);
                 if workbench.panel == Panel::Diagnostics {
                     workbench.diag_opened(cx);
                 }
