@@ -722,9 +722,34 @@ pub(crate) fn keep_circled(pointed: &mut Vec<String>, ipad: bool) {
     }
 }
 
+/// Whether a new stroke of the circle starts afresh, what was circled let go: on the iPad, one circle at a time with its
+/// card, unless Add to selection was tapped, when the next circle adds to it. On the desktop circles always add up.
+pub(crate) fn circle_starts_afresh(ipad: bool, adding: bool) -> bool {
+    ipad && !adding
+}
+
+/// A closed circle takes in `inside` (what has its middle in it, in board order): each not taken already, after what
+/// was. True when the circle is kept: always, but when adding to a selection, where one that took in nothing new
+/// (drawn round nothing, or round only what was taken) leaves the selection and its circles just as they were.
+pub(crate) fn take_in(pointed: &mut Vec<String>, inside: impl IntoIterator<Item = String>, adding: bool) -> bool {
+    let before = pointed.len();
+    for id in inside {
+        if !pointed.contains(&id) {
+            pointed.push(id);
+        }
+    }
+    !adding || pointed.len() > before
+}
+
+/// Whether Add to selection may be tapped: not while speech for the circle is arriving or its command being done
+/// (`command_busy`), nor while a request or a topic's name is typed over it (`typing`). What it acts on stays put.
+pub(crate) fn may_add(command_busy: bool, typing: bool) -> bool {
+    !command_busy && !typing
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{asks_again, hears_voice, host_of, keep_circled, line_takes_circle, model_may_take, read_here, still_holds, voice_hears_draft, voice_may_change, voice_takes, VoiceTake};
+    use super::{asks_again, circle_starts_afresh, hears_voice, host_of, keep_circled, may_add, take_in, line_takes_circle, model_may_take, read_here, still_holds, voice_hears_draft, voice_may_change, voice_takes, VoiceTake};
 
     /// A change of the circle's field that leaves its words as they were, to the letter (the iPad's Return, a line
     /// break the field drops after its Enter), keeps what was made for them; any change, a space, a letter, a word
@@ -982,11 +1007,85 @@ mod tests {
         assert!(!board_gets_keys(false, true, true));
     }
 
+    /// The iPad's whole board of nine, 1, 2, 3 and 7 to be made one topic, 4 to 6 between them and the card over 7: circled
+    /// 1 to 3, Add to selection, then 7 alone. Each step as `Ink` takes it: a stroke begun (`circle_starts_afresh`), a
+    /// circle closed (`take_in`); `adding` goes when a circle closes, or is cancelled, and the card is back.
+    #[test]
+    fn add_to_selection_adds_the_next_circle_and_only_it() {
+        struct Board {
+            pointed: Vec<String>,
+            loops: usize,
+            adding: bool,
+        }
+        impl Board {
+            fn down(&mut self) {
+                if circle_starts_afresh(true, self.adding) {
+                    self.pointed.clear();
+                    self.loops = 0;
+                }
+            }
+            fn circle(&mut self, inside: &[&str]) {
+                self.down();
+                let adding = std::mem::take(&mut self.adding);
+                if take_in(&mut self.pointed, inside.iter().map(|s| s.to_string()), adding) {
+                    self.loops += 1;
+                }
+            }
+            fn ids(&self) -> Vec<&str> {
+                self.pointed.iter().map(String::as_str).collect()
+            }
+        }
+        let mut b = Board { pointed: vec![], loops: 0, adding: false };
+        b.circle(&["n1", "n2", "n3"]);
+        assert_eq!((b.ids(), b.loops), (vec!["n1", "n2", "n3"], 1));
+        b.adding = true;
+        b.circle(&["n7"]);
+        assert_eq!((b.ids(), b.loops, b.adding), (vec!["n1", "n2", "n3", "n7"], 2, false), "added, the card back with four");
+        // Round what is taken and one more: that one only, once.
+        b.adding = true;
+        b.circle(&["n3", "n7", "n8"]);
+        assert_eq!((b.ids(), b.loops), (vec!["n1", "n2", "n3", "n7", "n8"], 3));
+        // Round nothing, or only what is taken: the selection and its circles as they were, the card back.
+        for inside in [&[][..], &["n1", "n8"][..]] {
+            b.adding = true;
+            b.circle(inside);
+            assert_eq!((b.ids(), b.loops, b.adding), (vec!["n1", "n2", "n3", "n7", "n8"], 3, false), "{inside:?}");
+        }
+        // A stroke taken over by two fingers (`drop_stroke`) closes nothing: still adding, nothing lost; Cancel goes back.
+        b.adding = true;
+        b.down();
+        assert_eq!((b.ids().len(), b.loops, b.adding), (5, 3, true));
+        b.adding = false;
+        assert_eq!((b.ids().len(), b.loops), (5, 3), "cancelled: the card back as it was");
+        // Without Add to selection a new circle replaces, as before.
+        b.circle(&["n5"]);
+        assert_eq!((b.ids(), b.loops), (vec!["n5"], 1));
+        b.circle(&[]);
+        assert_eq!((b.ids(), b.loops), (Vec::<&str>::new(), 1), "a new empty circle on the iPad, as before");
+        // The desktop: circles add up as before, Add to selection or not.
+        assert!(!circle_starts_afresh(false, false) && !circle_starts_afresh(false, true));
+        let mut desk = vec!["a".to_string()];
+        assert!(take_in(&mut desk, ["a".to_string(), "b".to_string()], false));
+        assert!(take_in(&mut desk, Vec::<String>::new(), false), "kept, round nothing, as before");
+        assert_eq!(desk, ["a", "b"]);
+    }
+
+    /// Add to selection waits for speech being heard or done over the circle and for a request or name being typed:
+    /// it never changes what they act on under them.
+    #[test]
+    fn add_to_selection_waits_for_speech_and_typing() {
+        assert!(may_add(false, false));
+        assert!(!may_add(true, false), "a command arriving or being done");
+        assert!(!may_add(false, true), "a request or one topic's name typed");
+        assert!(!may_add(true, true));
+    }
+
     #[test]
     fn every_phrase_is_said() {
         for key in [
             "circle-edit-placeholder", "circle-edit-open", "circle-edit-send", "circle-edit-apply", "circle-edit-asking", "circle-edit-preview", "circle-edit-changed", "circle-edit-use-button",
             "circle-edit-not-understood", "circle-edit-no-model", "circle-edit-nothing", "circle-edit-outside", "circle-edit-rename-one", "ipad-circle-voice", "ipad-rename", "ipad-circle-things", "join-unsupported",
+            "ipad-circle-add", "ipad-circle-adding",
         ] {
             assert_ne!(crate::i18n::t(key), key, "{key}");
         }
