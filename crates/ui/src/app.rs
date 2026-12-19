@@ -2650,7 +2650,36 @@ fn update_chip(state: &UpdateState, install_failed: bool) -> Option<(String, Chi
 enum UpdateEvent {
     Checked(Result<Option<Release>, String>),
     Progress(Progress),
-    Installed(Result<(), String>),
+    Installed(Result<(), (UpdateStage, String)>),
+}
+
+/// Where an update failed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum UpdateStage {
+    Check,
+    Download,
+    Install,
+    Start,
+}
+
+/// What a failed update (of `size` bytes) says in Settings › About, in the interface's language, with what to do next;
+/// never the error's own words, which carry addresses and paths. A download said to go on from where it stopped, or
+/// to have been discarded, only where the error says so, and the first only with something kept ("stopped at 0 of"
+/// is nothing).
+fn update_trouble(stage: UpdateStage, error: &str, size: u64) -> String {
+    let error = error.to_lowercase();
+    let kept = error.split_once("stopped at ").and_then(|(_, rest)| rest.split(' ').next()?.parse::<u64>().ok()).is_some_and(|bytes| bytes > 0);
+    match stage {
+        UpdateStage::Check => t("update-check-failed").to_string(),
+        UpdateStage::Download if error.contains("not enough disk space") => ta!("update-no-space", size = crate::storage::human(size)),
+        UpdateStage::Download if error.contains("failed verification") => t("update-discarded").to_string(),
+        UpdateStage::Download if kept && error.contains("next attempt continues") => t("update-download-stopped").to_string(),
+        UpdateStage::Download => t("update-download-failed").to_string(),
+        UpdateStage::Install if error.contains("not signed by alcyo") => t("update-not-signed").to_string(),
+        UpdateStage::Install if error.contains("cannot be written to") => t("update-not-writable").to_string(),
+        UpdateStage::Install => t("update-install-failed").to_string(),
+        UpdateStage::Start => t("update-start-failed").to_string(),
+    }
 }
 
 /// A model being downloaded.
@@ -5969,7 +5998,7 @@ impl Workbench {
                 UpdateEvent::Checked(Ok(None)) => self.update = UpdateState::UpToDate,
                 // A check nobody asked for stays quiet: being offline is not worth a message.
                 UpdateEvent::Checked(Err(_)) if self.silent_check => self.update = UpdateState::Idle,
-                UpdateEvent::Checked(Err(error)) => self.update = UpdateState::Failed(error),
+                UpdateEvent::Checked(Err(error)) => self.update = UpdateState::Failed(update_trouble(UpdateStage::Check, &error, 0)),
                 UpdateEvent::Progress(p) => {
                     if let UpdateState::Installing { progress, .. } = &mut self.update {
                         *progress = Some(p);
@@ -5980,8 +6009,9 @@ impl Workbench {
                         self.update = UpdateState::ReadyToRestart(release.clone());
                     }
                 }
-                UpdateEvent::Installed(Err(error)) => {
-                    self.update = UpdateState::Failed(error);
+                UpdateEvent::Installed(Err((stage, error))) => {
+                    let size = if let UpdateState::Installing { release, .. } = &self.update { release.size } else { 0 };
+                    self.update = UpdateState::Failed(update_trouble(stage, &error, size));
                     self.update_install_failed = true;
                 }
             }
@@ -6007,14 +6037,15 @@ impl Workbench {
             let result = alcyo_update::fetch(&package, &dir, &cancel, &mut |p| {
                 let _ = progress.send(UpdateEvent::Progress(p));
             })
+            .map_err(|e| (UpdateStage::Download, format!("{e:#}")))
             .and_then(|archive| {
-                let archive = archive.context("the download was cancelled")?;
-                let installed = alcyo_update::install(&archive, &package, &prefix);
+                let archive = archive.ok_or((UpdateStage::Download, String::from("the download was cancelled")))?;
+                let installed = alcyo_update::install(&archive, &package, &prefix).map_err(|e| (UpdateStage::Install, format!("{e:#}")));
                 // Used or rejected, this package is finished with; a bad one must not be reused.
                 let _ = std::fs::remove_file(&archive);
                 installed
             });
-            let _ = tx.send(UpdateEvent::Installed(result.map_err(|e| format!("{e:#}"))));
+            let _ = tx.send(UpdateEvent::Installed(result));
         });
         self.update_events = Some(rx);
         self.update = UpdateState::Installing { release, progress: None };
@@ -6031,7 +6062,7 @@ impl Workbench {
         match std::process::Command::new(alcyo_update::program(&prefix)).spawn() {
             Ok(_) => cx.quit(),
             Err(e) => {
-                self.update = UpdateState::Failed(crate::ta!("could-not-start-the-new", error = format!("{e}")));
+                self.update = UpdateState::Failed(update_trouble(UpdateStage::Start, &e.to_string(), 0));
                 self.update_install_failed = true;
             }
         }
@@ -12290,7 +12321,11 @@ impl Workbench {
             // The update, from its offer to the restart, in one place: a narrow window cuts its words short rather
             // than the buttons beside it.
             .when_some(update_chip(&self.update, self.update_install_failed), |d, (label, action)| {
-                let chip = Quiet::new("update-chip").outline().label(label).disabled(action == ChipAction::Wait);
+                // Under way: words, not a button greyed out, plain enough to read and nothing to press.
+                if action == ChipAction::Wait {
+                    return d.child(div().flex_shrink(1.).min_w_0().max_w(px(200.)).overflow_hidden().whitespace_nowrap().text_ellipsis().px_2().text_small().text_color(rgb(pal().muted)).child(label));
+                }
+                let chip = Quiet::new("update-chip").outline().label(label);
                 let chip = match action {
                     ChipAction::Wait => chip,
                     ChipAction::Details => chip.tooltip(t("update-failed-tip").to_string()).on_click(cx.listener(|this, _, _, cx| {
@@ -13733,12 +13768,15 @@ impl Workbench {
                     UpdateState::Idle => button("check-update", t("check-for-updates")).on_click(cx.listener(|this, _, _, cx| { this.check_for_update(); cx.notify(); })).into_any_element(),
                     UpdateState::Checking => div().text_ui().text_color(rgb(pal().muted)).child(t("checking")).into_any_element(),
                     UpdateState::UpToDate => div().flex().items_center().gap_2().child(div().text_ui().text_color(rgb(pal().muted)).child(t("up-to-date"))).child(button("check-update", t("check-again")).on_click(cx.listener(|this, _, _, cx| { this.check_for_update(); cx.notify(); }))).into_any_element(),
-                    UpdateState::Available(release) => Quiet::new("install-update").solid().label(format!("{} {} · {}", t("install"), release.version, gigabytes(release.size))).on_click(cx.listener(|this, _, _, cx| this.install_update(cx))).into_any_element(),
+                    UpdateState::Available(release) => Quiet::new("install-update").solid().label(format!("{} {} · {}", t("install"), release.version, crate::storage::human(release.size))).on_click(cx.listener(|this, _, _, cx| this.install_update(cx))).into_any_element(),
                     UpdateState::Installing { release, progress } => {
-                        let text = progress.as_ref().map_or(t("starting").to_string(), |p| {
-                            if p.done >= p.total { t("verifying-and-installing").to_string() } else { format!("{} / {}", gigabytes(p.done), gigabytes(p.total)) }
-                        });
-                        let fraction = progress.as_ref().map_or(0.0, |p| p.done as f32 / p.total.max(1) as f32);
+                        let text = match progress {
+                            Some(p) if p.total == 0 => t("starting").to_string(),
+                            Some(p) if p.done >= p.total => t("verifying-and-installing").to_string(),
+                            Some(p) => format!("{} / {}", crate::storage::human(p.done), crate::storage::human(p.total)),
+                            None => t("starting").to_string(),
+                        };
+                        let fraction = progress.as_ref().filter(|p| p.total > 0).map_or(0.0, |p| (p.done as f32 / p.total as f32).clamp(0.0, 1.0));
                         div().w(px(200.)).flex().flex_col().gap_1()
                             .child(div().text_small().child(format!("{} {text}", release.version)))
                             .child(div().h(px(4.)).w_full().rounded(px(2.)).bg(rgb(pal().track)).child(div().h_full().rounded(px(2.)).w(gpui_kit::relative(fraction)).bg(rgb(pal().strong))))
@@ -15890,6 +15928,39 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// A failed update says, in the interface's language, what happened and what to do, never the error's words
+    /// (addresses, paths, the system's); going on from where it stopped, or discarded, only where the error says so.
+    #[test]
+    fn a_failed_update_says_what_happened_in_its_own_words() {
+        use super::{update_trouble, UpdateStage};
+        let url = "https://example.invalid/alcyo-0.37.2.tar.gz";
+        let said = [
+            update_trouble(UpdateStage::Check, &format!("could not reach the update server: {url}: timed out"), 0),
+            update_trouble(UpdateStage::Download, "Not enough disk space for Alcyo: it needs 0.0 GB and 0.0 GB is free.", 10 * 1024 * 1024),
+            update_trouble(UpdateStage::Download, "Alcyo failed verification and was discarded. Please try again.", 1),
+            update_trouble(UpdateStage::Download, &format!("Alcyo stopped at 5 of 10 bytes; the next attempt continues from there: GitHub: {url}"), 1),
+            update_trouble(UpdateStage::Download, &format!("all download sources failed: {url}"), 1),
+            update_trouble(UpdateStage::Install, "this update is not signed by Alcyo, so it was not installed", 1),
+            update_trouble(UpdateStage::Install, "/opt/alcyo cannot be written to. Install the update the way this copy was installed.", 1),
+            update_trouble(UpdateStage::Install, "the new version failed its self-check, so it was not installed", 1),
+            update_trouble(UpdateStage::Start, "No such file or directory (os error 2)", 0),
+        ];
+        let keys = ["update-check-failed", "update-no-space", "update-discarded", "update-download-stopped", "update-download-failed", "update-not-signed", "update-not-writable", "update-install-failed", "update-start-failed"];
+        for (text, key) in said.iter().zip(keys) {
+            assert!(!text.contains("http") && !text.contains("/opt") && !text.contains("os error") && !text.contains("GitHub"), "{key}: {text}");
+            if key != "update-no-space" {
+                assert_eq!(text, super::t(key), "{key}");
+            }
+        }
+        assert!(said[1].contains("10 MB"), "the size as Settings says sizes: {}", said[1]);
+        // A server's 503 before any byte came: nothing kept to go on from.
+        let none = update_trouble(UpdateStage::Download, &format!("Alcyo stopped at 0 of 10485760 bytes; the next attempt continues from there: GitHub: {url}: status code 503"), 1);
+        assert_eq!(none, super::t("update-download-failed"));
+        // Only a download that says so goes on from where it stopped, or was discarded.
+        assert_ne!(said[4], said[3]);
+        assert_ne!(said[4], said[2]);
+    }
+
     /// The title bar's update chip stays from the offer to the restart, with the download's percent, never
     /// clickable while it works; a failed install or restart leads to the details, a failed check shows nothing.
     #[test]
