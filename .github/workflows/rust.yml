@@ -402,6 +402,37 @@ jobs:
               return total >> 20
 
 
+          def drawing_of(lines):
+              # As the product counts them (crates/meetings edit.rs, live.rs): a line typed by hand is never the model's;
+              # one is done once it has its time (ms), all of a merged batch alike though only its last keeps the ops;
+              # waiting while it has none; failed when it says so or names why (boardFailure).
+              model = [l for l in lines if not l.get("manual")]
+              return {
+                  "lines": len(lines),
+                  "manual": len(lines) - len(model),
+                  "settled": sum(1 for l in model if l.get("ms") is not None),
+                  "waiting": sum(1 for l in model if l.get("ms") is None),
+                  "with_ops": sum(1 for l in model if isinstance(l.get("ops"), str) and l["ops"].strip()),
+                  "failed": sum(1 for l in model if l.get("failed") is True or l.get("boardFailure") not in (None, "")),
+              }
+
+
+          def files_of(tops, skip_inode):
+              # What the run left in its folders, by kind: how many and how big, nothing named; the linked model aside.
+              kinds = {}
+              for top in tops:
+                  for d, _, names in os.walk(top):
+                      for n in names:
+                          st = os.lstat(os.path.join(d, n))
+                          if (st.st_dev, st.st_ino) == skip_inode:
+                              continue
+                          ext = os.path.splitext(n)[1].lower()
+                          kind = {".json": "json", ".gguf": "model", ".onnx": "speech-model", ".bin": "speech-model", ".wav": "audio", ".m4a": "audio", ".log": "log", ".png": "image", ".jpg": "image"}.get(ext, "other")
+                          count, size = kinds.get(kind, (0, 0))
+                          kinds[kind] = (count + 1, size + st.st_size)
+              return {k: {"files": c, "mb": round(b / 1048576, 1)} for k, (c, b) in sorted(kinds.items())}
+
+
           def board_of(meeting):
               graph = meeting.get("graph")
               if not isinstance(graph, dict):
@@ -483,8 +514,12 @@ jobs:
               # The checkout the program reads its case from: only this case, as given.
               checkout = os.path.join(root, "checkout")
               data, config = os.path.join(root, "data"), os.path.join(root, "config")
-              for d in (os.path.join(checkout, "eval"), os.path.join(data, "models"), config):
+              for d in (os.path.join(checkout, "eval"), os.path.join(data, "models", "voice"), config):
                   os.makedirs(d)
+              # Voice packs chosen already, none: the model placed below would otherwise read as an earlier version's
+              # and have every pack fetched back (crates/models voice/mod.rs, Choice, packs.json). Nothing is heard here.
+              with open(os.path.join(data, "models", "voice", "packs.json"), "w", encoding="utf-8") as f:
+                  json.dump({"wanted": [], "decided": True, "restoring": [], "told": True}, f)
               with open(os.path.join(checkout, "eval", "cases.json"), "w", encoding="utf-8") as f:
                   json.dump([{"id": case_id, "name": case.get("name", ""), "turns": given}], f, ensure_ascii=False)
               # The model where the app keeps the one it downloaded, linked, not copied; read only.
@@ -671,9 +706,14 @@ jobs:
               result["input_as_given"] = texts == expected
               if not result["input_as_given"]:
                   result["why"].append("input-not-as-given")
-              result["waiting_to_draw"] = sum(1 for l in lines if not l.get("ops"))
+              # Every line the model's and done: none waiting, none failed; the ops counted, not waited on (a merged
+              # batch keeps them on its last line).
+              result["drawing"] = drawing_of(lines)
+              result["waiting_to_draw"] = result["drawing"]["waiting"]
               if result["waiting_to_draw"]:
                   result["why"].append("lines-not-drawn")
+              if result["drawing"]["failed"]:
+                  result["why"].append("lines-failed")
               nodes, edges = board_of(m)
               result["nodes"] = len(nodes)
               result["edges"] = len(edges)
@@ -700,6 +740,12 @@ jobs:
               # No model came meanwhile, nor anything large kept, but the one linked there; within its room.
               large = sum(1 for top in (data, config) for d, _, names in os.walk(top) for n in names if (n.endswith(".gguf") or os.path.getsize(os.path.join(d, n)) > 50 << 20) and (os.stat(os.path.join(d, n)).st_dev, os.stat(os.path.join(d, n)).st_ino) != model_inode)
               result["data_mb"] = du_mb(data, model_inode) + du_mb(config, model_inode)
+              result["files"] = files_of((data, config), model_inode)
+              try:
+                  choice = json.load(open(os.path.join(data, "models", "voice", "packs.json"), encoding="utf-8"))
+              except (OSError, ValueError):
+                  choice = {}
+              result["voice_packs_wanted"] = choice.get("wanted") if isinstance(choice, dict) else None
               if large:
                   result["why"].append("a-model-or-large-file-kept")
               if result["data_mb"] > DATA_MB:
@@ -778,8 +824,8 @@ jobs:
               for case, c in cases.items():
                   for way, r in (("lines", c["lines"]), ("one text", c["one_text"])):
                       t, mem = r.get("timing", {}), r.get("memory")
-                      f.write("%s [%s] %s nodes=%s waiting=%s first_ops_s=%s first_ink_ms=%s last_done_ms=%s secs=%s memory_peak_mb=%s ports=%s port_18765_connections=%s left_behind=%s missing=%d%s\n" % (
-                          case, way, "ok" if r.get("ok") else "FAILED", r.get("nodes"), r.get("waiting_to_draw"), t.get("first_ops_s"), t.get("first_ink_ms"), t.get("last_done_ms"), r.get("secs"),
+                      f.write("%s [%s] %s nodes=%s waiting=%s settled=%s ops_lines=%s failed=%s first_ops_s=%s first_ink_ms=%s last_done_ms=%s secs=%s memory_peak_mb=%s ports=%s port_18765_connections=%s left_behind=%s missing=%d%s\n" % (
+                          case, way, "ok" if r.get("ok") else "FAILED", r.get("nodes"), r.get("waiting_to_draw"), (r.get("drawing") or {}).get("settled"), (r.get("drawing") or {}).get("with_ops"), (r.get("drawing") or {}).get("failed"), t.get("first_ops_s"), t.get("first_ink_ms"), t.get("last_done_ms"), r.get("secs"),
                           mem.get("peak_mb") if isinstance(mem, dict) else "not-observed", r.get("model_server_ports"), (r.get("port_18765") or {}).get("connections_seen"), (r.get("left_behind") or {}).get("processes"),
                           len(missing(r)), "" if r.get("ok") else " why=" + ",".join(r.get("why", []))))
                   d = c["differences"]
