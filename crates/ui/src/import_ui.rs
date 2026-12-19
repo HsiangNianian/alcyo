@@ -220,16 +220,16 @@ pub(super) fn pack_to_offer(languages: &[&str]) -> (&'static str, Pack) {
     LANGUAGES.iter().filter(|(id, ..)| languages.contains(id)).find_map(|(_, label, pack)| pack.map(|pack| (*label, pack))).unwrap_or(chinese)
 }
 
-/// How the audio crate begins its error for a recording it cannot read (crates/audio/src/file.rs): its format not
-/// recognised, no sound track, no sample rate, or a kind of sound it has no decoder for. The import keeps that error as
-/// the whole message (`{e:#}`), so it is known only by how it starts; anything else (a file not opened, a break while
-/// reading, a model, a stop, a part missing) is not this and is said as it was.
+/// How the audio crate says a recording it cannot read (crates/audio/src/file.rs): its format not recognised, no sound
+/// track, no sample rate, or a kind of sound it has no decoder for. The import keeps that error as the whole message
+/// (`{e:#}`): the phrase alone, or the phrase and its cause after ": ". Anything else (a file not opened, a break while
+/// reading, a model, a stop, a part missing, other words that only begin alike) is not this and is said as it was.
 const UNREADABLE_RECORDING: [&str; 4] = ["reading the recording's format", "no sound in the file", "the file does not say its sample rate", "this kind of sound cannot be read"];
 
 /// Whether an import failed because its recording could not be read at all, from the error as kept.
 pub(super) fn unreadable_recording(error: &str) -> bool {
-    let error = error.trim_start();
-    UNREADABLE_RECORDING.iter().any(|known| error.starts_with(known))
+    let error = error.trim();
+    UNREADABLE_RECORDING.iter().any(|known| error.strip_prefix(known).is_some_and(|rest| rest.is_empty() || rest.starts_with(": ")))
 }
 
 /// An import's error as it is shown, in the interface's language as it is now: a recording that could not be read says
@@ -2560,7 +2560,7 @@ mod tests {
         for error in [
             "reading the recording's format: unsupported feature: core (probe): no suitable format reader found",
             "reading the recording's format: malformed stream: riff: invalid riff form",
-            "  no sound in the file",
+            "  no sound in the file\n",
             "the file does not say its sample rate",
             "this kind of sound cannot be read: unsupported codec: core (codec):unsupported codec",
             "reading the recording's format: unsupported feature: core (probe): no suitable form…",
@@ -2576,6 +2576,8 @@ mod tests {
             "the import stopped unexpectedly",
             "the board model did not start: out of memory",
             "a stretch could not be heard: no sound in the file",
+            "no sound in the filename",
+            "reading the recording's format settings failed",
             "",
         ] {
             assert!(!unreadable_recording(error), "{error}");

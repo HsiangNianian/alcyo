@@ -275,6 +275,7 @@ could-not-be-read-and = Não foi possível ler, e o arquivo foi deixado como est
 lib-import-failed = Falha ao importar
 lib-import-failed-why = Falha ao importar: { $error }
 import-recording-unreadable = não foi possível ler a gravação. Verifique se ela toca ou converta-a para WAV e tente de novo.
+imp-failed = Não foi possível importar { $name }: { $error }
 delete-this-pinned-meeting = Excluir esta reunião fixada?
 unpin = Desafixar
 pin-to-the-top = Fixar no topo

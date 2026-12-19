@@ -448,14 +448,18 @@ mod tests {
         }
     }
 
-    /// A recording that could not be read is said in every language, not left to English.
+    /// A recording that could not be read is said in every language, not left to English; so is the notice it is said
+    /// in, with the file's name and why.
     #[test]
     fn the_unreadable_recording_is_said_in_every_language() {
-        let text = |source: &str| source.lines().find_map(|l| l.strip_prefix("import-recording-unreadable = ").map(str::to_string));
+        let text = |source: &str, id: &str| source.lines().find_map(|l| l.strip_prefix(&format!("{id} = ")).map(str::to_string));
         for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
-            assert!(text(source).is_some_and(|t| t.contains("WAV")), "{code}");
+            assert!(text(source, "import-recording-unreadable").is_some_and(|t| t.contains("WAV")), "{code}");
+            assert!(text(source, "imp-failed").is_some_and(|t| t.contains("{ $name }") && t.contains("{ $error }")), "{code}: imp-failed");
             if *code != "en" {
-                assert_ne!(text(source), text(SOURCES[ENGLISH]), "{code} is English");
+                for id in ["import-recording-unreadable", "imp-failed"] {
+                    assert_ne!(text(source, id), text(SOURCES[ENGLISH], id), "{code}: {id} is English");
+                }
             }
         }
     }
