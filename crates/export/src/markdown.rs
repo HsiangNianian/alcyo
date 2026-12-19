@@ -473,11 +473,8 @@ mod tests {
         assert_eq!(found, reviewed.len(), "every reviewed case is still in the frozen file");
     }
 
-    /// A heading the flow runs through is drawn in it, escaped as any box, and its items, note and mark stay under
-    /// its heading, once each; a heading joined only to a topic, and the arrow to the topic, stay links; a draft
-    /// arrow is in neither.
     /// A meeting exported another day says when it was and when the file was made, the meeting first, in the
-    /// meeting's language; the same minute, or one time alone, is the one line as before, with no word for what is not
+    /// headings' language; the same minute, or one time alone, is the one line as before, with no word for what is not
     /// there.
     #[test]
     fn a_meeting_exported_another_day_says_both_times() {
@@ -505,6 +502,9 @@ mod tests {
         assert_eq!(a.lines().skip(3).collect::<Vec<_>>(), b.lines().skip(3).collect::<Vec<_>>());
     }
 
+    /// A heading the flow runs through is drawn in it, escaped as any box, and its items, note and mark stay under
+    /// its heading, once each; a heading joined only to a topic, and the arrow to the topic, stay links; a draft
+    /// arrow is in neither.
     #[test]
     fn a_heading_the_flow_runs_through_is_drawn_in_it() {
         let mut g = Graph::default();
