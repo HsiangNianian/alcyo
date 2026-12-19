@@ -1014,15 +1014,18 @@ impl Workbench {
         let (hits, asking, ticket) = self.search.as_ref().map(|s| (s.hits.clone(), s.asking, s.ticket)).unwrap_or_default();
         // The words these results were found for, not what may be typed by the time one is tapped.
         let asked = self.search.as_ref().map(|s| s.asked.clone()).unwrap_or_default();
-        // Who said a transcript passage's first line, and when: read once for these results.
+        // Who said the line a transcript passage opens at, and when: read once for these results (a new query moves
+        // `ticket` on, so these never outlast the words they were found for).
         let key = ticket.wrapping_mul(1 << 20).wrapping_add(hits.len() as u64);
         if self.home.said.0 != key {
             let mut said = HashMap::new();
             let mut loaded: HashMap<String, Option<serde_json::Map<String, serde_json::Value>>> = HashMap::new();
             for found in &hits {
-                if let alcyo_search::Source::Transcript { first, .. } = found.source {
+                if let alcyo_search::Source::Transcript { first, last } = found.source {
                     let raw = loaded.entry(found.meeting.clone()).or_insert_with(|| self.store.as_ref().and_then(|s| s.load(&found.meeting).ok().flatten()).map(|l| l.raw));
-                    let line = raw.as_ref().and_then(|r| r.get("lines")).and_then(|l| l.get(first)).cloned();
+                    // Who said the line it opens at, and when: the one saying what was searched for (`said_line`).
+                    let lines = raw.as_ref().and_then(|r| r.get("lines")).and_then(|l| l.as_array());
+                    let line = lines.and_then(|lines| super::said_line(lines, first, last, &asked).and_then(|i| lines.get(i))).cloned();
                     let speaker = line.as_ref().and_then(|l| l["speaker"].as_str()).filter(|s| !s.is_empty()).map(str::to_string);
                     let ms = line.as_ref().and_then(|l| l["ms"].as_f64());
                     said.insert((found.meeting.clone(), first), (speaker, ms));

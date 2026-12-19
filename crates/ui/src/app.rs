@@ -3439,27 +3439,35 @@ pub(crate) enum ByMeaning {
     NoMemory,
 }
 
-/// The words of a found passage `first..=last` to open the transcript at: of its lines still there (not deleted or
-/// merged into another), the first holding what was searched for (`query`, whole or any word of two characters or
-/// more, ASCII letters in either case) as it reads now, else as it was heard before it was corrected; else, as when
-/// it was found by meaning and not by its words, the first of them. None when none of them is there, as for an index
+/// The words of a found passage `first..=last` to open the transcript at, of its lines still there (not deleted or
+/// merged into another), ASCII letters in either case: the first holding all that was searched for (`query`) as it
+/// reads now; else as it was heard before it was corrected; only then one holding any word of it of two characters
+/// or more, now and then as heard, so a short word on an earlier line does not win over the whole; else, as when it
+/// was found by meaning and not by its words, the first of them. None when none of them is there, as for an index
 /// older than the meeting: then no line is shown as found.
 fn said_line(lines: &[serde_json::Value], first: usize, last: usize, query: &str) -> Option<usize> {
     let query = query.trim().to_ascii_lowercase();
-    let mut terms: Vec<&str> = query.split_whitespace().filter(|w| w.chars().count() >= 2).collect();
-    terms.insert(0, query.as_str());
-    terms.retain(|w| !w.is_empty());
-    let holds = |text: &str| {
-        let text = text.to_ascii_lowercase();
-        terms.iter().any(|w| text.contains(w))
-    };
+    let words: Vec<&str> = query.split_whitespace().filter(|w| w.chars().count() >= 2).collect();
     let there: Vec<(usize, &serde_json::Value)> = alcyo_meetings::shown(lines).filter(|(i, _)| (first..=last).contains(i)).collect();
-    there
-        .iter()
-        .find(|(_, l)| holds(l["text"].as_str().unwrap_or_default()))
-        .or_else(|| there.iter().find(|(_, l)| alcyo_meetings::edit::heard(l).is_some_and(|(heard, _)| holds(heard))))
-        .or(there.first())
-        .map(|(i, _)| *i)
+    let now = |l: &serde_json::Value| Some(l["text"].as_str().unwrap_or_default().to_ascii_lowercase());
+    let heard = |l: &serde_json::Value| alcyo_meetings::edit::heard(l).map(|(heard, _)| heard.to_ascii_lowercase());
+    let whole = |text: &str| !query.is_empty() && text.contains(query.as_str());
+    let any = |text: &str| words.iter().any(|w| text.contains(w));
+    let find = |read: &dyn Fn(&serde_json::Value) -> Option<String>, holds: &dyn Fn(&str) -> bool| there.iter().find(|(_, l)| read(l).is_some_and(|t| holds(&t))).map(|(i, _)| *i);
+    find(&now, &whole).or_else(|| find(&heard, &whole)).or_else(|| find(&now, &any)).or_else(|| find(&heard, &any)).or(there.first().map(|(i, _)| *i))
+}
+
+/// The search box's words changed to `text`: they are asked for (once typing pauses), what was found for the old
+/// ones goes, and so does any answer still to come for them (`ticket` moves on now, not only when the new words are
+/// sent, so an answer arriving while typing pauses, or for words since cleared, is never taken for theirs).
+fn query_changed(asked: &mut String, hits: &mut Vec<alcyo_search::service::Found>, ticket: &mut u64, text: &str) -> bool {
+    if text == asked {
+        return false;
+    }
+    *asked = text.to_string();
+    hits.clear();
+    *ticket += 1;
+    true
 }
 
 /// What the search box finds, as its hint says: on the iPad's meetings page, what was said, by meaning or by the words
@@ -6344,8 +6352,7 @@ impl Workbench {
         if text == search.asked {
             return;
         }
-        search.asked = text.to_string();
-        search.hits.clear();
+        query_changed(&mut search.asked, &mut search.hits, &mut search.ticket, text);
         search.typed_at = (text.chars().count() >= 2).then(Instant::now);
         search.asking = search.typed_at.is_some();
     }
@@ -16130,6 +16137,32 @@ mod switch_tests {
         assert_eq!(said_line(&lines, 40, 60, "充电宝"), None);
         assert_eq!(said_line(&lines, 5, 1, "充电宝"), None);
         assert_eq!(said_line(&[], 0, 0, "充电宝"), None);
+        // All of it before a word of it: "API" on the first line does not win over "API 预案" on the fifth.
+        let lines: Vec<serde_json::Value> = ["API 已接入", "预案再议", "下周上线", "先测", "api 预案"].iter().map(|t| serde_json::json!({ "text": t })).collect();
+        assert_eq!(said_line(&lines, 0, 4, "API 预案"), Some(4));
+        let heard = vec![serde_json::json!({ "text": "API 已接入" }), serde_json::json!({ "text": "应急方案", "heard": { "text": "API 预案" } })];
+        assert_eq!(said_line(&heard, 0, 1, "API 预案"), Some(1), "all of it as heard before a word of it as it reads now");
+        assert_eq!(said_line(&lines, 0, 4, "API 方案"), Some(0), "no line with all of it: the first with a word of it");
+    }
+
+    /// New words in the search box drop what was found for the old and any answer still to come for them at once:
+    /// an answer to the old words arriving while typing pauses, or after the box is cleared or holds one character,
+    /// is not taken for the new; the same words again change nothing and ask nothing more.
+    #[test]
+    fn an_answer_to_old_words_is_not_taken_for_new_ones() {
+        use super::query_changed;
+        let (mut asked, mut hits, mut ticket) = (String::new(), vec![], 0u64);
+        assert!(query_changed(&mut asked, &mut hits, &mut ticket, "API"));
+        ticket += 1;
+        let sent = ticket;
+        hits.push(alcyo_search::service::Found { meeting: "m1".into(), title: "例会".into(), source: alcyo_search::Source::Transcript { first: 0, last: 1 }, text: "API 已接入".into(), score: 1.0 });
+        for text in ["API 预案", "", "A"] {
+            assert!(query_changed(&mut asked, &mut hits, &mut ticket, text));
+            assert!(hits.is_empty() && ticket != sent, "{text:?}: the answer for \"API\" is no longer taken");
+        }
+        let now = ticket;
+        assert!(!query_changed(&mut asked, &mut hits, &mut ticket, "A"));
+        assert_eq!(ticket, now, "the same words: nothing more");
     }
 
     /// The search box says what it finds: on the desktop, what was said, written or decided only while search by
