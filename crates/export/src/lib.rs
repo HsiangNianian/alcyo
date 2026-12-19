@@ -454,7 +454,7 @@ pub fn target_for(chosen: PathBuf, extension: &str) -> std::io::Result<Target> {
 /// A new file beside `target` to write it in, under a short name nothing has, however long the target's: made only if
 /// no file or link is there, else tried under another. Only this file is ever removed after.
 pub fn temporary_beside(target: &Path) -> Result<(std::fs::File, PathBuf)> {
-    let name = target.file_name().context("the path has no file name")?.to_string_lossy().into_owned();
+    target.file_name().context("the path has no file name")?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     for attempt in 0..100_u32 {
         let path = target.with_file_name(format!(".alcyo-{}-{stamp}-{attempt}.part", std::process::id()));
