@@ -33,6 +33,9 @@ pub(crate) struct CircleEdit {
     /// that would send it to a model only says so, and only Send, tapped, then sends it, while those words and
     /// that place are what the card shows. Changing the words, or a failure, asks again.
     told: Option<(String, String)>,
+    /// The field's words, to the letter and every space, that the phase was made for (sent by Return or a button):
+    /// a change that leaves them so asks nothing again ([`asks_again`]).
+    made_for: Option<gpui_kit::SharedString>,
     /// The spoken command its words were taken from, if any: a removal is then refused (`voice_may_change`), and
     /// adding that sentence to the transcript closes it.
     voice: Option<u64>,
@@ -105,6 +108,14 @@ pub(crate) fn model_step(press: Press, told: bool) -> ModelStep {
 /// Whether Return does anything at `phase`: a preview is made only by Apply, and a question asked is waited for.
 fn key_acts(phase: &EditPhase) -> bool {
     matches!(phase, EditPhase::Typing | EditPhase::Failed(_))
+}
+
+/// Whether the field's words now (`now`) ask again: unless they are, to the letter and every space, those the
+/// preview, failure, question or note of where it goes was made for (`made_for`). On the iPad, Return comes as a line
+/// break after its Enter, which the single-line field drops and still says it changed (simulator 6a9e28b: the rename
+/// read here, then taken back before Apply); any real change, a space too, still asks again.
+pub(crate) fn asks_again(made_for: Option<&str>, now: &str) -> bool {
+    made_for != Some(now)
 }
 
 /// Whether where `text` goes, `goes`, is what was told.
@@ -218,7 +229,7 @@ impl Workbench {
             state.set_placeholder(example, window, cx);
             state.focus(window, cx);
         });
-        self.circle_edit = Some(CircleEdit { seq: 0, meeting: self.session().meeting(), page: self.live.page(), pointed, before: self.live.graph.clone(), phase: EditPhase::Typing, told: None, voice: draft.map(|(_, seq)| seq) });
+        self.circle_edit = Some(CircleEdit { seq: 0, meeting: self.session().meeting(), page: self.live.page(), pointed, before: self.live.graph.clone(), phase: EditPhase::Typing, told: None, made_for: None, voice: draft.map(|(_, seq)| seq) });
         cx.notify();
     }
 
@@ -228,12 +239,25 @@ impl Workbench {
     }
 
     /// What is typed changed: a preview, a failure or a question to the model was of what was sent, so it goes, the
-    /// words staying. An answer still on its way is then no one's ([`Workbench::circle_edit_asked`]).
+    /// words staying. An answer still on its way is then no one's ([`Workbench::circle_edit_asked`]). Not when the
+    /// words are still those it was made for, to the letter ([`asks_again`]).
     pub(super) fn circle_request_changed(&mut self, cx: &mut Context<Self>) {
+        // The field's words are read only when there are words to hold them to: `value` copies them all.
+        if let Some(made) = self.circle_edit.as_ref().and_then(|e| e.made_for.as_deref()) {
+            if !asks_again(Some(made), &self.circle_request.read(cx).value()) {
+                return;
+            }
+        }
+        self.circle_request_asks_again(cx);
+    }
+
+    /// What was made for the words goes, they staying, as their change asks.
+    fn circle_request_asks_again(&mut self, cx: &mut Context<Self>) {
         if let Some(edit) = self.circle_edit.as_mut() {
             edit.seq = 0;
             edit.phase = EditPhase::Typing;
             edit.told = None;
+            edit.made_for = None;
         }
         cx.notify();
     }
@@ -242,11 +266,17 @@ impl Workbench {
     /// only by Send tapped once where it goes was said for these words (`model_step`). Return over a preview, or
     /// while asking, does nothing: a preview is made only by Apply.
     pub(super) fn send_circle_edit(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.circle_request.read(cx).value().trim().to_string();
+        let typed = self.circle_request.read(cx).value();
+        let text = typed.trim().to_string();
         let Some(edit) = self.circle_edit.as_ref() else { return };
         if text.is_empty() || matches!(edit.phase, EditPhase::Asking) || (press == Press::Key && !key_acts(&edit.phase)) {
             return;
         }
+        // What comes of this is for these words as they are in the field.
+        if let Some(edit) = self.circle_edit.as_mut() {
+            edit.made_for = Some(typed);
+        }
+        let Some(edit) = self.circle_edit.as_ref() else { return };
         if !self.circle_edit_holds(edit) {
             self.circle_edit_failed("circle-edit-changed", cx);
             return;
@@ -408,6 +438,11 @@ impl Workbench {
     pub(super) fn apply_circle_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(edit) = self.circle_edit.as_ref() else { return };
         let EditPhase::Preview { ops, .. } = &edit.phase else { return };
+        // Words changed since, should their change not have been heard: never made from what the field no longer says.
+        if asks_again(edit.made_for.as_deref(), &self.circle_request.read(cx).value()) {
+            self.circle_request_asks_again(cx);
+            return;
+        }
         if !self.circle_edit_holds(edit) {
             self.circle_edit_failed("circle-edit-changed", cx);
             return;
@@ -688,7 +723,25 @@ pub(crate) fn keep_circled(pointed: &mut Vec<String>, ipad: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{hears_voice, host_of, keep_circled, line_takes_circle, model_may_take, read_here, still_holds, voice_hears_draft, voice_may_change, voice_takes, VoiceTake};
+    use super::{asks_again, hears_voice, host_of, keep_circled, line_takes_circle, model_may_take, read_here, still_holds, voice_hears_draft, voice_may_change, voice_takes, VoiceTake};
+
+    /// A change of the circle's field that leaves its words as they were, to the letter (the iPad's Return, a line
+    /// break the field drops after its Enter), keeps what was made for them; any change, a space, a letter, a word
+    /// changed back but made for nothing yet, asks again; and with nothing made, so does any change.
+    #[test]
+    fn only_words_changed_ask_the_circle_request_again() {
+        let made = Some("改名为示例名单");
+        assert!(!asks_again(made, "改名为示例名单"), "the same words");
+        assert!(asks_again(made, "改名为示例名单 "), "a space after");
+        assert!(asks_again(made, " 改名为示例名单"), "a space before");
+        assert!(asks_again(made, "改名为示例 名单"), "a space within");
+        assert!(asks_again(made, "改名为示例名册"), "a letter changed");
+        assert!(asks_again(made, "改名为示例名"), "one taken away");
+        assert!(asks_again(made, ""), "emptied");
+        assert!(asks_again(None, "改名为示例名单"), "nothing made for any words yet");
+        assert!(asks_again(None, ""));
+        assert!(!asks_again(Some(""), ""));
+    }
 
     /// A note asked for over five circled goes under the first of them (pointed.first()); the preview says under
     /// which, with what it says, however long. Something added under nothing reads as before.
