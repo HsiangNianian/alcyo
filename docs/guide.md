@@ -78,7 +78,7 @@ Both ways stay on the iPad and send nothing anywhere. One **Undo** takes it back
 
 **Circle.** On the pen rail, tap **Lasso**. Draw a loop with Pencil around what you want to change. Anything whose middle is inside counts, however many there are. A card then shows how many are circled, with their words. To put the lasso down with nothing circled, tap an empty spot.
 
-**Add more.** A new loop replaces what is circled. To add to it, tap **Add** first. The card steps aside with the circled items still highlighted, and the next loop joins them. **Cancel** or `Esc` brings the card back. **Add** stops spoken commands for the circle, and the meeting keeps listening. Tap **Voice** again to say one. If a command is being carried out, let it finish first. For example, circle items 1 to 3, tap **Add**, then circle 7. The card says *4 circled*.
+**Add more.** A new loop replaces what is circled. To add to it, tap **Add** first. The card steps aside with the circled items still highlighted, and the next loop joins them. **Cancel** or `Esc` brings the card back. **Add** stops spoken commands for the circle. It does not start or stop listening for the meeting. Tap **Voice** again to say one. If a command is being carried out, let it finish first. For example, circle items 1 to 3, tap **Add**, then circle 7. The card says *4 circled*.
 
 To circle with a finger, first turn on **Draw with finger** in the pen rail's **…** menu.
 
