@@ -20,7 +20,11 @@
 //! (`ipad_note_tapped`, called here, no tap made up): only its field opens, for the first of the two, the board as it
 //! was; made-up words with 删除 and brackets typed, nothing put there; cancelled as Escape cancels it, nothing left;
 //! Note again, the words typed and put there by Return: one note (`K`) under the first alone, as typed, and one undo;
-//! last, Note again, a composition left in it, and a new meeting: nothing put in either.
+//! last, Note again, a composition left in it, and a new meeting: nothing put in either. Then, in that meeting, the
+//! same words already a note under the second of the two, both circled and Note taken again: the words typed and
+//! Return given, refused as on the board already, said so on screen, the draft kept in its field with the keys and
+//! the keyboard, nothing read as a command and the board as it was; then more typed after them where they are and
+//! Return: one note under the first, as typed, and one undo.
 //! Everything typed, Return included,
 //! goes in as the software keyboard's Chinese input gives it: to UIKit's first responder, through its UITextInput,
 //! marked text (`setMarkedText:selectedRange:`) and then the text (`insertText:`), and Return as `insertText:` of a
@@ -65,7 +69,7 @@ const SHOT_WAIT: Duration = Duration::from_secs(210);
 /// 50336887296). Past this it looks anyway and the check fails as it reads: waiting is never counted as passing.
 const KEYBOARD_WAIT: Duration = Duration::from_secs(15);
 /// The looks, each with its screenshot, in order: the workflow and the summary count them.
-const SHOTS: usize = 28;
+const SHOTS: usize = 30;
 /// The checks besides the screenshots: twelve of the circle made one topic and undone, four of the rename, four of
 /// the typing through UIKit (02, 03, 05, 06), three of the name typed again (06b, 06c), and four of the alert opened
 /// with no name (09, 10, cancelled), and eight of two titles made one ([`TWO`]: on the board, the preview, made,
@@ -73,8 +77,9 @@ const SHOTS: usize = 28;
 /// opened again, a composition left, and the meeting changed: nothing put anywhere, no card, the field emptied and
 /// the board given the keys), and eighteen of the note from the circle card (the two circled; its field, typed,
 /// cancelled, opened again, put there as one note and its card gone, undone, a composition left, and the meeting
-/// changed: nothing put anywhere, the field emptied and the board given the keys).
-const CHECKS: usize = 72;
+/// changed: nothing put anywhere, the field emptied and the board given the keys), and nine of a note already on the
+/// board (on the board; typed, its draft kept, said, the card on screen; more typed, put there, closed; undone).
+const CHECKS: usize = 81;
 
 /// Whether the workflow has taken `shot`: it leaves `shot-<name>` in the check's data folder once the picture is
 /// saved. Without the folder (not the workflow), only the wait.
@@ -107,6 +112,8 @@ const OUTLINE_FIRST: usize = 200;
 const NOTED: [&str; 2] = ["示例经费", "示例采集"];
 /// Made-up words for the note, typed as they are: a command word and brackets in them, which are only words.
 const NOTE: &str = "预算明天下午定（不要删除）";
+/// Made-up words typed after the note's, where they are in its field, once it was refused as on the board already.
+const NOTE_MORE: &str = "，周五再议";
 
 fn on() -> bool {
     std::env::var("ALCYO_QA_KEYBOARD").is_ok_and(|v| v == "1")
@@ -465,7 +472,7 @@ impl Workbench {
         let mut check = CHECK.lock().expect("qa lock");
         let now = Instant::now();
         let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None, left: None });
-        if check.step >= 65 {
+        if check.step >= 72 {
             return;
         }
         window.request_animation_frame();
@@ -492,7 +499,7 @@ impl Workbench {
         let focused = self.qa_focused(window, cx);
         // The two looks the keyboard is asked for at: wait for it, up to KEYBOARD_WAIT from the step, and say how long
         // it took past SETTLE, and what was read first, when it was not up at once.
-        if matches!(check.step, 3 | 9 | 15 | 23 | 36 | 44 | 50 | 55) {
+        if matches!(check.step, 3 | 9 | 15 | 23 | 36 | 44 | 50 | 55 | 66) {
             let first = *check.first_ime.get_or_insert(ime);
             let waited = now - check.last;
             if ime <= 0.0 && waited < KEYBOARD_WAIT {
@@ -505,7 +512,7 @@ impl Workbench {
             check.first_ime = None;
         }
         // The alert a request named: the keyboard going, waited for as its coming is; never counted as gone unless read so.
-        if matches!(check.step, 13 | 28 | 40 | 57) && ime > 0.0 && now - check.last < KEYBOARD_WAIT {
+        if matches!(check.step, 13 | 28 | 40 | 57 | 68) && ime > 0.0 && now - check.last < KEYBOARD_WAIT {
             return;
         }
         // Every look has the window, the keyboard and the focus as they are, and names the screenshot to take of it.
@@ -888,6 +895,49 @@ impl Workbench {
                 ok(check, "note changed: no card open, the note's target and what was typed gone, nothing composing", !self.ink.borrow().editing && self.note_under.is_none() && self.label_input.read(cx).value().is_empty() && !composing);
                 ok(check, "note changed: the board has the keys, not the field left behind", focused == "board");
             }
+            // In the new meeting, the two made-up topics again, the note's words already under the second, as an edit
+            // puts them; both circled, and Note as its button takes it: for the first.
+            64 => {
+                let mut graph = self.live.graph.clone();
+                graph.apply(&parse_ops(&format!("T 「{}」\nT 「{}」\nK 「{}」 「{NOTE}」\n", NOTED[0], NOTED[1], NOTED[1])));
+                self.session().set_graph(graph.clone());
+                self.board_edited(graph, cx);
+                let ids = self.qa_noted();
+                let there = self.live.graph.nodes.iter().any(|n| n.kind == Kind::Note && n.label == NOTE && ids.get(1).is_some_and(|second| n.parent.as_deref() == Some(second.as_str())));
+                ok(check, "note taken: two made-up topics on the board, the note's words already under the second, both circled", ids.len() == NOTED.len() && there);
+                self.ink.borrow_mut().pointed = ids;
+                check.before_join = Some(self.live.graph.clone());
+                check.asked_before = self.lasso_seq;
+                let ids = self.ink.borrow().pointed.clone();
+                self.ipad_note_tapped(&ids, window, cx);
+            }
+            // The same words typed for the first and Return, as the keyboard gives them.
+            65 => type_keys(vec![Key::SelectAll, Key::Mark("yusuan"), Key::Insert(NOTE), Key::Insert("\n")]),
+            66 => {
+                look(check, "note already on the board", "26-note-taken");
+                ok(check, "26 typed through UIKit: the note composed and committed, then Return", typed("26"));
+                println!("{}", serde_json::json!({ "qa_keyboard": "note refused", "notice": self.notice, "field": self.label_input.read(cx).value().to_string(), "editing": self.ink.borrow().editing, "note_under": self.note_under.as_ref().map(|(m, p, t)| format!("{m} {p} {t}")), "nodes": self.live.graph.nodes.len() }));
+                ok(check, "note taken: the draft kept as typed, its field focused with the keyboard, for the first, nothing read as a command, no model asked, the board as it was", self.label_input.read(cx).value().to_string() == NOTE && focused == "label" && ime > 0.0 && self.qa_note_open() && self.lasso.is_none() && self.lasso_seq == check.asked_before && check.before_join.as_ref() == Some(&self.live.graph));
+                ok(check, "note taken: said over the board that the words are on it already", self.notice.as_deref() == Some(crate::i18n::t("note-already-on-board")));
+                ok(check, "note taken: the card and its check still on screen, above the keyboard", self.qa_bar(w, h, ime));
+            }
+            // More typed after the words, where they are, and Return.
+            67 => type_keys(vec![Key::Mark("zhouwu"), Key::Insert(NOTE_MORE), Key::Insert("\n")]),
+            68 => {
+                look(check, "note changed and added", "27-note-edited");
+                ok(check, "27 typed through UIKit: more composed and committed after the words, then Return", typed("27"));
+                let graph = &self.live.graph;
+                let ids = self.qa_noted();
+                let before = check.before_join.as_ref().map_or(0, |g| g.nodes.len());
+                let typed_as = format!("{NOTE}{NOTE_MORE}");
+                let new: Vec<&alcyo_board::graph::Node> = graph.nodes.iter().filter(|n| check.before_join.as_ref().is_some_and(|g| !g.nodes.iter().any(|m| m.id == n.id))).collect();
+                println!("{}", serde_json::json!({ "qa_keyboard": "changed note saved", "nodes_before": before, "nodes_after": graph.nodes.len(), "new": new.iter().map(|n| serde_json::json!({ "id": n.id, "parent": n.parent, "label": n.label, "kind": format!("{:?}", n.kind) })).collect::<Vec<_>>(), "circled": ids }));
+                let rest_same = check.before_join.as_ref().is_some_and(|g| g.nodes.iter().all(|n| graph.nodes.iter().any(|m| m.id == n.id && m.label == n.label && m.parent == n.parent && m.kind == n.kind && m.marks == n.marks)));
+                ok(check, "note changed: one K under the first circled alone, as typed, every other node as it was, no model asked", graph.nodes.len() == before + 1 && new.len() == 1 && new[0].kind == Kind::Note && new[0].label == typed_as && ids.first().is_some_and(|f| new[0].parent.as_deref() == Some(f.as_str())) && rest_same && self.lasso_seq == check.asked_before);
+                ok(check, "note changed: the card closed, its field emptied, no target, nothing said still, the board has the keys", !self.ink.borrow().editing && self.note_under.is_none() && self.label_input.read(cx).value().is_empty() && self.notice.is_none() && focused == "board");
+            }
+            69 => self.step(false, cx),
+            70 => ok(check, "note changed: one undo gives back the board as it was, the words under the second still", check.before_join.as_ref() == Some(&self.live.graph)),
             // Every step and screenshot counted: any one not verified, or the window not in landscape, and so is all.
             _ => {
                 let landscape = if w > h { "verified" } else { "NOT VERIFIED (window is not landscape)" };
