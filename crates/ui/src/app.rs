@@ -4975,6 +4975,8 @@ impl Workbench {
 
     /// Send viewers the meeting as it changes, and notice when someone starts or stops watching.
     fn pump_share(&mut self, changed: &mut bool) {
+        // Taken before `sharing` is borrowed: it reads all of `self`.
+        let writing = self.writing();
         let Some(sharing) = &mut self.sharing else { return };
         // Too many wrong codes: someone is guessing, so the code is given up.
         if sharing.share().retired() {
@@ -4993,7 +4995,7 @@ impl Workbench {
             *changed = true;
             return;
         }
-        sharing.offer(&self.live, self.store.as_ref(), !crate::i18n::chinese(), self.writing());
+        sharing.offer(&self.live, self.store.as_ref(), !crate::i18n::chinese(), writing);
         let watching = sharing.share().viewers();
         if watching != self.watching {
             self.watching = watching;
