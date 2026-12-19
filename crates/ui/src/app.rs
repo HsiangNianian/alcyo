@@ -2310,9 +2310,17 @@ fn read_sound(files: Vec<(Option<PathBuf>, f64, f64)>, hushed: Vec<(f64, f64)>) 
     Ok((samples, pieces, peaks))
 }
 
+#[derive(Debug, PartialEq)]
 enum Exported {
     Saved { path: PathBuf, text_left_out: bool },
     Failed(String),
+}
+
+/// What an export finished in the background comes to: said, and shared, only where it was begun, `made_for` and
+/// `shown` being [`Pipeline::meeting_heard`] then and now. Once another meeting was shown, even this one again, it is
+/// not: its file stays where it was written.
+fn landed(made_for: u64, shown: u64, result: Option<Exported>) -> Option<Exported> {
+    result.filter(|_| made_for == shown)
 }
 
 /// A summary being written on another thread.
@@ -5444,19 +5452,20 @@ impl Workbench {
         // The meeting's own file, wherever the store keeps it, is never written over.
         let own = self.store.as_ref().and_then(|s| s.meeting_paths(self.live.id()).ok()).map(|(file, _)| file);
         let answer = cx.prompt_for_new_path(&self.export_directory(), Some(&alcyo_export::file_name(kind, self.live.title())));
+        let made_for = self.pipeline.meeting_heard();
         self.exporting = Some(kind);
         self.exported = None;
         cx.spawn(async move |this, cx| {
             let chosen = match answer.await {
                 Ok(Ok(chosen)) => chosen,
                 Ok(Err(error)) => {
-                    let _ = this.update(cx, |this, cx| this.finish_export(Some(Exported::Failed(format!("{error:#}"))), cx));
+                    let _ = this.update(cx, |this, cx| this.finish_export(made_for, Some(Exported::Failed(format!("{error:#}"))), cx));
                     return;
                 }
                 Err(_) => None,
             };
             let Some(path) = chosen else {
-                let _ = this.update(cx, |this, cx| this.finish_export(None, cx));
+                let _ = this.update(cx, |this, cx| this.finish_export(made_for, None, cx));
                 return;
             };
             let path = alcyo_export::with_extension(path, kind);
@@ -5466,7 +5475,6 @@ impl Workbench {
                 let result = match written {
                     Ok(_) => {
                         this.export_dir = path.parent().map(PathBuf::from);
-                        crate::platform::share_file(&path);
                         Exported::Saved { path, text_left_out: false }
                     }
                     Err(error) => {
@@ -5474,7 +5482,7 @@ impl Workbench {
                         Exported::Failed(format!("{error:#}"))
                     }
                 };
-                this.finish_export(Some(result), cx);
+                this.finish_export(made_for, Some(result), cx);
             });
         })
         .detach();
@@ -5513,19 +5521,20 @@ impl Workbench {
         let friendly = if crate::platform::SHARE_SHEET { alcyo_export::share::friendly(kind) } else { None };
         let hushed = self.live.hushed();
         let answer = cx.prompt_for_new_path(&self.export_directory(), Some(&alcyo_export::file_name(kind, self.live.title())));
+        let made_for = self.pipeline.meeting_heard();
         self.exporting = Some(kind);
         self.exported = None;
         cx.spawn(async move |this, cx| {
             let chosen = match answer.await {
                 Ok(Ok(chosen)) => chosen,
                 Ok(Err(error)) => {
-                    let _ = this.update(cx, |this, cx| this.finish_export(Some(Exported::Failed(format!("{error:#}"))), cx));
+                    let _ = this.update(cx, |this, cx| this.finish_export(made_for, Some(Exported::Failed(format!("{error:#}"))), cx));
                     return;
                 }
                 Err(_) => None,
             };
             let Some(path) = chosen else {
-                let _ = this.update(cx, |this, cx| this.finish_export(None, cx));
+                let _ = this.update(cx, |this, cx| this.finish_export(made_for, None, cx));
                 return;
             };
             let path = alcyo_export::with_extension(path, kind);
@@ -5558,9 +5567,6 @@ impl Workbench {
                 let result = match written {
                     Ok(text_left_out) => {
                         this.export_dir = path.parent().map(PathBuf::from);
-                        // On the iPad the file was written aside, and the share sheet takes it on: Save to Files,
-                        // AirDrop, Mail. Nothing happens here on a desktop.
-                        crate::platform::share_file(&path);
                         Exported::Saved { path, text_left_out }
                     }
                     Err(error) => {
@@ -5568,16 +5574,22 @@ impl Workbench {
                         Exported::Failed(format!("{error:#}"))
                     }
                 };
-                this.finish_export(Some(result), cx);
+                this.finish_export(made_for, Some(result), cx);
             });
         })
         .detach();
         cx.notify();
     }
 
-    fn finish_export(&mut self, result: Option<Exported>, cx: &mut Context<Self>) {
+    /// An export begun when `made_for` was [`Pipeline::meeting_heard`] is done: no longer busy, whichever meeting is
+    /// shown. On the iPad the file written aside goes to the share sheet (Save to Files, AirDrop, Mail); nothing happens
+    /// there on a desktop. Only on the meeting it was made from ([`landed`]).
+    fn finish_export(&mut self, made_for: u64, result: Option<Exported>, cx: &mut Context<Self>) {
         self.exporting = None;
-        self.exported = result;
+        self.exported = landed(made_for, self.pipeline.meeting_heard(), result);
+        if let Some(Exported::Saved { path, .. }) = &self.exported {
+            crate::platform::share_file(path);
+        }
         cx.notify();
     }
 
@@ -6328,6 +6340,9 @@ impl Workbench {
         // Redraws on their way, failed or put off belong to the meeting left: none shows against this one's lines,
         // whose own boards still behind are kept with them ([`alcyo_meetings::edit::behind`]).
         self.edit = Default::default();
+        // What was exported from the meeting left, saved or failed, is not this one's: no file of its to share again.
+        self.exported = None;
+        self.diag.forget_result();
         self.live = live;
         self.live.adopt_summary_source(&fingerprint_of(&self.live));
         self.show_page_image();
@@ -15311,6 +15326,19 @@ mod tests {
         let mut info = Some("Sharing stopped.".to_string());
         super::say_info(&mut info, late);
         assert_eq!(info.as_deref(), Some("Sharing stopped."));
+    }
+
+    /// A's WAV, done after B was shown, is not said or shared on B, nor on A shown again; on A still shown it is,
+    /// and its "share again" with it.
+    #[test]
+    fn an_export_lands_only_on_the_meeting_it_was_made_from() {
+        use super::{landed, Exported};
+        let saved = || Some(Exported::Saved { path: std::path::PathBuf::from("onlya.wav"), text_left_out: false });
+        assert_eq!(landed(4, 4, saved()), saved(), "the same meeting still shown");
+        assert_eq!(landed(4, 5, saved()), None, "another meeting shown since");
+        assert_eq!(landed(4, 6, saved()), None, "out to another and back to it");
+        assert_eq!(landed(4, 5, Some(Exported::Failed("disk full".into()))), None, "nor its error");
+        assert_eq!(landed(4, 4, None), None, "the save panel put away");
     }
 
     /// The recording is offered whatever the board: on a blank one too, and held back only while it is being kept or
