@@ -2,12 +2,12 @@
 #   gh workflow run rust.yml --ref qa/sound-only-device
 #
 # A candidate, not a release: checks, on ubuntu-22.04, that the Linux package built for pull request #500 of this
-# repository (v1.0.0-rc.3, branch fix/sound-only-meeting at the head pinned below) keeps a meeting that only listened,
-# nothing said in it. The package is taken from that one CI run alone (the run and attempt pinned below, of
+# repository (v1.0.0-rc.3, branch fix/sound-only-meeting at 94ccf4d18752c4ebbadc91d791586611095ffe0e) keeps a meeting
+# that only listened, nothing said in it. The package is taken from that one CI run alone (run 50537640916, attempt 1, of
 # .github/workflows/rust.yml, workflow 409394801, a pull_request run of this repository, not a fork): the whole run
 # completed, its "linux package" job succeeded, its one "alcyo-linux" artifact the one pinned below by id and SHA-256
-# (the head, the run and the artifact are not known yet: until all are filled in by hand, the run stops before anything
-# is downloaded), unexpired, the zip as GitHub
+# (not known yet: until both are filled in by hand, the run stops before anything is downloaded), unexpired, the zip as
+# GitHub
 # recorded it, and only alcyo-1.0.0-rc.3-x86_64-linux.tar.gz taken out of it, bounded; then its entries (all under one
 # root, no absolute or parent paths); --version and --self-check. Only the Chinese SenseVoice pack is fetched, from where
 # crates/models/src/voice/catalogue.rs says, at the size and SHA-256 it pins. No board model, no speech, no microphone.
@@ -49,20 +49,20 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
-      # The one candidate, fixed here: no input, no other source. #500's new head, its Rust run and that run's artifact
-      # (by id and SHA-256) are filled in by hand once they exist; until then these placeholders stop the run (first step).
+      # The one candidate, fixed here: no input, no other source. #500's final head and its Rust run; that run's artifact
+      # (by id and SHA-256) is filled in by hand once it is there, and until then the placeholders stop the run (first step).
       TAG: v1.0.0-rc.3
       PR_NUMBER: "500"
-      RUN_ID: "PENDING"
+      RUN_ID: "50537640916"
       RUN_ATTEMPT: "1"
       ARTIFACT_ID: "PENDING"
       ARTIFACT_SHA256: "PENDING"
       WORKFLOW_ID: "409394801"
       WORKFLOW_PATH: .github/workflows/rust.yml
       PR_BRANCH: fix/sound-only-meeting
-      HEAD_SHA: "PENDING"
+      HEAD_SHA: 94ccf4d18752c4ebbadc91d791586611095ffe0e
       ARTIFACT: alcyo-linux
-      SOURCE: "pr-candidate (not a release): pull request #500, the pinned run and attempt, job linux package, artifact alcyo-linux (pinned id and SHA-256), the pinned head"
+      SOURCE: "pr-candidate (not a release): pull request #500, run 50537640916 attempt 1, job linux package, artifact alcyo-linux (pinned id and SHA-256), head 94ccf4d18752c4ebbadc91d791586611095ffe0e"
     defaults:
       run:
         shell: bash
@@ -70,7 +70,8 @@ jobs:
       - name: The candidate pinned, and a folder of the run's own
         run: |
           set -euo pipefail
-          # The head, the run and its artifact by id and SHA-256, all filled in by hand: never one learned from the run.
+          # The head, the run and its artifact by id and SHA-256, all filled in by hand: never one learned from the run. The
+          # artifact's two are still placeholders until it is there.
           [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::HEAD_SHA is not pinned yet"; exit 1; }
           [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::RUN_ID is not pinned yet"; exit 1; }
           [[ "$RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]] || { echo "::error::RUN_ATTEMPT is not pinned"; exit 1; }
