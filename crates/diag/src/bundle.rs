@@ -689,7 +689,7 @@ mod tests {
             { "text": "钱", "speaker": "D", "at": 1100, "mergedInto": 0 },
             { "text": "嗯", "speaker": "B", "at": 1200, "deleted": true },
         ] });
-        let (jsonl, text) = transcript(&m, 0, u64::MAX);
+        let (jsonl, text) = transcript(&m, 0, u64::MAX, true);
         let rows: Vec<Value> = jsonl.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
         assert_eq!(rows[0]["heard_text"], "那就删掉选项一。");
         assert_eq!(rows[0]["heard_speaker"], "E");
