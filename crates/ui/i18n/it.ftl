@@ -1005,7 +1005,7 @@ join-count =
        *[other] { $n } elementi a sé stanti cerchiati.
     }
 join-rename-title = Rinomina
-join-rename-message = È un titolo con ciò che ha sotto. Dagli un nuovo nome. Un solo Annulla torna indietro.
+join-rename-message = Cambia solo il nome di questo elemento. Si può annullare.
 join-rename-apply = Rinomina
 circle-edit-open = Scrivi cosa cambiare…
 circle-edit-placeholder = es. one topic “Preparativi”, oppure note: entro venerdì

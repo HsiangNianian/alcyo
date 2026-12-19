@@ -776,7 +776,7 @@ join-count = { $n ->
    *[other] { $n } things of their own circled.
 }
 join-rename-title = Rename
-join-rename-message = It is one title with what is under it: give it a new name. One undo takes it back.
+join-rename-message = Only this item's name changes. You can undo it.
 join-rename-apply = Rename
 circle-edit-open = Type what to change…
 circle-edit-placeholder = e.g. one topic “Getting ready”, or note: due Friday

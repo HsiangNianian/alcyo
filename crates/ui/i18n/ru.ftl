@@ -999,7 +999,7 @@ join-count =
        *[other] Обведено { $n } самостоятельного элемента.
     }
 join-rename-title = Переименовать
-join-rename-message = Это один заголовок со всем, что под ним. Дайте ему новое имя. Одна отмена вернёт всё назад.
+join-rename-message = Меняется только название этого элемента. Это можно отменить.
 join-rename-apply = Переименовать
 circle-edit-open = Напишите, что изменить…
 circle-edit-placeholder = например: one topic “Подготовка” или note: до пятницы

@@ -1005,7 +1005,7 @@ join-count =
        *[other] { $n } elementos independientes rodeados.
     }
 join-rename-title = Renombrar
-join-rename-message = Es un título con lo que tiene debajo. Ponle un nombre nuevo. Se deshace con un solo Deshacer.
+join-rename-message = Solo cambia el nombre de este elemento. Se puede deshacer.
 join-rename-apply = Renombrar
 circle-edit-open = Escribe qué cambiar…
 circle-edit-placeholder = p. ej. one topic “Preparativos”, o note: antes del viernes

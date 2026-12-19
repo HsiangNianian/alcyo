@@ -1004,7 +1004,7 @@ join-count =
        *[other] { $n } itens independentes circulados.
     }
 join-rename-title = Renomear
-join-rename-message = É um título com o que tem embaixo. Dê um novo nome. Um único Desfazer volta atrás.
+join-rename-message = Muda só o nome deste item. Dá para desfazer.
 join-rename-apply = Renomear
 circle-edit-open = Digite o que mudar…
 circle-edit-placeholder = ex.: one topic “Preparativos”, ou note: até sexta

@@ -1005,7 +1005,7 @@ join-count =
        *[other] { $n } éléments indépendants entourés.
     }
 join-rename-title = Renommer
-join-rename-message = C’est un titre avec ce qui est en dessous. Donnez-lui un nouveau nom. Une seule annulation suffit à revenir en arrière.
+join-rename-message = Seul le nom de cet élément change. Vous pouvez annuler.
 join-rename-apply = Renommer
 circle-edit-open = Écrivez ce qu’il faut changer…
 circle-edit-placeholder = ex. : one topic “Préparatifs”, ou note: avant vendredi

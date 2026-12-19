@@ -1008,7 +1008,7 @@ join-count =
        *[other] { $n } eigenständige Dinge eingekreist.
     }
 join-rename-title = Umbenennen
-join-rename-message = Das ist ein Titel mit allem darunter. Einen neuen Namen geben. Ein Rückgängig nimmt es zurück.
+join-rename-message = Ändert nur den Namen dieses Eintrags. Lässt sich rückgängig machen.
 join-rename-apply = Umbenennen
 circle-edit-open = Eintippen, was sich ändern soll…
 circle-edit-placeholder = z. B. one topic “Vorbereitung”, oder note: bis Freitag
