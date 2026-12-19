@@ -88,6 +88,11 @@ const SHOT_WAIT: Duration = Duration::from_secs(210);
 /// down: it looks as soon as it is, and never before `SETTLE`. A simulator was seen with none at 3.6 s and the keyboard in the screenshot at 7 s (run
 /// 50336887296). Past this it looks anyway and the check fails as it reads: waiting is never counted as passing.
 const KEYBOARD_WAIT: Duration = Duration::from_secs(15);
+/// How long, from its step, the step after keys waits for the last of them to be given: each is given on a later turn
+/// of the main run loop, and a slow simulator was seen giving a Return after the look that checks it (asked 4, done 3).
+/// It goes on as soon as all are given, or one stopped the rest; past this it goes on anyway and the check fails as it
+/// reads: waiting is never counted as passing.
+const KEYS_WAIT: Duration = Duration::from_secs(60);
 /// The looks, each with its screenshot, in order: the workflow and the summary count them.
 const SHOTS: usize = 41;
 /// The checks besides the screenshots: twelve of the circle made one topic and undone, four of the rename, four of
@@ -260,6 +265,9 @@ struct Typing {
     marked: Option<bool>,
     unmarked: Option<bool>,
     error: Option<String>,
+    /// A step was held for these keys (`KEYS_WAIT`), and whether the wait ran out: then not held again for them.
+    held: bool,
+    gave_up: bool,
 }
 
 static TYPING: Mutex<Option<Typing>> = Mutex::new(None);
@@ -268,6 +276,11 @@ impl Typing {
     /// Every key given to a UITextInput first responder, any composition shown and then committed.
     fn verified(&self) -> bool {
         self.error.is_none() && self.done == self.asked && !self.responders.is_empty() && self.responders.iter().all(|(_, input)| *input) && self.marked != Some(false) && self.unmarked != Some(false)
+    }
+
+    /// Keys still to be given: none stopped the rest, and the wait has not run out.
+    fn pending(&self) -> bool {
+        self.error.is_none() && self.done < self.asked && !self.gave_up
     }
 
     fn said(&self) -> serde_json::Value {
@@ -693,6 +706,25 @@ impl Workbench {
                 None => {}
             }
             check.shot = None;
+        }
+        // Keys still being given are waited for, up to KEYS_WAIT from the step that gave them, so a look never checks
+        // them before the last is given; said with how long when held, and never counted as given when it ran out.
+        {
+            let mut typing = TYPING.lock().expect("typing lock");
+            if let Some(typing) = typing.as_mut() {
+                let waited = now - check.last;
+                let pending = typing.pending();
+                if pending && waited < KEYS_WAIT {
+                    typing.held = true;
+                    return;
+                }
+                if typing.held {
+                    typing.held = false;
+                    typing.gave_up = pending;
+                    let r = |x: f32| (x * 10.0).round() / 10.0;
+                    println!("{}", serde_json::json!({ "qa_keyboard": "keys wait", "step": check.step, "asked": typing.asked, "done": typing.done, "waited_s": r(waited.as_secs_f32()), "limit_s": KEYS_WAIT.as_secs(), "timed_out": pending }));
+                }
+            }
         }
         let at = check.started.elapsed().as_secs_f32();
         let size = window.viewport_size();
