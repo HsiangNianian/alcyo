@@ -171,6 +171,9 @@ word = Parola
 sentence = Frase
 block = Blocco
 change-the-words = Cambia le parole
+add-a-formula = Aggiungi una formula sotto
+formula = Formula
+formula-example = es. 3 \times 4 = \boxed{"{"}12{"}"}
 remove-with-what-hangs-under = Rimuovi, con ciò che ne dipende
 sample-not-saved = Esempio, non salvato
 view-only = Solo lettura
@@ -183,6 +186,18 @@ click-to-rename-2 = Clic per rinominare
 board = Lavagna
 back-to-the-board-it = Torna alla lavagna da cui è stato aperto
 restart-to-update = Riavvia per aggiornare
+updating-percent = Aggiornamento { $percent }%
+update-failed = Aggiornamento non completato
+update-failed-tip = Vedi il motivo in Impostazioni › Informazioni e riprova
+update-check-failed = Impossibile cercare aggiornamenti. Controlla la connessione e riprova.
+update-no-space = Spazio su disco insufficiente per l’aggiornamento ({ $size }). Libera spazio e riprova.
+update-discarded = Il download non corrispondeva a quanto pubblicato ed è stato scartato. Riprova per scaricarlo di nuovo.
+update-download-stopped = Il download si è interrotto. Riprova per continuare da dove si è fermato.
+update-download-failed = Impossibile scaricare l’aggiornamento. Controlla la connessione e riprova.
+update-not-signed = Questo aggiornamento non è firmato da Alcyo, quindi non è stato installato.
+update-not-writable = Questa copia non può aggiornarsi qui. Installa l’aggiornamento come è stata installata questa copia.
+update-install-failed = Impossibile installare l’aggiornamento. Riprova, o installalo come è stata installata questa copia.
+update-start-failed = L’aggiornamento è installato, ma la nuova versione non si è avviata. Chiudi Alcyo e riaprilo.
 exit-replay = Esci dalla riproduzione
 replay = Riproduzione
 watch-the-board-grow-again = Guarda la lavagna crescere di nuovo
@@ -257,6 +272,10 @@ today-2 = Oggi
 yesterday-2 = Ieri
 earlier-2 = Precedenti
 could-not-be-read-and = Impossibile leggere; il file resta com'è: { $error }
+lib-import-failed = Importazione non riuscita
+lib-import-failed-why = Importazione non riuscita: { $error }
+import-recording-unreadable = impossibile leggere la registrazione. Verifica che si riproduca o convertila in WAV e riprova.
+imp-failed = Impossibile importare { $name }: { $error }
 delete-this-pinned-meeting = Eliminare questa riunione fissata?
 unpin = Sblocca
 pin-to-the-top = Fissa in alto
@@ -338,6 +357,16 @@ a-messier-hand-leans-and = Una scrittura più disordinata si inclina e arrotonda
 neat = Ordinata
 how-messy-the-handwriting-is = Quanto è disordinata la scrittura a mano
 messy = Disordinata
+board-look = Lavagna
+board-look-hint = Ciò che scrive Alcyo è in nero, con linee per evidenziare l’essenziale. I tuoi disegni, le immagini e le pagine importate mantengono i colori. Esportazioni e condivisione seguono la lavagna, le riunioni non cambiano.
+board-look-mono = Nero su bianco
+board-look-colour = A colori
+chinese-handwriting = Scrittura cinese
+chinese-handwriting-hint = Shouji scrive una parte dei caratteri cinesi con i contorni del font Yozai. Gli altri caratteri restano come sono. Le esportazioni seguono la lavagna, le riunioni non cambiano.
+chinese-hand-standard = Standard
+chinese-hand-shouji = Shouji
+shouji-license-show = Licenza di Shouji (SIL Open Font License)
+shouji-license-hide = Nascondi la licenza di Shouji
 search-meetings-by-meaning = Cerca le riunioni per significato
 finds-what-was-said-in = Trova ciò che è stato detto in qualsiasi riunione a partire da una domanda con parole tue. Il suo modello è incluso nell'app e gira su questo computer.
 keep-the-meeting-s-audio = Conserva l'audio della riunione
@@ -448,7 +477,7 @@ topic-decision = Decisione
 api-key = Chiave API
 list-separator = {"; "}
 heard-in-ms = Ascoltato in { $ms } ms
-drawn-in-ms = disegnato in { $ms } ms
+board-model-in-ms = Modello della lavagna { $ms } ms
 connected-in-ms = Connesso in { $ms } ms
 name-is-ready = { $name } è pronto.
 downloading-the-model-percent = Download del modello { $percent }%
@@ -940,8 +969,8 @@ board-model-did-not-start = Il modello per la lavagna non si è avviato
 open-board-model-settings = Impostazioni del modello per la lavagna
 
 # A line asked for by hand that put nothing new on the board (app.rs)
-nothing-new-to-draw-from-line = Niente di nuovo da disegnare da questa riga
-line-already-on-the-board = Già sulla lavagna
+line-board-unchanged-said = Lavagna invariata; la frase è nella trascrizione
+line-board-unchanged = Lavagna invariata
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Per ascoltare serve prima un pacchetto vocale.
@@ -980,7 +1009,7 @@ join-count =
        *[other] { $n } elementi a sé stanti cerchiati.
     }
 join-rename-title = Rinomina
-join-rename-message = È un titolo con ciò che ha sotto. Dagli un nuovo nome. Un solo Annulla torna indietro.
+join-rename-message = Cambia solo il nome di questo elemento. Si può annullare.
 join-rename-apply = Rinomina
 circle-edit-open = Scrivi cosa cambiare…
 circle-edit-placeholder = es. one topic “Preparativi”, oppure note: entro venerdì
@@ -1006,6 +1035,12 @@ circle-change-unmarked = Togli il segno da «{ $label }»: { $mark }
 circle-change-grouped = Metti «{ $label }» in «{ $group }»
 circle-change-other = Modifica «{ $label }»
 ipad-circle-voice = Voce
+ipad-circle-add = Aggiungi
+ipad-circle-adding =
+    { $n ->
+        [one] { $n } selezionato · Cerchia altro
+       *[other] { $n } selezionati · Cerchia altro
+    }
 ipad-rename = Rinomina
 lasso-try = Di’ “highlight”, “group”, “one topic”, “note” o “new board” in inglese, oppure tocca un pulsante. Per rimuovere, solo toccando «Rimuovi».
 lasso-written-late = Aggiunto alla trascrizione nel momento in cui è stato detto. La lavagna non cambia.
@@ -1178,6 +1213,8 @@ ipad-listen-to-say = Ascolta, poi di’ cosa farne
 ipad-circled = { $n } cerchiati
 ipad-group-name = Gruppo
 ipad-note-text = Nota
+ipad-note-for = Nota per «{ $label }»
+note-already-on-board = È già sulla lavagna. Prova a dirlo in un altro modo.
 lasso-still-in-hand = Il lazo è ancora attivo: cerchia il prossimo
 lasso-panel-tag = Comando cerchio
 lasso-panel-off = né nella trascrizione né nel riepilogo

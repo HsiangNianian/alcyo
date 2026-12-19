@@ -22,6 +22,21 @@ const SHEET_H: f32 = 732.0;
 const NAV_W: f32 = 232.0;
 const HEADER_H: f32 = 64.0;
 const TAB_H: f32 = 46.0;
+/// The page's margin beside the tabs, and on its own, single column, where the sheet is narrow.
+const PAGE_PAD: f32 = 28.0;
+const COMPACT_PAD: f32 = 20.0;
+/// Narrower than this beside the tabs, the page could not hold its rows, as in Split View, Slide Over, Stage
+/// Manager or an iPad mini: the sheet then shows the tabs or one tab, a column at a time, as iPhone Settings does.
+const COMPACT_BELOW: f32 = 440.0;
+/// The look's name and its segmented control, side by side while a row has room for both.
+const LOOK_KEY_W: f32 = 150.0;
+const LOOK_W: f32 = 270.0;
+/// The least the sheet is high while the window has the room: less, and a tab shows too little of itself.
+const SHEET_LEAST: f32 = 320.0;
+/// What the tabs down the left need to be shown whole: the sheet's name over them, the version under them.
+/// How high Done is to a finger, and the way back.
+const DONE_H: f32 = 44.0;
+const NAV_NEED: f32 = 20.0 + 4.0 + 30.0 + 14.0 + 8.0 * TAB_H + 7.0 * 2.0 + 8.0 + 22.0 + 20.0;
 /// The sheet rising and sinking: critically damped, so it settles in about a third of a second without
 /// overshooting.
 const RISE: SpringConfig = SpringConfig::new(260., 32.25, 1.);
@@ -53,17 +68,119 @@ pub(super) struct Sheet {
     /// What Test connection last found with the settings as typed, and whether it is trying now.
     test: Option<Result<u128, String>>,
     testing: bool,
+    /// How wide the sheet was drawn, for its pages to lay their rows out in the room they have.
+    width: f32,
+    /// Where the sheet is a single column: the list of tabs is shown, rather than the tab chosen.
+    listing: bool,
+    /// Each page's scroll, kept as it was left, page by page.
+    scrolls: std::collections::HashMap<String, gpui_kit::ScrollHandle>,
+    /// Where the sheet's top was last drawn, how far it moved since, and the foot of what is seen of it (above the
+    /// keyboard): for a field it covers to be scrolled into sight.
+    top: f32,
+    moved: f32,
+    seen_bottom: f32,
+    /// The page, field, keyboard and sheet a field was last brought into sight for: once each, so a scroll by hand
+    /// afterwards stays as it is put.
+    revealed: Option<(String, gpui_kit::EntityId, i32, i32)>,
 }
 
 impl Sheet {
     pub(super) fn new() -> Self {
-        Self { open: false, sinking: None, under_library: false, drag: None, glossary: false, probe: None, probing: None, awake: false, typing_key: false, menu: None, test: None, testing: false }
+        Self { open: false, sinking: None, under_library: false, drag: None, glossary: false, probe: None, probing: None, awake: false, typing_key: false, menu: None, test: None, testing: false, width: SHEET_W, listing: false, scrolls: Default::default(), top: 0.0, moved: 0.0, seen_bottom: 0.0, revealed: None }
     }
 
     /// What shows once the sheet is put away: the page it was opened over.
     pub(super) fn after_closing(&self) -> Panel {
         after_settings(self.under_library)
     }
+
+    /// Whether a row's words and what acts on them (a download, Use) go one under the other, as drawn now.
+    pub(super) fn stacks_rows(&self) -> bool {
+        rows_stack(row_room(self.width))
+    }
+}
+
+/// Where the sheet goes in a window `h` high, given the safe area's top and what is covered at the bottom (the
+/// higher of the safe area's bottom and the keyboard, not both): its top and its height. As the design has it, 12 pt
+/// clear of either side where there is room; never past the keyboard, the page scrolling in what is left.
+fn sheet_span(h: f32, safe_top: f32, below: f32) -> (f32, f32) {
+    let room = (h - safe_top - below).max(0.0);
+    let sheet_h = (room - 24.0).min(SHEET_H).max(SHEET_LEAST.min(room));
+    (safe_top + ((room - sheet_h) / 2.0).max(0.0), sheet_h)
+}
+
+/// How far clear of what is seen of a page a field brought into sight is kept.
+const REVEAL_MARGIN: f32 = 16.0;
+
+/// How far a page's content goes up for its focused field (`top`..`bottom`, down the window) to be seen whole and
+/// [`REVEAL_MARGIN`] clear within what is seen of the page (`seen_top`..`seen_bottom`): up for one under the
+/// keyboard, down (less than nothing) for one over the top, its top first where it cannot be seen whole; nothing for
+/// one in sight, or where nothing of the page is seen.
+fn reveal_by(top: f32, bottom: f32, seen_top: f32, seen_bottom: f32) -> f32 {
+    let (from, to) = (seen_top + REVEAL_MARGIN, seen_bottom - REVEAL_MARGIN);
+    if to <= from {
+        return 0.0;
+    }
+    if top < from || bottom - top > to - from {
+        top - from
+    } else if bottom > to {
+        bottom - to
+    } else {
+        0.0
+    }
+}
+
+/// Whether the tabs down the left are shown whole in a sheet `sheet_h` high. Where they are not, they scroll, and only
+/// the sheet's name over them pulls it down, so a scroll is not taken for a pull.
+fn tabs_fit(sheet_h: f32) -> bool {
+    sheet_h >= NAV_NEED
+}
+
+/// How wide the sheet is in a window `w` wide: as the design has it, or as the window allows.
+fn sheet_width(w: f32) -> f32 {
+    SHEET_W.min(w - 32.0)
+}
+
+/// Whether the sheet is one column, the tabs or a tab, rather than the tabs beside the tab chosen.
+fn compact(sheet_w: f32) -> bool {
+    sheet_w - NAV_W < COMPACT_BELOW
+}
+
+/// How wide a tab's page is inside its margins.
+fn page_w(sheet_w: f32) -> f32 {
+    if compact(sheet_w) { sheet_w - 2.0 * COMPACT_PAD } else { sheet_w - NAV_W - 2.0 * PAGE_PAD }
+}
+
+/// The room inside a row of a group on the page, past its own padding.
+fn row_room(sheet_w: f32) -> f32 {
+    page_w(sheet_w) - 32.0
+}
+
+/// The look's name goes over its control, which then takes the row's width, where they would not fit side by side.
+fn look_stacks(room: f32) -> bool {
+    room < LOOK_KEY_W + 12.0 + LOOK_W
+}
+
+/// The board model's two ways go one under the other where side by side each would be too narrow for its name.
+fn cards_stack(page: f32) -> bool {
+    page < 420.0
+}
+
+/// A row's words and what acts on them go one under the other where the words would be left a sliver.
+fn rows_stack(room: f32) -> bool {
+    room < 340.0
+}
+
+/// Where a row is too narrow for its words and what acts on them side by side, the words go across it and the rest
+/// under them, at their own width.
+pub(super) fn stack_if(row: gpui_kit::Div, stacked: bool) -> gpui_kit::Div {
+    row.when(stacked, |d| d.flex_col().items_start().gap(px(6.)).pt(px(10.)).pb(px(12.)))
+}
+
+/// A row's words: what is left beside the rest, or, stacked, the row's width at their own height, not a share of a
+/// column's height that has none to give.
+pub(super) fn words_beside(words: gpui_kit::Div, stacked: bool) -> gpui_kit::Div {
+    if stacked { words.flex_none().w_full() } else { words.flex_1().min_w_0() }
 }
 
 /// What the iPad shows once Settings is put away: the meetings page when it was opened over it (from the page's
@@ -144,7 +261,8 @@ fn row() -> gpui_kit::Div {
 
 /// A row's name in a column of its own, `w` wide.
 fn key(text: &str, w: f32) -> gpui_kit::Div {
-    div().w(px(w)).flex_none().text_color(rgb(pal().text)).child(text.to_string())
+    // On a narrow page it takes no more than its share, wrapping, so what it names keeps room beside it.
+    div().w(px(w)).max_w(gpui_kit::relative(0.42)).flex_none().text_color(rgb(pal().text)).child(text.to_string())
 }
 
 /// A setting's name with a line under it on what it does.
@@ -407,6 +525,7 @@ impl Workbench {
             self.sheet.glossary = false;
             self.sheet.typing_key = false;
             self.sheet.menu = None;
+            self.sheet.listing = false;
         }
         self.sheet.open = open;
         if self.sheet.sinking.is_some_and(|at| at.elapsed() >= SINK_FOR) {
@@ -428,6 +547,10 @@ impl Workbench {
         }
         let on_home = self.sheet.under_library && (open || self.sheet.sinking.is_some()) || self.panel == Panel::Library;
         let screen = if on_home {
+            // The meetings page is no board for the list to stay out over: back from it, the board is not under a veil.
+            if self.ipad_sidebar_shown() {
+                self.ipad_toggle_sidebar();
+            }
             if open {
                 self.panel = Panel::Library;
             }
@@ -458,7 +581,7 @@ impl Workbench {
                 .size_full()
                 .child(screen)
                 .when_some(packs_toast, |d, toast| d.child(div().absolute().top(px(12.)).left(px(left)).right(px(right)).flex().justify_center().child(toast)))
-                .when_some(packs_note, |d, note| d.child(div().absolute().bottom(px(96.)).left(px(left)).right(px(right)).flex().justify_center().child(note)))
+                .when_some(packs_note, |d, note| d.child(div().absolute().bottom(px(96.)).left(px(left)).right(px(right)).px(px(12.)).flex().justify_center().child(note)))
                 .when_some(packs_sheet, |d, sheet| d.child(sheet))
                 .into_any_element()
         } else {
@@ -591,14 +714,19 @@ impl Workbench {
         let (w, h) = (f32::from(size.width), f32::from(size.height));
         let safe = crate::platform::safe_area(window);
         let (safe_top, safe_bottom) = (f32::from(safe.top), f32::from(safe.bottom));
-        // As big as the design has it, or as the window allows: an 11" iPad upright, or a smaller window.
-        let sheet_w = SHEET_W.min(w - 32.0);
-        let sheet_h = SHEET_H.min(h - safe_top - safe_bottom - 24.0).max(320.0);
-        let top = safe_top + ((h - safe_top - safe_bottom - sheet_h) / 2.0).max(12.0);
+        // As big as the design has it, or as the window allows: an 11" iPad upright, or a smaller window, and clear of
+        // the keyboard while it is up, which covers the safe area's bottom rather than adding to it.
+        let sheet_w = sheet_width(w);
+        let (top, sheet_h) = sheet_span(h, safe_top, safe_bottom.max(ipad::keyboard(window)));
+        self.sheet.moved = top - self.sheet.top;
+        self.sheet.top = top;
+        self.sheet.seen_bottom = top + sheet_h;
         let left = ((w - sheet_w) / 2.0).round();
         let drag = self.sheet.drag.map_or(0.0, |(_, dy)| dy);
         let travel = h - top + 40.0;
         let dark = theme::is_dark();
+        self.sheet.width = sheet_w;
+        let compact = compact(sheet_w);
 
         // The meeting behind dims. It does not step back as UIKit's would: GPUI cannot scale what it draws, and a
         // frame closing in over it cut off what was at its edges.
@@ -632,8 +760,12 @@ impl Workbench {
             .overflow_hidden()
             .bg(rgb(pal().surface))
             .shadow(vec![shade(if dark { 0.6 } else { 0.28 }, 30., 80.), ring(if dark { tint(0xff_ff_ff, 0.1) } else { tint(0, 0.08) }, 0.5)])
-            .child(self.sheet_nav(sheet_h, cx))
-            .child(self.sheet_body(window, cx))
+            // One column where it is narrow: the tabs, or the tab chosen with the way back to them.
+            .map(|d| match (compact, self.sheet.listing) {
+                (false, _) => d.child(self.sheet_nav(sheet_h, false, cx)).child(self.sheet_body(window, cx)),
+                (true, true) => d.child(self.sheet_nav(sheet_h, true, cx)),
+                (true, false) => d.child(self.sheet_body(window, cx)),
+            })
             .with_spring("ipad-sheet-rise", SpringAnimation::new(RISE).to(open).from(false), move |d, v| d.top(px(top + drag + (1.0 - v.0) * travel)));
 
         div()
@@ -697,8 +829,66 @@ impl Workbench {
         }))
     }
 
-    /// The tabs down the left, under the sheet's name, with the version at the foot.
-    fn sheet_nav(&self, sheet_h: f32, cx: &mut Context<Self>) -> AnyElement {
+    /// Done, which puts the sheet away keeping what was typed: drawn 40 pt high as it was, taken by a touch over
+    /// the whole 44 pt around it.
+    fn sheet_done(&self, cx: &mut Context<Self>) -> Stateful<gpui_kit::Div> {
+        div()
+            .id("ipad-sheet-done")
+            .flex_none()
+            .h(px(DONE_H))
+            .flex()
+            .items_center()
+            .cursor_pointer()
+            .active(|d| d.opacity(0.8))
+            .child(div().h(px(40.)).flex().items_center().px(px(18.)).rounded_full().bg(rgb(pal().accent)).text_color(rgb(on_accent())).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t("done")))
+            .on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx)))
+    }
+
+    /// With the keyboard up, the field typed in on this page scrolled into sight above it: as the keyboard comes, as
+    /// another field takes the keys, as the keyboard or the sheet changes height; once for each, from where they were
+    /// last drawn, so it does not draw again for it and a scroll by hand afterwards is left alone. Nothing without the
+    /// keyboard, on the desktop among it, nor for a field not drawn yet.
+    fn reveal_field(&mut self, page: &str, scroll: &gpui_kit::ScrollHandle, window: &Window, cx: &App) {
+        let keyboard = ipad::keyboard(window);
+        let fields = [&self.form.base_url, &self.form.key, &self.form.model, &self.form.glossary_name, &self.form.glossary_heard, &self.scenes.name, &self.people.name, &self.people.latin];
+        let focused = fields.into_iter().find(|f| gpui_kit::Focusable::focus_handle(f.read(cx), cx).is_focused(window));
+        let Some(field) = focused.filter(|_| keyboard > 0.0) else {
+            self.sheet.revealed = None;
+            return;
+        };
+        let seen = scroll.bounds();
+        let at = field.read(cx).input_bounds();
+        if f32::from(seen.size.height) <= 0.0 || f32::from(at.size.height) <= 0.0 {
+            return;
+        }
+        let key = (page.to_string(), field.entity_id(), keyboard.round() as i32, self.sheet.seen_bottom.round() as i32);
+        if self.sheet.revealed.as_ref() == Some(&key) {
+            return;
+        }
+        self.sheet.revealed = Some(key);
+        // Drawn last where the sheet was then; it moves with the sheet.
+        let moved = self.sheet.moved;
+        let top = f32::from(seen.origin.y) + moved;
+        let by = reveal_by(f32::from(at.origin.y) + moved, f32::from(at.origin.y + at.size.height) + moved, top, (f32::from(seen.origin.y + seen.size.height) + moved).min(self.sheet.seen_bottom));
+        if by != 0.0 {
+            let offset = scroll.offset();
+            scroll.set_offset(point(offset.x, (offset.y - px(by)).min(px(0.))));
+        }
+    }
+
+    /// A page going out of sight, for another tab, the tabs or the page it was pushed from, takes its field's keys
+    /// with it: nothing hidden keeps them, so the keyboard goes, and they are not handed to the board either, whose
+    /// shortcuts would act behind the sheet. What was typed stays in the field, saved as before.
+    fn leave_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sheet.menu = None;
+        if !self.focus.is_focused(window) {
+            window.blur(cx);
+        }
+    }
+
+    /// The tabs down the left, under the sheet's name, with the version at the foot. They scroll where the sheet is
+    /// short. Where it is `compact`, they are the whole sheet, each going to its tab, with Done by the name.
+    fn sheet_nav(&self, sheet_h: f32, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let tabs: [(SettingsTab, &str, u32, &str); 8] = [
             (SettingsTab::General, "sliders", 0x63_63_66, t("general")),
             (SettingsTab::Scenes, "scene", 0x7d_5b_d0, t("scene-tab")),
@@ -737,8 +927,13 @@ impl Workbench {
                 .child(div().flex_none().size(px(30.)).flex().items_center().justify_center().rounded(px(8.)).bg(rgb(color)).text_color(rgb(0xff_ff_ff)).child(icon(&format!("ipad/{glyph}")).size(px(18.))))
                 .child(text)
                 .when(tab == SettingsTab::Scenes, |d| d.child(div().flex_1()).child(div().px(px(6.)).py(px(1.)).rounded(px(5.)).bg(tint(0x3b_5b_db, if theme::is_dark() { 0.3 } else { 0.12 })).text_color(rgb(if theme::is_dark() { 0x9f_b4_ff } else { 0x3b_5b_db })).map(|d| if crate::i18n::chinese() { d.text_size(px(11.)).font_weight(FontWeight::SEMIBOLD) } else { d.font_family(theme::MONO).text_size(px(9.5)) }).child(t("ppl-new-badge"))))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .when(compact, |d| d.when(tab != SettingsTab::Scenes, |d| d.child(div().flex_1())).child(chevron("chevron-right")))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if this.settings_tab != tab {
+                        this.leave_page(window, cx);
+                    }
                     this.settings_tab = tab;
+                    this.sheet.listing = false;
                     this.people.open = None;
                     this.scenes.ipad_pack = None;
                     this.sheet.glossary = false;
@@ -746,10 +941,20 @@ impl Workbench {
                     cx.notify();
                 }))
         }));
+        let heading = div().flex_none().mt(px(4.)).mx(px(10.)).mb(px(14.)).text_size(px(24.)).font_weight(FontWeight::BOLD).child(t("settings"));
+        // Where the tabs are the whole sheet, its top is the name and Done. Where they are the whole sheet or are too
+        // many for it, only that top pulls the sheet down, and the tabs under it scroll.
+        let whole = !compact && tabs_fit(sheet_h);
+        let heading = if compact {
+            self.grip(div().id("ipad-sheet-nav-top").flex_none().flex().items_center().pr(px(4.)).child(heading.flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis()).child(self.sheet_done(cx)), cx).into_any_element()
+        } else if whole {
+            heading.into_any_element()
+        } else {
+            self.grip(div().id("ipad-sheet-nav-top").flex_none().child(heading), cx).into_any_element()
+        };
         let nav = div()
             .id("ipad-sheet-nav")
-            .flex_none()
-            .w(px(NAV_W))
+            .map(|d| if compact { d.flex_1().min_w_0().rounded(px(30.)) } else { d.flex_none().w(px(NAV_W)).rounded_l(px(30.)) })
             .h(px(sheet_h))
             .flex()
             .flex_col()
@@ -758,10 +963,8 @@ impl Workbench {
             .pb(px(20.))
             .bg(rgb(pal().chrome))
             // The sheet's corners do not clip what is in it, so the tabs' fill is rounded with them.
-            .rounded_l(px(30.))
-            .child(div().mt(px(4.)).mx(px(10.)).mb(px(14.)).text_size(px(24.)).font_weight(FontWeight::BOLD).child(t("settings")))
-            .child(list)
-            .child(div().flex_1())
+            .child(heading)
+            .child(div().id("ipad-sheet-tabs").flex_1().min_h_0().overflow_y_scroll().pb(px(8.)).child(list))
             .child(
                 div()
                     .flex()
@@ -773,7 +976,7 @@ impl Workbench {
                     .child(theme::app_mark(22.))
                     .child(ta!("ipad-version", version = alcyo_update::VERSION)),
             );
-        self.grip(nav, cx).into_any_element()
+        if whole { self.grip(nav, cx).into_any_element() } else { nav.into_any_element() }
     }
 
     /// The chosen tab: its name and Done over its settings.
@@ -783,6 +986,9 @@ impl Workbench {
         let person = (tab == SettingsTab::People).then(|| self.people.open.as_deref().and_then(|id| self.people.all.get(id)).map(|p| p.name.clone())).flatten();
         let pack = self.scenes.ipad_pack.filter(|_| tab == SettingsTab::Scenes);
         let sub_page = glossary || person.is_some() || pack.is_some();
+        // In one column a tab has the way back to the tabs where the tabs would be beside it.
+        let compact = compact(self.sheet.width);
+        let to_tabs = compact && !sub_page;
         let back_to = if glossary { t("speech") } else if pack.is_some() { t("scene-tab") } else { t("ppl-people") };
         let title = match tab {
             _ if glossary => t("ipad-glossary"),
@@ -802,7 +1008,7 @@ impl Workbench {
             .flex()
             .items_center()
             .gap(px(4.))
-            .pl(px(if sub_page { 14. } else { 28. }))
+            .pl(px(if sub_page || to_tabs { 14. } else { 28. }))
             .pr(px(16.))
             .border_b_1()
             .border_color(rgb(pal().line))
@@ -819,7 +1025,8 @@ impl Workbench {
                         .cursor_pointer()
                         .child(icon("ipad/chevron-left").size(px(22.)))
                         .child(back_to)
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.leave_page(window, cx);
                             this.sheet.glossary = false;
                             this.scenes.ipad_pack = None;
                             this.people.open = None;
@@ -830,26 +1037,38 @@ impl Workbench {
                 )
                 .child(div().w(px(10.)))
             })
+            .when(to_tabs, |d| {
+                d.child(
+                    div()
+                        .id("ipad-sheet-to-tabs")
+                        .flex_shrink_0()
+                        .max_w(gpui_kit::relative(0.4))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .flex()
+                        .items_center()
+                        .h(px(44.))
+                        .pr(px(6.))
+                        .text_color(rgb(pal().accent))
+                        .text_size(px(15.))
+                        .cursor_pointer()
+                        .child(div().flex_none().child(icon("ipad/chevron-left").size(px(22.))))
+                        .child(div().min_w_0().overflow_hidden().text_ellipsis().child(t("settings")))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            // Only the view goes: what was typed stays in its fields, saved as before when the sheet
+                            // is put away.
+                            this.leave_page(window, cx);
+                            this.sheet.listing = true;
+                            cx.notify();
+                        })),
+                )
+                .child(div().w(px(6.)))
+            })
             // A page pushed under a tab has its title in the middle, as iPadOS does, and no Done.
-            .map(|d| if sub_page { d.relative().child(div().absolute().left_0().right_0().top_0().bottom_0().flex().items_center().justify_center().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(title.to_string())) } else { d.child(div().text_size(px(19.)).font_weight(FontWeight::BOLD).child(title.to_string())) })
+            // In one column a pushed page's title too sits in line, cut short rather than over the way back or Done.
+            .map(|d| if sub_page && !compact { d.relative().child(div().absolute().left_0().right_0().top_0().bottom_0().flex().items_center().justify_center().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(title.to_string())) } else { d.child(div().map(|d| if sub_page { d.text_size(px(17.)).font_weight(FontWeight::SEMIBOLD) } else { d.text_size(px(19.)).font_weight(FontWeight::BOLD) }).when(compact, |d| d.min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis()).child(title.to_string())) })
             .child(div().flex_1())
-            .when(!sub_page, |d| d.child(
-                div()
-                    .id("ipad-sheet-done")
-                    .h(px(40.))
-                    .flex()
-                    .items_center()
-                    .px(px(18.))
-                    .rounded_full()
-                    .bg(rgb(pal().accent))
-                    .text_color(rgb(on_accent()))
-                    .text_size(px(15.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .cursor_pointer()
-                    .active(|d| d.opacity(0.8))
-                    .child(t("done"))
-                    .on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx))),
-            ));
+            .when(!sub_page, |d| d.child(self.sheet_done(cx)));
         let header = self.grip(header, cx);
         let content: Vec<AnyElement> = match tab {
             _ if glossary => self.sheet_glossary(cx),
@@ -864,8 +1083,11 @@ impl Workbench {
         };
         let page = if glossary { "glossary".to_string() } else if let Some(pack) = pack { format!("scene-{}", pack.id()) } else if let Some(id) = self.people.open.clone().filter(|_| tab == SettingsTab::People) { format!("person-{id}") } else { format!("{}", tab as u8) };
         // Another tab's settings slide in a little from below and fade in, a tab at a time.
+        let scroll = self.sheet.scrolls.entry(page.clone()).or_default().clone();
+        self.reveal_field(&page, &scroll, window, cx);
         let body = div()
             .id(name("ipad-sheet-page", &page))
+            .track_scroll(&scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -875,7 +1097,7 @@ impl Workbench {
                     .flex_col()
                     .gap(px(18.))
                     .pt(px(20.))
-                    .px(px(28.))
+                    .px(px(if compact { COMPACT_PAD } else { PAGE_PAD }))
                     .pb(px(24.))
                     .children(content)
                     .with_spring(name("ipad-sheet-in", &page), SpringAnimation::new(motion::SETTLE).to(true).from(false), |d, v| {
@@ -893,11 +1115,13 @@ impl Workbench {
         // Only where the model can run: on the iPad, one with memory enough for it (platform::local_models).
         let local_possible = crate::platform::local_models();
         let remote = self.form.remote || !local_possible;
+        let stack_cards = cards_stack(page_w(self.sheet.width));
         let option = |id: &'static str, glyph: &str, title: &str, text: &str, on: bool| {
             div()
                 .id(id)
                 .relative()
-                .flex_1().min_w_0()
+                // One under the other, each its own height, the column's width; side by side, half each.
+                .map(|d| if stack_cards { d.flex_none() } else { d.flex_1().min_w_0() })
                 .flex()
                 .flex_col()
                 .gap(px(6.))
@@ -911,8 +1135,10 @@ impl Workbench {
                 .child(div().flex().items_center().gap(px(8.)).pr(px(28.)).text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(icon(&format!("ipad/{glyph}")).size(px(20.))).child(title.to_string()))
                 .child(div().text_size(px(13.)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).child(text.to_string()))
         };
+        // Side by side while each is wide enough for its name beside its radio, else one under the other.
         let options = div()
             .flex()
+            .when(stack_cards, |d| d.flex_col())
             .gap(px(12.))
             .child(option("ipad-use-remote", "cloud", t("remote"), t("ipad-remote-card"), remote).on_click(cx.listener(|this, _, window, cx| {
                 this.form.remote = true;
@@ -1110,6 +1336,7 @@ impl Workbench {
         let using_remote = self.form.saved.enabled && self.form.saved.is_complete();
         let recommended = alcyo_models::recommended();
         let busy = self.download.as_ref().map(|d| (d.id, d.progress.as_ref().map_or(0.0, |p| p.done as f32 / p.total.max(1) as f32)));
+        let stacked = self.sheet.stacks_rows();
         let models = alcyo_models::catalog().into_iter().enumerate().map(|(i, model)| {
             let installed = alcyo_models::installed(&model, &self.models);
             let active = !using_remote && current.as_ref().is_some_and(|path| path.ends_with(&model.file));
@@ -1150,12 +1377,10 @@ impl Workbench {
                 _ if busy.is_some() => div().into_any_element(),
                 _ => pill_button(name("ipad-get-model", i), if self.download_failed.as_deref() == Some(model.id) { t("vp-retry") } else { t("download") }, true, Some("download")).on_click(cx.listener(move |this, _, _, cx| this.start_download(fetch.clone(), cx))).into_any_element(),
             };
-            row()
-                .min_h(px(62.))
+            stack_if(row().min_h(px(62.)), stacked)
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
+                        .map(|d| words_beside(d, stacked))
                         .flex()
                         .flex_col()
                         .gap(px(2.))
@@ -1296,14 +1521,18 @@ impl Workbench {
         let speakers_here = self.packs.usable(alcyo_models::voice::Pack::Spk);
         let spk_state = self.packs.state(alcyo_models::voice::Pack::Spk);
         let spk_coming = if speakers_here { None } else { self.pack_progress(alcyo_models::voice::Pack::Spk, "ipad-diarize-spk", cx) };
+        let speakers = titled(t("tell-speakers-apart-by-voice"), (!speakers_here).then(|| if spk_coming.is_some() { t("vp-spk-coming") } else { t("vp-needs-spk") }.to_string()));
+        // Without its pack the switch is grey, and the pack is offered beside it, or how far it has got: under its
+        // words where the row is narrow, the switch staying at its end.
+        let spk_get = (!speakers_here && !spk_state.under_way()).then(|| pill_button("ipad-diarize-get", &ta!("vp-download-size", size = voice_packs::mb(alcyo_models::voice::Pack::Spk.size())), true, Some("download")).on_click(cx.listener(|this, _, _, cx| this.packs_download(&[alcyo_models::voice::Pack::Spk], cx))).into_any_element());
+        let spk_aside: Vec<AnyElement> = spk_coming.into_iter().chain(spk_get).collect();
+        let speakers_row = if self.sheet.stacks_rows() {
+            row().child(speakers.when(!spk_aside.is_empty(), |d| d.child(div().flex().flex_wrap().items_center().gap(px(8.)).pt(px(6.)).children(spk_aside))))
+        } else {
+            row().child(speakers).children(spk_aside)
+        };
         let keep = group(vec![
-            row()
-                .child(titled(t("tell-speakers-apart-by-voice"), (!speakers_here).then(|| if spk_coming.is_some() { t("vp-spk-coming") } else { t("vp-needs-spk") }.to_string())))
-                // Without its pack the switch is grey, and the pack is offered beside it, or how far it has got.
-                .when_some(spk_coming, |d, coming| d.child(coming))
-                .when(!speakers_here && !spk_state.under_way(), |d| {
-                    d.child(pill_button("ipad-diarize-get", &ta!("vp-download-size", size = voice_packs::mb(alcyo_models::voice::Pack::Spk.size())), true, Some("download")).on_click(cx.listener(|this, _, _, cx| this.packs_download(&[alcyo_models::voice::Pack::Spk], cx))))
-                })
+            speakers_row
                 .child(switch("ipad-diarize", self.form.saved.diarize && speakers_here).id("ipad-diarize-switch").when(!speakers_here, |d| d.opacity(0.4)).when(speakers_here, |d| d.cursor_pointer()).on_click(cx.listener(move |this, _, _, cx| {
                     if !speakers_here {
                         return;
@@ -1353,9 +1582,13 @@ impl Workbench {
         // The board's hand, as the desktop's General page shows it, written out again when the hand changes.
         let (sample, sample_w, sample_h, sample_started) = self.hand_sample();
         let look = self.form.saved.appearance.clone();
+        // Where the row has no room for the look's name beside its control, the control goes under the name, the
+        // row's width, its three parts still a finger wide.
+        let room = row_room(self.sheet.width);
+        let look_stacked = look_stacks(room);
         let appearance = segmented(
             "ipad-appearance",
-            270.,
+            if look_stacked { room } else { LOOK_W },
             [("auto", t("system")), ("light", t("light")), ("dark", t("dark"))]
                 .into_iter()
                 .map(|(id, text)| (text.to_string(), look == id, Box::new(move |this: &mut Workbench, _: &mut Window, cx: &mut Context<Workbench>| this.choose_appearance(id, cx)) as Box<dyn Fn(&mut Workbench, &mut Window, &mut Context<Workbench>)>))
@@ -1377,7 +1610,11 @@ impl Workbench {
             cx.notify();
         }
         let look_group = group(vec![
-            row().min_h(px(58.)).child(key(t("appearance"), 150.)).child(div().flex_1()).child(appearance).into_any_element(),
+            if look_stacked {
+                div().flex().flex_col().gap(px(10.)).px(px(16.)).py(px(12.)).text_size(px(15.)).child(div().text_color(rgb(pal().text)).child(t("appearance"))).child(appearance).into_any_element()
+            } else {
+                row().min_h(px(58.)).child(key(t("appearance"), LOOK_KEY_W)).child(div().flex_1()).child(appearance).into_any_element()
+            },
             row()
                 .child(key(t("language"), 150.))
                 .child(menu_row("ipad-interface-language", self.sheet.menu == Some("ipad-interface-language"), shown, languages, None, chosen, |this, code: String, window, cx| this.choose_language(&code, window, cx), cx))
@@ -1859,6 +2096,30 @@ impl Workbench {
 }
 
 #[cfg(test)]
+mod reveal_tests {
+    use super::{reveal_by, REVEAL_MARGIN};
+
+    /// Found on a 1133 by 744 iPad, Chinese keyboard 428 high: the sheet seen from 96 (under its header) to 316, the
+    /// remote model's name field at 456..474 under the keyboard. It goes up just so far as to be seen, a margin clear.
+    #[test]
+    fn a_field_under_the_keyboard_comes_up_just_into_sight() {
+        let by = reveal_by(456.0, 474.0, 96.0, 316.0);
+        assert_eq!(by, 474.0 - (316.0 - REVEAL_MARGIN));
+        assert!(456.0 - by >= 96.0 + REVEAL_MARGIN && 474.0 - by <= 316.0 - REVEAL_MARGIN);
+    }
+
+    #[test]
+    fn a_field_in_sight_stays_and_one_over_the_top_comes_down() {
+        assert_eq!(reveal_by(150.0, 168.0, 96.0, 316.0), 0.0);
+        assert_eq!(reveal_by(40.0, 58.0, 96.0, 316.0), 40.0 - (96.0 + REVEAL_MARGIN));
+        // Taller than what is seen: its top first.
+        assert_eq!(reveal_by(300.0, 600.0, 96.0, 316.0), 300.0 - (96.0 + REVEAL_MARGIN));
+        // Nothing seen of the page: nothing done.
+        assert_eq!(reveal_by(456.0, 474.0, 300.0, 316.0), 0.0);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1886,5 +2147,100 @@ mod tests {
         assert!(!saves_on_close(true, &typed, &typed.clone()), "nothing changed");
         let partial = Settings { model: String::new(), ..typed.clone() };
         assert!(!saves_on_close(true, &partial, &saved), "not complete");
+    }
+
+    /// The windows of the TestFlight round's screenshots (iprefsz, 93): a full-screen 11" iPad is laid out as before,
+    /// an iPad mini upright keeps the tabs beside the page with the look's control under its name, and anything
+    /// narrower is one column, where nothing is pressed into a sliver.
+    #[test]
+    fn settings_fit_the_window_they_are_in() {
+        // Full screen, landscape: as the design has it, nothing moved.
+        let wide = sheet_width(1133.);
+        assert_eq!(wide, SHEET_W);
+        assert!(!compact(wide));
+        assert_eq!(page_w(wide), SHEET_W - NAV_W - 2. * PAGE_PAD);
+        assert!(!look_stacks(row_room(wide)) && !cards_stack(page_w(wide)) && !rows_stack(row_room(wide)));
+        // An iPad mini upright: the tabs stay, the look goes under its name, as wide as its row.
+        let mini = sheet_width(744.);
+        assert!(!compact(mini));
+        assert!(look_stacks(row_room(mini)));
+        assert!(!cards_stack(page_w(mini)) && !rows_stack(row_room(mini)));
+        // Split View and Slide Over, and a short window: one column.
+        for w in [600., 507., 375.] {
+            assert!(compact(sheet_width(w)), "{w}");
+        }
+        let phone = sheet_width(375.);
+        assert!(look_stacks(row_room(phone)) && cards_stack(page_w(phone)) && rows_stack(row_room(phone)));
+    }
+
+    /// At every width a sheet can be, whatever sits side by side has the room it needs, and what goes under its name
+    /// is no wider than its row.
+    #[test]
+    fn no_row_is_pressed_narrower_than_it_needs_at_any_width() {
+        for w in 320..=1400 {
+            let sheet_w = sheet_width(w as f32);
+            let (page, room) = (page_w(sheet_w), row_room(sheet_w));
+            assert!(room > 0.0, "{w}");
+            if !look_stacks(room) {
+                assert!(LOOK_KEY_W + 12.0 + LOOK_W <= room, "{w}");
+            } else {
+                // Its three parts are each wider than a finger.
+                assert!((room - 4.0 - 4.0) / 3.0 >= 44.0, "{w}");
+            }
+            if !cards_stack(page) {
+                // Each way: its padding, the radio's room, and a name of some 9 characters at 16 pt.
+                assert!((page - 12.0) / 2.0 >= 2.0 * 16.0 + 28.0 + 140.0, "{w}");
+            }
+            if !rows_stack(room) {
+                // Words beside the widest thing at a row's end, a download with its size.
+                assert!(room - 12.0 - 160.0 >= 160.0, "{w}");
+            }
+            if !compact(sheet_w) {
+                assert!(page >= COMPACT_BELOW - 2.0 * PAGE_PAD, "{w}");
+            }
+        }
+        // Rows of tabs, and the way back to them, are a finger high.
+        assert!(TAB_H >= 44.0);
+    }
+
+    /// 1133 × 744 with 24 pt of safe area over and 20 under, as measured (93): the design's sheet, 12 pt clear, as
+    /// before; under the Chinese keyboard, 428 pt, which covers the safe area's bottom rather than adding to it, the
+    /// 292 pt left, a page still to scroll under its header, and tabs that scroll with only the top to pull.
+    #[test]
+    fn the_sheet_keeps_clear_of_the_keyboard_and_scrolls_in_what_is_left() {
+        assert_eq!(sheet_span(744., 24., 20.), (36., 676.));
+        assert!(tabs_fit(676.));
+        assert_eq!(sheet_span(1366., 24., 20.).1, SHEET_H);
+        let (top, sheet_h) = sheet_span(744., 24., 20f32.max(428.));
+        assert_eq!((top, sheet_h), (24., 292.));
+        assert!(sheet_h - HEADER_H >= 2.0 * 44.0, "a page to scroll");
+        assert!(!tabs_fit(sheet_h));
+        // At any height, with or without a keyboard, the sheet stays between the safe area's top and what covers the
+        // bottom, and is as the design has it whenever there is the room.
+        for h in 300..=1400 {
+            for keyboard in [0.0_f32, 300., 428.] {
+                let below = 20f32.max(keyboard);
+                let (top, sheet_h) = sheet_span(h as f32, 24., below);
+                if h as f32 >= 24. + below {
+                    assert!(top >= 24. && top + sheet_h <= h as f32 - below + 0.01, "{h} {keyboard}");
+                }
+                if h as f32 - 24. - below - 24. >= SHEET_H {
+                    assert_eq!(sheet_h, SHEET_H, "{h} {keyboard}");
+                }
+            }
+        }
+        assert!(DONE_H >= 44.0);
+    }
+
+    /// A sheet starts on its tab, not the list of tabs, laid out for the design's width until it is drawn; drawn
+    /// narrow, its rows put what acts on them under their words.
+    #[test]
+    fn a_sheet_starts_on_its_tab_and_stacks_rows_once_narrow() {
+        let mut sheet = Sheet::new();
+        assert!(!sheet.listing);
+        assert_eq!(sheet.width, SHEET_W);
+        assert!(!sheet.stacks_rows());
+        sheet.width = sheet_width(375.);
+        assert!(sheet.stacks_rows());
     }
 }

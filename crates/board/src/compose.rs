@@ -178,9 +178,22 @@ fn hits_rect(r: Area, o: Area) -> bool {
 const LABEL_ROOM: f32 = 4.0;
 /// The space between the lines of a label that had to be broken.
 const LABEL_LEADING: f32 = 5.0;
+/// A label with no clear spot is tried again this much smaller, kept this close to what it keeps clear of, and no
+/// smaller than this.
+const SMALL_LABEL: f32 = 0.82;
+const SMALL_ROOM: f32 = 2.0;
+const SMALLEST_LABEL: f32 = 11.0;
+
+/// The size a label with no clear spot is tried again at: 13 for 16.
+fn smaller(size: f32) -> f32 {
+    (size * SMALL_LABEL).round().max(SMALLEST_LABEL.min(size))
+}
 
 /// Where a label goes, and its lines: on one line if there is a clear spot for it, otherwise broken into
-/// two or three shorter lines, which fit where one long line would run into something.
+/// two or three shorter lines, which fit where one long line would run into something. With no clear spot, the
+/// first of one or two lines that is at least off other writing, else the first. A `small` label (tried again
+/// smaller) is kept closer: 2 from writing and boxes, from 4 off its line first, and in two lines when that is
+/// half of it and a character more, so a closing bracket kept with its word does not make a third.
 fn place_label(
     points: &[Pt],
     label: &str,
@@ -188,18 +201,21 @@ fn place_label(
     blocks: &[Area],
     lines: &[Vec<Pt>],
     prefer: &[Pt],
+    small: bool,
 ) -> (Area, Vec<String>, bool) {
     let total = crate::board_layout::text_width(label, f64::from(size));
+    let (room, gaps): (f32, &[f32]) = if small { (SMALL_ROOM, &[4.0, 8.0, 20.0, 34.0]) } else { (LABEL_ROOM, &[8.0, 20.0, 34.0]) };
     let mut first = None;
+    let mut off_writing = None;
     for count in 1..=3 {
         let broken = if count == 1 {
             vec![label.to_string()]
         } else {
-            crate::board_layout::wrap(
-                label,
-                f64::from(size),
-                (total / count as f64).max(f64::from(size) * 2.0) * 1.05,
-            )
+            let wide = match (small, count) {
+                (true, 2) => (total / 2.0).max(f64::from(size)) + f64::from(size),
+                _ => (total / count as f64).max(f64::from(size) * 2.0) * 1.05,
+            };
+            crate::board_layout::wrap(label, f64::from(size), wide)
         };
         if count > 1 && broken.len() < 2 {
             break;
@@ -209,17 +225,21 @@ fn place_label(
             .map(|l| crate::board_layout::text_width(l, f64::from(size)) as f32)
             .fold(0.0, f32::max);
         let h = broken.len() as f32 * (size + LABEL_LEADING) - LABEL_LEADING;
-        let (spot, clear) = label_spot(points, w, h, blocks, lines, prefer);
+        let (spot, clear, off) = label_spot(points, w, h, blocks, lines, prefer, room, gaps);
         if clear {
             return (spot, broken, true);
         }
+        if off && broken.len() <= 2 && off_writing.is_none() {
+            off_writing = Some((spot, broken.clone()));
+        }
         first.get_or_insert((spot, broken));
     }
-    let (spot, broken) = first.expect("one attempt at least");
+    let (spot, broken) = off_writing.or(first).expect("one attempt at least");
     (spot, broken, false)
 }
 
-/// Along the longest segments first, the first place clear of text, boxes and every line.
+/// Along the longest segments first, `gaps` off it, the first place clear of text, boxes and every line, kept `room`
+/// from text and boxes. With none, the first clear of text and boxes at least, then the first: whether it is clear, and off text.
 fn label_spot(
     points: &[Pt],
     w: f32,
@@ -227,7 +247,9 @@ fn label_spot(
     blocks: &[Area],
     lines: &[Vec<Pt>],
     prefer: &[Pt],
-) -> (Area, bool) {
+    room: f32,
+    gaps: &[f32],
+) -> (Area, bool, bool) {
     let mut cands: Vec<Pt> = prefer.to_vec();
     let mut segs: Vec<(Pt, Pt)> = points.windows(2).map(|s| (s[0], s[1])).collect();
     segs.sort_by(|s, t| {
@@ -236,7 +258,7 @@ fn label_spot(
             .total_cmp(&(s.1[0] - s.0[0]).hypot(s.1[1] - s.0[1]))
     });
     // Close to the line first, then further out, as someone writing would look for room.
-    for gap in [8.0, 20.0, 34.0] {
+    for &gap in gaps {
         for (a, b) in &segs {
             let flat = (b[1] - a[1]).abs() <= (b[0] - a[0]).abs();
             for t in [0.5, 0.3, 0.7, 0.15, 0.85] {
@@ -252,23 +274,19 @@ fn label_spot(
             }
         }
     }
-    let free = |p: &&Pt| {
-        let r = Area {
-            x: p[0],
-            y: p[1],
-            w,
-            h,
-        };
+    let off = |p: &&Pt| {
         let roomy = Area {
-            x: r.x - LABEL_ROOM,
-            y: r.y - LABEL_ROOM,
-            w: r.w + 2.0 * LABEL_ROOM,
-            h: r.h + 2.0 * LABEL_ROOM,
+            x: p[0] - room,
+            y: p[1] - room,
+            w: w + 2.0 * room,
+            h: h + 2.0 * room,
         };
-        !blocks.iter().any(|b| hits_rect(roomy, *b)) && !lines.iter().any(|l| hits_line(r, l))
+        !blocks.iter().any(|b| hits_rect(roomy, *b))
     };
+    let free = |p: &&Pt| off(p) && !lines.iter().any(|l| hits_line(Area { x: p[0], y: p[1], w, h }, l));
     let hit = cands.iter().find(free).copied();
-    let at = hit.or_else(|| cands.first().copied()).unwrap_or(points[0]);
+    let aside = hit.or_else(|| cands.iter().find(off).copied());
+    let at = aside.or_else(|| cands.first().copied()).unwrap_or(points[0]);
     (
         Area {
             x: at[0],
@@ -277,6 +295,7 @@ fn label_spot(
             h,
         },
         hit.is_some(),
+        aside.is_some(),
     )
 }
 
@@ -551,6 +570,12 @@ impl Canvas<'_> {
 
     /// A line of text in the hand's strokes, each with its weight.
     fn write(&mut self, text: &str, x: f32, y: f32, size: f32, seed: &str) -> Vec<(Vec<Pt>, f32)> {
+        self.write_noting(text, x, y, size, seed, None)
+    }
+
+    /// As `write`, and when asked, noting where the pen is before each character and after the last, as it really
+    /// went (a character it has no strokes for still moves it on), so what is drawn over a stretch is there.
+    fn write_noting(&mut self, text: &str, x: f32, y: f32, size: f32, seed: &str, mut at: Option<&mut Vec<f32>>) -> Vec<(Vec<Pt>, f32)> {
         let messy = self.glyphs.messy();
         let mut r = Rng::new(seed);
         let mut out = vec![];
@@ -558,6 +583,9 @@ impl Canvas<'_> {
         // Where the last joined-up letter of a word left off, for the next to join.
         let mut joins: Option<Pt> = None;
         for ch in text.chars() {
+            if let Some(at) = at.as_deref_mut() {
+                at.push(cx);
+            }
             // A hurried hand joins small letters up; capitals stay printed, as in most hands, and are read
             // more easily on a board.
             let script = messy >= CURSIVE_AT && ch.is_ascii_lowercase();
@@ -598,6 +626,9 @@ impl Canvas<'_> {
             // A messier hand writes closer, and less evenly.
             cx += g.advance * size * (0.96 - 0.1 * messy + r.next() * (0.08 + 0.22 * messy)) + size * 0.04;
         }
+        if let Some(at) = at {
+            at.push(cx);
+        }
         out
     }
 
@@ -624,9 +655,35 @@ impl Canvas<'_> {
             let x1 = x + crate::board_layout::text_width(&s[..b], f64::from(size)) as f32;
             self.band(format!("{key}|name{a}"), x0, x1, y, size, NAME_TINT, NAME_ALPHA * opacity);
         }
-        let shapes = self.write(s, x, y, size, &key);
+        // A formula's box and revision (crate::formula), drawn over the words where they are written: only then is
+        // where the pen went noted.
+        let drawn_over = n.filter(|n| n.kind == Kind::Formula).and_then(|n| crate::formula::parse(&n.label)).filter(|m| !m.spans.is_empty());
+        let mut pen_at = drawn_over.as_ref().map(|_| Vec::with_capacity(s.chars().count() + 1));
+        let shapes = self.write_noting(s, x, y, size, &key, pen_at.as_mut());
         self.add(key.clone(), rgb, opacity, false, shapes, pen_for(size));
         let Some(n) = n else { return };
+        if let (Some(m), Some(pen_at)) = (drawn_over, pen_at) {
+            let at = s.find(&m.text).unwrap_or(s.len());
+            let mut r = Rng::new(&format!("{key}f"));
+            // Where the pen really was at each end of the stretch, not where a measure puts it.
+            let pen_x = |byte: usize| pen_at.get(s[..byte].chars().count()).copied().unwrap_or(x);
+            for (a, b, deco) in m.spans.iter().filter(|_| at < s.len()) {
+                let (x0, x1) = (pen_x(at + a), pen_x(at + b));
+                let shapes: Vec<Stroke> = match deco {
+                    crate::formula::Deco::Struck => strike(x0, y + size * 0.6, x1 - x0, &mut r),
+                    crate::formula::Deco::Boxed => {
+                        let (top, bottom) = (y - 3.0, y + size + 4.0);
+                        vec![
+                            line([x0, top], [x1, top], &mut r, 0.02),
+                            line([x1, top], [x1, bottom], &mut r, 0.02),
+                            line([x1, bottom], [x0, bottom], &mut r, 0.02),
+                            line([x0, bottom], [x0, top], &mut r, 0.02),
+                        ]
+                    }
+                };
+                self.add(format!("{key}|f{a}"), rgb, opacity, false, shapes.into_iter().map(|s| (s, WEIGHT)).collect(), pen_for(size));
+            }
+        }
         let mut r = Rng::new(&format!("{key}m"));
         let plain = |v: Vec<Vec<Pt>>| v.into_iter().map(|s| (s, WEIGHT)).collect::<Vec<_>>();
         for mark in &n.marks {
@@ -1335,8 +1392,9 @@ pub fn compose(g: &Graph, l: &Layout, glyphs: &mut Glyphs) -> (Vec<Piece>, Vec<S
             let top = if formula.is_some() { a.y + (a.h - font - small - 6.0) / 2.0 - 1.0 } else { a.y + (a.h - font) / 2.0 - 2.0 };
             c.text(Some(n), &n.id, &n.label, left + (room - tw) / 2.0, top, font, color_of(Some(n), INK), tw, None);
             if let Some(f) = formula {
-                let fw = crate::board_layout::text_width(&f.label, f64::from(small)) as f32;
-                c.text(Some(f), &f.id, &f.label, left + (room - fw) / 2.0, top + font + 6.0, small, color_of(Some(n), INK), fw, None);
+                let shown = crate::formula::shown(&f.label);
+                let fw = crate::board_layout::text_width(&shown, f64::from(small)) as f32;
+                c.text(Some(f), &f.id, &shown, left + (room - fw) / 2.0, top + font + 6.0, small, color_of(Some(n), INK), fw, None);
             }
         }
         for rt in &d.edges {
@@ -1465,9 +1523,18 @@ pub fn compose(g: &Graph, l: &Layout, glyphs: &mut Glyphs) -> (Vec<Piece>, Vec<S
     }
     for lb in labels {
         let size = font - 4.0;
-        let (spot, broken, clear) = match lb.fixed {
-            Some(a) => (a, vec![lb.text.clone()], false),
-            None => place_label(&lb.route, &lb.text, size, &blocks, &lines, &lb.prefer),
+        let (spot, broken, clear, size) = match lb.fixed {
+            Some(a) => (a, vec![lb.text.clone()], false, size),
+            None => match place_label(&lb.route, &lb.text, size, &blocks, &lines, &lb.prefer, false) {
+                (spot, broken, true) => (spot, broken, true, size),
+                // No clear spot: a size smaller, a little closer to what it keeps clear of, by the same search; it
+                // is measured, placed and written at that size.
+                _ => {
+                    let small = smaller(size);
+                    let (spot, broken, clear) = place_label(&lb.route, &lb.text, small, &blocks, &lines, &lb.prefer, true);
+                    (spot, broken, clear, small)
+                }
+            },
         };
         blocks.push(spot);
         // Nothing goes under the words, as a hand writes straight on the paper. A label with no clean spot
@@ -1497,6 +1564,46 @@ pub fn compose(g: &Graph, l: &Layout, glyphs: &mut Glyphs) -> (Vec<Piece>, Vec<S
 mod tests {
     use super::*;
 
+    /// A label with a clear spot at its size goes where it went. One with none is tried a size smaller (13 for 16),
+    /// a little closer to what it keeps clear of, by the same search, and its place is measured at that size; with
+    /// still none, it keeps off other writing in one or two lines.
+    #[test]
+    fn a_label_with_no_clear_spot_is_tried_smaller_and_keeps_off_writing() {
+        assert_eq!((smaller(16.0), smaller(12.0), smaller(10.0)), (13.0, 11.0, 10.0), "not too small");
+        let route: Vec<Pt> = vec![[0.0, 0.0], [300.0, 0.0]];
+        let (clear, _, ok) = place_label(&route, "转发", 16.0, &[], &[route.clone()], &[], false);
+        assert!(ok);
+        assert_eq!((clear.x, clear.y, clear.h), (150.0 - clear.w / 2.0, -16.0 - 8.0, 16.0), "over its middle, as before");
+        // Lines 26 either side of it, and lines everywhere further out: 13 fits between, 16 does not.
+        let mut lines = vec![route.clone()];
+        for y in [26.0_f32, -26.0].into_iter().chain((0..12).flat_map(|i| [36.0 + i as f32 * 10.0, -36.0 - i as f32 * 10.0])) {
+            lines.push(vec![[-300.0, y], [600.0, y]]);
+        }
+        let label = "释放预占（超时15分钟）";
+        assert!(!place_label(&route, label, 16.0, &[], &lines, &[], false).2, "no room at 16");
+        let (spot, broken, ok) = place_label(&route, label, smaller(16.0), &[], &lines, &[], true);
+        assert!(ok, "room at 13");
+        assert_eq!((broken.len(), spot.h, spot.w), (1, 13.0, crate::board_layout::text_width(label, 13.0) as f32), "measured at 13");
+        assert!(spot.y > -26.0 && spot.y + spot.h < 26.0, "between the lines: {:?}", (spot.x, spot.y));
+        // With no clear spot even so (writing over and under its middle), not over that writing.
+        let there = Area { x: spot.x - 20.0, y: -30.0, w: spot.w + 40.0, h: 60.0 };
+        let (aside, broken, ok) = place_label(&route, label, 13.0, &[there], &lines, &[], true);
+        assert!(!ok && broken.len() <= 2 && !hits_rect(aside, there), "off it: {:?}", (aside.x, aside.y));
+        // Smaller, it is tried 4 off its line first, and in two lines where one does not fit: half of it and a
+        // character more, not three for the bracket at its end.
+        let mut tight = vec![route.clone()];
+        for y in (0..14).flat_map(|i| [22.0 + i as f32 * 10.0, -22.0 - i as f32 * 10.0]) {
+            tight.push(vec![[-300.0, y], [600.0, y]]);
+        }
+        let (near, _, ok) = place_label(&route, "转发", 13.0, &[], &tight, &[], true);
+        assert!(ok && near.y + near.h == -4.0, "4 off its line: {:?}", (near.y, near.h));
+        assert!(!place_label(&route, "转发", 13.0, &[], &tight, &[], false).2, "not at 8, as a label at its size is");
+        let sides = [Area { x: -400.0, y: -60.0, w: 500.0, h: 120.0 }, Area { x: 200.0, y: -60.0, w: 500.0, h: 120.0 }];
+        let (two, broken, ok) = place_label(&route, label, 13.0, &sides, &[route.clone()], &[], true);
+        assert_eq!(broken, ["释放预占（超", "时15分钟）"]);
+        assert!(ok && (two.w, two.h) == (78.0, 31.0) && two.y + two.h == -4.0, "{:?}", (two.x, two.y, two.w, two.h));
+    }
+
     #[test]
     fn the_three_pens_draw_in_their_inks_over_the_board_and_the_highlighters_under_it() {
         assert_eq!(annotation_look("pen"), (RED, 1.0, 2.6), "the red pen meetings were drawn with before stays red");
@@ -1521,6 +1628,32 @@ mod tests {
 
     /// White paper and black ink: everything the board writes by itself is black, a highlight is a line under
     /// the words rather than colour over them, and what a hand drew keeps its own colour and highlighter.
+    /// A box and a revision are drawn where the shown words are written, by the board's hand; a formula it does not
+    /// read is written as typed with nothing over it. (Latin and digits, as these tests have no Chinese strokes.)
+    #[test]
+    fn a_handwritten_formula_is_written_with_its_box_and_its_revision() {
+        let mut g = Graph::default();
+        g.apply(&crate::graph::parse_ops("T 「账」\nF n1 「合计 $\\boxed{160}$ 元」\nF n1 「$\\revise{Gate A}{Gate B}$」\nF n1 「\\frac{1}{2}」"));
+        let laid = crate::board_layout::StableLayout::default().layout(&g, &mut crate::sugiyama::first_diagram);
+        let mut glyphs = Glyphs::load(crate::glyphs::HanziSource::Directory(Default::default())).unwrap();
+        let (pieces, _) = compose(&g, &laid, &mut glyphs);
+        let id = |label: &str| g.nodes.iter().find(|n| n.label == label).map(|n| n.id.clone()).unwrap();
+        let (sum, moved, typed) = (id("合计 $\\boxed{160}$ 元"), id("$\\revise{Gate A}{Gate B}$"), id("\\frac{1}{2}"));
+        // A piece's key ends with where it is ("@x,y", so moved ink is drawn again); its seed is the key as made.
+        // Each must have real strokes: the digits and Latin letters these tests can write.
+        let piece = |seed: String| pieces.iter().find(|p| p.seed == seed && p.lines.iter().any(|l| l.points.len() >= 2)).unwrap_or_else(|| panic!("{seed}"));
+        let span = |p: &Piece| p.lines.iter().flat_map(|l| &l.points).fold((f32::MAX, f32::MIN), |(lo, hi), q| (lo.min(q[0]), hi.max(q[0])));
+        let (words, boxed) = (piece(format!("{sum}|合计  160  元")), piece(format!("{sum}|合计  160  元|f7")));
+        assert_eq!(boxed.lines.len(), 4, "the box's four sides");
+        let (w, b) = (span(words), span(boxed));
+        assert!(b.0 < w.0 && b.1 > w.1, "the box round 160: {b:?} round {w:?}");
+        let (words, struck) = (piece(format!("{moved}|Gate A Gate B")), piece(format!("{moved}|Gate A Gate B|f0")));
+        let (w, x) = (span(words), span(struck));
+        assert!(x.0 <= w.0 + 4.0 && x.1 < w.0 + (w.1 - w.0) * 0.6, "the old words struck, not the new: {x:?} over {w:?}");
+        piece(format!("{typed}|\\frac{{1}}{{2}}"));
+        assert!(!pieces.iter().any(|p| p.seed.starts_with(&format!("{typed}|")) && p.seed.contains("|f")), "nothing over what is typed");
+    }
+
     #[test]
     fn white_paper_writes_the_board_black_and_leaves_a_hand_s_strokes_as_drawn() {
         use crate::graph::Annotation;
@@ -1586,7 +1719,7 @@ mod tests {
     fn a_label_finds_room_beside_a_slanting_line() {
         let route = [[0.0, 0.0], [300.0, 200.0]];
         let (_, lines, clear) =
-            place_label(&route, "publishes first", 16.0, &[], &[route.to_vec()], &[]);
+            place_label(&route, "publishes first", 16.0, &[], &[route.to_vec()], &[], false);
         assert!(clear);
         assert_eq!(lines, ["publishes first"]);
     }

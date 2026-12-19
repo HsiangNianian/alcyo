@@ -277,6 +277,8 @@ pub fn words_and_boards(live: &Live, english: bool, text_of: &dyn Fn(&Value) -> 
                     }
                 }
             }
+            // Each step's lines as said by then, as the app's replay reads them.
+            let steps = alcyo_board::steps::with_lines_said(steps, &live.lines);
             replay_page::Page { graph: graph.clone(), memory: memory.clone(), steps, image: image_of(i).cloned(), sources }
         })
         .collect();

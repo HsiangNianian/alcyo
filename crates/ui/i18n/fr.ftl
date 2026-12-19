@@ -171,6 +171,9 @@ word = Mot
 sentence = Phrase
 block = Bloc
 change-the-words = Modifier les mots
+add-a-formula = Ajouter une formule dessous
+formula = Formule
+formula-example = p. ex. 3 \times 4 = \boxed{"{"}12{"}"}
 remove-with-what-hangs-under = Supprimer, avec ce qui en dépend
 sample-not-saved = Exemple, non enregistré
 view-only = Lecture seule
@@ -183,6 +186,18 @@ click-to-rename-2 = Cliquer pour renommer
 board = Tableau
 back-to-the-board-it = Retour au tableau d’où il a été ouvert
 restart-to-update = Redémarrer pour mettre à jour
+updating-percent = Mise à jour { $percent } %
+update-failed = Mise à jour inachevée
+update-failed-tip = Voir pourquoi dans Réglages › À propos, puis réessayer
+update-check-failed = Impossible de rechercher les mises à jour. Vérifiez la connexion et réessayez.
+update-no-space = Espace disque insuffisant pour la mise à jour ({ $size }). Libérez de l’espace et réessayez.
+update-discarded = Le téléchargement ne correspondait pas à la publication et a été supprimé. Réessayez pour le télécharger à nouveau.
+update-download-stopped = Le téléchargement s’est interrompu. Réessayez pour reprendre là où il s’est arrêté.
+update-download-failed = Impossible de télécharger la mise à jour. Vérifiez la connexion et réessayez.
+update-not-signed = Cette mise à jour n’est pas signée par Alcyo et n’a donc pas été installée.
+update-not-writable = Cette copie ne peut pas se mettre à jour ici. Installez la mise à jour comme cette copie a été installée.
+update-install-failed = Impossible d’installer la mise à jour. Réessayez, ou installez-la comme cette copie a été installée.
+update-start-failed = La mise à jour est installée, mais la nouvelle version n’a pas pu démarrer. Quittez Alcyo et rouvrez-le.
 exit-replay = Quitter la relecture
 replay = Relecture
 watch-the-board-grow-again = Regarder le tableau se construire à nouveau
@@ -257,6 +272,10 @@ today-2 = Aujourd’hui
 yesterday-2 = Hier
 earlier-2 = Plus ancien
 could-not-be-read-and = Lecture impossible, le fichier est laissé tel quel : { $error }
+lib-import-failed = Échec de l’importation
+lib-import-failed-why = Échec de l’importation : { $error }
+import-recording-unreadable = l’enregistrement est illisible. Vérifiez qu’il se lit, ou convertissez-le en WAV et réessayez.
+imp-failed = Impossible d’importer { $name } : { $error }
 delete-this-pinned-meeting = Supprimer cette réunion épinglée ?
 unpin = Désépingler
 pin-to-the-top = Épingler en haut
@@ -338,6 +357,16 @@ a-messier-hand-leans-and = Une écriture plus brouillonne penche et arrondit ses
 neat = Soignée
 how-messy-the-handwriting-is = Degré de brouillon de l’écriture
 messy = Brouillonne
+board-look = Tableau
+board-look-hint = Ce qu’Alcyo écrit est en noir, avec des traits pour marquer l’essentiel. Vos dessins, images et pages importées gardent leurs couleurs. Exports et partage suivent le tableau, les réunions ne changent pas.
+board-look-mono = Noir sur blanc
+board-look-colour = En couleurs
+chinese-handwriting = Écriture chinoise
+chinese-handwriting-hint = Shouji écrit une partie des caractères chinois d’après les contours de la police Yozai. Les autres caractères restent tels quels. Les exports suivent le tableau, les réunions ne changent pas.
+chinese-hand-standard = Standard
+chinese-hand-shouji = Shouji
+shouji-license-show = Licence de Shouji (SIL Open Font License)
+shouji-license-hide = Masquer la licence de Shouji
 search-meetings-by-meaning = Rechercher des réunions par sens
 finds-what-was-said-in = Retrouve ce qui a été dit dans n’importe quelle réunion à partir d’une question formulée avec vos mots. Son modèle est fourni avec l’application et s’exécute sur cet ordinateur.
 keep-the-meeting-s-audio = Conserver l’audio de la réunion
@@ -448,7 +477,7 @@ topic-decision = Décision
 api-key = Clé d'API
 list-separator = {" ; "}
 heard-in-ms = Entendu en { $ms } ms
-drawn-in-ms = dessiné en { $ms } ms
+board-model-in-ms = Modèle de tableau { $ms } ms
 connected-in-ms = Connecté en { $ms } ms
 name-is-ready = { $name } est prêt.
 downloading-the-model-percent = Téléchargement du modèle { $percent } %
@@ -940,8 +969,8 @@ board-model-did-not-start = Le modèle de tableau n’a pas démarré
 open-board-model-settings = Réglages du modèle de tableau
 
 # A line asked for by hand that put nothing new on the board (app.rs)
-nothing-new-to-draw-from-line = Rien de nouveau à dessiner pour cette ligne
-line-already-on-the-board = Déjà au tableau
+line-board-unchanged-said = Tableau inchangé ; la phrase est dans la transcription
+line-board-unchanged = Tableau inchangé
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = L’écoute nécessite d’abord un pack vocal.
@@ -980,7 +1009,7 @@ join-count =
        *[other] { $n } éléments indépendants entourés.
     }
 join-rename-title = Renommer
-join-rename-message = C’est un titre avec ce qui est en dessous. Donnez-lui un nouveau nom. Une seule annulation suffit à revenir en arrière.
+join-rename-message = Seul le nom de cet élément change. Vous pouvez annuler.
 join-rename-apply = Renommer
 circle-edit-open = Écrivez ce qu’il faut changer…
 circle-edit-placeholder = ex. : one topic “Préparatifs”, ou note: avant vendredi
@@ -1006,6 +1035,12 @@ circle-change-unmarked = Retirer la marque de « { $label } » : { $mark }
 circle-change-grouped = Placer « { $label } » dans « { $group } »
 circle-change-other = Modifier « { $label } »
 ipad-circle-voice = Voix
+ipad-circle-add = Ajouter
+ipad-circle-adding =
+    { $n ->
+        [one] { $n } sélectionné · Entourez-en d’autres
+       *[other] { $n } sélectionnés · Entourez-en d’autres
+    }
 ipad-rename = Renommer
 lasso-try = Dites “highlight”, “group”, “one topic”, “note” ou “new board” en anglais, ou touchez un bouton. La suppression se fait seulement en touchant « Supprimer ».
 lasso-written-late = Ajouté à la transcription au moment où cela a été dit. Le tableau reste inchangé.
@@ -1178,6 +1213,8 @@ ipad-listen-to-say = Écouter, puis dire quoi en faire
 ipad-circled = { $n } entouré(s)
 ipad-group-name = Groupe
 ipad-note-text = Note
+ipad-note-for = Note pour « { $label } »
+note-already-on-board = C’est déjà au tableau. Formulez-le autrement.
 lasso-still-in-hand = Le lasso reste en main : entourez la suite
 lasso-panel-tag = Commande d’entourage
 lasso-panel-off = ni dans la transcription ni dans le résumé

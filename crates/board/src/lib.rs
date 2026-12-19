@@ -5,6 +5,7 @@ pub mod board_layout;
 pub mod check;
 pub mod compose;
 pub mod follow;
+pub mod formula;
 pub mod glyphs;
 pub mod graph;
 pub mod hand;

@@ -97,7 +97,8 @@ pub(super) struct Home {
     /// The meeting being renamed in its card, and the box its name is written in.
     renaming: Option<String>,
     rename_input: Option<Entity<InputState>>,
-    placeholder: bool,
+    /// The search box's hint as last written, and in which language ([`Workbench::sync_search_hint`]).
+    pub(super) hint: Option<(&'static str, &'static str)>,
     scroll: super::VirtualList,
     /// The app's name as the splash wrote it, and when the page took over from the splash: on a cold start
     /// the name flows into the page's title and the rest follows.
@@ -125,7 +126,7 @@ impl Home {
             pressed: None,
             renaming: None,
             rename_input: None,
-            placeholder: false,
+            hint: None,
             scroll: super::VirtualList::new(),
             intro: None,
             said: (u64::MAX, HashMap::new()),
@@ -135,6 +136,41 @@ impl Home {
 
 /// How wide the panel of passages found is, beside the cards.
 const RESULTS_W: f32 = 400.0;
+
+/// Under this width the header takes two rows: the title, settings and a new meeting, then search and import.
+const TWO_ROWS_UNDER: f32 = 600.0;
+/// Under this width the cards go one to a row.
+const ONE_COLUMN_UNDER: f32 = 480.0;
+
+/// Where the home's parts go at a window `width` under a safe area of `top`: the header in one row or two, the
+/// filters under it and the list under them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct HomeFit {
+    pub two_rows: bool,
+    pub search_top: f32,
+    pub chips_top: f32,
+    pub list_top: f32,
+}
+
+pub(super) fn home_fit(width: f32, top: f32) -> HomeFit {
+    let two_rows = width < TWO_ROWS_UNDER;
+    let search_top = top + 14. + 44. + 10.;
+    let chips_top = if two_rows { search_top + 44. + 12. } else { top + 72. };
+    HomeFit { two_rows, search_top, chips_top, list_top: chips_top + 34. }
+}
+
+/// How many cards a row holds in a grid this wide.
+pub(super) fn home_columns(grid_width: f32) -> usize {
+    if grid_width < ONE_COLUMN_UNDER {
+        1
+    } else if grid_width < 900. {
+        2
+    } else if grid_width >= 1300. {
+        5
+    } else {
+        4
+    }
+}
 
 /// Where `terms` occur in `text`, as byte ranges, case left aside. Text whose lowercase is not as long as itself (a
 /// few letters change length) is left unmarked rather than marked in the wrong place.
@@ -412,6 +448,8 @@ impl Workbench {
             // It could not be opened, and the page stays.
             self.home.zoom = None;
         }
+        // Opened while its words are searched for: where they are.
+        self.show_words_found(id, cx);
     }
 
     /// Start a meeting and listen at once.
@@ -587,10 +625,6 @@ impl Workbench {
         }
         // Cold from the splash, the rest of the page waits for the title to arrive.
         let after = if self.home.intro.is_some() { INTRO_REST } else { Duration::ZERO };
-        if !self.home.placeholder {
-            self.home.placeholder = true;
-            self.library_query.update(cx, |state, cx| state.set_placeholder(t("home-search"), window, cx));
-        }
         let size = window.viewport_size();
         let width = f32::from(size.width);
         let safe = crate::platform::safe_area(window);
@@ -600,7 +634,8 @@ impl Workbench {
         let results_shown = self.searching_by_meaning() && typed_now.chars().count() >= 2 && self.search.as_ref().is_some_and(|s| s.asking || !s.hits.is_empty());
         let beside = results_shown && width >= 900.;
         let grid_width = if beside { width - RESULTS_W - GUTTER } else { width };
-        let columns: usize = if grid_width < 900. { 2 } else if grid_width >= 1300. { 5 } else { 4 };
+        let columns = home_columns(grid_width);
+        let fit = home_fit(width, top);
         let listening = self.pipeline.listening();
         let p = pal();
         let dark = theme::is_dark();
@@ -727,8 +762,46 @@ impl Workbench {
         }).collect();
         self.home.scroll.sync_with_focus(keys, focus);
 
-        // Header: the page's name, then search, import, settings and a new meeting.
+        // Header: the page's name, then search, import, settings and a new meeting; narrow, search and import go to
+        // a row of their own under the rest.
         let narrow = f32::from(window.viewport_size().width) < 760.0;
+        let search = self.store.is_some().then(|| {
+            div()
+                .id("home-search")
+                .when(!fit.two_rows, |d| d.w(px(340.)).flex_shrink(1.).min_w(px(if narrow { 110. } else { 150. })))
+                .when(fit.two_rows, |d| d.flex_1().min_w_0())
+                .h(px(44.))
+                .flex()
+                .items_center()
+                .gap(px(9.))
+                .pl(px(12.))
+                .pr(px(10.))
+                .rounded(px(13.))
+                .bg(field())
+                .text_size(px(15.5))
+                .child(div().flex_none().text_color(rgb(p.faint)).child(icon("ipad/search").size(px(18.))))
+                .child(div().flex_1().min_w_0().child(crate::scribble::field(&self.library_query, Input::new(&self.library_query).appearance(false).cleanable(true))))
+                .when(typed.is_empty() && !fit.two_rows, |d| {
+                    d.child(div().flex_none().px(px(5.)).py(px(1.)).rounded(px(5.)).border_1().border_color(rgb(p.line)).font_family(theme::MONO).text_size(px(10.5)).text_color(rgb(p.faint)).child("⌘K"))
+                })
+        });
+        let import = self.store.is_some().then(|| self.ipad_menu("home-import", self.plain_button("home-import", "upload"), self.import_menu_rows(), false, cx));
+        let (search, import, search_row) = if fit.two_rows {
+            let row = div()
+                .absolute()
+                .top(px(fit.search_top))
+                .left(px(SIDE))
+                .right(px(SIDE))
+                .h(px(44.))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .when_some(search, |d, s| d.child(s))
+                .when_some(import, |d, i| d.child(i));
+            (None, None, Some(row))
+        } else {
+            (search, import, None)
+        };
         let header = div()
             .absolute()
             .top(px(top + 14.))
@@ -740,38 +813,18 @@ impl Workbench {
             .gap(px(10.))
             .child(
                 div()
-                    .flex_none()
+                    .when(!fit.two_rows, |d| d.flex_none())
+                    // Two rows: the title takes what the buttons leave, cut short with an ellipsis if it must be.
+                    .when(fit.two_rows, |d| d.flex_1().min_w_0().overflow_hidden())
                     .flex()
                     .items_center()
                     .text_size(px(if narrow { 28. } else { 34. }))
-                    .child(div().font_weight(FontWeight::BOLD).whitespace_nowrap().child(t("meetings")))
+                    .child(div().font_weight(FontWeight::BOLD).whitespace_nowrap().when(fit.two_rows, |d| d.min_w_0().overflow_hidden().text_ellipsis()).child(t("meetings")))
                     .map(|brand| self.intro_brand(brand, window)),
             )
-            .child(div().flex_1())
-            .when(self.store.is_some(), |d| {
-                d.child(
-                    div()
-                        .id("home-search")
-                        .w(px(340.))
-                        .flex_shrink(1.)
-                        .min_w(px(if narrow { 110. } else { 150. }))
-                        .h(px(44.))
-                        .flex()
-                        .items_center()
-                        .gap(px(9.))
-                        .pl(px(12.))
-                        .pr(px(10.))
-                        .rounded(px(13.))
-                        .bg(field())
-                        .text_size(px(15.5))
-                        .child(div().flex_none().text_color(rgb(p.faint)).child(icon("ipad/search").size(px(18.))))
-                        .child(div().flex_1().min_w_0().child(crate::scribble::field(&self.library_query, Input::new(&self.library_query).appearance(false).cleanable(true))))
-                        .when(typed.is_empty(), |d| {
-                            d.child(div().flex_none().px(px(5.)).py(px(1.)).rounded(px(5.)).border_1().border_color(rgb(p.line)).font_family(theme::MONO).text_size(px(10.5)).text_color(rgb(p.faint)).child("⌘K"))
-                        }),
-                )
-                .child(self.ipad_menu("home-import", self.plain_button("home-import", "upload"), self.import_menu_rows(), false, cx))
-            })
+            .when(!fit.two_rows, |d| d.child(div().flex_1()))
+            .when_some(search, |d, s| d.child(s))
+            .when_some(import, |d, i| d.child(i))
             .child(self.plain_button("home-settings", "sliders").on_click(cx.listener(|this, _, _, cx| this.toggle_panel(Panel::Settings, cx))))
             .when(self.editable_store(), |d| {
                 d.child(
@@ -831,20 +884,33 @@ impl Workbench {
         let indexing = self.search.as_ref().and_then(|s| s.indexing.map(|done| (done, s.held)));
         // Where search by meaning cannot run, it says it looks for the words themselves, and how many it found.
         let word_search = (!self.searching_by_meaning() && !query.is_empty()).then(|| ta!("home-word-search", n = found));
+        // The filters scroll sideways where the window is too narrow for them all.
         let chips = div()
             .absolute()
-            .top(px(top + 72.))
+            .top(px(fit.chips_top))
             .left(px(SIDE))
             .right(px(SIDE))
             .h(px(34.))
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(chip("home-all", Filter::All, t("home-all"), counts[0], false))
-            .child(chip("home-pinned", Filter::Pinned, t("pinned-2"), counts[1], true))
-            .child(chip("home-summary", Filter::Summary, t("home-with-summary"), counts[2], false))
-            .child(chip("home-imported", Filter::Imported, t("home-imported"), counts[3], false))
-            .child(div().flex_1())
+            .child(
+                div()
+                    .id("home-filters")
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(38.))
+                    .ml(px(-1.))
+                    .px(px(1.))
+                    .overflow_x_scroll()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(chip("home-all", Filter::All, t("home-all"), counts[0], false))
+                    .child(chip("home-pinned", Filter::Pinned, t("pinned-2"), counts[1], true))
+                    .child(chip("home-summary", Filter::Summary, t("home-with-summary"), counts[2], false))
+                    .child(chip("home-imported", Filter::Imported, t("home-imported"), counts[3], false)),
+            )
             .when_some(word_search, |d, said| d.child(div().flex_none().flex().items_center().gap(px(6.)).text_size(px(12.5)).text_color(rgb(p.faint)).whitespace_nowrap().child(icon("ipad/search").size(px(13.))).child(said)))
             .when_some(indexing, |d, ((done, total), held)| {
                 let share = if total == 0 { 0. } else { (done as f32 / total as f32).clamp(0., 1.) };
@@ -863,7 +929,7 @@ impl Workbench {
                 )
             });
 
-        let list_top = top + 72. + 34.;
+        let list_top = fit.list_top;
         let bottom = f32::from(safe.bottom);
         let results = results_shown.then(|| self.home_results(&typed_now, list_top, bottom, beside, cx));
         let workbench = cx.entity().downgrade();
@@ -964,6 +1030,7 @@ impl Workbench {
             .when_some(results, |d, results| d.child(results))
             .when_some(self.intro_word(window), |d, word| d.child(word))
             .child(header)
+            .when_some(search_row, |d, row| d.child(row))
             .child(chips.map(|chips| follow(chips, "home-intro-chips", after)))
             .when_some(deleted, |d, deleted| d.child(deleted))
             .when_some(notices, |d, notices| d.child(div().absolute().top(px(list_top)).left(px(SIDE)).right(px(SIDE)).child(notices)))
@@ -1015,15 +1082,20 @@ impl Workbench {
     fn home_results(&mut self, query: &str, top: f32, bottom: f32, beside: bool, cx: &mut Context<Self>) -> AnyElement {
         let p = pal();
         let (hits, asking, ticket) = self.search.as_ref().map(|s| (s.hits.clone(), s.asking, s.ticket)).unwrap_or_default();
-        // Who said a transcript passage's first line, and when: read once for these results.
+        // The words these results were found for, not what may be typed by the time one is tapped.
+        let asked = self.search.as_ref().map(|s| s.asked.clone()).unwrap_or_default();
+        // Who said the line a transcript passage opens at, and when: read once for these results (a new query moves
+        // `ticket` on, so these never outlast the words they were found for).
         let key = ticket.wrapping_mul(1 << 20).wrapping_add(hits.len() as u64);
         if self.home.said.0 != key {
             let mut said = HashMap::new();
             let mut loaded: HashMap<String, Option<serde_json::Map<String, serde_json::Value>>> = HashMap::new();
             for found in &hits {
-                if let alcyo_search::Source::Transcript { first, .. } = found.source {
+                if let alcyo_search::Source::Transcript { first, last } = found.source {
                     let raw = loaded.entry(found.meeting.clone()).or_insert_with(|| self.store.as_ref().and_then(|s| s.load(&found.meeting).ok().flatten()).map(|l| l.raw));
-                    let line = raw.as_ref().and_then(|r| r.get("lines")).and_then(|l| l.get(first)).cloned();
+                    // Who said the line it opens at, and when: the one saying what was searched for (`said_line`).
+                    let lines = raw.as_ref().and_then(|r| r.get("lines")).and_then(|l| l.as_array());
+                    let line = lines.and_then(|lines| super::said_line(lines, first, last, &asked).and_then(|i| lines.get(i))).cloned();
                     let speaker = line.as_ref().and_then(|l| l["speaker"].as_str()).filter(|s| !s.is_empty()).map(str::to_string);
                     let ms = line.as_ref().and_then(|l| l["ms"].as_f64());
                     said.insert((found.meeting.clone(), first), (speaker, ms));
@@ -1048,12 +1120,12 @@ impl Workbench {
                 alcyo_search::Source::Transcript { .. } => l.split_once(": ").map_or(l, |(_, said)| said).trim(),
                 _ => l.trim(),
             }).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
-            let text: String = text.chars().take(240).collect();
+            let text = super::found_excerpt(&text, &asked, 240);
             let ranges = marked(&text, &terms);
             let words = gpui_kit::StyledText::new(text).with_highlights(ranges.into_iter().map(|r| (r, mark)));
             let who = said.and_then(|(who, _)| who.clone());
             let when = said.and_then(|(_, ms)| *ms).map(alcyo_board::steps::clock);
-            let open = found.clone();
+            let (open, asked) = (found.clone(), asked.clone());
             div()
                 .id(("home-found", i))
                 .flex()
@@ -1079,7 +1151,7 @@ impl Workbench {
                         .when_some(when, |d, when| d.child(div().flex_none().font_family(theme::MONO).child(when))),
                 )
                 .child(div().text_size(px(14.)).line_height(gpui_kit::relative(1.45)).text_color(rgb(p.muted)).child(words))
-                .on_click(cx.listener(move |this, _, _, cx| this.open_found(&open, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.open_found(&open, &asked, window, cx)))
         };
         let said = self.home.said.1.clone();
         let heading = |text: &'static str| div().px(px(14.)).pt(px(14.)).pb(px(4.)).text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(p.faint)).child(text.to_uppercase());
@@ -1273,7 +1345,9 @@ impl Workbench {
         // Imported but for a stretch that failed: the card keeps the import's look, in orange, with Retry.
         let missing = if e.open { super::import_ui::first_missing(&self.live.lines).map(|(_, a, b)| (a, b)) } else { meta.missing };
         let failed_part = missing.filter(|_| imported);
-        let imported = imported && failed_part.is_none();
+        // Not imported at all: said so, as the import said it when it failed, never as imported.
+        let import_failed = imported && failed_part.is_none() && !super::import_ui::came_in(&recording["state"]);
+        let imported = imported && failed_part.is_none() && !import_failed;
         let progress = progress.or_else(|| {
             failed_part.map(|(a, b)| {
                 let total = recording["seconds"].as_f64().unwrap_or(0.0).max(1.0);
@@ -1282,6 +1356,11 @@ impl Workbench {
         });
         let detail = match () {
             _ if self.import_badge(&e.id).is_some() => self.import_badge(&e.id),
+            // Failed, first, as the desktop's list says it: the file's name is the title already.
+            _ if import_failed => Some(match recording["error"].as_str().map(str::trim).filter(|e| !e.is_empty()) {
+                Some(error) => ta!("lib-import-failed-why", error = super::import_ui::import_error_shown(error)),
+                None => crate::i18n::t("lib-import-failed").to_string(),
+            }),
             _ if imported => Some(if recording["state"] == "later" { ta!("imp-sub-later", n = e.speakers.len()) } else { ta!("imp-sub-done", n = e.speakers.len()) }),
             _ if e.open && pages > 1 => Some(ta!("home-board-of", page = page + 1, pages = pages)),
             _ if meta.imported.is_some() => Some(ta!("home-imported-pages", n = meta.imported.unwrap_or(1))),
@@ -1289,7 +1368,7 @@ impl Workbench {
             _ => None,
         };
         let line = match detail {
-            Some(detail) if progress.is_some() || imported => detail,
+            Some(detail) if progress.is_some() || imported || import_failed => detail,
             _ if failed_part.is_some() => String::new(),
             Some(detail) if !when.is_empty() => format!("{when} · {detail}"),
             Some(detail) => detail,
@@ -1442,7 +1521,17 @@ impl Workbench {
                 this.home.menu = Some((menu_id.clone(), event.position));
                 cx.notify();
             }))
-            .when(!renaming, |d| d.on_click(cx.listener(move |this, _, _, cx| this.home_open(&open_id, cx))));
+            .when(!renaming, |d| {
+                d.on_click(cx.listener(move |this, _, window, cx| {
+                    this.home_open(&open_id, cx);
+                    // Opened out of the search: its field gives its keys back to the board, so a keyboard put away
+                    // with the page types nothing more into it.
+                    let searching = gpui_kit::Focusable::focus_handle(this.library_query.read(cx), cx).is_focused(window);
+                    if searching && this.panel != Panel::Library {
+                        window.focus(&this.focus, cx);
+                    }
+                }))
+            });
         stagger(card, opened, order, after)
     }
 
@@ -1683,6 +1772,37 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ipad_landscape_home_keeps_its_one_row_header_and_four_columns() {
+        let fit = home_fit(1133., 24.);
+        assert_eq!(fit, HomeFit { two_rows: false, search_top: 24. + 68., chips_top: 24. + 72., list_top: 24. + 106. });
+        assert_eq!((home_columns(1133.), home_columns(744.), home_columns(1366.)), (4, 2, 5));
+    }
+
+    #[test]
+    fn narrow_homes_put_search_on_a_row_of_its_own_and_cards_one_to_a_row() {
+        for width in [320., 375., 385., 507.] {
+            let fit = home_fit(width, 24.);
+            assert!(fit.two_rows, "{width}");
+            // The first row: the title, at 28 points and about 4.85 of that wide in English, settings and new.
+            assert!(2. * SIDE + 28. * 4.85 + 2. * 44. + 2. * 10. <= width, "{width}: the first row");
+            // The second: search, wide enough to type in, beside import.
+            assert!(width - 2. * SIDE - 44. - 10. >= 180., "{width}: search");
+            // Each part below the one above it.
+            assert!(fit.search_top >= 24. + 14. + 44. && fit.chips_top >= fit.search_top + 44. && fit.list_top >= fit.chips_top + 34., "{fit:?}");
+        }
+        assert_eq!((home_columns(320.), home_columns(375.), home_columns(385.), home_columns(507.)), (1, 1, 1, 2));
+        // One card a row is as wide as the window leaves; two are no narrower than about 200.
+        assert!((507. - 2. * SIDE - GUTTER) / 2. >= 200.);
+    }
+
+    #[test]
+    fn a_short_window_leaves_the_list_room_to_scroll() {
+        let fit = home_fit(600., 24.);
+        assert!(!fit.two_rows);
+        assert!(360. - fit.list_top >= 200., "{fit:?}");
+    }
 
     #[test]
     fn the_querys_words_are_marked_where_they_occur() {

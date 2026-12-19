@@ -33,6 +33,9 @@ pub(crate) struct CircleEdit {
     /// that would send it to a model only says so, and only Send, tapped, then sends it, while those words and
     /// that place are what the card shows. Changing the words, or a failure, asks again.
     told: Option<(String, String)>,
+    /// The field's words, to the letter and every space, that the phase was made for (sent by Return or a button):
+    /// a change that leaves them so asks nothing again ([`asks_again`]).
+    made_for: Option<gpui_kit::SharedString>,
     /// The spoken command its words were taken from, if any: a removal is then refused (`voice_may_change`), and
     /// adding that sentence to the transcript closes it.
     voice: Option<u64>,
@@ -105,6 +108,14 @@ pub(crate) fn model_step(press: Press, told: bool) -> ModelStep {
 /// Whether Return does anything at `phase`: a preview is made only by Apply, and a question asked is waited for.
 fn key_acts(phase: &EditPhase) -> bool {
     matches!(phase, EditPhase::Typing | EditPhase::Failed(_))
+}
+
+/// Whether the field's words now (`now`) ask again: unless they are, to the letter and every space, those the
+/// preview, failure, question or note of where it goes was made for (`made_for`). On the iPad, Return comes as a line
+/// break after its Enter, which the single-line field drops and still says it changed (simulator 6a9e28b: the rename
+/// read here, then taken back before Apply); any real change, a space too, still asks again.
+pub(crate) fn asks_again(made_for: Option<&str>, now: &str) -> bool {
+    made_for != Some(now)
 }
 
 /// Whether where `text` goes, `goes`, is what was told.
@@ -218,7 +229,7 @@ impl Workbench {
             state.set_placeholder(example, window, cx);
             state.focus(window, cx);
         });
-        self.circle_edit = Some(CircleEdit { seq: 0, meeting: self.session().meeting(), page: self.live.page(), pointed, before: self.live.graph.clone(), phase: EditPhase::Typing, told: None, voice: draft.map(|(_, seq)| seq) });
+        self.circle_edit = Some(CircleEdit { seq: 0, meeting: self.session().meeting(), page: self.live.page(), pointed, before: self.live.graph.clone(), phase: EditPhase::Typing, told: None, made_for: None, voice: draft.map(|(_, seq)| seq) });
         cx.notify();
     }
 
@@ -228,12 +239,25 @@ impl Workbench {
     }
 
     /// What is typed changed: a preview, a failure or a question to the model was of what was sent, so it goes, the
-    /// words staying. An answer still on its way is then no one's ([`Workbench::circle_edit_asked`]).
+    /// words staying. An answer still on its way is then no one's ([`Workbench::circle_edit_asked`]). Not when the
+    /// words are still those it was made for, to the letter ([`asks_again`]).
     pub(super) fn circle_request_changed(&mut self, cx: &mut Context<Self>) {
+        // The field's words are read only when there are words to hold them to: `value` copies them all.
+        if let Some(made) = self.circle_edit.as_ref().and_then(|e| e.made_for.as_deref()) {
+            if !asks_again(Some(made), &self.circle_request.read(cx).value()) {
+                return;
+            }
+        }
+        self.circle_request_asks_again(cx);
+    }
+
+    /// What was made for the words goes, they staying, as their change asks.
+    fn circle_request_asks_again(&mut self, cx: &mut Context<Self>) {
         if let Some(edit) = self.circle_edit.as_mut() {
             edit.seq = 0;
             edit.phase = EditPhase::Typing;
             edit.told = None;
+            edit.made_for = None;
         }
         cx.notify();
     }
@@ -242,11 +266,17 @@ impl Workbench {
     /// only by Send tapped once where it goes was said for these words (`model_step`). Return over a preview, or
     /// while asking, does nothing: a preview is made only by Apply.
     pub(super) fn send_circle_edit(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.circle_request.read(cx).value().trim().to_string();
+        let typed = self.circle_request.read(cx).value();
+        let text = typed.trim().to_string();
         let Some(edit) = self.circle_edit.as_ref() else { return };
         if text.is_empty() || matches!(edit.phase, EditPhase::Asking) || (press == Press::Key && !key_acts(&edit.phase)) {
             return;
         }
+        // What comes of this is for these words as they are in the field.
+        if let Some(edit) = self.circle_edit.as_mut() {
+            edit.made_for = Some(typed);
+        }
+        let Some(edit) = self.circle_edit.as_ref() else { return };
         if !self.circle_edit_holds(edit) {
             self.circle_edit_failed("circle-edit-changed", cx);
             return;
@@ -263,7 +293,7 @@ impl Workbench {
             // A name and a note typed as such are written as typed: no one is named from them, as from what was said.
             Request::Typed(Typed::Rename(name)) => {
                 match self.live.graph.own_roots(&pointed) {
-                    Ok(roots) if roots.len() == 1 => self.circle_edit_preview(vec![Op::R(Ref::Id(roots[0].clone()), name)], cx),
+                    Ok(roots) if roots.len() == 1 => self.circle_edit_preview(vec![Op::Spelled(Ref::Id(roots[0].clone()), name)], cx),
                     _ => self.circle_edit_failed("circle-edit-rename-one", cx),
                 }
                 return;
@@ -407,6 +437,11 @@ impl Workbench {
     fn apply_circle_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(edit) = self.circle_edit.as_ref() else { return };
         let EditPhase::Preview { ops, .. } = &edit.phase else { return };
+        // Words changed since, should their change not have been heard: never made from what the field no longer says.
+        if asks_again(edit.made_for.as_deref(), &self.circle_request.read(cx).value()) {
+            self.circle_request_asks_again(cx);
+            return;
+        }
         if !self.circle_edit_holds(edit) {
             self.circle_edit_failed("circle-edit-changed", cx);
             return;
@@ -639,9 +674,52 @@ pub(crate) fn keep_circled(pointed: &mut Vec<String>, ipad: bool) {
     }
 }
 
+/// Whether a new stroke of the circle starts afresh, what was circled let go: on the iPad, one circle at a time with its
+/// card, unless Add to selection was tapped, when the next circle adds to it. On the desktop circles always add up.
+pub(crate) fn circle_starts_afresh(ipad: bool, adding: bool) -> bool {
+    ipad && !adding
+}
+
+/// A closed circle takes in `inside` (what has its middle in it, in board order): each not taken already, after what
+/// was. True when the circle is kept: always, but when adding to a selection, where one that took in nothing new
+/// (drawn round nothing, or round only what was taken) leaves the selection and its circles just as they were.
+pub(crate) fn take_in(pointed: &mut Vec<String>, inside: impl IntoIterator<Item = String>, adding: bool) -> bool {
+    let before = pointed.len();
+    for id in inside {
+        if !pointed.contains(&id) {
+            pointed.push(id);
+        }
+    }
+    !adding || pointed.len() > before
+}
+
+/// Whether Add to selection may be tapped: not while speech for the circle is arriving or its command being done
+/// (`command_busy`), nor while a request or a topic's name is typed over it (`typing`). What it acts on stays put.
+pub(crate) fn may_add(command_busy: bool, typing: bool) -> bool {
+    !command_busy && !typing
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{hears_voice, host_of, keep_circled, line_takes_circle, model_may_take, read_here, still_holds, voice_hears_draft, voice_may_change, voice_takes, VoiceTake};
+    use super::{asks_again, circle_starts_afresh, hears_voice, host_of, keep_circled, may_add, take_in, line_takes_circle, model_may_take, read_here, still_holds, voice_hears_draft, voice_may_change, voice_takes, VoiceTake};
+
+    /// A change of the circle's field that leaves its words as they were, to the letter (the iPad's Return, a line
+    /// break the field drops after its Enter), keeps what was made for them; any change, a space, a letter, a word
+    /// changed back but made for nothing yet, asks again; and with nothing made, so does any change.
+    #[test]
+    fn only_words_changed_ask_the_circle_request_again() {
+        let made = Some("改名为示例名单");
+        assert!(!asks_again(made, "改名为示例名单"), "the same words");
+        assert!(asks_again(made, "改名为示例名单 "), "a space after");
+        assert!(asks_again(made, " 改名为示例名单"), "a space before");
+        assert!(asks_again(made, "改名为示例 名单"), "a space within");
+        assert!(asks_again(made, "改名为示例名册"), "a letter changed");
+        assert!(asks_again(made, "改名为示例名"), "one taken away");
+        assert!(asks_again(made, ""), "emptied");
+        assert!(asks_again(None, "改名为示例名单"), "nothing made for any words yet");
+        assert!(asks_again(None, ""));
+        assert!(!asks_again(Some(""), ""));
+    }
 
     /// A note asked for over five circled goes under the first of them (pointed.first()); the preview says under
     /// which, with what it says, however long. Something added under nothing reads as before.
@@ -881,11 +959,85 @@ mod tests {
         assert!(!board_gets_keys(false, true, true));
     }
 
+    /// The iPad's whole board of nine, 1, 2, 3 and 7 to be made one topic, 4 to 6 between them and the card over 7: circled
+    /// 1 to 3, Add to selection, then 7 alone. Each step as `Ink` takes it: a stroke begun (`circle_starts_afresh`), a
+    /// circle closed (`take_in`); `adding` goes when a circle closes, or is cancelled, and the card is back.
+    #[test]
+    fn add_to_selection_adds_the_next_circle_and_only_it() {
+        struct Board {
+            pointed: Vec<String>,
+            loops: usize,
+            adding: bool,
+        }
+        impl Board {
+            fn down(&mut self) {
+                if circle_starts_afresh(true, self.adding) {
+                    self.pointed.clear();
+                    self.loops = 0;
+                }
+            }
+            fn circle(&mut self, inside: &[&str]) {
+                self.down();
+                let adding = std::mem::take(&mut self.adding);
+                if take_in(&mut self.pointed, inside.iter().map(|s| s.to_string()), adding) {
+                    self.loops += 1;
+                }
+            }
+            fn ids(&self) -> Vec<&str> {
+                self.pointed.iter().map(String::as_str).collect()
+            }
+        }
+        let mut b = Board { pointed: vec![], loops: 0, adding: false };
+        b.circle(&["n1", "n2", "n3"]);
+        assert_eq!((b.ids(), b.loops), (vec!["n1", "n2", "n3"], 1));
+        b.adding = true;
+        b.circle(&["n7"]);
+        assert_eq!((b.ids(), b.loops, b.adding), (vec!["n1", "n2", "n3", "n7"], 2, false), "added, the card back with four");
+        // Round what is taken and one more: that one only, once.
+        b.adding = true;
+        b.circle(&["n3", "n7", "n8"]);
+        assert_eq!((b.ids(), b.loops), (vec!["n1", "n2", "n3", "n7", "n8"], 3));
+        // Round nothing, or only what is taken: the selection and its circles as they were, the card back.
+        for inside in [&[][..], &["n1", "n8"][..]] {
+            b.adding = true;
+            b.circle(inside);
+            assert_eq!((b.ids(), b.loops, b.adding), (vec!["n1", "n2", "n3", "n7", "n8"], 3, false), "{inside:?}");
+        }
+        // A stroke taken over by two fingers (`drop_stroke`) closes nothing: still adding, nothing lost; Cancel goes back.
+        b.adding = true;
+        b.down();
+        assert_eq!((b.ids().len(), b.loops, b.adding), (5, 3, true));
+        b.adding = false;
+        assert_eq!((b.ids().len(), b.loops), (5, 3), "cancelled: the card back as it was");
+        // Without Add to selection a new circle replaces, as before.
+        b.circle(&["n5"]);
+        assert_eq!((b.ids(), b.loops), (vec!["n5"], 1));
+        b.circle(&[]);
+        assert_eq!((b.ids(), b.loops), (Vec::<&str>::new(), 1), "a new empty circle on the iPad, as before");
+        // The desktop: circles add up as before, Add to selection or not.
+        assert!(!circle_starts_afresh(false, false) && !circle_starts_afresh(false, true));
+        let mut desk = vec!["a".to_string()];
+        assert!(take_in(&mut desk, ["a".to_string(), "b".to_string()], false));
+        assert!(take_in(&mut desk, Vec::<String>::new(), false), "kept, round nothing, as before");
+        assert_eq!(desk, ["a", "b"]);
+    }
+
+    /// Add to selection waits for speech being heard or done over the circle and for a request or name being typed:
+    /// it never changes what they act on under them.
+    #[test]
+    fn add_to_selection_waits_for_speech_and_typing() {
+        assert!(may_add(false, false));
+        assert!(!may_add(true, false), "a command arriving or being done");
+        assert!(!may_add(false, true), "a request or one topic's name typed");
+        assert!(!may_add(true, true));
+    }
+
     #[test]
     fn every_phrase_is_said() {
         for key in [
             "circle-edit-placeholder", "circle-edit-open", "circle-edit-send", "circle-edit-apply", "circle-edit-asking", "circle-edit-preview", "circle-edit-changed", "circle-edit-use-button",
             "circle-edit-not-understood", "circle-edit-no-model", "circle-edit-nothing", "circle-edit-outside", "circle-edit-rename-one", "ipad-circle-voice", "ipad-rename", "ipad-circle-things", "join-unsupported",
+            "ipad-circle-add", "ipad-circle-adding",
         ] {
             assert_ne!(crate::i18n::t(key), key, "{key}");
         }

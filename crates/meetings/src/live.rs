@@ -1397,6 +1397,17 @@ impl Live {
             .collect()
     }
 
+    /// Where each board's things were placed, in the order of `board_pages`, the one on screen as it is now: read
+    /// where they are kept, no board copied.
+    pub fn board_layouts(&self) -> Vec<&Value> {
+        static NOTHING: Value = Value::Null;
+        let Some(pages) = self.raw.get("pages").and_then(Value::as_array).filter(|p| !p.is_empty()) else {
+            return vec![&self.memory];
+        };
+        let at = self.page();
+        pages.iter().enumerate().map(|(i, p)| if i == at { &self.memory } else { p.get("layout").unwrap_or(&NOTHING) }).collect()
+    }
+
     /// The record of every board, in the order of `board_pages`.
     pub fn board_steps(&self) -> Vec<Vec<Value>> {
         let Some(pages) = self.raw.get("pages").and_then(Value::as_array).filter(|p| !p.is_empty()) else {
@@ -2134,6 +2145,21 @@ mod tests {
         let mut empty = Live::new();
         empty.adopt_summary_source("now-1");
         assert_eq!(empty.summary_source(), None);
+    }
+
+    /// Each board's layout, in the order of its steps, the one on screen as it is now, from either board.
+    #[test]
+    fn each_board_s_layout_is_read_in_the_order_of_its_steps() {
+        let mut live = Live::new();
+        assert_eq!(live.board_layouts(), vec![&Value::Null], "one board, nothing placed");
+        live.change_board(with(&live.graph, "T 「一」"), json!({ "n": 1 }));
+        live.add_board(&Note::plain("新板"));
+        live.change_board(with(&live.graph, "T 「二」"), json!({ "n": 2 }));
+        assert_eq!(live.board_layouts(), vec![&json!({ "n": 1 }), &json!({ "n": 2 })]);
+        live.go_to_page(0);
+        live.change_board(with(&live.graph, "L n1 「三」"), json!({ "n": 3 }));
+        assert_eq!(live.board_layouts(), vec![&json!({ "n": 3 }), &json!({ "n": 2 })]);
+        assert_eq!(live.board_layouts().len(), live.board_steps().len());
     }
 
     #[test]

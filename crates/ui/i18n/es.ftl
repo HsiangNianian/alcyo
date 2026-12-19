@@ -171,6 +171,9 @@ word = Palabra
 sentence = Frase
 block = Bloque
 change-the-words = Cambiar el texto
+add-a-formula = Añadir una fórmula debajo
+formula = Fórmula
+formula-example = p. ej. 3 \times 4 = \boxed{"{"}12{"}"}
 remove-with-what-hangs-under = Quitar, con lo que cuelga debajo
 sample-not-saved = Ejemplo, sin guardar
 view-only = Solo lectura
@@ -183,6 +186,18 @@ click-to-rename-2 = Clic para renombrar
 board = Pizarra
 back-to-the-board-it = Volver a la pizarra desde la que se abrió
 restart-to-update = Reiniciar para actualizar
+updating-percent = Actualizando { $percent } %
+update-failed = La actualización no terminó
+update-failed-tip = Mira el motivo en Ajustes › Acerca de y vuelve a intentarlo
+update-check-failed = No se pudo buscar actualizaciones. Revisa la conexión y vuelve a intentarlo.
+update-no-space = No hay espacio suficiente para la actualización ({ $size }). Libera espacio y vuelve a intentarlo.
+update-discarded = La descarga no coincidía con lo publicado y se descartó. Vuelve a intentarlo para descargarla de nuevo.
+update-download-stopped = La descarga se interrumpió. Vuelve a intentarlo para continuar donde se quedó.
+update-download-failed = No se pudo descargar la actualización. Revisa la conexión y vuelve a intentarlo.
+update-not-signed = Esta actualización no está firmada por Alcyo, así que no se instaló.
+update-not-writable = Esta copia no puede actualizarse aquí. Instala la actualización como se instaló esta copia.
+update-install-failed = No se pudo instalar la actualización. Vuelve a intentarlo o instálala como se instaló esta copia.
+update-start-failed = La actualización está instalada, pero la nueva versión no pudo iniciarse. Cierra Alcyo y ábrelo de nuevo.
 exit-replay = Salir de la repetición
 replay = Repetición
 watch-the-board-grow-again = Ver crecer la pizarra de nuevo
@@ -257,6 +272,10 @@ today-2 = Hoy
 yesterday-2 = Ayer
 earlier-2 = Anteriores
 could-not-be-read-and = No se pudo leer y el archivo se deja como está: { $error }
+lib-import-failed = Error al importar
+lib-import-failed-why = Error al importar: { $error }
+import-recording-unreadable = no se puede leer la grabación. Comprueba que se reproduce o conviértela a WAV y vuelve a intentarlo.
+imp-failed = No se pudo importar { $name }: { $error }
 delete-this-pinned-meeting = ¿Eliminar esta reunión fijada?
 unpin = Desfijar
 pin-to-the-top = Fijar arriba
@@ -338,6 +357,16 @@ a-messier-hand-leans-and = Una letra más descuidada se inclina y redondea las e
 neat = Pulcra
 how-messy-the-handwriting-is = Cuán descuidada es la letra
 messy = Descuidada
+board-look = Pizarra
+board-look-hint = Lo que escribe Alcyo va en negro, con líneas para marcar lo importante. Tus dibujos, imágenes y páginas importadas conservan sus colores. Lo exportado y compartido sigue la pizarra, y las reuniones no cambian.
+board-look-mono = Blanco y negro
+board-look-colour = En color
+chinese-handwriting = Escritura china
+chinese-handwriting-hint = Shouji escribe parte de los caracteres chinos con los contornos de la fuente Yozai. Los demás caracteres no cambian. Lo exportado sigue la pizarra, y las reuniones no cambian.
+chinese-hand-standard = Estándar
+chinese-hand-shouji = Shouji
+shouji-license-show = Licencia de Shouji (SIL Open Font License)
+shouji-license-hide = Ocultar la licencia de Shouji
 search-meetings-by-meaning = Buscar reuniones por significado
 finds-what-was-said-in = Encuentra lo dicho en cualquier reunión a partir de una pregunta con tus propias palabras. Su modelo viene con la aplicación y se ejecuta en este equipo.
 keep-the-meeting-s-audio = Conservar el audio de la reunión
@@ -448,7 +477,7 @@ topic-decision = Decisión
 api-key = Clave de API
 list-separator = {"; "}
 heard-in-ms = Reconocido en { $ms } ms
-drawn-in-ms = dibujado en { $ms } ms
+board-model-in-ms = Modelo de pizarra { $ms } ms
 connected-in-ms = Conectado en { $ms } ms
 name-is-ready = { $name } está listo.
 downloading-the-model-percent = Descargando el modelo { $percent }%
@@ -940,8 +969,8 @@ board-model-did-not-start = El modelo de pizarra no se inició
 open-board-model-settings = Ajustes del modelo de pizarra
 
 # A line asked for by hand that put nothing new on the board (app.rs)
-nothing-new-to-draw-from-line = Nada nuevo que dibujar de esta línea
-line-already-on-the-board = Ya está en la pizarra
+line-board-unchanged-said = Pizarra sin cambios; la frase está en la transcripción
+line-board-unchanged = Pizarra sin cambios
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Para escuchar hace falta primero un paquete de voz.
@@ -980,7 +1009,7 @@ join-count =
        *[other] { $n } elementos independientes rodeados.
     }
 join-rename-title = Renombrar
-join-rename-message = Es un título con lo que tiene debajo. Ponle un nombre nuevo. Se deshace con un solo Deshacer.
+join-rename-message = Solo cambia el nombre de este elemento. Se puede deshacer.
 join-rename-apply = Renombrar
 circle-edit-open = Escribe qué cambiar…
 circle-edit-placeholder = p. ej. one topic “Preparativos”, o note: antes del viernes
@@ -1006,6 +1035,12 @@ circle-change-unmarked = Quitar la marca de «{ $label }»: { $mark }
 circle-change-grouped = Poner «{ $label }» en «{ $group }»
 circle-change-other = Cambiar «{ $label }»
 ipad-circle-voice = Voz
+ipad-circle-add = Añadir
+ipad-circle-adding =
+    { $n ->
+        [one] { $n } seleccionado · Rodea más
+       *[other] { $n } seleccionados · Rodea más
+    }
 ipad-rename = Renombrar
 lasso-try = Di “highlight”, “group”, “one topic”, “note” o “new board” en inglés, o toca un botón. Para eliminar, solo tocando «Eliminar».
 lasso-written-late = Añadido a la transcripción en el momento en que se dijo. La pizarra no cambia.
@@ -1178,6 +1213,8 @@ ipad-listen-to-say = Escuchar y luego decir qué hacer con ellos
 ipad-circled = { $n } rodeados
 ipad-group-name = Grupo
 ipad-note-text = Nota
+ipad-note-for = Nota para «{ $label }»
+note-already-on-board = Esto ya está en la pizarra. Prueba a decirlo de otra forma.
 lasso-still-in-hand = El lazo sigue activo: rodea lo siguiente
 lasso-panel-tag = Orden de círculo
 lasso-panel-off = ni en la transcripción ni en el resumen

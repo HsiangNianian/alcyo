@@ -448,6 +448,22 @@ mod tests {
         }
     }
 
+    /// A recording that could not be read is said in every language, not left to English; so is the notice it is said
+    /// in, with the file's name and why.
+    #[test]
+    fn the_unreadable_recording_is_said_in_every_language() {
+        let text = |source: &str, id: &str| source.lines().find_map(|l| l.strip_prefix(&format!("{id} = ")).map(str::to_string));
+        for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
+            assert!(text(source, "import-recording-unreadable").is_some_and(|t| t.contains("WAV")), "{code}");
+            assert!(text(source, "imp-failed").is_some_and(|t| t.contains("{ $name }") && t.contains("{ $error }")), "{code}: imp-failed");
+            if *code != "en" {
+                for id in ["import-recording-unreadable", "imp-failed"] {
+                    assert_ne!(text(source, id), text(SOURCES[ENGLISH], id), "{code}: {id} is English");
+                }
+            }
+        }
+    }
+
     #[test]
     fn every_message_formats_in_every_language() {
         let english = messages(SOURCES[ENGLISH]);
@@ -574,7 +590,7 @@ mod tests {
     /// drew nothing, an untitled meeting, no voice pack) are in every language, translated: not left to English.
     #[test]
     fn the_first_use_messages_are_in_every_language() {
-        const IDS: [&str; 8] = ["redraw-no-model", "no-board-model-line-kept", "board-model-did-not-start", "open-board-model-settings", "nothing-new-to-draw-from-line", "line-already-on-the-board", "vp-listen-needs-pack", "vp-board-model-apart"];
+        const IDS: [&str; 8] = ["redraw-no-model", "no-board-model-line-kept", "board-model-did-not-start", "open-board-model-settings", "line-board-unchanged-said", "line-board-unchanged", "vp-listen-needs-pack", "vp-board-model-apart"];
         let text = |source: &str, id: &str| source.lines().find_map(|l| l.strip_prefix(&format!("{id} = ")).map(str::to_string));
         for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
             for id in IDS {

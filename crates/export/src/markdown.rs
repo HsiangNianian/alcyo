@@ -72,7 +72,8 @@ fn one_line_breaks(s: &str) -> String {
 fn text(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
-        if "\\`*_{}[]()#!<>|~&:@".contains(c) {
+        // `$` too: a formula keeps its TeX in `$…$`, and money ("$5 至 $10") must not read as one.
+        if "\\`*_{}[]()#!<>|~&:@$".contains(c) {
             out.push('\\');
         }
         out.push(c);
@@ -115,9 +116,45 @@ fn extra_text(n: &Node) -> Option<&str> {
     n.extra.get("text").and_then(Value::as_str)
 }
 
+/// A formula: one of the few the board writes by hand (alcyo_board::formula) keeps its TeX where Markdown can
+/// show it (`$30 \times 2$`, `$\boxed{160}$`); a revision, or one with other words in it, reads as written, the
+/// old words struck out and the box in brackets, escaped. Any other formula is code, as typed.
+fn formula(label: &str) -> String {
+    if alcyo_board::formula::parse(label).is_none() {
+        return code(label);
+    }
+    let pieces: Vec<&str> = label.split('$').collect();
+    let mut out = String::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        if i % 2 == 0 && pieces.len() > 1 {
+            out.push_str(&text(piece));
+            continue;
+        }
+        let tex = piece.chars().all(|c| c.is_ascii_alphanumeric() || " =+-.,\\{}()".contains(c)) && !piece.contains("\\revise");
+        if tex {
+            let lead = &piece[..piece.len() - piece.trim_start().len()];
+            out.push_str(&format!("{lead}${}${}", piece.trim(), &piece[piece.trim_end().len()..]));
+            continue;
+        }
+        let Some(m) = alcyo_board::formula::parse(piece) else { return code(label) };
+        let mut from = 0;
+        for (a, b, deco) in &m.spans {
+            out.push_str(&text(&m.text[from..*a]));
+            let part = text(m.text[*a..*b].trim());
+            out.push_str(&match deco {
+                alcyo_board::formula::Deco::Boxed => format!("［{part}］"),
+                alcyo_board::formula::Deco::Struck => format!("~~{part}~~"),
+            });
+            from = *b;
+        }
+        out.push_str(&text(&m.text[from..]));
+    }
+    out
+}
+
 fn marked(n: &Node) -> String {
     let mut t = if n.kind == Kind::Formula {
-        code(&n.label)
+        formula(&n.label)
     } else if n.kind == Kind::Region {
         text(extra_text(n).unwrap_or(&n.label))
     } else {
@@ -443,6 +480,25 @@ mod tests {
         assert!(!md.contains(&format!("{stock} --> {client}")) && !md.contains("库存 → 客户"), "{md}");
         assert!(!md.lines().any(|l| l.starts_with("- 订单") && !l.contains('→')), "its mark and note are under its heading only\n{md}");
         assert_eq!(["通知", "状态改为已付", "汇总"].map(|w| md.matches(w).count()), [1, 1, 1], "{md}");
+    }
+
+    /// A formula the board writes by hand keeps its TeX where Markdown shows it, a revision or other words read as
+    /// written and escaped, with nothing hidden added; any other formula is code, as before.
+    #[test]
+    fn a_handwritten_formula_keeps_its_tex_or_reads_as_written_and_others_stay_code() {
+        assert_eq!(formula(r"$30 \times 2 \times 2 = 120$"), r"$30 \times 2 \times 2 = 120$");
+        assert_eq!(formula(r"30 \times 2"), r"$30 \times 2$", "without $ too");
+        assert_eq!(formula(r"合计 $\boxed{160}$ 元"), r"合计 $\boxed{160}$ 元");
+        assert_eq!(formula(r"$10 \times 4 = 40$ 元 合计 $\boxed{160}$ 元"), r"$10 \times 4 = 40$ 元 合计 $\boxed{160}$ 元");
+        assert_eq!(formula(r"合计 \boxed{160} 元"), "合计 ［160］ 元", "a whole label with other words reads as written");
+        assert_eq!(formula(r"$\revise{图书馆南门}{东门}$"), "~~图书馆南门~~ 东门");
+        assert_eq!(formula(r"\revise{a*b}{c_d}"), r"~~a\*b~~ c\_d");
+        assert_eq!(formula(r"$\boxed{a*b}$"), r"［a\*b］", "TeX only of plain words");
+        assert_eq!(text("$5 至 $10"), r"\$5 至 \$10", "money in plain words is not TeX");
+        for typed in [r"\frac{1}{2}", "E = mc^2", r"\boxed{\revise{a}{b}}", r"$5 至 $10，合计 \boxed{15}", "\\boxed{上\n下}"] {
+            assert_eq!(formula(typed), code(typed), "{typed:?}");
+            assert!(!formula(typed).contains("<!--"));
+        }
     }
 
     #[test]

@@ -171,6 +171,9 @@ word = Palavra
 sentence = Frase
 block = Bloco
 change-the-words = Alterar as palavras
+add-a-formula = Adicionar uma fórmula abaixo
+formula = Fórmula
+formula-example = ex. 3 \times 4 = \boxed{"{"}12{"}"}
 remove-with-what-hangs-under = Remover, com o que está abaixo dele
 sample-not-saved = Exemplo, não salvo
 view-only = Somente leitura
@@ -183,6 +186,18 @@ click-to-rename-2 = Clique para renomear
 board = Quadro
 back-to-the-board-it = Voltar ao quadro de onde foi aberto
 restart-to-update = Reiniciar para atualizar
+updating-percent = Atualizando { $percent }%
+update-failed = A atualização não terminou
+update-failed-tip = Veja o motivo em Configurações › Sobre e tente de novo
+update-check-failed = Não foi possível procurar atualizações. Verifique a conexão e tente de novo.
+update-no-space = Não há espaço em disco suficiente para a atualização ({ $size }). Libere espaço e tente de novo.
+update-discarded = O download não correspondia ao publicado e foi descartado. Tente de novo para baixá-lo outra vez.
+update-download-stopped = O download foi interrompido. Tente de novo para continuar de onde parou.
+update-download-failed = Não foi possível baixar a atualização. Verifique a conexão e tente de novo.
+update-not-signed = Esta atualização não é assinada pela Alcyo, por isso não foi instalada.
+update-not-writable = Esta cópia não pode se atualizar aqui. Instale a atualização do mesmo jeito que esta cópia foi instalada.
+update-install-failed = Não foi possível instalar a atualização. Tente de novo, ou instale-a do mesmo jeito que esta cópia foi instalada.
+update-start-failed = A atualização foi instalada, mas a nova versão não abriu. Feche o Alcyo e abra-o de novo.
 exit-replay = Sair da reprodução
 replay = Reprodução
 watch-the-board-grow-again = Ver o quadro crescer de novo
@@ -257,6 +272,10 @@ today-2 = Hoje
 yesterday-2 = Ontem
 earlier-2 = Anteriores
 could-not-be-read-and = Não foi possível ler, e o arquivo foi deixado como está: { $error }
+lib-import-failed = Falha ao importar
+lib-import-failed-why = Falha ao importar: { $error }
+import-recording-unreadable = não foi possível ler a gravação. Verifique se ela toca ou converta-a para WAV e tente de novo.
+imp-failed = Não foi possível importar { $name }: { $error }
 delete-this-pinned-meeting = Excluir esta reunião fixada?
 unpin = Desafixar
 pin-to-the-top = Fixar no topo
@@ -338,6 +357,16 @@ a-messier-hand-leans-and = Uma letra mais bagunçada se inclina e arredonda os c
 neat = Caprichada
 how-messy-the-handwriting-is = Quão bagunçada é a caligrafia
 messy = Bagunçada
+board-look = Quadro
+board-look-hint = O que o Alcyo escreve fica em preto, com linhas para marcar o que importa. Seus desenhos, imagens e páginas importadas mantêm as cores. Exportações e compartilhamento seguem o quadro, e as reuniões não mudam.
+board-look-mono = Preto no branco
+board-look-colour = Colorido
+chinese-handwriting = Caligrafia chinesa
+chinese-handwriting-hint = O Shouji escreve parte dos caracteres chineses com os contornos da fonte Yozai. Os outros caracteres continuam iguais. As exportações seguem o quadro, e as reuniões não mudam.
+chinese-hand-standard = Padrão
+chinese-hand-shouji = Shouji
+shouji-license-show = Licença do Shouji (SIL Open Font License)
+shouji-license-hide = Ocultar a licença do Shouji
 search-meetings-by-meaning = Buscar reuniões por significado
 finds-what-was-said-in = Encontra o que foi dito em qualquer reunião a partir de uma pergunta com suas próprias palavras. O modelo vem com o app e roda neste computador.
 keep-the-meeting-s-audio = Guardar o áudio da reunião
@@ -448,7 +477,7 @@ topic-decision = Decisão
 api-key = Chave de API
 list-separator = {"; "}
 heard-in-ms = Ouvido em { $ms } ms
-drawn-in-ms = desenhado em { $ms } ms
+board-model-in-ms = Modelo do quadro { $ms } ms
 connected-in-ms = Conectado em { $ms } ms
 name-is-ready = { $name } está pronto.
 downloading-the-model-percent = Baixando o modelo: { $percent }%
@@ -939,8 +968,8 @@ board-model-did-not-start = O modelo de quadro não iniciou
 open-board-model-settings = Ajustes do modelo de quadro
 
 # A line asked for by hand that put nothing new on the board (app.rs)
-nothing-new-to-draw-from-line = Nada de novo para desenhar desta linha
-line-already-on-the-board = Já está no quadro
+line-board-unchanged-said = Quadro sem mudanças; a frase está na transcrição
+line-board-unchanged = Quadro sem mudanças
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Para ouvir, é preciso primeiro um pacote de voz.
@@ -979,7 +1008,7 @@ join-count =
        *[other] { $n } itens independentes circulados.
     }
 join-rename-title = Renomear
-join-rename-message = É um título com o que tem embaixo. Dê um novo nome. Um único Desfazer volta atrás.
+join-rename-message = Muda só o nome deste item. Dá para desfazer.
 join-rename-apply = Renomear
 circle-edit-open = Digite o que mudar…
 circle-edit-placeholder = ex.: one topic “Preparativos”, ou note: até sexta
@@ -1005,6 +1034,12 @@ circle-change-unmarked = Desmarcar “{ $label }”: { $mark }
 circle-change-grouped = Colocar “{ $label }” em “{ $group }”
 circle-change-other = Alterar “{ $label }”
 ipad-circle-voice = Voz
+ipad-circle-add = Adicionar
+ipad-circle-adding =
+    { $n ->
+        [one] { $n } selecionado · Circule mais
+       *[other] { $n } selecionados · Circule mais
+    }
 ipad-rename = Renomear
 lasso-try = Diga “highlight”, “group”, “one topic”, “note” ou “new board” em inglês, ou toque em um botão. Remover, só tocando em “Remover”.
 lasso-written-late = Adicionado à transcrição no momento em que foi dito. O quadro não muda.
@@ -1177,6 +1212,8 @@ ipad-listen-to-say = Ouvir e então dizer o que fazer com eles
 ipad-circled = { $n } circulados
 ipad-group-name = Grupo
 ipad-note-text = Nota
+ipad-note-for = Nota para “{ $label }”
+note-already-on-board = Isso já está no quadro. Tente dizer de outra forma.
 lasso-still-in-hand = O laço continua ativo: circule o próximo
 lasso-panel-tag = Comando de círculo
 lasso-panel-off = nem na transcrição nem no resumo

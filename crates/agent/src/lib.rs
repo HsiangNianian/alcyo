@@ -1126,12 +1126,13 @@ fn only_when_or_where(label: &str) -> bool {
     place || (time_said && compact(&rest).is_empty())
 }
 
-/// Preserve the existing action when a partial update comes back as a short replacement label.
 /// A group the line names ("…都是安全保障，记在同一个主题下") whose members the board shows in different ways: a box
 /// of a diagram is framed, a topic boxed on its own, a line of text shows nothing (board_layout::group_shows). Drawn,
-/// it frames one of them and reads as if the rest were not in it. In its place, the clause of the line that names
-/// the group, as said, as a note; nothing on the board is moved, joined or grouped. A group whose members all show
-/// alike, one the line does not name, or a clause that cannot be written whole, is left as the model wrote it.
+/// it frames one of them and reads as if the rest were not in it. Nor can a group of lines of text alone be seen at
+/// all: the line's grouping, and anything else the model put in it, would be on the board unseen. In its place, the
+/// clause of the line that names the group, as said, as a note, once however often it is grouped; nothing on the
+/// board is moved, joined or grouped, and the rest of the reply stays. A group whose members all show it, one the
+/// line does not name, or a clause that cannot be written whole, is left as the model wrote it.
 fn visible_groups(ops: &str, said: &str, graph: &Graph) -> String {
     use alcyo_board::board_layout::{is_diagram, is_head};
     if !ops.lines().any(|line| line.trim_start().starts_with("G ")) {
@@ -1140,6 +1141,7 @@ fn visible_groups(ops: &str, said: &str, graph: &Graph) -> String {
     let mut after = graph.clone();
     after.apply(&parse_ops(ops));
     let written = |text: &str| ops.lines().chain(graph.nodes.iter().map(|n| n.label.as_str())).any(|other| compact(other).contains(&compact(text)));
+    let mut noted: Vec<String> = vec![];
     ops.lines()
         .filter_map(|line| {
             let Some(Op::G(name, _)) = parse_ops(line.trim_start()).pop() else { return Some(line.to_string()) };
@@ -1148,8 +1150,14 @@ fn visible_groups(ops: &str, said: &str, graph: &Graph) -> String {
             looks.sort_unstable();
             looks.dedup();
             let named = clauses(said).into_iter().find(|clause| compact(clause).contains(&compact(&name))).and_then(atomic);
+            // Shown in part, or not at all: every member a line of text.
+            let unseen = looks.len() > 1 || looks == [2];
             match named {
-                Some(clause) if looks.len() > 1 => (!written(&clause)).then(|| format!("N 「{clause}」")),
+                Some(clause) if unseen => {
+                    let new = !written(&clause) && !noted.iter().any(|n| compact(n) == compact(&clause));
+                    noted.push(clause.clone());
+                    new.then(|| format!("N 「{clause}」"))
+                }
                 _ => Some(line.to_string()),
             }
         })
@@ -1157,6 +1165,7 @@ fn visible_groups(ops: &str, said: &str, graph: &Graph) -> String {
         .join("\n")
 }
 
+/// Preserve the existing action when a partial update comes back as a short replacement label.
 fn keep_action_details(ops: &str, said: &str, graph: &Graph) -> String {
     let words = said.to_ascii_lowercase();
     // Only words that say the rest stays: "还是" as often means "rather" ("还是改成周五小王来做吧"), and "改" opens
@@ -1179,6 +1188,28 @@ fn keep_action_details(ops: &str, said: &str, graph: &Graph) -> String {
             }
             let Some(Op::R(Ref::Id(id), label)) = parse_ops(line).pop() else { return Some(line.to_string()) };
             let Some(old) = graph.nodes.iter().find(|n| n.id == id) else { return Some(line.to_string()) };
+            // An item the line names, struck out by the same answer and renamed to word for word the name of another item
+            // under the same parent, a name neither asked for nor said: the model read the other choice as the one
+            // rejected ("那自建先不做了" striking 「方案一：自建」 and renaming it 「方案二：买 SaaS」), which would make two of
+            // it. The rename goes; the strike and the rest stand. Only with this the answer's one rename and nothing
+            // deleted, so the board as it is says what the other is called; else as the model wrote it.
+            if old.kind == Kind::Item && old.parent.is_some() && old.label != label && !renames && !reschedules {
+                // Cheapest first: the names are compared only where the board would have two of one.
+                let codes = |code: &str| ops.lines().filter(|l| l.trim_start().starts_with(code)).count();
+                let named = |name: &str, other: &str| heard_whole(said, name) || adds_spoken_detail(other, name, said);
+                if codes("R ") == 1
+                    && codes("D ") == 0
+                    && ops.lines().any(|l| l.trim_start().starts_with("M ") && matches!(parse_ops(l).pop(), Some(Op::M(Ref::Id(m), mark, None)) if m == id && mark == "划掉"))
+                    && graph.nodes.iter().any(|n| n.id != id && n.parent == old.parent && n.kind == Kind::Item && n.label == label)
+                    && named(&old.label, &label)
+                    && !named(&label, &old.label)
+                    // Naming it anew in words the cue list lacks ("自建的名字换成…", "更名", "改叫"): asked for. "换成" alone
+                    // ("换成现成的") is choosing the other, not this.
+                    && !["名字换成", "名字改", "更名", "改叫"].iter().any(|cue| said.contains(cue))
+                {
+                    return None;
+                }
+            }
             // A topic renamed to only when or where it is ("周六夜骑活动" to "周六晚上6点半") loses what it is about:
             // the detail goes under it instead, unless the line asks for a new title.
             if old.kind == Kind::Topic && only_when_or_where(&label) && !renames {
@@ -1204,6 +1235,18 @@ fn keep_action_details(ops: &str, said: &str, graph: &Graph) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Whether `said` holds `name` whole, in any case: where it begins or ends with a letter or digit of the Latin
+/// alphabet, as a word of its own ("A" in "Drop A" or "A不要了", not in "Cancel"); other writing as it is.
+fn heard_whole(said: &str, name: &str) -> bool {
+    let (said, name) = (said.to_lowercase(), name.to_lowercase());
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    !name.is_empty()
+        && said.match_indices(&name).any(|(at, _)| {
+            let (before, after) = (said[..at].chars().next_back(), said[at + name.len()..].chars().next());
+            !(word(name.chars().next()) && word(before)) && !(word(name.chars().next_back()) && word(after))
+        })
 }
 
 /// Whether `label` says something that `said` said and `old` does not, leaving dates aside: a new owner, a new
@@ -3452,6 +3495,72 @@ mod tests {
         assert!(said.contains("夜间用红外摄像头"), "{said}");
     }
 
+    /// A choice struck out and, in the same answer, renamed to the other choice beside it, by a model that read the
+    /// rejected one backwards: the rename goes, the strike and the reason stay, so the board keeps both choices, one
+    /// struck. A rename asked for, the new name heard, another parent, a title, no strike or another one's: as written.
+    #[test]
+    fn a_struck_choice_is_not_renamed_to_the_choice_beside_it() {
+        let mut board = Graph::default();
+        board.apply(&parse_ops("T 「客服系统」\nL n1 「方案一：自建」\nL n1 「方案二：买 SaaS」\nT 「预算」\nL n4 「年费」"));
+        let parent = |id: &str| board.nodes.iter().find(|n| n.id == id).and_then(|n| n.parent.clone());
+        assert_eq!((parent("n2"), parent("n3"), parent("n5")), (Some("n1".into()), Some("n1".into()), Some("n4".into())));
+        let said = "那自建先不做了，时间等不起。";
+        // As met, through what a local answer goes through, and on the board after.
+        let reply = "M n2 划掉\nK n2 「时间等不起」\nR n2 「方案二：买 SaaS」";
+        let grounded = grounded_attachments(&marks_said(reply, said, &board, &[]), said, &board);
+        let ops = visible_groups(&keep_action_details(&grounded, said, &board), said, &board);
+        assert!(!ops.lines().any(|l| l.starts_with("R ")) && ops.lines().any(|l| l == "M n2 划掉"), "{ops}");
+        let mut after = board.clone();
+        after.apply(&parse_ops(&ops));
+        let n2 = after.nodes.iter().find(|n| n.id == "n2").unwrap();
+        assert_eq!(n2.label, "方案一：自建");
+        assert!(n2.marks.iter().any(|m| m == "划掉"));
+        assert_eq!(after.nodes.iter().filter(|n| n.label == "方案二：买 SaaS").count(), 1);
+        // The same lines alone, and in the other order.
+        assert_eq!(keep_action_details(reply, said, &board), "M n2 划掉\nK n2 「时间等不起」");
+        assert_eq!(keep_action_details("R n2 「方案二：买 SaaS」\nM n2 划掉", said, &board), "M n2 划掉");
+        let kept = |board: &Graph, ops: &str, said: &str| assert_eq!(keep_action_details(ops, said, board), ops, "{said}");
+        // A rename asked for; the new name heard whole, in any case, or in part.
+        kept(&board, "M n2 划掉\nR n2 「方案二：买 SaaS」", "自建划掉，标题改成方案二：买 SaaS。");
+        kept(&board, "M n2 划掉\nR n2 「方案二：买 SaaS」", "自建先不做了，方案二：买 saas 吧。");
+        kept(&board, "M n2 划掉\nR n2 「方案二：买 SaaS」", "自建不做了，那就买 SaaS。");
+        // Another parent's name, a title, no strike, another one struck, a word struck, by name: not this.
+        kept(&board, "M n5 划掉\nR n5 「方案二：买 SaaS」", said);
+        kept(&board, "M n1 划掉\nR n1 「预算」", said);
+        kept(&board, "R n2 「方案二：买 SaaS」", said);
+        kept(&board, "M n3 划掉\nR n2 「方案二：买 SaaS」", said);
+        kept(&board, "M n2 划掉 「自建」\nR n2 「方案二：买 SaaS」", said);
+        kept(&board, "M 「方案一：自建」 划掉\nR n2 「方案二：买 SaaS」", said);
+        kept(&board, "M n2 划掉\nR n2 「方案一：自建（暂缓）」", said);
+        // Not naming what it strikes, the line says nothing of which: as written.
+        kept(&board, "M n2 划掉\nR n2 「方案二：买 SaaS」", "划掉这条，名字换成另一项。");
+        // Two renamed at once, as a swap, or a deletion in the same answer: the board as it is no longer says.
+        kept(&board, "M n2 划掉\nR n2 「方案二：买 SaaS」\nR n3 「方案一：自建」", said);
+        kept(&board, "M n2 划掉\nR n2 「方案二：买 SaaS」\nD n3", said);
+        // "换成" is no word for a rename: naming what goes, and not the new name, it is the strike alone. Naming it anew is.
+        assert_eq!(keep_action_details("M n2 划掉\nR n2 「方案二：买 SaaS」", "取消自建，换成现成的。", &board), "M n2 划掉");
+        for asked in ["自建的名字换成另一项。", "自建先不做了，更名一下。", "自建改叫别的。"] {
+            kept(&board, "M n2 划掉\nR n2 「方案二：买 SaaS」", asked);
+        }
+        // One character or letter, or a day: heard whole, it stands; not heard, the strike alone.
+        let mut short = Graph::default();
+        short.apply(&parse_ops("T 「人选」\nL n1 「甲」\nL n1 「乙」\nT 「Plan」\nL n4 「A」\nL n4 「B」\nT 「哪天」\nL n7 「周四」\nL n7 「周五」"));
+        let placed = |id: &str| short.nodes.iter().find(|n| n.id == id).map(|n| (n.label.clone(), n.parent.clone()));
+        assert_eq!(placed("n3"), Some(("乙".into(), Some("n1".into()))));
+        assert_eq!(placed("n6"), Some(("B".into(), Some("n4".into()))));
+        assert_eq!(placed("n9"), Some(("周五".into(), Some("n7".into()))));
+        kept(&short, "M n2 划掉\nR n2 「乙」", "甲不行，选乙吧。");
+        assert_eq!(keep_action_details("M n2 划掉\nR n2 「乙」", "甲不行。", &short), "M n2 划掉");
+        kept(&short, "M n5 划掉\nR n5 「B」", "Drop A, go with b.");
+        assert_eq!(keep_action_details("M n5 划掉\nR n5 「B」", "Drop A.", &short), "M n5 划掉");
+        // A letter is a word of its own: not the "a" of "Cancel"; beside Chinese, whole.
+        kept(&short, "M n5 划掉\nR n5 「B」", "Cancel the first one.");
+        assert_eq!(keep_action_details("M n5 划掉\nR n5 「B」", "A不要了。", &short), "M n5 划掉");
+        kept(&short, "M n5 划掉\nR n5 「B」", "A不要了，选B吧。");
+        kept(&short, "M n8 划掉\nR n8 「周五」", "周四不行，周五吧。");
+        assert_eq!(keep_action_details("M n8 划掉\nR n8 「周五」", "周四不行了。", &short), "M n8 划掉");
+    }
+
     #[test]
     fn a_small_model_marks_only_what_the_line_asks_for() {
         let mut board = Graph::default();
@@ -3557,8 +3666,6 @@ mod tests {
         assert!(grounded_attachments("F n1 「总价：40元」", "合计40元\nN 「乱写」", &none).is_empty());
     }
 
-    /// A plan said as a condition that the model asked as a question keeps the condition as said, negation and all;
-    /// a question still open, a real question and a question about something else do not change.
     /// A group the line names over a topic, a box of a diagram and a line of text would frame only the box: the
     /// clause that names it is written instead, and nothing is grouped. A group that shows alike is kept.
     #[test]
@@ -3572,6 +3679,37 @@ mod tests {
         }
     }
 
+    /// A group the line names whose members are all lines of text shows nothing on the board: the clause that names
+    /// it is written instead, once, and the rest of the reply kept. Not where the line does not name it, nor a group
+    /// of topics, which shows.
+    #[test]
+    fn a_group_of_lines_of_text_is_written_as_said() {
+        let mut g = Graph::default();
+        let items: String = (2..=14).map(|i| format!("L n1 「第{i}项」\n")).collect();
+        g.apply(&parse_ops(&format!("T 「周末徒步」\n{items}T 「装备」\nT 「路线」")));
+        assert!(["n4", "n12", "n13", "n14"].iter().all(|id| g.nodes.iter().any(|n| n.id == *id && n.kind == Kind::Item)));
+        let said = "最后确认一下，出发前的设备检查和返程点名都是安全保障，即在同一个主题下。";
+        let ops = "G 「安全保障」 n4 n12 n13 n14\nK n4 「设备检查」\nK n13 「返程点名」";
+        let written = "N 「出发前的设备检查和返程点名都是安全保障」\nK n4 「设备检查」\nK n13 「返程点名」";
+        assert_eq!(visible_groups(ops, said, &g), written);
+        // Grouped twice in one reply: written once.
+        assert_eq!(visible_groups(&format!("G 「安全保障」 n4 n12\n{ops}"), said, &g), written);
+        // Said again once it is on the board: not written again, the rest kept.
+        let mut after = g.clone();
+        after.apply(&parse_ops(written));
+        assert_eq!(visible_groups(ops, said, &after), "K n4 「设备检查」\nK n13 「返程点名」");
+        // Not named, not said whole, or a group that shows: as the model wrote it.
+        for (ops, said) in [
+            (ops, "这几项放一起。"),
+            (ops, "出发前的设备检查和返程点名都是「安全保障」。"),
+            ("G 「准备工作」 n15 n16", "装备和路线都是准备工作，放在同一个主题下。"),
+        ] {
+            assert_eq!(visible_groups(ops, said, &g), ops, "{said}");
+        }
+    }
+
+    /// A plan said as a condition that the model asked as a question keeps the condition as said, negation and all;
+    /// a question still open, a real question and a question about something else do not change.
     #[test]
     fn a_condition_said_is_kept_rather_than_asked() {
         let said = "如果下雨活动就延期，周六下午三点在群里通知大家。";

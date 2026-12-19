@@ -106,6 +106,18 @@ pub(super) fn choose(live: &mut Live, choices: &mut Choices, scene: Scene) {
     }
 }
 
+/// A meeting a scene may be started in: new, never saved, with nothing in it. Never one read from disk (one saved before
+/// scenes stays General), nor one with lines, a board, drawing or a summary.
+pub(super) fn starts_afresh(live: &Live) -> bool {
+    live.origin == alcyo_meetings::Origin::New && !live.has_content()
+}
+
+/// The meeting on screen at launch takes the scene as a new one does (`show`), unless a case, a recording, a demo
+/// board or a measurement is played: those start in General whatever this computer's settings say, as before.
+pub(super) fn launch_starts_in_scene(scripted: bool, live: &Live) -> bool {
+    !scripted && starts_afresh(live)
+}
+
 /// A new meeting starts in the scene last chosen.
 pub(super) fn start(live: &mut Live, choices: &Choices) {
     if choices.default != Scene::General && live.scene().is_none() {
@@ -155,12 +167,24 @@ impl Workbench {
 
     /// A fresh meeting takes the scene last chosen.
     pub(super) fn start_in_scene(&mut self) {
-        if self.live.origin == alcyo_meetings::Origin::New && !self.live.has_content() {
+        if starts_afresh(&self.live) {
             let (changes, choices) = (self.live.changes, self.scene_choices());
             start(&mut self.live, &choices);
             // Not a change worth saving an empty meeting for.
             self.saved_changes += self.live.changes - changes;
             self.seen_changes = self.saved_changes;
+        }
+    }
+
+    /// The meeting on screen at launch: a new, empty one (none open last, or it could not be read) starts in the scene
+    /// last chosen with its count, as one from New meeting does, not dirtied by it; and the model hears the meeting's
+    /// pack from the first line, for a meeting reopened too.
+    pub(super) fn launched(&mut self, scripted: bool) {
+        if launch_starts_in_scene(scripted, &self.live) {
+            self.start_in_scene();
+        }
+        if !scripted {
+            self.refresh_people();
         }
     }
 
@@ -944,6 +968,51 @@ mod tests {
         live.set_scene(Some("team"));
         start(&mut live, &c);
         assert_eq!(live.scene(), Some("team"));
+    }
+
+    /// At launch with no meeting to reopen (an empty one is never saved), the meeting on screen starts as New meeting's
+    /// does: in the scene last chosen, with its count unless one was said. A meeting read from disk, even saved before
+    /// scenes and empty, one with something in it, no scene chosen, or a scripted run: as they were.
+    #[test]
+    fn only_a_new_empty_meeting_starts_in_the_scene_chosen_at_launch() {
+        let mut c = Choices::default();
+        c.default = Scene::Education;
+        let mut live = fresh();
+        assert!(launch_starts_in_scene(false, &live));
+        start(&mut live, &c);
+        assert_eq!((live.scene(), live.participants()), (Some("edu"), c.people(Scene::Education)));
+        assert!(live.participants().is_some(), "the pack's count");
+        // A count said for it stays.
+        let mut said = fresh();
+        said.set_participants(Some(2));
+        assert!(starts_afresh(&said));
+        start(&mut said, &c);
+        assert_eq!((said.scene(), said.participants()), (Some("edu"), Some(2)));
+        // A case, a recording, a demo board or a measurement: not at launch.
+        assert!(!launch_starts_in_scene(true, &fresh()));
+        // Something in it.
+        let mut lines = fresh();
+        lines.add_line(Some("A"), "第一句", None);
+        assert!(!starts_afresh(&lines) && !launch_starts_in_scene(false, &lines));
+        let mut drawn = fresh();
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「作业」"));
+        drawn.change_board(g, serde_json::Value::Null);
+        assert!(!starts_afresh(&drawn));
+        // Read from disk, saved before scenes and empty: never given one, its file as it was.
+        let dir = std::env::temp_dir().join(format!("alcyo-scene-launch-{}", std::process::id()));
+        let store = alcyo_meetings::Store::new(dir.clone());
+        let mut old = fresh();
+        let id = old.id().to_string();
+        store.save(&id, old.snapshot(), &old.origin, old.revision).unwrap();
+        let opened = Live::from_loaded(store.load(&id).unwrap().unwrap());
+        assert!(opened.scene().is_none() && !opened.has_content());
+        assert!(!starts_afresh(&opened) && !launch_starts_in_scene(false, &opened));
+        let _ = std::fs::remove_dir_all(&dir);
+        // No scene chosen: General, no count.
+        let mut none = fresh();
+        start(&mut none, &Choices::default());
+        assert_eq!((none.scene(), none.participants()), (None, None));
     }
 
     #[test]
