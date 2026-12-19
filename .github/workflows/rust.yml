@@ -12,7 +12,9 @@
 # that crates/models/src/lib.rs pins (both checked to be there as written below). Two synthetic cases of the
 # repository's public eval/cases.json, steps (a hiring process) and bs-division (who does what), are each played by the
 # released program alone through --root --case --exit-when-done, twice: as their lines, as written, and as one text, the
-# same lines joined into one turn with no speaker. One text is only text: nothing is heard, no recording is made.
+# same lines joined into one turn with no speaker. One text is only text: nothing is heard, no recording is made. A third
+# case, ride, QA only, is fictional test material made for this check (11 lines, 302 characters, speakers A and B),
+# written into this file below and checked against its pinned SHA-256 before it is played the same two ways. Six runs.
 # One run at a time, each on an Xvfb screen of its own drawn by Mesa in software, with new empty data and settings
 # folders, the model linked into the data folder's models as the app keeps it, and the board set to white paper and
 # black ink with Shouji's hand. Before each, this runner's 127.0.0.1:18765 (the port the local model once had fixed)
@@ -29,8 +31,12 @@
 # Nothing of the project's is built, signed, published or installed. No secret is used: the token reads the Release's
 # asset list only, in that one step, and no token, key or password reaches the program. Only three files of the
 # repository are checked out, without credentials kept. Only a short result and one small JSON are uploaded: counts,
-# times, the boards' labels and what is missing; no transcript, command line, program output or log; the model, the
-# package's runs and what they saved are deleted at the end.
+# times, the boards' labels and what is missing; no command line, program output or log; the model, the package's runs
+# and what they saved are deleted at the end. The one transcript in it is ride's own fictional one: for each of its two
+# runs that succeeded with its input as given and nothing waiting, ride_snapshot, the meeting it saved cut to version,
+# id, title, createdAt, updatedAt, storageRevision, lines, graph, layout and steps, unchanged, to render on a desktop
+# and compare. Its lines must be exactly the turns given (or the one joined text, no speaker), no string in it a path,
+# at most 1 MiB; else it is withheld with a reason. It is never rewritten by the cleaning of the result, only checked.
 name: Rust
 
 on:
@@ -53,7 +59,8 @@ jobs:
   released-board:
     name: Released Linux package draws a board from typed text with the 4B model
     runs-on: ubuntu-22.04
-    timeout-minutes: 170
+    # Setup about 10 minutes, the model up to 45, six runs one after another up to 165, comparing and the result 10.
+    timeout-minutes: 230
     env:
       # The input reaches a script only through here, never written into one.
       TAG: ${{ inputs.tag }}
@@ -264,9 +271,11 @@ jobs:
           PY
 
       # One Python stdlib script: it holds the old port, starts Xvfb and the released program, watches them, stops
-      # them, reads what was saved, and writes one small JSON per run, with no transcript, command line or output.
-      - name: Two cases, each as lines and as one text, one run at a time
-        timeout-minutes: 110
+      # them, reads what was saved, and writes one small JSON per run, with no command line or output, and no
+      # transcript but ride's snapshot.
+      # Six runs, never two at once, each held to LIMIT (1500 s) and some 70 s around it to start and stop: 6 x 27.5 min.
+      - name: Three cases, each as lines and as one text, one run at a time
+        timeout-minutes: 165
         run: |
           set -uo pipefail
           cat > "$ROOT/board_check.py" <<'PY'
@@ -284,6 +293,9 @@ jobs:
           # The port the local model once had fixed; held here, never used by the run.
           HELD = 18765
           MODEL_FILE = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+          # ride's snapshot: the meeting's own keys kept, no others; its size serialized at most this.
+          KEEP = ("version", "id", "title", "createdAt", "updatedAt", "storageRevision", "lines", "graph", "layout", "steps")
+          SNAPSHOT_BYTES = 1 << 20
           ENDS = "。！？!?.…；;"
 
 
@@ -485,6 +497,38 @@ jobs:
               return out
 
 
+          def strings(v):
+              if isinstance(v, str):
+                  yield v
+              elif isinstance(v, list):
+                  for x in v:
+                      yield from strings(x)
+              elif isinstance(v, dict):
+                  for k, x in v.items():
+                      yield k
+                      yield from strings(x)
+
+
+          def snapshot_of(m, given, places):
+              # QA only, ride alone: the meeting as saved, cut to KEEP and nothing in it changed. None and why, unless its lines
+              # are exactly the turns given, in order, each with its speaker (or none, joined), no string in it is a path, and
+              # it is at most SNAPSHOT_BYTES.
+              snap = {k: m[k] for k in KEEP if k in m}
+              lines = snap.get("lines")
+              if not isinstance(lines, list) or len(lines) != len(given):
+                  return None, "lines-not-the-turns-given"
+              for l, g in zip(lines, given):
+                  if not isinstance(l, dict) or l.get("text") != g["text"] or l.get("speaker") != g["speaker"] or l.get("deleted") or l.get("mergedInto") is not None:
+                      return None, "lines-not-the-turns-given"
+              for v in strings(snap):
+                  if v.startswith(("/", "~", "\\")) or "://" in v or ":\\" in v or "file:" in v or any(p in v for p in places):
+                      return None, "a-path-inside"
+              size = len(json.dumps(snap, ensure_ascii=False).encode("utf-8"))
+              if size > SNAPSHOT_BYTES:
+                  return None, "over-1MiB"
+              return snap, size
+
+
           def main():
               program, package, cases_path, case_id, mode, root, display, model, out_json = sys.argv[1:10]
               package = os.path.realpath(package)
@@ -568,7 +612,18 @@ jobs:
               result["port_18765"]["listening_after"] = len(others)
               if others:
                   result["why"].append("port-%d-listened-on-after" % HELD)
-              read_back(result, data, config, expected, case, model_inode, look)
+              m = read_back(result, data, config, expected, case, model_inode, look)
+              if case_id == "ride":
+                  # Only after the run succeeded, its input as given and nothing waiting to be drawn.
+                  if result["why"] or not result.get("input_as_given") or result.get("waiting_to_draw") != 0:
+                      result["ride_snapshot_withheld"] = "run-not-ok"
+                  else:
+                      places = [p for p in (root, data, config, os.path.expanduser("~"), os.environ.get("RUNNER_TEMP", ""), "/home/", "/tmp/", "/root/", "/Users/") if len(p) > 2]
+                      snap, size = snapshot_of(m, given, places)
+                      if snap is None:
+                          result["ride_snapshot_withheld"] = size
+                      else:
+                          result["ride_snapshot"], result["ride_snapshot_bytes"] = snap, size
               finish()
 
 
@@ -702,7 +757,7 @@ jobs:
               lines = [l for l in m.get("lines", []) if isinstance(l, dict) and not l.get("deleted") and l.get("mergedInto") is None]
               texts = [l.get("text") for l in lines if isinstance(l.get("text"), str)]
               result["transcript_lines"] = len(texts)
-              # As given: each turn a line, word for word, in order. Compared here, never written out.
+              # As given: each turn a line, word for word, in order. Compared here, never written out (ride's snapshot aside).
               result["input_as_given"] = texts == expected
               if not result["input_as_given"]:
                   result["why"].append("input-not-as-given")
@@ -750,6 +805,7 @@ jobs:
                   result["why"].append("a-model-or-large-file-kept")
               if result["data_mb"] > DATA_MB:
                   result["why"].append("data-over-%dMB" % DATA_MB)
+              return m
 
 
           if __name__ == "__main__":
@@ -765,21 +821,55 @@ jobs:
                   print("%s %s FAILED checker-error:%s" % (sys.argv[4], sys.argv[5], type(e).__name__))
                   sys.exit(1)
           PY
+          # ride: QA only, fictional test material made for this check, A and B speaking; never anyone's meeting. Only each
+          # line's speaker and text, in order.
+          cat > "$ROOT/ride.json" <<'JSON'
+          [{"id": "ride", "name": "ride (QA only, fictional)", "turns": [
+            {"speaker": "A", "text": "今天把周六夜骑活动的补给站方案定下来。"},
+            {"speaker": "B", "text": "先按30人准备，集合地点暂定在图书馆南门。"},
+            {"speaker": "A", "text": "说一下现场流程，先签到，再领水，然后检查车灯，最后分组出发。"},
+            {"speaker": "B", "text": "安全这块，头盔和前后车灯都要检查，没带齐的先别出发。"},
+            {"speaker": "A", "text": "对了，刚收到通知南门在修路，集合地点改成东门，时间是周六晚上6点半。"},
+            {"speaker": "B", "text": "补给还是按30人算，每个人两瓶水，每瓶2元，一共120元。"},
+            {"speaker": "A", "text": "另外，买10条反光带，每条4元，合计40元，两项加起来是160元。"},
+            {"speaker": "B", "text": "小林负责采购，周五下午5点前把水和反光带送到东门。"},
+            {"speaker": "A", "text": "小周负责签到和检查车灯，提醒大家，返程要清点人数。"},
+            {"speaker": "B", "text": "如果下雨活动就延期，周六下午三点在群里通知大家。"},
+            {"speaker": "A", "text": "最后确认一下，出发前的设备检查和返程点名都是安全保障，记在同一个主题下。"}
+          ]}]
+          JSON
+          # As pinned here: 11 turns of speaker and text alone, A or B, 302 characters, and their SHA-256 as written.
+          ride_ok=0
+          python3 -I - "$ROOT/ride.json" <<'PY' && ride_ok=1
+          import hashlib, json, sys
+          cases = json.load(open(sys.argv[1], encoding="utf-8"))
+          turns = cases[0]["turns"] if len(cases) == 1 and cases[0].get("id") == "ride" else []
+          ok = len(turns) == 11 and all(set(t) == {"speaker", "text"} and t["speaker"] in ("A", "B") and isinstance(t["text"], str) for t in turns)
+          ok = ok and sum(len(t["text"]) for t in turns) == 302
+          ok = ok and hashlib.sha256(json.dumps(turns, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest() == "5291b837df6f9ef11908ba267910504bd0808405c05eeeeed7e84475d975de93"
+          sys.exit(0 if ok else 1)
+          PY
+          echo "ride_input=$([ "$ride_ok" = 1 ] && echo as-pinned || echo NOT-AS-PINNED)" >> "$RESULT"
           failed=0
           display=99
           mkdir -p "$ROOT/result/runs"
           # One after another, never two at once; each run's folders deleted as soon as it is read.
-          for case in steps bs-division; do
+          for case in steps bs-division ride; do
+            cases=repo/eval/cases.json
+            if [ "$case" = ride ]; then
+              if [ "$ride_ok" != 1 ]; then failed=1; continue; fi
+              cases="$ROOT/ride.json"
+            fi
             for mode in lines joined; do
               run="$ROOT/run/$case-$mode"
-              python3 -I "$ROOT/board_check.py" "$EXE" "$PACKAGE" repo/eval/cases.json "$case" "$mode" "$run" ":$display" "$MODEL" "$ROOT/result/runs/$case-$mode.json" >> "$RESULT" || failed=1
+              python3 -I "$ROOT/board_check.py" "$EXE" "$PACKAGE" "$cases" "$case" "$mode" "$run" ":$display" "$MODEL" "$ROOT/result/runs/$case-$mode.json" >> "$RESULT" || failed=1
               rm -rf "$run"
               display=$((display - 1))
             done
           done
           exit $failed
 
-      # The two ways in side by side, for each case: what one drew and the other did not, and what each left out of
+      # The two ways in side by side, for each of the three cases: what one drew and the other did not, and what each left out of
       # the case's own expected nodes. Differences only; the runs' own verdicts stand as they are.
       - name: The two ways in, compared
         if: always()
@@ -803,7 +893,7 @@ jobs:
                   miss += ([] if t.get("title_found") else [t.get("title")]) + t.get("items_missing", []) + ["%s (not under %s)" % (i, t.get("title")) for i in t.get("items_elsewhere", [])]
               return miss
           cases = {}
-          for case in ("steps", "bs-division"):
+          for case in ("steps", "bs-division", "ride"):
               a, b = runs.get((case, "lines"), {}), runs.get((case, "one text"), {})
               la, lb = {norm(x): x for x in a.get("labels", [])}, {norm(x): x for x in b.get("labels", [])}
               cases[case] = {
@@ -828,6 +918,8 @@ jobs:
                           case, way, "ok" if r.get("ok") else "FAILED", r.get("nodes"), r.get("waiting_to_draw"), (r.get("drawing") or {}).get("settled"), (r.get("drawing") or {}).get("with_ops"), (r.get("drawing") or {}).get("failed"), t.get("first_ops_s"), t.get("first_ink_ms"), t.get("last_done_ms"), r.get("secs"),
                           mem.get("peak_mb") if isinstance(mem, dict) else "not-observed", r.get("model_server_ports"), (r.get("port_18765") or {}).get("connections_seen"), (r.get("left_behind") or {}).get("processes"),
                           len(missing(r)), "" if r.get("ok") else " why=" + ",".join(r.get("why", []))))
+                      if case == "ride":
+                          f.write("ride [%s] ride_snapshot=%s\n" % (way, "attached bytes=%s" % r.get("ride_snapshot_bytes") if "ride_snapshot" in r else "withheld why=%s" % r.get("ride_snapshot_withheld", "no-run")))
                   d = c["differences"]
                   f.write("%s differences: only-as-lines=%d only-as-one-text=%d\n" % (case, len(d["labels_only_as_lines"]), len(d["labels_only_as_one_text"])))
           PY
@@ -837,7 +929,7 @@ jobs:
         run: |
           set -u
           # Nothing of the runs stays past them: the model, the package, the cases, what was saved, any output.
-          if [ -n "${ROOT:-}" ]; then rm -rf "$ROOT/run" "$ROOT/model" "$ROOT/unpacked" "$ROOT/download" "$ROOT/selfcheck" "$ROOT/board_check.py" "$ROOT/result/runs"; fi
+          if [ -n "${ROOT:-}" ]; then rm -rf "$ROOT/run" "$ROOT/model" "$ROOT/unpacked" "$ROOT/download" "$ROOT/selfcheck" "$ROOT/board_check.py" "$ROOT/ride.json" "$ROOT/result/runs"; fi
           rm -rf repo
           [ -f "${RESULT:-}" ] || exit 0
           # The runner's folders and account out of it, should any have crept in: plain text replaced, no patterns. In the
@@ -856,8 +948,10 @@ jobs:
               if isinstance(v, list):
                   return [values(x) for x in v]
               if isinstance(v, dict):
-                  return {k: values(x) for k, x in v.items()}
+                  # ride's snapshot as saved, its words and A and B never replaced: only checked below.
+                  return {k: (x if k == "ride_snapshot" else values(x)) for k, x in v.items()}
               return v
+          withheld = []
           if path and os.path.exists(path):
               text = clean(open(path, encoding="utf-8", errors="replace").read())
               with open(path, "w", encoding="utf-8", newline="\n") as f:
@@ -866,8 +960,19 @@ jobs:
               data = values(json.load(open(board, encoding="utf-8")))
               if data.get("runner") != "ubuntu-22.04":
                   sys.exit("::error::the result's runner is not ubuntu-22.04 after cleaning")
+              # A snapshot holding any of the runner's folders or its account is not kept.
+              for way in ("lines", "one_text"):
+                  r = ((data.get("cases") or {}).get("ride") or {}).get(way) or {}
+                  if "ride_snapshot" in r and any(found in json.dumps(r["ride_snapshot"], ensure_ascii=False) for found, _ in marks):
+                      del r["ride_snapshot"]
+                      r.pop("ride_snapshot_bytes", None)
+                      r["ride_snapshot_withheld"] = "runner-folder-or-account-inside"
+                      withheld.append(way)
               with open(board, "w", encoding="utf-8", newline="\n") as f:
                   json.dump(data, f, ensure_ascii=False, indent=1)
+          if withheld and path and os.path.exists(path):
+              with open(path, "a", encoding="utf-8", newline="\n") as f:
+                  f.write("ride_snapshot withheld at cleaning: %s\n" % ",".join(withheld))
           PY
           cat "$RESULT"
           { echo "### ubuntu-22.04"; echo '```'; cat "$RESULT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
