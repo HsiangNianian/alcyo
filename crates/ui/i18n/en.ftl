@@ -145,6 +145,7 @@ saved-to = Saved to
 no-usable-font-was-found = No usable font was found, so the summary and transcript are not in this PDF. Markdown has them.
 show-in-folder = Show in folder
 could-not-export = Could not export: { $error }
+export-file-taken = { $file } is already there and was not replaced. Export again and choose a new name.
 free-edit-content-is-not = Free-edit content is not included.
 export-circle-voice-warning = This meeting used spoken circle commands. Older recordings may still contain them: listen before sharing a file with sound.
 putting-it-together = Putting it together…
