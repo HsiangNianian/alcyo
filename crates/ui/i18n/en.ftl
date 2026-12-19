@@ -877,7 +877,7 @@ diag-ready = Ready
 diag-whole-only = Only in a bundle of the whole meeting.
 diag-audio-hushed = Not in a bundle: part of this sound was kept out of the meeting. For the sound, export Recording (WAV), which keeps that part silent.
 diag-window = These minutes only
-diag-window-list = The minutes counted back from now (from its end, for a meeting that has ended): the lines said in them, how much each board change in them touched, the model's requests by time and size, when the app log was written to (not what it says), the settings the app offers, the device and versions. Not the rest of the meeting or its title, the board's words or picture, the sound, the model's words or the settings files.
+diag-window-list = The minutes counted back from now; an older meeting may have nothing in them: the lines said in them, how much each board change in them touched, the model's requests by time and size, when the app log was written to (not what it says), the settings the app offers, the device and versions. Not the rest of the meeting or its title, the board's words or picture, the sound, the model's words or the settings files.
 diag-check = Open the .zip and look through it before you share it.
 
 ## Voice packs (voice_packs.rs): the first run's language step, the download, and Settings › Speech.
