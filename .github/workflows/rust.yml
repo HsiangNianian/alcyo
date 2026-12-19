@@ -1,23 +1,31 @@
-# QA only (qa/released-wav, never merged): not the project's workflow. Run by hand after a release:
-#   gh workflow run rust.yml --ref qa/released-wav -f tag=v1.0.0-rc.3
+# QA only (qa/released-voice, never merged): not the project's workflow. Run by hand after a release:
+#   gh workflow run rust.yml --ref qa/released-voice -f tag=v1.0.0-rc.3
 #
-# Checks that the Linux package users download from HsiangNianian/alcyo's own Release of that tag hears a recording
-# through to a saved meeting, read only, on ubuntu-22.04. The x86_64 tar.gz is downloaded from the Release's own address
-# (a published Release, not a draft), checked against the size and SHA-256 digest GitHub recorded for it, its entries
-# checked (all under one root, no absolute or parent paths; files, folders, and links that stay inside, nothing else)
-# and unpacked. --version must say the tag's version and --self-check report every check passed. Then the released
-# program alone, with new empty data and settings folders, on an Xvfb screen drawn by Mesa in software, is given the
-# first 32 seconds of the repository's own demo recording (landing/public/media/zh-phone-product.mp3, credited in
-# assets/demos/zh-phone-product.json), made a 16 kHz mono WAV here by ffmpeg, through --wav --exit-when-done: it must
-# say it is done having heard it to the end, save at exit, leave one meeting, not empty, with what it heard in it, and
-# have heard at least one of the topic's words chosen beforehand (TOPIC_WORDS below). Its memory is watched and the run
-# stopped past MEMORY_MB; past LIMIT seconds too.
+# Checks, read only on ubuntu-22.04, that the Linux package users download from HsiangNianian/alcyo's own Release of
+# that tag hears a recording only when it has something to hear it with, and says so when it has not. The x86_64
+# tar.gz of the tag's published (not draft) Release is downloaded from the Release's own address and checked against
+# the size and SHA-256 digest GitHub recorded, its entries (all under one root, no absolute or parent paths; files,
+# folders, and links that stay inside) and its bundled voice detector; --version and --self-check as before.
 #
-# Nothing of the project's is built, signed, published or installed; no model is downloaded (the package's own speech
-# models hear it; no board model is there, and none may appear). No secret is used and no permission asked for: the
-# token reads the Release's asset list only, in that one step; only the two media files are checked out, without
-# credentials kept. Only a short result is uploaded: counts, times and why it failed; no word heard, no app output,
-# logs or runner paths; the clip and what was saved are deleted at the end.
+# The Chinese SenseVoice voice pack (sense-voice/model.int8.onnx and tokens.txt) is downloaded over HTTPS from where
+# the repository's own crates/models/src/voice/catalogue.rs says, Hugging Face then ModelScope, and checked against
+# the size and SHA-256 it pins. The first 32 seconds of the repository's demo recording
+# (landing/public/media/zh-phone-product.mp3, credited in assets/demos/zh-phone-product.json) and 32 seconds of
+# silence are made 16 kHz mono WAVs by ffmpeg. The released program alone, on an Xvfb screen drawn by Mesa in software,
+# each time with new empty data and settings folders, then plays them through --wav --exit-when-done:
+#   speech:  the pack put in the data folder's models/voice, as the app downloads it: it must say it is done having
+#            heard it to the end, save at exit and leave one meeting, not empty, with lines heard, at least one of the
+#            topic's words chosen beforehand (TOPIC_WORDS) among them;
+#   no pack: no voice pack: it must leave with a non-zero code and heard_to_end false. v1.0.0-rc.1 is known not to
+#            (it leaves 0 with no meeting: a false success); there that is what is expected, and seen again;
+#   silence: the pack, and silence: done, heard to its end, saved at exit, exit 0, whatever few or no lines.
+# Memory past MEMORY_MB or a run past LIMIT seconds stops it, and what it started.
+#
+# Nothing of the project's is built, signed, published or installed; no board model is downloaded, and none but the
+# checked pack may appear. No secret is used and no permission asked for: the token reads the Release's asset list
+# only, in that one step; only three files of the repository are checked out, without credentials kept. Only a short
+# result is uploaded: counts, times, sources and why it failed; no word heard, no app output, logs or runner paths;
+# the clips, the pack and what was saved are deleted at the end.
 name: Rust
 
 on:
@@ -34,9 +42,9 @@ permissions:
 
 jobs:
   released-wav:
-    name: Released Linux package hears a recording
+    name: Released Linux package hears with a voice pack, says so without one
     runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       # The input reaches a script only through here, never written into one.
       TAG: ${{ inputs.tag }}
@@ -138,6 +146,9 @@ jobs:
           PY
           exe="$ROOT/unpacked/$TOP/bin/alcyo"
           if [ ! -f "$exe" ] || [ -L "$exe" ] || [ ! -x "$exe" ]; then echo "program=MISSING" >> "$RESULT"; exit 1; fi
+          # The voice detector comes with the package; the voice packs do not.
+          [ -s "$ROOT/unpacked/$TOP/lib/alcyo/voice/silero_vad.onnx" ] || { echo "vad=NOT-BUNDLED" >> "$RESULT"; exit 1; }
+          echo "vad=bundled" >> "$RESULT"
           said=$(tr -d '\r\n' < "$ROOT/unpacked/$TOP/VERSION" 2>/dev/null || true)
           [ "$said" = "$VERSION" ] || { echo "package_version=WRONG" >> "$RESULT"; exit 1; }
           echo "EXE=$exe" >> "$GITHUB_ENV"
@@ -188,6 +199,7 @@ jobs:
           sparse-checkout: |
             landing/public/media/zh-phone-product.mp3
             assets/demos/zh-phone-product.json
+            crates/models/src/voice/catalogue.rs
           sparse-checkout-cone-mode: false
 
       - name: The first 32 seconds of the demo, 16 kHz mono
@@ -210,17 +222,62 @@ jobs:
           open(result, "a", encoding="utf-8").write("audio=%s secs=%.2f rate=%d channels=%d credit=present\n" % ("ok" if good else "WRONG", secs, rate, channels))
           sys.exit(0 if good else 1)
           PY
+          # Silence as long, every sample nought.
+          timeout 120 ffmpeg -nostdin -hide_banner -loglevel error -f lavfi -i anullsrc=r=16000:cl=mono -t 32 -c:a pcm_s16le -y "$ROOT/tmp/silence.wav" \
+            || { echo "silence=FFMPEG-FAILED" >> "$RESULT"; exit 1; }
           echo "WAV=$ROOT/tmp/clip.wav" >> "$GITHUB_ENV"
+          echo "SILENCE=$ROOT/tmp/silence.wav" >> "$GITHUB_ENV"
+
+      # From where the repository's catalogue says, checked against its size and SHA-256, into a folder of its own; put
+      # in each run's data folder only for the runs that have it.
+      - name: The Chinese voice pack, as the catalogue pins it
+        run: |
+          set -euo pipefail
+          mkdir -p "$ROOT/voice/sense-voice"
+          python3 -I - media/crates/models/src/voice/catalogue.rs "$ROOT/voice" "$RESULT" <<'PY'
+          import hashlib, os, re, subprocess, sys
+          catalogue, into, result = sys.argv[1:4]
+          text = open(catalogue, encoding="utf-8").read()
+          def fail(why):
+              open(result, "a", encoding="utf-8").write("voice_pack=FAILED (%s)\n" % why)
+              sys.exit("::error::" + why)
+          for name in ("voice/sense-voice/model.int8.onnx", "voice/sense-voice/tokens.txt"):
+              entry = re.search(r'name: "%s",\s*size: ([0-9_]+),\s*sha256: "([0-9a-f]{64})",\s*modelscope: Some\("([^"]+)"\),\s*huggingface: Some\("([^"]+)"' % re.escape(name), text)
+              if not entry:
+                  fail("%s not in the catalogue as expected" % name)
+              size, sha, modelscope, huggingface = int(entry[1].replace("_", "")), entry[2], entry[3], entry[4]
+              path = os.path.join(into, name[len("voice/"):])
+              got = None
+              for source, url in (("huggingface", "https://huggingface.co/" + huggingface), ("modelscope", "https://modelscope.cn/models/" + modelscope)):
+                  part = path + ".part"
+                  done = subprocess.run(["curl", "-fsSL", "--retry", "3", "--proto", "=https", "--proto-redir", "=https", "--max-filesize", str(size), "--max-time", "900", "-o", part, url]).returncode == 0
+                  if done and os.path.getsize(part) == size:
+                      h = hashlib.sha256()
+                      with open(part, "rb") as f:
+                          for block in iter(lambda: f.read(1 << 20), b""):
+                              h.update(block)
+                      if h.hexdigest() == sha:
+                          os.replace(part, path)
+                          got = source
+                          break
+                  if os.path.exists(part):
+                      os.remove(part)
+              if not got:
+                  fail("%s: no source gave the catalogue's size and SHA-256" % name)
+              open(result, "a", encoding="utf-8").write("voice_pack_file=%s size=%d sha256=matches-catalogue source=%s\n" % (name, size, got))
+          PY
+          echo "VOICE=$ROOT/voice" >> "$GITHUB_ENV"
 
       # One Python stdlib script: it starts Xvfb and the released program, watches them, stops them, and says one line
-      # with no word heard, path or setting in it.
-      - name: The recording heard, saved, and on topic
+      # per run, with no word heard, path or setting in it.
+      - name: Heard with the pack, said without it, silence as silence
         run: |
           set -uo pipefail
           cat > "$ROOT/wav_check.py" <<'PY'
-          # QA only (qa/released-wav): the released program hears a WAV through to a saved meeting. Python stdlib alone.
-          # python3 -I wav_check.py <program> <wav> <folder not there yet>: one line out; exit 0 only when it all holds.
-          import json, os, signal, subprocess, sys, time
+          # QA only (qa/released-voice): the released program hears a WAV with a voice pack, and says it did not without.
+          # python3 -I wav_check.py <program> <wav> <folder not there yet> <speech|nopack|silence> <display> [pack]
+          # [no-pack expectation: fixed|false-success]: one line out; exit 0 only when it all holds. Python stdlib alone.
+          import hashlib, json, os, shutil, signal, subprocess, sys, time
 
           # 32 s heard in real time, the board waited for (no model: up to 240 s), then the save at exit.
           LIMIT = 600
@@ -228,11 +285,10 @@ jobs:
           MEMORY_MB = 4096
           # Chosen beforehand from what the recording is about; any one of them heard is enough.
           TOPIC_WORDS = ["手机", "产品"]
-          DISPLAY, SOCKET = ":99", "/tmp/.X11-unix/X99"
 
 
           def say(ok, **facts):
-              print("wav=%s %s" % ("ok" if ok else "FAILED", " ".join("%s=%s" % kv for kv in facts.items())))
+              print("%s=%s %s" % (MODE, "ok" if ok else "FAILED", " ".join("%s=%s" % kv for kv in facts.items())))
               sys.exit(0 if ok else 1)
 
 
@@ -266,31 +322,46 @@ jobs:
                   pass
 
 
-          def check(program, wav, root):
+          def digest(path):
+              h = hashlib.sha256()
+              with open(path, "rb") as f:
+                  for block in iter(lambda: f.read(1 << 20), b""):
+                      h.update(block)
+              return h.hexdigest()
+
+
+          def check(program, wav, root, display, pack):
               data, config = os.path.join(root, "data"), os.path.join(root, "config")
               for d in (data, config):
                   os.makedirs(d)
+              # The pack where the app keeps the voice packs it downloads, and what each file is, to know it again.
+              placed = {}
+              if pack:
+                  shutil.copytree(pack, os.path.join(data, "models", "voice"))
+                  for d, _, names in os.walk(os.path.join(data, "models", "voice")):
+                      for n in names:
+                          placed[os.path.join(d, n)] = digest(os.path.join(d, n))
               # Its own empty folders; nothing of the app's from elsewhere, and no token, key or password passed on.
               env = {k: v for k, v in os.environ.items() if not k.upper().startswith("ALCYO_") and not any(w in k.upper() for w in ("TOKEN", "SECRET", "KEY", "PASSWORD"))}
               env.pop("WAYLAND_DISPLAY", None)
-              env.update(ALCYO_DATA=data, ALCYO_CONFIG=config, DISPLAY=DISPLAY, LIBGL_ALWAYS_SOFTWARE="1", GALLIUM_DRIVER="llvmpipe")
+              env.update(ALCYO_DATA=data, ALCYO_CONFIG=config, DISPLAY=display, LIBGL_ALWAYS_SOFTWARE="1", GALLIUM_DRIVER="llvmpipe")
               lavapipe = "/usr/share/vulkan/icd.d/lvp_icd.x86_64.json"
               if os.path.exists(lavapipe):
                   env["VK_ICD_FILENAMES"] = lavapipe
-              x = subprocess.Popen(["Xvfb", DISPLAY, "-screen", "0", "1280x800x24", "-nolisten", "tcp"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+              x = subprocess.Popen(["Xvfb", display, "-screen", "0", "1280x800x24", "-nolisten", "tcp"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
               try:
                   for _ in range(100):
-                      if os.path.exists(SOCKET):
+                      if os.path.exists("/tmp/.X11-unix/X" + display.lstrip(":")):
                           break
                       time.sleep(0.1)
                   else:
                       say(False, why="no-x-server")
-                  run(program, wav, root, data, config, env)
+                  run(program, wav, root, data, config, env, placed)
               finally:
                   stop(x)
 
 
-          def run(program, wav, root, data, config, env):
+          def run(program, wav, root, data, config, env, placed):
               started = time.monotonic()
               peak, why = 0, None
               with open(os.path.join(root, "out.txt"), "wb") as out, open(os.path.join(root, "err.txt"), "wb") as err:
@@ -323,16 +394,7 @@ jobs:
               done = [d for d in said if d.get("done") is True]
               saved = [d["exit_save_ok"] for d in said if "exit_save_ok" in d]
               heard_to_end = bool(done) and done[-1].get("heard_to_end", True) is True and not done[-1].get("meeting_left")
-              facts = dict(exit=code if code >= 0 else "signal-%d" % -code, secs=secs, peak_rss_mb=peak, done=bool(done), heard_to_end=heard_to_end, exit_save_ok=saved[-1] if saved else "not-said")
-              if code != 0:
-                  say(False, why="exit-code", **facts)
-              if not done:
-                  say(False, why="no-done-line", **facts)
-              if not heard_to_end:
-                  say(False, why="not-heard-to-end", **facts)
-              if saved[-1:] != [True]:
-                  say(False, why="no-save-at-exit", **facts)
-              # Every meeting saved, in the folders this version or an older one keeps them in: one, not empty.
+              # Every meeting saved, in the folders this version or an older one keeps them in.
               meetings, sizes = {}, []
               for sub in ("meetings", os.path.join("meetings", "v2")):
                   folder = os.path.join(data, sub)
@@ -343,42 +405,72 @@ jobs:
                               m = json.load(f)
                           if isinstance(m, dict) and "id" in m:
                               meetings.setdefault(m["id"], m)
-              if len(meetings) != 1 or not all(sizes):
-                  say(False, why="meetings-saved", meetings=len(meetings), empty_files=sizes.count(0), **facts)
               # What was heard: lines still there, not typed by hand.
-              lines = [l for l in next(iter(meetings.values())).get("lines", []) if isinstance(l, dict) and not l.get("deleted") and l.get("mergedInto") is None and not l.get("manual")]
+              lines = [l for m in meetings.values() for l in m.get("lines", []) if isinstance(l, dict) and not l.get("deleted") and l.get("mergedInto") is None and not l.get("manual")]
               texts = [l["text"] for l in lines if isinstance(l.get("text"), str) and l["text"].strip()]
               heard = "".join(texts)
+              # No model came meanwhile, nor any large file was kept, but the pack put there, as it was put.
+              large = sum(1 for top in (data, config) for d, _, names in os.walk(top) for n in names if (n.endswith(".gguf") or os.path.getsize(os.path.join(d, n)) > 50 << 20) and placed.get(os.path.join(d, n)) != digest(os.path.join(d, n)))
+              facts = dict(exit=code if code >= 0 else "signal-%d" % -code, secs=secs, peak_rss_mb=peak, done=bool(done), heard_to_end=heard_to_end, exit_save_ok=saved[-1] if saved else "not-said", meetings=len(meetings), empty_files=sizes.count(0), lines=len(texts), chars=len(heard))
+              if large:
+                  say(False, why="a-model-or-large-file-kept", files=large, **facts)
+              if MODE == "nopack":
+                  # Said: it leaves non-zero, its done line saying it did not hear it to the end. A false success: it
+                  # leaves 0 as if heard, with nothing kept.
+                  if code != 0 and done and not heard_to_end:
+                      seen = "fixed"
+                  elif code == 0 and done and heard_to_end and not texts:
+                      seen = "false-success"
+                  else:
+                      seen = "other"
+                  say(seen == EXPECT, seen=seen, expected=EXPECT, **facts)
+              if code != 0:
+                  say(False, why="exit-code", **facts)
+              if not done:
+                  say(False, why="no-done-line", **facts)
+              if not heard_to_end:
+                  say(False, why="not-heard-to-end", **facts)
+              if saved[-1:] != [True]:
+                  say(False, why="no-save-at-exit", **facts)
+              if MODE == "silence":
+                  # Nothing need be heard in silence, nor said as wrong; what was saved, if anything, is whole.
+                  say(all(sizes), **facts)
+              if len(meetings) != 1 or not all(sizes):
+                  say(False, why="meetings-saved", **facts)
               hits = {w: heard.count(w) for w in TOPIC_WORDS}
-              facts.update(meetings=1, lines=len(texts), chars=len(heard), topic_hits=",".join("%s:%d" % kv for kv in hits.items()))
+              facts.update(topic_hits=",".join("%s:%d" % kv for kv in hits.items()))
               if not texts:
                   say(False, why="nothing-heard", **facts)
               if not any(hits.values()):
                   say(False, why="no-topic-word-heard", **facts)
-              # No model came meanwhile, nor any large file was kept.
-              large = sum(1 for top in (data, config) for d, _, names in os.walk(top) for n in names if n.endswith(".gguf") or os.path.getsize(os.path.join(d, n)) > 50 << 20)
-              if large:
-                  say(False, why="a-model-or-large-file-kept", files=large, **facts)
-              board = "drawn" if lines and all(l.get("ops") for l in lines) else "pending(%d)" % sum(1 for l in lines if not l.get("ops"))
+              board = "drawn" if all(l.get("ops") for l in lines) else "pending(%d)" % sum(1 for l in lines if not l.get("ops"))
               say(True, board=board, **facts)
 
 
           if __name__ == "__main__":
+              MODE = sys.argv[4]
+              EXPECT = sys.argv[7] if len(sys.argv) > 7 else "fixed"
               try:
-                  check(sys.argv[1], sys.argv[2], sys.argv[3])
+                  check(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[5], sys.argv[6] if len(sys.argv) > 6 and sys.argv[6] else None)
               except SystemExit:
                   raise
               except Exception as e:
                   say(False, why="checker-error", kind=type(e).__name__)
           PY
-          python3 -I "$ROOT/wav_check.py" "$EXE" "$WAV" "$ROOT/run" >> "$RESULT"
+          # v1.0.0-rc.1 was seen to leave 0 without a voice pack (a false success): there, seen again is expected.
+          if [ "$TAG" = v1.0.0-rc.1 ]; then expect=false-success; else expect=fixed; fi
+          failed=0
+          python3 -I "$ROOT/wav_check.py" "$EXE" "$WAV" "$ROOT/run/speech" speech :99 "$VOICE" >> "$RESULT" || failed=1
+          python3 -I "$ROOT/wav_check.py" "$EXE" "$WAV" "$ROOT/run/nopack" nopack :98 "" "$expect" >> "$RESULT" || failed=1
+          python3 -I "$ROOT/wav_check.py" "$EXE" "$SILENCE" "$ROOT/run/silence" silence :97 "$VOICE" >> "$RESULT" || failed=1
+          exit $failed
 
       - name: The result
         if: always()
         run: |
           set -u
           # Nothing heard or saved stays past the run: the clip, the meeting, the program's output, the media.
-          if [ -n "${ROOT:-}" ]; then rm -rf "$ROOT/tmp" "$ROOT/run" "$ROOT/data" "$ROOT/config"; fi
+          if [ -n "${ROOT:-}" ]; then rm -rf "$ROOT/tmp" "$ROOT/run" "$ROOT/data" "$ROOT/config" "$ROOT/voice"; fi
           rm -rf media
           [ -f "${RESULT:-}" ] || exit 0
           # The runner's folders and account out of it, should any have crept in: plain text replaced, no patterns.
@@ -398,7 +490,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: released-wav-linux-x86_64
+          name: released-voice-linux-x86_64
           path: ${{ env.RESULT }}
           if-no-files-found: ignore
           retention-days: 7
