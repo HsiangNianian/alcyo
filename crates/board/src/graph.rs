@@ -275,9 +275,10 @@ impl Graph {
         if key.is_empty() {
             return None;
         }
-        self.nodes
-            .iter()
-            .position(|n| norm(&n.label) == key || n.aliases.iter().any(|a| norm(a) == key))
+        // What a node is called now before what another was once called: a name corrected by hand keeps the old one as
+        // an alias, and that old name may since be another's own («方案二：买 SaaS» once starred the one renamed away).
+        // Each in board order, as before.
+        self.nodes.iter().position(|n| norm(&n.label) == key).or_else(|| self.nodes.iter().position(|n| n.aliases.iter().any(|a| norm(a) == key)))
     }
 
     fn index(&self, id: &str) -> Option<usize> {
@@ -1986,6 +1987,31 @@ mod pen_tests {
 
 #[cfg(test)]
 mod tests {
+    /// A name is found first as what a node is called now, and only then as what one was once called: after 「方案二：买 SaaS」
+    /// was renamed to 「方案一：自建」 and another renamed to 「方案二：买 SaaS」, the name is the second's. An old name no
+    /// one has now still finds its node; ids are ids; the aliases are kept.
+    #[test]
+    fn a_name_finds_the_node_called_so_now_before_one_once_called_so() {
+        use super::*;
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「客服系统」\nL n1 「方案二：买 SaaS」\nL n1 「备选」"));
+        g.apply(&parse_ops("R n2 「方案一：自建」\nR n3 「方案二：买 SaaS」"));
+        let node = |g: &Graph, id: &str| g.nodes.iter().find(|n| n.id == id).map(|n| (n.label.clone(), n.aliases.clone(), n.marks.clone())).unwrap();
+        assert_eq!(node(&g, "n2"), ("方案一：自建".to_string(), vec!["方案二：买 SaaS".to_string()], vec![]));
+        assert_eq!(node(&g, "n3"), ("方案二：买 SaaS".to_string(), vec!["备选".to_string()], vec![]));
+        let name = |text: &str| Ref::Name(text.to_string());
+        assert_eq!(g.peek(&name("方案二：买 SaaS")).as_deref(), Some("n3"));
+        assert_eq!(g.peek(&name("方案二：买saas")).as_deref(), Some("n3"), "written another way, as before");
+        assert_eq!(g.peek(&name("备选")).as_deref(), Some("n3"), "an old name no one has now");
+        assert_eq!(g.peek(&name("方案一：自建")).as_deref(), Some("n2"));
+        assert_eq!(g.peek(&Ref::Id("n2".into())).as_deref(), Some("n2"));
+        assert_eq!(g.peek(&Ref::Id("n9".into())), None);
+        assert_eq!(g.peek(&name("")), None);
+        g.apply(&parse_ops("M 「方案二：买 SaaS」 星标"));
+        assert_eq!(node(&g, "n3").2, ["星标"]);
+        assert_eq!(node(&g, "n2"), ("方案一：自建".to_string(), vec!["方案二：买 SaaS".to_string()], vec![]), "not marked, its alias kept");
+    }
+
 
     fn node<'a>(g: &'a Graph, id: &str) -> &'a Node {
         g.nodes.iter().find(|n| n.id == id).unwrap()
