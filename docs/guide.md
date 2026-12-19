@@ -20,10 +20,14 @@
 Download the package for your system from [Releases](https://github.com/HsiangNianian/alcyo/releases/latest): `…-macos.dmg` (or `.zip`), `…-linux.tar.gz` or `…-windows.zip`. Packages are built for macOS (Apple Silicon and Intel), Linux x64 and Windows x64. The iPad app (iPadOS 17 or later) is being tested in TestFlight. Speech is recognised on the iPad itself; the board model runs on an iPad with 8 GB of memory, when iPadOS leaves it enough, and other iPads use a remote model you set up.
 
 - **macOS:** open the `.dmg` and drag Alcyo to Applications. It is signed and notarized, so it opens like any other app. Each package also comes as a `.zip` holding the same app.
-- **Linux:** unpack the archive and run `./install.sh` (into `~/.local`, no root needed; `--uninstall` removes it and keeps your data). Later versions then install themselves.
+- **Linux:** unpack the archive and run `./install.sh`. It installs into `~/.local` and needs no root. Run it with `--uninstall` to remove it. Your data is kept. Later versions can be installed from the app, as below.
 - **Windows:** unpack the archive and run `bin\alcyo.exe`. There is no installer, and it does not update itself yet.
 
-An installed copy that updates itself looks for a new version shortly after starting. It installs in the background and waits for you to restart, so a meeting is never interrupted.
+An installed Linux copy checks for a new version shortly after it starts. When one is out, **Update to** *version* appears. Click it to download and install in the background. A meeting in progress carries on. Then click **Restart to update**. The new version runs after the restart.
+
+You can also run `alcyo --update` in a terminal. Restart Alcyo afterwards to use the new version.
+
+The macOS and Windows apps don't update themselves. Download new versions from Releases.
 
 ## First start
 
@@ -66,9 +70,27 @@ The iPad works differently: a circle brings up a card, its buttons and simple ty
 
 ### On the iPad
 
-**An example.** To put two notes, say “Buy tickets” and “Pack bags”, under one title: tap **Lasso** and draw a loop around both; the card says *2 circled*. Tap **One topic**, give the name *Getting ready*, check the outline and tap **Make**. Or tap **Type what to change…**, write `one topic “Getting ready”`, tap **Preview**, read what *This will:* lists and tap **Apply**. Either way it is done on the iPad with nothing sent anywhere, and one **Undo** takes it back. No word needs to be spoken, which suits a quiet office.
+**An example.** Say you want “Buy tickets” and “Pack bags” under one title. Tap **Lasso** and draw a loop around both. The card says *2 circled*. Tap **One topic** and name it *Getting ready*. Check the outline and tap **Make**.
 
-**Circle.** On the pen rail tap **Lasso**, then draw a loop with Pencil around what to change; draw another to add more. Whatever has its middle inside counts, however many there are. A card comes up saying how many are circled, with their words. With nothing circled, a tap on an empty spot puts the lasso down.
+You can also tap **Type what to change…** and write `one topic “Getting ready”`. Tap **Preview**, and the same alert opens. Check the outline and tap **Make**.
+
+Both ways stay on the iPad and send nothing anywhere. One **Undo** takes it back. You never need to speak, which suits a quiet office.
+
+**Circle.** On the pen rail, tap **Lasso**. Draw a loop with Pencil around what you want to change. Anything whose middle is inside counts, however many there are. A card then shows how many are circled, with their words. To put the lasso down with nothing circled, tap an empty spot.
+
+**Add more.** A new loop replaces what is circled. To add to it, tap **Add** first. The card steps aside with the circled items still highlighted, and the next loop joins them. **Cancel** or `Esc` brings the card back. **Add** turns off spoken commands for the circle. It does not change whether the meeting is listening. Tap **Voice** again to say one. If a command is being carried out, let it finish first. For example, circle items 1 to 3, tap **Add**, then circle 7. The card says *4 circled*.
+
+To circle with a finger, first turn on **Draw with finger** in the pen rail's **…** menu.
+
+**One topic uses what is circled.** The alert shows everything circled, whatever the request names. Circle five things and name two, and it still shows five.
+
+To combine just two, close the selection with × and circle those two.
+
+To bring together what sits under two titles, circle only the two titles. What is under them comes along.
+
+After a merge, a meeting name made automatically from the board's first topic may change. A name you gave the meeting stays.
+
+**Rename.** A rename changes one thing at a time. With more circled, the card says *Renaming takes one thing; circle just the one to rename.*
 
 **Tap a button.** The card has **Highlight**, **One topic**, **Note**, **New board** and **Remove**; with only one thing circled, **One topic** becomes **Rename**. **Group** is there when a topic's title or a diagram's box is circled, as only those show a group; plain lines don't. **Remove** takes what is under a thing too, so if something under it isn't circled, nothing is removed and the card asks you to circle that too.
 
@@ -80,13 +102,27 @@ The iPad works differently: a circle brings up a card, its buttons and simple ty
 
 A line that starts with `note:` is written as a note word for word, nothing changed or cut short. With several circled, a note (from the button or typed) goes under the first thing circled only, not one under each; a typed one's preview says which: *Add “…” under “…”*.
 
-Nothing typed takes effect by itself: tap **Preview** to see what “This will:” lists, and only **Apply** makes the change. The buttons and the kinds of line above are handled on the iPad, for any number circled; anything else goes to the board model: the first **Preview** or Return sends nothing yet and the card says where it will go, and only tapping **Send** then sends it. Return never sends to the model and never applies a preview. If you change the words, or it fails, the card says where it goes again before anything is sent. Only the built-in model on this device is said to keep it there; a model service set up in Settings is named by its host, even at 127.0.0.1 (no path, no key). What goes is the line and the ids and words of what is circled, nothing not circled and none of the links between things; a spoken command too. This **Send** is for the card's requests only: the meeting's own lines go to the board model as they always do (see [models and privacy](models-and-privacy.md)). The model takes eight at most: with more circled you are asked to circle fewer, and none of it is sent cut short. **One topic** first opens a small alert: give the name, check the outline, then tap **Make**; with one thing circled it is a **Rename** alert, and you tap **Rename**.
+Nothing you type takes effect by itself. For a change of words, a rename or a note, tap **Preview**. The card lists the change under “This will:”. Only **Apply** makes it. For `one topic …`, **Preview** opens the alert, and only **Make** makes it.
+
+Some requests are unclear. You may write only `do not delete these`, or circle five things and write `delete the first one`. The card then says *Write just one change to make, or use the buttons on the circle card.* Nothing is done and nothing is sent. To remove just one thing, circle only that one again.
+
+The buttons and the kinds of line above are handled on the iPad, for any number circled. Anything else goes to the board model. The first **Preview** or Return sends nothing yet. The card first says where it will go. Only tapping **Send** sends it. Return never sends to the model and never applies a preview. If you change the words, or it fails, the card says again where it will go before anything is sent.
+
+The card says the request stays on the device only with the built-in model. A model service set up in Settings is shown by its host, even at 127.0.0.1. Its path and key are never shown.
+
+What is sent is the line, with the ids and words of what is circled. Nothing outside the circle is sent, and no links between things. A spoken command works the same way. This **Send** is only for the card's requests. The meeting's own lines go to the board model as always (see [models and privacy](models-and-privacy.md)).
+
+The model takes eight things at most. With more circled, you are asked to circle fewer. Nothing is sent cut short.
+
+**One topic** first opens a small alert. Give the name, check the outline, then tap **Make**. With one thing circled, it is a **Rename** alert, and you tap **Rename**.
 
 **Cancel and undo.** The × at the card's corner puts the circle away and keeps the lasso in hand. Close a preview any time before you apply it. Anything applied comes back with one **Undo**: the undo button at the bottom, or a Pencil double tap set to Undo (below).
 
 **Say it.** Only after you tap **Voice** on the card is the next sentence a command for that circle, and only that one: speech begun before the tap, even if it is heard later, stays part of the meeting, and once the command is heard **Voice** is off again (also when it fails or is not understood), so tap it again for another. You can say things like “highlight”, “group”, “one topic”, “note” or “new board”. Nothing is ever removed by voice: if the sentence asks to remove, or the model reads a removal into it, none of it is done, and the card says so: *Not removed. To remove, check what is circled, then tap “Remove”.* Check what is circled, then tap **Remove** on the card. When a command isn't understood or can't be done, tap **Type what to change…** to type it instead, or **Voice** to say it again; if the sentence was really part of the meeting, tap **Add to transcript** to put it back. That sentence goes into neither the transcript nor the summary; a command the model has to read takes eight at most here too. Without it, speech stays part of the meeting and the circle stays on its card; so does a line typed beside the transcript. A spoken command still waiting is dropped when you circle again, switch to typing or close the card.
 
-**Pencil double tap.** In **Settings › General › Pencil & touch › Double-tap Pencil**, choose **Undo**, **Eraser**, **Show tools** or **Nothing**. A choice you made before is kept through updates; with none made, a double tap takes up the eraser and the next puts it back. If an earlier version left it on Undo and you would rather erase, choose **Eraser** here. The pen rail's **…** menu (on the left unless moved) has **Double-tap Pencil** too: each tap on it moves to the next of Undo → Eraser → Show tools → Nothing, the same setting as in Settings. **Only Pencil marks the board** is there too: with it on, fingers pan and zoom.
+**Pencil double tap.** In **Settings › General › Pencil & touch › Double-tap Pencil**, choose **Undo**, **Eraser**, **Show tools** or **Nothing**. A choice you made before is kept through updates. With none made, a double tap takes up the eraser, and the next puts it back. If an earlier version left it on Undo and you would rather erase, choose **Eraser** here. The pen rail's **…** menu also has **Double-tap Pencil**. The rail is on the left unless you moved it. Each tap on the item moves to the next of Undo → Eraser → Show tools → Nothing. It is the same setting as in Settings.
+
+**Draw with finger.** The same **…** menu has **Draw with finger**. When it is on, a finger writes and circles with the lasso. When it is off, fingers pan and zoom. It is the same setting as **Only Pencil marks the board** in Settings, with the switch the other way round.
 
 **What changes.** The card changes the **board**, not the transcript. To fix the transcript itself, press and hold the line in the transcript and choose **Edit Text**: what was heard is kept (tap **Edited** to see it), and the board that line drew is redrawn to match. With no board model set up, the text is saved and the board catches up once you choose one.
 
@@ -120,7 +156,7 @@ Added to a meeting that already has a board, a document also leaves a card on th
 
 | Export | Use it for |
 |---|---|
-| **Markdown** | Key points, a Mermaid flow chart and the transcript. |
+| **Markdown** | Key points, a Mermaid flow chart and the transcript. When the meeting time and the export time differ, the line under the title shows both. Markdown exported before 1.0 shows only the export time. Check it before you share it. |
 | **PNG / SVG** | This board, as it looks on screen; SVG stays sharp at any size. |
 | **GIF** | The whole meeting as the replay shows it, each board as it stood at each moment, without sound: quiet stretches are cut short and a long meeting is sped up to fit in a minute, for chats and documents. |
 | **Video with sound (MP4)** | The whole meeting in real time with its recording: each board as it stood at each moment, as in the replay, following the meeting from board to board. H.264 and AAC, which chat apps and phones play. On iPad, Mac and Windows, when the meeting kept its audio (on Windows it needs Media Foundation, which N editions only have with the Media Feature Pack). |
