@@ -1089,6 +1089,7 @@ ipad-circled = { $n } 件を囲みました
 ipad-group-name = グループ
 ipad-note-text = メモ
 ipad-note-for = 「{ $label }」にメモ
+note-already-on-board = これはすでにボードにあります。別の言い方にしてください。
 lasso-still-in-hand = 投げ縄はそのままです。次を囲めます
 lasso-panel-tag = 囲みコマンド
 lasso-panel-off = 文字起こしにも要約にも入りません

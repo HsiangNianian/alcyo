@@ -7868,6 +7868,7 @@ impl Workbench {
     pub(super) fn start_note(&mut self, target: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(label) = self.live.graph.nodes.iter().find(|n| n.id == target).map(|n| n.label.clone()).filter(|_| self.editable()) else { return };
         self.formula_under = None;
+        self.drop_note_notice();
         self.note_under = Some((self.live.id().to_string(), self.live.page(), target.to_string()));
         self.label_input.update(cx, |state, cx| {
             state.set_value("", window, cx);
@@ -7881,6 +7882,13 @@ impl Workbench {
         cx.notify();
     }
 
+    /// That a note typed is on the board already, once its draft is done with: only that, never another notice.
+    fn drop_note_notice(&mut self) {
+        if self.notice.as_deref() == Some(t(NOTE_TAKEN)) {
+            self.notice = None;
+        }
+    }
+
     /// The words or formula being written, when the board they were for went (another meeting or board opened, which
     /// closes the edit) and the field still has the keys: nothing typed stays, the input method's composition
     /// included, and the keys go back to the board. An edit still open, or the keys elsewhere, are left alone.
@@ -7891,6 +7899,7 @@ impl Workbench {
         use gpui_kit::EntityInputHandler as _;
         self.formula_under = None;
         self.note_under = None;
+        self.drop_note_notice();
         self.label_input.update(cx, |state, cx| {
             state.unmark_text(window, cx);
             state.set_value("", window, cx);
@@ -7912,20 +7921,28 @@ impl Workbench {
         let label = self.label_input.read(cx).value().trim().to_string();
         // A formula goes under what it was asked for, as one change, only if that is still there, in this meeting
         // and on this board; the field is left empty, so nothing typed is kept.
-        // A note, likewise, as one change held to the circle, its words as typed and never read as a command; a
-        // name already on the board says so on the circle's card and changes nothing. Put there, the circle goes, as
-        // after the card's other buttons; left, it stays for the next.
+        // A note, likewise, as one change held to the circle, its words as typed and never read as a command. Put
+        // there, the circle goes, as after the card's other buttons; left, it stays for the next. Words already on the
+        // board change nothing: that is said, and the draft stays open as it was, the keys where they were, to be
+        // said another way.
         if let Some(under) = note {
             // What is circled now: the circle may have gone, or changed, while the note was written.
-            let pointed = {
-                let mut ink = self.ink.borrow_mut();
-                ink.selected = None;
-                ink.pointed.clone()
-            };
+            let pointed = self.ink.borrow().pointed.clone();
             match note_to_add(&under, self.live.id(), self.live.page(), &self.live.graph, &pointed, &label).filter(|_| keep) {
-                Some(Ok(op)) => self.ipad_circle_done(&[op], cx),
-                Some(Err(why)) => self.circle_refused(why, &pointed, cx),
-                None => {}
+                Some(Err(why)) => {
+                    self.note_under = Some(under);
+                    self.ink.borrow_mut().editing = true;
+                    self.notice = Some(t(why).to_string());
+                    cx.notify();
+                    return;
+                }
+                done => {
+                    self.ink.borrow_mut().selected = None;
+                    self.drop_note_notice();
+                    if let Some(Ok(op)) = done {
+                        self.ipad_circle_done(&[op], cx);
+                    }
+                }
             }
             self.label_input.update(cx, |state, cx| state.set_value("", window, cx));
             window.focus(&self.focus, cx);
@@ -10853,10 +10870,13 @@ fn formula_to_add((meeting, page, target): &(String, usize, String), meeting_now
     (here && !typed.is_empty()).then(|| Op::Attached(Kind::Formula, Some(Ref::Id(target.clone())), typed.to_string()))
 }
 
+/// Said when a note typed is words already on the board.
+const NOTE_TAKEN: &str = "note-already-on-board";
+
 /// The one change that puts a typed note under what it was asked for (`note_under`): the first thing circled, by
 /// [`Op::K`], the words as typed. None for nothing typed, another meeting or board, or that thing gone or no longer
-/// circled; the card's short "nothing would change" for words already on the board, which a note of them would not
-/// add, and which are not to be changed for it.
+/// circled; for words already on the board, which a note of them would not add and which are not to be changed for
+/// it, that they are there (`note-already-on-board`): the draft stays to be said another way.
 fn note_to_add((meeting, page, target): &(String, usize, String), meeting_now: &str, page_now: usize, g: &Graph, pointed: &[String], typed: &str) -> Option<Result<Op, &'static str>> {
     use alcyo_board::graph::norm;
     let typed = typed.trim();
@@ -10865,7 +10885,7 @@ fn note_to_add((meeting, page, target): &(String, usize, String), meeting_now: &
         return None;
     }
     let taken = g.nodes.iter().any(|n| norm(&n.label) == norm(typed) || n.aliases.iter().any(|a| norm(a) == norm(typed)));
-    Some(if taken { Err("circle-edit-nothing") } else { Ok(Op::K(Ref::Id(target.clone()), typed.to_string())) })
+    Some(if taken { Err(NOTE_TAKEN) } else { Ok(Op::K(Ref::Id(target.clone()), typed.to_string())) })
 }
 
 fn icon_button(id: &'static str, name: &'static str, tooltip: impl Into<gpui_kit::SharedString>) -> Quiet {
@@ -16218,9 +16238,12 @@ mod tests {
         assert_eq!(super::note_to_add(&("m1".into(), 0, "n9".into()), "m1", 0, &g, &["n9".into()], "周五"), None, "gone");
         assert_eq!(super::note_to_add(&under, "m1", 0, &g, &["n2".into()], "周五"), None, "no longer the first circled");
         assert_eq!(super::note_to_add(&under, "m1", 0, &g, &[], "周五"), None, "no longer circled");
-        // A name on the board already: said, and nothing changed, the one of that name included.
-        assert_eq!(super::note_to_add(&under, "m1", 0, &g, &pointed, " 预算 "), Some(Err("circle-edit-nothing")));
-        assert_eq!(super::note_to_add(&under, "m1", 0, &g, &pointed, "数据采集"), Some(Err("circle-edit-nothing")));
+        // A name on the board already: said as that, not the circle's "nothing would change", and nothing changed, the
+        // one of that name included; the draft is kept to be said another way.
+        assert_eq!(super::note_to_add(&under, "m1", 0, &g, &pointed, " 预算 "), Some(Err(super::NOTE_TAKEN)));
+        assert_eq!(super::note_to_add(&under, "m1", 0, &g, &pointed, "数据采集"), Some(Err(super::NOTE_TAKEN)));
+        let said = crate::i18n::t(super::NOTE_TAKEN);
+        assert!(!said.is_empty() && said != super::NOTE_TAKEN && said != crate::i18n::t("circle-edit-nothing"), "{said}");
     }
 
     /// A replay's kept layouts, by board: the one on screen as laid out when the replay began, each other as the

@@ -1193,6 +1193,7 @@ ipad-circled = { $n } circulados
 ipad-group-name = Grupo
 ipad-note-text = Nota
 ipad-note-for = Nota para “{ $label }”
+note-already-on-board = Isso já está no quadro. Tente dizer de outra forma.
 lasso-still-in-hand = O laço continua ativo: circule o próximo
 lasso-panel-tag = Comando de círculo
 lasso-panel-off = nem na transcrição nem no resumo

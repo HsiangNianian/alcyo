@@ -1089,6 +1089,7 @@ ipad-circled = { $n }개 동그라미
 ipad-group-name = 그룹
 ipad-note-text = 메모
 ipad-note-for = “{ $label }”에 메모
+note-already-on-board = 이미 보드에 있는 내용입니다. 다르게 적어 주세요.
 lasso-still-in-hand = 올가미가 아직 선택되어 있습니다. 다음 것을 동그라미 치세요
 lasso-panel-tag = 동그라미 명령
 lasso-panel-off = 기록과 요약에 들어가지 않음
