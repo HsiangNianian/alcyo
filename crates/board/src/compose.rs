@@ -551,6 +551,12 @@ impl Canvas<'_> {
 
     /// A line of text in the hand's strokes, each with its weight.
     fn write(&mut self, text: &str, x: f32, y: f32, size: f32, seed: &str) -> Vec<(Vec<Pt>, f32)> {
+        self.write_noting(text, x, y, size, seed, &mut vec![])
+    }
+
+    /// As `write`, noting where the pen is before each character and after the last, as it really went (a
+    /// character it has no strokes for still moves it on), so what is drawn over a stretch of the words is there.
+    fn write_noting(&mut self, text: &str, x: f32, y: f32, size: f32, seed: &str, at: &mut Vec<f32>) -> Vec<(Vec<Pt>, f32)> {
         let messy = self.glyphs.messy();
         let mut r = Rng::new(seed);
         let mut out = vec![];
@@ -558,6 +564,7 @@ impl Canvas<'_> {
         // Where the last joined-up letter of a word left off, for the next to join.
         let mut joins: Option<Pt> = None;
         for ch in text.chars() {
+            at.push(cx);
             // A hurried hand joins small letters up; capitals stay printed, as in most hands, and are read
             // more easily on a board.
             let script = messy >= CURSIVE_AT && ch.is_ascii_lowercase();
@@ -598,6 +605,7 @@ impl Canvas<'_> {
             // A messier hand writes closer, and less evenly.
             cx += g.advance * size * (0.96 - 0.1 * messy + r.next() * (0.08 + 0.22 * messy)) + size * 0.04;
         }
+        at.push(cx);
         out
     }
 
@@ -624,16 +632,18 @@ impl Canvas<'_> {
             let x1 = x + crate::board_layout::text_width(&s[..b], f64::from(size)) as f32;
             self.band(format!("{key}|name{a}"), x0, x1, y, size, NAME_TINT, NAME_ALPHA * opacity);
         }
-        let shapes = self.write(s, x, y, size, &key);
+        let mut pen_at = vec![];
+        let shapes = self.write_noting(s, x, y, size, &key, &mut pen_at);
         self.add(key.clone(), rgb, opacity, false, shapes, pen_for(size));
         let Some(n) = n else { return };
         // A formula's box and revision (crate::formula), drawn over the words where they are written.
         if let Some(m) = Some(n).filter(|n| n.kind == Kind::Formula).and_then(|n| crate::formula::parse(&n.label)) {
             let at = s.find(&m.text).unwrap_or(s.len());
             let mut r = Rng::new(&format!("{key}f"));
+            // Where the pen really was at each end of the stretch, not where a measure puts it.
+            let pen_x = |byte: usize| pen_at.get(s[..byte].chars().count()).copied().unwrap_or(x);
             for (a, b, deco) in m.spans.iter().filter(|_| at < s.len()) {
-                let x0 = x + crate::board_layout::text_width(&s[..at + a], f64::from(size)) as f32;
-                let x1 = x + crate::board_layout::text_width(&s[..at + b], f64::from(size)) as f32;
+                let (x0, x1) = (pen_x(at + a), pen_x(at + b));
                 let shapes: Vec<Stroke> = match deco {
                     crate::formula::Deco::Struck => strike(x0, y + size * 0.6, x1 - x0, &mut r),
                     crate::formula::Deco::Boxed => {
@@ -1555,10 +1565,19 @@ mod tests {
         let (pieces, _) = compose(&g, &laid, &mut glyphs);
         let id = |label: &str| g.nodes.iter().find(|n| n.label == label).map(|n| n.id.clone()).unwrap();
         let (sum, moved, typed) = (id("合计 $\\boxed{160}$ 元"), id("$\\revise{Gate A}{Gate B}$"), id("\\frac{1}{2}"));
-        let has = |key: String| pieces.iter().any(|p| p.key == key && !p.lines.is_empty());
-        assert!(has(format!("{sum}|合计  160  元")) && has(format!("{sum}|合计  160  元|f7")), "the words, and the box round 160");
-        assert!(has(format!("{moved}|Gate A Gate B")) && has(format!("{moved}|Gate A Gate B|f0")), "the words, and the old place struck");
-        assert!(has(format!("{typed}|\\frac{{1}}{{2}}")) && !pieces.iter().any(|p| p.key.starts_with(&format!("{typed}|")) && p.key.contains("|f")));
+        // A piece's key ends with where it is ("@x,y", so moved ink is drawn again); its seed is the key as made.
+        // Each must have real strokes: the digits and Latin letters these tests can write.
+        let piece = |seed: String| pieces.iter().find(|p| p.seed == seed && p.lines.iter().any(|l| l.points.len() >= 2)).unwrap_or_else(|| panic!("{seed}"));
+        let span = |p: &Piece| p.lines.iter().flat_map(|l| &l.points).fold((f32::MAX, f32::MIN), |(lo, hi), q| (lo.min(q[0]), hi.max(q[0])));
+        let (words, boxed) = (piece(format!("{sum}|合计  160  元")), piece(format!("{sum}|合计  160  元|f7")));
+        assert_eq!(boxed.lines.len(), 4, "the box's four sides");
+        let (w, b) = (span(words), span(boxed));
+        assert!(b.0 < w.0 && b.1 > w.1, "the box round 160: {b:?} round {w:?}");
+        let (words, struck) = (piece(format!("{moved}|Gate A Gate B")), piece(format!("{moved}|Gate A Gate B|f0")));
+        let (w, x) = (span(words), span(struck));
+        assert!(x.0 <= w.0 + 4.0 && x.1 < w.0 + (w.1 - w.0) * 0.6, "the old words struck, not the new: {x:?} over {w:?}");
+        piece(format!("{typed}|\\frac{{1}}{{2}}"));
+        assert!(!pieces.iter().any(|p| p.seed.starts_with(&format!("{typed}|")) && p.seed.contains("|f")), "nothing over what is typed");
     }
 
     #[test]
