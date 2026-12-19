@@ -4853,7 +4853,7 @@ impl Workbench {
     }
 
     fn dirty(&self) -> bool {
-        self.store.is_some() && self.live.read_only.is_none() && worth_writing_live(&self.live) && self.live.changes != self.saved_changes
+        self.store.is_some() && self.live.read_only.is_none() && self.live.changes != self.saved_changes && worth_writing_live(&self.live)
     }
 
     fn pump(&mut self, cx: &mut Context<Self>) {

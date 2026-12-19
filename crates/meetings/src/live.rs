@@ -1507,12 +1507,12 @@ impl Live {
     /// The meeting kept sound of its own: a file of it told finished with samples in it ([`Self::audio_kept`]), not only
     /// entered when listening stopped. It is nothing said or drawn: [`Self::has_content`] does not count it.
     pub fn kept_sound(&self) -> bool {
-        array(&self.raw, "audio").iter().any(|a| a["heard"].as_bool() == Some(true) && a["ms"].as_f64().is_some_and(|ms| ms > 0.0))
+        self.raw.get("audio").and_then(Value::as_array).is_some_and(|all| all.iter().any(|a| a["heard"].as_bool() == Some(true) && a["ms"].as_f64().is_some_and(|ms| ms > 0.0)))
     }
 
     /// The files of this meeting's sound entered but not yet told finished ([`Self::audio_kept`]).
     pub fn sound_to_come(&self) -> Vec<String> {
-        array(&self.raw, "audio").iter().filter(|a| a["heard"].as_bool() != Some(true)).filter_map(|a| a["file"].as_str().map(str::to_string)).collect()
+        self.raw.get("audio").and_then(Value::as_array).map_or_else(Vec::new, |all| all.iter().filter(|a| a["heard"].as_bool() != Some(true)).filter_map(|a| a["file"].as_str().map(str::to_string)).collect())
     }
 
     /// Stretches of the kept sound that are not part of the meeting, from and to in milliseconds on the clock the
