@@ -212,6 +212,21 @@ pub fn shadow(lift: Lift) -> Vec<gpui_kit::BoxShadow> {
 }
 
 static DARK_MODE: AtomicBool = AtomicBool::new(false);
+/// White paper and black ink, chosen in Settings: the board is white paper in either theme ([`board`]), while
+/// everything around it follows the theme.
+static WHITE_PAPER: AtomicBool = AtomicBool::new(false);
+
+/// The light palette on white paper.
+const LIGHT_WHITE: Palette = Palette { paper: 0xff_ff_ff, ..LIGHT };
+
+pub fn set_mono(on: bool) {
+    WHITE_PAPER.store(on, Ordering::Relaxed);
+}
+
+/// Whether the board is white paper and black ink.
+pub fn mono() -> bool {
+    WHITE_PAPER.load(Ordering::Relaxed)
+}
 /// Whether the system's appearance decides, rather than a choice in Settings.
 static FOLLOW_SYSTEM: AtomicBool = AtomicBool::new(true);
 
@@ -229,6 +244,16 @@ pub fn is_dark() -> bool {
 /// The palette in use, chosen once the system's appearance is known.
 pub fn pal() -> &'static Palette {
     if DARK_MODE.load(Ordering::Relaxed) { &DARK } else { &LIGHT }
+}
+
+/// The palette of the board itself and what is drawn on it (its strokes, selection, handles, welcome, minimap,
+/// thumbnails and the presenter): white paper whatever the theme when chosen, else the theme's.
+pub fn board() -> &'static Palette {
+    board_of(mono(), pal())
+}
+
+fn board_of(white: bool, theme: &'static Palette) -> &'static Palette {
+    if white { &LIGHT_WHITE } else { theme }
 }
 
 impl Palette {
@@ -571,6 +596,26 @@ pub fn apply(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// White paper and black ink on screen: the board is white with true black and a hand's colours as drawn, in
+    /// the light theme and the dark; with it off, the board is the theme's, dark sheet and chalk included.
+    #[test]
+    fn white_paper_is_the_board_in_either_theme() {
+        for theme in [&LIGHT, &DARK] {
+            let white = board_of(true, theme);
+            assert_eq!(white.paper, 0xff_ff_ff);
+            // What is drawn over it, as the minimap's frame round the view, is dark, whatever the theme.
+            assert!([16, 8, 0].iter().all(|shift| (white.text >> shift) & 0xff < 0x80), "{:06x} on white", white.text);
+            // The rail's swatches and pen previews are drawn as this (ipad_pen::shown): each quick colour and the
+            // pencil's grey, as the pen lays it down.
+            for rgb in [0x00_00_00, 0x1e_1e_1e, 0xe0_31_31, 0x19_71_c2, 0x2f_9e_44, 0xff_e0_66, 0xf5_9f_00, 0x55_55_55] {
+                assert_eq!(white.ink(rgb), rgb, "{rgb:06x} as drawn");
+            }
+            assert!(std::ptr::eq(board_of(false, theme), theme));
+        }
+        assert_eq!((DARK.paper, DARK.ink(0x1e_1e_1e), DARK.ink(0xe0_31_31)), (DARK.paper, 0xec_ec_e6, 0xff_5a_36), "colour on the dark sheet as before");
+        assert_eq!(LIGHT.paper, 0xfb_fb_f9);
+    }
 
     /// The iPad's launch screen is the colour set packaging/ios/package.sh writes: it must be the paper the app's
     /// first frame is drawn on, light and dark, or the two meet at a seam.

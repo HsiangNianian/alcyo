@@ -72,7 +72,8 @@ fn one_line_breaks(s: &str) -> String {
 fn text(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
-        if "\\`*_{}[]()#!<>|~&:@".contains(c) {
+        // `$` too: a formula keeps its TeX in `$…$`, and money ("$5 至 $10") must not read as one.
+        if "\\`*_{}[]()#!<>|~&:@$".contains(c) {
             out.push('\\');
         }
         out.push(c);
@@ -115,9 +116,45 @@ fn extra_text(n: &Node) -> Option<&str> {
     n.extra.get("text").and_then(Value::as_str)
 }
 
+/// A formula: one of the few the board writes by hand (alcyo_board::formula) keeps its TeX where Markdown can
+/// show it (`$30 \times 2$`, `$\boxed{160}$`); a revision, or one with other words in it, reads as written, the
+/// old words struck out and the box in brackets, escaped. Any other formula is code, as typed.
+fn formula(label: &str) -> String {
+    if alcyo_board::formula::parse(label).is_none() {
+        return code(label);
+    }
+    let pieces: Vec<&str> = label.split('$').collect();
+    let mut out = String::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        if i % 2 == 0 && pieces.len() > 1 {
+            out.push_str(&text(piece));
+            continue;
+        }
+        let tex = piece.chars().all(|c| c.is_ascii_alphanumeric() || " =+-.,\\{}()".contains(c)) && !piece.contains("\\revise");
+        if tex {
+            let lead = &piece[..piece.len() - piece.trim_start().len()];
+            out.push_str(&format!("{lead}${}${}", piece.trim(), &piece[piece.trim_end().len()..]));
+            continue;
+        }
+        let Some(m) = alcyo_board::formula::parse(piece) else { return code(label) };
+        let mut from = 0;
+        for (a, b, deco) in &m.spans {
+            out.push_str(&text(&m.text[from..*a]));
+            let part = text(m.text[*a..*b].trim());
+            out.push_str(&match deco {
+                alcyo_board::formula::Deco::Boxed => format!("［{part}］"),
+                alcyo_board::formula::Deco::Struck => format!("~~{part}~~"),
+            });
+            from = *b;
+        }
+        out.push_str(&text(&m.text[from..]));
+    }
+    out
+}
+
 fn marked(n: &Node) -> String {
     let mut t = if n.kind == Kind::Formula {
-        code(&n.label)
+        formula(&n.label)
     } else if n.kind == Kind::Region {
         text(extra_text(n).unwrap_or(&n.label))
     } else {
@@ -234,7 +271,23 @@ fn board(g: &Graph, h: &str, w: &Words, english: bool, out: &mut Vec<String>) {
     }
 
     let label_of = |id: &str| g.nodes.iter().find(|n| n.id == id).map(|n| n.label.as_str());
-    let dia: Vec<&Node> = g.nodes.iter().filter(|n| live(n) && is_diagram(g, n)).collect();
+    // The flow: its boxes, and a box with things under it (a heading) that an arrow joins to another box or such
+    // heading, where the flow starts, ends or runs through it; drawn there as well as under its heading. An arrow
+    // between a heading and a topic stays a link.
+    let boxes: HashSet<&str> = g.nodes.iter().filter(|n| live(n) && is_diagram(g, n)).map(|n| n.id.as_str()).collect();
+    let headings: HashSet<&str> = g.nodes.iter().filter(|n| live(n) && n.kind == Kind::Node && is_head(g, n)).map(|n| n.id.as_str()).collect();
+    let mut joined: HashSet<&str> = HashSet::new();
+    for e in g.edges.iter().filter(|e| e.ink != "draft" && e.from != e.to) {
+        let (a, b) = (e.from.as_str(), e.to.as_str());
+        let flat = |id: &str| boxes.contains(id) || headings.contains(id);
+        if headings.contains(a) && flat(b) {
+            joined.insert(a);
+        }
+        if headings.contains(b) && flat(a) {
+            joined.insert(b);
+        }
+    }
+    let dia: Vec<&Node> = g.nodes.iter().filter(|n| boxes.contains(n.id.as_str()) || joined.contains(n.id.as_str())).collect();
     let ids: HashSet<&str> = dia.iter().map(|n| n.id.as_str()).collect();
     if !dia.is_empty() {
         out.extend([format!("{h} {}", w.flow), String::new(), "```mermaid".into(), "flowchart LR".into()]);
@@ -261,11 +314,12 @@ fn board(g: &Graph, h: &str, w: &Words, english: bool, out: &mut Vec<String>) {
             });
         }
         out.extend(["```".into(), String::new()]);
-        for n in dia.iter().filter(|n| !n.marks.is_empty()) {
+        // A heading in the flow has its marks and notes under it already.
+        for n in dia.iter().filter(|n| !n.marks.is_empty() && boxes.contains(n.id.as_str())) {
             let marks: Vec<&str> = n.marks.iter().map(|m| mark_name(m, english)).collect();
             out.push(format!("- {}{}{}", text(&n.label), w.colon, marks.join(" · ")));
         }
-        let notes: Vec<&Node> = g.nodes.iter().filter(|n| live(n) && is_attach(n) && n.parent.as_deref().is_some_and(|p| !p.is_empty() && ids.contains(p))).collect();
+        let notes: Vec<&Node> = g.nodes.iter().filter(|n| live(n) && is_attach(n) && n.parent.as_deref().is_some_and(|p| !p.is_empty() && boxes.contains(p))).collect();
         for n in &notes {
             let parent = n.parent.as_deref().and_then(label_of).unwrap_or_default();
             out.push(format!("- {}{}{}", text(parent), w.colon, attach_line(n, w)));
@@ -357,12 +411,33 @@ mod tests {
     use super::*;
     use crate::Said;
 
+    /// The Markdown of every meeting the TypeScript engine exported (the frozen crates/board/fixtures/goldens.json),
+    /// word for word, but for four that differ from it on purpose: in rename and steps, Chinese and English, the flow
+    /// starts at or runs through a box with an item under it, which the engine left out of the diagram and listed its
+    /// arrows as links; it is drawn in the flow now (`board`). Their whole Markdown, reviewed, is in
+    /// fixtures/markdown, and each must still differ from the frozen one.
     #[test]
-    fn every_meeting_matches_the_typescript_engine() {
+    fn every_meeting_matches_the_typescript_engine_but_four_flows_through_a_heading() {
         let goldens: Value = serde_json::from_str(include_str!("../../board/fixtures/goldens.json")).unwrap();
         let cases = goldens["markdown"].as_array().unwrap();
         assert!(cases.len() >= 30);
+        let reviewed = [
+            ("rename.json zh", include_str!("../fixtures/markdown/rename-zh.md")),
+            ("rename.json en", include_str!("../fixtures/markdown/rename-en.md")),
+            ("steps.json zh", include_str!("../fixtures/markdown/steps-zh.md")),
+            ("steps.json en", include_str!("../fixtures/markdown/steps-en.md")),
+        ];
+        let mut found = 0;
         for case in cases {
+            let frozen = case["output"].as_str().unwrap();
+            let expected = match reviewed.iter().find(|(name, _)| case["name"] == *name) {
+                Some((name, md)) => {
+                    assert_ne!(*md, frozen, "{name} differs from the engine on purpose");
+                    found += 1;
+                    *md
+                }
+                None => frozen,
+            };
             let doc = Doc {
                 title: case["title"].as_str().unwrap().into(),
                 exported: "2026-01-02 03:04".into(),
@@ -373,7 +448,56 @@ mod tests {
                 english: case["lang"] == "en",
                 omits_visuals: false,
             };
-            assert_eq!(markdown(&doc, 0), case["output"].as_str().unwrap(), "{}", case["name"]);
+            assert_eq!(markdown(&doc, 0), expected, "{}", case["name"]);
+        }
+        assert_eq!(found, reviewed.len(), "every reviewed case is still in the frozen file");
+    }
+
+    /// A heading the flow runs through is drawn in it, escaped as any box, and its items, note and mark stay under
+    /// its heading, once each; a heading joined only to a topic, and the arrow to the topic, stay links; a draft
+    /// arrow is in neither.
+    #[test]
+    fn a_heading_the_flow_runs_through_is_drawn_in_it() {
+        let mut g = Graph::default();
+        let ops = "T 「备忘」\nE 「客户」 -> 「网关」\nE 「网关」 -> 「订单」\nL 「订单」 「通知」\nK 「订单」 「状态改为已付」\nM 「订单」 星标\nE 「订单」 -> 「库存」\nE 「订单」 -> 「备忘」\nE 「库存」 -> 「客户」\nE 「周报」 -> 「备忘」\nL 「周报」 「汇总」\nE 「订单」 -> 「结算」\nL 「结算」 「对账」\nE 「月报」 -> 「库存」\nL 「月报」 「月度回顾」\nG 「后端」 「订单」 「库存」";
+        g.apply(&alcyo_board::graph::parse_ops(ops));
+        let id = |label: &str| g.nodes.iter().find(|n| n.label == label).map(|n| n.id.clone()).unwrap();
+        let (client, gate, order, stock, settle, month) = (id("客户"), id("网关"), id("订单"), id("库存"), id("结算"), id("月报"));
+        g.edges.iter_mut().filter(|e| (e.from == stock && e.to == client) || e.from == month).for_each(|e| e.ink = "draft".into());
+        g.nodes.iter_mut().filter(|n| n.id == order).for_each(|n| n.label = "订单 <A&B>".into());
+        let doc = Doc { title: "t".into(), exported: String::new(), began: String::new(), summary: String::new(), boards: vec![g], lines: vec![], english: false, omits_visuals: false };
+        let md = markdown(&doc, 0);
+        // One heading after another is a flow too; in a group, a heading is drawn there, once.
+        for line in [format!("{order}[\"订单 #60;A#38;B#62;\"]"), format!("{gate} --> {order}"), format!("{order} --> {stock}"), format!("{order} --> {settle}"), format!("{settle}[\"结算\"]")] {
+            assert!(md.lines().any(|l| l.trim_start() == line), "{line}\n{md}");
+        }
+        assert_eq!(md.matches(&format!("{order}[\"")).count(), 1, "{md}");
+        assert!(md.contains("subgraph ") && md.lines().any(|l| l.starts_with("    ") && l.trim_start().starts_with(&format!("{order}["))), "{md}");
+        // A heading joined to the flow only by a draft arrow stays out of it, and the draft arrow is not a link.
+        assert!(!md.contains("[\"月报\"]") && !md.contains("月报 → "), "{md}");
+        assert!(md.lines().any(|l| l.starts_with("- 订单") && l.ends_with("→ 备忘")) && md.lines().any(|l| l == "- 周报 → 备忘"), "{md}");
+        assert!(!md.contains("[\"周报\"]") && !md.contains(" → 库存") && !md.contains("网关 → "), "{md}");
+        assert!(!md.contains(&format!("{stock} --> {client}")) && !md.contains("库存 → 客户"), "{md}");
+        assert!(!md.lines().any(|l| l.starts_with("- 订单") && !l.contains('→')), "its mark and note are under its heading only\n{md}");
+        assert_eq!(["通知", "状态改为已付", "汇总"].map(|w| md.matches(w).count()), [1, 1, 1], "{md}");
+    }
+
+    /// A formula the board writes by hand keeps its TeX where Markdown shows it, a revision or other words read as
+    /// written and escaped, with nothing hidden added; any other formula is code, as before.
+    #[test]
+    fn a_handwritten_formula_keeps_its_tex_or_reads_as_written_and_others_stay_code() {
+        assert_eq!(formula(r"$30 \times 2 \times 2 = 120$"), r"$30 \times 2 \times 2 = 120$");
+        assert_eq!(formula(r"30 \times 2"), r"$30 \times 2$", "without $ too");
+        assert_eq!(formula(r"合计 $\boxed{160}$ 元"), r"合计 $\boxed{160}$ 元");
+        assert_eq!(formula(r"$10 \times 4 = 40$ 元 合计 $\boxed{160}$ 元"), r"$10 \times 4 = 40$ 元 合计 $\boxed{160}$ 元");
+        assert_eq!(formula(r"合计 \boxed{160} 元"), "合计 ［160］ 元", "a whole label with other words reads as written");
+        assert_eq!(formula(r"$\revise{图书馆南门}{东门}$"), "~~图书馆南门~~ 东门");
+        assert_eq!(formula(r"\revise{a*b}{c_d}"), r"~~a\*b~~ c\_d");
+        assert_eq!(formula(r"$\boxed{a*b}$"), r"［a\*b］", "TeX only of plain words");
+        assert_eq!(text("$5 至 $10"), r"\$5 至 \$10", "money in plain words is not TeX");
+        for typed in [r"\frac{1}{2}", "E = mc^2", r"\boxed{\revise{a}{b}}", r"$5 至 $10，合计 \boxed{15}", "\\boxed{上\n下}"] {
+            assert_eq!(formula(typed), code(typed), "{typed:?}");
+            assert!(!formula(typed).contains("<!--"));
         }
     }
 

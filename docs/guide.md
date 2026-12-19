@@ -92,6 +92,10 @@ Nothing typed takes effect by itself: tap **Preview** to see what “This will:�
 
 **Recording (WAV).** A meeting keeps its recording only if **Settings › Speech › Keep the sound with the meeting** was on while it ran. Once listening stops and the recording is saved, **Recording (WAV)** is offered in Export. If it was off, that row says why.
 
+## Formulas
+
+Select a topic, an item or a box on the board (on the iPad, take the **Hand** on the pen rail, then tap it) and tap **Formula** in the bar that appears; on a narrow board it is on the bar's second row, with change and remove. Type the formula in the field, for example `3 \times 4 = \boxed{12}`, and press Return (on the iPad, the check) to write it under what you selected; one **Undo** takes it back. Esc, an empty field, or tapping elsewhere adds nothing. Three commands are drawn: `\times` between two numbers, `\boxed{12}` (a box round it) and `\revise{old}{new}` (the old words struck out, the new after them). To write words beside them, put the formula in `$…$`, as in `Total $\boxed{160}$ yuan`. Anything else, an unknown command included, is written exactly as typed. PNG, SVG and PDF show the formula as drawn; Markdown keeps `$…$` for numbers multiplied or boxed, and writes the rest readably, a revision with its old words struck out.
+
 ## Crop, inbox and mark
 
 **Crop.** On an imported page, click **Crop** in the same tool bar and drag a box over the part you want: a figure, a few table rows, a paragraph. It becomes a card beside the page, showing that part of the picture and carrying the text printed in it, so the model can read it and draw lines to it. Select the card to see where it was cut from, and drag it to put it anywhere on the board; it stays where you drop it, and only that card moves. Every export shows the card with its picture: SVG, PNG and PDF as it is, the GIF, video and replay page from the moment it was cut. Undo removes it; `Esc` or the same button stops cropping. The board model crops too: say "pull table 4 out" or "clip these two rows so we can compare them" and it cuts that block, or just the lines you quote, into a card.
@@ -125,7 +129,13 @@ Added to a meeting that already has a board, a document also leaves a card on th
 | **Whole meeting PDF** | A page per board, then the summary and transcript, with selectable text. |
 | **Recording (WAV)** | The recording alone, as one WAV file (16-bit PCM, 16 kHz mono), with or without a board: its parts one after another in the order the replay plays them, pauses left out, the stretches marked as kept out of the meeting silent (an older recording may not have all of a spoken command marked: see the note below). Offered once listening has stopped and the recording is saved; when there is none it says why (usually keeping the meeting's sound was off in Settings) and how to turn it on. From the tools: `alcyo-tools export <root> <meeting.json> --kind wav <out>`. |
 
-Exports always use marker on white paper, whatever the window's theme.
+Exports always use marker on paper, whatever the window's theme, and follow the board's look below.
+
+### White paper and black ink
+
+A new install writes the board on plain white paper, everything Alcyo writes in black, and marks it with lines rather than colours: an underline where a highlight was, boxes and strikethrough as before. What you draw by hand (pen, highlighter, their colours), and pictures and pages, stay exactly as drawn. PNG, SVG, PDF, the GIF and videos, the replay page and sharing all follow it. Settings from before keep the colours.
+
+To switch, open **Settings › General › Board** on a computer, or **Settings › General** on the iPad, just under the appearance, and choose **White paper, black ink** or **Colours**. **Chinese handwriting** next to it chooses Standard or Shouji, a looser hand, with a sample of both. The board changes at once; your meetings, handwriting and preferences are not changed. The board is its own paper, apart from the theme: with white paper and black ink it is white with black writing in the dark theme too, while the bars, panels and floating windows around it stay dark; its selection, handles, welcome, map, thumbnails and the presenter are drawn for the white paper, and what you drew keeps the colours you chose. With colours, the dark theme keeps its dark board as before. Exports are the same either way.
 
 If commands were spoken over a circle on the iPad in a meeting with kept audio, the export panel says so: an older recording may still contain those commands, so listen to a file with sound before you share it. The recording itself is left as it is.
 
@@ -144,7 +154,7 @@ In **Settings › Speech › Listen to**, choose where the sound comes from: the
 ## Languages
 
 - **Hearing:** Chinese, English and Japanese, each with its own voice pack; the Chinese pack also hears Cantonese, and English mixed in. On a Mac or an iPad, Apple's own recognizer covers the languages the device supports.
-- **The pen:** boards are drawn stroke by stroke in Chinese, Japanese and English, and the pen also writes Korean, Russian and the accented letters of the other European languages.
+- **The pen:** boards are drawn stroke by stroke in Chinese (in the standard hand or Shouji), Japanese and English, and the pen also writes Korean, Russian and the accented letters of the other European languages.
 - **The interface:** English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch, Português, Русский and Italiano. English unless you choose another in Settings, where it can also follow the system. Board labels and summaries follow the meeting's language. Translations live in [`crates/ui/i18n`](../crates/ui/i18n), one Fluent file per language.
 
 ## Shortcuts

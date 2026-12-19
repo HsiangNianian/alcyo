@@ -76,9 +76,16 @@ fn pop_surface(el: gpui_kit::Stateful<gpui_kit::Div>, w: f32) -> gpui_kit::State
     el.occlude().w(px(w)).rounded(px(20.)).bg(pop_fill()).shadow(vec![rim, drop]).text_color(rgb(pal().text))
 }
 
-/// A colour on the screen, from one the board keeps.
+/// A colour on the screen, from one the board keeps: as it is drawn on the board's paper (theme::board), not
+/// as the dark theme would turn it for the glass around it, so a swatch is the ink the pen lays down.
 fn shown(color: u32) -> Hsla {
-    rgb(pal().ink(color)).into()
+    rgb(theme::board().ink(color)).into()
+}
+
+/// The thin edge a swatch or ink of the board's needs to be seen on the rail's glass, if it does.
+fn edge_on_glass(color: u32) -> Option<Hsla> {
+    let dark = theme::is_dark();
+    rail::needs_edge(theme::board().ink(color), if dark { 0x1c_1c_1e } else { 0xff_ff_ff }).then(|| if dark { alpha(0xff_ff_ff, 0.55) } else { alpha(0, 0.45) })
 }
 
 fn shown_a(color: u32, a: f32) -> Hsla {
@@ -425,7 +432,7 @@ impl Workbench {
         let mut layer = div().absolute().inset_0();
         if let Some((at, lane)) = ghost {
             let accent = pal().accent;
-            let ghost = div().absolute().left(px(at.rect.x)).top(px(at.rect.y)).w(px(at.rect.w)).h(px(at.rect.h)).rounded(px(if minimised { rail::PUCK / 2.0 } else { 28.0 })).border(px(1.5)).border_dashed().border_color(shown_a(accent, 0.8)).bg(shown_a(accent, 0.07));
+            let ghost = div().absolute().left(px(at.rect.x)).top(px(at.rect.y)).w(px(at.rect.w)).h(px(at.rect.h)).rounded(px(if minimised { rail::PUCK / 2.0 } else { 28.0 })).border(px(1.5)).border_dashed().border_color(alpha(accent, 0.8)).bg(alpha(accent, 0.07));
             // A bar along the free stretch of that edge, on the screen's side of the lane.
             let bar = match at.edge {
                 Edge::Left => div().left(px(lane.x - 9.0)).top(px(lane.y)).w(px(4.)).h(px(lane.h)),
@@ -433,7 +440,7 @@ impl Workbench {
                 Edge::Top => div().left(px(lane.x)).top(px(lane.y - 9.0)).w(px(lane.w)).h(px(4.)),
                 _ => div().left(px(lane.x)).top(px(lane.bottom() + 5.0)).w(px(lane.w)).h(px(4.)),
             };
-            layer = layer.child(ghost).child(bar.absolute().rounded(px(2.)).bg(shown_a(accent, 0.9)));
+            layer = layer.child(ghost).child(bar.absolute().rounded(px(2.)).bg(alpha(accent, 0.9)));
         }
         let moving = div().absolute().top_0().left_0().child(div().child(held).with_spring("ipad-rail-y", spring(MOVE, y, snap), |d, v| d.relative().top(px(v)))).with_spring("ipad-rail-x", spring(MOVE, x, snap), |d, v| d.relative().left(px(v)));
         layer.child(moving).into_any_element()
@@ -442,7 +449,7 @@ impl Workbench {
     /// The puck the rail folds into: the tool in hand, ringed in its ink.
     fn rail_puck(&self, cx: &mut Context<Self>) -> AnyElement {
         let tool = self.rail_tool().unwrap_or(self.ipad.pens.tool);
-        let ring: Hsla = if tool.inks() { shown(self.ipad.pens.ink(tool).color) } else if theme::is_dark() { alpha(0xff_ff_ff, 0.25) } else { alpha(0, 0.18) };
+        let ring: Hsla = if tool.inks() { let c = self.ipad.pens.ink(tool).color; edge_on_glass(c).unwrap_or(shown(c)) } else if theme::is_dark() { alpha(0xff_ff_ff, 0.25) } else { alpha(0, 0.18) };
         glass(div(), false)
             .id("ipad-rail-puck")
             .occlude()
@@ -481,7 +488,7 @@ impl Workbench {
             let on = in_hand == Some(tool);
             // An ink tool is drawn in the colour it draws with (5A, as the owner asked): the pen black, the pencil
             // grey, the highlighter yellow. An ink too near the glass's own colour gets a thin edge so it is seen.
-            let ink = tool.inks().then(|| pal().ink(pens.ink(tool).color));
+            let ink = tool.inks().then(|| theme::board().ink(pens.ink(tool).color));
             let edge = ink.filter(|c| rail::needs_edge(*c, glass_fill)).map(|_| if dark { alpha(0xff_ff_ff, 0.55) } else { alpha(0, 0.45) });
             let tip = tool_name(tool);
             let glyph = |color: Hsla| icon(tool_icon(tool)).size(px(22.)).text_color(color);
@@ -542,7 +549,7 @@ impl Workbench {
                     .justify_center()
                     .cursor_pointer()
                     .opacity(dim)
-                    .child(div().size(px(22.)).rounded_full().bg(shown(c)).border(px(0.5)).border_color(if dark { alpha(0xff_ff_ff, 0.25) } else { alpha(0, 0.15) }))
+                    .child(div().size(px(22.)).rounded_full().bg(shown(c)).border(px(if edge_on_glass(c).is_some() { 1. } else { 0.5 })).border_color(edge_on_glass(c).unwrap_or(if dark { alpha(0xff_ff_ff, 0.25) } else { alpha(0, 0.15) })))
                     .when(on, |d| d.child(div().absolute().top(px(4.)).left(px(4.)).size(px(26.)).rounded_full().border(px(2.)).border_color(rgb(pal().text))))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.ipad.rail.pop = None;
@@ -1096,7 +1103,7 @@ impl Workbench {
         let inner = PICKER_W - 32.0;
         let tool = self.ipad.pens.ink_tool();
         let s = self.ipad.pens.ink(tool);
-        let color = pal().ink(s.color);
+        let color = theme::board().ink(s.color);
         let tab = self.ipad.rail.tab;
         let eye = div()
             .id("ipad-rail-eyedropper")
@@ -1254,7 +1261,7 @@ impl Workbench {
             .child(div().relative().flex_none().size(px(40.)).rounded(px(10.)).overflow_hidden().child(current))
             .child(div().flex_none().w(px(1.)).h(px(28.)).mx(px(8.)).bg(soft(2.3)))
             .children(saved.into_iter().enumerate().map(|(i, c)| {
-                let on = pal().ink(c) == color;
+                let on = theme::board().ink(c) == color;
                 div()
                     .id(("ipad-rail-saved", i))
                     .relative()
@@ -1310,7 +1317,7 @@ impl Workbench {
     /// One of the sliders set a channel of the current colour, from 0 to 1.
     fn rail_channel(&mut self, shift: u32, v: f32) {
         let tool = self.ipad.pens.ink_tool();
-        let color = pal().ink(self.ipad.pens.ink(tool).color);
+        let color = theme::board().ink(self.ipad.pens.ink(tool).color);
         let c = (color & !(0xff << shift)) | (((v * 255.0).round() as u32 & 0xff) << shift);
         self.rail_colour(c);
     }
@@ -1480,7 +1487,7 @@ impl Workbench {
         let loupe_el = loupe.map(|(at, c)| {
             let fill: Hsla = match c {
                 Some(c) => shown(c),
-                None => rgb(pal().paper).into(),
+                None => rgb(theme::board().paper).into(),
             };
             div().absolute().left(at.x - px(27.)).top(at.y - px(27. + 70.)).size(px(54.)).rounded_full().bg(fill).border(px(3.)).border_color(rgb(0xff_ff_ff)).shadow(vec![BoxShadow { color: alpha(0, 0.4), offset: point(px(0.), px(6.)), blur_radius: px(18.), spread_radius: px(0.), inset: false }])
         });

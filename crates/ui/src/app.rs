@@ -1,6 +1,6 @@
 //! The window: the board, the transcript, and an input that accepts Chinese through the IME.
 
-use alcyo_board::glyphs::{Glyphs, HanziSource, Pt};
+use alcyo_board::glyphs::{Glyphs, HanziSource, Pt, Writing};
 use alcyo_board::board_layout::{target_at, Bounds as BoardBounds, Rect, StableLayout};
 use alcyo_board::check::check;
 use alcyo_board::compose::{annotation_look, compose, ink_boxes, InkBox, Owner, Style};
@@ -430,6 +430,54 @@ const TOOLBAR_W_EDIT: f32 = 72.0;
 const TOOLBAR_W_OPEN: f32 = 64.0;
 /// The bar while a label is being rewritten.
 const TOOLBAR_W_EDITING: f32 = 300.0;
+/// On the iPad the words being written are a card: padded left and right, a gap, the check and the border around.
+const IPAD_EDIT_PAD_L: f32 = 14.0;
+const IPAD_EDIT_PAD_R: f32 = 6.0;
+const IPAD_EDIT_GAP: f32 = 6.0;
+const IPAD_EDIT_CHECK: f32 = 40.0;
+const IPAD_EDIT_CHROME: f32 = IPAD_EDIT_PAD_L + IPAD_EDIT_GAP + IPAD_EDIT_CHECK + IPAD_EDIT_PAD_R + 2.0;
+/// Its field, as wide as there is room for, up to this and down to this.
+const IPAD_EDIT_FIELD: f32 = 260.0;
+const IPAD_EDIT_FIELD_MIN: f32 = 120.0;
+
+/// The iPad's card for the words being written on a board `canvas` wide, 8 clear on either side: its width and its
+/// field's. The width is the card's own, all it holds counted, so it is placed where it fits.
+fn ipad_edit_card(canvas: f32) -> (f32, f32) {
+    let field = (canvas - 16.0 - IPAD_EDIT_CHROME).clamp(IPAD_EDIT_FIELD_MIN, IPAD_EDIT_FIELD);
+    (field + IPAD_EDIT_CHROME, field)
+}
+/// A topic, an item or a box also offers to add a formula under it, by name, with a separator.
+const TOOLBAR_W_FORMULA: f32 = 84.0;
+/// The iPad's card for the words being written is this tall.
+const IPAD_EDIT_H: f32 = 52.0;
+
+/// The selection's bar: its width and rows. What it offers first (`first`: the marks, and the speaker, the document
+/// or how much to mark where there are) and its actions (formula, change, remove) share a row where the board has
+/// `room`; otherwise the bar is as wide as the room and wraps: what it offers first takes as many rows as it needs
+/// (a speaker's or imported text's two), the actions one more under them.
+fn bar_rows(first: f32, actions: f32, room: f32) -> (f32, usize) {
+    if first + actions <= room {
+        return (first + actions, 1);
+    }
+    let room = room.max(1.0);
+    (room, ((first / room).ceil() as usize).max(1) + usize::from(actions > 0.0))
+}
+
+/// Where a bar `height` tall goes for a node from `node.0` to `node.1` down the board: under it where it fits between
+/// `top` and `floor`, else over it where it fits, else as near under it as the room allows, the node off the board
+/// too. Always within the room; where the room is shorter than the bar (a short window, the keyboard up), at its top.
+fn bar_y(node: (f32, f32), height: f32, top: f32, floor: f32) -> f32 {
+    let (below, above) = (node.1 + 8.0, node.0 - height - 8.0);
+    let fits = |y: f32| y >= top && y + height <= floor;
+    let y = if fits(below) {
+        below
+    } else if fits(above) {
+        above
+    } else {
+        below
+    };
+    y.min(floor - height).max(top)
+}
 const PREPARING_PAGE_AFTER: Duration = Duration::from_secs(5);
 /// How much of the progress bar is estimated, ahead of the part that counts real tokens.
 const ESTIMATED_SHARE: f32 = 0.7;
@@ -533,7 +581,7 @@ impl Tier {
     }
 
     fn fill(&mut self, stroke: &Stroke) {
-        let [_, r, g, b] = pal().ink(stroke.style.rgb).to_be_bytes();
+        let [_, r, g, b] = theme::board().ink(stroke.style.rgb).to_be_bytes();
         let target = if stroke.style.under { &mut self.under } else { &mut self.layer };
         target.fill(&stroke.shape, [r, g, b], (stroke.style.alpha * 255.0) as u8);
     }
@@ -550,7 +598,7 @@ impl Tier {
         let Some(reach) = self.layer.area_of_tiles(&tiles) else { return };
         for stroke in strokes.iter().filter(|s| meets(s.area, reach)) {
             let target = if stroke.style.under { &mut self.under } else { &mut self.layer };
-            let [_, r, g, b] = pal().ink(stroke.style.rgb).to_be_bytes();
+            let [_, r, g, b] = theme::board().ink(stroke.style.rgb).to_be_bytes();
             target.fill_on(&stroke.shape, [r, g, b], (stroke.style.alpha * 255.0) as u8, &tiles);
         }
     }
@@ -695,6 +743,11 @@ struct Ink {
     drawn: HashSet<String>,
     last: Option<Instant>,
     timings: Vec<Timing>,
+    /// Where the iPad's keyboard begins, down the board; far below it with none.
+    keyboard_top: f32,
+    /// Whether what the board does is said on standard output, as JSON for the scripts that read it: only in the
+    /// meeting a --case or --wav script runs in ([`script_meeting_shown`]), never in a meeting of the user's.
+    tells: bool,
     graph: Option<Graph>,
     next_tidy_batch: u64,
     /// What a click can land on, in board coordinates.
@@ -1020,7 +1073,7 @@ fn fill_builder() -> PathBuilder {
 }
 
 fn color(style: Style) -> Hsla {
-    let mut c: Hsla = rgb(pal().ink(style.rgb)).into();
+    let mut c: Hsla = rgb(theme::board().ink(style.rgb)).into();
     c.a = style.alpha;
     c
 }
@@ -1069,7 +1122,9 @@ impl Ink {
         let mut report = check(graph, &layout, &unclear);
         // A real defect outweighs keeping things in place, unless the user is reading somewhere.
         if !report.hard.is_empty() && !self.reading {
-            println!("{{\"auto_tidy\":{}}}", report.to_json());
+            if self.tells {
+                println!("{{\"auto_tidy\":{}}}", report.to_json());
+            }
             self.board = StableLayout::default();
             layout = self.board.layout(graph, &mut first_diagram);
             (pieces, unclear) = compose(graph, &layout, &mut self.glyphs);
@@ -1127,6 +1182,10 @@ impl Ink {
         }
         let in_progress = self.queue.front().map(|q| q.key.clone());
         self.queue.retain(|q| wanted.contains(q.key.as_str()));
+        // A batch whose strokes all went before being written (redrawn or rewritten away) is never done: its timing
+        // goes with them, unreported, rather than waiting for ever or being given a time it did not take.
+        let queue = &self.queue;
+        still_writing(&mut self.timings, |batch| queue.iter().any(|q| q.batch == batch));
         if self.queue.front().map(|q| &q.key) != in_progress.as_ref() {
             self.live = 0.0;
         }
@@ -1433,22 +1492,34 @@ impl Ink {
         let v = self.shown();
         let (w, h) = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
         let x = (t.x as f32 - v.x) * v.k;
-        let below = (t.y as f32 + t.h as f32 - v.y) * v.k + 8.0;
-        let above = (t.y as f32 - v.y) * v.k - TOOLBAR_H - 8.0;
-        // The tool bar floats over the lower edge, and the marks never go under it: what the board keeps clear
-        // at the bottom, short of its margin.
-        let floor = h - (self.insets[3] - BOARD_MARGIN).max(TOOLS_H + TOOLS_GAP);
-        let y = if below + TOOLBAR_H > floor { above } else { below };
-        // Imported text also offers how much to mark, which makes the bar wider.
-        let has_text = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| &n.id == id)).is_some_and(|n| !n.rows().is_empty());
-        let raised = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| &n.id == id)).is_some_and(|n| by_of_node(n).is_some());
-        let fixed = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| &n.id == id)).is_some_and(|n| n.kind == Kind::Region);
-        let opens = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| &n.id == id)).is_some_and(|n| n.opens().is_some());
-        let width = match self.editing {
-            true => TOOLBAR_W_EDITING,
-            false => (if has_text { TOOLBAR_W_WITH_UNITS } else { TOOLBAR_W }) + if raised { TOOLBAR_W_SPEAKER } else { 0.0 } + if fixed { 0.0 } else { TOOLBAR_W_EDIT } + if opens { TOOLBAR_W_OPEN } else { 0.0 },
+        let node = ((t.y as f32 - v.y) * v.k, (t.y as f32 + t.h as f32 - v.y) * v.k);
+        let ipad = crate::platform::ipad_layout();
+        let (width, height) = match self.editing {
+            true if ipad => (ipad_edit_card(w).0, IPAD_EDIT_H),
+            true => (TOOLBAR_W_EDITING, TOOLBAR_H),
+            false => {
+                let (width, rows) = self.bar_shape(id);
+                (width, rows as f32 * TOOLBAR_H)
+            }
         };
-        Some((x.clamp(8.0, (w - width - 8.0).max(8.0)), y.clamp(8.0, (floor - TOOLBAR_H - 8.0).max(8.0))))
+        // The bar floats between what the board keeps clear at the top (the iPad's bar) and at the bottom (the tool
+        // bar, a sheet, the keyboard), short of its margin, so neither covers it.
+        let top = if ipad { (self.insets[1] - BOARD_MARGIN).max(8.0) } else { 8.0 };
+        let floor = (h - (self.insets[3] - BOARD_MARGIN).max(TOOLS_H + TOOLS_GAP)).min(self.keyboard_top) - 8.0;
+        Some((x.clamp(8.0, (w - width - 8.0).max(8.0)), bar_y(node, height, top, floor)))
+    }
+
+    /// The selection's bar for `id` on the board as wide as now: its width and rows ([`bar_rows`]). Imported text also
+    /// offers how much to mark, which makes the bar wider, and cannot be changed or removed.
+    fn bar_shape(&self, id: &str) -> (f32, usize) {
+        let node = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| n.id == id));
+        let has_text = node.is_some_and(|n| !n.rows().is_empty());
+        let raised = node.is_some_and(|n| by_of_node(n).is_some());
+        let fixed = node.is_some_and(|n| n.kind == Kind::Region);
+        let opens = node.is_some_and(|n| n.opens().is_some());
+        let first = (if has_text { TOOLBAR_W_WITH_UNITS } else { TOOLBAR_W }) + if raised { TOOLBAR_W_SPEAKER } else { 0.0 } + if opens { TOOLBAR_W_OPEN } else { 0.0 };
+        let actions = if fixed { 0.0 } else { TOOLBAR_W_EDIT + if node.is_some_and(takes_formula) { TOOLBAR_W_FORMULA } else { 0.0 } };
+        bar_rows(first, actions, f32::from(self.canvas.size.width) - 16.0)
     }
 
     /// Draw what is on the board again, in the palette now in use.
@@ -1488,6 +1559,9 @@ impl Ink {
         self.laid = None;
         self.live = 0.0;
         self.selected = None;
+        // A label or formula being written was for the board before: its field goes with the selection, and
+        // nothing typed in it is put anywhere.
+        self.editing = false;
         self.hints = None;
         self.view = None;
         self.reading = false;
@@ -2025,6 +2099,9 @@ impl Ink {
     fn report(&mut self, id: u64, now: Instant) {
         let Some(i) = self.timings.iter().position(|t| t.id == id) else { return };
         let t = self.timings.remove(i);
+        if !self.tells {
+            return;
+        }
         let first = t.first_ink.unwrap_or(now);
         println!(
             "{{\"line\":{},\"batch\":{},\"asr_ms\":{},\"llm_ms\":{},\"to_board_ms\":{},\"to_first_ink_ms\":{},\"to_done_ms\":{},\"ui_delay_ms\":{},\"strokes\":{}}}",
@@ -2341,17 +2418,31 @@ impl Sound {
 
 /// How long the Settings sample of the hand takes to write.
 const HAND_SAMPLE_WRITING: Duration = Duration::from_millis(1400);
+/// Shouji's license, the SIL Open Font License with what was adapted from Yozai, shown in Settings beside the
+/// choice: the packages carry it as a file too, but an iPad's user cannot open those.
+const SHOUJI_LICENSE: &str = include_str!("../../../assets/licenses/handwritten-shouji-OFL.txt");
+
+/// The sample's topic and two points, in the interface's language; the board's own marks around them stay as they
+/// are. The pen does not write every script yet; then the hand is shown in English. The choice it shows is of the
+/// Chinese hand, standard or Shouji, so there is always some Chinese to see it in: in English, the first point, which
+/// shows first where the sample is cut short.
+fn sample_words(glyphs: &mut Glyphs) -> [&'static str; 3] {
+    let mut words = [t("sample-title"), t("sample-first-point"), t("sample-second-point")];
+    if words.iter().flat_map(|s| s.chars()).any(|c| !c.is_whitespace() && glyphs.get(c).is_none()) {
+        words = ["Weekly sync", "ship the beta on Friday", "ask Mia about the docs"];
+    }
+    let han = |s: &str| s.chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c));
+    if !words.iter().any(|s| han(s)) {
+        words[1] = "周五前把会议板书发给大家";
+    }
+    words
+}
 
 /// A topic and a point under it, laid out and written as the board writes them, moved to start at (0, 0);
 /// with how wide and tall they are.
 fn hand_sample(glyphs: &mut Glyphs) -> (Vec<Inked>, f32, f32) {
     let mut g = Graph::default();
-    // The words come from the interface's language; the board's own marks around them stay as they are.
-    let (mut title, mut first, mut second) = (t("sample-title"), t("sample-first-point"), t("sample-second-point"));
-    // The pen does not write every script yet; then the hand is shown in English.
-    if [title, first, second].iter().flat_map(|s| s.chars()).any(|c| !c.is_whitespace() && glyphs.get(c).is_none()) {
-        (title, first, second) = ("Weekly sync", "ship the beta on Friday", "ask Mia about the docs");
-    }
+    let [title, first, second] = sample_words(glyphs);
     g.apply(&parse_ops(&format!("T 「{title}」\nL 「{title}」 「{first}」\nL 「{title}」 「{second}」")));
     let laid = StableLayout::default().layout(&g, &mut first_diagram);
     let (pieces, _) = compose(&g, &laid, glyphs);
@@ -2402,9 +2493,36 @@ fn read_sound(files: Vec<(Option<PathBuf>, f64, f64)>, hushed: Vec<(f64, f64)>) 
     Ok((samples, pieces, peaks))
 }
 
+#[derive(Debug, PartialEq)]
 enum Exported {
     Saved { path: PathBuf, text_left_out: bool },
     Failed(String),
+}
+
+/// Where a save panel's answer for a file ending in `.{extension}` is written, and whether the app holds the place
+/// there ([`alcyo_export::target_for`]); or what to say when nothing is written: a name the app added an extension to
+/// is never taken from a file already there, which the panel did not ask about.
+fn export_target(chosen: PathBuf, extension: &str) -> Result<(PathBuf, bool), String> {
+    match alcyo_export::target_for(chosen, extension) {
+        Ok(alcyo_export::Target::Chosen(path)) => Ok((path, false)),
+        Ok(alcyo_export::Target::Claimed(path)) => Ok((path, true)),
+        Ok(alcyo_export::Target::Taken(path)) => Err(crate::ta!("export-file-taken", file = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()))),
+        Err(error) => Err(format!("{error:#}")),
+    }
+}
+
+/// The place held for an export that failed is let go: the empty file the app made there, nothing else.
+fn let_go(path: &std::path::Path) {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.len() == 0) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// What an export finished in the background comes to: said, and shared, only where it was begun, `made_for` and
+/// `shown` being [`Pipeline::meeting_heard`] then and now. Once another meeting was shown, even this one again, it is
+/// not: its file stays where it was written.
+fn landed(made_for: u64, shown: u64, result: Option<Exported>) -> Option<Exported> {
+    result.filter(|_| made_for == shown)
 }
 
 /// A summary being written on another thread.
@@ -2484,6 +2602,37 @@ enum UpdateState {
     Failed(String),
 }
 
+/// What the title bar's update chip does when clicked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum ChipAction {
+    Install,
+    /// Downloading, verifying or installing: shown, not clickable, so nothing starts twice or restarts early.
+    Wait,
+    Restart,
+    /// An install or restart the user asked for did not finish: Settings › About says why and can try again.
+    Details,
+}
+
+/// The title bar's update chip, where there is one: its words and what a click does. It stays in place from the
+/// offer to the restart, with how far the download is, and after a failed install or restart (`install_failed`)
+/// it leads to the details; a check failing, asked for or not, puts nothing there. Never the raw error.
+fn update_chip(state: &UpdateState, install_failed: bool) -> Option<(String, ChipAction)> {
+    match state {
+        UpdateState::Available(release) => Some((ta!("update-to-version", version = release.version.to_string()), ChipAction::Install)),
+        UpdateState::Installing { progress: None, .. } => Some((t("starting").to_string(), ChipAction::Wait)),
+        UpdateState::Installing { progress: Some(p), .. } if p.total == 0 => Some((t("starting").to_string(), ChipAction::Wait)),
+        UpdateState::Installing { progress: Some(p), .. } if p.done >= p.total => Some((t("verifying-and-installing").to_string(), ChipAction::Wait)),
+        // Short of 100 until the whole package is in: it is verified after.
+        UpdateState::Installing { progress: Some(p), .. } => {
+            let percent = (p.done.saturating_mul(100) / p.total).min(99);
+            Some((ta!("updating-percent", percent = percent.to_string()), ChipAction::Wait))
+        }
+        UpdateState::ReadyToRestart(_) => Some((t("restart-to-update").to_string(), ChipAction::Restart)),
+        UpdateState::Failed(_) if install_failed => Some((t("update-failed").to_string(), ChipAction::Details)),
+        _ => None,
+    }
+}
+
 enum UpdateEvent {
     Checked(Result<Option<Release>, String>),
     Progress(Progress),
@@ -2523,6 +2672,8 @@ struct SettingsForm {
     glossary_as_text: bool,
     /// What the last import or export did.
     glossary_note: Option<String>,
+    /// Shouji's license is open under the Chinese handwriting.
+    shouji_license: bool,
     base_url: Entity<InputState>,
     model: Entity<InputState>,
     key: Entity<InputState>,
@@ -2753,7 +2904,10 @@ struct Workbench {
     welcome_line: Option<(String, Vec<Inked>, f32, f32, Instant)>,
     /// A few words in the board's hand for Settings: the hand they were written in, their strokes, how wide
     /// and tall they are, and when the writing began, so a new hand writes them out again.
-    hand_sample: Option<((f32, &'static str), Vec<Inked>, f32, f32, Instant)>,
+    hand_sample: Option<((f32, Writing, &'static str), Vec<Inked>, f32, f32, Instant)>,
+    /// A formula being written in the selection's bar, to go under this topic, item or box: the meeting, its board
+    /// and the node it was asked for under. Nothing is on the board until it is put there.
+    formula_under: Option<(String, usize, String)>,
     /// The file the audio is being kept in while listening, and when it began.
     keeping: Option<(String, f64)>,
     /// The board a document was opened from, and which document, for the way back.
@@ -2976,6 +3130,8 @@ struct Workbench {
     key_generation: u64,
     update: UpdateState,
     silent_check: bool,
+    /// The failure shown is of an install or restart asked for, not of a check: the title bar points to it.
+    update_install_failed: bool,
     update_events: Option<Receiver<UpdateEvent>>,
     /// The folder this copy is installed in; updates only apply to an installed copy.
     prefix: Option<PathBuf>,
@@ -3019,6 +3175,9 @@ struct Workbench {
     script_waiting_for_board: Option<(u64, u64)>,
     /// The script's meeting, once its summary is asked for (--summarize): only that summary ends the run.
     script_summary_for: Option<u64>,
+    /// The meeting (as [`Pipeline::meeting_heard`] counts them) a --case or --wav script was started in: only there,
+    /// while it is shown, is what happens said on standard output. None in a meeting of the user's own.
+    script_meeting: Option<u64>,
     /// A failed save blocked closing once; the next attempt closes anyway.
     close_refused: bool,
     /// What the iPad's screen keeps for itself (ipad.rs), its Settings sheet (sheet.rs) and first run (onboarding.rs).
@@ -4498,11 +4657,14 @@ impl Workbench {
                         continue;
                     }
                     self.exit_replay(cx);
-                    println!("{{\"ops\":{},\"board\":{}}}", serde_json::Value::from(ops.clone()), serde_json::Value::from(graph.describe()));
+                    // Said, and timed, only for a script's meeting: a user's meeting writes nothing of itself out.
+                    let tells = self.tells();
+                    if tells {
+                        println!("{{\"ops\":{},\"board\":{}}}", serde_json::json!(&ops), serde_json::json!(graph.describe()));
+                    }
                     self.next_batch += 1;
                     let id = self.next_batch;
                     let arrived = Instant::now();
-                    let text = lines.last().map_or(String::new(), |l| l.text.clone());
                     // A rewrite may have taken away what strokes were drawn over: they stay where they were.
                     let graph = if graph.has_loose_anchors() {
                         let before = self.ink.borrow().targets.clone();
@@ -4511,10 +4673,12 @@ impl Workbench {
                         graph
                     };
                     let mut ink = self.ink.borrow_mut();
+                    ink.tells = tells;
                     // The same board again (about half the replies in a long meeting, most of them "-"): not laid out
                     // anew. Everything else below goes on as for any reply.
                     let strokes = if ink.keep_if_unchanged(&graph) { 0 } else { ink.update(&graph, id) };
-                    if strokes > 0 {
+                    if strokes > 0 && tells {
+                        let text = lines.last().map_or(String::new(), |l| l.text.clone());
                         ink.timings.push(Timing { id, text, asr_ms, llm_ms, batch: lines.len(), ended, arrived, first_ink: None, strokes });
                     }
                     let memory = ink.board.snapshot();
@@ -4711,6 +4875,11 @@ impl Workbench {
         }
     }
 
+    /// Whether what happens is said on standard output now: only in a script's meeting, while it is shown.
+    fn tells(&self) -> bool {
+        script_meeting_shown(self.script_meeting, self.pipeline.meeting_heard())
+    }
+
     /// Give the saves and the screen a moment, then leave. Only used by scripted runs, for `script`, the meeting the
     /// script was started in: once another meeting is shown (or that one again), the run says so and does nothing to
     /// the meeting on screen, neither summing it up nor leaving under it. One whose recording was not heard to its end
@@ -4785,7 +4954,10 @@ impl Workbench {
         *changed = true;
         match result {
             Ok(text) => {
-                println!("{{\"summary\":{}}}", serde_json::Value::from(text.clone()));
+                // Only the script's own summary (--summarize), in its meeting.
+                if self.script_summary_for.is_some() && self.tells() {
+                    println!("{{\"summary\":{}}}", serde_json::json!(&text));
+                }
                 if job.had_text || !self.live.summary().trim().is_empty() || self.summary.edits != job.edits {
                     self.summary.draft = Some((text, job.source));
                     self.summary.draft_written = Some(chrono::Utc::now().timestamp_millis());
@@ -4942,6 +5114,8 @@ impl Workbench {
 
     /// Send viewers the meeting as it changes, and notice when someone starts or stops watching.
     fn pump_share(&mut self, changed: &mut bool) {
+        // Taken before `sharing` is borrowed: it reads all of `self`.
+        let writing = self.writing();
         let Some(sharing) = &mut self.sharing else { return };
         // Too many wrong codes: someone is guessing, so the code is given up.
         if sharing.share().retired() {
@@ -4960,7 +5134,7 @@ impl Workbench {
             *changed = true;
             return;
         }
-        sharing.offer(&self.live, self.store.as_ref(), !crate::i18n::chinese());
+        sharing.offer(&self.live, self.store.as_ref(), !crate::i18n::chinese(), writing);
         let watching = sharing.share().viewers();
         if watching != self.watching {
             self.watching = watching;
@@ -5558,37 +5732,53 @@ impl Workbench {
         // The meeting's own file, wherever the store keeps it, is never written over.
         let own = self.store.as_ref().and_then(|s| s.meeting_paths(self.live.id()).ok()).map(|(file, _)| file);
         let answer = cx.prompt_for_new_path(&self.export_directory(), Some(&alcyo_export::file_name(kind, self.live.title())));
+        let made_for = self.pipeline.meeting_heard();
         self.exporting = Some(kind);
         self.exported = None;
         cx.spawn(async move |this, cx| {
             let chosen = match answer.await {
                 Ok(Ok(chosen)) => chosen,
                 Ok(Err(error)) => {
-                    let _ = this.update(cx, |this, cx| this.finish_export(Some(Exported::Failed(format!("{error:#}"))), cx));
+                    let _ = this.update(cx, |this, cx| this.finish_export(made_for, Some(Exported::Failed(format!("{error:#}"))), cx));
                     return;
                 }
                 Err(_) => None,
             };
             let Some(path) = chosen else {
-                let _ = this.update(cx, |this, cx| this.finish_export(None, cx));
+                let _ = this.update(cx, |this, cx| this.finish_export(made_for, None, cx));
                 return;
             };
-            let path = alcyo_export::with_extension(path, kind);
+            let (path, claimed) = match export_target(path, kind.extension()) {
+                Ok(found) => found,
+                Err(why) => {
+                    let _ = this.update(cx, |this, cx| this.finish_export(made_for, Some(Exported::Failed(why)), cx));
+                    return;
+                }
+            };
             let target = path.clone();
             let written = cx.background_executor().spawn(async move { alcyo_audio::keep::wav::write_wav(&files, &hushed, &target, &own.iter().map(PathBuf::as_path).collect::<Vec<_>>()) }).await;
+            // The place held is let go whether or not the window is still there to say so.
+            if claimed && written.is_err() {
+                let_go(&path);
+            }
             let _ = this.update(cx, |this, cx| {
                 let result = match written {
                     Ok(_) => {
                         this.export_dir = path.parent().map(PathBuf::from);
-                        crate::platform::share_file(&path);
                         Exported::Saved { path, text_left_out: false }
                     }
                     Err(error) => {
+                        // The details only in the log; a piece of the recording said by its number in the window's
+                        // language.
                         eprintln!("export failed: {error:#}");
-                        Exported::Failed(format!("{error:#}"))
+                        Exported::Failed(match error.downcast_ref::<alcyo_audio::keep::wav::PieceError>() {
+                            Some(alcyo_audio::keep::wav::PieceError::Missing(part)) => crate::ta!("wav-part-missing", part = *part),
+                            Some(alcyo_audio::keep::wav::PieceError::Damaged(part)) => crate::ta!("wav-part-damaged", part = *part),
+                            None => format!("{error:#}"),
+                        })
                     }
                 };
-                this.finish_export(Some(result), cx);
+                this.finish_export(made_for, Some(result), cx);
             });
         })
         .detach();
@@ -5627,22 +5817,29 @@ impl Workbench {
         let friendly = if crate::platform::SHARE_SHEET { alcyo_export::share::friendly(kind) } else { None };
         let hushed = self.live.hushed();
         let answer = cx.prompt_for_new_path(&self.export_directory(), Some(&alcyo_export::file_name(kind, self.live.title())));
+        let made_for = self.pipeline.meeting_heard();
         self.exporting = Some(kind);
         self.exported = None;
         cx.spawn(async move |this, cx| {
             let chosen = match answer.await {
                 Ok(Ok(chosen)) => chosen,
                 Ok(Err(error)) => {
-                    let _ = this.update(cx, |this, cx| this.finish_export(Some(Exported::Failed(format!("{error:#}"))), cx));
+                    let _ = this.update(cx, |this, cx| this.finish_export(made_for, Some(Exported::Failed(format!("{error:#}"))), cx));
                     return;
                 }
                 Err(_) => None,
             };
             let Some(path) = chosen else {
-                let _ = this.update(cx, |this, cx| this.finish_export(None, cx));
+                let _ = this.update(cx, |this, cx| this.finish_export(made_for, None, cx));
                 return;
             };
-            let path = alcyo_export::with_extension(path, kind);
+            let (path, claimed) = match export_target(path, kind.extension()) {
+                Ok(found) => found,
+                Err(why) => {
+                    let _ = this.update(cx, |this, cx| this.finish_export(made_for, Some(Exported::Failed(why)), cx));
+                    return;
+                }
+            };
             let target = path.clone();
             let written = cx
                 .background_executor()
@@ -5668,13 +5865,13 @@ impl Workbench {
                     anyhow::Ok(output.text_left_out)
                 })
                 .await;
+            if claimed && written.is_err() {
+                let_go(&path);
+            }
             let _ = this.update(cx, |this, cx| {
                 let result = match written {
                     Ok(text_left_out) => {
                         this.export_dir = path.parent().map(PathBuf::from);
-                        // On the iPad the file was written aside, and the share sheet takes it on: Save to Files,
-                        // AirDrop, Mail. Nothing happens here on a desktop.
-                        crate::platform::share_file(&path);
                         Exported::Saved { path, text_left_out }
                     }
                     Err(error) => {
@@ -5682,16 +5879,22 @@ impl Workbench {
                         Exported::Failed(format!("{error:#}"))
                     }
                 };
-                this.finish_export(Some(result), cx);
+                this.finish_export(made_for, Some(result), cx);
             });
         })
         .detach();
         cx.notify();
     }
 
-    fn finish_export(&mut self, result: Option<Exported>, cx: &mut Context<Self>) {
+    /// An export begun when `made_for` was [`Pipeline::meeting_heard`] is done: no longer busy, whichever meeting is
+    /// shown. On the iPad the file written aside goes to the share sheet (Save to Files, AirDrop, Mail); nothing happens
+    /// there on a desktop. Only on the meeting it was made from ([`landed`]).
+    fn finish_export(&mut self, made_for: u64, result: Option<Exported>, cx: &mut Context<Self>) {
         self.exporting = None;
-        self.exported = result;
+        self.exported = landed(made_for, self.pipeline.meeting_heard(), result);
+        if let Some(Exported::Saved { path, .. }) = &self.exported {
+            crate::platform::share_file(path);
+        }
         cx.notify();
     }
 
@@ -5716,6 +5919,7 @@ impl Workbench {
             return;
         }
         let (tx, rx) = channel();
+        self.update_install_failed = false;
         std::thread::spawn(move || {
             let _ = tx.send(UpdateEvent::Checked(alcyo_update::check().map_err(|e| format!("{e:#}"))));
         });
@@ -5761,7 +5965,10 @@ impl Workbench {
                         self.update = UpdateState::ReadyToRestart(release.clone());
                     }
                 }
-                UpdateEvent::Installed(Err(error)) => self.update = UpdateState::Failed(error),
+                UpdateEvent::Installed(Err(error)) => {
+                    self.update = UpdateState::Failed(error);
+                    self.update_install_failed = true;
+                }
             }
         }
         if ended {
@@ -5808,7 +6015,10 @@ impl Workbench {
         }
         match std::process::Command::new(alcyo_update::program(&prefix)).spawn() {
             Ok(_) => cx.quit(),
-            Err(e) => self.update = UpdateState::Failed(crate::ta!("could-not-start-the-new", error = format!("{e}"))),
+            Err(e) => {
+                self.update = UpdateState::Failed(crate::ta!("could-not-start-the-new", error = format!("{e}")));
+                self.update_install_failed = true;
+            }
         }
         cx.notify();
     }
@@ -6416,6 +6626,8 @@ impl Workbench {
         alcyo_diag::set_meeting(Some(live.id()));
         self.session().open(live.graph.clone(), history);
         self.session().set_references(references_of(&live.boards()));
+        // Quiet before the new board is laid out: open() lays it out, and a tidy there would be said.
+        self.ink.borrow_mut().tells = self.tells();
         self.ink.borrow_mut().open(&live.graph, &live.memory);
         self.summary.reset();
         self.speaker = None;
@@ -6442,6 +6654,9 @@ impl Workbench {
         // Redraws on their way, failed or put off belong to the meeting left: none shows against this one's lines,
         // whose own boards still behind are kept with them ([`alcyo_meetings::edit::behind`]).
         self.edit = Default::default();
+        // What was exported from the meeting left, saved or failed, is not this one's: no file of its to share again.
+        self.exported = None;
+        self.diag.forget_result();
         self.live = live;
         self.live.adopt_summary_source(&fingerprint_of(&self.live));
         self.show_page_image();
@@ -7557,7 +7772,9 @@ impl Workbench {
 
     fn start_label(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(label) = self.live.graph.nodes.iter().find(|n| n.id == id).map(|n| n.label.clone()) else { return };
+        self.formula_under = None;
         self.label_input.update(cx, |state, cx| {
+            state.set_placeholder("", window, cx);
             state.set_value(label, window, cx);
             state.focus(window, cx);
             state.select_all(window, cx);
@@ -7566,8 +7783,25 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Write a formula to go under a topic, an item or a box, in the field a label is rewritten in, empty, with an
+    /// example of what it reads (crate formula: \times, \boxed, \revise). Nothing is added until it is put there.
+    fn start_formula(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() || !self.live.graph.nodes.iter().any(|n| n.id == id && takes_formula(n)) {
+            return;
+        }
+        self.formula_under = Some((self.live.id().to_string(), self.live.page(), id.to_string()));
+        self.label_input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+            state.set_placeholder(t("formula-example"), window, cx);
+            state.focus(window, cx);
+        });
+        self.ink.borrow_mut().editing = true;
+        cx.notify();
+    }
+
     /// Put the new label on the board, or leave the old one when `keep` is false or nothing changed.
     fn finish_label(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let formula = self.formula_under.take();
         let id = {
             let mut ink = self.ink.borrow_mut();
             if !std::mem::take(&mut ink.editing) {
@@ -7576,6 +7810,17 @@ impl Workbench {
             ink.selected.clone()
         };
         let label = self.label_input.read(cx).value().trim().to_string();
+        // A formula goes under what it was asked for, as one change, only if that is still there, in this meeting
+        // and on this board; the field is left empty, so nothing typed is kept.
+        if let Some(under) = formula {
+            if let Some(op) = formula_to_add(&under, self.live.id(), self.live.page(), &self.live.graph, &label).filter(|_| keep) {
+                self.edit_board(&[op], cx);
+            }
+            self.label_input.update(cx, |state, cx| state.set_value("", window, cx));
+            window.focus(&self.focus, cx);
+            cx.notify();
+            return;
+        }
         if let Some(id) = id.filter(|_| keep && !label.is_empty()) {
             self.edit_board(&[Op::R(Ref::Id(id), label)], cx);
         }
@@ -8253,6 +8498,8 @@ impl Workbench {
             computer: self.form.saved.computer.clone(),
             meeting_search: self.form.saved.meeting_search,
             messy: self.form.saved.messy,
+            shouji: self.form.saved.shouji,
+            board_mono: self.form.saved.board_mono,
             sidebar_hidden: self.form.saved.sidebar_hidden,
             minimap_hidden: self.form.saved.minimap_hidden,
             minimap_at: self.form.saved.minimap_at,
@@ -8308,8 +8555,8 @@ impl Workbench {
     /// The Settings sample in the board's hand as it is now, written again from the start when the hand changed.
     fn hand_sample(&mut self) -> (Vec<Inked>, f32, f32, Instant) {
         // Written again in a new hand, or in the words of a new language.
-        let made = (self.form.saved.messy, crate::i18n::code());
-        let fresh = self.hand_sample.as_ref().is_some_and(|((m, code), ..)| (*m - made.0).abs() < 0.001 && *code == made.1);
+        let made = (self.form.saved.messy, self.writing(), crate::i18n::code());
+        let fresh = self.hand_sample.as_ref().is_some_and(|((m, writing, code), ..)| (*m - made.0).abs() < 0.001 && *writing == made.1 && *code == made.2);
         if !fresh {
             let (strokes, w, h) = hand_sample(&mut self.ink.borrow_mut().glyphs);
             self.hand_sample = Some((made, strokes, w, h, Instant::now()));
@@ -8337,6 +8584,80 @@ impl Workbench {
         }
         drop(ink);
         cx.notify();
+    }
+
+    /// Write Chinese in Shouji's hand (手记) from now on, or in the standard strokes. What is on the board is
+    /// written again at once, as with the messiness; the meetings' pictures, the scenes' examples, exports and
+    /// sharing take their strokes from `hanzi`, so they follow. No meeting's file changes.
+    fn choose_shouji(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.form.saved.shouji != on {
+            self.form.saved.shouji = on;
+            self.write_again(cx);
+        }
+    }
+
+    /// The board on white paper in black ink, or in its colours, from now on: written again at once, the
+    /// meetings' pictures, exports and sharing with it. What a hand drew, and the meetings' files, stay as they are.
+    fn choose_mono(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.form.saved.board_mono != on {
+            self.form.saved.board_mono = on;
+            self.write_again(cx);
+        }
+    }
+
+    /// A line to open Shouji's license, and the license under it while it is open: in Settings on the computer
+    /// and the iPad, each its own `id`.
+    fn shouji_license_view(&self, id: &'static str, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let open = self.form.shouji_license;
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .id(id)
+                    .min_h(px(44.))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .text_size(px(12.5))
+                    .text_color(rgb(pal().muted))
+                    .hover(|d| d.underline())
+                    .child(if open { t("shouji-license-hide") } else { t("shouji-license-show") }.to_string())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.form.shouji_license = !this.form.shouji_license;
+                        cx.notify();
+                    })),
+            )
+            .when(open, |d| d.child(div().text_size(px(11.5)).line_height(gpui_kit::relative(1.4)).text_color(rgb(pal().muted)).child(SHOUJI_LICENSE)))
+    }
+
+    /// How the board is written, as Settings has it.
+    fn writing(&self) -> Writing {
+        Writing { shouji: self.form.saved.shouji, mono: self.form.saved.board_mono }
+    }
+
+    /// The choice in Settings saved, and the board written again in it where it is, as with the messiness.
+    fn write_again(&mut self, cx: &mut Context<Self>) {
+        if let Err(e) = self.form.saved.save() {
+            self.form.note = Some(format!("{e:#}"));
+        }
+        let writing = self.writing();
+        theme::set_mono(writing.mono);
+        // Everything else drawn from the board takes its strokes from here, so it follows.
+        self.hanzi = self.hanzi.clone().with_writing(writing);
+        self.welcome_line = None;
+        let mut ink = self.ink.borrow_mut();
+        ink.glyphs.set_writing(writing);
+        ink.recolor();
+        if self.replay.is_none() {
+            let (view, reading) = (ink.view, ink.reading);
+            ink.open(&self.live.graph, &self.live.memory);
+            (ink.view, ink.reading) = (view, reading);
+        }
+        drop(ink);
+        cx.notify();
+        cx.refresh_windows();
     }
 
     fn choose_language(&mut self, language: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -10376,8 +10697,33 @@ fn meeting_when(ms: i64) -> Option<String> {
     Some(format!("{day} {}", at.format("%H:%M")))
 }
 
+/// What a formula can be added under by hand: a topic, an item or a box.
+fn takes_formula(n: &alcyo_board::graph::Node) -> bool {
+    matches!(n.kind, Kind::Topic | Kind::Item | Kind::Node)
+}
+
+/// The one change that puts a typed formula under what it was asked for (`formula_under`): none for nothing typed,
+/// another meeting or board, or a node no longer there or not one that takes it. The words go as typed; how they
+/// are shown is the board's (alcyo_board::formula), and what it does not read is shown as typed.
+fn formula_to_add((meeting, page, target): &(String, usize, String), meeting_now: &str, page_now: usize, g: &Graph, typed: &str) -> Option<Op> {
+    let typed = typed.trim();
+    let here = meeting == meeting_now && *page == page_now && g.nodes.iter().any(|n| &n.id == target && takes_formula(n));
+    (here && !typed.is_empty()).then(|| Op::Attached(Kind::Formula, Some(Ref::Id(target.clone())), typed.to_string()))
+}
+
 fn icon_button(id: &'static str, name: &'static str, tooltip: impl Into<gpui_kit::SharedString>) -> Quiet {
     Quiet::new(id).icon(name, 14.).square(px(28.)).tooltip(tooltip)
+}
+
+/// The timings of batches still being written (`writing`), the others dropped without a report.
+fn still_writing(timings: &mut Vec<Timing>, writing: impl Fn(u64) -> bool) {
+    timings.retain(|t| writing(t.id));
+}
+
+/// Whether the meeting shown (`shown`, as [`Pipeline::meeting_heard`] counts them) is a script's (`script`): never
+/// with no script, nor once another meeting is shown, nor that one shown again, which counts as another.
+fn script_meeting_shown(script: Option<u64>, shown: u64) -> bool {
+    script == Some(shown)
 }
 
 fn case_or_measurement(turns: &[Utterance], wav: &Option<PathBuf>, demo: &Option<String>, synthetic: Option<usize>) -> bool {
@@ -10929,7 +11275,8 @@ impl Workbench {
             .absolute()
             .size_full()
             .overflow_hidden()
-            .bg(rgb(pal().paper))
+            // The board's own paper, white for white paper and black ink whatever the theme.
+            .bg(rgb(theme::board().paper))
             .on_drop(cx.listener(|this, card: &TrayCard, window, cx| this.bring(&card.id, window.mouse_position(), cx)))
             .on_scroll(cx.listener(move |_, e: &ScrollEvent, window, cx| {
                 // On the iPad a finger pans the board; two pinch it.
@@ -11093,6 +11440,8 @@ impl Workbench {
                 canvas(
                     |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| window.insert_hitbox(bounds, gpui_kit::HitboxBehavior::Normal),
                     move |bounds: Bounds<Pixels>, hitbox: gpui_kit::Hitbox, window: &mut Window, _: &mut App| {
+                        // All of it is drawn on the board's paper, in the board's colours.
+                        let pal = theme::board;
                         // A finger dragging the board moves it, unless a tool is in hand: then, claimed as it
                         // starts, the drag draws the tool's stroke, as the mouse does. Only the iPad sends these.
                         window.on_mouse_event(move |e: &gpui_kit::TouchDragEvent, phase, window, cx| {
@@ -11250,9 +11599,10 @@ impl Workbench {
                                 _ => &mut state.base,
                             };
                             // Faint dots under all the ink: enough to read as a sheet, too little to compete with it.
+                            // White paper is plain, as on the presenter: no dots under it.
                             let dot: Hsla = rgb(pal().line).into();
                             let mut gy = bounds.origin.y + px(GRID);
-                            while gy < bounds.origin.y + bounds.size.height {
+                            while gy < bounds.origin.y + bounds.size.height && !theme::mono() {
                                 let mut gx = bounds.origin.x + px(GRID);
                                 while gx < bounds.origin.x + bounds.size.width {
                                     window.paint_quad(gpui_kit::fill(Bounds::new(point(gx - px(1.), gy - px(1.)), size(px(2.), px(2.))), dot));
@@ -11517,6 +11867,9 @@ impl Workbench {
             let editing = self.ink.borrow().editing;
             let raised = self.live.graph.nodes.iter().find(|n| n.id == id).and_then(|n| by_of_node(n)).map(str::to_string);
             let opens = self.live.graph.nodes.iter().find(|n| n.id == id).and_then(|n| n.opens()).map(str::to_string);
+            let takes = self.live.graph.nodes.iter().find(|n| n.id == id).is_some_and(takes_formula);
+            // On a narrow board the actions take a second row, under the marks ([`bar_rows`]).
+            let (bar_w, rows) = self.ink.borrow().bar_shape(&id);
             let unit_now = self.ink.borrow().mark_unit;
             let active: Vec<String> = self
                 .ink
@@ -11531,7 +11884,8 @@ impl Workbench {
                     .absolute()
                     .left(px(x))
                     .top(px(y))
-                    .h(px(TOOLBAR_H))
+                    .when(rows == 1 || editing, |d| d.h(px(TOOLBAR_H)))
+                    .when(rows > 1 && !editing, |d| d.w(px(bar_w)).flex_wrap().py_1())
                     .flex()
                     .items_center()
                     .gap_1()
@@ -11547,20 +11901,22 @@ impl Workbench {
                     // On the iPad the words being written are a card of their own, as the circle's card is: a roomy
                     // field and a check that puts them on the board, as the keyboard's return does.
                     .when(editing && crate::platform::ipad_layout(), |d| {
-                        d.h(px(52.))
-                            .gap(px(6.))
-                            .pl(px(14.))
-                            .pr(px(6.))
+                        let (card, field) = ipad_edit_card(f32::from(self.ink.borrow().canvas.size.width));
+                        d.h(px(IPAD_EDIT_H))
+                            .w(px(card))
+                            .gap(px(IPAD_EDIT_GAP))
+                            .pl(px(IPAD_EDIT_PAD_L))
+                            .pr(px(IPAD_EDIT_PAD_R))
                             .rounded(px(18.))
                             .border_color(rgb(pal().line))
                             .bg(rgb(pal().surface))
                             .shadow(theme::shadow(theme::Lift::Sheet))
-                            .child(div().w(px(TOOLBAR_W_EDITING - 40.0)).text_size(px(16.)).child(crate::scribble::field(&self.label_input, Input::new(&self.label_input).appearance(false))))
+                            .child(div().w(px(field)).flex_none().overflow_hidden().text_size(px(16.)).child(crate::scribble::field(&self.label_input, Input::new(&self.label_input).appearance(false))))
                             .child(
                                 div()
                                     .id("ipad-label-done")
                                     .flex_none()
-                                    .size(px(40.))
+                                    .size(px(IPAD_EDIT_CHECK))
                                     .flex()
                                     .items_center()
                                     .justify_center()
@@ -11637,10 +11993,23 @@ impl Workbench {
                     }))
                     // Imported text stays as it was printed, so only what was written can change.
                     .when(!fixed && !editing, |d| {
-                        let (rewrite, removed) = (id.clone(), id.clone());
-                        d.child(Separator::vertical().h(px(18.)))
-                            .child(icon_button("rewrite", "pencil", t("change-the-words")).on_click(cx.listener(move |this, _, window, cx| this.start_label(&rewrite, window, cx))))
-                            .child(icon_button("remove", "trash", t("remove-with-what-hangs-under")).on_click(cx.listener(move |this, _, _, cx| this.remove(&removed, cx))))
+                        let (rewrite, removed, under) = (id.clone(), id.clone(), id.clone());
+                        // Together, kept on one row: the formula named, apart from Remove; on a second row of their own
+                        // where the board is narrow, with no separator before them.
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .gap_1()
+                                .when(rows == 1, |d| d.child(Separator::vertical().h(px(18.))))
+                                .when(takes, |d| {
+                                    d.child(Quiet::new("add-formula").label(t("formula")).h(px(32.)).min_w(px(64.)).tooltip(t("add-a-formula")).on_click(cx.listener(move |this, _, window, cx| this.start_formula(&under, window, cx))))
+                                        .child(Separator::vertical().h(px(18.)))
+                                })
+                                .child(icon_button("rewrite", "pencil", t("change-the-words")).on_click(cx.listener(move |this, _, window, cx| this.start_label(&rewrite, window, cx))))
+                                .child(icon_button("remove", "trash", t("remove-with-what-hangs-under")).on_click(cx.listener(move |this, _, _, cx| this.remove(&removed, cx)))),
+                        )
                     }),
             );
         }
@@ -11664,6 +12033,16 @@ impl Workbench {
         let ipad = crate::platform::ipad_layout();
         let insets = if ipad { self.ipad_insets(window) } else { [BOARD_MARGIN, BOARD_MARGIN + 16.0, BOARD_MARGIN, BOARD_MARGIN + TOOLS_H + TOOLS_GAP] };
         self.ink.borrow_mut().set_insets(insets);
+        // Where the iPad's keyboard begins, down the board, for the selection's bar to stay above it.
+        let keyboard_top = match ipad {
+            true => {
+                let f = ipad::Frame::of(window);
+                let origin = f32::from(self.ink.borrow().canvas.origin.y);
+                if f.keyboard > 0.0 { f.h - f.keyboard - origin } else { f32::MAX }
+            }
+            false => f32::MAX,
+        };
+        self.ink.borrow_mut().keyboard_top = keyboard_top;
         let recording = self.pipeline.listening();
         let recorded = self.recorded();
         // Whether what was said has reached the board: the question to answer at a glance.
@@ -11892,18 +12271,26 @@ impl Workbench {
             .gap_1()
             .pr_2()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .when_some(match &self.update {
-                UpdateState::Available(release) => Some(ta!("update-to-version", version = release.version.to_string())),
-                UpdateState::ReadyToRestart(_) => Some(t("restart-to-update").to_string()),
-                _ => None,
-            }, |d, label| {
-                d.child(Quiet::new("update-chip").outline().label(label).on_click(cx.listener(|this, _, _, cx| {
-                    if matches!(this.update, UpdateState::ReadyToRestart(_)) {
-                        this.restart(cx);
-                    } else {
-                        this.install_update(cx);
-                    }
-                })))
+            // The update, from its offer to the restart, in one place: a narrow window cuts its words short rather
+            // than the buttons beside it.
+            .when_some(update_chip(&self.update, self.update_install_failed), |d, (label, action)| {
+                let chip = Quiet::new("update-chip").outline().label(label).disabled(action == ChipAction::Wait);
+                let chip = match action {
+                    ChipAction::Wait => chip,
+                    ChipAction::Details => chip.tooltip(t("update-failed-tip").to_string()).on_click(cx.listener(|this, _, _, cx| {
+                        this.panel = Panel::Settings;
+                        this.settings_tab = SettingsTab::About;
+                        cx.notify();
+                    })),
+                    // Each acts only from the state it was offered in, so a late click cannot start or restart twice.
+                    ChipAction::Install => chip.on_click(cx.listener(|this, _, _, cx| this.install_update(cx))),
+                    ChipAction::Restart => chip.on_click(cx.listener(|this, _, _, cx| {
+                        if matches!(this.update, UpdateState::ReadyToRestart(_)) {
+                            this.restart(cx);
+                        }
+                    })),
+                };
+                d.child(div().flex_shrink(1.).min_w_0().max_w(px(200.)).overflow_hidden().whitespace_nowrap().child(chip))
             })
             .when(page_open.is_none(), |d| {
                 d.child(
@@ -11954,8 +12341,10 @@ impl Workbench {
         let swatches = (editable && marking).then(|| {
             float().id("mark-colours").h(px(32.)).px(px(theme::space::S)).gap(px(4.)).children(["yellow", "green", "pink", "pen"].iter().map(|&tool| {
                 let (color, alpha, _) = annotation_look(tool);
-                let mut fill: Hsla = rgb(pal().ink(color)).into();
+                // As it marks the paper, not as the dark theme turns colours for its bar; a dark ink there gets an edge.
+                let mut fill: Hsla = rgb(theme::board().ink(color)).into();
                 fill.a = if tool == "pen" { 1.0 } else { (alpha * 1.6).min(1.0) };
+                let edge = (tool == "pen" && ipad_rail::needs_edge(theme::board().ink(color), pal().paper)).then(|| rgb(pal().muted));
                 let on = tool == mark_tool;
                 div()
                     .id(gpui_kit::ElementId::Name(format!("mark-{tool}").into()))
@@ -11966,7 +12355,7 @@ impl Workbench {
                     .rounded_full()
                     .cursor_pointer()
                     .when(on, |d| d.border_2().border_color(rgb(pal().text)))
-                    .child(div().size(px(if tool == "pen" { 8. } else { 14. })).rounded_full().bg(fill))
+                    .child(div().size(px(if tool == "pen" { 8. } else { 14. })).rounded_full().bg(fill).when_some(edge, |d, edge| d.border_1().border_color(edge)))
                     .tooltip(move |window, cx| Tooltip::new(mark_tool_name(tool)).build(window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let mut ink = this.ink.borrow_mut();
@@ -13215,13 +13604,30 @@ impl Workbench {
                                     .child(div().text_small().text_color(rgb(pal().muted)).child(t("messy"))),
                             )
                             .into_any_element(),
+                            row(t("board-look"), Some(t("board-look-hint")))
+                                .child(segmented(
+                                    [(true, "board-look-mono", t("board-look-mono")), (false, "board-look-colour", t("board-look-colour"))]
+                                        .into_iter()
+                                        .map(|(on, id, label)| choice(gpui_kit::ElementId::Name(id.into()), label, self.form.saved.board_mono == on).on_click(cx.listener(move |this, _, _, cx| this.choose_mono(on, cx))))
+                                        .collect(),
+                                ))
+                                .into_any_element(),
+                            row(t("chinese-handwriting"), Some(t("chinese-handwriting-hint")))
+                                .child(segmented(
+                                    [(false, "chinese-hand-standard", t("chinese-hand-standard")), (true, "chinese-hand-shouji", t("chinese-hand-shouji"))]
+                                        .into_iter()
+                                        .map(|(on, id, label)| choice(gpui_kit::ElementId::Name(id.into()), label, self.form.saved.shouji == on).on_click(cx.listener(move |this, _, _, cx| this.choose_shouji(on, cx))))
+                                        .collect(),
+                                ))
+                                .into_any_element(),
                             // The hand itself, on a strip of the board's paper, written out again as it changes.
                             div()
                                 .px_4()
                                 .py_3()
-                                .bg(rgb(pal().paper))
+                                .bg(rgb(theme::board().paper))
                                 .child(crate::splash::written(sample_strokes, sample_w, sample_h, sample_started, HAND_SAMPLE_WRITING, window))
                                 .into_any_element(),
+                            div().px_4().child(self.shouji_license_view("shouji-license", cx)).into_any_element(),
                         ],
                     ))
                     .child(section(
@@ -13737,6 +14143,8 @@ impl Workbench {
         let board_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if side_shown { SIDE_W } else { 0. };
         let pack_words = ipad || (board_w * 0.92).min(WELCOME_W) >= 220.;
         let welcome = (blank && self.open_import().is_none()).then(|| {
+            // Written on the board, so in the board's colours.
+            let pal = theme::board;
             let starts: Vec<(String, Vec<String>)> = if scene == alcyo_agent::scene::Scene::General {
                 templates().into_iter().map(|(name, topics)| (name.to_string(), topics)).chain(self.form.saved.templates.iter().cloned()).take(6).collect()
             } else {
@@ -13893,6 +14301,8 @@ impl Workbench {
             let painter = canvas(
                 |_, _, _| (),
                 move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
+                    // The board in small, on its paper.
+                    let pal = theme::board;
                     let mut b = shown.borrow_mut();
                     b.keep_mini();
                     // The map shows everything on the board. The view is marked where it lies over that, and
@@ -13908,6 +14318,10 @@ impl Workbench {
                     let origin = point(px(ox), px(oy));
                     let state = &mut *b;
                     window.with_content_mask(Some(gpui_kit::ContentMask { bounds }), |window| {
+                        // Its own paper, the board's: the iPad frames the map in the toolbar's glass, dark in the dark
+                        // theme, and black ink on white paper would be lost on it.
+                        let paper: Hsla = rgb(pal().paper).into();
+                        window.paint_quad(gpui_kit::fill(bounds, paper));
                         state.paint_backdrop(window, origin, k, bounds);
                         if let Some(mini) = &mut state.mini {
                             mini.under.paint(window, origin, k, Some(bounds));
@@ -13924,7 +14338,7 @@ impl Workbench {
                         for around in [rect(left, top, left + w, t), rect(left, u, left + w, top + h), rect(left, t, l, u), rect(r, t, left + w, u)] {
                             window.paint_quad(gpui_kit::fill(around, veil));
                         }
-                        window.paint_quad(gpui_kit::outline(rect(l, t, r, u), rgb(if theme::is_dark() { pal().muted } else { pal().text }), gpui_kit::BorderStyle::default()));
+                        window.paint_quad(gpui_kit::outline(rect(l, t, r, u), rgb(if theme::is_dark() && !theme::mono() { pal().muted } else { pal().text }), gpui_kit::BorderStyle::default()));
                     });
                 },
             )
@@ -14010,7 +14424,7 @@ impl Workbench {
                     lift_out.borrow_mut().map_drag = false;
                 }))
                 .child(painter);
-            let map = float().id("minimap").group("minimap").flex_col().w(px(MAP_PANEL_W)).h(px(MAP_PANEL_H)).bg(rgb(pal().paper)).overflow_hidden().child(grip).child(body);
+            let map = float().id("minimap").group("minimap").flex_col().w(px(MAP_PANEL_W)).h(px(MAP_PANEL_H)).bg(rgb(theme::board().paper)).overflow_hidden().child(grip).child(body);
             div().absolute().map(|d| if right { d.right(px(x)) } else { d.left(px(x)) }).map(|d| if bottom { d.bottom(px(y)) } else { d.top(px(y)) }).child(map)
         });
         let replaying = replay_bar.is_some();
@@ -14083,7 +14497,8 @@ impl Workbench {
         });
         // The halftone ground shows where there is nothing to read yet: an empty board, with its middle kept
         // clear for the welcome, and the Meetings page.
-        if blank || matches!(self.panel, Panel::Library | Panel::Settings) {
+        // White paper is plain: an empty board on it has no dots.
+        if (blank && !theme::mono()) || matches!(self.panel, Panel::Library | Panel::Settings) {
             // On the Meetings page the ground keeps to the margins, so no row of text lies on dots.
             crate::ground::want(&self.ground, Some(if matches!(self.panel, Panel::Library | Panel::Settings) { (0.34, 4.) } else { (0.3, 0.3) }), cx);
         }
@@ -14097,7 +14512,7 @@ impl Workbench {
             let alert_frame = ipad::Frame::of(window);
             let parts = ipad::Parts {
                 board: board.into_any_element(),
-                ground: div().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank), |d, v| d.opacity(v.0.clamp(0., 1.))).into_any_element(),
+                ground: div().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank && !theme::mono()), |d, v| d.opacity(v.0.clamp(0., 1.))).into_any_element(),
                 welcome: welcome.map(IntoElement::into_any_element),
                 tray: tray.map(IntoElement::into_any_element),
                 offers: offers.into_any_element(),
@@ -14133,7 +14548,7 @@ impl Workbench {
             .on_drag_move(cx.listener(|this, event: &DragMoveEvent<MapGrab>, _, cx| this.move_map(event, cx)))
             .child(board)
             // Fading out as the first ink lands, rather than vanishing under it.
-            .child(div().absolute().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank), |d, v| d.opacity(v.0.clamp(0., 1.))))
+            .child(div().absolute().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank && !theme::mono()), |d, v| d.opacity(v.0.clamp(0., 1.))))
             // While it listens a red line runs along the top of the board, drawn from the left as listening
             // starts and faded away when it stops.
             .child(
@@ -14436,6 +14851,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let chosen = Settings::load();
     crate::i18n::choose(&chosen.interface_language);
     theme::choose(&chosen.appearance);
+    theme::set_mono(chosen.board_mono);
     let mut root: Option<PathBuf> = None;
     let mut case = None;
     let mut wav = None;
@@ -14512,6 +14928,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let update_data = data.clone();
     let prefix = alcyo_update::installed_prefix();
     let scripted = case_or_measurement(&turns, &wav, &demo, synthetic);
+    // What the pipeline plays itself (pipeline.rs): only such a run's meeting says what happens on standard output.
+    let script_source = !turns.is_empty() || wav.is_some();
     // Looking for updates waits a moment, so it never competes with starting up.
     let check_at = (prefix.is_some() && !scripted).then(|| Instant::now() + Duration::from_secs(8));
     let binaries = resources.binaries.clone();
@@ -14530,7 +14948,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         backend_from(&settings, false, &binaries, &models)
     };
     let guidance = skill.then_some(Guidance { rules: true, hint: true, ..Default::default() });
-    let hanzi = resources.hanzi.clone();
+    // How the board is written (Shouji's hand, white paper and black ink) goes with the strokes' source.
+    let writing = Writing { shouji: settings.shouji, mono: settings.board_mono };
+    let hanzi = resources.hanzi.clone().with_writing(writing);
     let pdfium = resources.pdfium.clone();
     let search_dir = resources.search.clone();
     let voice_dir = resources.voice.clone();
@@ -14569,7 +14989,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     // Everything slow happens away from the window, which has to appear straight away.
     let (startup, starting) = channel::<Startup>();
     let messy = settings.messy;
-    let hanzi_source = resources.hanzi;
+    let hanzi_source = resources.hanzi.with_writing(writing);
     std::thread::spawn(move || {
         let prepared = (|| -> Result<Prepared> {
             let dark = theme::is_dark();
@@ -14604,6 +15024,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 drawn: HashSet::new(),
                 last: None,
                 timings: vec![],
+                keyboard_top: f32::MAX,
+                tells: false,
                 graph: None,
                 next_tidy_batch: 0,
                 targets: vec![],
@@ -14747,6 +15169,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             alcyo_diag::set_meeting(Some(live.id()));
             pipeline.session().open(live.graph.clone(), history);
             pipeline.start_script();
+            let script_meeting = script_source.then(|| pipeline.meeting_heard());
+            state.tells = script_meeting_shown(script_meeting, pipeline.meeting_heard());
             let ink = Rc::new(RefCell::new(state));
             // A hint in the interface's language is set again when the language changes: see `choose_language`.
             let input = cx.new(|cx| InputState::new(window, cx).placeholder(t("type-a-line-for-the-board")));
@@ -14892,9 +15316,16 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     }
                 })
                 .detach();
-                cx.subscribe_in(&label_input, window, |this: &mut Workbench, _, event, window, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                        this.finish_label(true, window, cx);
+                cx.subscribe_in(&label_input, window, |this: &mut Workbench, input, event, window, cx| {
+                    use gpui_kit::EntityInputHandler as _;
+                    // A formula is put on the board by Return or the check, and not while a word is still being
+                    // composed; leaving the field drops it.
+                    let formula = this.formula_under.is_some();
+                    match event {
+                        InputEvent::PressEnter { .. } if formula && input.update(cx, |state, cx| state.marked_text_range(window, cx).is_some()) => {}
+                        InputEvent::PressEnter { .. } => this.finish_label(true, window, cx),
+                        InputEvent::Blur => this.finish_label(!formula, window, cx),
+                        _ => {}
                     }
                 })
                 .detach();
@@ -14955,6 +15386,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     keeping: None,
                     welcome_line: None,
                     hand_sample: None,
+                    formula_under: None,
                     sharing: None,
                     watching: 0,
                     share_address: 0,
@@ -14983,7 +15415,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     outputs: vec![],
                     library_query,
                     label_input,
-                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_scroll: VirtualList::new(), glossary_as_text: false, glossary_note: None, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None },
+                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_scroll: VirtualList::new(), glossary_as_text: false, glossary_note: None, shouji_license: false, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None },
                     summary: SummaryPanel { editor, reading: ParsedSummary::default(), proposed: ParsedSummary::default(), editing: false, job: None, draft: None, draft_written: None, cleared: None, edits: 0, note: None, current: None },
                     replay: None,
                     import: ImportState::Idle,
@@ -15076,6 +15508,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     key_generation: 0,
                     update: UpdateState::Idle,
                     silent_check: false,
+                    update_install_failed: false,
                     update_events: None,
                     prefix,
                     check_at,
@@ -15100,6 +15533,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     script_heard_to_end: true,
                     script_waiting_for_board: None,
                     script_summary_for: None,
+                    script_meeting,
                     close_refused: false,
                     ipad: ipad::Chrome::new(),
                     home: home::Home::new(),
@@ -15440,6 +15874,129 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// The title bar's update chip stays from the offer to the restart, with the download's percent, never
+    /// clickable while it works; a failed install or restart leads to the details, a failed check shows nothing.
+    #[test]
+    fn the_update_chip_stays_through_the_update() {
+        use super::{update_chip, ChipAction, UpdateState};
+        let release = alcyo_update::Release { version: "0.37.2".into(), notes: String::new(), url: String::new(), size: 1000, sha256: String::new(), signature: String::new() };
+        let progress = |done, total| Some(alcyo_models::Progress { done, total, speed: 0, source: None, verifying: false, testing: false });
+        let action = |s: UpdateState, failed| update_chip(&s, failed).map(|(_, a)| a);
+        assert_eq!(action(UpdateState::Available(release.clone()), false), Some(ChipAction::Install));
+        for p in [None, progress(0, 0), progress(5, 100), progress(100, 100)] {
+            assert_eq!(action(UpdateState::Installing { release: release.clone(), progress: p }, false), Some(ChipAction::Wait));
+        }
+        let at = |done| update_chip(&UpdateState::Installing { release: release.clone(), progress: progress(done, 1000) }, false).unwrap().0;
+        assert!(at(425).contains("42") && at(999).contains("99") && !at(999).contains("100"), "{} {}", at(425), at(999));
+        assert_eq!(action(UpdateState::ReadyToRestart(release.clone()), false), Some(ChipAction::Restart));
+        assert_eq!(action(UpdateState::Failed("disk full".into()), true), Some(ChipAction::Details));
+        assert!(!update_chip(&UpdateState::Failed("disk full".into()), true).unwrap().0.contains("disk full"), "never the raw error");
+        for quiet in [UpdateState::Failed("offline".into()), UpdateState::Idle, UpdateState::Checking, UpdateState::UpToDate] {
+            assert_eq!(action(quiet, false), None);
+        }
+    }
+
+    /// The iPad's card for words being written fits the board with 8 clear on either side, at 320 and 378 points
+    /// as on a full iPad, its field and check side by side within it; on a board too narrow for even the smallest
+    /// field the field stays usable.
+    #[test]
+    fn the_ipad_s_writing_card_fits_the_board() {
+        use super::{ipad_edit_card, IPAD_EDIT_CHROME, IPAD_EDIT_FIELD, IPAD_EDIT_FIELD_MIN};
+        for canvas in [320.0, 378.0, 1024.0] {
+            let (card, field) = ipad_edit_card(canvas);
+            assert!(card + 16.0 <= canvas, "{canvas}: {card} wide");
+            assert_eq!(card, field + IPAD_EDIT_CHROME, "{canvas}: what it holds is what it is");
+            assert!((IPAD_EDIT_FIELD_MIN..=IPAD_EDIT_FIELD).contains(&field));
+        }
+        assert_eq!(ipad_edit_card(320.0), (304.0, 304.0 - IPAD_EDIT_CHROME));
+        assert_eq!(ipad_edit_card(1024.0).1, IPAD_EDIT_FIELD, "as wide as before where there is room");
+        assert_eq!(ipad_edit_card(100.0).1, IPAD_EDIT_FIELD_MIN);
+    }
+
+    /// The selection's bar keeps one row where the board has room, as on the desktop; at 320 and 378 points wide
+    /// (304 and 362 of room) a topic's marks keep their row, and formula, change and remove go on a second, both
+    /// rows within the room.
+    #[test]
+    fn a_narrow_board_puts_the_bar_s_actions_on_a_second_row() {
+        use super::{bar_rows, TOOLBAR_W, TOOLBAR_W_EDIT, TOOLBAR_W_FORMULA};
+        let actions = TOOLBAR_W_EDIT + TOOLBAR_W_FORMULA;
+        assert_eq!(bar_rows(TOOLBAR_W, actions, 1000.0), (TOOLBAR_W + actions, 1));
+        for room in [304.0, 362.0] {
+            let (width, rows) = bar_rows(TOOLBAR_W, actions, room);
+            assert_eq!((width, rows), (room, 2), "{room}: the marks' row as wide as the room");
+            assert!(TOOLBAR_W <= room && actions <= room, "{room}: each row within it");
+        }
+        assert_eq!(bar_rows(TOOLBAR_W, 0.0, 304.0), (TOOLBAR_W, 1), "imported text: no actions, one row");
+        // Wider than the room, it wraps within it, a row more for what it offers first.
+        assert_eq!(bar_rows(TOOLBAR_W + super::TOOLBAR_W_SPEAKER, actions, 304.0), (304.0, 3), "a speaker's node");
+        assert_eq!(bar_rows(super::TOOLBAR_W_WITH_UNITS, actions, 304.0), (304.0, 3), "an imported line");
+        assert_eq!(bar_rows(super::TOOLBAR_W_WITH_UNITS, 0.0, 304.0), (304.0, 2), "an imported block");
+    }
+
+    /// The bar goes under the node where it fits above what the board keeps clear at the bottom (a keyboard
+    /// included), else over it, and never past the top or the bottom: two rows (72) and the iPad's card (52) alike.
+    #[test]
+    fn the_bar_goes_under_or_over_the_node_within_the_room() {
+        use super::bar_y;
+        let (top, floor) = (80.0, 400.0);
+        assert_eq!(bar_y((100.0, 130.0), 72.0, top, floor), 138.0, "under");
+        assert_eq!(bar_y((300.0, 330.0), 72.0, top, floor), 220.0, "over: under would go past the floor");
+        assert_eq!(bar_y((300.0, 330.0), 52.0, top, floor), 338.0, "the card fits under");
+        let squeezed = bar_y((90.0, 360.0), 72.0, top, floor);
+        assert!(squeezed >= top && squeezed + 72.0 <= floor, "neither side: within the room, {squeezed}");
+        // The node scrolled off the board, above or below: the bar stays in the room.
+        assert_eq!(bar_y((-500.0, -470.0), 72.0, top, floor), top, "off the top");
+        assert_eq!(bar_y((900.0, 930.0), 72.0, top, floor), floor - 72.0, "off the bottom");
+        assert_eq!(bar_y((20.0, 50.0), 52.0, top, floor), 80.0, "under it would start over the top bar");
+        // A room shorter than the bar (a short window, the keyboard up): at its top, not over the top bar.
+        assert_eq!(bar_y((100.0, 130.0), 72.0, top, 120.0), top);
+    }
+
+    /// A formula typed in the selection's bar is one change under what it was asked for, as typed, in that meeting
+    /// and on that board, and only for a topic, an item or a box still there; nothing typed, or anything else, adds
+    /// nothing, and nothing else on the board changes.
+    #[test]
+    fn a_formula_is_added_under_what_it_was_asked_for_and_nowhere_else() {
+        use alcyo_board::graph::{parse_ops, Graph, Kind, Op, Ref};
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「预算」\nL n1 「反光带」\nK n1 「备注」\nE 「签到」 -> 「领水」"));
+        let id = |label: &str| g.nodes.iter().find(|n| n.label == label).map(|n| n.id.clone()).unwrap();
+        let under = |label: &str| ("m1".to_string(), 0, id(label));
+        let typed = r"合计 $\boxed{160}$ 元";
+        for label in ["预算", "反光带", "签到"] {
+            let op = super::formula_to_add(&under(label), "m1", 0, &g, &format!("  {typed} "));
+            assert_eq!(op, Some(Op::Attached(Kind::Formula, Some(Ref::Id(id(label))), typed.into())), "{label}");
+        }
+        let item = under("反光带");
+        for (meeting, page, typed) in [("m1", 0, "   "), ("m2", 0, typed), ("m1", 1, typed)] {
+            assert_eq!(super::formula_to_add(&item, meeting, page, &g, typed), None, "{meeting} {page} {typed:?}");
+        }
+        assert_eq!(super::formula_to_add(&under("备注"), "m1", 0, &g, typed), None, "not under a note");
+        assert_eq!(super::formula_to_add(&("m1".into(), 0, "n99".into()), "m1", 0, &g, typed), None, "not under what is gone");
+        // Put there, it is one formula under the item, as typed, and the rest is as it was.
+        let before = g.nodes.len();
+        let mut after = g.clone();
+        after.apply(&[super::formula_to_add(&item, "m1", 0, &g, typed).unwrap()]);
+        let added: Vec<_> = after.nodes.iter().skip(before).collect();
+        assert_eq!(added.len(), 1);
+        assert_eq!((added[0].kind, added[0].label.as_str(), added[0].parent.as_deref()), (Kind::Formula, typed, Some(item.2.as_str())));
+        assert_eq!(&after.nodes[..before], &g.nodes[..]);
+    }
+
+    /// Settings' sample of the hand has Chinese in its first point in either Chinese hand, and the same words in
+    /// both, so choosing between them shows the difference in any interface language (seen in English with 1be77a5).
+    #[test]
+    fn the_hand_sample_shows_chinese_in_either_hand() {
+        use alcyo_board::glyphs::{Glyphs, HanziSource, Writing};
+        let words = |shouji: bool| {
+            let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { shouji, mono: false })).unwrap();
+            super::sample_words(&mut glyphs)
+        };
+        let (standard, shouji) = (words(false), words(true));
+        assert_eq!(standard, shouji);
+        assert!(standard[1].chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c)), "{standard:?}");
+    }
+
     /// A scripted run whose recording could not be read or was not heard to its end is not summed up from part of it,
     /// nor one in which nobody said anything.
     #[test]
@@ -15461,6 +16018,28 @@ mod tests {
         assert_eq!(script_exit_code(false, false), 1);
     }
 
+    /// Only a --case or --wav script's own meeting, while it is shown, is said on standard output: not a user's
+    /// meeting (no script), not another shown since, not the script's shown again (counted as another).
+    #[test]
+    fn only_the_script_s_meeting_is_said_on_standard_output() {
+        assert!(!super::script_meeting_shown(None, 1), "a meeting of the user's own");
+        assert!(super::script_meeting_shown(Some(1), 1), "the script's meeting");
+        assert!(!super::script_meeting_shown(Some(1), 2), "another meeting, or the script's opened again");
+    }
+
+    /// A batch whose strokes were all taken away before being written loses its timing, unreported; one still
+    /// being written keeps it.
+    #[test]
+    fn a_batch_redrawn_away_is_not_timed() {
+        let at = std::time::Instant::now();
+        let timing = |id| super::Timing { id, text: String::new(), asr_ms: None, llm_ms: 0, batch: 1, ended: at, arrived: at, first_ink: Some(at), strokes: 3 };
+        let mut timings = vec![timing(1), timing(2), timing(3)];
+        super::still_writing(&mut timings, |batch| batch == 2);
+        assert_eq!(timings.iter().map(|t| t.id).collect::<Vec<_>>(), [2]);
+        super::still_writing(&mut timings, |_| false);
+        assert!(timings.is_empty());
+    }
+
     /// A sentence written late is said as information: on its own, said once however often, and never in place of
     /// something else being said; the notice, where failures and undo's warning are, is another field and untouched.
     #[test]
@@ -15473,6 +16052,19 @@ mod tests {
         let mut info = Some("Sharing stopped.".to_string());
         super::say_info(&mut info, late);
         assert_eq!(info.as_deref(), Some("Sharing stopped."));
+    }
+
+    /// A's WAV, done after B was shown, is not said or shared on B, nor on A shown again; on A still shown it is,
+    /// and its "share again" with it.
+    #[test]
+    fn an_export_lands_only_on_the_meeting_it_was_made_from() {
+        use super::{landed, Exported};
+        let saved = || Some(Exported::Saved { path: std::path::PathBuf::from("onlya.wav"), text_left_out: false });
+        assert_eq!(landed(4, 4, saved()), saved(), "the same meeting still shown");
+        assert_eq!(landed(4, 5, saved()), None, "another meeting shown since");
+        assert_eq!(landed(4, 6, saved()), None, "out to another and back to it");
+        assert_eq!(landed(4, 5, Some(Exported::Failed("disk full".into()))), None, "nor its error");
+        assert_eq!(landed(4, 4, None), None, "the save panel put away");
     }
 
     /// The recording is offered whatever the board: on a blank one too, and held back only while it is being kept or

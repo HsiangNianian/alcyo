@@ -633,7 +633,7 @@ impl Workbench {
             .bg(rgb(pal().surface))
             .shadow(vec![shade(if dark { 0.6 } else { 0.28 }, 30., 80.), ring(if dark { tint(0xff_ff_ff, 0.1) } else { tint(0, 0.08) }, 0.5)])
             .child(self.sheet_nav(sheet_h, cx))
-            .child(self.sheet_body(cx))
+            .child(self.sheet_body(window, cx))
             .with_spring("ipad-sheet-rise", SpringAnimation::new(RISE).to(open).from(false), move |d, v| d.top(px(top + drag + (1.0 - v.0) * travel)));
 
         div()
@@ -777,7 +777,7 @@ impl Workbench {
     }
 
     /// The chosen tab: its name and Done over its settings.
-    fn sheet_body(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn sheet_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.settings_tab;
         let glossary = self.sheet.glossary && tab == SettingsTab::Speech;
         let person = (tab == SettingsTab::People).then(|| self.people.open.as_deref().and_then(|id| self.people.all.get(id)).map(|p| p.name.clone())).flatten();
@@ -855,7 +855,7 @@ impl Workbench {
             _ if glossary => self.sheet_glossary(cx),
             SettingsTab::Model => self.sheet_model(cx),
             SettingsTab::Speech => self.sheet_speech(cx),
-            SettingsTab::General => self.sheet_general(cx),
+            SettingsTab::General => self.sheet_general(window, cx),
             SettingsTab::Storage => self.sheet_storage(cx),
             SettingsTab::Shortcuts => self.sheet_shortcuts(cx),
             SettingsTab::About => self.sheet_about(cx),
@@ -1349,7 +1349,9 @@ impl Workbench {
     }
 
     /// General: the look and the language, what happens while listening, and the Pencil.
-    fn sheet_general(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn sheet_general(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        // The board's hand, as the desktop's General page shows it, written out again when the hand changes.
+        let (sample, sample_w, sample_h, sample_started) = self.hand_sample();
         let look = self.form.saved.appearance.clone();
         let appearance = segmented(
             "ipad-appearance",
@@ -1431,9 +1433,41 @@ impl Workbench {
                 }, cx))
                 .into_any_element(),
         ]);
+        // How the board is written, together and near the top: white paper or colours, then the Chinese hand,
+        // each choice a whole row to tap, the chosen one checked, and the sample, written as chosen, under them.
+        let hand_choice = |checked: bool, id: &'static str, title: &str, choose: fn(&mut Workbench, &mut Context<Workbench>), cx: &mut Context<Workbench>| {
+            row()
+                .id(name(id, "row"))
+                .min_h(px(52.))
+                .cursor_pointer()
+                .child(div().flex_1().min_w_0().text_color(rgb(pal().text)).child(title.to_string()))
+                .child(radio(checked, 22.))
+                .on_click(cx.listener(move |this, _, _, cx| choose(this, cx)))
+        };
+        let hint = |text: &str| div().px(px(4.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(pal().faint)).child(text.to_string());
+        let hand = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(label(t("board-look"), None))
+            .child(group(vec![
+                hand_choice(saved.board_mono, "ipad-board-look-mono", t("board-look-mono"), |this, cx| this.choose_mono(true, cx), cx).into_any_element(),
+                hand_choice(!saved.board_mono, "ipad-board-look-colour", t("board-look-colour"), |this, cx| this.choose_mono(false, cx), cx).into_any_element(),
+            ]))
+            .child(hint(t("board-look-hint")))
+            .child(label(t("chinese-handwriting"), None))
+            .child(group(vec![
+                hand_choice(!saved.shouji, "ipad-chinese-hand-standard", t("chinese-hand-standard"), |this, cx| this.choose_shouji(false, cx), cx).into_any_element(),
+                hand_choice(saved.shouji, "ipad-chinese-hand-shouji", t("chinese-hand-shouji"), |this, cx| this.choose_shouji(true, cx), cx).into_any_element(),
+                div().px(px(16.)).py(px(12.)).bg(rgb(crate::theme::board().paper)).child(crate::splash::written(sample, sample_w, sample_h, sample_started, super::HAND_SAMPLE_WRITING, window)).into_any_element(),
+            ]))
+            .child(hint(t("chinese-handwriting-hint")))
+            .child(div().px(px(4.)).child(self.shouji_license_view("ipad-shouji-license", cx)));
         let (search_said, search_failed) = self.search_status().unwrap_or_else(|| (t("ipad-search-off").to_string(), false));
         vec![
             look_group.into_any_element(),
+            // Right under the look of the app, where it is found first.
+            hand.into_any_element(),
             listening.into_any_element(),
             // The floating board: whether leaving the app while listening floats it, and Slide Over, which keeps the
             // whole app in sight over another, as the other way.

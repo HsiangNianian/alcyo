@@ -22,4 +22,10 @@ repos:
       - id: check-added-large-files
         args: [--maxkb=1024]
         # The built benchmark papers (eval/reports/*/main-*.pdf) carry board images; the owner asked for them in the repo.
-        exclude: ^eval/reports/.*\.pdf$
+        # The Shouji pack has its own limit, below.
+        exclude: ^(eval/reports/.*\.pdf|assets/glyphs/shouji\.pack)$
+      # The Shouji strokes built into the app (9,204,608 bytes, docs/fonts-and-credits.md): this one file, up to 9000 KiB.
+      - id: check-added-large-files
+        name: check the Shouji pack's size
+        args: [--maxkb=9000]
+        files: ^assets/glyphs/shouji\.pack$

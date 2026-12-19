@@ -241,7 +241,8 @@ pub fn placement(board: &Drawn, latest: Option<&Bounds>, captioned: bool, size: 
 /// The board (none before anything is drawn) and the last line, for frames of `size`: all a frame has but its status.
 pub fn base(board: Option<&Drawn>, latest: Option<&Bounds>, line: Option<(Option<&str>, &str)>, fonts: &Fonts, size: Size) -> Pixmap {
     let mut canvas = Pixmap::new(size.w, size.h).expect("a frame has a size");
-    let [_, r, g, b] = PAPER.to_be_bytes();
+    // The board's own paper, white for white paper and black ink; before anything is drawn, the usual one.
+    let [_, r, g, b] = board.map_or(PAPER, |b| b.paper).to_be_bytes();
     canvas.fill(Color::from_rgba8(r, g, b, 255));
     if let Some(board) = board {
         let at = placement(board, latest, line.is_some(), size);

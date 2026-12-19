@@ -639,6 +639,7 @@ impl Workbench {
         };
         let group = |head: &'static str, rows: Vec<gpui_kit::Stateful<gpui_kit::Div>>| {
             div()
+                .flex_none()
                 .flex()
                 .flex_col()
                 .gap(px(6.))
@@ -677,6 +678,8 @@ impl Workbench {
                 this.export_more = !this.export_more;
                 cx.notify();
             }));
+        // Each part keeps its height and the panel scrolls: shrunk to fit, a part clipped by its rounded corners would
+        // vanish, as the recording's row did once More formats was open.
         div()
             .id("export-panel")
             .flex_1()
@@ -687,19 +690,19 @@ impl Workbench {
             // Sound kept with a command said over a circle marked in it: above the files, as an older version may have
             // left the command in it.
             .when(self.live.sound_may_hold_commands(), |d| {
-                d.child(div().id("export-circle-voice").px(px(14.)).py(px(10.)).rounded(px(14.)).bg(alpha(p.warning, if dark { 0.16 } else { 0.12 })).text_size(px(13.5)).font_weight(FontWeight::MEDIUM).line_height(gpui_kit::relative(1.35)).text_color(rgb(p.warning)).child(t("export-circle-voice-warning")))
+                d.child(div().id("export-circle-voice").flex_none().px(px(14.)).py(px(10.)).rounded(px(14.)).bg(alpha(p.warning, if dark { 0.16 } else { 0.12 })).text_size(px(13.5)).font_weight(FontWeight::MEDIUM).line_height(gpui_kit::relative(1.35)).text_color(rgb(p.warning)).child(t("export-circle-voice-warning")))
             })
-            .when(self.live.read_only == Some(ViewOnly::ImportedContent), |d| d.child(div().text_size(px(13.)).text_color(rgb(p.warning)).child(t("free-edit-content-is-not"))))
-            .child(tiles)
+            .when(self.live.read_only == Some(ViewOnly::ImportedContent), |d| d.child(div().flex_none().text_size(px(13.)).text_color(rgb(p.warning)).child(t("free-edit-content-is-not"))))
+            .child(tiles.flex_none())
             // Why it cannot be had goes under the row, whole and at full strength, however narrow the window: the row
             // itself says what it is, as when it can.
             .child(
-                div().rounded(px(14.)).overflow_hidden().bg(sheet_cell()).child(row(Some(ExportKind::Wav), "ipad/audio", t("recording-wav"), t("exp-wav-short"), wav_blocked.is_none(), true, cx)).when_some(wav_blocked, |d, why| {
+                div().flex_none().rounded(px(14.)).overflow_hidden().bg(sheet_cell()).child(row(Some(ExportKind::Wav), "ipad/audio", t("recording-wav"), t("exp-wav-short"), wav_blocked.is_none(), true, cx)).when_some(wav_blocked, |d, why| {
                     d.child(div().id("export-wav-why").pl(px(53.)).pr(px(14.)).pb(px(10.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.35)).text_color(rgb(p.muted)).child(why))
                 }),
             )
-            .when_some(result, |d, result| d.child(result))
-            .child(more)
+            .when_some(result, |d, result| d.child(result.flex_none()))
+            .child(more.flex_none())
             .when(open, |d| {
                 d.child(group(t("exp-share-meeting"), vec![row(Some(ExportKind::Markdown), "ipad/transcript", "Markdown", t("exp-md-short"), content, true, cx)]))
                     .child(group(t("exp-this-board"), vec![row(Some(ExportKind::Svg), "ipad/zoom", t("svg-vector"), t("exp-svg-short"), drawn, true, cx)]))

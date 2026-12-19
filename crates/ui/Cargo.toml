@@ -13,7 +13,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 alcyo-agent.workspace = true
 alcyo-audio.workspace = true
-alcyo-board.workspace = true
+alcyo-board = { workspace = true, features = ["shouji"] }
 alcyo-diag.workspace = true
 alcyo-export.workspace = true
 alcyo-fonts.workspace = true
