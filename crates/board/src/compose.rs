@@ -551,12 +551,12 @@ impl Canvas<'_> {
 
     /// A line of text in the hand's strokes, each with its weight.
     fn write(&mut self, text: &str, x: f32, y: f32, size: f32, seed: &str) -> Vec<(Vec<Pt>, f32)> {
-        self.write_noting(text, x, y, size, seed, &mut vec![])
+        self.write_noting(text, x, y, size, seed, None)
     }
 
-    /// As `write`, noting where the pen is before each character and after the last, as it really went (a
-    /// character it has no strokes for still moves it on), so what is drawn over a stretch of the words is there.
-    fn write_noting(&mut self, text: &str, x: f32, y: f32, size: f32, seed: &str, at: &mut Vec<f32>) -> Vec<(Vec<Pt>, f32)> {
+    /// As `write`, and when asked, noting where the pen is before each character and after the last, as it really
+    /// went (a character it has no strokes for still moves it on), so what is drawn over a stretch is there.
+    fn write_noting(&mut self, text: &str, x: f32, y: f32, size: f32, seed: &str, mut at: Option<&mut Vec<f32>>) -> Vec<(Vec<Pt>, f32)> {
         let messy = self.glyphs.messy();
         let mut r = Rng::new(seed);
         let mut out = vec![];
@@ -564,7 +564,9 @@ impl Canvas<'_> {
         // Where the last joined-up letter of a word left off, for the next to join.
         let mut joins: Option<Pt> = None;
         for ch in text.chars() {
-            at.push(cx);
+            if let Some(at) = at.as_deref_mut() {
+                at.push(cx);
+            }
             // A hurried hand joins small letters up; capitals stay printed, as in most hands, and are read
             // more easily on a board.
             let script = messy >= CURSIVE_AT && ch.is_ascii_lowercase();
@@ -605,7 +607,9 @@ impl Canvas<'_> {
             // A messier hand writes closer, and less evenly.
             cx += g.advance * size * (0.96 - 0.1 * messy + r.next() * (0.08 + 0.22 * messy)) + size * 0.04;
         }
-        at.push(cx);
+        if let Some(at) = at {
+            at.push(cx);
+        }
         out
     }
 
@@ -632,12 +636,14 @@ impl Canvas<'_> {
             let x1 = x + crate::board_layout::text_width(&s[..b], f64::from(size)) as f32;
             self.band(format!("{key}|name{a}"), x0, x1, y, size, NAME_TINT, NAME_ALPHA * opacity);
         }
-        let mut pen_at = vec![];
-        let shapes = self.write_noting(s, x, y, size, &key, &mut pen_at);
+        // A formula's box and revision (crate::formula), drawn over the words where they are written: only then is
+        // where the pen went noted.
+        let drawn_over = n.filter(|n| n.kind == Kind::Formula).and_then(|n| crate::formula::parse(&n.label)).filter(|m| !m.spans.is_empty());
+        let mut pen_at = drawn_over.as_ref().map(|_| Vec::with_capacity(s.chars().count() + 1));
+        let shapes = self.write_noting(s, x, y, size, &key, pen_at.as_mut());
         self.add(key.clone(), rgb, opacity, false, shapes, pen_for(size));
         let Some(n) = n else { return };
-        // A formula's box and revision (crate::formula), drawn over the words where they are written.
-        if let Some(m) = Some(n).filter(|n| n.kind == Kind::Formula).and_then(|n| crate::formula::parse(&n.label)) {
+        if let (Some(m), Some(pen_at)) = (drawn_over, pen_at) {
             let at = s.find(&m.text).unwrap_or(s.len());
             let mut r = Rng::new(&format!("{key}f"));
             // Where the pen really was at each end of the stretch, not where a measure puts it.

@@ -72,7 +72,8 @@ fn one_line_breaks(s: &str) -> String {
 fn text(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
-        if "\\`*_{}[]()#!<>|~&:@".contains(c) {
+        // `$` too: a formula keeps its TeX in `$…$`, and money ("$5 至 $10") must not read as one.
+        if "\\`*_{}[]()#!<>|~&:@$".contains(c) {
             out.push('\\');
         }
         out.push(c);
@@ -493,6 +494,7 @@ mod tests {
         assert_eq!(formula(r"$\revise{图书馆南门}{东门}$"), "~~图书馆南门~~ 东门");
         assert_eq!(formula(r"\revise{a*b}{c_d}"), r"~~a\*b~~ c\_d");
         assert_eq!(formula(r"$\boxed{a*b}$"), r"［a\*b］", "TeX only of plain words");
+        assert_eq!(text("$5 至 $10"), r"\$5 至 \$10", "money in plain words is not TeX");
         for typed in [r"\frac{1}{2}", "E = mc^2", r"\boxed{\revise{a}{b}}", r"$5 至 $10，合计 \boxed{15}", "\\boxed{上\n下}"] {
             assert_eq!(formula(typed), code(typed), "{typed:?}");
             assert!(!formula(typed).contains("<!--"));
