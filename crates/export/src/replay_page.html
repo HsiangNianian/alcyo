@@ -263,16 +263,20 @@ aside p{margin:2px 0}
     $('look').textContent = text
     $('look').setAttribute('aria-pressed', String(following))
   }
+  /* Offered to follow on a board too big to read whole; on any board moved or zoomed by hand (a short one, one
+     frame, one with a page under it, a live one), as Whole board, which puts it back as it was, and then goes again
+     where following is not offered. */
   function showLook() {
     const offered = canFollow()
     if (!offered && following) { following = false; view = null; showView(true) }
-    $('look').hidden = !offered
+    $('look').hidden = !offered && !view
     sayLook()
   }
-  /* The board moved or zoomed by hand, from following or the whole view: it stays where it is put, followed no more.
-     Nothing is measured, however often the pointer moves. */
+  /* The board moved or zoomed by hand, from following or the whole view: it stays where it is put, followed no more,
+     and Whole board is there to put it back. Nothing is measured, however often the pointer moves. */
   function moved() {
     following = false
+    if ($('look').hidden) $('look').hidden = false
     sayLook()
   }
 

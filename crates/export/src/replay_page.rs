@@ -808,6 +808,27 @@ mod tests {
         assert!(!TEMPLATE.contains("stopFollowing"));
     }
 
+    /// Any board moved or zoomed by hand can be put back: Whole board shows on it (a short board, one frame, a page
+    /// under it, live), not only on a board too big to read whole, as soon as it is moved, with nothing measured;
+    /// pressed, the view is the board's own again, and the button goes where following is not offered; turned (a
+    /// resize), a board still moved keeps it.
+    #[test]
+    fn whole_board_puts_back_any_board_moved_by_hand() {
+        let part = |from: &str| {
+            let rest = &TEMPLATE[TEMPLATE.find(from).unwrap()..];
+            &rest[..rest.find("\n  }\n").unwrap()]
+        };
+        let (show, moved) = (part("function showLook"), part("function moved"));
+        assert!(show.contains("$('look').hidden = !offered && !view"), "{show}");
+        assert!(moved.contains("if ($('look').hidden) $('look').hidden = false"), "{moved}");
+        assert!(!moved.contains("canFollow") && !moved.contains("getBoundingClientRect"), "nothing measured: {moved}");
+        let press = &TEMPLATE[TEMPLATE.find("$('look').addEventListener('click'").unwrap()..];
+        let press = &press[..press.find("\n  })\n").unwrap()];
+        assert!(press.contains("view = null; showView(true)") && press.contains("showLook()"), "{press}");
+        assert!(TEMPLATE.contains("(view || board().box).join(' ')"), "put back exactly as the board's own view");
+        assert!(TEMPLATE.contains("addEventListener('resize', () => { if (following) lookAtStep(); showLook() })"));
+    }
+
     /// Following frames a step's new writing all together at the reading size with a small margin, smaller as it
     /// needs down to 0.75; past that, the new piece with the most writing for its height (a line of words, never a
     /// long dashed frame round far-apart columns), by the same rule, and only past that again from its top left.
