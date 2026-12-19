@@ -788,6 +788,8 @@ fn grounded_attachments(ops: &str, said: &str, graph: &Graph) -> String {
     let spoken_ranges = explicit_ranges(&spoken);
     let contradicts_range = |label: &str| spoken_ranges.len() == 1
         && explicit_ranges(label).iter().any(|range| !spoken_ranges.contains(range));
+    // A number the line says or the board has.
+    let known = |n: &String| digit_numbers(said).contains(n) || graph.nodes.iter().any(|g| digit_numbers(&g.label).contains(n));
     let place = |target: Option<Ref>| -> Option<String> {
         Some(match target? {
             Ref::Id(id) => id,
@@ -798,12 +800,24 @@ fn grounded_attachments(ops: &str, said: &str, graph: &Graph) -> String {
     // What this turn has already put back in said words, so a second formula or question of the same clause adds
     // nothing.
     let given_back = std::cell::RefCell::new(Vec::<String>::new());
+    // A total the reply (but its formulas) or the board already gives as one ("共160元（…）").
+    let total_given = |sum: &str| {
+        let given = |text: &str| {
+            ["合计", "一共", "共计", "总共", "总计", "共", "总预算", "总价", "total"].iter().any(|cue| {
+                text.match_indices(cue).any(|(at, _)| {
+                    let after = text[at + cue.len()..].trim_start_matches([' ', '：', ':', '是', '为']);
+                    after.starts_with(|c: char| c.is_ascii_digit()) && digit_numbers(after).first().is_some_and(|n| n == sum)
+                })
+            })
+        };
+        ops.lines().filter(|other| !other.trim_start().starts_with("F ")).chain(graph.nodes.iter().map(|n| n.label.as_str())).any(given)
+    };
     let written = |text: &str| {
         let text = compact(text);
         let back = given_back.borrow();
         ops.lines().chain(graph.nodes.iter().map(|n| n.label.as_str())).chain(back.iter().map(String::as_str)).any(|other| compact(other).contains(&text))
     };
-    ops.lines().filter_map(|line| {
+    let mut out: Vec<Cow<str>> = ops.lines().filter_map(|line| {
         let command = line.trim_start();
         if !["Q ", "F ", "L ", "K "].iter().any(|tag| command.starts_with(*tag)) {
             return Some(Cow::Borrowed(line));
@@ -855,7 +869,7 @@ fn grounded_attachments(ops: &str, said: &str, graph: &Graph) -> String {
                     || (math_spoken && label.contains(['/', '+', '*', '^']));
                 // A number with a unit ("100元", "30%") the line never said nor the board has is made up, math words or
                 // not: the formula goes. Symbols and bare numbers, as a lesson's formulas have them, are not judged.
-                if supported && amounts(&label).iter().all(|n| digit_numbers(said).contains(n) || graph.nodes.iter().any(|g| digit_numbers(&g.label).contains(n))) {
+                if supported && amounts(&label).iter().all(|(n, _)| known(n)) {
                     return Some(Cow::Borrowed(line));
                 }
                 // Nothing is put back from a line that is still open or asks.
@@ -865,17 +879,7 @@ fn grounded_attachments(ops: &str, said: &str, graph: &Graph) -> String {
                 // A sum the line says in words ("合计40元", "两项加起来是160元"): what was said of it, with the
                 // quantities and prices said just before, in place of the model's own working.
                 let total = spoken_total(&label, said, graph, &written).filter(|total| !written(total))?;
-                // Nor a total the reply or the board already gives as one ("共160元（…）").
-                let sum = digit_numbers(&total).pop()?;
-                let given = |text: &str| {
-                    ["合计", "一共", "共计", "总共", "总计", "共", "总预算", "总价", "total"].iter().any(|cue| {
-                        text.match_indices(cue).any(|(at, _)| {
-                            let after = text[at + cue.len()..].trim_start_matches([' ', '：', ':', '是', '为']);
-                            digit_numbers(after).first().is_some_and(|n| *n == sum) && after.starts_with(|c: char| c.is_ascii_digit())
-                        })
-                    })
-                };
-                if ops.lines().filter(|other| !other.trim_start().starts_with("F ")).chain(graph.nodes.iter().map(|n| n.label.as_str())).any(given) {
+                if total_given(&digit_numbers(&total).pop()?) {
                     return None;
                 }
                 given_back.borrow_mut().push(total.clone());
@@ -901,7 +905,42 @@ fn grounded_attachments(ops: &str, said: &str, graph: &Graph) -> String {
             }
             _ => None,
         }
-    }).collect::<Vec<_>>().join("\n")
+    }).collect();
+    // The line's last clause, when it says a total outright ("两项加起来是160元") and the reply left it out: as said,
+    // under the one thing the reply puts this line's amounts on. Only from a settled line, for a clause with one
+    // amount in a unit those have and a number the reply does not give at all, when every amount of the reply is one
+    // the line says or the board has, the reply opens no topic, and nothing written already says it.
+    let settled = !still_open && !asks_a_question(said) && !takes_back(said) && !CONDITION_OPENERS.iter().any(|cue| said.contains(cue));
+    let (mut targets, mut units, mut doubt) = (vec![], vec![], false);
+    for line in ops.lines() {
+        let (target, label) = match parse_ops(line.trim_start()).pop() {
+            Some(Op::T(_)) => {
+                doubt = true;
+                continue;
+            }
+            Some(Op::L(target, label) | Op::K(target, label)) => (Some(target), label),
+            Some(Op::Attached(Kind::Formula, target, label)) => (target, label),
+            _ => continue,
+        };
+        let found = amounts(&label);
+        doubt |= found.iter().any(|(n, _)| !known(n));
+        if !found.is_empty() {
+            targets.push(place(target));
+            units.extend(found.into_iter().map(|(_, unit)| unit));
+        }
+    }
+    let last = clauses(said).last().copied().unwrap_or_default();
+    if let ([(sum, unit)], [Some(target), ..]) = (amounts(last).as_slice(), targets.as_slice()) {
+        let lower = last.to_lowercase();
+        if settled && !doubt && targets.iter().all(|t| t.as_ref() == Some(target)) && units.contains(unit)
+            && TOTAL_CUES.iter().any(|cue| lower.contains(cue)) && !ops.lines().any(|l| digit_numbers(l).contains(sum)) && !written(last) && !total_given(sum)
+        {
+            if let Some(text) = atomic(last) {
+                out.push(Cow::Owned(format!("L {target} 「{text}」")));
+            }
+        }
+    }
+    out.join("\n")
 }
 
 /// Letters and digits only, lowercased, for comparing what is written with what was said.
@@ -940,11 +979,11 @@ fn takes_back(said: &str) -> bool {
 const CONDITION_OPENERS: [&str; 4] = ["如果", "要是", "假如", "万一"];
 
 /// The numbers in `text` written with a unit after them ("100元", "30%", "10条"), as an amount is, rather than alone
-/// or with letters, as a formula's are.
-fn amounts(text: &str) -> Vec<String> {
+/// or with letters, as a formula's are; each with its unit.
+fn amounts(text: &str) -> Vec<(String, String)> {
     static AMOUNT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let amount = AMOUNT.get_or_init(|| regex::Regex::new(r"([0-9]+(?:\.[0-9]+)?)\s*[\p{Han}%％]").expect("amount pattern"));
-    amount.captures_iter(text).map(|c| digit_numbers(&c[1]).remove(0)).collect()
+    let amount = AMOUNT.get_or_init(|| regex::Regex::new(r"([0-9]+(?:\.[0-9]+)?)\s*([\p{Han}%％])").expect("amount pattern"));
+    amount.captures_iter(text).map(|c| (digit_numbers(&c[1]).remove(0), c[2].to_string())).collect()
 }
 
 /// Words that say a number is a total.
@@ -1000,6 +1039,8 @@ fn spoken_condition(question: &str, said: &str) -> Option<(String, String, Strin
     }
     let core = question.trim().trim_end_matches(['?', '？']);
     let (left, right) = ["是否", "要不要", "会不会"].iter().find_map(|cue| core.split_once(*cue))?;
+    // A question may open with the condition's own word ("如果下雨活动是否延期"); the sides are compared without it.
+    let left = CONDITION_OPENERS.iter().fold(left.trim(), |left, opener| left.strip_prefix(opener).unwrap_or(left));
     let (left, right) = (compact(left), compact(right));
     if left.chars().count() < 2 || right.chars().count() < 2 {
         return None;
@@ -3433,9 +3474,9 @@ mod tests {
         let reply = "L n1 「买10条反光带，每条4元，合计40元」\nF n1 「总预算 = 120 + 40 = 160 元」";
         assert_eq!(grounded_attachments(reply, said, &ride), "L n1 「买10条反光带，每条4元，合计40元」\nL n1 「两项加起来是160元」");
         assert_eq!(grounded_attachments("F n1 「总预算：160元」", said, &ride), "L n1 「两项加起来是160元」");
-        // What the reply says already is not said again.
+        // What the reply says already is not said again; the sum it left out is put back at its end.
         let both = "L n2 「买10条反光带，每条4元，合计40元」\nF n2 「10条 × 4元 = 40元」";
-        assert_eq!(grounded_attachments(both, said, &ride), "L n2 「买10条反光带，每条4元，合计40元」");
+        assert_eq!(grounded_attachments(both, said, &ride), "L n2 「买10条反光带，每条4元，合计40元」\nL n2 「两项加起来是160元」");
         // Elsewhere, in English as well.
         let licences = "We need 3 licenses at 200 dollars each, 600 in total.";
         assert_eq!(grounded_attachments("F n1 「3 × 200 = 600」", licences, &Graph::default()), "L n1 「We need 3 licenses at 200 dollars each, 600 in total」");
@@ -3462,6 +3503,20 @@ mod tests {
         assert_eq!(grounded_attachments("F n1 「10条 × 4元 = 40元」", "买10条反光带，每条4元，合计等于40元。", &none), "F n1 「10条 × 4元 = 40元」");
         assert_eq!(grounded_attachments("F n1 「E = mc^2」", "能量等于质量乘以光速的平方。", &none), "F n1 「E = mc^2」");
         assert_eq!(grounded_attachments("F n1 「x^2 + 2x + 1 = 0」", "x的平方加2x加1等于0。", &none), "F n1 「x^2 + 2x + 1 = 0」");
+        // A total said outright at the end of a settled line, that the reply left out, goes under the one thing the
+        // reply put the line's amounts on; not from a question, a topic change, two places, another unit, or twice.
+        let (l, said) = ("L n3 「讲义200份，共200元」", "讲义200份，每份1元，共200元，加上海报一共260元。");
+        assert_eq!(grounded_attachments(l, said, &none), format!("{l}\nL n3 「加上海报一共260元」"));
+        for (ops, said) in [
+            (l, "讲义200份，每份1元，共200元，加上海报一共260元吗？"),
+            ("T 「海报」\nL n3 「讲义200份，共200元」", said),
+            ("L n3 「讲义共200元」\nL n4 「海报60元」", said),
+            (l, "讲义200份，每份1元，共200元，加上海报一共260张。"),
+            ("L n3 「讲义200份，共200元，一共260元」", said),
+            ("L n3 「讲义」", said),
+        ] {
+            assert_eq!(grounded_attachments(ops, said, &none), ops, "{said}");
+        }
         // Not a total taken back or corrected.
         assert!(grounded_attachments("F n1 「总预算：160元」", "合计不是160元，实际180元。", &none).is_empty());
         // Nor said words that would end the label or start another command: given up, not changed.
@@ -3477,6 +3532,8 @@ mod tests {
         let g = Graph::default();
         assert_eq!(grounded_attachments("Q n1 「下雨是否延期」\nK n1 「周六下午3点在群里通知」", said, &g), "L n1 「如果下雨活动就延期」\nK n1 「周六下午3点在群里通知」");
         assert_eq!(grounded_attachments("Q n1 「下雨是否延期？」\nL n1 「周六下午3点在群里通知」", said, &g), "L n1 「如果下雨活动就延期」\nL n1 「周六下午3点在群里通知」");
+        // A question that keeps the condition's own word.
+        assert_eq!(grounded_attachments("Q n1 「如果下雨活动是否延期」\nK n1 「周六下午3点在群里通知」", said, &g), "L n1 「如果下雨活动就延期」\nK n1 「周六下午3点在群里通知」");
         // On nothing, it stands on its own; stated already by the reply, the question only goes.
         assert_eq!(grounded_attachments("Q 「下雨是否延期」", said, &g), "N 「如果下雨活动就延期」");
         assert_eq!(grounded_attachments("Q n1 「下雨是否延期？」\nL n1 「下雨则延期」", said, &g), "L n1 「下雨则延期」");
