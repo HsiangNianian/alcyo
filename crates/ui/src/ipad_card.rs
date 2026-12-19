@@ -340,6 +340,16 @@ pub(super) fn circle_card_place(top: f32, bottom: f32, h: f32, least: f32, floor
     if covered(low) < covered(high) { (low, 18.0, h) } else { (high, -18.0, h) }
 }
 
+/// How far up from a narrow window's foot its bar (`bar` tall) and what is over it reach: the transcript's sheet
+/// (`sheet` tall, the keyboard in it) when it is out, else the newest line when it shows.
+pub(super) fn compact_cover(bar: f32, sheet: Option<f32>, last_line: bool) -> f32 {
+    bar + match sheet {
+        Some(sheet) => sheet,
+        None if last_line => COMPACT_LAST_H,
+        None => 0.0,
+    }
+}
+
 fn alpha(color: u32, a: f32) -> Hsla {
     let mut c: Hsla = rgb(color).into();
     c.a = a;
@@ -420,6 +430,18 @@ impl Workbench {
             f.h - f.dock_bottom() - DOCK_H - 12.0
         };
         (w, labels, h, least, floor)
+    }
+
+    /// How far up from a narrow window's foot what lies over the board reaches: its bar and, over it, the transcript's
+    /// sheet (the keyboard in it) or the newest line. None in a wider window, whose board keeps clear of its dock and
+    /// panels already ([`compact_cover`]). The selection's bar and the card written in keep above it where they fit.
+    pub(super) fn compact_covered(&self, f: &Frame) -> Option<f32> {
+        if !matches!(f.mode, Mode::Compact { .. }) {
+            return None;
+        }
+        let bar = 68.0 + (f.dock_bottom() - 16.0).max(0.0);
+        let sheet = self.side_shown().then(|| self.ipad_sheet_height(f) + f.keyboard);
+        Some(compact_cover(bar, sheet, self.has_last_line() && !self.last_line_hidden(f)))
     }
 
     /// Whether a narrow window has a newest line to show over its bar.

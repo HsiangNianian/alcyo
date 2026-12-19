@@ -759,8 +759,6 @@ struct Ink {
     drawn: HashSet<String>,
     last: Option<Instant>,
     timings: Vec<Timing>,
-    /// Where the iPad's keyboard begins, down the board; far below it with none.
-    keyboard_top: f32,
     /// Whether what the board does is said on standard output, as JSON for the scripts that read it: only in the
     /// meeting a --case or --wav script runs in ([`script_meeting_shown`]), never in a meeting of the user's.
     tells: bool,
@@ -1501,8 +1499,9 @@ impl Ink {
         self.pointed.clear();
     }
 
-    /// Where the toolbar goes, in canvas pixels: under the selection, kept inside the canvas.
-    fn toolbar_at(&self) -> Option<(f32, f32)> {
+    /// Where the toolbar goes, in canvas pixels: under the selection, kept inside the canvas and above `below`, where
+    /// what lies over the board's foot begins this frame ([`Workbench::board_covered_from`]).
+    fn toolbar_at(&self, below: f32) -> Option<(f32, f32)> {
         let id = self.selected.as_ref()?;
         let t = self.targets.iter().find(|t| &t.id == id)?;
         let v = self.shown();
@@ -1520,9 +1519,11 @@ impl Ink {
             }
         };
         // The bar floats between what the board keeps clear at the top (the iPad's bar) and at the bottom (the tool
-        // bar, a sheet, the keyboard), short of its margin, so neither covers it.
+        // bar, a sheet, the keyboard), short of its margin, so neither covers it; and above `below` too, as the board
+        // is fitted above a narrow window's sheet or newest line only as far as a short window lets it
+        // ([`ipad::compact_bottom`]). Where it cannot, it goes over them.
         let top = if ipad { (self.insets[1] - BOARD_MARGIN).max(8.0) } else { 8.0 };
-        let floor = (h - (self.insets[3] - BOARD_MARGIN).max(TOOLS_H + TOOLS_GAP)).min(self.keyboard_top) - 8.0;
+        let floor = (h - (self.insets[3] - BOARD_MARGIN).max(TOOLS_H + TOOLS_GAP)).min(below) - 8.0;
         Some((x.clamp(left, (right - width).max(left)), bar_y(node, height, top, floor)))
     }
 
@@ -3441,6 +3442,47 @@ pub(crate) enum ByMeaning {
     NoModel,
     /// Not memory enough left to the app for the model beside what it holds already, the board model among it.
     NoMemory,
+}
+
+/// The words of a found passage `first..=last` to open the transcript at, of its lines still there (not deleted or
+/// merged into another), ASCII letters in either case: the first holding all that was searched for (`query`) as it
+/// reads now; else as it was heard before it was corrected; only then one holding any word of it of two characters
+/// or more, now and then as heard, so a short word on an earlier line does not win over the whole; else, as when it
+/// was found by meaning and not by its words, the first of them. None when none of them is there, as for an index
+/// older than the meeting: then no line is shown as found.
+fn said_line(lines: &[serde_json::Value], first: usize, last: usize, query: &str) -> Option<usize> {
+    let query = query.trim().to_ascii_lowercase();
+    let words: Vec<&str> = query.split_whitespace().filter(|w| w.chars().count() >= 2).collect();
+    let there: Vec<(usize, &serde_json::Value)> = alcyo_meetings::shown(lines).filter(|(i, _)| (first..=last).contains(i)).collect();
+    let now = |l: &serde_json::Value| Some(l["text"].as_str().unwrap_or_default().to_ascii_lowercase());
+    let heard = |l: &serde_json::Value| alcyo_meetings::edit::heard(l).map(|(heard, _)| heard.to_ascii_lowercase());
+    let whole = |text: &str| !query.is_empty() && text.contains(query.as_str());
+    let any = |text: &str| words.iter().any(|w| text.contains(w));
+    let find = |read: &dyn Fn(&serde_json::Value) -> Option<String>, holds: &dyn Fn(&str) -> bool| there.iter().find(|(_, l)| read(l).is_some_and(|t| holds(&t))).map(|(i, _)| *i);
+    find(&now, &whole).or_else(|| find(&heard, &whole)).or_else(|| find(&now, &any)).or_else(|| find(&heard, &any)).or(there.first().map(|(i, _)| *i))
+}
+
+/// The search box's words changed to `text`: they are asked for (once typing pauses), what was found for the old
+/// ones goes, and so does any answer still to come for them (`ticket` moves on now, not only when the new words are
+/// sent, so an answer arriving while typing pauses, or for words since cleared, is never taken for theirs).
+fn query_changed(asked: &mut String, hits: &mut Vec<alcyo_search::service::Found>, ticket: &mut u64, text: &str) -> bool {
+    if text == asked {
+        return false;
+    }
+    *asked = text.to_string();
+    hits.clear();
+    *ticket += 1;
+    true
+}
+
+/// What the search box finds, as its hint says: on the iPad's meetings page, what was said, by meaning or by the words
+/// themselves; on the desktop, what was said, written or decided while search by meaning runs, else meetings by name.
+fn search_hint(ipad: bool, by_meaning: bool) -> &'static str {
+    match (ipad, by_meaning) {
+        (true, _) => "home-search",
+        (false, true) => "search-what-was-said",
+        (false, false) => "meeting-name",
+    }
 }
 
 /// Search by meaning, decided from the switch, where the model runs (`in_app`, the iPad, where it needs llama.cpp
@@ -6315,24 +6357,26 @@ impl Workbench {
         if text == search.asked {
             return;
         }
-        search.asked = text.to_string();
-        search.hits.clear();
+        query_changed(&mut search.asked, &mut search.hits, &mut search.ticket, text);
         search.typed_at = (text.chars().count() >= 2).then(Instant::now);
         search.asking = search.typed_at.is_some();
     }
 
-    /// Open a found passage: its meeting, at its line, its board or the summary.
-    fn open_found(&mut self, found: &alcyo_search::service::Found, cx: &mut Context<Self>) {
+    /// Open a found passage: its meeting, at its line (the one saying what was searched for, `query`, the words these
+    /// results were found for), its board or the summary.
+    fn open_found(&mut self, found: &alcyo_search::service::Found, query: &str, cx: &mut Context<Self>) {
         use alcyo_search::Source;
         self.open_meeting(&found.meeting, cx);
         if self.live.id() != found.meeting {
             return;
         }
         match &found.source {
-            Source::Transcript { first, .. } => {
+            Source::Transcript { first, last } => {
                 self.panel = Panel::Transcript;
                 self.transcript_open = true;
-                self.jumped_line = Some((*first, Instant::now()));
+                if let Some(line) = said_line(&self.live.lines, *first, *last, query) {
+                    self.jumped_line = Some((line, Instant::now()));
+                }
             }
             Source::Board { page, .. } => {
                 if *page != self.live.page() {
@@ -6343,6 +6387,29 @@ impl Workbench {
             Source::Summary { .. } => self.panel = Panel::Summary,
         }
         cx.notify();
+    }
+
+    /// The search box says what it finds now ([`search_hint`]), in the language now: written only when that changes,
+    /// as search by meaning is turned on or off, starts once its model is here, or fails, and as the language changes.
+    fn sync_search_hint(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = (search_hint(crate::platform::ipad_layout(), self.searching_by_meaning()), crate::i18n::code());
+        if self.home.hint != Some(now) {
+            self.home.hint = Some(now);
+            self.library_query.update(cx, |state, cx| state.set_placeholder(t(now.0), window, cx));
+        }
+    }
+
+    /// Where what lies over the board's foot begins now, down the board, for the selection's bar to stay above it: the
+    /// iPad's keyboard and, in a narrow window, its bar with the transcript's sheet or the newest line over it. Far
+    /// below on the desktop, or with none.
+    fn board_covered_from(&self, window: &Window) -> f32 {
+        if !crate::platform::ipad_layout() {
+            return f32::MAX;
+        }
+        let f = ipad::Frame::of(window);
+        let origin = f32::from(self.ink.borrow().canvas.origin.y);
+        let keyboard = if f.keyboard > 0.0 { f.h - f.keyboard - origin } else { f32::MAX };
+        keyboard.min(self.compact_covered(&f).map_or(f32::MAX, |covered| f.h - covered - origin))
     }
 
     /// The size of the board model still to get, when none is here and no remote model draws: the recommended one's.
@@ -8813,7 +8880,6 @@ impl Workbench {
             (&self.form.proxy_password, "password-optional"),
             (&self.import_pages, "all-pages-or-e-g"),
             (&self.title_input, "meeting-name"),
-            (&self.library_query, "search-what-was-said"),
         ] {
             field.update(cx, |field, cx| field.set_placeholder(t(id), window, cx));
         }
@@ -11074,6 +11140,7 @@ impl Render for Workbench {
             self.import_pages.update(cx, |state, cx| state.set_value("", window, cx));
         }
         self.drop_stale_label(window, cx);
+        self.sync_search_hint(window, cx);
         self.pump_imports(window, cx);
         self.sync_people_fields(window, cx);
         // Pencil handwriting in the text fields, on the iPad.
@@ -11216,6 +11283,8 @@ impl Workbench {
         };
         let snippet: String = found.text.split('\n').map(|l| l.trim()).collect::<Vec<_>>().join("  ").chars().take(180).collect();
         let open = found.clone();
+        // The words these results were found for, not what may be typed by the time this is tapped.
+        let query = self.search.as_ref().map(|s| s.asked.clone()).unwrap_or_default();
         div()
             .flex()
             .flex_col()
@@ -11243,7 +11312,7 @@ impl Workbench {
                             .child(div().font_family(theme::MONO).text_small().text_color(rgb(pal().faint)).child(place)),
                     )
                     .child(div().text_small().text_color(rgb(pal().muted)).child(snippet))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_found(&open, cx))),
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_found(&open, &query, cx))),
             )
             .into_any_element()
     }
@@ -12039,10 +12108,12 @@ impl Workbench {
         // open, so the board is not searched then.
         // With the transcript put away on the desktop, nothing glows for it.
         self.ink.borrow_mut().glow = if crate::platform::ipad_layout() || self.transcript_shown() { self.edit_glow() } else { None };
+        let below = self.board_covered_from(window);
         let toolbar = {
             let ink = self.ink.borrow();
-            ink.toolbar_at().zip(ink.selected.clone())
+            ink.toolbar_at(below).zip(ink.selected.clone())
         };
+        let mut label_card = None;
         if let Some(((x, y), id)) = toolbar.filter(|_| self.editable()) {
             let has_text = self.live.graph.nodes.iter().find(|n| n.id == id).is_some_and(|n| !n.rows().is_empty());
             let fixed = self.live.graph.nodes.iter().find(|n| n.id == id).is_some_and(|n| n.kind == Kind::Region);
@@ -12060,8 +12131,7 @@ impl Workbench {
                 .as_ref()
                 .and_then(|g| g.nodes.iter().find(|n| n.id == id))
                 .map_or(vec![], |n| n.marks.clone());
-            board = board.child(
-                div()
+            let marks = div()
                     .id("marks")
                     .absolute()
                     .left(px(x))
@@ -12193,8 +12263,16 @@ impl Workbench {
                                 .child(icon_button("rewrite", "pencil", t("change-the-words")).on_click(cx.listener(move |this, _, window, cx| this.start_label(&rewrite, window, cx))))
                                 .child(icon_button("remove", "trash", t("remove-with-what-hangs-under")).on_click(cx.listener(move |this, _, _, cx| this.remove(&removed, cx)))),
                         )
-                    }),
-            );
+                    });
+            // On the iPad the bar, and the card being written in, go over the transcript's sheet and the newest line,
+            // which they keep above where there is room ([`Ink::toolbar_at`]): never hidden by them, as the circle's
+            // card is not.
+            if crate::platform::ipad_layout() {
+                let origin = self.ink.borrow().canvas.origin;
+                label_card = Some(div().absolute().left(origin.x).top(origin.y).child(marks.occlude()).into_any_element());
+            } else {
+                board = board.child(marks);
+            }
         }
         let editable = self.editable();
         let (page, pages) = (self.live.page(), self.live.pages());
@@ -12216,16 +12294,6 @@ impl Workbench {
         let ipad = crate::platform::ipad_layout();
         let insets = if ipad { self.ipad_insets(window) } else { [BOARD_MARGIN, BOARD_MARGIN + 16.0, BOARD_MARGIN, BOARD_MARGIN + TOOLS_H + TOOLS_GAP] };
         self.ink.borrow_mut().set_insets(insets);
-        // Where the iPad's keyboard begins, down the board, for the selection's bar to stay above it.
-        let keyboard_top = match ipad {
-            true => {
-                let f = ipad::Frame::of(window);
-                let origin = f32::from(self.ink.borrow().canvas.origin.y);
-                if f.keyboard > 0.0 { f.h - f.keyboard - origin } else { f32::MAX }
-            }
-            false => f32::MAX,
-        };
-        self.ink.borrow_mut().keyboard_top = keyboard_top;
         let recording = self.pipeline.listening();
         let recorded = self.recorded();
         // Whether what was said has reached the board: the question to answer at a glance.
@@ -14702,6 +14770,7 @@ impl Workbench {
             let alert_frame = ipad::Frame::of(window);
             let parts = ipad::Parts {
                 board: board.into_any_element(),
+                label_card,
                 ground: div().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank && !theme::mono()), |d, v| d.opacity(v.0.clamp(0., 1.))).into_any_element(),
                 welcome: welcome.map(IntoElement::into_any_element),
                 tray: tray.map(IntoElement::into_any_element),
@@ -15214,7 +15283,6 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 drawn: HashSet::new(),
                 last: None,
                 timings: vec![],
-                keyboard_top: f32::MAX,
                 tells: false,
                 graph: None,
                 next_tidy_batch: 0,
@@ -16061,6 +16129,73 @@ mod switch_tests {
         assert_eq!(by_meaning(true, true, true, Some(mb(320)), None), ByMeaning::On, "unknown off the iPad");
         assert_eq!(by_meaning(true, false, false, Some(mb(320)), Some(mb(1))), ByMeaning::On, "a desktop's server is a program of its own");
     }
+
+    /// A transcript hit opens at the line saying what was searched for, not the passage's first: its words as they
+    /// read now first, else as they were heard; never a deleted or merged line; any case of ASCII letters; the first
+    /// line there when found by meaning alone; and no line, never a panic, for places the meeting no longer has.
+    #[test]
+    fn a_transcript_hit_opens_at_the_line_that_says_it() {
+        use super::said_line;
+        let lines: Vec<serde_json::Value> = [
+            serde_json::json!({ "text": "沿途提醒" }),
+            serde_json::json!({ "text": "带好水和雨衣" }),
+            serde_json::json!({ "text": "充电宝不用带", "deleted": true }),
+            serde_json::json!({ "text": "充电宝放车上", "mergedInto": "l9" }),
+            serde_json::json!({ "text": "别忘了 Power bank", "heard": { "text": "别忘了充电宝" } }),
+            serde_json::json!({ "text": "充电宝要充满" }),
+        ]
+        .into();
+        assert_eq!(said_line(&lines, 0, 5, "充电宝"), Some(5), "as it reads now, before as it was heard");
+        assert_eq!(said_line(&lines, 0, 4, " 充电宝 "), Some(4), "as it was heard; not the deleted or merged lines");
+        assert_eq!(said_line(&lines, 0, 5, "POWER BANK"), Some(4));
+        assert_eq!(said_line(&lines, 1, 5, "出门 power"), Some(4), "any word of it");
+        assert_eq!(said_line(&lines, 1, 5, "出发前的准备"), Some(1), "by meaning alone: the first line there");
+        assert_eq!(said_line(&lines, 0, 5, ""), Some(0));
+        assert_eq!(said_line(&lines, 2, 3, "充电宝"), None, "only gone lines");
+        assert_eq!(said_line(&lines, 4, 99, "充电宝"), Some(5), "a range past the end");
+        assert_eq!(said_line(&lines, 40, 60, "充电宝"), None);
+        assert_eq!(said_line(&lines, 5, 1, "充电宝"), None);
+        assert_eq!(said_line(&[], 0, 0, "充电宝"), None);
+        // All of it before a word of it: "API" on the first line does not win over "API 预案" on the fifth.
+        let lines: Vec<serde_json::Value> = ["API 已接入", "预案再议", "下周上线", "先测", "api 预案"].iter().map(|t| serde_json::json!({ "text": t })).collect();
+        assert_eq!(said_line(&lines, 0, 4, "API 预案"), Some(4));
+        let heard = vec![serde_json::json!({ "text": "API 已接入" }), serde_json::json!({ "text": "应急方案", "heard": { "text": "API 预案" } })];
+        assert_eq!(said_line(&heard, 0, 1, "API 预案"), Some(1), "all of it as heard before a word of it as it reads now");
+        assert_eq!(said_line(&lines, 0, 4, "API 方案"), Some(0), "no line with all of it: the first with a word of it");
+    }
+
+    /// New words in the search box drop what was found for the old and any answer still to come for them at once:
+    /// an answer to the old words arriving while typing pauses, or after the box is cleared or holds one character,
+    /// is not taken for the new; the same words again change nothing and ask nothing more.
+    #[test]
+    fn an_answer_to_old_words_is_not_taken_for_new_ones() {
+        use super::query_changed;
+        let (mut asked, mut hits, mut ticket) = (String::new(), vec![], 0u64);
+        assert!(query_changed(&mut asked, &mut hits, &mut ticket, "API"));
+        ticket += 1;
+        let sent = ticket;
+        hits.push(alcyo_search::service::Found { meeting: "m1".into(), title: "例会".into(), source: alcyo_search::Source::Transcript { first: 0, last: 1 }, text: "API 已接入".into(), score: 1.0 });
+        for text in ["API 预案", "", "A"] {
+            assert!(query_changed(&mut asked, &mut hits, &mut ticket, text));
+            assert!(hits.is_empty() && ticket != sent, "{text:?}: the answer for \"API\" is no longer taken");
+        }
+        let now = ticket;
+        assert!(!query_changed(&mut asked, &mut hits, &mut ticket, "A"));
+        assert_eq!(ticket, now, "the same words: nothing more");
+    }
+
+    /// The search box says what it finds: on the desktop, what was said, written or decided only while search by
+    /// meaning runs, else meeting names, which is all it then finds; on the iPad, what was said either way.
+    #[test]
+    fn the_search_box_says_what_it_finds() {
+        use super::search_hint;
+        assert_eq!(search_hint(false, true), "search-what-was-said");
+        assert_eq!(search_hint(false, false), "meeting-name");
+        assert_eq!((search_hint(true, true), search_hint(true, false)), ("home-search", "home-search"));
+        for key in ["search-what-was-said", "meeting-name", "home-search"] {
+            assert_ne!(crate::i18n::t(key), key, "{key}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -16201,6 +16336,31 @@ mod tests {
         assert_eq!(bar_y((20.0, 50.0), 52.0, top, floor), 80.0, "under it would start over the top bar");
         // A room shorter than the bar (a short window, the keyboard up): at its top, not over the top bar.
         assert_eq!(bar_y((100.0, 130.0), 72.0, top, 120.0), top);
+    }
+
+    /// The card a title, a formula or a note is written in keeps above what lies over a narrow window's foot (the
+    /// transcript's sheet, its keyboard in it, or the newest line) where it fits, as at 738 × 516 or 600 × 360 with
+    /// the newest line; where it cannot (600 × 360 with the sheet out), at the top, over as little of it as can be.
+    #[test]
+    fn the_card_written_in_keeps_above_the_sheet_or_the_newest_line() {
+        use super::ipad_card::compact_cover;
+        use super::{bar_y, IPAD_EDIT_H};
+        let (top, bar) = (76.0, 68.0);
+        let place = |h: f32, covered: f32, node: (f32, f32)| {
+            let cover_top = h - covered;
+            (bar_y(node, IPAD_EDIT_H, top, cover_top - 8.0), cover_top)
+        };
+        for (h, sheet, last, node) in [(516.0, Some(236.0), false, (160.0, 180.0)), (360.0, None, true, (150.0, 170.0)), (474.0, Some(200.0), false, (150.0, 172.0))] {
+            let (y, cover_top) = place(h, compact_cover(bar, sheet, last), node);
+            assert!(y >= top && y + IPAD_EDIT_H <= cover_top, "{h}: {y}..{} under {cover_top}", y + IPAD_EDIT_H);
+        }
+        // No room above the sheet: at the top, the sheet's grabber all it covers.
+        let (y, cover_top) = place(360.0, compact_cover(bar, Some(167.0), false), (150.0, 170.0));
+        assert_eq!(y, top);
+        assert!(y + IPAD_EDIT_H - cover_top < 8.0, "{y} over {cover_top}");
+        // The sheet out counts, not the newest line it puts away; nothing over the bar, only the bar.
+        assert_eq!(compact_cover(bar, Some(167.0), true), bar + 167.0);
+        assert_eq!(compact_cover(bar, None, false), bar);
     }
 
     /// The field is cleared and gives the board its keys back only when an edit was closed under it (another meeting
