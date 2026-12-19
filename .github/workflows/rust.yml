@@ -34,8 +34,8 @@
 # ends the run there. To tell why when none is found, the screen is also read as 64 x 40 cells of grey in ten steps
 # (first, after a minute, last), with its shares of white, dark and veil grey, and what the search for the dialog saw
 # (white rows, the white block's edges, the veil round it, why not): numbers only, of a synthetic first screen.
-# The import must start within a minute, say done, every line heard drawn and none failed, waiting or unheard, and the meeting unchanged for 20
-# seconds; then the window gets WM_DELETE_WINDOW and the program, its model server and all they started must be
+# The import must start within a minute, say done, every line heard drawn and none failed, waiting or unheard,
+# and the meeting unchanged for 20 seconds; then the window gets WM_DELETE_WINDOW and the program, its model server and all they started must be
 # gone. Started again with --open <the meeting>, closed the same way after 45 seconds, the meeting must be as it was
 # and its transcript to be seen beside the board.
 # Throughout: resident memory and CPU time of all of it, read once a second, under their limits; the run within its
