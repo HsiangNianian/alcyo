@@ -520,13 +520,13 @@ pub(super) fn words_found<'a>(lines: &[serde_json::Value], labels: impl IntoIter
     (line, node)
 }
 
-#[derive(Clone, PartialEq)]
 /// What was read of the open meeting's other pages (`cached`: its changes count, its page, whether they said it), if
 /// still so at `changes` and `page`; None to read them again.
 fn pages_said(cached: Option<(u64, usize, bool)>, changes: u64, page: usize) -> Option<bool> {
     cached.filter(|(at, on, _)| *at == changes && *on == page).map(|(.., said)| said)
 }
 
+#[derive(Clone, PartialEq)]
 struct WordSearchKey {
     query: String,
     root: PathBuf,
