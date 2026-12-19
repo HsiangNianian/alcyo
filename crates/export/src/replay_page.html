@@ -45,7 +45,8 @@ aside p{margin:2px 0}
 @media (max-width:800px){#app{grid-template:48px minmax(0,3fr) minmax(0,2fr)/minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--line)}#meta{display:none}}
 @media (max-width:600px){#bar{flex-wrap:wrap;row-gap:4px}#seek{order:-1;flex:1 0 100%}#time{margin-right:auto}}
 @media (pointer:coarse){#bar button{min-height:44px;min-width:44px}#seek{height:44px}}
-@media (pointer:coarse){#look{min-height:44px}}
+@media (pointer:coarse){#look,#pages button{min-height:44px}}
+@media (max-width:480px){header{padding:0 8px;gap:6px}#pages{max-width:34%}#pages button{min-height:44px}#look{padding:2px 8px}#bar{padding:8px;column-gap:6px}#bar button{padding:2px 6px}}
 </style>
 </head>
 <body>

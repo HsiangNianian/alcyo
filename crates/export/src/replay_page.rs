@@ -827,6 +827,21 @@ mod tests {
         assert!(!look.contains("querySelector") && !pieces.contains("querySelector"), "only the new pieces are measured");
     }
 
+    /// On a narrow screen the header leaves the title room beside the boards and the follow button, the boards' row
+    /// scrolling within a third of it, every button there 44 px tall; and the bar's second row holds "Step 169 of 169"
+    /// with its buttons, so stepping on does not wrap it and move the board. The desktop's rules stay as they were.
+    #[test]
+    fn the_narrow_header_and_bar_leave_room_and_do_not_jump() {
+        let narrow = "@media (max-width:480px){header{padding:0 8px;gap:6px}#pages{max-width:34%}#pages button{min-height:44px}#look{padding:2px 8px}#bar{padding:8px;column-gap:6px}#bar button{padding:2px 6px}}";
+        assert!(TEMPLATE.contains(narrow));
+        assert!(TEMPLATE.contains("@media (pointer:coarse){#look,#pages button{min-height:44px}}"));
+        assert!(TEMPLATE.contains("@media (pointer:coarse){#bar button{min-height:44px;min-width:44px}#seek{height:44px}}"), "44 px on touch, as before");
+        assert!(TEMPLATE.contains("@media (max-width:600px){#bar{flex-wrap:wrap;row-gap:4px}"), "a long time still wraps");
+        for rule in ["header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 16px;", "#pages{margin-left:auto;display:flex;gap:4px;overflow-x:auto;flex-shrink:0;max-width:50%}", "#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;"] {
+            assert!(TEMPLATE.contains(rule), "the desktop's: {rule}");
+        }
+    }
+
     #[test]
     fn a_moved_word_is_stored_once_and_put_down_twice() {
         let board = board_data(&moving_page(), &mut glyphs(), None);
