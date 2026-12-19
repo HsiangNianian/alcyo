@@ -15,7 +15,12 @@
 //! Formula button's field opened (the keyboard up, the card and its check on screen above it), `30 \times 4 + 40 =
 //! \boxed{160}` typed and put there by Return, the one formula read back from the board under the topic, and one undo;
 //! last, the field opened again, a composition left unfinished in it, and a new meeting started: nothing put in either,
-//! the field emptied of it, and the keys back with the board.
+//! the field emptied of it, and the keys back with the board. Then a note from the circle card, in that new meeting:
+//! two made-up top-level topics put on the board and both circled, the card's Note taken as its button takes it
+//! (`ipad_note_tapped`, called here, no tap made up): only its field opens, for the first of the two, the board as it
+//! was; made-up words with 删除 and brackets typed, nothing put there; cancelled as Escape cancels it, nothing left;
+//! Note again, the words typed and put there by Return: one note (`K`) under the first alone, as typed, and one undo;
+//! last, Note again, a composition left in it, and a new meeting: nothing put in either.
 //! Everything typed, Return included,
 //! goes in as the software keyboard's Chinese input gives it: to UIKit's first responder, through its UITextInput,
 //! marked text (`setMarkedText:selectedRange:`) and then the text (`insertText:`), and Return as `insertText:` of a
@@ -60,14 +65,16 @@ const SHOT_WAIT: Duration = Duration::from_secs(210);
 /// 50336887296). Past this it looks anyway and the check fails as it reads: waiting is never counted as passing.
 const KEYBOARD_WAIT: Duration = Duration::from_secs(15);
 /// The looks, each with its screenshot, in order: the workflow and the summary count them.
-const SHOTS: usize = 23;
+const SHOTS: usize = 28;
 /// The checks besides the screenshots: twelve of the circle made one topic and undone, four of the rename, four of
 /// the typing through UIKit (02, 03, 05, 06), three of the name typed again (06b, 06c), and four of the alert opened
 /// with no name (09, 10, cancelled), and eight of two titles made one ([`TWO`]: on the board, the preview, made,
 /// undone), and nineteen of the formula (selected, its bar, the field, typed, put there and its bar gone, undone,
 /// opened again, a composition left, and the meeting changed: nothing put anywhere, no card, the field emptied and
-/// the board given the keys).
-const CHECKS: usize = 54;
+/// the board given the keys), and eighteen of the note from the circle card (the two circled; its field, typed,
+/// cancelled, opened again, put there as one note and its card gone, undone, a composition left, and the meeting
+/// changed: nothing put anywhere, the field emptied and the board given the keys).
+const CHECKS: usize = 72;
 
 /// Whether the workflow has taken `shot`: it leaves `shot-<name>` in the check's data folder once the picture is
 /// saved. Without the folder (not the workflow), only the wait.
@@ -96,6 +103,10 @@ const TWO_NAME: &str = "本月清单";
 const FORMULA: &str = r"30 \times 4 + 40 = \boxed{160}";
 /// The rows the alert lays out at first (ipad_join's OUTLINE_PAGE): the preview's seventeen are all laid out.
 const OUTLINE_FIRST: usize = 200;
+/// Two made-up top-level topics a note is asked for over, both circled: it goes under the first.
+const NOTED: [&str; 2] = ["示例经费", "示例采集"];
+/// Made-up words for the note, typed as they are: a command word and brackets in them, which are only words.
+const NOTE: &str = "预算明天下午定（不要删除）";
 
 fn on() -> bool {
     std::env::var("ALCYO_QA_KEYBOARD").is_ok_and(|v| v == "1")
@@ -397,6 +408,20 @@ impl Workbench {
         inside
     }
 
+    /// The two topics a note is asked for over, as the board has them, in [`NOTED`]'s order.
+    fn qa_noted(&self) -> Vec<String> {
+        NOTED.iter().filter_map(|t| self.live.graph.nodes.iter().find(|n| n.label == *t && n.parent.is_none()).map(|n| n.id.clone())).collect()
+    }
+
+    /// A note from the circle card being written for the first of the two: its edit open, by that topic, selected,
+    /// and the circle card away while it is (as `ipad_circle_card` puts it away).
+    fn qa_note_open(&self) -> bool {
+        let first = self.qa_noted().first().cloned();
+        let ink = self.ink.borrow();
+        let target = self.note_under.as_ref().map(|(m, p, t)| (m.as_str(), *p, t.clone()));
+        first.is_some() && target == Some((self.live.id(), self.live.page(), first.clone().unwrap_or_default())) && ink.editing && ink.selected == first && self.formula_under.is_none()
+    }
+
     /// The notes' ids, as the board has them.
     fn qa_notes(&self) -> Vec<String> {
         NOTES.iter().filter_map(|label| self.live.graph.nodes.iter().find(|n| n.label == *label).map(|n| n.id.clone())).collect()
@@ -440,7 +465,7 @@ impl Workbench {
         let mut check = CHECK.lock().expect("qa lock");
         let now = Instant::now();
         let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None, left: None });
-        if check.step >= 50 {
+        if check.step >= 65 {
             return;
         }
         window.request_animation_frame();
@@ -467,7 +492,7 @@ impl Workbench {
         let focused = self.qa_focused(window, cx);
         // The two looks the keyboard is asked for at: wait for it, up to KEYBOARD_WAIT from the step, and say how long
         // it took past SETTLE, and what was read first, when it was not up at once.
-        if matches!(check.step, 3 | 9 | 15 | 23 | 36 | 44) {
+        if matches!(check.step, 3 | 9 | 15 | 23 | 36 | 44 | 50 | 55) {
             let first = *check.first_ime.get_or_insert(ime);
             let waited = now - check.last;
             if ime <= 0.0 && waited < KEYBOARD_WAIT {
@@ -480,7 +505,7 @@ impl Workbench {
             check.first_ime = None;
         }
         // The alert a request named: the keyboard going, waited for as its coming is; never counted as gone unless read so.
-        if matches!(check.step, 13 | 28 | 40) && ime > 0.0 && now - check.last < KEYBOARD_WAIT {
+        if matches!(check.step, 13 | 28 | 40 | 57) && ime > 0.0 && now - check.last < KEYBOARD_WAIT {
             return;
         }
         // Every look has the window, the keyboard and the focus as they are, and names the screenshot to take of it.
@@ -775,6 +800,93 @@ impl Workbench {
                 ok(check, "changed: no card left open over the new meeting", !self.ink.borrow().editing);
                 ok(check, "changed: the formula's target and what was typed for it gone, nothing still composing", self.formula_under.is_none() && self.label_input.read(cx).value().is_empty() && !composing);
                 ok(check, "changed: the board has the keys, not the field left behind", focused == "board");
+            }
+            // Two made-up topics in the new meeting, put on the board as an edit puts them, both circled; the card's
+            // Note as its button takes it (`ipad_note_tapped`, called here: no tap made up), with what the card has.
+            49 => {
+                let mut graph = self.live.graph.clone();
+                let ops: String = NOTED.iter().map(|t| format!("T 「{t}」\n")).collect();
+                graph.apply(&parse_ops(&ops));
+                self.session().set_graph(graph.clone());
+                self.board_edited(graph, cx);
+                let ids = self.qa_noted();
+                ok(check, "note: two made-up topics on the board, both circled", ids.len() == NOTED.len());
+                self.ink.borrow_mut().pointed = ids;
+                check.before_join = Some(self.live.graph.clone());
+                check.asked_before = self.lasso_seq;
+                let ids = self.ink.borrow().pointed.clone();
+                self.ipad_note_tapped(&ids, window, cx);
+            }
+            50 => {
+                look(check, "note field", "21-note-field");
+                ok(check, "note: only its field, for the first circled, focused with the keyboard, empty, the circle card away, nothing added", self.qa_note_open() && ime > 0.0 && focused == "label" && self.label_input.read(cx).value().is_empty() && check.before_join.as_ref() == Some(&self.live.graph));
+                ok(check, "note: the card and its check wholly on screen, above the keyboard", self.qa_bar(w, h, ime));
+            }
+            51 => type_keys(vec![Key::SelectAll, Key::Mark("yusuan"), Key::Insert(NOTE)]),
+            52 => {
+                look(check, "note typed", "22-note-typed");
+                ok(check, "22 typed through UIKit: the note composed and committed", typed("22"));
+                ok(check, "note: in the field as typed, the keyboard up, nothing added, no model asked", self.label_input.read(cx).value().to_string() == NOTE && focused == "label" && ime > 0.0 && self.qa_note_open() && check.before_join.as_ref() == Some(&self.live.graph) && self.lasso_seq == check.asked_before);
+                ok(check, "note typed: the card and its check still on screen, above the keyboard", self.qa_bar(w, h, ime));
+            }
+            // Cancelled as Escape cancels it.
+            53 => {
+                self.finish_label(false, window, cx);
+                ok(check, "note cancelled: nothing added, the field emptied, no target, the card closed, the board has the keys", check.before_join.as_ref() == Some(&self.live.graph) && self.note_under.is_none() && !self.ink.borrow().editing && self.label_input.read(cx).value().is_empty() && self.focus.is_focused(window));
+                ok(check, "note cancelled: the two still circled for the next, nothing selected", self.ink.borrow().pointed == self.qa_noted() && self.ink.borrow().selected.is_none());
+            }
+            // Note again, as its button takes it: it opens again (once, a second did nothing).
+            54 => {
+                let ids = self.ink.borrow().pointed.clone();
+                self.ipad_note_tapped(&ids, window, cx);
+            }
+            55 => {
+                look(check, "note field again", "23-note-again");
+                ok(check, "note again: its field open for the first, focused with the keyboard, empty, nothing added", self.qa_note_open() && ime > 0.0 && focused == "label" && self.label_input.read(cx).value().is_empty() && check.before_join.as_ref() == Some(&self.live.graph));
+            }
+            // The words typed again and put there by Return, as the keyboard gives them.
+            56 => type_keys(vec![Key::SelectAll, Key::Mark("yusuan"), Key::Insert(NOTE), Key::Insert("\n")]),
+            57 => {
+                look(check, "note added", "24-note-added");
+                ok(check, "24 typed through UIKit: the note composed and committed, then Return", typed("24"));
+                let graph = &self.live.graph;
+                let ids = self.qa_noted();
+                let before = check.before_join.as_ref().map_or(0, |g| g.nodes.len());
+                let notes: Vec<&alcyo_board::graph::Node> = graph.nodes.iter().filter(|n| n.kind == Kind::Note).collect();
+                println!("{}", serde_json::json!({ "qa_keyboard": "note saved", "nodes_before": before, "nodes_after": graph.nodes.len(), "notes": notes.iter().map(|n| serde_json::json!({ "id": n.id, "parent": n.parent, "label": n.label })).collect::<Vec<_>>(), "circled": ids }));
+                let rest_same = check.before_join.as_ref().is_some_and(|g| g.nodes.iter().all(|n| graph.nodes.iter().any(|m| m.id == n.id && m.label == n.label && m.parent == n.parent && m.kind == n.kind && m.marks == n.marks)));
+                ok(check, "note: one K under the first circled alone, as typed, every other node as it was, no model asked", graph.nodes.len() == before + 1 && notes.len() == 1 && notes[0].label == NOTE && ids.first().is_some_and(|f| notes[0].parent.as_deref() == Some(f.as_str())) && rest_same && self.lasso_seq == check.asked_before);
+                ok(check, "note: the card closed, its field emptied, no target, the board has the keys", !self.ink.borrow().editing && self.note_under.is_none() && self.label_input.read(cx).value().is_empty() && focused == "board");
+                ok(check, "note: nothing selected, no bar over it, the circle gone", self.ink.borrow().selected.is_none() && self.ink.borrow().toolbar_at().is_none() && self.ink.borrow().pointed.is_empty());
+            }
+            58 => self.step(false, cx),
+            59 => ok(check, "note: one undo gives back the board as it was", check.before_join.as_ref() == Some(&self.live.graph)),
+            // Circled again and Note again, to leave a composition in it.
+            60 => {
+                let ids = self.qa_noted();
+                self.ink.borrow_mut().pointed = ids.clone();
+                self.ipad_note_tapped(&ids, window, cx);
+            }
+            61 => type_keys(vec![Key::SelectAll, Key::Mark("yusuan")]),
+            // A new meeting, as its button starts it, the composition still in the field.
+            62 => {
+                ok(check, "note composing: a composition shown, its field open, nothing added", typed("note composing") && TYPING.lock().expect("typing lock").as_ref().is_some_and(|t| t.marked == Some(true)) && self.qa_note_open() && check.before_join.as_ref() == Some(&self.live.graph));
+                check.left = Some((self.live.id().to_string(), self.live.graph.clone()));
+                self.new_meeting(cx);
+            }
+            63 => {
+                look(check, "meeting changed while writing a note", "25-note-switched");
+                let left = check.left.clone();
+                let composing = {
+                    use gpui_kit::EntityInputHandler as _;
+                    self.label_input.update(cx, |state, cx| state.marked_text_range(window, cx).is_some())
+                };
+                let none_here = !self.live.graph.nodes.iter().any(|n| n.kind == Kind::Note || n.label.contains("yusuan") || n.label == NOTE || NOTED.contains(&n.label.as_str()));
+                println!("{}", serde_json::json!({ "qa_keyboard": "after the note's change", "left": left.as_ref().map(|(id, _)| id), "now": self.live.id(), "nodes_now": self.live.graph.nodes.len(), "note_under": self.note_under.as_ref().map(|(m, p, t)| format!("{m} {p} {t}")), "field": self.label_input.read(cx).value().to_string(), "composing": composing, "editing": self.ink.borrow().editing }));
+                let left_ok = left.is_some_and(|(id, g)| id != self.live.id() && check.before_join.as_ref() == Some(&g));
+                ok(check, "note changed: another meeting, nothing put in it, the one left as before the note was opened", left_ok && none_here);
+                ok(check, "note changed: no card open, the note's target and what was typed gone, nothing composing", !self.ink.borrow().editing && self.note_under.is_none() && self.label_input.read(cx).value().is_empty() && !composing);
+                ok(check, "note changed: the board has the keys, not the field left behind", focused == "board");
             }
             // Every step and screenshot counted: any one not verified, or the window not in landscape, and so is all.
             _ => {

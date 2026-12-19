@@ -1016,13 +1016,7 @@ impl Workbench {
                     })))
                     .child(button("ipad-circle-note", "transcript", t("ipad-note"), false).on_click(cx.listener({
                         let ids = ids.clone();
-                        // Only a draft: the note is written in the field and put there by its check or Return, under
-                        // the first thing circled; nothing is on the board before.
-                        move |this, _, window, cx| {
-                            let Some(first) = ids.first().cloned() else { return };
-                            this.lasso = None;
-                            this.start_note(&first, window, cx);
-                        }
+                        move |this, _, window, cx| this.ipad_note_tapped(&ids, window, cx)
                     })))
                     .child(button("ipad-circle-board", "crop", t("ipad-new-board"), false).on_click(cx.listener({
                         let ids = ids.clone();
@@ -1456,6 +1450,15 @@ impl Workbench {
 }
 
 impl Workbench {
+    /// The circle card's Note, as its button takes it (on this QA branch, also called by the keyboard check as the
+    /// button would, no tap made up): only a draft. The note is written in the field and put there by its check or
+    /// Return, under the first thing circled (`ids`, as the card has them); nothing is on the board before.
+    pub(super) fn ipad_note_tapped(&mut self, ids: &[String], window: &mut Window, cx: &mut Context<Self>) {
+        let Some(first) = ids.first().cloned() else { return };
+        self.lasso = None;
+        self.start_note(&first, window, cx);
+    }
+
     /// Whether a note asked for on the circle card is being written: its edit still open, not one closed with its
     /// board.
     fn writing_note(&self) -> bool {
