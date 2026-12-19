@@ -463,7 +463,7 @@ topic-decision = 決定
 api-key = APIキー
 list-separator = 、
 heard-in-ms = { $ms } ms で認識
-drawn-in-ms = { $ms } ms でボードに描画
+board-model-in-ms = ボードモデル { $ms } ms
 connected-in-ms = { $ms } ms で接続しました
 name-is-ready = { $name } の準備ができました。
 downloading-the-model-percent = モデルをダウンロード中 { $percent }%
@@ -854,8 +854,8 @@ board-model-did-not-start = ボードモデルを起動できませんでした
 open-board-model-settings = ボードモデルの設定
 
 # A line asked for by hand that put nothing new on the board (app.rs)
-nothing-new-to-draw-from-line = この行から新しく描く内容はありません
-line-already-on-the-board = すでにボードにあります
+line-board-unchanged-said = ボードは変わりません。発言は文字起こしにあります
+line-board-unchanged = ボードは変わりません
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = 聞き取るには、先に音声パックが必要です。

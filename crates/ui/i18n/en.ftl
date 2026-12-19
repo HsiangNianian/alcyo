@@ -598,7 +598,7 @@ topic-background = Background
 topic-options = Options
 topic-decision = Decision
 heard-in-ms = Heard in { $ms } ms
-drawn-in-ms = drawn in { $ms } ms
+board-model-in-ms = Board model { $ms } ms
 connected-in-ms = Connected in { $ms } ms
 name-is-ready = { $name } is ready.
 downloading-the-model-percent = Downloading the search model { $percent }%
@@ -1813,8 +1813,8 @@ model-download-failed = The download didn’t finish. What was downloaded is kep
 open-board-model-settings = Board model settings
 
 # A line asked for by hand that put nothing new on the board (app.rs)
-nothing-new-to-draw-from-line = Nothing new to draw from this line
-line-already-on-the-board = Already on the board
+line-board-unchanged-said = Board unchanged; the line is in the transcript
+line-board-unchanged = Board unchanged
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Listening needs a voice pack first: the voice pack hears what is said, the board model draws it.

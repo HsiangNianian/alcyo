@@ -463,7 +463,7 @@ topic-decision = Decisione
 api-key = Chiave API
 list-separator = {"; "}
 heard-in-ms = Ascoltato in { $ms } ms
-drawn-in-ms = disegnato in { $ms } ms
+board-model-in-ms = Modello della lavagna { $ms } ms
 connected-in-ms = Connesso in { $ms } ms
 name-is-ready = { $name } è pronto.
 downloading-the-model-percent = Download del modello { $percent }%
@@ -955,8 +955,8 @@ board-model-did-not-start = Il modello per la lavagna non si è avviato
 open-board-model-settings = Impostazioni del modello per la lavagna
 
 # A line asked for by hand that put nothing new on the board (app.rs)
-nothing-new-to-draw-from-line = Niente di nuovo da disegnare da questa riga
-line-already-on-the-board = Già sulla lavagna
+line-board-unchanged-said = Lavagna invariata; la frase è nella trascrizione
+line-board-unchanged = Lavagna invariata
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Per ascoltare serve prima un pacchetto vocale.

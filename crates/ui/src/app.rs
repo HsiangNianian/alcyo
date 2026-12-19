@@ -3854,23 +3854,24 @@ fn line_failure(message: &str) -> LineFailure {
 }
 
 /// Why a line asked for by hand put nothing new on the board, said lightly under it: the board stays as it was, and
-/// without a word it read as if nothing had happened (blank.png).
+/// without a word it read as if nothing had happened (blank.png). Said as it is, the board unchanged: not that what
+/// the line says is on it, which an empty answer or an unchanged board does not show.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum DrewNothing {
-    /// The model gave nothing to draw for it, or only what was there already, which is left out.
+    /// The model gave nothing to draw for it ("-", or nothing at all): the line is kept in the transcript.
     NothingNew,
-    /// It answered, but the board came out the same: what the line says is there already.
-    AlreadyThere,
+    /// It answered, but the board came out the same.
+    Unchanged,
 }
 
 impl DrewNothing {
     /// What an answer to a line came to: `ops` as the model's operations reached the window, and whether the board
     /// they made differs from the one before.
     fn of(ops: &str, changed: bool) -> Option<DrewNothing> {
-        if ops.trim().is_empty() {
+        if ops.lines().all(|l| matches!(l.trim(), "" | "-")) {
             Some(DrewNothing::NothingNew)
         } else if !changed {
-            Some(DrewNothing::AlreadyThere)
+            Some(DrewNothing::Unchanged)
         } else {
             None
         }
@@ -3878,8 +3879,8 @@ impl DrewNothing {
 
     fn text(self) -> &'static str {
         match self {
-            DrewNothing::NothingNew => t("nothing-new-to-draw-from-line"),
-            DrewNothing::AlreadyThere => t("line-already-on-the-board"),
+            DrewNothing::NothingNew => t("line-board-unchanged-said"),
+            DrewNothing::Unchanged => t("line-board-unchanged"),
         }
     }
 }
@@ -3939,14 +3940,15 @@ fn line_note(line: &serde_json::Value, model_loading: bool) -> String {
     }
 }
 
-/// How long hearing and drawing a line took, for whoever hovers to ask.
+/// How long hearing a line and the board model's answer to it took, for whoever hovers to ask: the model's time,
+/// whatever it came to, not that anything was drawn.
 fn line_timing(line: &serde_json::Value) -> Option<String> {
     let mut parts = vec![];
     if let Some(ms) = line["heard"]["asrMs"].as_u64() {
         parts.push(ta!("heard-in-ms", ms = ms));
     }
     if let Some(ms) = line["ms"].as_u64().filter(|ms| *ms > 0) {
-        parts.push(ta!("drawn-in-ms", ms = ms));
+        parts.push(ta!("board-model-in-ms", ms = ms));
     }
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
@@ -16866,7 +16868,12 @@ mod tests {
         use super::{AskedByHand, DrewNothing};
         assert_eq!(DrewNothing::of("", true), Some(DrewNothing::NothingNew), "the model gave nothing, or only what was there");
         assert_eq!(DrewNothing::of("  \n", false), Some(DrewNothing::NothingNew));
-        assert_eq!(DrewNothing::of("T 「Beta」", false), Some(DrewNothing::AlreadyThere), "answered, the board the same");
+        assert_eq!(DrewNothing::of("-", false), Some(DrewNothing::NothingNew), "a \"-\" answer drew nothing: not \"already there\"");
+        assert_eq!(DrewNothing::of(" - \n", false), Some(DrewNothing::NothingNew));
+        assert_eq!(DrewNothing::of("T 「Beta」", false), Some(DrewNothing::Unchanged), "answered, the board the same");
+        assert_eq!(DrewNothing::NothingNew.text(), crate::i18n::t("line-board-unchanged-said"));
+        assert_eq!(DrewNothing::Unchanged.text(), crate::i18n::t("line-board-unchanged"));
+        assert_eq!(super::line_timing(&serde_json::json!({ "ms": 675 })), Some(ta!("board-model-in-ms", ms = 675)));
         assert_eq!(DrewNothing::of("T 「Beta」", true), None, "drawn: nothing to say");
         let mut asked = AskedByHand::default();
         let some = |id: &str| Some(id.to_string());
@@ -16880,7 +16887,7 @@ mod tests {
         assert_eq!(asked.note("m1", "L1"), Some(DrewNothing::NothingNew));
         assert_eq!(asked.note("m2", "L1"), None, "line ids are the meeting's own");
         // Asked once: a later answer for the same id is someone else's line.
-        asked.answered("m1", &[some("L1")], Some(DrewNothing::AlreadyThere));
+        asked.answered("m1", &[some("L1")], Some(DrewNothing::Unchanged));
         assert_eq!(asked.note("m1", "L1"), Some(DrewNothing::NothingNew));
         // A failure is said on the line instead; asked again, the old note goes until the new answer.
         asked.failed("m1", &[some("L2")]);

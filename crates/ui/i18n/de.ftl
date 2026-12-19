@@ -463,7 +463,7 @@ topic-decision = Entscheidung
 api-key = API-Schlüssel
 list-separator = {"; "}
 heard-in-ms = In { $ms } ms gehört
-drawn-in-ms = In { $ms } ms gezeichnet
+board-model-in-ms = Tafelmodell { $ms } ms
 connected-in-ms = In { $ms } ms verbunden
 name-is-ready = { $name } ist bereit.
 downloading-the-model-percent = Modell wird heruntergeladen: { $percent }%
@@ -958,8 +958,8 @@ board-model-did-not-start = Das Tafelmodell ist nicht gestartet
 open-board-model-settings = Tafelmodell-Einstellungen
 
 # A line asked for by hand that put nothing new on the board (app.rs)
-nothing-new-to-draw-from-line = Aus dieser Zeile gibt es nichts Neues zu zeichnen
-line-already-on-the-board = Steht schon auf der Tafel
+line-board-unchanged-said = Tafel unverändert, die Zeile steht in der Mitschrift
+line-board-unchanged = Tafel unverändert
 
 # The empty board, when no voice pack is here yet (app.rs)
 vp-listen-needs-pack = Zum Zuhören wird zuerst ein Sprachpaket benötigt.
