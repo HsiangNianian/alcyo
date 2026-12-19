@@ -7965,7 +7965,7 @@ impl Workbench {
             return;
         }
         if let Some(id) = id.filter(|_| keep && !label.is_empty()) {
-            self.edit_board(&[Op::R(Ref::Id(id), label)], cx);
+            self.edit_board(&[Op::Spelled(Ref::Id(id), label)], cx);
         }
         window.focus(&self.focus, cx);
         cx.notify();

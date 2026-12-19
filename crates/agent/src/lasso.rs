@@ -232,7 +232,7 @@ fn allowed(ops: Vec<Op>, pointed: &[String]) -> Vec<Op> {
         .filter(|op| match op {
             Op::M(r, mark, _) => circled(r) && MARKS.contains(&mark.as_str()),
             Op::G(_, refs) => !refs.is_empty() && refs.iter().all(circled),
-            Op::K(r, _) | Op::D(r) | Op::R(r, _) | Op::A(r, _) => circled(r),
+            Op::K(r, _) | Op::D(r) | Op::R(r, _) | Op::Spelled(r, _) | Op::A(r, _) => circled(r),
             Op::I(r, icon) => circled(r) && ICONS.contains(&icon.as_str()),
             _ => false,
         })
