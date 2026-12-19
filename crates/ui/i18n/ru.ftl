@@ -172,7 +172,8 @@ sentence = Предложение
 block = Блок
 change-the-words = Изменить слова
 add-a-formula = Добавить формулу ниже
-formula-example = напр. 30 \times 2 = 60 · \boxed{"{"}160{"}"} · \revise{"{"}старое{"}"}{"{"}новое{"}"}
+formula = Формула
+formula-example = напр. 3 \times 4 = \boxed{"{"}12{"}"}
 remove-with-what-hangs-under = Удалить вместе с тем, что под ним
 sample-not-saved = Пример, не сохраняется
 view-only = Только просмотр

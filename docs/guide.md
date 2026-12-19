@@ -92,6 +92,10 @@ Nothing typed takes effect by itself: tap **Preview** to see what “This will:�
 
 **Recording (WAV).** A meeting keeps its recording only if **Settings › Speech › Keep the sound with the meeting** was on while it ran. Once listening stops and the recording is saved, **Recording (WAV)** is offered in Export. If it was off, that row says why.
 
+## Formulas
+
+Select a topic, an item or a box on the board (on the iPad, take the **Hand** on the pen rail, then tap it) and tap **Formula** in the bar that appears; where the board is narrow it is **∑**, with the same tooltip. Type the formula in the field, for example `3 \times 4 = \boxed{12}`, and press Return (on the iPad, the check) to write it under what you selected; one **Undo** takes it back. Esc, an empty field, or tapping elsewhere adds nothing. Three commands are drawn: `\times` between two numbers, `\boxed{12}` (a box round it) and `\revise{old}{new}` (the old words struck out, the new after them). To write words beside them, put the formula in `$…$`, as in `Total $\boxed{160}$ yuan`. Anything else, an unknown command included, is written exactly as typed. PNG, SVG and PDF show the formula as drawn; Markdown keeps `$…$` for numbers multiplied or boxed, and writes the rest readably, a revision with its old words struck out.
+
 ## Crop, inbox and mark
 
 **Crop.** On an imported page, click **Crop** in the same tool bar and drag a box over the part you want: a figure, a few table rows, a paragraph. It becomes a card beside the page, showing that part of the picture and carrying the text printed in it, so the model can read it and draw lines to it. Select the card to see where it was cut from, and drag it to put it anywhere on the board; it stays where you drop it, and only that card moves. Every export shows the card with its picture: SVG, PNG and PDF as it is, the GIF, video and replay page from the moment it was cut. Undo removes it; `Esc` or the same button stops cropping. The board model crops too: say "pull table 4 out" or "clip these two rows so we can compare them" and it cuts that block, or just the lines you quote, into a card.

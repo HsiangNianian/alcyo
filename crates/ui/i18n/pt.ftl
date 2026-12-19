@@ -172,7 +172,8 @@ sentence = Frase
 block = Bloco
 change-the-words = Alterar as palavras
 add-a-formula = Adicionar uma fórmula abaixo
-formula-example = ex. 30 \times 2 = 60 · \boxed{"{"}160{"}"} · \revise{"{"}antigo{"}"}{"{"}novo{"}"}
+formula = Fórmula
+formula-example = ex. 3 \times 4 = \boxed{"{"}12{"}"}
 remove-with-what-hangs-under = Remover, com o que está abaixo dele
 sample-not-saved = Exemplo, não salvo
 view-only = Somente leitura

@@ -172,7 +172,8 @@ sentence = 문장
 block = 블록
 change-the-words = 글자 바꾸기
 add-a-formula = 아래에 수식 추가
-formula-example = 예: 30 \times 2 = 60 · \boxed{"{"}160{"}"} · \revise{"{"}이전{"}"}{"{"}새{"}"}
+formula = 수식
+formula-example = 예: 3 \times 4 = \boxed{"{"}12{"}"}
 remove-with-what-hangs-under = 삭제(아래에 달린 항목 포함)
 sample-not-saved = 샘플, 저장 안 됨
 view-only = 읽기 전용

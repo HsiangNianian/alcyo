@@ -426,8 +426,38 @@ const TOOLBAR_W_EDIT: f32 = 72.0;
 const TOOLBAR_W_OPEN: f32 = 64.0;
 /// The bar while a label is being rewritten.
 const TOOLBAR_W_EDITING: f32 = 300.0;
-/// A topic, an item or a box also offers to add a formula under it.
-const TOOLBAR_W_FORMULA: f32 = 32.0;
+/// A topic, an item or a box also offers to add a formula under it, by name ("Formula")…
+const TOOLBAR_W_FORMULA: f32 = 84.0;
+/// …or, where the board is too narrow for that, by a ∑.
+const TOOLBAR_W_FORMULA_NARROW: f32 = 44.0;
+
+/// How the selection's bar offers a formula: by name, by ∑ where the board is narrower, or not at all where even
+/// that would push the bar's other buttons off the board.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum FormulaOffer {
+    Named,
+    Sigma,
+    None,
+}
+
+impl FormulaOffer {
+    /// For a node that takes one (`takes`), with `room` across the board and `rest` taken by the bar's other buttons.
+    fn fitting(takes: bool, room: f32, rest: f32) -> Self {
+        match takes {
+            true if rest + TOOLBAR_W_FORMULA <= room => Self::Named,
+            true if rest + TOOLBAR_W_FORMULA_NARROW <= room => Self::Sigma,
+            _ => Self::None,
+        }
+    }
+
+    fn width(self) -> f32 {
+        match self {
+            Self::Named => TOOLBAR_W_FORMULA,
+            Self::Sigma => TOOLBAR_W_FORMULA_NARROW,
+            Self::None => 0.0,
+        }
+    }
+}
 const PREPARING_PAGE_AFTER: Duration = Duration::from_secs(5);
 /// How much of the progress bar is estimated, ahead of the part that counts real tokens.
 const ESTIMATED_SHARE: f32 = 0.7;
@@ -1437,17 +1467,29 @@ impl Ink {
         // at the bottom, short of its margin.
         let floor = h - (self.insets[3] - BOARD_MARGIN).max(TOOLS_H + TOOLS_GAP);
         let y = if below + TOOLBAR_H > floor { above } else { below };
-        // Imported text also offers how much to mark, which makes the bar wider.
-        let has_text = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| &n.id == id)).is_some_and(|n| !n.rows().is_empty());
-        let raised = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| &n.id == id)).is_some_and(|n| by_of_node(n).is_some());
-        let fixed = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| &n.id == id)).is_some_and(|n| n.kind == Kind::Region);
-        let opens = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| &n.id == id)).is_some_and(|n| n.opens().is_some());
-        let formula = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| &n.id == id)).is_some_and(takes_formula);
+        let rest = self.bar_rest(id);
         let width = match self.editing {
             true => TOOLBAR_W_EDITING,
-            false => (if has_text { TOOLBAR_W_WITH_UNITS } else { TOOLBAR_W }) + if raised { TOOLBAR_W_SPEAKER } else { 0.0 } + if fixed { 0.0 } else { TOOLBAR_W_EDIT } + if opens { TOOLBAR_W_OPEN } else { 0.0 } + if formula { TOOLBAR_W_FORMULA } else { 0.0 },
+            false => rest + self.formula_offer_for(id, rest).width(),
         };
         Some((x.clamp(8.0, (w - width - 8.0).max(8.0)), y.clamp(8.0, (floor - TOOLBAR_H - 8.0).max(8.0))))
+    }
+
+    /// How the selection's bar offers a formula for `id`, its other buttons taking `rest`, on the board as wide as now.
+    fn formula_offer_for(&self, id: &str, rest: f32) -> FormulaOffer {
+        let takes = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| n.id == id)).is_some_and(takes_formula);
+        FormulaOffer::fitting(takes, f32::from(self.canvas.size.width) - 16.0, rest)
+    }
+
+    /// The bar's width for `id` without the formula's button. Imported text also offers how much to mark, which makes
+    /// the bar wider.
+    fn bar_rest(&self, id: &str) -> f32 {
+        let node = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| n.id == id));
+        let has_text = node.is_some_and(|n| !n.rows().is_empty());
+        let raised = node.is_some_and(|n| by_of_node(n).is_some());
+        let fixed = node.is_some_and(|n| n.kind == Kind::Region);
+        let opens = node.is_some_and(|n| n.opens().is_some());
+        (if has_text { TOOLBAR_W_WITH_UNITS } else { TOOLBAR_W }) + if raised { TOOLBAR_W_SPEAKER } else { 0.0 } + if fixed { 0.0 } else { TOOLBAR_W_EDIT } + if opens { TOOLBAR_W_OPEN } else { 0.0 }
     }
 
     /// Draw what is on the board again, in the palette now in use.
@@ -1487,6 +1529,9 @@ impl Ink {
         self.laid = None;
         self.live = 0.0;
         self.selected = None;
+        // A label or formula being written was for the board before: its field goes with the selection, and
+        // nothing typed in it is put anywhere.
+        self.editing = false;
         self.hints = None;
         self.view = None;
         self.reading = false;
@@ -11718,7 +11763,10 @@ impl Workbench {
             let editing = self.ink.borrow().editing;
             let raised = self.live.graph.nodes.iter().find(|n| n.id == id).and_then(|n| by_of_node(n)).map(str::to_string);
             let opens = self.live.graph.nodes.iter().find(|n| n.id == id).and_then(|n| n.opens()).map(str::to_string);
-            let formula_here = self.live.graph.nodes.iter().find(|n| n.id == id).is_some_and(takes_formula);
+            let formula_offer = {
+                let ink = self.ink.borrow();
+                ink.formula_offer_for(&id, ink.bar_rest(&id))
+            };
             let unit_now = self.ink.borrow().mark_unit;
             let active: Vec<String> = self
                 .ink
@@ -11840,9 +11888,18 @@ impl Workbench {
                     // Imported text stays as it was printed, so only what was written can change.
                     .when(!fixed && !editing, |d| {
                         let (rewrite, removed, under) = (id.clone(), id.clone(), id.clone());
-                        d.child(Separator::vertical().h(px(18.)))
-                            .child(icon_button("rewrite", "pencil", t("change-the-words")).on_click(cx.listener(move |this, _, window, cx| this.start_label(&rewrite, window, cx))))
-                            .when(formula_here, |d| d.child(icon_button("add-formula", "plus", t("add-a-formula")).on_click(cx.listener(move |this, _, window, cx| this.start_formula(&under, window, cx)))))
+                        // Named, apart from Remove; a ∑ where the board is narrow, none where even that would not fit.
+                        let formula = match formula_offer {
+                            FormulaOffer::Named => Some(Quiet::new("add-formula").label(t("formula")).h(px(32.)).min_w(px(64.))),
+                            FormulaOffer::Sigma => Some(Quiet::new("add-formula").label("∑").square(px(32.))),
+                            FormulaOffer::None => None,
+                        };
+                        d.when_some(formula, |d, b| {
+                            d.child(Separator::vertical().h(px(18.)))
+                                .child(b.tooltip(t("add-a-formula")).on_click(cx.listener(move |this, _, window, cx| this.start_formula(&under, window, cx))))
+                        })
+                        .child(Separator::vertical().h(px(18.)))
+                        .child(icon_button("rewrite", "pencil", t("change-the-words")).on_click(cx.listener(move |this, _, window, cx| this.start_label(&rewrite, window, cx))))
                             .child(icon_button("remove", "trash", t("remove-with-what-hangs-under")).on_click(cx.listener(move |this, _, _, cx| this.remove(&removed, cx))))
                     }),
             );
@@ -15682,6 +15739,24 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// The bar names the formula where the board has room, gives a ∑ where it is narrower, and nothing where even
+    /// that would push Change and Remove off it; a node that takes none is offered none.
+    #[test]
+    fn the_formula_is_offered_by_name_by_sigma_or_not_as_the_board_allows() {
+        use super::{FormulaOffer, TOOLBAR_W, TOOLBAR_W_EDIT, TOOLBAR_W_FORMULA, TOOLBAR_W_FORMULA_NARROW};
+        let rest = TOOLBAR_W + TOOLBAR_W_EDIT;
+        assert_eq!(FormulaOffer::fitting(true, 1000.0, rest), FormulaOffer::Named);
+        assert_eq!(FormulaOffer::fitting(true, rest + TOOLBAR_W_FORMULA, rest), FormulaOffer::Named);
+        assert_eq!(FormulaOffer::fitting(true, rest + TOOLBAR_W_FORMULA - 1.0, rest), FormulaOffer::Sigma);
+        assert_eq!(FormulaOffer::fitting(true, rest + TOOLBAR_W_FORMULA_NARROW, rest), FormulaOffer::Sigma);
+        assert_eq!(FormulaOffer::fitting(true, rest + TOOLBAR_W_FORMULA_NARROW - 1.0, rest), FormulaOffer::None);
+        assert_eq!(FormulaOffer::fitting(false, 1000.0, rest), FormulaOffer::None);
+        for offer in [FormulaOffer::Named, FormulaOffer::Sigma, FormulaOffer::None] {
+            let room = rest + offer.width();
+            assert!(rest + FormulaOffer::fitting(true, room, rest).width() <= room, "{offer:?}: the bar fits what it offers");
+        }
+    }
+
     /// A formula typed in the selection's bar is one change under what it was asked for, as typed, in that meeting
     /// and on that board, and only for a topic, an item or a box still there; nothing typed, or anything else, adds
     /// nothing, and nothing else on the board changes.

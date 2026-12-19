@@ -201,7 +201,8 @@ sentence = 句
 block = 段
 change-the-words = 修改文字
 add-a-formula = 在下面加公式
-formula-example = 如 30 \times 2 = 60 · \boxed{"{"}160{"}"} · \revise{"{"}舊{"}"}{"{"}新{"}"}
+formula = 公式
+formula-example = 如 3 \times 4 = \boxed{"{"}12{"}"}
 remove-with-what-hangs-under = 刪除（連同下面掛著的）
 sample-not-saved = 範例，不儲存
 view-only = 唯讀
