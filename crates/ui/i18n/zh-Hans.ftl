@@ -748,6 +748,7 @@ ipad-circle-voice = 语音
 ipad-rename = 改名
 ipad-note = 备注
 ipad-note-text = 备注
+ipad-note-for = 给「{ $label }」加备注
 ipad-new-board = 新白板
 ipad-remove = 删除
 home-search = 搜索说过的话

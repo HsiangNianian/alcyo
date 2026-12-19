@@ -2951,6 +2951,9 @@ struct Workbench {
     /// A formula being written in the selection's bar, to go under this topic, item or box: the meeting, its board
     /// and the node it was asked for under. Nothing is on the board until it is put there.
     formula_under: Option<(String, usize, String)>,
+    /// A note being written from the circle card, in the same field, to go under the first thing circled: the
+    /// meeting, its board and that thing. Nothing is on the board until it is put there.
+    note_under: Option<(String, usize, String)>,
     /// The file the audio is being kept in while listening, and when it began.
     keeping: Option<(String, f64)>,
     /// The board a document was opened from, and which document, for the way back.
@@ -7819,6 +7822,7 @@ impl Workbench {
     fn start_label(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(label) = self.live.graph.nodes.iter().find(|n| n.id == id).map(|n| n.label.clone()) else { return };
         self.formula_under = None;
+        self.note_under = None;
         self.label_input.update(cx, |state, cx| {
             state.set_placeholder("", window, cx);
             state.set_value(label, window, cx);
@@ -7836,12 +7840,32 @@ impl Workbench {
             return;
         }
         self.formula_under = Some((self.live.id().to_string(), self.live.page(), id.to_string()));
+        self.note_under = None;
         self.label_input.update(cx, |state, cx| {
             state.set_value("", window, cx);
             state.set_placeholder(t("formula-example"), window, cx);
             state.focus(window, cx);
         });
         self.ink.borrow_mut().editing = true;
+        cx.notify();
+    }
+
+    /// Write a note to go under `target`, the first of what is circled, in the field a formula is written
+    /// in, empty, its placeholder naming where it goes, by `target` and its bar. Nothing is added until it is put
+    /// there; the circle card is put away meanwhile.
+    pub(super) fn start_note(&mut self, target: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(label) = self.live.graph.nodes.iter().find(|n| n.id == target).map(|n| n.label.clone()).filter(|_| self.editable()) else { return };
+        self.formula_under = None;
+        self.note_under = Some((self.live.id().to_string(), self.live.page(), target.to_string()));
+        self.label_input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+            state.set_placeholder(ta!("ipad-note-for", label = label), window, cx);
+            state.focus(window, cx);
+        });
+        let mut ink = self.ink.borrow_mut();
+        ink.selected = Some(target.to_string());
+        ink.editing = true;
+        drop(ink);
         cx.notify();
     }
 
@@ -7854,6 +7878,7 @@ impl Workbench {
         }
         use gpui_kit::EntityInputHandler as _;
         self.formula_under = None;
+        self.note_under = None;
         self.label_input.update(cx, |state, cx| {
             state.unmark_text(window, cx);
             state.set_value("", window, cx);
@@ -7864,6 +7889,7 @@ impl Workbench {
     /// Put the new label on the board, or leave the old one when `keep` is false or nothing changed.
     fn finish_label(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
         let formula = self.formula_under.take();
+        let note = self.note_under.take();
         let id = {
             let mut ink = self.ink.borrow_mut();
             if !std::mem::take(&mut ink.editing) {
@@ -7874,6 +7900,32 @@ impl Workbench {
         let label = self.label_input.read(cx).value().trim().to_string();
         // A formula goes under what it was asked for, as one change, only if that is still there, in this meeting
         // and on this board; the field is left empty, so nothing typed is kept.
+        // A note, likewise, as one change held to the circle, its words as typed and never read as a command; a
+        // name already on the board says so on the circle's card and changes nothing. Put there, the circle goes, as
+        // after the card's other buttons; left, it stays for the next.
+        if let Some(under) = note {
+            // What is circled now: the circle may have gone, or changed, while the note was written.
+            let pointed = {
+                let mut ink = self.ink.borrow_mut();
+                ink.selected = None;
+                ink.pointed.clone()
+            };
+            match note_to_add(&under, self.live.id(), self.live.page(), &self.live.graph, &pointed, &label).filter(|_| keep) {
+                Some(Ok(op)) => {
+                    if self.edit_circled(vec![op], &pointed, cx) {
+                        let mut ink = self.ink.borrow_mut();
+                        ink.clear_circles();
+                        ink.circling = true;
+                    }
+                }
+                Some(Err(why)) => self.circle_refused(why, &pointed, cx),
+                None => {}
+            }
+            self.label_input.update(cx, |state, cx| state.set_value("", window, cx));
+            window.focus(&self.focus, cx);
+            cx.notify();
+            return;
+        }
         if let Some(under) = formula {
             if let Some(op) = formula_to_add(&under, self.live.id(), self.live.page(), &self.live.graph, &label).filter(|_| keep) {
                 self.edit_board(&[op], cx);
@@ -10779,6 +10831,21 @@ fn formula_to_add((meeting, page, target): &(String, usize, String), meeting_now
     let typed = typed.trim();
     let here = meeting == meeting_now && *page == page_now && g.nodes.iter().any(|n| &n.id == target && takes_formula(n));
     (here && !typed.is_empty()).then(|| Op::Attached(Kind::Formula, Some(Ref::Id(target.clone())), typed.to_string()))
+}
+
+/// The one change that puts a typed note under what it was asked for (`note_under`): the first thing circled, by
+/// [`Op::K`], the words as typed. None for nothing typed, another meeting or board, or that thing gone or no longer
+/// circled; the card's short "nothing would change" for words already on the board, which a note of them would not
+/// add, and which are not to be changed for it.
+fn note_to_add((meeting, page, target): &(String, usize, String), meeting_now: &str, page_now: usize, g: &Graph, pointed: &[String], typed: &str) -> Option<Result<Op, &'static str>> {
+    use alcyo_board::graph::norm;
+    let typed = typed.trim();
+    let here = meeting == meeting_now && *page == page_now && pointed.first() == Some(target) && g.nodes.iter().any(|n| &n.id == target);
+    if !here || typed.is_empty() {
+        return None;
+    }
+    let taken = g.nodes.iter().any(|n| norm(&n.label) == norm(typed) || n.aliases.iter().any(|a| norm(a) == norm(typed)));
+    Some(if taken { Err("circle-edit-nothing") } else { Ok(Op::K(Ref::Id(target.clone()), typed.to_string())) })
 }
 
 fn icon_button(id: &'static str, name: &'static str, tooltip: impl Into<gpui_kit::SharedString>) -> Quiet {
@@ -15397,7 +15464,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     use gpui_kit::EntityInputHandler as _;
                     // A formula is put on the board by Return or the check, and not while a word is still being
                     // composed; leaving the field drops it.
-                    let formula = this.formula_under.is_some();
+                    let formula = this.formula_under.is_some() || this.note_under.is_some();
                     match event {
                         InputEvent::PressEnter { .. } if formula && input.update(cx, |state, cx| state.marked_text_range(window, cx).is_some()) => {}
                         InputEvent::PressEnter { .. } => this.finish_label(true, window, cx),
@@ -15464,6 +15531,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     welcome_line: None,
                     hand_sample: None,
                     formula_under: None,
+                    note_under: None,
                     sharing: None,
                     watching: 0,
                     share_address: 0,
@@ -16103,6 +16171,38 @@ mod tests {
     /// A formula typed in the selection's bar is one change under what it was asked for, as typed, in that meeting
     /// and on that board, and only for a topic, an item or a box still there; nothing typed, or anything else, adds
     /// nothing, and nothing else on the board changes.
+    /// A note asked for on the circle card is the words typed, as they are, under the first thing circled, as one
+    /// change: nothing typed, another meeting or board, or that thing gone or no longer circled adds nothing, and
+    /// words already on the board change nothing there.
+    #[test]
+    fn a_note_typed_from_the_circle_goes_under_the_first_thing_circled_as_typed() {
+        use alcyo_board::graph::{parse_ops, Graph, Kind, Op, Ref};
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「经费」\nT 「数据采集」\nL n1 「预算」"));
+        let under = ("m1".to_string(), 0, "n1".to_string());
+        let pointed = vec!["n1".to_string(), "n2".to_string()];
+        for typed in ["预算明天下午定", "删除", "合为一个主题「出门准备」", "(D n2)", "备注"] {
+            let op = super::note_to_add(&under, "m1", 0, &g, &pointed, &format!(" {typed}  "));
+            assert_eq!(op, Some(Ok(Op::K(Ref::Id("n1".into()), typed.into()))), "{typed}: as typed, under the first");
+            let mut after = g.clone();
+            after.apply(&[op.unwrap().unwrap()]);
+            assert_eq!(after.nodes.len(), g.nodes.len() + 1, "{typed}: one thing added");
+            let note = after.nodes.last().unwrap();
+            assert_eq!((note.kind, note.label.as_str(), note.parent.as_deref()), (Kind::Note, typed, Some("n1")));
+            let shape = |n: &alcyo_board::graph::Node| (n.id.clone(), n.label.clone(), n.parent.clone(), n.kind);
+            assert!(g.nodes.iter().zip(&after.nodes).all(|(a, b)| shape(a) == shape(b)), "{typed}: the rest as it was");
+        }
+        for (meeting, page, typed) in [("m1", 0, " \n "), ("m2", 0, "周五"), ("m1", 1, "周五")] {
+            assert_eq!(super::note_to_add(&under, meeting, page, &g, &pointed, typed), None, "{meeting} {page} {typed:?}");
+        }
+        assert_eq!(super::note_to_add(&("m1".into(), 0, "n9".into()), "m1", 0, &g, &["n9".into()], "周五"), None, "gone");
+        assert_eq!(super::note_to_add(&under, "m1", 0, &g, &["n2".into()], "周五"), None, "no longer the first circled");
+        assert_eq!(super::note_to_add(&under, "m1", 0, &g, &[], "周五"), None, "no longer circled");
+        // A name on the board already: said, and nothing changed, the one of that name included.
+        assert_eq!(super::note_to_add(&under, "m1", 0, &g, &pointed, " 预算 "), Some(Err("circle-edit-nothing")));
+        assert_eq!(super::note_to_add(&under, "m1", 0, &g, &pointed, "数据采集"), Some(Err("circle-edit-nothing")));
+    }
+
     #[test]
     fn a_formula_is_added_under_what_it_was_asked_for_and_nowhere_else() {
         use alcyo_board::graph::{parse_ops, Graph, Kind, Op, Ref};

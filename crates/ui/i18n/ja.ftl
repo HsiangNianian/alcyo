@@ -1088,6 +1088,7 @@ ipad-listen-to-say = 聞き取りを始めて、どうするか話してくだ�
 ipad-circled = { $n } 件を囲みました
 ipad-group-name = グループ
 ipad-note-text = メモ
+ipad-note-for = 「{ $label }」にメモ
 lasso-still-in-hand = 投げ縄はそのままです。次を囲めます
 lasso-panel-tag = 囲みコマンド
 lasso-panel-off = 文字起こしにも要約にも入りません
