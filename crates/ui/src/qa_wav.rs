@@ -9,6 +9,14 @@
 //! (UIActivityViewController) presented over the window. No share target is chosen: the sheet is looked at twice and
 //! left as it is.
 //!
+//! Before that export, a file of one meeting must not be offered on another: the WAV row's export is started on the
+//! made-up meeting (A) and, before the main thread is given back, New meeting makes an empty one (B) as its button
+//! does. Once the WAV is written, B's export panel is looked at (04a): nothing busy, no result, no Share again, no share
+//! sheet, though A's WAV was written where iOS gave it, and A's recording is as it was. Then A is opened again as its
+//! card opens it, an export started there, B' made and A opened again, all before the main thread is given back:
+//! back on A, nothing of that export is said or shared (04b). After the sheet of the export proper, it is put away as
+//! a tap beside it does, and New meeting made over A's result: B'' is shown without it (05).
+//!
 //! Each look prints what it found and names the screenshot taken of it; the next step waits for the workflow to have
 //! saved that picture (`shot-<name>` in the data folder), as the keyboard and Pencil checks do. The WAV is read back:
 //! its header, its length against the tone's, that it is not silent; the kept file is compared, byte for byte, with
@@ -26,6 +34,13 @@ struct Check {
     kept: Option<(PathBuf, Vec<u8>, Option<std::time::SystemTime>)>,
     /// When the export was started, for how long the sheet took.
     exported_at: Option<Instant>,
+    /// An export left to finish while another meeting is shown: the next look waits until it is no longer busy, and
+    /// SETTLE after (`idle_at`), for a share sheet that should not come.
+    wait_export: bool,
+    idle_at: Option<Instant>,
+    /// The made-up meeting (A), and when an export of it was last asked for, by the wall clock, for its file's time.
+    meeting_a: String,
+    asked_at: Option<std::time::SystemTime>,
     results: Vec<(String, bool)>,
 }
 
@@ -35,10 +50,12 @@ const SHOT_WAIT: Duration = Duration::from_secs(210);
 /// How long the export may take to write the WAV and bring up the share sheet, by the monotonic clock: past this it
 /// is looked at anyway, and the check fails as it reads. Waiting is never counted as passing.
 const SHEET_WAIT: Duration = Duration::from_secs(90);
-const SHOTS: usize = 7;
-const CHECKS: usize = 16;
+const SHOTS: usize = 10;
+const CHECKS: usize = 30;
 /// The step whose look waits for the WAV and the sheet.
-const SHEET_STEP: u8 = 12;
+const SHEET_STEP: u8 = 17;
+/// The step that says how it all went.
+const DONE_STEP: u8 = 22;
 
 /// The made-up tone: 3 s of 440 Hz at a third of full scale, at the rate sound is kept.
 const TONE_MS: u64 = 3000;
@@ -122,6 +139,74 @@ fn read_wav(bytes: &[u8]) -> Option<Wav> {
     let n = data.len() / 2;
     let sum: f64 = data.chunks_exact(2).map(|b| f64::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0).map(|v| v * v).sum();
     Some(Wav { format, channels, rate, bits, samples: n as u64, rms: if n == 0 { 0.0 } else { (sum / n as f64).sqrt() } })
+}
+
+/// Where iOS has the WAV of the made-up meeting written (gpui-pre-ios's new_export_path): its file is there however
+/// little the app says of it.
+fn a_wav_path() -> PathBuf {
+    alcyo_export::with_extension(std::env::temp_dir().join("Export").join(alcyo_export::file_name(ExportKind::Wav, TITLE)), ExportKind::Wav)
+}
+
+/// The WAV written there since `asked`: as the tone, 16 kHz mono 16-bit, within a frame of its length, not silent.
+fn a_wav_written(asked: Option<std::time::SystemTime>) -> (bool, serde_json::Value) {
+    let path = a_wav_path();
+    let bytes = std::fs::read(&path).unwrap_or_default();
+    let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+    let fresh = matches!((modified, asked), (Some(m), Some(a)) if m >= a);
+    let wav = read_wav(&bytes);
+    let want = RATE * TONE_MS / 1000;
+    let good = fresh && wav.as_ref().is_some_and(|w| w.format == 1 && w.channels == 1 && w.rate == RATE as u32 && w.bits == 16 && w.samples.abs_diff(want) <= FRAME_SAMPLES && w.rms > 0.1);
+    (good, serde_json::json!({ "path": path, "bytes": bytes.len(), "written_since_asked": fresh, "samples": wav.as_ref().map(|w| w.samples), "rms": wav.as_ref().map(|w| (w.rms * 1000.0).round() / 1000.0) }))
+}
+
+/// The key window's root view controller, as UIKit has it now.
+fn key_root() -> Option<*mut objc2::runtime::AnyObject> {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    // SAFETY: plain UIKit reads on the main thread (a frame is drawn there), each on what the one before gave.
+    unsafe {
+        let app: *mut AnyObject = msg_send![AnyClass::get(c"UIApplication")?, sharedApplication];
+        let scenes: *mut AnyObject = msg_send![app, connectedScenes];
+        let scenes: *mut AnyObject = msg_send![scenes, allObjects];
+        let count: usize = msg_send![scenes, count];
+        let window_scene = AnyClass::get(c"UIWindowScene")?;
+        for i in 0..count {
+            let scene: *mut AnyObject = msg_send![scenes, objectAtIndex: i];
+            let is: Bool = msg_send![scene, isKindOfClass: window_scene];
+            if !is.as_bool() {
+                continue;
+            }
+            let windows: *mut AnyObject = msg_send![scene, windows];
+            let n: usize = msg_send![windows, count];
+            for w in 0..n {
+                let window: *mut AnyObject = msg_send![windows, objectAtIndex: w];
+                let key: Bool = msg_send![window, isKeyWindow];
+                if key.as_bool() {
+                    let root: *mut AnyObject = msg_send![window, rootViewController];
+                    return (!root.is_null()).then_some(root);
+                }
+            }
+        }
+        None
+    }
+}
+
+/// Whatever is presented over the window put away, at once, as a tap beside the share sheet puts it away: no target
+/// is chosen. Whether there was one.
+fn put_away() -> bool {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyObject, Bool};
+    let Some(root) = key_root() else { return false };
+    // SAFETY: UIKit on the main thread, on the root view controller just read.
+    unsafe {
+        let over: *mut AnyObject = msg_send![root, presentedViewController];
+        if over.is_null() {
+            return false;
+        }
+        let done = block2::RcBlock::new(|| {});
+        let _: () = msg_send![root, dismissViewControllerAnimated: Bool::NO, completion: &*done];
+    }
+    true
 }
 
 /// The view controller presented over the app's window now, topmost, and its class: what the system shows over it.
@@ -228,8 +313,8 @@ impl Workbench {
         }
         let mut check = CHECK.lock().expect("qa lock");
         let now = Instant::now();
-        let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, kept: None, exported_at: None, results: vec![] });
-        if check.step > SHEET_STEP + 2 {
+        let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, kept: None, exported_at: None, wait_export: false, idle_at: None, meeting_a: String::new(), asked_at: None, results: vec![] });
+        if check.step > DONE_STEP {
             return;
         }
         window.request_animation_frame();
@@ -248,6 +333,18 @@ impl Workbench {
                 None => {}
             }
             check.shot = None;
+        }
+        // An export left to finish on another meeting: done, up to SHEET_WAIT from the tap, and SETTLE more.
+        if check.wait_export {
+            if self.exporting.is_some() && check.exported_at.is_some_and(|at| at.elapsed() < SHEET_WAIT) {
+                return;
+            }
+            let idle = *check.idle_at.get_or_insert(now);
+            if now < idle + SETTLE {
+                return;
+            }
+            check.wait_export = false;
+            check.idle_at = None;
         }
         // The export's look waits for the WAV and the sheet, up to SHEET_WAIT from the tap.
         if check.step == SHEET_STEP {
@@ -319,29 +416,89 @@ impl Workbench {
                 look(check, "diagnostic bundle, the last 5 minutes, ⓘ open", "00c-diag-info", serde_json::json!({ "panel": format!("{:?}", self.panel), "info": self.diag.info, "last_minutes": o.last_minutes }));
                 ok(check, "the ⓘ is open over the last 5 minutes, nothing else changed", self.panel == Panel::Diagnostics && self.diag.info && o.last_minutes == Some(5) && !o.audio && !o.prompts);
             }
-            // The export panel, as its button opens it.
+            // A's WAV, as its row starts it, and before the main thread is given back, New meeting as its button
+            // makes one: an empty meeting, B, with no recording, its export panel opened as its button opens it.
             7 => {
+                check.meeting_a = self.live.id().to_string();
                 self.panel = Panel::Export;
+                check.asked_at = Some(std::time::SystemTime::now());
+                check.exported_at = Some(Instant::now());
+                let heard = self.pipeline.meeting_heard();
+                self.start_export(ExportKind::Wav, cx);
+                let busy = self.exporting.is_some();
+                self.new_meeting(cx);
+                self.panel = Panel::Export;
+                println!("{}", serde_json::json!({ "qa_wav": "A's WAV started, B made at once", "a": check.meeting_a, "b": self.live.id(), "busy_when_left": busy, "meeting_heard": [heard, self.pipeline.meeting_heard()] }));
+                check.wait_export = true;
                 cx.notify();
             }
             8 => {
+                let sheet = presented();
+                let (written, file) = a_wav_written(check.asked_at);
+                let kept = check.kept.as_ref().is_some_and(|(p, before, modified)| std::fs::read(p).ok().as_deref() == Some(before.as_slice()) && std::fs::metadata(p).and_then(|m| m.modified()).ok() == *modified);
+                let on_b = self.live.id() != check.meeting_a && self.live.audio().is_empty();
+                look(check, "B's export panel, A's WAV done meanwhile", "04a-b-after-a-wav", serde_json::json!({ "meeting": self.live.id(), "panel": format!("{:?}", self.panel), "exporting": self.exporting.is_some(), "result": self.exported.is_some(), "wav_blocked": self.wav_blocked(), "presented": sheet.as_ref().map(|s| s.0.clone()), "a_wav": file, "kept_as_it_was": kept }));
+                ok(check, "A's WAV, finished on B: no longer busy", self.exporting.is_none());
+                ok(check, "B, with no recording, has its export panel up and says no result, no Share again", on_b && self.panel == Panel::Export && self.exported.is_none() && self.wav_blocked().is_some());
+                ok(check, "no share sheet presented over B", sheet.is_none());
+                ok(check, "A's WAV was written all the same, where iOS gave it, as the tone", written);
+                ok(check, "A's kept recording is as it was, byte for byte and in time", kept);
+            }
+            // A again, as its card opens it.
+            9 => {
+                let a = check.meeting_a.clone();
+                self.open_meeting(&a, cx);
+                self.panel = Panel::Export;
+                cx.notify();
+            }
+            // On A, with its earlier WAV said nowhere; then A's WAV again, B' made and A opened, before the main
+            // thread is given back.
+            10 => {
+                ok(check, "back on A: its WAV finished on B is not said on it", self.live.id() == check.meeting_a && self.exported.is_none() && self.exporting.is_none());
+                let a = check.meeting_a.clone();
+                check.asked_at = Some(std::time::SystemTime::now());
+                check.exported_at = Some(Instant::now());
+                self.start_export(ExportKind::Wav, cx);
+                self.new_meeting(cx);
+                let b = self.live.id().to_string();
+                self.open_meeting(&a, cx);
+                self.panel = Panel::Export;
+                println!("{}", serde_json::json!({ "qa_wav": "A's WAV started, B' made, A opened again at once", "a": a, "b": b, "shown": self.live.id() }));
+                check.wait_export = true;
+                cx.notify();
+            }
+            11 => {
+                let sheet = presented();
+                let (written, file) = a_wav_written(check.asked_at);
+                look(check, "A's export panel, after A → B' → A", "04b-a-b-a", serde_json::json!({ "meeting": self.live.id(), "panel": format!("{:?}", self.panel), "exporting": self.exporting.is_some(), "result": self.exported.is_some(), "presented": sheet.as_ref().map(|s| s.0.clone()), "a_wav": file }));
+                ok(check, "A → B' → A: the export no longer busy", self.exporting.is_none());
+                ok(check, "A → B' → A: A, its export panel up, says no result of it, no Share again", self.live.id() == check.meeting_a && self.panel == Panel::Export && self.exported.is_none());
+                ok(check, "A → B' → A: no share sheet presented", sheet.is_none());
+                ok(check, "A → B' → A: the WAV was written all the same, as the tone", written);
+            }
+            // The export panel, as its button opens it.
+            12 => {
+                self.panel = Panel::Export;
+                cx.notify();
+            }
+            13 => {
                 let blocked = self.wav_blocked();
                 look(check, "export panel, WAV row", "01-wav-row", serde_json::json!({ "panel": format!("{:?}", self.panel), "wav_blocked": blocked, "wav_row": t("recording-wav"), "exporting": self.exporting.is_some() }));
                 ok(check, "the export panel is up with its WAV row offered", self.panel == Panel::Export && blocked.is_none() && self.exporting.is_none());
                 ok(check, "the interface is in Simplified Chinese", crate::i18n::code() == "zh-Hans");
             }
             // More formats, as a tap opens it.
-            9 => {
+            14 => {
                 self.export_more = true;
                 cx.notify();
             }
-            10 => {
+            15 => {
                 let blocked = self.wav_blocked();
                 look(check, "export panel, More formats open, WAV row", "01b-more-open", serde_json::json!({ "panel": format!("{:?}", self.panel), "more_open": self.export_more, "wav_blocked": blocked, "exporting": self.exporting.is_some() }));
                 ok(check, "More formats is open with the WAV row still offered", self.panel == Panel::Export && self.export_more && blocked.is_none() && self.exporting.is_none());
             }
             // The WAV row, as a tap starts it, with More formats open.
-            11 => {
+            16 => {
                 check.exported_at = Some(Instant::now());
                 self.start_export(ExportKind::Wav, cx);
             }
@@ -379,7 +536,7 @@ impl Workbench {
                 ok(check, "the kept recording is as it was, byte for byte and in time", kept.as_ref().is_some_and(|k| k.0 && k.1));
                 ok(check, "the presented view controller is a UIActivityViewController", sheet.as_ref().is_some_and(|s| s.1));
             }
-            13 => {
+            18 => {
                 let sheet = presented();
                 let path = match &self.exported {
                     Some(Exported::Saved { path, .. }) => Some(path.clone()),
@@ -387,6 +544,26 @@ impl Workbench {
                 };
                 look(check, "share sheet, left as it is", "03-sheet-settled", serde_json::json!({ "presented": sheet.as_ref().map(|s| s.0.clone()), "presented_is_activity_sheet": sheet.as_ref().map(|s| s.1), "exported_still_there": path.as_ref().map(|p| p.is_file()) }));
                 ok(check, "the sheet is still up, no target chosen, the file still there", sheet.as_ref().is_some_and(|s| s.1) && path.is_some_and(|p| p.is_file()));
+            }
+            // The sheet put away as a tap beside it does, nothing chosen.
+            19 => {
+                let was = put_away();
+                println!("{}", serde_json::json!({ "qa_wav": "share sheet put away", "was_up": was }));
+                cx.notify();
+            }
+            // A with its result and Share again; New meeting over it, its export panel opened.
+            20 => {
+                ok(check, "the sheet is put away, nothing over A", presented().is_none());
+                ok(check, "A says its WAV, with Share again, before New meeting", self.live.id() == check.meeting_a && matches!(self.exported, Some(Exported::Saved { .. })));
+                self.new_meeting(cx);
+                self.panel = Panel::Export;
+                cx.notify();
+            }
+            21 => {
+                let sheet = presented();
+                look(check, "B''s export panel, after A's result", "05-b-after-a-result", serde_json::json!({ "meeting": self.live.id(), "panel": format!("{:?}", self.panel), "result": self.exported.is_some(), "wav_blocked": self.wav_blocked(), "presented": sheet.as_ref().map(|s| s.0.clone()) }));
+                ok(check, "B'' has its export panel up with no result of A's, no Share again", self.live.id() != check.meeting_a && self.panel == Panel::Export && self.exported.is_none() && self.live.audio().is_empty());
+                ok(check, "no share sheet presented over B''", sheet.is_none());
             }
             _ => {
                 let failed = check.results.iter().filter(|r| !r.1).count();

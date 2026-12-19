@@ -12,9 +12,12 @@ name: iPadOS 17 launch
 # bundle as it opens, with the last 5 minutes chosen and with its ⓘ open (nothing exported from it), the export
 # panel's WAV row, again
 # with More formats open, the export started from there as tapping it starts it (start_export(Wav)) and the system's
-# share sheet it brings up. No share target is chosen and no permission granted. The app's own check
-# (crates/ui/src/qa_wav.rs, simulator builds only) reads the WAV back and names seven screenshots: the bundle three times, the
-# WAV row with More formats closed and open, the sheet twice after.
+# share sheet it brings up. Before that, A's WAV is started and an empty meeting B made at once, then A → B' → A at
+# once: once written, neither B nor A again says it, offers Share again or brings up a sheet. After the sheet, it is
+# put away as a tap beside it does, and a new meeting made over A's result shows none. No share target is chosen and
+# no permission granted. The app's own check (crates/ui/src/qa_wav.rs, simulator builds only) reads the WAVs back and
+# names ten screenshots: the bundle three times, B and A again after the exports left to finish, the WAV row with
+# More formats closed and open, the sheet twice after, the new meeting after A's result.
 #   gh workflow run ipados-oldest.yml --ref qa/ipad-wav-rc -f wav=true
 on:
   workflow_dispatch:
@@ -134,10 +137,10 @@ jobs:
           for _ in $(seq 60); do grep -qE '"qa_wav"|app\.alcyo\.board: [0-9]' wav.log && break; sleep 5; done
           # Each look names a screenshot, taken here as soon as it is seen; "shot-<name>" is then left in the data
           # folder, and only then (and at least three seconds after the look, by the app's clock) does the app take
-          # its next step. Up to 210 s for each picture and 90 s for the sheet: 30 minutes in all, by the monotonic clock.
+          # its next step. Up to 210 s for each picture and 90 s for each export: 45 minutes in all, by the monotonic clock.
           now() { python3 -I -c 'import time; print(int(time.monotonic()))'; }
           shots_from=$(now)
-          end=$((shots_from + 1800))
+          end=$((shots_from + 2700))
           while [ "$(now)" -lt $end ]; do
             sleep 1
             for shot in $(grep -o '"shot":"[^"]*"' wav.log | cut -d'"' -f4 | awk '!seen[$0]++'); do
@@ -178,7 +181,7 @@ jobs:
           shasum -a 256 wav-exported.wav wav-kept.opus wav-tone-as-made.wav 2>&1 | tee wav-files.txt || true
           afinfo wav-exported.wav 2>&1 | tee -a wav-files.txt || true
           failed=0
-          expected="00a-diag-defaults 00b-diag-5min 00c-diag-info 01-wav-row 01b-more-open 02-sheet 03-sheet-settled"
+          expected="00a-diag-defaults 00b-diag-5min 00c-diag-info 04a-b-after-a-wav 04b-a-b-a 01-wav-row 01b-more-open 02-sheet 03-sheet-settled 05-b-after-a-result"
           asked=$(grep '"qa_wav"' wav.log | grep -v '"shot ack"' | grep -o '"shot":"[^"]*"' | cut -d'"' -f4 | tr '\n' ' ' | sed 's/ $//')
           [ "$asked" = "$expected" ] || { echo "::error::NOT VERIFIED: looks were \"$asked\", not \"$expected\""; failed=1; }
           for shot in $expected; do
