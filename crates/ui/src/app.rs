@@ -16873,7 +16873,7 @@ mod tests {
         assert_eq!(DrewNothing::of("T 「Beta」", false), Some(DrewNothing::Unchanged), "answered, the board the same");
         assert_eq!(DrewNothing::NothingNew.text(), crate::i18n::t("line-board-unchanged-said"));
         assert_eq!(DrewNothing::Unchanged.text(), crate::i18n::t("line-board-unchanged"));
-        assert_eq!(super::line_timing(&serde_json::json!({ "ms": 675 })), Some(ta!("board-model-in-ms", ms = 675)));
+        assert_eq!(super::line_timing(&serde_json::json!({ "ms": 675 })), Some(crate::ta!("board-model-in-ms", ms = 675)));
         assert_eq!(DrewNothing::of("T 「Beta」", true), None, "drawn: nothing to say");
         let mut asked = AskedByHand::default();
         let some = |id: &str| Some(id.to_string());
