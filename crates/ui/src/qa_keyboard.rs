@@ -30,6 +30,13 @@
 //! kept as typed; the second likewise, "API 预案" typed over "Api 预案": kept as typed; the third alone circled, its
 //! request field opened, "改名为示例名单" typed and Return: the preview, Apply as its button takes it
 //! (`apply_circle_edit`, called here), the name as typed, then one undo gives the board back.
+//! Last, Settings on its Board model tab, the remote model's Model field focused as a tap gives it: with the Chinese
+//! keyboard up, a word composed after what is there, then the sheet, its header and Done read clear of the keyboard
+//! by the sheet's own measures and the field as drawn; the page scrolled by a pan given as the app gets one; General
+//! and then Board model tapped where the tabs are drawn, the field giving its keys up and keeping its draft; the field
+//! focused again and the keyboard put away by UIKit as its hide key does; last, Done tapped: the sheet gone, the board
+//! with the keys, the draft still in the field. Taps and the pan go in as the app's own touches do
+//! (`dispatch_event`, after the frame).
 //! Everything typed, Return included,
 //! goes in as the software keyboard's Chinese input gives it: to UIKit's first responder, through its UITextInput,
 //! marked text (`setMarkedText:selectedRange:`) and then the text (`insertText:`), and Return as `insertText:` of a
@@ -64,6 +71,9 @@ struct Check {
     /// Whether the circle's rename was applied in the round being checked: only then is it undone, so a rename never
     /// applied never takes back the step before it.
     applied: bool,
+    /// Settings: the Model field's top before the page was scrolled, and its words as typed there.
+    settings_y: Option<f32>,
+    draft: Option<String>,
 }
 
 /// How long a step's result is left on screen before it is looked at, and a look before the next step: at least this,
@@ -77,7 +87,7 @@ const SHOT_WAIT: Duration = Duration::from_secs(210);
 /// 50336887296). Past this it looks anyway and the check fails as it reads: waiting is never counted as passing.
 const KEYBOARD_WAIT: Duration = Duration::from_secs(15);
 /// The looks, each with its screenshot, in order: the workflow and the summary count them.
-const SHOTS: usize = 34;
+const SHOTS: usize = 39;
 /// The checks besides the screenshots: twelve of the circle made one topic and undone, four of the rename, four of
 /// the typing through UIKit (02, 03, 05, 06), three of the name typed again (06b, 06c), and four of the alert opened
 /// with no name (09, 10, cancelled), and eight of two titles made one ([`TWO`]: on the board, the preview, made,
@@ -94,7 +104,11 @@ const SHOTS: usize = 34;
 /// And, with no screenshot, fourteen of Return over the circle's rename twice and a space after it (circled and
 /// opened; Return, read here; Return again, nothing more; a space: the preview gone, Apply doing nothing; the words
 /// back, still to read; Return, read here; applied; undone), each key typed through UIKit counted too.
-const CHECKS: usize = 113;
+/// And seventeen of Settings under the keyboard (the field focused with it; typed, the words, the sheet and its
+/// header clear of the keyboard, the field shown above it; scrolled, still typing; General tapped, the keys given up
+/// to nothing, the keyboard down and the sheet whole again, the draft kept; Board model tapped back, the draft there;
+/// focused again; the keyboard put away, the draft kept; Done tapped, the board with the keys, the draft kept).
+const CHECKS: usize = 130;
 
 /// Whether the workflow has taken `shot`: it leaves `shot-<name>` in the check's data folder once the picture is
 /// saved. Without the folder (not the workflow), only the wait.
@@ -226,6 +240,8 @@ enum Key {
     Insert(&'static str),
     /// The caret at the end of the field's text (`setSelectedTextRange:`, empty), as a tap after the last word puts it.
     End,
+    /// The keyboard put away as its hide key puts it away: the first responder resigns.
+    Resign,
 }
 
 /// What the keys asked for last did, from the main run loop's later turns, for the look after to check.
@@ -385,6 +401,13 @@ unsafe fn press(key: &Key) -> bool {
             let all: *mut AnyObject = msg_send![responder, textRangeFromPosition: start, toPosition: end];
             let _: () = msg_send![responder, setSelectedTextRange: all];
         }
+        Key::Resign => {
+            let resigned: bool = msg_send![responder, resignFirstResponder];
+            if !resigned {
+                note_typing(|t| t.error = Some(format!("the first responder ({class}) would not resign")));
+                return false;
+            }
+        }
         Key::End => {
             let end: *mut AnyObject = msg_send![responder, endOfDocument];
             let caret: *mut AnyObject = msg_send![responder, textRangeFromPosition: end, toPosition: end];
@@ -410,6 +433,25 @@ unsafe fn press(key: &Key) -> bool {
     true
 }
 
+/// A tap at `at`, in window points, given after this frame as the app gives the board's own taps: down and up.
+fn tap(window: &mut Window, cx: &mut App, at: Point<Pixels>) {
+    println!("{}", serde_json::json!({ "qa_keyboard": "tap", "x": f32::from(at.x), "y": f32::from(at.y) }));
+    window.defer(cx, move |window, cx| {
+        let modifiers = gpui_kit::Modifiers::default();
+        window.dispatch_event(gpui_kit::PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers, click_count: 1, first_mouse: false }), cx);
+        window.dispatch_event(gpui_kit::PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers, click_count: 1 }), cx);
+    });
+}
+
+/// A pan of `dy` points at `at` (up is negative: the page moves up), given after this frame as a scroll is.
+fn pan(window: &mut Window, cx: &mut App, at: Point<Pixels>, dy: f32) {
+    println!("{}", serde_json::json!({ "qa_keyboard": "pan", "x": f32::from(at.x), "y": f32::from(at.y), "dy": dy }));
+    window.defer(cx, move |window, cx| {
+        let event = gpui_kit::ScrollEvent { position: at, delta: gpui_kit::ScrollDelta::Pixels(point(px(0.), px(dy))), ..Default::default() };
+        window.dispatch_event(gpui_kit::PlatformInput::Scroll(event), cx);
+    });
+}
+
 /// What the keys last given did, said, and whether all were given as the keyboard gives them.
 fn typed(what: &str) -> bool {
     let typing = TYPING.lock().expect("typing lock");
@@ -432,6 +474,8 @@ impl Workbench {
             "topic name"
         } else if has(&self.label_input) {
             "label"
+        } else if has(&self.form.model) {
+            "settings model"
         } else {
             "none"
         }
@@ -466,6 +510,34 @@ impl Workbench {
         let check = ink.editing.then(|| [right - IPAD_EDIT_PAD_R - IPAD_EDIT_CHECK, right - IPAD_EDIT_PAD_R]);
         println!("{}", serde_json::json!({ "qa_keyboard": "bar", "shown": true, "editing": ink.editing, "left": left, "top": top, "right": right, "bottom": bottom, "check_x": check, "keyboard_top": keyboard, "board_keyboard_top": board_keyboard, "span": [ox + span_l, ox + span_r], "window_w": w, "window_h": h, "inside_above_keyboard": inside }));
         inside
+    }
+
+    /// Settings as drawn now: the sheet by its own measures, the Model field where it was drawn, and whether the sheet,
+    /// its header with Done, and the field are each clear of the keyboard (`ime`, from the bottom of a window `h`
+    /// high). Said, and the three given back.
+    fn qa_settings(&self, window: &Window, h: f32, ime: f32, cx: &App) -> (bool, bool, bool) {
+        let sheet = self.qa_sheet(window);
+        let field = self.form.model.read(cx).input_bounds();
+        let (field_top, field_bottom) = (f32::from(field.origin.y), f32::from(field.origin.y + field.size.height));
+        let keyboard_top = if ime > 0.0 { h - ime } else { h };
+        let sheet_clear = sheet.top >= sheet.safe_top - 0.5 && sheet.top + sheet.h <= keyboard_top + 0.5;
+        let header_clear = sheet.top >= 0.0 && sheet.top + sheet.header_h <= keyboard_top + 0.5;
+        let page_bottom = (sheet.top + sheet.h).min(keyboard_top);
+        let field_shown = field.size.height > 0.0 && field_top >= sheet.top + sheet.header_h - 0.5 && field_bottom <= page_bottom + 0.5;
+        println!("{}", serde_json::json!({ "qa_keyboard": "settings", "panel": format!("{:?}", self.panel), "tab": format!("{:?}", self.settings_tab), "sheet": [sheet.left, sheet.top, sheet.w, sheet.h], "safe": [sheet.safe_top, sheet.safe_bottom], "keyboard": sheet.keyboard, "keyboard_top": keyboard_top, "compact": sheet.compact, "tabs_fit": sheet.tabs_fit, "header_bottom": sheet.top + sheet.header_h, "field": [f32::from(field.origin.x), field_top, f32::from(field.size.width), f32::from(field.size.height)], "sheet_clear": sheet_clear, "header_clear": header_clear, "field_shown": field_shown }));
+        (sheet_clear, header_clear, field_shown)
+    }
+
+    /// Where the `i`th tab down the left is drawn, by the sheet's measures (its name over the tabs some 34 pt high,
+    /// within half a tab), and where Done is, at the header's end.
+    fn qa_tab_at(&self, window: &Window, i: usize) -> Point<Pixels> {
+        let s = self.qa_sheet(window);
+        point(px(s.left + 80.0), px(s.top + 20.0 + 4.0 + 34.0 + 14.0 + i as f32 * (s.tab_h + 2.0) + s.tab_h / 2.0))
+    }
+
+    fn qa_done_at(&self, window: &Window) -> Point<Pixels> {
+        let s = self.qa_sheet(window);
+        point(px(s.left + s.w - 16.0 - 33.0), px(s.top + s.header_h / 2.0))
     }
 
     /// The two topics a note is asked for over, as the board has them, in [`NOTED`]'s order.
@@ -586,8 +658,8 @@ impl Workbench {
         }
         let mut check = CHECK.lock().expect("qa lock");
         let now = Instant::now();
-        let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None, left: None, applied: false });
-        if check.step >= 101 {
+        let check = check.get_or_insert_with(|| Check { started: now, step: 0, last: now, shot: None, before_join: None, asked_before: 0, results: vec![], first_ime: None, left: None, applied: false, settings_y: None, draft: None });
+        if check.step >= 111 {
             return;
         }
         window.request_animation_frame();
@@ -614,7 +686,7 @@ impl Workbench {
         let focused = self.qa_focused(window, cx);
         // The two looks the keyboard is asked for at: wait for it, up to KEYBOARD_WAIT from the step, and say how long
         // it took past SETTLE, and what was read first, when it was not up at once.
-        if matches!(check.step, 3 | 9 | 15 | 23 | 36 | 44 | 50 | 55 | 66 | 72) {
+        if matches!(check.step, 3 | 9 | 15 | 23 | 36 | 44 | 50 | 55 | 66 | 72 | 102 | 103 | 107) {
             let first = *check.first_ime.get_or_insert(ime);
             let waited = now - check.last;
             if ime <= 0.0 && waited < KEYBOARD_WAIT {
@@ -627,7 +699,7 @@ impl Workbench {
             check.first_ime = None;
         }
         // The alert a request named: the keyboard going, waited for as its coming is; never counted as gone unless read so.
-        if matches!(check.step, 13 | 28 | 40 | 57 | 68 | 76) && ime > 0.0 && now - check.last < KEYBOARD_WAIT {
+        if matches!(check.step, 13 | 28 | 40 | 57 | 68 | 76 | 105 | 108) && ime > 0.0 && now - check.last < KEYBOARD_WAIT {
             return;
         }
         // Every look has the window, the keyboard and the focus as they are, and names the screenshot to take of it.
@@ -1241,6 +1313,78 @@ impl Workbench {
                 self.qa_circle_round_end(check, "twice", window, cx);
             }
             99 => ok(check, "twice: one undo gives back the board as before the circle's rename", check.applied && check.left.as_ref().is_some_and(|(_, g)| g == &self.live.graph)),
+            // Settings, as the drawer opens it, on Board model with the remote model's fields.
+            100 => {
+                self.ipad.sidebar = None;
+                self.settings_tab = SettingsTab::Model;
+                self.form.remote = true;
+                self.panel = Panel::Settings;
+            }
+            // Its Model field focused as a tap gives it.
+            101 => self.form.model.update(cx, |state, cx| state.focus(window, cx)),
+            // Keyboard up: a word composed after the words there, as the Chinese keyboard gives it.
+            102 => {
+                ok(check, "settings: the Model field focused with the keyboard, Board model open", self.panel == Panel::Settings && self.settings_tab == SettingsTab::Model && focused == "settings model" && ime > 0.0);
+                check.draft = Some(format!("{}草稿", self.form.model.read(cx).value()));
+                type_keys(vec![Key::End, Key::Mark("caogao"), Key::Insert("草稿")]);
+            }
+            103 => {
+                look(check, "settings typed, keyboard up", "32-settings-typed");
+                ok(check, "32 typed through UIKit: the word composed and committed", typed("32"));
+                let value = self.form.model.read(cx).value().to_string();
+                ok(check, "settings: the words as typed, the field still focused, the keyboard up", check.draft.as_deref() == Some(value.as_str()) && focused == "settings model" && ime > 0.0);
+                let (sheet_clear, header_clear, field_shown) = self.qa_settings(window, h, ime, cx);
+                ok(check, "settings: the sheet, its header and Done clear of the keyboard, inside the safe area", sheet_clear && header_clear);
+                ok(check, "settings: the Model field shown in the page above the keyboard", field_shown);
+                // The page panned up where nothing but the page takes it: beside the groups, under the header.
+                let field = self.form.model.read(cx).input_bounds();
+                check.settings_y = Some(f32::from(field.origin.y));
+                let s = self.qa_sheet(window);
+                let at = if s.compact { point(px(s.left + 8.0), px(s.top + s.header_h + 40.0)) } else { point(px(s.left + s.nav_w + 8.0), px(s.top + s.header_h + 40.0)) };
+                pan(window, cx, at, -200.0);
+            }
+            104 => {
+                look(check, "settings scrolled", "33-settings-scrolled");
+                self.qa_settings(window, h, ime, cx);
+                let now_y = f32::from(self.form.model.read(cx).input_bounds().origin.y);
+                println!("{}", serde_json::json!({ "qa_keyboard": "settings scrolled", "field_top_before": check.settings_y, "field_top_after": now_y }));
+                ok(check, "settings: the page scrolled under the keyboard: the field moved up", check.settings_y.is_some_and(|y| now_y < y - 1.0));
+                ok(check, "settings: scrolling kept the sheet up, the field focused, the keyboard up", self.panel == Panel::Settings && focused == "settings model" && ime > 0.0);
+                let at = self.qa_tab_at(window, 0);
+                tap(window, cx, at);
+            }
+            105 => {
+                look(check, "settings General tapped", "34-settings-general");
+                let (sheet_clear, header_clear, _) = self.qa_settings(window, h, ime, cx);
+                ok(check, "settings: General tapped, General open, the sheet up", self.panel == Panel::Settings && self.settings_tab == SettingsTab::General);
+                ok(check, "settings: the hidden field gave its keys up, to nothing, not the board", focused == "none");
+                let whole = self.qa_sheet(window);
+                ok(check, "settings: the keyboard down, the sheet whole again and clear", ime <= 0.0 && whole.keyboard <= 0.0 && sheet_clear && header_clear);
+                ok(check, "settings: the draft kept in the Model field", check.draft.as_deref() == Some(self.form.model.read(cx).value().as_ref()));
+                let at = self.qa_tab_at(window, 3);
+                tap(window, cx, at);
+            }
+            106 => {
+                ok(check, "settings: Board model tapped back, the draft there, the field not focused", self.panel == Panel::Settings && self.settings_tab == SettingsTab::Model && check.draft.as_deref() == Some(self.form.model.read(cx).value().as_ref()) && focused != "settings model");
+                self.form.model.update(cx, |state, cx| state.focus(window, cx));
+            }
+            107 => {
+                ok(check, "settings: the field focused again, the keyboard up", focused == "settings model" && ime > 0.0);
+                type_keys(vec![Key::Resign]);
+            }
+            108 => {
+                look(check, "settings keyboard put away", "35-settings-keyboard-down");
+                ok(check, "35 the keyboard put away through UIKit", typed("35") && ime <= 0.0);
+                self.qa_settings(window, h, ime, cx);
+                ok(check, "settings: the draft kept, Board model still open", self.panel == Panel::Settings && self.settings_tab == SettingsTab::Model && check.draft.as_deref() == Some(self.form.model.read(cx).value().as_ref()));
+                let at = self.qa_done_at(window);
+                tap(window, cx, at);
+            }
+            109 => {
+                look(check, "settings Done tapped", "36-settings-closed");
+                ok(check, "settings: Done tapped, the sheet gone, the board has the keys", self.panel != Panel::Settings && focused == "board");
+                ok(check, "settings: the draft still in the Model field", check.draft.as_deref() == Some(self.form.model.read(cx).value().as_ref()));
+            }
             // Every step and screenshot counted: any one not verified, or the window not in landscape, and so is all.
             _ => {
                 let landscape = if w > h { "verified" } else { "NOT VERIFIED (window is not landscape)" };
