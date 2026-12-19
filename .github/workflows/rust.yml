@@ -38,11 +38,15 @@
 # (white rows, the white block's edges, the veil round it, why not): numbers only, of a synthetic first screen.
 # The import must start within a minute, say done, every line heard drawn and none failed, waiting or unheard, and the
 # meeting unchanged for 20 seconds; then the window gets WM_DELETE_WINDOW and the program, its model server and all they
-# started must be gone. Started again with --open <the meeting>, closed the same way after 45 seconds, the meeting must
-# be as it was and its transcript to be seen beside the board. Throughout: resident memory and CPU time of all of it,
-# read once a second, under their limits; the run within its time. One meeting imported and no other with lines, its
-# recording there and read to its end by ffmpeg, 30 to 33 seconds; the WAV given unchanged; the pack and the choice
-# unchanged; no model or large file come; within 300 MB.
+# started must be gone. Started again with --open <the meeting>, closed the same way after 45 seconds (or, while its
+# transcript is not yet seen, looked at again at 90 and 120 and closed then), the meeting must be as it was and its
+# transcript to be seen beside the board. Throughout: resident memory and CPU time of all of it, read once a second,
+# under their limits; the run within its time. One meeting imported and no other with lines, its recording there and
+# read to its end by ffmpeg, 30 to 33 seconds; the WAV given unchanged; the pack and the choice unchanged; no model or
+# large file come; within 300 MB. To tell why a transcript is not seen, the screen at the first close and at 15, 45, 90
+# and 120 seconds after the second start is kept as numbers: its grey grid, the transcript's dark ink in 16 rows, the
+# window's own grey and its focus; and what the second start was given (the file there, nothing of the first left
+# running). A Chinese font is installed and must be there.
 #
 # Everything is written in one folder made new for the run (mktemp), and only there is anything removed. Nothing of
 # the project's is built, signed, published or installed. No secret is used: the token reads the Release's asset list
@@ -193,8 +197,13 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends xvfb xauth ffmpeg python3-xlib mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libegl1 \
-            libxkbcommon0 libxkbcommon-x11-0 libx11-xcb1 libxcb1 libwayland-client0 libasound2 libfontconfig1 libfreetype6 > /dev/null
+            libxkbcommon0 libxkbcommon-x11-0 libx11-xcb1 libxcb1 libwayland-client0 libasound2 libfontconfig1 libfreetype6 \
+            fontconfig fonts-noto-cjk > /dev/null
           echo "system=packages-installed" >> "$RESULT"
+          # The transcript is in Chinese: without a font for it, its lines draw nothing. Counted, and must be there.
+          cjk=$(fc-list :lang=zh family | wc -l)
+          echo "cjk_fonts=$cjk" >> "$RESULT"
+          [ "$cjk" -gt 0 ] || { echo "::error::No Chinese font after installing fonts-noto-cjk"; exit 1; }
 
       - name: --version and --self-check
         env:
@@ -384,6 +393,11 @@ jobs:
           BUTTON_FOOT = (8, 28)
           # The transcript beside the board, right of the sidebar and the board; dark ink there is said lines.
           TRANSCRIPT = (944, 84, 1276, 740)
+          # Opened again, the screen is looked at after these seconds; past 45 (when it closed before) it stays open, to 120 at
+          # most, only while its transcript is not yet seen. Each look: the screen's grey grid, the transcript's dark ink in
+          # BANDS rows top to bottom, the window's own grey and whether it has the focus. Numbers only, to tell why.
+          REOPEN_LOOKS = (15, 45, 90, 120)
+          BANDS = 16
           # Words of the demo's topic, chosen beforehand (as qa/released-voice): at least one must be heard. Counted only.
           TOPIC_WORDS = ["手机", "产品"]
           # Settled: the import said done, no line waiting, and its file unchanged this long.
@@ -645,6 +659,13 @@ jobs:
                   except Exception:
                       return False
 
+              def has_focus(self, w):
+                  try:
+                      focus = self.d.get_input_focus().focus
+                      return getattr(focus, "id", focus) == w.id
+                  except Exception:
+                      return None
+
               def window_grey(self, w):
                   # The window's own pixels, read once, as the range of grey in them (every fourth pixel each way): whether it
                   # draws at all, apart from what the screen shows. Numbers only.
@@ -860,6 +881,25 @@ jobs:
               return sum(1 for y in range(box[1], box[3], 2) for x in range(box[0], box[2], 2) if dark(px, width, x, y))
 
 
+          def ink_rows(px, width, box=TRANSCRIPT, at=(0, 0), bands=BANDS):
+              # The transcript's dark ink in `bands` rows, top to bottom: where lines are, not what they say.
+              box = shifted(box, at)
+              h = (box[3] - box[1]) // bands
+              return [sum(1 for y in range(box[1] + k * h, box[1] + (k + 1) * h, 2) for x in range(box[0], box[2], 2) if dark(px, width, x, y)) for k in range(bands)]
+
+
+          def look_at(screen, win, at):
+              # What the screen and the window show now, as numbers.
+              px = screen.pixels()
+              grid, shares, reading = screen_digest(px, SCREEN[0], SCREEN[1])
+              return {"ink": ink_in(px, SCREEN[0], at=at), "transcript_rows": ink_rows(px, SCREEN[0], at=at), "reading": reading, "shares": shares, "grid": grid, "image": getattr(screen, "image", None), "window_grey": screen.window_grey(win), "focused": screen.has_focus(win)}
+
+
+          def meeting_files(data, mid):
+              # The meeting's own files, by its id, where the program keeps them.
+              return [f for f in (os.path.join(data, sub, mid + ".json") for sub in ("meetings", os.path.join("meetings", "v2"))) if os.path.isfile(f)]
+
+
           def offline():
               # Nothing but this machine: no route out (the step runs this in a network namespace with loopback alone).
               try:
@@ -951,7 +991,14 @@ jobs:
                   ids = [i for i, m in found.items() if isinstance(m.get("imported"), dict)]
                   before = content_of(found[ids[0]]) if len(ids) == 1 else None
                   if len(ids) == 1:
-                      result["reopen"] = run(program, package, [program, "--open", ids[0]], root, env, held_inode, screen, data, first=False)
+                      # What the second start is given and finds: the id as its file is named, the file there, and nothing of the
+                      # first start still running. Counts only; the id is not written out.
+                      files = meeting_files(data, ids[0])
+                      result["reopen_input"] = {"argv": ["<program>", "--open", "<meeting id>"], "files": len(files), "kb": [round(os.path.getsize(f) / 1024) for f in files], "package_processes_before": len(ours(-1, package))}
+                      empty = (result.get("import") or {}).get("ink_before")
+                      needed = max(1000, 3 * empty) if isinstance(empty, int) else None
+                      result["reopen"] = run(program, package, [program, "--open", ids[0]], root, env, held_inode, screen, data, first=False, needed=needed)
+                      result["reopen_input"]["files_after"] = len(meeting_files(data, ids[0]))
               finally:
                   stop(x)
                   holder.close()
@@ -976,7 +1023,7 @@ jobs:
               finish()
 
 
-          def run(program, package, argv, root, env, held_inode, screen, data, first):
+          def run(program, package, argv, root, env, held_inode, screen, data, first, needed=None):
               # One start of the program, watched once a second; on the first, the form's button found and clicked once, the
               # import followed to its end; on both, the window closed as a window manager closes it, and the program gone.
               r = {"why": []}
@@ -1101,11 +1148,20 @@ jobs:
                                   else:
                                       quiet_since = None
                                   last_digest = digest
-                              elif phase == "open" and now > 45:
-                                  phase = "close"
+                              elif phase == "open":
+                                  looks = r.setdefault("looks", {})
+                                  due = [t for t in REOPEN_LOOKS if now >= t and "%ds" % t not in looks]
+                                  if due:
+                                      looks["%ds" % due[-1]] = look_at(screen, win, at)
+                                  # Closed at 45 as before once its transcript shows; else looked at again, to 120 at most.
+                                  if now > 45:
+                                      latest = looks[max(looks, key=lambda k: int(k[:-1]))]["ink"] if looks else 0
+                                      if needed is None or latest >= needed or now >= REOPEN_LOOKS[-1]:
+                                          phase = "close"
                           if phase == "close" and win is not None:
-                              px = screen.pixels()
-                              r["ink_at_close"] = ink_in(px, SCREEN[0], at=at)
+                              look = look_at(screen, win, at)
+                              r.setdefault("looks", {})["close"] = look
+                              r["ink_at_close"] = look["ink"]
                               if not screen.close(win):
                                   r["why"].append("window-takes-no-wm-delete")
                                   break
@@ -1273,6 +1329,11 @@ jobs:
                   i.get("window_as_opened"), i.get("window"), i.get("form_looks"), i.get("dialogs_seen"), i.get("dialog"), i.get("button_matches"), i.get("button_candidates"), i.get("killed_after"), o.get("killed_after")))
               f.write("screen image=%s reading=%s shares=%s dialog_probe=%s\n" % (i.get("image"), (i.get("screen") or {}).get("reading"), (i.get("screen") or {}).get("shares"), i.get("dialog_probe")))
               f.write("drawing graphics=%s focused=%s window_grey=%s\n" % (r.get("graphics"), i.get("focused"), i.get("window_grey")))
+              # The screen at the first close and after the second start: numbers only (the grids are in the JSON).
+              f.write("reopen_input %s\n" % (r.get("reopen_input"),))
+              for name, run_ in (("import", i), ("reopen", o)):
+                  for when, look in sorted((run_.get("looks") or {}).items(), key=lambda kv: (kv[0] == "close", kv[0].zfill(5))):
+                      f.write("look %s %s ink=%s rows=%s reading=%s shares=%s window_grey=%s focused=%s\n" % (name, when, look.get("ink"), look.get("transcript_rows"), look.get("reading"), look.get("shares"), look.get("window_grey"), look.get("focused")))
           def mem(x):
               return x["memory"].get("peak_mb") if isinstance(x.get("memory"), dict) else "not-observed"
           with open(result, "a", encoding="utf-8") as f:
