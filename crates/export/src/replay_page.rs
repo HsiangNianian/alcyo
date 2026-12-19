@@ -231,9 +231,9 @@ fn html_text(text: &str) -> String {
 /// The page's own words, in the meeting's interface language.
 fn words(english: bool) -> Value {
     if english {
-        json!({ "play": "Play", "pause": "Pause", "end": "Skip to end", "replay": "Alcyo replay", "summary": "Summary", "transcript": "Transcript", "count": "{} lines", "board": "Board", "boardN": "Board {}", "live": "Live", "lost": "Reconnecting…", "ended": "Sharing has stopped" })
+        json!({ "play": "Play", "pause": "Pause", "end": "Skip to end", "replay": "Alcyo replay", "summary": "Summary", "transcript": "Transcript", "count": "{} lines", "board": "Board", "boardN": "Board {}", "live": "Live", "lost": "Reconnecting…", "ended": "Sharing has stopped", "position": "Replay position", "steps": "Step {at} of {n}", "timeOf": "{now} of {all}", "speed": "Speed {}×" })
     } else {
-        json!({ "play": "播放", "pause": "暂停", "end": "跳到结尾", "replay": "Alcyo 回放", "summary": "摘要", "transcript": "会议记录", "count": "{} 句", "board": "板书", "boardN": "第 {} 张板", "live": "直播中", "lost": "正在重新连接…", "ended": "已停止共享" })
+        json!({ "play": "播放", "pause": "暂停", "end": "跳到结尾", "replay": "Alcyo 回放", "summary": "摘要", "transcript": "会议记录", "count": "{} 句", "board": "板书", "boardN": "第 {} 张板", "live": "直播中", "lost": "正在重新连接…", "ended": "已停止共享", "position": "回放进度", "steps": "第 {at} / {n} 步", "timeOf": "{now}，共 {all}", "speed": "速度 {}×" })
     }
 }
 
@@ -343,6 +343,33 @@ fn page_html(doc: &Doc, data: &Value) -> String {
 mod tests {
     /// The page shows every line only at the meeting's true end (the board it ends on, its last step, the sound played
     /// out), not at the end of any board or when the last step is heard with sound still to come.
+    /// The replay's bar, which the page's own script fills: without sound its slider goes by step and says which of
+    /// how many, never the steps' times (a word changed the next day made a 14-second meeting 27:24:12 long); with
+    /// sound, the sound's time. The slider and the speed are named in both languages, and on a narrow screen the
+    /// slider takes a row of its own, as wide as the bar, the buttons wrapping under it rather than cut off.
+    #[test]
+    fn the_bar_counts_steps_without_sound_and_is_named_and_usable_narrow() {
+        let bar = &TEMPLATE[TEMPLATE.find("function showBar").unwrap()..];
+        let bar = &bar[..bar.find("\n  }\n").unwrap()];
+        let silent = &bar[bar.find("const n = total()").unwrap()..];
+        assert!(!silent.contains("clock(") && !silent.contains(".t "), "no time from the steps: {silent}");
+        assert!(silent.contains("W.steps") && silent.contains("aria-valuetext"));
+        assert!(bar.contains("clock(sound.currentTime * 1000)") && bar.contains("W.timeOf"), "with sound, its time");
+        assert!(TEMPLATE.contains("seekBar.setAttribute('aria-label', W.position)"));
+        for english in [true, false] {
+            let w = words(english);
+            for key in ["position", "steps", "timeOf", "speed"] {
+                assert!(w[key].as_str().is_some_and(|t| !t.is_empty()), "{key}");
+            }
+            assert!(["{at}", "{n}"].iter().all(|k| w["steps"].as_str().unwrap().contains(k)));
+            assert!(["{now}", "{all}"].iter().all(|k| w["timeOf"].as_str().unwrap().contains(k)));
+        }
+        assert_eq!(words(true)["steps"], "Step {at} of {n}");
+        assert_eq!(words(false)["steps"], "第 {at} / {n} 步");
+        assert!(TEMPLATE.contains("@media (max-width:600px){#bar{flex-wrap:wrap;row-gap:4px}#seek{order:-1;flex:1 0 100%}"));
+        assert!(TEMPLATE.contains("@media (pointer:coarse){#bar button{min-height:44px;min-width:44px}#seek{height:44px}}"));
+    }
+
     #[test]
     fn the_page_shows_every_line_only_at_the_meeting_s_end() {
         let show = &super::TEMPLATE[super::TEMPLATE.find("function showLines").unwrap()..];

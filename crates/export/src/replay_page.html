@@ -42,6 +42,8 @@ aside p{margin:2px 0}
 @keyframes w{from{stroke-dashoffset:var(--length)}to{stroke-dashoffset:0}}
 @media (prefers-reduced-motion:reduce){.w{animation:none;stroke-dashoffset:0}}
 @media (max-width:800px){#app{grid-template:48px minmax(0,3fr) minmax(0,2fr)/minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--line)}#meta{display:none}}
+@media (max-width:600px){#bar{flex-wrap:wrap;row-gap:4px}#seek{order:-1;flex:1 0 100%}#time{margin-right:auto}}
+@media (pointer:coarse){#bar button{min-height:44px;min-width:44px}#seek{height:44px}}
 </style>
 </head>
 <body>
@@ -244,25 +246,29 @@ aside p{margin:2px 0}
     return Math.max(...DATA.boards.map((b) => b.frames[b.frames.length - 1].s || 0))
   }
 
+  /* With sound, the slider is the sound's time; without, it moves step by step, and says which step of how many:
+     the steps' own times can be a night apart (a word changed the next day), which the replay never waits out. */
   function showBar() {
+    $('toggle').textContent = playing ? W.pause : W.play
+    $('speed').textContent = speed + '×'
+    $('speed').setAttribute('aria-label', W.speed.replace('{}', speed))
     if (sound) {
       const whole = length()
       $('bar').hidden = false
       seekBar.max = Math.round(whole * 10)
       seekBar.value = Math.round(sound.currentTime * 10)
-      $('toggle').textContent = playing ? W.pause : W.play
-      $('speed').textContent = speed + '×'
-      $('time').textContent = clock(sound.currentTime * 1000) + ' / ' + clock(whole * 1000)
+      const now = clock(sound.currentTime * 1000), all = clock(whole * 1000)
+      $('time').textContent = now + ' / ' + all
+      seekBar.setAttribute('aria-valuetext', W.timeOf.replace('{now}', now).replace('{all}', all))
       return
     }
-    const frames = board().frames, n = total()
+    const n = total()
     $('bar').hidden = n === 0
     seekBar.max = n
     seekBar.value = at
-    $('toggle').textContent = playing ? W.pause : W.play
-    $('speed').textContent = speed + '×'
-    const first = n ? frames[1].t : 0
-    $('time').textContent = clock(at ? frames[at].t - first : 0) + ' / ' + clock(n ? frames[n].t - first : 0)
+    const which = W.steps.replace('{at}', at).replace('{n}', n)
+    $('time').textContent = which
+    seekBar.setAttribute('aria-valuetext', which)
   }
 
   /* The board in view at this moment of the sound: the one the last step heard was on, as far as it had got. */
@@ -467,6 +473,7 @@ aside p{margin:2px 0}
   $('lines-title').textContent = W.transcript
   $('count').textContent = W.count.replace('{}', DATA.lines.filter((l) => !l.m).length)
   svg.setAttribute('aria-label', W.board)
+  seekBar.setAttribute('aria-label', W.position)
   if (DATA.note) { $('note').hidden = false; $('note').textContent = DATA.note }
   function showPages() {
     $('pages').replaceChildren()
