@@ -22,12 +22,26 @@ pub(crate) struct DiagState {
     pub(crate) drafted: Option<usize>,
     /// On the iPad's popover, what is always in the bundle is shown (its ⓘ was tapped).
     info: bool,
+    /// Moved on each time the sheet is opened, a choice made (even back to what it was) or another meeting shown: a
+    /// bundle asked for in an earlier round is not what the sheet asks for now.
+    round: u64,
 }
 
 impl DiagState {
+    /// The sheet asks anew: what was made or failed before is not said, nor what is still being asked for.
+    fn new_round(&mut self) {
+        self.round += 1;
+        self.result = None;
+    }
+
+    /// Whether a bundle asked for in `round` is still what the sheet, `open` or not, asks for.
+    fn still(&self, round: u64, open: bool) -> bool {
+        open && self.round == round
+    }
+
     /// Another meeting is shown: the last bundle, made or failed, was the one before's.
     pub(super) fn forget_result(&mut self) {
-        self.result = None;
+        self.new_round();
     }
 }
 
@@ -146,7 +160,7 @@ impl Workbench {
 
     fn diag_choose(&mut self, change: impl FnOnce(&mut Options), cx: &mut Context<Self>) {
         change(&mut self.diag.options);
-        self.diag.result = None;
+        self.diag.new_round();
         self.diag_estimate(cx);
         cx.notify();
     }
@@ -156,7 +170,7 @@ impl Workbench {
     pub(crate) fn diag_opened(&mut self, cx: &mut Context<Self>) {
         self.diag.options = Options::default();
         self.diag.estimate = None;
-        self.diag.result = None;
+        self.diag.new_round();
         self.diag.info = false;
         self.diag_estimate(cx);
     }
@@ -211,7 +225,7 @@ impl Workbench {
         });
         // The last minutes' file is not named for the meeting, whose title may be from before them.
         let name = bundle::file_name(if whole { self.live.title() } else { "" }, chrono::Local::now());
-        let made_for = self.pipeline.meeting_heard();
+        let round = self.diag.round;
         let directory = self.export_dir.clone().unwrap_or_else(|| {
             let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map_or_else(|| self.data.clone(), PathBuf::from);
             Some(home.join("Documents")).filter(|d| d.is_dir()).unwrap_or(home)
@@ -225,13 +239,16 @@ impl Workbench {
             let chosen = match answer.await {
                 Ok(Ok(chosen)) => chosen,
                 Ok(Err(error)) => {
-                    let _ = this.update(cx, |this, cx| this.finish_diag(made_for, Some(Exported::Failed(format!("{error:#}"))), cx));
+                    let _ = this.update(cx, |this, cx| this.finish_diag(round, Some(Exported::Failed(format!("{error:#}"))), cx));
                     return;
                 }
                 Err(_) => None,
             };
-            let Some(path) = chosen else {
-                let _ = this.update(cx, |this, cx| this.finish_diag(made_for, None, cx));
+            // Chosen otherwise or put away while the path was asked for: nothing is written, least of all over a file of
+            // what is chosen now.
+            let still = this.update(cx, |this, _| this.diag.still(round, this.panel == Panel::Diagnostics)).unwrap_or(false);
+            let Some(path) = chosen.filter(|_| still) else {
+                let _ = this.update(cx, |this, cx| this.finish_diag(round, None, cx));
                 return;
             };
             let path = if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) { path } else { path.with_extension("zip") };
@@ -259,17 +276,19 @@ impl Workbench {
                         Exported::Failed(format!("{error:#}"))
                     }
                 };
-                this.finish_diag(made_for, Some(result), cx);
+                this.finish_diag(round, Some(result), cx);
             });
         })
         .detach();
         cx.notify();
     }
 
-    /// As [`Workbench::finish_export`]: shared and said only on the meeting it was made from, done either way.
-    fn finish_diag(&mut self, made_for: u64, result: Option<Exported>, cx: &mut Context<Self>) {
+    /// A bundle asked for in `round` is done: no longer busy, whatever is shown, but said and shared only if the sheet
+    /// is still open and asks for it ([`DiagState::still`]): not after a choice, put away, or another meeting.
+    fn finish_diag(&mut self, round: u64, result: Option<Exported>, cx: &mut Context<Self>) {
         self.diag.busy = false;
-        self.diag.result = super::landed(made_for, self.pipeline.meeting_heard(), result);
+        let still = self.diag.still(round, self.panel == Panel::Diagnostics);
+        self.diag.result = result.filter(|_| still);
         if let Some(Exported::Saved { path, .. }) = &self.diag.result {
             crate::platform::share_file(path);
         }
@@ -651,6 +670,22 @@ fn alpha(color: u32, a: f32) -> Hsla {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A bundle asked for (the whole meeting, with its sound), then the last 5 minutes chosen and the whole meeting
+    /// again, or the sheet put away, or another meeting shown: no longer the sheet's to say or share.
+    #[test]
+    fn a_bundle_is_the_sheets_only_while_nothing_changed() {
+        let mut d = DiagState::default();
+        let round = d.round;
+        assert!(d.still(round, true));
+        assert!(!d.still(round, false), "the sheet put away");
+        d.new_round();
+        d.new_round();
+        assert!(!d.still(round, true), "chosen otherwise and back");
+        d.result = Some(Exported::Failed("disk full".into()));
+        d.forget_result();
+        assert!(d.result.is_none() && !d.still(round, true) && d.still(d.round, true), "another meeting");
+    }
 
     /// The popover in the windows it was cut off in (#492): 1133 × 744 wide, 744 × 550, 320 × 744. It stays inside
     /// the window with room to spare, scrolls in what is left below its top, and points at the export button; wide,
