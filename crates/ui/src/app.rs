@@ -11394,9 +11394,10 @@ impl Workbench {
                                 _ => &mut state.base,
                             };
                             // Faint dots under all the ink: enough to read as a sheet, too little to compete with it.
+                            // White paper is plain, as on the presenter: no dots under it.
                             let dot: Hsla = rgb(pal().line).into();
                             let mut gy = bounds.origin.y + px(GRID);
-                            while gy < bounds.origin.y + bounds.size.height {
+                            while gy < bounds.origin.y + bounds.size.height && !theme::mono() {
                                 let mut gx = bounds.origin.x + px(GRID);
                                 while gx < bounds.origin.x + bounds.size.width {
                                     window.paint_quad(gpui_kit::fill(Bounds::new(point(gx - px(1.), gy - px(1.)), size(px(2.), px(2.))), dot));
