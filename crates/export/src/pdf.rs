@@ -304,7 +304,12 @@ fn header(surface: &mut Surface, fonts: &mut Fonts, title: &str, right: &str) {
     draw(surface, fonts, right, WIDTH - MARGIN - right_width, HEADER_Y, HEADER_SIZE, false, MUTED);
 }
 
-fn paper(surface: &mut Surface) {
+/// The pages' paper: the boards' own, white for white paper and black ink, or the usual one with no board.
+fn sheet(boards: &[Drawn]) -> u32 {
+    boards.first().map_or(PAPER, |b| b.paper)
+}
+
+fn paper(surface: &mut Surface, rgb: u32) {
     let mut path = PathBuilder::new();
     path.move_to(0.0, 0.0);
     path.line_to(WIDTH, 0.0);
@@ -312,7 +317,7 @@ fn paper(surface: &mut Surface) {
     path.line_to(0.0, HEIGHT);
     path.close();
     if let Some(path) = path.finish() {
-        surface.set_fill(Some(fill(PAPER, 1.0)));
+        surface.set_fill(Some(fill(rgb, 1.0)));
         surface.draw_path(&path);
     }
 }
@@ -430,10 +435,12 @@ fn pdf_with(doc: &Doc, boards: &[Drawn], mut fonts: Fonts) -> Result<Output> {
     document.set_metadata(Metadata::new().title(doc.title.clone()).creator("Alcyo".to_string()));
     let settings = || PageSettings::from_wh(WIDTH, HEIGHT).ok_or_else(|| anyhow!("bad page size"));
     let shown: Vec<(usize, &Drawn)> = boards.iter().enumerate().filter(|(_, b)| !b.strokes.is_empty() || b.page.is_some()).collect();
+    // Every page on the boards' paper, so white paper and black ink is white throughout.
+    let sheet = sheet(boards);
     for (index, board) in &shown {
         let mut page = document.start_page_with(settings()?);
         let mut surface = page.surface();
-        paper(&mut surface);
+        paper(&mut surface, sheet);
         let label = match (boards.len() > 1, doc.english) {
             (true, true) => format!("Board {}", index + 1),
             (true, false) => format!("第 {} 张板", index + 1),
@@ -454,7 +461,7 @@ fn pdf_with(doc: &Doc, boards: &[Drawn], mut fonts: Fonts) -> Result<Output> {
         let mut number = 1;
         let mut page = document.start_page_with(settings()?);
         let mut surface = page.surface();
-        paper(&mut surface);
+        paper(&mut surface, sheet);
         let mut y = MARGIN;
         for row in rows {
             let room = WIDTH - 2.0 * MARGIN - row.indent - if row.lead == Lead::Nothing { 0.0 } else { row.size * 1.2 };
@@ -468,7 +475,7 @@ fn pdf_with(doc: &Doc, boards: &[Drawn], mut fonts: Fonts) -> Result<Output> {
                     number += 1;
                     page = document.start_page_with(settings()?);
                     surface = page.surface();
-                    paper(&mut surface);
+                    paper(&mut surface, sheet);
                     header(&mut surface, &mut fonts, &doc.title, &continued(number));
                     y = TEXT_TOP;
                 }
@@ -513,6 +520,18 @@ mod tests {
     fn a_meeting_becomes_a_pdf() {
         let out = pdf(&doc(3), &[board("E 「用户」 -> 「网关」")]).unwrap();
         assert!(out.bytes.starts_with(b"%PDF"));
+    }
+
+    /// The pages are the boards' paper: white for white paper and black ink, the usual one otherwise. Each stroke is
+    /// filled in its own colour, unchanged, so true black prints as true black.
+    #[test]
+    fn white_paper_and_black_ink_prints_as_it_is_drawn() {
+        let mut drawn = board("E 「用户」 -> 「网关」");
+        assert_eq!(sheet(std::slice::from_ref(&drawn)), 0xfb_fb_f9);
+        assert_eq!(sheet(&[]), 0xfb_fb_f9);
+        drawn.paper = 0xff_ff_ff;
+        assert_eq!(sheet(std::slice::from_ref(&drawn)), 0xff_ff_ff);
+        assert!(pdf(&doc(1), &[drawn]).unwrap().bytes.starts_with(b"%PDF"));
     }
 
     #[test]

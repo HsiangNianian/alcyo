@@ -133,6 +133,8 @@ target/release/alcyo-tools pack-glyphs assets/hanzi "$lib/glyphs.pack"
 copy_voice "$lib/voice"
 copy_search "$lib/search"
 cp LICENSE assets/licenses/* crates/fonts/files/OFL-*.txt assets/hanzi/ARPHICPL.TXT "$lib/licenses/"
+# Shouji is built into the program; its license goes with it (and is shown in Settings).
+test -f "$lib/licenses/handwritten-shouji-OFL.txt" || { echo "missing Shouji license" >&2; exit 1; }
 cp target/pdfium-ios/LICENSE "$lib/licenses/pdfium-LICENSE"
 
 # Only the program and the frameworks are code. codesign takes any other file marked executable, or

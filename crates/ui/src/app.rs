@@ -1,6 +1,6 @@
 //! The window: the board, the transcript, and an input that accepts Chinese through the IME.
 
-use alcyo_board::glyphs::{Glyphs, HanziSource, Pt};
+use alcyo_board::glyphs::{Glyphs, HanziSource, Pt, Writing};
 use alcyo_board::board_layout::{target_at, Bounds as BoardBounds, Rect, StableLayout};
 use alcyo_board::check::check;
 use alcyo_board::compose::{annotation_look, compose, ink_boxes, InkBox, Owner, Style};
@@ -529,7 +529,7 @@ impl Tier {
     }
 
     fn fill(&mut self, stroke: &Stroke) {
-        let [_, r, g, b] = pal().ink(stroke.style.rgb).to_be_bytes();
+        let [_, r, g, b] = theme::board().ink(stroke.style.rgb).to_be_bytes();
         let target = if stroke.style.under { &mut self.under } else { &mut self.layer };
         target.fill(&stroke.shape, [r, g, b], (stroke.style.alpha * 255.0) as u8);
     }
@@ -546,7 +546,7 @@ impl Tier {
         let Some(reach) = self.layer.area_of_tiles(&tiles) else { return };
         for stroke in strokes.iter().filter(|s| meets(s.area, reach)) {
             let target = if stroke.style.under { &mut self.under } else { &mut self.layer };
-            let [_, r, g, b] = pal().ink(stroke.style.rgb).to_be_bytes();
+            let [_, r, g, b] = theme::board().ink(stroke.style.rgb).to_be_bytes();
             target.fill_on(&stroke.shape, [r, g, b], (stroke.style.alpha * 255.0) as u8, &tiles);
         }
     }
@@ -1019,7 +1019,7 @@ fn fill_builder() -> PathBuilder {
 }
 
 fn color(style: Style) -> Hsla {
-    let mut c: Hsla = rgb(pal().ink(style.rgb)).into();
+    let mut c: Hsla = rgb(theme::board().ink(style.rgb)).into();
     c.a = style.alpha;
     c
 }
@@ -2349,17 +2349,31 @@ impl Sound {
 
 /// How long the Settings sample of the hand takes to write.
 const HAND_SAMPLE_WRITING: Duration = Duration::from_millis(1400);
+/// Shouji's license, the SIL Open Font License with what was adapted from Yozai, shown in Settings beside the
+/// choice: the packages carry it as a file too, but an iPad's user cannot open those.
+const SHOUJI_LICENSE: &str = include_str!("../../../assets/licenses/handwritten-shouji-OFL.txt");
+
+/// The sample's topic and two points, in the interface's language; the board's own marks around them stay as they
+/// are. The pen does not write every script yet; then the hand is shown in English. The choice it shows is of the
+/// Chinese hand, standard or Shouji, so there is always some Chinese to see it in: in English, the first point, which
+/// shows first where the sample is cut short.
+fn sample_words(glyphs: &mut Glyphs) -> [&'static str; 3] {
+    let mut words = [t("sample-title"), t("sample-first-point"), t("sample-second-point")];
+    if words.iter().flat_map(|s| s.chars()).any(|c| !c.is_whitespace() && glyphs.get(c).is_none()) {
+        words = ["Weekly sync", "ship the beta on Friday", "ask Mia about the docs"];
+    }
+    let han = |s: &str| s.chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c));
+    if !words.iter().any(|s| han(s)) {
+        words[1] = "周五前把会议板书发给大家";
+    }
+    words
+}
 
 /// A topic and a point under it, laid out and written as the board writes them, moved to start at (0, 0);
 /// with how wide and tall they are.
 fn hand_sample(glyphs: &mut Glyphs) -> (Vec<Inked>, f32, f32) {
     let mut g = Graph::default();
-    // The words come from the interface's language; the board's own marks around them stay as they are.
-    let (mut title, mut first, mut second) = (t("sample-title"), t("sample-first-point"), t("sample-second-point"));
-    // The pen does not write every script yet; then the hand is shown in English.
-    if [title, first, second].iter().flat_map(|s| s.chars()).any(|c| !c.is_whitespace() && glyphs.get(c).is_none()) {
-        (title, first, second) = ("Weekly sync", "ship the beta on Friday", "ask Mia about the docs");
-    }
+    let [title, first, second] = sample_words(glyphs);
     g.apply(&parse_ops(&format!("T 「{title}」\nL 「{title}」 「{first}」\nL 「{title}」 「{second}」")));
     let laid = StableLayout::default().layout(&g, &mut first_diagram);
     let (pieces, _) = compose(&g, &laid, glyphs);
@@ -2558,6 +2572,8 @@ struct SettingsForm {
     glossary_as_text: bool,
     /// What the last import or export did.
     glossary_note: Option<String>,
+    /// Shouji's license is open under the Chinese handwriting.
+    shouji_license: bool,
     base_url: Entity<InputState>,
     model: Entity<InputState>,
     key: Entity<InputState>,
@@ -2788,7 +2804,7 @@ struct Workbench {
     welcome_line: Option<(String, Vec<Inked>, f32, f32, Instant)>,
     /// A few words in the board's hand for Settings: the hand they were written in, their strokes, how wide
     /// and tall they are, and when the writing began, so a new hand writes them out again.
-    hand_sample: Option<((f32, &'static str), Vec<Inked>, f32, f32, Instant)>,
+    hand_sample: Option<((f32, Writing, &'static str), Vec<Inked>, f32, f32, Instant)>,
     /// The file the audio is being kept in while listening, and when it began.
     keeping: Option<(String, f64)>,
     /// The board a document was opened from, and which document, for the way back.
@@ -4993,6 +5009,8 @@ impl Workbench {
 
     /// Send viewers the meeting as it changes, and notice when someone starts or stops watching.
     fn pump_share(&mut self, changed: &mut bool) {
+        // Taken before `sharing` is borrowed: it reads all of `self`.
+        let writing = self.writing();
         let Some(sharing) = &mut self.sharing else { return };
         // Too many wrong codes: someone is guessing, so the code is given up.
         if sharing.share().retired() {
@@ -5011,7 +5029,7 @@ impl Workbench {
             *changed = true;
             return;
         }
-        sharing.offer(&self.live, self.store.as_ref(), !crate::i18n::chinese());
+        sharing.offer(&self.live, self.store.as_ref(), !crate::i18n::chinese(), writing);
         let watching = sharing.share().viewers();
         if watching != self.watching {
             self.watching = watching;
@@ -8338,6 +8356,8 @@ impl Workbench {
             computer: self.form.saved.computer.clone(),
             meeting_search: self.form.saved.meeting_search,
             messy: self.form.saved.messy,
+            shouji: self.form.saved.shouji,
+            board_mono: self.form.saved.board_mono,
             sidebar_hidden: self.form.saved.sidebar_hidden,
             minimap_hidden: self.form.saved.minimap_hidden,
             minimap_at: self.form.saved.minimap_at,
@@ -8393,8 +8413,8 @@ impl Workbench {
     /// The Settings sample in the board's hand as it is now, written again from the start when the hand changed.
     fn hand_sample(&mut self) -> (Vec<Inked>, f32, f32, Instant) {
         // Written again in a new hand, or in the words of a new language.
-        let made = (self.form.saved.messy, crate::i18n::code());
-        let fresh = self.hand_sample.as_ref().is_some_and(|((m, code), ..)| (*m - made.0).abs() < 0.001 && *code == made.1);
+        let made = (self.form.saved.messy, self.writing(), crate::i18n::code());
+        let fresh = self.hand_sample.as_ref().is_some_and(|((m, writing, code), ..)| (*m - made.0).abs() < 0.001 && *writing == made.1 && *code == made.2);
         if !fresh {
             let (strokes, w, h) = hand_sample(&mut self.ink.borrow_mut().glyphs);
             self.hand_sample = Some((made, strokes, w, h, Instant::now()));
@@ -8422,6 +8442,80 @@ impl Workbench {
         }
         drop(ink);
         cx.notify();
+    }
+
+    /// Write Chinese in Shouji's hand (手记) from now on, or in the standard strokes. What is on the board is
+    /// written again at once, as with the messiness; the meetings' pictures, the scenes' examples, exports and
+    /// sharing take their strokes from `hanzi`, so they follow. No meeting's file changes.
+    fn choose_shouji(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.form.saved.shouji != on {
+            self.form.saved.shouji = on;
+            self.write_again(cx);
+        }
+    }
+
+    /// The board on white paper in black ink, or in its colours, from now on: written again at once, the
+    /// meetings' pictures, exports and sharing with it. What a hand drew, and the meetings' files, stay as they are.
+    fn choose_mono(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.form.saved.board_mono != on {
+            self.form.saved.board_mono = on;
+            self.write_again(cx);
+        }
+    }
+
+    /// A line to open Shouji's license, and the license under it while it is open: in Settings on the computer
+    /// and the iPad, each its own `id`.
+    fn shouji_license_view(&self, id: &'static str, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let open = self.form.shouji_license;
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .id(id)
+                    .min_h(px(44.))
+                    .flex()
+                    .items_center()
+                    .cursor_pointer()
+                    .text_size(px(12.5))
+                    .text_color(rgb(pal().muted))
+                    .hover(|d| d.underline())
+                    .child(if open { t("shouji-license-hide") } else { t("shouji-license-show") }.to_string())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.form.shouji_license = !this.form.shouji_license;
+                        cx.notify();
+                    })),
+            )
+            .when(open, |d| d.child(div().text_size(px(11.5)).line_height(gpui_kit::relative(1.4)).text_color(rgb(pal().muted)).child(SHOUJI_LICENSE)))
+    }
+
+    /// How the board is written, as Settings has it.
+    fn writing(&self) -> Writing {
+        Writing { shouji: self.form.saved.shouji, mono: self.form.saved.board_mono }
+    }
+
+    /// The choice in Settings saved, and the board written again in it where it is, as with the messiness.
+    fn write_again(&mut self, cx: &mut Context<Self>) {
+        if let Err(e) = self.form.saved.save() {
+            self.form.note = Some(format!("{e:#}"));
+        }
+        let writing = self.writing();
+        theme::set_mono(writing.mono);
+        // Everything else drawn from the board takes its strokes from here, so it follows.
+        self.hanzi = self.hanzi.clone().with_writing(writing);
+        self.welcome_line = None;
+        let mut ink = self.ink.borrow_mut();
+        ink.glyphs.set_writing(writing);
+        ink.recolor();
+        if self.replay.is_none() {
+            let (view, reading) = (ink.view, ink.reading);
+            ink.open(&self.live.graph, &self.live.memory);
+            (ink.view, ink.reading) = (view, reading);
+        }
+        drop(ink);
+        cx.notify();
+        cx.refresh_windows();
     }
 
     fn choose_language(&mut self, language: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -11023,7 +11117,8 @@ impl Workbench {
             .absolute()
             .size_full()
             .overflow_hidden()
-            .bg(rgb(pal().paper))
+            // The board's own paper, white for white paper and black ink whatever the theme.
+            .bg(rgb(theme::board().paper))
             .on_drop(cx.listener(|this, card: &TrayCard, window, cx| this.bring(&card.id, window.mouse_position(), cx)))
             .on_scroll(cx.listener(move |_, e: &ScrollEvent, window, cx| {
                 // On the iPad a finger pans the board; two pinch it.
@@ -11187,6 +11282,8 @@ impl Workbench {
                 canvas(
                     |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| window.insert_hitbox(bounds, gpui_kit::HitboxBehavior::Normal),
                     move |bounds: Bounds<Pixels>, hitbox: gpui_kit::Hitbox, window: &mut Window, _: &mut App| {
+                        // All of it is drawn on the board's paper, in the board's colours.
+                        let pal = theme::board;
                         // A finger dragging the board moves it, unless a tool is in hand: then, claimed as it
                         // starts, the drag draws the tool's stroke, as the mouse does. Only the iPad sends these.
                         window.on_mouse_event(move |e: &gpui_kit::TouchDragEvent, phase, window, cx| {
@@ -11344,9 +11441,10 @@ impl Workbench {
                                 _ => &mut state.base,
                             };
                             // Faint dots under all the ink: enough to read as a sheet, too little to compete with it.
+                            // White paper is plain, as on the presenter: no dots under it.
                             let dot: Hsla = rgb(pal().line).into();
                             let mut gy = bounds.origin.y + px(GRID);
-                            while gy < bounds.origin.y + bounds.size.height {
+                            while gy < bounds.origin.y + bounds.size.height && !theme::mono() {
                                 let mut gx = bounds.origin.x + px(GRID);
                                 while gx < bounds.origin.x + bounds.size.width {
                                     window.paint_quad(gpui_kit::fill(Bounds::new(point(gx - px(1.), gy - px(1.)), size(px(2.), px(2.))), dot));
@@ -12048,8 +12146,10 @@ impl Workbench {
         let swatches = (editable && marking).then(|| {
             float().id("mark-colours").h(px(32.)).px(px(theme::space::S)).gap(px(4.)).children(["yellow", "green", "pink", "pen"].iter().map(|&tool| {
                 let (color, alpha, _) = annotation_look(tool);
-                let mut fill: Hsla = rgb(pal().ink(color)).into();
+                // As it marks the paper, not as the dark theme turns colours for its bar; a dark ink there gets an edge.
+                let mut fill: Hsla = rgb(theme::board().ink(color)).into();
                 fill.a = if tool == "pen" { 1.0 } else { (alpha * 1.6).min(1.0) };
+                let edge = (tool == "pen" && ipad_rail::needs_edge(theme::board().ink(color), pal().paper)).then(|| rgb(pal().muted));
                 let on = tool == mark_tool;
                 div()
                     .id(gpui_kit::ElementId::Name(format!("mark-{tool}").into()))
@@ -12060,7 +12160,7 @@ impl Workbench {
                     .rounded_full()
                     .cursor_pointer()
                     .when(on, |d| d.border_2().border_color(rgb(pal().text)))
-                    .child(div().size(px(if tool == "pen" { 8. } else { 14. })).rounded_full().bg(fill))
+                    .child(div().size(px(if tool == "pen" { 8. } else { 14. })).rounded_full().bg(fill).when_some(edge, |d, edge| d.border_1().border_color(edge)))
                     .tooltip(move |window, cx| Tooltip::new(mark_tool_name(tool)).build(window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let mut ink = this.ink.borrow_mut();
@@ -13309,13 +13409,30 @@ impl Workbench {
                                     .child(div().text_small().text_color(rgb(pal().muted)).child(t("messy"))),
                             )
                             .into_any_element(),
+                            row(t("board-look"), Some(t("board-look-hint")))
+                                .child(segmented(
+                                    [(true, "board-look-mono", t("board-look-mono")), (false, "board-look-colour", t("board-look-colour"))]
+                                        .into_iter()
+                                        .map(|(on, id, label)| choice(gpui_kit::ElementId::Name(id.into()), label, self.form.saved.board_mono == on).on_click(cx.listener(move |this, _, _, cx| this.choose_mono(on, cx))))
+                                        .collect(),
+                                ))
+                                .into_any_element(),
+                            row(t("chinese-handwriting"), Some(t("chinese-handwriting-hint")))
+                                .child(segmented(
+                                    [(false, "chinese-hand-standard", t("chinese-hand-standard")), (true, "chinese-hand-shouji", t("chinese-hand-shouji"))]
+                                        .into_iter()
+                                        .map(|(on, id, label)| choice(gpui_kit::ElementId::Name(id.into()), label, self.form.saved.shouji == on).on_click(cx.listener(move |this, _, _, cx| this.choose_shouji(on, cx))))
+                                        .collect(),
+                                ))
+                                .into_any_element(),
                             // The hand itself, on a strip of the board's paper, written out again as it changes.
                             div()
                                 .px_4()
                                 .py_3()
-                                .bg(rgb(pal().paper))
+                                .bg(rgb(theme::board().paper))
                                 .child(crate::splash::written(sample_strokes, sample_w, sample_h, sample_started, HAND_SAMPLE_WRITING, window))
                                 .into_any_element(),
+                            div().px_4().child(self.shouji_license_view("shouji-license", cx)).into_any_element(),
                         ],
                     ))
                     .child(section(
@@ -13831,6 +13948,8 @@ impl Workbench {
         let board_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if side_shown { SIDE_W } else { 0. };
         let pack_words = ipad || (board_w * 0.92).min(WELCOME_W) >= 220.;
         let welcome = (blank && self.open_import().is_none()).then(|| {
+            // Written on the board, so in the board's colours.
+            let pal = theme::board;
             let starts: Vec<(String, Vec<String>)> = if scene == alcyo_agent::scene::Scene::General {
                 templates().into_iter().map(|(name, topics)| (name.to_string(), topics)).chain(self.form.saved.templates.iter().cloned()).take(6).collect()
             } else {
@@ -13987,6 +14106,8 @@ impl Workbench {
             let painter = canvas(
                 |_, _, _| (),
                 move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
+                    // The board in small, on its paper.
+                    let pal = theme::board;
                     let mut b = shown.borrow_mut();
                     b.keep_mini();
                     // The map shows everything on the board. The view is marked where it lies over that, and
@@ -14002,6 +14123,10 @@ impl Workbench {
                     let origin = point(px(ox), px(oy));
                     let state = &mut *b;
                     window.with_content_mask(Some(gpui_kit::ContentMask { bounds }), |window| {
+                        // Its own paper, the board's: the iPad frames the map in the toolbar's glass, dark in the dark
+                        // theme, and black ink on white paper would be lost on it.
+                        let paper: Hsla = rgb(pal().paper).into();
+                        window.paint_quad(gpui_kit::fill(bounds, paper));
                         state.paint_backdrop(window, origin, k, bounds);
                         if let Some(mini) = &mut state.mini {
                             mini.under.paint(window, origin, k, Some(bounds));
@@ -14018,7 +14143,7 @@ impl Workbench {
                         for around in [rect(left, top, left + w, t), rect(left, u, left + w, top + h), rect(left, t, l, u), rect(r, t, left + w, u)] {
                             window.paint_quad(gpui_kit::fill(around, veil));
                         }
-                        window.paint_quad(gpui_kit::outline(rect(l, t, r, u), rgb(if theme::is_dark() { pal().muted } else { pal().text }), gpui_kit::BorderStyle::default()));
+                        window.paint_quad(gpui_kit::outline(rect(l, t, r, u), rgb(if theme::is_dark() && !theme::mono() { pal().muted } else { pal().text }), gpui_kit::BorderStyle::default()));
                     });
                 },
             )
@@ -14104,7 +14229,7 @@ impl Workbench {
                     lift_out.borrow_mut().map_drag = false;
                 }))
                 .child(painter);
-            let map = float().id("minimap").group("minimap").flex_col().w(px(MAP_PANEL_W)).h(px(MAP_PANEL_H)).bg(rgb(pal().paper)).overflow_hidden().child(grip).child(body);
+            let map = float().id("minimap").group("minimap").flex_col().w(px(MAP_PANEL_W)).h(px(MAP_PANEL_H)).bg(rgb(theme::board().paper)).overflow_hidden().child(grip).child(body);
             div().absolute().map(|d| if right { d.right(px(x)) } else { d.left(px(x)) }).map(|d| if bottom { d.bottom(px(y)) } else { d.top(px(y)) }).child(map)
         });
         let replaying = replay_bar.is_some();
@@ -14177,7 +14302,8 @@ impl Workbench {
         });
         // The halftone ground shows where there is nothing to read yet: an empty board, with its middle kept
         // clear for the welcome, and the Meetings page.
-        if blank || matches!(self.panel, Panel::Library | Panel::Settings) {
+        // White paper is plain: an empty board on it has no dots.
+        if (blank && !theme::mono()) || matches!(self.panel, Panel::Library | Panel::Settings) {
             // On the Meetings page the ground keeps to the margins, so no row of text lies on dots.
             crate::ground::want(&self.ground, Some(if matches!(self.panel, Panel::Library | Panel::Settings) { (0.34, 4.) } else { (0.3, 0.3) }), cx);
         }
@@ -14191,7 +14317,7 @@ impl Workbench {
             let alert_frame = ipad::Frame::of(window);
             let parts = ipad::Parts {
                 board: board.into_any_element(),
-                ground: div().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank), |d, v| d.opacity(v.0.clamp(0., 1.))).into_any_element(),
+                ground: div().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank && !theme::mono()), |d, v| d.opacity(v.0.clamp(0., 1.))).into_any_element(),
                 welcome: welcome.map(IntoElement::into_any_element),
                 tray: tray.map(IntoElement::into_any_element),
                 offers: offers.into_any_element(),
@@ -14227,7 +14353,7 @@ impl Workbench {
             .on_drag_move(cx.listener(|this, event: &DragMoveEvent<MapGrab>, _, cx| this.move_map(event, cx)))
             .child(board)
             // Fading out as the first ink lands, rather than vanishing under it.
-            .child(div().absolute().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank), |d, v| d.opacity(v.0.clamp(0., 1.))))
+            .child(div().absolute().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank && !theme::mono()), |d, v| d.opacity(v.0.clamp(0., 1.))))
             // While it listens a red line runs along the top of the board, drawn from the left as listening
             // starts and faded away when it stops.
             .child(
@@ -14530,6 +14656,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let chosen = Settings::load();
     crate::i18n::choose(&chosen.interface_language);
     theme::choose(&chosen.appearance);
+    theme::set_mono(chosen.board_mono);
     let mut root: Option<PathBuf> = None;
     let mut case = None;
     let mut wav = None;
@@ -14626,7 +14753,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         backend_from(&settings, false, &binaries, &models)
     };
     let guidance = skill.then_some(Guidance { rules: true, hint: true, ..Default::default() });
-    let hanzi = resources.hanzi.clone();
+    // How the board is written (Shouji's hand, white paper and black ink) goes with the strokes' source.
+    let writing = Writing { shouji: settings.shouji, mono: settings.board_mono };
+    let hanzi = resources.hanzi.clone().with_writing(writing);
     let pdfium = resources.pdfium.clone();
     let search_dir = resources.search.clone();
     let voice_dir = resources.voice.clone();
@@ -14665,7 +14794,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     // Everything slow happens away from the window, which has to appear straight away.
     let (startup, starting) = channel::<Startup>();
     let messy = settings.messy;
-    let hanzi_source = resources.hanzi;
+    let hanzi_source = resources.hanzi.with_writing(writing);
     std::thread::spawn(move || {
         let prepared = (|| -> Result<Prepared> {
             let dark = theme::is_dark();
@@ -15082,7 +15211,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     outputs: vec![],
                     library_query,
                     label_input,
-                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_scroll: VirtualList::new(), glossary_as_text: false, glossary_note: None, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None },
+                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_scroll: VirtualList::new(), glossary_as_text: false, glossary_note: None, shouji_license: false, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None },
                     summary: SummaryPanel { editor, reading: ParsedSummary::default(), proposed: ParsedSummary::default(), editing: false, job: None, draft: None, draft_written: None, cleared: None, edits: 0, note: None, current: None },
                     replay: None,
                     import: ImportState::Idle,
@@ -15540,6 +15669,20 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// Settings' sample of the hand has Chinese in its first point in either Chinese hand, and the same words in
+    /// both, so choosing between them shows the difference in any interface language (seen in English with 1be77a5).
+    #[test]
+    fn the_hand_sample_shows_chinese_in_either_hand() {
+        use alcyo_board::glyphs::{Glyphs, HanziSource, Writing};
+        let words = |shouji: bool| {
+            let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { shouji, mono: false })).unwrap();
+            super::sample_words(&mut glyphs)
+        };
+        let (standard, shouji) = (words(false), words(true));
+        assert_eq!(standard, shouji);
+        assert!(standard[1].chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c)), "{standard:?}");
+    }
+
     /// A scripted run whose recording could not be read or was not heard to its end is not summed up from part of it,
     /// nor one in which nobody said anything.
     #[test]

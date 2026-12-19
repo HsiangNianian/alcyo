@@ -32,6 +32,8 @@ const RED: u32 = 0xe0_31_31;
 const BLUE: u32 = 0x19_71_c2;
 const HIGHLIGHT: u32 = 0xff_e0_66;
 const MARKER_ALPHA: f32 = 0.5;
+/// The ink of white paper and black ink: true black, where the board's usual black is a marker's soft one.
+pub const MONO_INK: u32 = 0x00_00_00;
 /// The soft grey band under a saved person's name on the board.
 const NAME_TINT: u32 = 0x8c_8c_9a;
 const NAME_ALPHA: f32 = 0.28;
@@ -460,6 +462,9 @@ impl Canvas<'_> {
         shapes: Vec<(Vec<Pt>, f32)>,
         size: f32,
     ) {
+        // White paper and black ink: whatever the board writes by itself is black. Its shapes (rings,
+        // underlines, strikes, stars, arrows, boxes) say what the colours said; struck words stay faded.
+        let (rgb, opacity) = if self.glyphs.mono() { (MONO_INK, if opacity < 0.6 { opacity } else { 1.0 }) } else { (rgb, opacity) };
         let style = Style {
             rgb,
             alpha: opacity,
@@ -502,6 +507,21 @@ impl Canvas<'_> {
         let mut r = Rng::new(&key);
         let (start, end) = (x0 - 2.0 - r.next() * 3.0, x1 + 2.0 + r.next() * 4.0);
         let drift = (r.next() - 0.5) * height * 0.12;
+        if self.glyphs.mono() {
+            // No colour under the words on white paper: a black line just under them says the same, firm for a
+            // highlight and fine for a name, so nothing covers the writing.
+            let width = if rgb == NAME_TINT { (height * 0.035).max(1.0) } else { (height * 0.08).max(2.0) };
+            let under = y + height + 3.0;
+            let points = line([start, under - drift * 0.2], [end, under + drift * 0.2], &mut r, 0.004);
+            let at = points[0];
+            let style = Style { rgb: MONO_INK, alpha: 1.0, under: false };
+            self.pieces.push(Piece {
+                key: format!("{key}@{:.0},{:.0}", at[0], at[1]),
+                seed: key,
+                lines: vec![Line { points, width, wobble: width * 0.25, style, flat: false, hand: false }],
+            });
+            return;
+        }
         let points = line(
             [start, y + height * 0.55 - drift],
             [end, y + height * 0.55 + drift],
@@ -1497,6 +1517,46 @@ mod tests {
         let spans = named_spans("Qz Vexley: ask Qz");
         set_marked_names(&[]);
         assert_eq!(spans, vec![(0, 9), (15, 17)]);
+    }
+
+    /// White paper and black ink: everything the board writes by itself is black, a highlight is a line under
+    /// the words rather than colour over them, and what a hand drew keeps its own colour and highlighter.
+    #[test]
+    fn white_paper_writes_the_board_black_and_leaves_a_hand_s_strokes_as_drawn() {
+        use crate::graph::Annotation;
+        let mut g = Graph::default();
+        g.apply(&crate::graph::parse_ops("T 「Plan」\nL 「Plan」 「ship it」\nL 「Plan」 「why now」"));
+        for n in g.nodes.iter_mut() {
+            match n.label.as_str() {
+                "ship it" => n.marks = vec!["高亮".into(), "圈出".into(), "下划线".into()],
+                "why now" => n.kind = Kind::Question,
+                _ => {}
+            }
+        }
+        g.annotate(Annotation { tool: "pen".into(), points: vec![[0.0, 0.0], [50.0, 10.0]], ..Default::default() });
+        g.annotate(Annotation { tool: "yellow".into(), points: vec![[0.0, 40.0], [80.0, 40.0]], ..Default::default() });
+        g.annotate(Annotation { tool: "pen".into(), color: Some(0x2f_9e_44), points: vec![[0.0, 80.0], [60.0, 90.0]], ..Default::default() });
+        let laid = crate::board_layout::StableLayout::default().layout(&g, &mut crate::sugiyama::first_diagram);
+        let mut glyphs = Glyphs::load(crate::glyphs::HanziSource::Directory(Default::default())).unwrap();
+        let (colour, _) = compose(&g, &laid, &mut glyphs);
+        glyphs.set_writing(crate::glyphs::Writing { shouji: false, mono: true });
+        let (mono, _) = compose(&g, &laid, &mut glyphs);
+        let hand = |pieces: &[Piece]| pieces.iter().flat_map(|p| &p.lines).filter(|l| l.hand).map(|l| (l.style.rgb, l.style.alpha, l.style.under, l.flat, l.points.clone())).collect::<Vec<_>>();
+        assert_eq!(hand(&mono).len(), 3);
+        assert!(hand(&mono) == hand(&colour), "a hand's strokes are as drawn, highlighter and all");
+        let board = |pieces: &[Piece]| pieces.iter().flat_map(|p| &p.lines).filter(|l| !l.hand).map(|l| (l.style, l.flat)).collect::<Vec<_>>();
+        // In colour, as ever: the marker's soft black, red marks and a yellow highlight.
+        let in_colour = board(&colour);
+        assert!(in_colour.iter().any(|(s, _)| s.rgb == 0x1e_1e_1e) && in_colour.iter().any(|(s, _)| s.rgb == 0xe0_31_31));
+        assert!(in_colour.iter().any(|(s, flat)| s.rgb == 0xff_e0_66 && *flat), "a yellow highlight");
+        // On white paper, all of it true black, 0x000000, on the paper and not under it; struck words may be faded.
+        let in_mono = board(&mono);
+        let off = in_mono.iter().filter(|(s, flat)| s.rgb != 0x00_00_00 || s.under || *flat).count();
+        assert!(!in_mono.is_empty() && off == 0, "{off} of the board's lines are not true black on the paper");
+        assert!(in_mono.iter().all(|(s, _)| s.alpha == 1.0 || s.alpha < 0.6));
+        assert_eq!(hand(&mono).iter().map(|l| l.0).collect::<Vec<_>>(), [0xe0_31_31, 0xff_e0_66, 0x2f_9e_44], "the red pen, the yellow highlighter and a green, as drawn");
+        // Nothing is lost: the highlight is still a piece of its own, now a line under the words.
+        assert_eq!(mono.len(), colour.len());
     }
 
     fn checkout_glyphs() -> Glyphs {

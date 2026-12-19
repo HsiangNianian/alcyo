@@ -26,7 +26,8 @@ const STAGGER: Duration = Duration::from_millis(25);
 /// A softer spring than the panels', for a card growing into the whole screen.
 const ZOOM: gpui_kit::SpringConfig = gpui_kit::SpringConfig::new(260., 32.25, 1.);
 /// The marker colours a board is drawn in, which the dark palette turns into chalk.
-const INKS: [u32; 3] = [0x1e_1e_1e, 0xe0_31_31, 0x19_71_c2];
+/// The board's inks as each palette has them, and the true black of white paper and black ink.
+const INKS: [u32; 4] = [0x1e_1e_1e, 0xe0_31_31, 0x19_71_c2, alcyo_board::compose::MONO_INK];
 
 /// What the grid is narrowed to.
 #[derive(Clone, Copy, PartialEq)]
@@ -54,6 +55,8 @@ struct Meta {
 struct Thumb {
     updated: f64,
     dark: bool,
+    /// How the board was written (Shouji's hand, white paper and black ink).
+    writing: alcyo_board::glyphs::Writing,
     image: Option<Arc<RenderImage>>,
     meta: Meta,
 }
@@ -260,7 +263,7 @@ fn size_of(w: f32, h: f32) -> gpui_kit::Size<Pixels> {
 
 /// Draw a meeting's board as a picture, off the main thread: the board it is on, or the first page of an
 /// imported document. With what its file says that its row in the list does not.
-fn draw_thumb(store: &Store, id: &str, glyphs: &Mutex<Option<Glyphs>>, hanzi: HanziSource, inks: [(u32, u32); 3]) -> Option<(Option<Arc<RenderImage>>, Meta)> {
+fn draw_thumb(store: &Store, id: &str, glyphs: &Mutex<Option<Glyphs>>, hanzi: HanziSource, inks: [(u32, u32); 4]) -> Option<(Option<Arc<RenderImage>>, Meta)> {
     let live = Live::from_loaded(store.load(id).ok()??);
     let pages = live.pages();
     let documents = (0..pages).filter(|&i| live.document_of(i).is_some()).count();
@@ -278,8 +281,10 @@ fn draw_thumb(store: &Store, id: &str, glyphs: &Mutex<Option<Glyphs>>, hanzi: Ha
     let drawn = {
         let mut held = glyphs.lock().ok()?;
         if held.is_none() {
-            *held = Some(Glyphs::load(hanzi).ok()?);
+            *held = Some(Glyphs::load(hanzi.clone()).ok()?);
         }
+        // The one set of handwriting is kept, written as chosen when this picture was asked for.
+        held.as_mut()?.set_writing(hanzi.writing());
         alcyo_export::ink::compose_board(&board.graph, &board.memory, board.image.as_ref(), &board.sources, held.as_mut()?).draw()
     };
     Some((picture_of(&drawn, PICTURE, 24.0, inks), meta))
@@ -287,11 +292,17 @@ fn draw_thumb(store: &Store, id: &str, glyphs: &Mutex<Option<Glyphs>>, hanzi: Ha
 
 /// A board drawn as a picture no larger than `most`, `pad` around its ink, in the palette's inks: the meetings'
 /// cards, and the scene packs' example boards (scenes_ui.rs).
-pub(super) fn picture_of(drawn: &alcyo_export::ink::Drawn, most: (f32, f32), pad: f64, inks: [(u32, u32); 3]) -> Option<Arc<RenderImage>> {
+pub(super) fn picture_of(drawn: &alcyo_export::ink::Drawn, most: (f32, f32), pad: f64, inks: [(u32, u32); 4]) -> Option<Arc<RenderImage>> {
     use tiny_skia::{BlendMode, FillRule, FilterQuality, IntSize, Paint, PathBuilder as SkPath, Pixmap, PixmapPaint, Transform};
     let (x, y, w, h) = drawn.frame(pad);
     let scale = (f64::from(most.0) / w).min(f64::from(most.1) / h).min(1.5) as f32;
     let mut canvas = Pixmap::new((w as f32 * scale).round().max(1.) as u32, (h as f32 * scale).round().max(1.) as u32)?;
+    // White paper and black ink is drawn on its white paper, so the picture reads on a dark card too; a board in
+    // colour stays clear, on the card's own colour.
+    if drawn.paper != alcyo_board::compose::PAPER {
+        let [_, r, g, b] = drawn.paper.to_be_bytes();
+        canvas.fill(tiny_skia::Color::from_rgba8(r, g, b, 255));
+    }
     let at = Transform::from_translate(-x as f32, -y as f32).post_scale(scale, scale);
     // tiny-skia keeps its colours multiplied by their alpha.
     let pixmap = |image: &alcyo_meetings::PageImage| -> Option<Pixmap> {
@@ -355,9 +366,10 @@ impl Workbench {
     fn want_thumbs(&mut self, entries: &[Entry], cx: &mut Context<Self>) {
         let Some(store) = self.store.clone() else { return };
         let dark = theme::is_dark();
-        let inks = INKS.map(|c| (c, pal().ink(c)));
+        let inks = INKS.map(|c| (c, theme::board().ink(c)));
         for e in entries.iter().take(PICTURES) {
-            let fresh = self.home.thumbs.get(&e.id).is_some_and(|t| t.updated == e.updated && t.dark == dark);
+            let writing = self.hanzi.writing();
+            let fresh = self.home.thumbs.get(&e.id).is_some_and(|t| t.updated == e.updated && t.dark == dark && t.writing == writing);
             if fresh || self.home.drawing.contains(&e.id) {
                 continue;
             }
@@ -369,7 +381,7 @@ impl Workbench {
                 let _ = this.update(cx, |this, cx| {
                     this.home.drawing.remove(&id);
                     let (image, meta) = drawn.unwrap_or_default();
-                    if let Some(old) = this.home.thumbs.insert(id, Thumb { updated, dark, image, meta }).and_then(|t| t.image) {
+                    if let Some(old) = this.home.thumbs.insert(id, Thumb { updated, dark, writing, image, meta }).and_then(|t| t.image) {
                         this.home.stale.push(old);
                     }
                     cx.notify();

@@ -75,7 +75,7 @@ pub(super) struct ScenesUi {
     pub name: Entity<InputState>,
     pub heard: Entity<InputState>,
     /// Each example board's picture, for its scene, language and palette; None while it is drawn.
-    examples: HashMap<(Scene, bool, bool), Option<Arc<RenderImage>>>,
+    examples: HashMap<(Scene, bool, bool, alcyo_board::glyphs::Writing), Option<Arc<RenderImage>>>,
 }
 
 impl ScenesUi {
@@ -275,7 +275,7 @@ impl Workbench {
     /// A pack's example board as a picture: drawn by the board's own renderer, read-only, off the main thread.
     pub(super) fn example(&mut self, scene: Scene, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         let english = !crate::i18n::chinese();
-        let key = (scene, english, theme::is_dark());
+        let key = (scene, english, theme::is_dark(), self.hanzi.writing());
         if let Some(have) = self.scenes.examples.get(&key) {
             return have.clone();
         }
@@ -283,15 +283,16 @@ impl Workbench {
         let pack = scene.pack()?;
         let graph = pack.example(english);
         let (glyphs, hanzi) = (self.home.glyphs.clone(), self.hanzi.clone());
-        let inks = [0x1e_1e_1e, 0xe0_31_31, 0x19_71_c2].map(|c| (c, pal().ink(c)));
+        let inks = [0x1e_1e_1e, 0xe0_31_31, 0x19_71_c2, alcyo_board::compose::MONO_INK].map(|c| (c, theme::board().ink(c)));
         cx.spawn(async move |this, cx| {
             let picture = cx
                 .background_executor()
                 .spawn(async move {
                     let mut held = glyphs.lock().ok()?;
                     if held.is_none() {
-                        *held = Some(Glyphs::load(hanzi).ok()?);
+                        *held = Some(Glyphs::load(hanzi.clone()).ok()?);
                     }
+                    held.as_mut()?.set_writing(hanzi.writing());
                     let drawn = alcyo_export::ink::compose_board(&graph, &serde_json::Value::Null, None, &Default::default(), held.as_mut()?).draw();
                     home::picture_of(&drawn, (1520., 1100.), 28.0, inks)
                 })

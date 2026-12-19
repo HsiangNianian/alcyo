@@ -80,7 +80,8 @@ pub fn written(strokes: Vec<Inked>, w: f32, h: f32, started: Instant, writing: D
             let left = bounds.origin.x + px((f32::from(bounds.size.width) - w * k) / 2.0);
             let top = bounds.origin.y + px((f32::from(bounds.size.height) - h * k) / 2.0);
             let at = |p: &Pt| point(left + px(p[0] * k), top + px(p[1] * k));
-            let color: Hsla = rgb(pal().ink(INK)).into();
+            // Written on the board's paper, as the board writes: true black on white paper and black ink.
+            let color: Hsla = rgb(crate::theme::board().ink(if crate::theme::mono() { alcyo_board::compose::MONO_INK } else { INK })).into();
             let mut left_to_write = done;
             for stroke in &strokes {
                 if left_to_write <= 0.0 {

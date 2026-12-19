@@ -72,10 +72,10 @@ fn locate_in(data: &Path) -> Resources {
 
 impl Resources {
     fn hanzi_path(&self) -> &Path {
-        match &self.hanzi {
+        match self.hanzi.base() {
             HanziSource::Pack(path) | HanziSource::Directory(path) => path,
             // Built in, so always present; the check looks for a file that is.
-            HanziSource::PackBytes(_) => Path::new("/"),
+            HanziSource::PackBytes(_) | HanziSource::Chosen(..) => Path::new("/"),
         }
     }
 
