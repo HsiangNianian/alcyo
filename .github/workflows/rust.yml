@@ -1,240 +1,156 @@
-# QA only (qa/released-flow, never merged): not the project's workflow. Run by hand after a release:
-#   gh workflow run rust.yml --ref qa/released-flow -f tag=v0.36.4
+# QA only (qa/released-wav, never merged): not the project's workflow. Run by hand after a release:
+#   gh workflow run rust.yml --ref qa/released-wav -f tag=v1.0.0-rc.3
 #
-# Checks the desktop packages users download from HsiangNianian/alcyo's own Release of that tag, read only: on macOS
-# 26 (arm64), macOS 15 (Intel) and Windows Server 2022, the ZIP for that machine is downloaded from the Release's own
-# address, checked against the size and SHA-256 digest GitHub recorded for the asset, and unpacked into a new folder
-# with a space in its path. macOS's signature and Gatekeeper must accept the app before it is run (and a disk image,
-# when the Release has one, must have its ticket stapled; how long Gatekeeper took, what it judged by and whether the
-# ZIP's app carries a ticket are said, and a copy of the app is stapled and zipped again as a trial that decides
-# nothing); --version must say the tag's version and --self-check
-# report every check passed; and the app, with new empty data and settings folders (no model, nothing listened to),
-# must keep a window on screen for five seconds running, found by its process id (macOS: the system's window list;
-# Windows: the process's main window). No window, an exit, a crash and no window list are told apart. Then, with other
-# new empty folders, the app's own scripted run says two made-up lines (one Chinese, one English, each with a made-up
-# speaker) and must exit by itself having saved one meeting, with those lines in order, word for word and by whom.
+# Checks that the Linux package users download from HsiangNianian/alcyo's own Release of that tag hears a recording
+# through to a saved meeting, read only, on ubuntu-22.04. The x86_64 tar.gz is downloaded from the Release's own address
+# (a published Release, not a draft), checked against the size and SHA-256 digest GitHub recorded for it, its entries
+# checked (all under one root, no absolute or parent paths; files, folders, and links that stay inside, nothing else)
+# and unpacked. --version must say the tag's version and --self-check report every check passed. Then the released
+# program alone, with new empty data and settings folders, on an Xvfb screen drawn by Mesa in software, is given the
+# first 32 seconds of the repository's own demo recording (landing/public/media/zh-phone-product.mp3, credited in
+# assets/demos/zh-phone-product.json), made a 16 kHz mono WAV here by ffmpeg, through --wav --exit-when-done: it must
+# say it is done having heard it to the end, save at exit, leave one meeting, not empty, with what it heard in it, and
+# have heard at least one of the topic's words chosen beforehand (TOPIC_WORDS below). Its memory is watched and the run
+# stopped past MEMORY_MB; past LIMIT seconds too.
 #
-# Nothing is built, checked out, signed, published or installed; no secret is used and no permission asked for. The
-# token reads the Release's asset list only, in that one step; nothing read from the network is run or sourced. Only
-# a short result per machine is uploaded: no screenshots, app output, system logs or runner paths.
+# Nothing of the project's is built, signed, published or installed; no model is downloaded (the package's own speech
+# models hear it; no board model is there, and none may appear). No secret is used and no permission asked for: the
+# token reads the Release's asset list only, in that one step; only the two media files are checked out, without
+# credentials kept. Only a short result is uploaded: counts, times and why it failed; no word heard, no app output,
+# logs or runner paths; the clip and what was saved are deleted at the end.
 name: Rust
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The released tag, as v1.2.3 or v1.2.3-rc.4
+        description: A published release of HsiangNianian/alcyo
         required: true
-        type: string
+        type: choice
+        options: [v1.0.0-rc.1, v1.0.0-rc.2, v1.0.0-rc.3, v1.0.0]
 
 permissions:
   contents: read
 
 jobs:
-  released:
-    name: Released package (${{ matrix.runner }})
-    runs-on: ${{ matrix.runner }}
+  released-wav:
+    name: Released Linux package hears a recording
+    runs-on: ubuntu-22.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: macos-26, arch: arm64, kind: macos }
-          - { runner: macos-15-intel, arch: x86_64, kind: macos }
-          - { runner: windows-2022, arch: x86_64, kind: windows }
     env:
       # The input reaches a script only through here, never written into one.
       TAG: ${{ inputs.tag }}
-      ARCH: ${{ matrix.arch }}
-      KIND: ${{ matrix.kind }}
-      RUNNER_LABEL: ${{ matrix.runner }}
     defaults:
       run:
         shell: bash
     steps:
-      - name: The tag, as a release is named
+      - name: The tag, one of the four
         run: |
           set -euo pipefail
-          # The whole string, not line by line: a tag with a newline in it does not pass.
-          re='^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'
-          if [[ ! $TAG =~ $re ]]; then
-            echo "::error::the tag must be v<major>.<minor>.<patch>, or that with -rc.<n>"
-            exit 1
-          fi
+          case "$TAG" in v1.0.0-rc.1 | v1.0.0-rc.2 | v1.0.0-rc.3 | v1.0.0) ;; *) echo "::error::not one of the four released tags"; exit 1 ;; esac
           version=${TAG#v}
-          root="$RUNNER_TEMP/alcyo released qa"
-          # On Windows, D:/a/... : a path Git Bash, PowerShell and the program all read alike.
-          if [ "$KIND" = windows ]; then root=$(cygpath -m "$root"); fi
-          mkdir -p "$root/download" "$root/unpacked" "$root/data" "$root/config" "$root/result"
-          asset="alcyo-$version-$ARCH-$KIND"
+          root="$RUNNER_TEMP/alcyo released wav"
+          mkdir -p "$root/download" "$root/unpacked" "$root/data" "$root/config" "$root/tmp" "$root/result"
           {
             echo "VERSION=$version"
             echo "ROOT=$root"
-            echo "ASSET=$asset.zip"
-            echo "DMG=$asset.dmg"
+            echo "ASSET=alcyo-$version-x86_64-linux.tar.gz"
+            echo "TOP=alcyo-$version-x86_64-linux"
             echo "BASE_URL=https://github.com/HsiangNianian/alcyo/releases/download/$TAG"
-            echo "RESULT=$root/result/$KIND-$ARCH.txt"
+            echo "RESULT=$root/result/linux-x86_64.txt"
           } >> "$GITHUB_ENV"
 
-      - name: The Release's assets, as GitHub lists them
+      - name: The Release's asset, as GitHub lists it
         env:
           # Read only, for this request alone: the list is public; the token only spares the rate limit.
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          py=$(command -v python3 || command -v python)
           curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            -o "$ROOT/download/release.json" "https://api.github.com/repos/HsiangNianian/alcyo/releases/tags/$TAG"
-          # Read as data; only a checked digest and size go on, to GITHUB_ENV, with plain \n line ends.
-          "$py" -I - "$ROOT/download/release.json" "$TAG" "$ASSET" "$DMG" "$GITHUB_ENV" <<'PY'
+            -o "$ROOT/download/release.json" "https://api.github.com/repos/HsiangNianian/alcyo/releases/tags/$TAG" \
+            || { echo "release=NOT-FOUND" >> "$RESULT"; exit 1; }
+          # Read as data; only a checked digest and size go on, to GITHUB_ENV.
+          python3 -I - "$ROOT/download/release.json" "$TAG" "$ASSET" "$GITHUB_ENV" "$RESULT" <<'PY'
           import json, re, sys
-          path, tag, zip_name, dmg_name, env = sys.argv[1:6]
+          path, tag, name, env, result = sys.argv[1:6]
+          def fail(why):
+              open(result, "a", encoding="utf-8").write("release=FAILED (%s)\n" % why)
+              sys.exit("::error::" + why)
           release = json.load(open(path, encoding="utf-8"))
           if release.get("tag_name") != tag:
-              sys.exit("::error::the release found is not this tag's")
+              fail("the release found is not this tag's")
           if release.get("draft") is not False:
-              sys.exit("::error::this tag's release is a draft, not what users download")
-          assets = [a for a in release.get("assets", []) if isinstance(a, dict)]
-          def checked(name):
-              found = [a for a in assets if a.get("name") == name]
-              if not found:
-                  return None
-              if len(found) != 1 or found[0].get("state") != "uploaded":
-                  sys.exit("::error::%s: not one uploaded asset" % name)
-              digest, size = found[0].get("digest"), found[0].get("size")
-              if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-                  sys.exit("::error::%s: GitHub recorded no SHA-256 digest for it" % name)
-              if type(size) is not int or size <= 0:
-                  sys.exit("::error::%s: no size recorded" % name)
-              return digest[7:], size
-          out = []
-          zip_ = checked(zip_name)
-          if zip_ is None:
-              sys.exit("::error::no %s in the release" % zip_name)
-          out += ["ZIP_SHA256=%s" % zip_[0], "ZIP_SIZE=%d" % zip_[1]]
-          dmg = checked(dmg_name)
-          if dmg is not None:
-              out += ["DMG_SHA256=%s" % dmg[0], "DMG_SIZE=%d" % dmg[1]]
-          with open(env, "a", encoding="utf-8", newline="\n") as f:
-              f.write("".join(line + "\n" for line in out))
-          print("prerelease:", release.get("prerelease") is True, "|", ", ".join(out))
+              fail("this tag's release is a draft, not what users download")
+          found = [a for a in release.get("assets", []) if isinstance(a, dict) and a.get("name") == name]
+          if len(found) != 1 or found[0].get("state") != "uploaded":
+              fail("not one uploaded asset of the expected name")
+          digest, size = found[0].get("digest"), found[0].get("size")
+          if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+              fail("GitHub recorded no SHA-256 digest for it")
+          if type(size) is not int or size <= 0:
+              fail("no size recorded")
+          with open(env, "a", encoding="utf-8") as f:
+              f.write("TGZ_SHA256=%s\nTGZ_SIZE=%d\n" % (digest[7:], size))
+          open(result, "a", encoding="utf-8").write("release=published prerelease=%s\n" % (release.get("prerelease") is True))
           PY
 
-      - name: Download, check size and digest, unpack
+      - name: Download, check size, digest and entries, unpack
         run: |
           set -euo pipefail
-          py=$(command -v python3 || command -v python)
-          # Size and SHA-256 of a file against what GitHub recorded; and a ZIP's entries all under one root.
-          check() { "$py" -I - "$@" <<'PY'
-          import hashlib, os, sys, zipfile
-          path, size, digest = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+          # The Release's own address, made here; no token: it is public, and redirects to another host.
+          curl -fsSL --retry 3 -o "$ROOT/download/$ASSET" "$BASE_URL/$ASSET" || { echo "download=FAILED" >> "$RESULT"; exit 1; }
+          python3 -I - "$ROOT/download/$ASSET" "$TGZ_SIZE" "$TGZ_SHA256" "$TOP" "$ROOT/unpacked" "$RESULT" <<'PY'
+          import hashlib, os, posixpath, sys, tarfile
+          path, size, digest, top, into, result = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]
+          def fail(why):
+              open(result, "a", encoding="utf-8").write("package=FAILED (%s)\n" % why)
+              sys.exit("::error::" + why)
           if os.path.getsize(path) != size:
-              sys.exit("::error::%s: %d bytes, GitHub recorded %d" % (os.path.basename(path), os.path.getsize(path), size))
+              fail("%d bytes, GitHub recorded %d" % (os.path.getsize(path), size))
           h = hashlib.sha256()
           with open(path, "rb") as f:
               for block in iter(lambda: f.read(1 << 20), b""):
                   h.update(block)
           if h.hexdigest() != digest:
-              sys.exit("::error::%s: SHA-256 differs from GitHub's digest" % os.path.basename(path))
-          if len(sys.argv) > 4:
-              names = zipfile.ZipFile(path).namelist()
-              roots = {n.replace("\\", "/").split("/")[0] for n in names}
-              bad = [n for n in names if n.startswith(("/", "\\")) or ".." in n.replace("\\", "/").split("/") or ":" in n]
-              if roots != {sys.argv[4]} or bad:
-                  sys.exit("::error::the ZIP's entries are not all under %s/: roots %s, unsafe %d" % (sys.argv[4], sorted(roots)[:5], len(bad)))
+              fail("SHA-256 differs from GitHub's digest")
+          with tarfile.open(path, "r:gz") as t:
+              members = t.getmembers()
+              files = 0
+              for m in members:
+                  parts = m.name.split("/")
+                  if m.name.startswith("/") or ".." in parts or parts[0] != top:
+                      fail("an entry outside the package's folder")
+                  if m.isfile():
+                      files += 1
+                  elif m.issym():
+                      # A link stays inside the package, resolved from where it is.
+                      to = posixpath.normpath(posixpath.join(posixpath.dirname(m.name), m.linkname))
+                      if m.linkname.startswith("/") or not (to == top or to.startswith(top + "/")):
+                          fail("a link pointing out of the package")
+                  elif not m.isdir():
+                      fail("an entry neither file, folder nor link")
+              # The checks above first; Python's own data filter too, where it has one.
+              if hasattr(tarfile, "data_filter"):
+                  t.extractall(into, filter="data")
+              else:
+                  t.extractall(into)
+          open(result, "a", encoding="utf-8").write("package=%s size=%d sha256=matches-github-digest entries=%d files=%d\n" % (os.path.basename(path), size, len(members), files))
           PY
-          }
-          # The Release's own address, made here; no token: it is public, and redirects to another host.
-          curl -fsSL --retry 3 -o "$ROOT/download/$ASSET" "$BASE_URL/$ASSET"
-          if [ "$KIND" = macos ]; then top=Alcyo.app; else top=${ASSET%.zip}; fi
-          check "$ROOT/download/$ASSET" "$ZIP_SIZE" "$ZIP_SHA256" "$top" || { echo "zip=$ASSET CHECK-FAILED" >> "$RESULT"; exit 1; }
-          echo "zip=$ASSET size=$ZIP_SIZE sha256=matches-github-digest root=$top/" >> "$RESULT"
-          if [ "$KIND" = macos ]; then
-            # As the package was made (ditto), so the links and signatures inside the app survive.
-            ditto -x -k "$ROOT/download/$ASSET" "$ROOT/unpacked"
-            exe="$ROOT/unpacked/Alcyo.app/Contents/MacOS/alcyo"
-            echo "APP=$ROOT/unpacked/Alcyo.app" >> "$GITHUB_ENV"
-          else
-            "$SYSTEMROOT/System32/tar.exe" -x -f "$ROOT/download/$ASSET" -C "$ROOT/unpacked"
-            exe="$ROOT/unpacked/$top/bin/alcyo.exe"
-            # The package says its version beside the program.
-            said=$(tr -d '\r\n' < "$ROOT/unpacked/$top/VERSION" 2>/dev/null || true)
-            [ "$said" = "$VERSION" ] || { echo "package_version=WRONG ($said)" >> "$RESULT"; exit 1; }
-          fi
-          [ -f "$exe" ] || { echo "program=MISSING" >> "$RESULT"; exit 1; }
+          exe="$ROOT/unpacked/$TOP/bin/alcyo"
+          if [ ! -f "$exe" ] || [ -L "$exe" ] || [ ! -x "$exe" ]; then echo "program=MISSING" >> "$RESULT"; exit 1; fi
+          said=$(tr -d '\r\n' < "$ROOT/unpacked/$TOP/VERSION" 2>/dev/null || true)
+          [ "$said" = "$VERSION" ] || { echo "package_version=WRONG" >> "$RESULT"; exit 1; }
           echo "EXE=$exe" >> "$GITHUB_ENV"
-          if [ -n "${DMG_SHA256:-}" ]; then
-            curl -fsSL --retry 3 -o "$ROOT/download/$DMG" "$BASE_URL/$DMG"
-            check "$ROOT/download/$DMG" "$DMG_SIZE" "$DMG_SHA256" || { echo "dmg=$DMG CHECK-FAILED" >> "$RESULT"; exit 1; }
-            echo "dmg=$DMG size=$DMG_SIZE sha256=matches-github-digest" >> "$RESULT"
-          elif [ "$KIND" = macos ]; then
-            echo "dmg=none-in-release" >> "$RESULT"
-          fi
 
-      # Before the program is run at all.
-      - name: macOS signature, Gatekeeper and the disk image's ticket
-        if: matrix.kind == 'macos'
+      # What a desktop has that a runner may not: an X server, Mesa's software drivers and the libraries the program
+      # opens; and ffmpeg. Ubuntu's own packages, nothing of the project's.
+      - name: Screen, software drawing and ffmpeg
         run: |
-          set -uo pipefail
-          failed=0
-          # A command, its output to a file, stopped after <limit> s: prints "<exit> <seconds>", or "timeout <limit>".
-          timed() {
-            local limit=$1 out=$2 start pid n=0
-            shift 2
-            start=$(date +%s)
-            "$@" > "$out" 2>&1 &
-            pid=$!
-            while kill -0 "$pid" 2>/dev/null; do
-              if [ "$n" -ge "$limit" ]; then
-                kill -TERM "$pid" 2>/dev/null; sleep 1; kill -KILL "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-                echo "timeout $limit"; return
-              fi
-              sleep 1; n=$((n + 1))
-            done
-            wait "$pid"
-            echo "$? $(($(date +%s) - start))"
-          }
-          # What Gatekeeper said it judged by ("source="), and nothing else of its output: no path, no name.
-          source_of() { sed -n 's/^source=//p' "$1" | head -n 1 | tr -cd '[:alnum:] ._()-' | cut -c1-60; }
-          cdhash() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p' | head -n 1 | tr -cd '0-9a-f'; }
-          diag="$ROOT/gatekeeper"
-          mkdir -p "$diag"
-          if codesign --verify --deep --strict "$APP" > /dev/null 2>&1; then echo "codesign=ok" >> "$RESULT"; else echo "codesign=FAILED" >> "$RESULT"; failed=1; fi
-          echo "signed_by=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -n 1)" >> "$RESULT"
-          # The first assessment of the downloaded app, as before, and how long it took and what it judged by.
-          read -r code secs <<< "$(timed 180 "$diag/assess.txt" spctl --assess --type execute --verbose=4 "$APP")"
-          if [ "$code" = 0 ]; then echo "gatekeeper=accepted" >> "$RESULT"; else echo "gatekeeper=REJECTED" >> "$RESULT"; failed=1; fi
-          echo "gatekeeper_detail=exit:$code secs:$secs source:$(source_of "$diag/assess.txt")" >> "$RESULT"
-          if xcrun stapler validate "$APP" > /dev/null 2>&1; then echo "zip_app_stapled=yes" >> "$RESULT"; else echo "zip_app_stapled=no" >> "$RESULT"; fi
-          if [ -n "${DMG_SHA256:-}" ]; then
-            if xcrun stapler validate "$ROOT/download/$DMG" > /dev/null 2>&1; then echo "dmg_stapled=ok" >> "$RESULT"; else echo "dmg_stapled=NO" >> "$RESULT"; failed=1; fi
-          fi
-          # A trial only, never the package tested nor in place of it: a copy of the app with its notarization ticket
-          # stapled (Apple's way for an app shipped in a ZIP), zipped and unpacked again as a user's download would be.
-          # It needs Apple's ticket service; whatever it says, this step's result is the original app's alone.
-          trial="$ROOT/staple trial"
-          rm -rf "$trial" && mkdir -p "$trial/unpacked"
-          before=$(cdhash "$APP")
-          if ditto "$APP" "$trial/Alcyo.app" > /dev/null 2>&1; then
-            read -r code secs <<< "$(timed 120 "$diag/staple.txt" xcrun stapler staple "$trial/Alcyo.app")"
-            echo "trial_staple=exit:$code secs:$secs" >> "$RESULT"
-            if xcrun stapler validate "$trial/Alcyo.app" > /dev/null 2>&1; then echo "trial_stapled=yes" >> "$RESULT"; else echo "trial_stapled=no" >> "$RESULT"; fi
-            if ditto -c -k --keepParent "$trial/Alcyo.app" "$trial/Alcyo.zip" > /dev/null 2>&1 && ditto -x -k "$trial/Alcyo.zip" "$trial/unpacked" > /dev/null 2>&1; then
-              again="$trial/unpacked/Alcyo.app"
-              if codesign --verify --deep --strict "$again" > /dev/null 2>&1; then sig=ok; else sig=FAILED; fi
-              if [ -n "$before" ] && [ "$(cdhash "$again")" = "$before" ]; then same=same; else same=DIFFERS; fi
-              if xcrun stapler validate "$again" > /dev/null 2>&1; then kept=yes; else kept=no; fi
-              read -r code secs <<< "$(timed 180 "$diag/trial-assess.txt" spctl --assess --type execute --verbose=4 "$again")"
-              echo "trial_rezipped=codesign:$sig cdhash:$same stapled:$kept gatekeeper_exit:$code secs:$secs source:$(source_of "$diag/trial-assess.txt")" >> "$RESULT"
-            else
-              echo "trial_rezipped=NOT-RUN (zip or unzip failed)" >> "$RESULT"
-            fi
-          else
-            echo "trial=NOT-RUN (copy failed)" >> "$RESULT"
-          fi
-          # The original app as downloaded, untouched by the trial.
-          [ "$(cdhash "$APP")" = "$before" ] || { echo "original_cdhash=CHANGED" >> "$RESULT"; failed=1; }
-          exit $failed
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends xvfb xauth ffmpeg mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libegl1 \
+            libxkbcommon0 libxkbcommon-x11-0 libx11-xcb1 libxcb1 libwayland-client0 libasound2 libfontconfig1 libfreetype6 > /dev/null
+          echo "system=packages-installed" >> "$RESULT"
 
       - name: --version and --self-check
         env:
@@ -243,13 +159,12 @@ jobs:
         run: |
           set -uo pipefail
           unset ALCYO_RESOURCES
-          py=$(command -v python3 || command -v python)
-          said=$("$EXE" --version 2>/dev/null | tr -d '\r' | head -n 1)
-          if [ "$said" = "alcyo $VERSION" ]; then echo "version=ok" >> "$RESULT"; else echo "version=WRONG (\"$said\")" >> "$RESULT"; exit 1; fi
-          report=$("$EXE" --self-check 2>/dev/null | tr -d '\r')
+          said=$(timeout 60 "$EXE" --version 2>/dev/null | head -n 1)
+          if [ "$said" = "alcyo $VERSION" ]; then echo "version=ok" >> "$RESULT"; else echo "version=WRONG" >> "$RESULT"; exit 1; fi
+          report=$(timeout 120 "$EXE" --self-check 2>/dev/null)
           code=$?
           # The report itself: this version, from the package's own folders, every check passed. Names only kept.
-          summary=$(printf '%s' "$report" | "$py" -I -c 'import json, sys
+          summary=$(printf '%s' "$report" | python3 -I -c 'import json, sys
           version = sys.argv[1]
           try:
               r = json.loads(sys.stdin.read().strip().splitlines()[-1])
@@ -265,248 +180,225 @@ jobs:
           echo "self_check=exit:$code $summary" >> "$RESULT"
           [ "$code" = 0 ] && [ "$parsed" = 0 ]
 
-      - name: A window that stays, macOS
-        if: matrix.kind == 'macos'
-        env:
-          ALCYO_DATA: ${{ env.ROOT }}/data
-          ALCYO_CONFIG: ${{ env.ROOT }}/config
+      # The two media files alone, as on this branch; no credentials kept.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: media
+          sparse-checkout: |
+            landing/public/media/zh-phone-product.mp3
+            assets/demos/zh-phone-product.json
+          sparse-checkout-cone-mode: false
+
+      - name: The first 32 seconds of the demo, 16 kHz mono
+        run: |
+          set -euo pipefail
+          mp3=media/landing/public/media/zh-phone-product.mp3
+          credit=media/assets/demos/zh-phone-product.json
+          if [ ! -f "$mp3" ] || [ ! -f "$credit" ]; then echo "audio=MISSING" >> "$RESULT"; exit 1; fi
+          # The recording is credited where it is kept; its words are not read here.
+          python3 -I -c 'import json, sys; c = json.load(open(sys.argv[1], encoding="utf-8")).get("credit"); sys.exit(0 if isinstance(c, str) and c.strip() else 1)' "$credit" \
+            || { echo "audio_credit=MISSING" >> "$RESULT"; exit 1; }
+          timeout 120 ffmpeg -nostdin -hide_banner -loglevel error -i "$mp3" -t 32 -ac 1 -ar 16000 -c:a pcm_s16le -y "$ROOT/tmp/clip.wav" \
+            || { echo "audio=FFMPEG-FAILED" >> "$RESULT"; exit 1; }
+          python3 -I - "$ROOT/tmp/clip.wav" "$RESULT" <<'PY'
+          import sys, wave
+          path, result = sys.argv[1:3]
+          with wave.open(path) as w:
+              channels, rate, width, secs = w.getnchannels(), w.getframerate(), w.getsampwidth(), w.getnframes() / w.getframerate()
+          good = channels == 1 and rate == 16000 and width == 2 and 31.5 <= secs <= 32.05
+          open(result, "a", encoding="utf-8").write("audio=%s secs=%.2f rate=%d channels=%d credit=present\n" % ("ok" if good else "WRONG", secs, rate, channels))
+          sys.exit(0 if good else 1)
+          PY
+          echo "WAV=$ROOT/tmp/clip.wav" >> "$GITHUB_ENV"
+
+      # One Python stdlib script: it starts Xvfb and the released program, watches them, stops them, and says one line
+      # with no word heard, path or setting in it.
+      - name: The recording heard, saved, and on topic
         run: |
           set -uo pipefail
-          # How many windows the system lists for one process id: on screen, of the normal layer, of a window's size,
-          # not transparent. Bounds and owner need no screen-recording permission; nothing is captured. -1 when the
-          # system gives no window list at all (no window server for this session).
-          cat > "$ROOT/windows.swift" <<'SWIFT'
-          import CoreGraphics
-          import Foundation
-          let pid = Int32(CommandLine.arguments[1]) ?? -1
-          guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]], !list.isEmpty else {
-              print(-1)
-              exit(0)
-          }
-          var shown = 0
-          for w in list where (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid {
-              let layer = (w[kCGWindowLayer as String] as? NSNumber)?.intValue ?? -1
-              let bounds = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
-              let width = (bounds["Width"] as? NSNumber)?.doubleValue ?? 0
-              let height = (bounds["Height"] as? NSNumber)?.doubleValue ?? 0
-              let alpha = (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0
-              if layer == 0 && width >= 200 && height >= 150 && alpha > 0 { shown += 1 }
-          }
-          print(shown)
-          SWIFT
-          xcrun swiftc -O -o "$ROOT/windows" "$ROOT/windows.swift" > /dev/null 2>&1 || { echo "window=NOT-CHECKED (window list tool did not build)" >> "$RESULT"; exit 1; }
-          # The program itself, not through Launch Services, so the process id is this one; its output stays here.
-          "$EXE" > "$ROOT/app-output.txt" 2>&1 &
-          pid=$!
-          state="no-window (running, none on screen within 60 s)"
-          held=0
-          for s in $(seq 65); do
-            sleep 1
-            if ! kill -0 "$pid" 2>/dev/null; then
-              wait "$pid"
-              code=$?
-              after=$([ "$held" -gt 0 ] && echo "a window shown $held s" || echo "no window")
-              if [ "$code" -gt 128 ]; then state="CRASHED (signal $((code - 128)) at $s s, $after)"; else state="EXITED (code $code at $s s, $after)"; fi
-              break
-            fi
-            n=$("$ROOT/windows" "$pid")
-            if [ "$n" = -1 ]; then state="window-list-unavailable (no window server for this session)"; break; fi
-            # Five seconds on screen in a row, the process still running: not a splash that came and went.
-            if [ "$n" -gt 0 ]; then held=$((held + 1)); else held=0; fi
-            if [ "$held" -ge 5 ]; then state="visible ($n window(s), on screen 5 s in a row, up at $((s - 4)) s)"; break; fi
-            [ "$s" -le 60 ] || [ "$held" -gt 0 ] || break
-          done
-          # Only this process, and what it started.
-          if kill -0 "$pid" 2>/dev/null; then
-            pkill -TERM -P "$pid" 2>/dev/null || true
-            kill -TERM "$pid" 2>/dev/null || true
-            for _ in 1 2 3 4 5; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-            kill -KILL "$pid" 2>/dev/null || true
-            wait "$pid" 2>/dev/null || true
-          fi
-          echo "window=$state" >> "$RESULT"
-          case "$state" in visible*) exit 0 ;; *) exit 1 ;; esac
-
-      - name: A window that stays, Windows
-        if: matrix.kind == 'windows'
-        shell: pwsh
-        env:
-          ALCYO_DATA: ${{ env.ROOT }}/data
-          ALCYO_CONFIG: ${{ env.ROOT }}/config
-        run: |
-          # The process's main window: Windows names one only while a top-level window of it is visible.
-          Remove-Item Env:ALCYO_RESOURCES -ErrorAction SilentlyContinue
-          $interactive = [Environment]::UserInteractive
-          $p = Start-Process -FilePath $env:EXE -PassThru -RedirectStandardOutput "$env:ROOT/app-output.txt" -RedirectStandardError "$env:ROOT/app-error.txt"
-          $state = "no-window (running, none on screen within 60 s; interactive session: $interactive)"
-          $held = 0
-          for ($s = 1; $s -le 65; $s++) {
-            Start-Sleep -Seconds 1
-            if ($p.HasExited) {
-              $code = $p.ExitCode
-              $after = if ($held -gt 0) { "a window shown $held s" } else { 'no window' }
-              # An exception code (0xC0000005 and the like) reads as negative: a crash; any other an exit.
-              if ($code -lt 0) { $state = ('CRASHED (0x{0:X8} at {1} s, {2})' -f $code, $s, $after) } else { $state = "EXITED (code $code at $s s, $after)" }
-              break
-            }
-            $p.Refresh()
-            # Five seconds on screen in a row, the process still running: not a splash that came and went.
-            if ($p.MainWindowHandle -ne [IntPtr]::Zero) { $held++ } else { $held = 0 }
-            if ($held -ge 5) { $state = "visible (main window, on screen 5 s in a row, up at $($s - 4) s)"; break }
-            if ($s -gt 60 -and $held -eq 0) { break }
-          }
-          # Only this process, and what it started.
-          if (-not $p.HasExited) {
-            Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-            $p.WaitForExit(10000) | Out-Null
-          }
-          Add-Content -Path $env:RESULT -Value "window=$state"
-          if (-not $state.StartsWith('visible')) { exit 1 }
-
-      # One Python stdlib script, the same on macOS and Windows, and on Linux against a stand-in program: to try it alone,
-      # save the lines between <<'PY' and PY below as flow_check.py and run python3 -I flow_check.py <program> <folder>.
-      # It says one line, with no line's words, path or setting in it.
-      - name: A meeting saved as said
-        run: |
-          set -uo pipefail
-          py=$(command -v python3 || command -v python)
-          cat > "$ROOT/flow_check.py" <<'PY'
-          # QA only (qa/released-flow): the released program saves a scripted meeting as said. Python stdlib alone.
-          # python3 -I flow_check.py <program> <folder not there yet>: one line out; exit 0 only when it all holds.
+          cat > "$ROOT/wav_check.py" <<'PY'
+          # QA only (qa/released-wav): the released program hears a WAV through to a saved meeting. Python stdlib alone.
+          # python3 -I wav_check.py <program> <wav> <folder not there yet>: one line out; exit 0 only when it all holds.
           import json, os, signal, subprocess, sys, time
 
-          # The app waits up to 240 s for the board to go quiet after the last line, then 6 s to save and leave.
-          LIMIT = 480
-          CASE = "qa-flow"
-          # Made up: nobody's words or names.
-          TURNS = [{"speaker": "测试甲", "text": "我们周五发布第一版，测试先过一遍。"}, {"speaker": "Sample Speaker B", "text": "I will write the release notes by Thursday."}]
+          # 32 s heard in real time, the board waited for (no model: up to 240 s), then the save at exit.
+          LIMIT = 600
+          # The program and all it started in its session, as resident memory, read once a second.
+          MEMORY_MB = 4096
+          # Chosen beforehand from what the recording is about; any one of them heard is enough.
+          TOPIC_WORDS = ["手机", "产品"]
+          DISPLAY, SOCKET = ":99", "/tmp/.X11-unix/X99"
 
 
           def say(ok, **facts):
-              print("flow=%s %s" % ("ok" if ok else "FAILED", " ".join("%s=%s" % kv for kv in facts.items())))
+              print("wav=%s %s" % ("ok" if ok else "FAILED", " ".join("%s=%s" % kv for kv in facts.items())))
               sys.exit(0 if ok else 1)
 
 
+          def session_rss_mb(sid):
+              total = 0
+              for pid in os.listdir("/proc"):
+                  if not pid.isdigit():
+                      continue
+                  try:
+                      if os.getsid(int(pid)) != sid:
+                          continue
+                      with open("/proc/%s/statm" % pid) as f:
+                          total += int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+                  except (OSError, ValueError, IndexError):
+                      pass
+              return total >> 20
+
+
           def stop(p):
-              # This process and what it started, nothing else.
-              if os.name == "nt":
-                  subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-              else:
-                  for sig in (signal.SIGTERM, signal.SIGKILL):
-                      try:
-                          os.killpg(p.pid, sig)
-                          p.wait(5)
-                          break
-                      except (ProcessLookupError, subprocess.TimeoutExpired):
-                          pass
+              # This process group and nothing else: what is left of it, even once its leader has gone.
+              for sig in (signal.SIGTERM, signal.SIGKILL):
+                  try:
+                      os.killpg(p.pid, sig)
+                  except ProcessLookupError:
+                      break
+                  if sig == signal.SIGTERM:
+                      time.sleep(3)
               try:
-                  p.wait(10)
+                  p.wait(5)
               except subprocess.TimeoutExpired:
                   pass
 
 
-          def check(program, root):
-              data, config, case = (os.path.join(root, d) for d in ("data", "config", "case"))
-              for d in (data, config, os.path.join(case, "eval")):
+          def check(program, wav, root):
+              data, config = os.path.join(root, "data"), os.path.join(root, "config")
+              for d in (data, config):
                   os.makedirs(d)
-              with open(os.path.join(case, "eval", "cases.json"), "w", encoding="utf-8") as f:
-                  json.dump([{"id": CASE, "turns": TURNS}], f, ensure_ascii=False)
               # Its own empty folders; nothing of the app's from elsewhere, and no token, key or password passed on.
               env = {k: v for k, v in os.environ.items() if not k.upper().startswith("ALCYO_") and not any(w in k.upper() for w in ("TOKEN", "SECRET", "KEY", "PASSWORD"))}
-              env.update(ALCYO_DATA=data, ALCYO_CONFIG=config)
-              group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+              env.pop("WAYLAND_DISPLAY", None)
+              env.update(ALCYO_DATA=data, ALCYO_CONFIG=config, DISPLAY=DISPLAY, LIBGL_ALWAYS_SOFTWARE="1", GALLIUM_DRIVER="llvmpipe")
+              lavapipe = "/usr/share/vulkan/icd.d/lvp_icd.x86_64.json"
+              if os.path.exists(lavapipe):
+                  env["VK_ICD_FILENAMES"] = lavapipe
+              x = subprocess.Popen(["Xvfb", DISPLAY, "-screen", "0", "1280x800x24", "-nolisten", "tcp"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+              try:
+                  for _ in range(100):
+                      if os.path.exists(SOCKET):
+                          break
+                      time.sleep(0.1)
+                  else:
+                      say(False, why="no-x-server")
+                  run(program, wav, root, data, config, env)
+              finally:
+                  stop(x)
+
+
+          def run(program, wav, root, data, config, env):
               started = time.monotonic()
+              peak, why = 0, None
               with open(os.path.join(root, "out.txt"), "wb") as out, open(os.path.join(root, "err.txt"), "wb") as err:
-                  p = subprocess.Popen([program, "--root", case, "--case", CASE, "--exit-when-done"], stdin=subprocess.DEVNULL, stdout=out, stderr=err, cwd=root, env=env, **group)
+                  p = subprocess.Popen([program, "--wav", wav, "--exit-when-done"], stdin=subprocess.DEVNULL, stdout=out, stderr=err, cwd=root, env=env, start_new_session=True)
                   try:
-                      code = p.wait(LIMIT)
-                  except subprocess.TimeoutExpired:
+                      while p.poll() is None:
+                          peak = max(peak, session_rss_mb(p.pid))
+                          if peak > MEMORY_MB:
+                              why = "memory-over-%dMB" % MEMORY_MB
+                          elif time.monotonic() - started > LIMIT:
+                              why = "still-running-after-%ds" % LIMIT
+                          if why:
+                              break
+                          time.sleep(1)
+                  finally:
+                      # Whatever it started and left behind goes too.
                       stop(p)
-                      say(False, why="still-running-after-%ds,stopped" % LIMIT)
-              secs = round(time.monotonic() - started)
-              # What it printed, where it can (a Windows window program may print nothing): read, never repeated.
+              code, secs = p.returncode, round(time.monotonic() - started)
+              if why:
+                  say(False, why=why + ",stopped", peak_rss_mb=peak, secs=secs)
+              # What it printed: read, never repeated.
               said = []
               for line in open(os.path.join(root, "out.txt"), encoding="utf-8", errors="replace"):
                   try:
-                      said.append(json.loads(line))
+                      d = json.loads(line)
                   except ValueError:
-                      pass
-              said = [d for d in said if isinstance(d, dict)]
-              done = any(d.get("done") is True for d in said)
+                      continue
+                  if isinstance(d, dict):
+                      said.append(d)
+              done = [d for d in said if d.get("done") is True]
               saved = [d["exit_save_ok"] for d in said if "exit_save_ok" in d]
+              heard_to_end = bool(done) and done[-1].get("heard_to_end", True) is True and not done[-1].get("meeting_left")
+              facts = dict(exit=code if code >= 0 else "signal-%d" % -code, secs=secs, peak_rss_mb=peak, done=bool(done), heard_to_end=heard_to_end, exit_save_ok=saved[-1] if saved else "not-said")
               if code != 0:
-                  # A crash: Windows gives its exception code (0xC0000005 and the like), elsewhere the signal.
-                  shown = "signal-%d" % -code if code < 0 else "0x%08X" % code if code > 255 else code
-                  say(False, why="exit-code", exit=shown, secs=secs, done_line=done)
-              if saved and saved[-1] is not True:
-                  say(False, why="its-own-save-at-exit-failed", secs=secs)
-              if sys.platform == "darwin" and not done:
-                  say(False, why="exited-without-its-done-line", secs=secs)
-              # Every meeting saved, in the folders this version or an older one keeps them in.
-              meetings = {}
+                  say(False, why="exit-code", **facts)
+              if not done:
+                  say(False, why="no-done-line", **facts)
+              if not heard_to_end:
+                  say(False, why="not-heard-to-end", **facts)
+              if saved[-1:] != [True]:
+                  say(False, why="no-save-at-exit", **facts)
+              # Every meeting saved, in the folders this version or an older one keeps them in: one, not empty.
+              meetings, sizes = {}, []
               for sub in ("meetings", os.path.join("meetings", "v2")):
                   folder = os.path.join(data, sub)
                   for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
                       if name.endswith(".json"):
+                          sizes.append(os.path.getsize(os.path.join(folder, name)))
                           with open(os.path.join(folder, name), encoding="utf-8") as f:
                               m = json.load(f)
                           if isinstance(m, dict) and "id" in m:
                               meetings.setdefault(m["id"], m)
-              if len(meetings) != 1:
-                  say(False, why="meetings-saved", meetings=len(meetings), secs=secs)
-              lines = [l for l in next(iter(meetings.values())).get("lines", []) if isinstance(l, dict) and not l.get("deleted")]
-              got = [(l.get("speaker"), l.get("text")) for l in lines]
-              want = [(t["speaker"], t["text"]) for t in TURNS]
-              if got != want:
-                  texts, speakers = [g[1] for g in got], [g[0] for g in got]
-                  order = "swapped" if sorted(got, key=str) == sorted(want, key=str) else "-"
-                  wrong_text = [i + 1 for i, w in enumerate(want) if i >= len(got) or texts[i] != w[1]]
-                  wrong_speaker = [i + 1 for i, w in enumerate(want) if i >= len(got) or speakers[i] != w[0]]
-                  say(False, why="lines-not-as-said", lines="%d/%d" % (len(got), len(want)), order=order, text_differs_at=wrong_text or "-", speaker_differs_at=wrong_speaker or "-")
-              # No model was there: the board may wait, as the app does then; none may have been fetched meanwhile.
-              board = "drawn" if all(l.get("ops") for l in lines) else "pending(%d)" % sum(1 for l in lines if not l.get("ops"))
-              large = sum(1 for d, _, names in os.walk(data) for n in names if n.endswith(".gguf") or os.path.getsize(os.path.join(d, n)) > 50 << 20)
+              if len(meetings) != 1 or not all(sizes):
+                  say(False, why="meetings-saved", meetings=len(meetings), empty_files=sizes.count(0), **facts)
+              # What was heard: lines still there, not typed by hand.
+              lines = [l for l in next(iter(meetings.values())).get("lines", []) if isinstance(l, dict) and not l.get("deleted") and l.get("mergedInto") is None and not l.get("manual")]
+              texts = [l["text"] for l in lines if isinstance(l.get("text"), str) and l["text"].strip()]
+              heard = "".join(texts)
+              hits = {w: heard.count(w) for w in TOPIC_WORDS}
+              facts.update(meetings=1, lines=len(texts), chars=len(heard), topic_hits=",".join("%s:%d" % kv for kv in hits.items()))
+              if not texts:
+                  say(False, why="nothing-heard", **facts)
+              if not any(hits.values()):
+                  say(False, why="no-topic-word-heard", **facts)
+              # No model came meanwhile, nor any large file was kept.
+              large = sum(1 for top in (data, config) for d, _, names in os.walk(top) for n in names if n.endswith(".gguf") or os.path.getsize(os.path.join(d, n)) > 50 << 20)
               if large:
-                  say(False, why="a-model-or-large-file-in-data", files=large)
-              say(True, exit=0, secs=secs, meetings=1, lines="%d/%d" % (len(got), len(want)), order="as-said", text="match", speakers="match", board=board, done_line=done, exit_save_ok=saved[-1] if saved else "not-said")
+                  say(False, why="a-model-or-large-file-kept", files=large, **facts)
+              board = "drawn" if lines and all(l.get("ops") for l in lines) else "pending(%d)" % sum(1 for l in lines if not l.get("ops"))
+              say(True, board=board, **facts)
 
 
           if __name__ == "__main__":
               try:
-                  check(sys.argv[1], sys.argv[2])
+                  check(sys.argv[1], sys.argv[2], sys.argv[3])
               except SystemExit:
                   raise
               except Exception as e:
                   say(False, why="checker-error", kind=type(e).__name__)
           PY
-          "$py" -I "$ROOT/flow_check.py" "$EXE" "$ROOT/flow" >> "$RESULT"
+          python3 -I "$ROOT/wav_check.py" "$EXE" "$WAV" "$ROOT/run" >> "$RESULT"
 
       - name: The result
         if: always()
         run: |
           set -u
+          # Nothing heard or saved stays past the run: the clip, the meeting, the program's output, the media.
+          if [ -n "${ROOT:-}" ]; then rm -rf "$ROOT/tmp" "$ROOT/run" "$ROOT/data" "$ROOT/config"; fi
+          rm -rf media
           [ -f "${RESULT:-}" ] || exit 0
-          py=$(command -v python3 || command -v python)
           # The runner's folders and account out of it, should any have crept in: plain text replaced, no patterns.
-          "$py" -I - "$RESULT" "$TAG" "$RUNNER_LABEL" "${ROOT:-}" "${RUNNER_TEMP:-}" "${HOME:-}" "${USER:-${USERNAME:-}}" <<'PY'
+          python3 -I - "$RESULT" "$TAG" "${ROOT:-}" "${RUNNER_TEMP:-}" "${HOME:-}" "${USER:-}" <<'PY'
           import sys
-          path, tag, runner = sys.argv[1:4]
+          path, tag = sys.argv[1:3]
           text = open(path, encoding="utf-8", errors="replace").read()
-          for found, mark in zip(sys.argv[4:], ["<qa>", "<temp>", "<home>", "<user>"]):
-              for form in {found, found.replace("\\", "/")}:
-                  if len(form) > 2:
-                      text = text.replace(form, mark)
+          for found, mark in zip(sys.argv[3:], ["<qa>", "<temp>", "<home>", "<user>"]):
+              if len(found) > 2:
+                  text = text.replace(found, mark)
           with open(path, "w", encoding="utf-8", newline="\n") as f:
-              f.write("tag=%s runner=%s\n%s" % (tag, runner, text))
+              f.write("tag=%s runner=ubuntu-22.04\n%s" % (tag, text))
           PY
           cat "$RESULT"
-          { echo "### $RUNNER_LABEL"; echo '```'; cat "$RESULT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### ubuntu-22.04"; echo '```'; cat "$RESULT"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: released-${{ matrix.kind }}-${{ matrix.arch }}
+          name: released-wav-linux-x86_64
           path: ${{ env.RESULT }}
           if-no-files-found: ignore
           retention-days: 7
