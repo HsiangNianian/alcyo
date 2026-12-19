@@ -2345,21 +2345,27 @@ const HAND_SAMPLE_WRITING: Duration = Duration::from_millis(1400);
 /// choice: the packages carry it as a file too, but an iPad's user cannot open those.
 const SHOUJI_LICENSE: &str = include_str!("../../../assets/licenses/handwritten-shouji-OFL.txt");
 
+/// The sample's topic and two points, in the interface's language; the board's own marks around them stay as they
+/// are. The pen does not write every script yet; then the hand is shown in English. The choice it shows is of the
+/// Chinese hand, standard or Shouji, so there is always some Chinese to see it in: in English, the first point, which
+/// shows first where the sample is cut short.
+fn sample_words(glyphs: &mut Glyphs) -> [&'static str; 3] {
+    let mut words = [t("sample-title"), t("sample-first-point"), t("sample-second-point")];
+    if words.iter().flat_map(|s| s.chars()).any(|c| !c.is_whitespace() && glyphs.get(c).is_none()) {
+        words = ["Weekly sync", "ship the beta on Friday", "ask Mia about the docs"];
+    }
+    let han = |s: &str| s.chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c));
+    if !words.iter().any(|s| han(s)) {
+        words[1] = "周五前把会议板书发给大家";
+    }
+    words
+}
+
 /// A topic and a point under it, laid out and written as the board writes them, moved to start at (0, 0);
 /// with how wide and tall they are.
 fn hand_sample(glyphs: &mut Glyphs) -> (Vec<Inked>, f32, f32) {
     let mut g = Graph::default();
-    // The words come from the interface's language; the board's own marks around them stay as they are.
-    let (mut title, mut first, mut second) = (t("sample-title"), t("sample-first-point"), t("sample-second-point"));
-    // The pen does not write every script yet; then the hand is shown in English.
-    if [title, first, second].iter().flat_map(|s| s.chars()).any(|c| !c.is_whitespace() && glyphs.get(c).is_none()) {
-        (title, first, second) = ("Weekly sync", "ship the beta on Friday", "ask Mia about the docs");
-    }
-    // Shouji's hand only writes Chinese, so with it chosen there is some Chinese to see it in.
-    let han = |s: &str| s.chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c));
-    if glyphs.shouji() && ![title, first, second].iter().any(|s| han(s)) {
-        second = "手记：会议板书";
-    }
+    let [title, first, second] = sample_words(glyphs);
     g.apply(&parse_ops(&format!("T 「{title}」\nL 「{title}」 「{first}」\nL 「{title}」 「{second}」")));
     let laid = StableLayout::default().layout(&g, &mut first_diagram);
     let (pieces, _) = compose(&g, &laid, glyphs);
@@ -11400,9 +11406,10 @@ impl Workbench {
                                 _ => &mut state.base,
                             };
                             // Faint dots under all the ink: enough to read as a sheet, too little to compete with it.
+                            // White paper is plain, as on the presenter: no dots under it.
                             let dot: Hsla = rgb(pal().line).into();
                             let mut gy = bounds.origin.y + px(GRID);
-                            while gy < bounds.origin.y + bounds.size.height {
+                            while gy < bounds.origin.y + bounds.size.height && !theme::mono() {
                                 let mut gx = bounds.origin.x + px(GRID);
                                 while gx < bounds.origin.x + bounds.size.width {
                                     window.paint_quad(gpui_kit::fill(Bounds::new(point(gx - px(1.), gy - px(1.)), size(px(2.), px(2.))), dot));
@@ -12104,8 +12111,10 @@ impl Workbench {
         let swatches = (editable && marking).then(|| {
             float().id("mark-colours").h(px(32.)).px(px(theme::space::S)).gap(px(4.)).children(["yellow", "green", "pink", "pen"].iter().map(|&tool| {
                 let (color, alpha, _) = annotation_look(tool);
-                let mut fill: Hsla = rgb(pal().ink(color)).into();
+                // As it marks the paper, not as the dark theme turns colours for its bar; a dark ink there gets an edge.
+                let mut fill: Hsla = rgb(theme::board().ink(color)).into();
                 fill.a = if tool == "pen" { 1.0 } else { (alpha * 1.6).min(1.0) };
+                let edge = (tool == "pen" && ipad_rail::needs_edge(theme::board().ink(color), pal().paper)).then(|| rgb(pal().muted));
                 let on = tool == mark_tool;
                 div()
                     .id(gpui_kit::ElementId::Name(format!("mark-{tool}").into()))
@@ -12116,7 +12125,7 @@ impl Workbench {
                     .rounded_full()
                     .cursor_pointer()
                     .when(on, |d| d.border_2().border_color(rgb(pal().text)))
-                    .child(div().size(px(if tool == "pen" { 8. } else { 14. })).rounded_full().bg(fill))
+                    .child(div().size(px(if tool == "pen" { 8. } else { 14. })).rounded_full().bg(fill).when_some(edge, |d, edge| d.border_1().border_color(edge)))
                     .tooltip(move |window, cx| Tooltip::new(mark_tool_name(tool)).build(window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let mut ink = this.ink.borrow_mut();
@@ -14079,6 +14088,10 @@ impl Workbench {
                     let origin = point(px(ox), px(oy));
                     let state = &mut *b;
                     window.with_content_mask(Some(gpui_kit::ContentMask { bounds }), |window| {
+                        // Its own paper, the board's: the iPad frames the map in the toolbar's glass, dark in the dark
+                        // theme, and black ink on white paper would be lost on it.
+                        let paper: Hsla = rgb(pal().paper).into();
+                        window.paint_quad(gpui_kit::fill(bounds, paper));
                         state.paint_backdrop(window, origin, k, bounds);
                         if let Some(mini) = &mut state.mini {
                             mini.under.paint(window, origin, k, Some(bounds));
@@ -15615,6 +15628,20 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// Settings' sample of the hand has Chinese in its first point in either Chinese hand, and the same words in
+    /// both, so choosing between them shows the difference in any interface language (seen in English with 1be77a5).
+    #[test]
+    fn the_hand_sample_shows_chinese_in_either_hand() {
+        use alcyo_board::glyphs::{Glyphs, HanziSource, Writing};
+        let words = |shouji: bool| {
+            let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { shouji, mono: false })).unwrap();
+            super::sample_words(&mut glyphs)
+        };
+        let (standard, shouji) = (words(false), words(true));
+        assert_eq!(standard, shouji);
+        assert!(standard[1].chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c)), "{standard:?}");
+    }
+
     /// A scripted run whose recording could not be read or was not heard to its end is not summed up from part of it,
     /// nor one in which nobody said anything.
     #[test]

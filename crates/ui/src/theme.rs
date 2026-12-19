@@ -604,7 +604,11 @@ mod tests {
         for theme in [&LIGHT, &DARK] {
             let white = board_of(true, theme);
             assert_eq!(white.paper, 0xff_ff_ff);
-            for rgb in [0x00_00_00, 0x1e_1e_1e, 0xe0_31_31, 0x19_71_c2, 0x2f_9e_44, 0xff_e0_66] {
+            // What is drawn over it, as the minimap's frame round the view, is dark, whatever the theme.
+            assert!([16, 8, 0].iter().all(|shift| (white.text >> shift) & 0xff < 0x80), "{:06x} on white", white.text);
+            // The rail's swatches and pen previews are drawn as this (ipad_pen::shown): each quick colour and the
+            // pencil's grey, as the pen lays it down.
+            for rgb in [0x00_00_00, 0x1e_1e_1e, 0xe0_31_31, 0x19_71_c2, 0x2f_9e_44, 0xff_e0_66, 0xf5_9f_00, 0x55_55_55] {
                 assert_eq!(white.ink(rgb), rgb, "{rgb:06x} as drawn");
             }
             assert!(std::ptr::eq(board_of(false, theme), theme));
