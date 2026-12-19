@@ -236,9 +236,9 @@ fn html_text(text: &str) -> String {
 /// The page's own words, in the meeting's interface language.
 fn words(english: bool) -> Value {
     if english {
-        json!({ "play": "Play", "pause": "Pause", "end": "Skip to end", "replay": "Alcyo replay", "summary": "Summary", "transcript": "Transcript", "count": "{} lines", "board": "Board", "boardN": "Board {}", "live": "Live", "lost": "Reconnecting…", "ended": "Sharing has stopped", "position": "Replay position", "steps": "Step {at} of {n}", "timeOf": "{now} of {all}", "speed": "Speed {}×" })
+        json!({ "play": "Play", "pause": "Pause", "end": "Skip to end", "replay": "Alcyo replay", "summary": "Summary", "transcript": "Transcript", "count": "{} lines", "board": "Board", "boardN": "Board {}", "live": "Live", "lost": "Reconnecting…", "ended": "Sharing has stopped", "position": "Replay position", "steps": "Step {at} of {n}", "timeOf": "{now} of {all}", "speed": "Speed {}×", "look": "Follow this step", "whole": "Whole board" })
     } else {
-        json!({ "play": "播放", "pause": "暂停", "end": "跳到结尾", "replay": "Alcyo 回放", "summary": "摘要", "transcript": "会议记录", "count": "{} 句", "board": "板书", "boardN": "第 {} 张板", "live": "直播中", "lost": "正在重新连接…", "ended": "已停止共享", "position": "回放进度", "steps": "第 {at} / {n} 步", "timeOf": "{now}，共 {all}", "speed": "速度 {}×" })
+        json!({ "play": "播放", "pause": "暂停", "end": "跳到结尾", "replay": "Alcyo 回放", "summary": "摘要", "transcript": "会议记录", "count": "{} 句", "board": "板书", "boardN": "第 {} 张板", "live": "直播中", "lost": "正在重新连接…", "ended": "已停止共享", "position": "回放进度", "steps": "第 {at} / {n} 步", "timeOf": "{now}，共 {all}", "speed": "速度 {}×", "look": "看这一步", "whole": "全览" })
     }
 }
 
@@ -747,6 +747,98 @@ mod tests {
                     assert!((p[0] - q[0]).abs() <= 0.16 && (p[1] - q[1]).abs() <= 0.16, "piece {i}: {p:?}, kept at {q:?}");
                 }
             }
+        }
+    }
+
+    /// Following a long board's steps (an experiment): a step's new writing is the pieces whose drawing no earlier
+    /// frame showed. A row moved down by one put above it is a piece put down elsewhere with a drawing already shown,
+    /// so it is never taken for new; the row put in is. Offered only as the page decides, hidden until then, in both
+    /// languages, the whole view staying the first.
+    #[test]
+    fn a_step_s_new_writing_is_what_no_earlier_frame_drew() {
+        let board = board_data(&moving_page(), &mut glyphs(), None);
+        let (pieces, frames) = (board["pieces"].as_array().unwrap(), board["frames"].as_array().unwrap());
+        let shape = |i: &Value| pieces[i.as_u64().unwrap() as usize][3].as_u64().unwrap();
+        let mut seen = std::collections::HashSet::new();
+        let (mut moved, mut new) = (0, vec![]);
+        for (f, frame) in frames.iter().enumerate() {
+            let before: Vec<&Value> = f.checked_sub(1).map_or(vec![], |b| frames[b]["p"].as_array().unwrap().iter().collect());
+            let mut fresh = 0;
+            for i in frame["p"].as_array().unwrap() {
+                if seen.insert(shape(i)) {
+                    fresh += 1;
+                } else if !before.contains(&i) {
+                    moved += 1;
+                }
+            }
+            new.push(fresh);
+        }
+        assert!(moved > 0, "a row moved down is drawn again with the drawing it had");
+        assert!(new[1] > 0 && new[0] == 0, "the first step's writing is new, the empty board's nothing: {new:?}");
+        let look = &TEMPLATE[TEMPLATE.find("function canFollow").unwrap()..];
+        let look = &look[..look.find("\n  }\n").unwrap()];
+        assert!(look.contains("LIVE || b.page") && look.contains("READABLE / 2"), "{look}");
+        assert!(TEMPLATE.contains("const READABLE = 0.9, LEAST = 0.75, MARGIN = 12"));
+        assert!(TEMPLATE.contains(r#"<button id="look" type="button" aria-pressed="false" hidden></button>"#), "hidden until offered");
+        assert!(TEMPLATE.contains("let following = false"), "the whole view first");
+        for (english, look, whole) in [(true, "Follow this step", "Whole board"), (false, "看这一步", "全览")] {
+            assert_eq!((words(english)["look"].as_str(), words(english)["whole"].as_str()), (Some(look), Some(whole)));
+        }
+    }
+
+    /// The follow button says what it does: moved or zoomed by hand from the whole view, it offers the whole board
+    /// again, which is what a press then gives, not Follow; moving by hand stops following; and moving measures
+    /// nothing, writing the button only when its words change.
+    #[test]
+    fn the_follow_button_says_what_a_press_does_after_the_board_is_moved() {
+        let part = |from: &str| {
+            let rest = &TEMPLATE[TEMPLATE.find(from).unwrap()..];
+            &rest[..rest.find("\n  }\n").unwrap()]
+        };
+        let (say, moved, zoom) = (part("function sayLook"), part("function moved"), part("function zoom"));
+        assert!(say.contains("following || view ? W.whole : W.look"), "{say}");
+        assert!(say.contains("=== says) return"), "written only when it changes: {say}");
+        assert!(TEMPLATE.contains("if (following || view) { following = false; view = null; showView(true) }"), "a press when it says Whole board");
+        assert!(moved.contains("following = false") && moved.contains("sayLook()"), "{moved}");
+        assert!(!moved.contains("canFollow") && !moved.contains("getBoundingClientRect") && !moved.contains("showLook"), "nothing measured: {moved}");
+        assert!(zoom.contains("moved()"), "{zoom}");
+        let drag = &TEMPLATE[TEMPLATE.find("svg.addEventListener('pointermove'").unwrap()..];
+        let drag = &drag[..drag.find("\n  })\n").unwrap()];
+        assert!(drag.contains("moved()") && !drag.contains("showLook"), "{drag}");
+        assert!(!TEMPLATE.contains("stopFollowing"));
+    }
+
+    /// Following frames a step's new writing all together at the reading size with a small margin, smaller as it
+    /// needs down to 0.75; past that, the new piece with the most writing for its height (a line of words, never a
+    /// long dashed frame round far-apart columns), by the same rule, and only past that again from its top left.
+    #[test]
+    fn following_frames_the_new_writing_or_its_densest_piece() {
+        let part = |from: &str| {
+            let rest = &TEMPLATE[TEMPLATE.find(from).unwrap()..];
+            &rest[..rest.find("\n  }\n").unwrap()]
+        };
+        let (pieces, framing, look) = (part("function stepPieces"), part("function framing"), part("function lookAtStep"));
+        assert!(pieces.contains("strokesOf(piece).length / Math.max(1, r.height)"), "{pieces}");
+        assert!(framing.contains("Math.min(READABLE, (rect.width - 2 * MARGIN) / box[2], (rect.height - 2 * MARGIN) / box[3])") && framing.contains("if (!(k >= LEAST)) return null"), "{framing}");
+        assert!(look.contains("p.dense > a.dense"), "{look}");
+        let order = ["framing([all[0]", "|| framing(anchor, rect)", "|| [anchor[0] - MARGIN / LEAST"];
+        let at: Vec<usize> = order.iter().map(|o| look.find(o).unwrap_or_else(|| panic!("{o}: {look}"))).collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "all together, then the densest piece, then its top left");
+        assert!(!look.contains("querySelector") && !pieces.contains("querySelector"), "only the new pieces are measured");
+    }
+
+    /// On a narrow screen the header leaves the title room beside the boards and the follow button, the boards' row
+    /// scrolling within a third of it, every button there 44 px tall; and the bar's second row holds "Step 169 of 169"
+    /// with its buttons, so stepping on does not wrap it and move the board. The desktop's rules stay as they were.
+    #[test]
+    fn the_narrow_header_and_bar_leave_room_and_do_not_jump() {
+        let narrow = "@media (max-width:480px){header{padding:0 8px;gap:6px}#pages{max-width:34%}#pages button{min-height:44px}#look{padding:2px 8px}#bar{padding:8px;column-gap:6px}#bar button{padding:2px 6px}}";
+        assert!(TEMPLATE.contains(narrow));
+        assert!(TEMPLATE.contains("@media (pointer:coarse){#look,#pages button{min-height:44px}}"));
+        assert!(TEMPLATE.contains("@media (pointer:coarse){#bar button{min-height:44px;min-width:44px}#seek{height:44px}}"), "44 px on touch, as before");
+        assert!(TEMPLATE.contains("@media (max-width:600px){#bar{flex-wrap:wrap;row-gap:4px}"), "a long time still wraps");
+        for rule in ["header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 16px;", "#pages{margin-left:auto;display:flex;gap:4px;overflow-x:auto;flex-shrink:0;max-width:50%}", "#bar{display:flex;align-items:center;gap:8px;padding:8px 12px;"] {
+            assert!(TEMPLATE.contains(rule), "the desktop's: {rule}");
         }
     }
 
