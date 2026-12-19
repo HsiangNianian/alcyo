@@ -171,6 +171,8 @@ word = Palabra
 sentence = Frase
 block = Bloque
 change-the-words = Cambiar el texto
+add-a-formula = Añadir una fórmula debajo
+formula-example = p. ej. 30 \times 2 = 60 · \boxed{"{"}160{"}"} · \revise{"{"}viejo{"}"}{"{"}nuevo{"}"}
 remove-with-what-hangs-under = Quitar, con lo que cuelga debajo
 sample-not-saved = Ejemplo, sin guardar
 view-only = Solo lectura

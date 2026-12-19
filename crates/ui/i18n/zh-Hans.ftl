@@ -178,6 +178,8 @@ word = 词
 sentence = 句
 block = 段
 change-the-words = 改字
+add-a-formula = 在下面加公式
+formula-example = 如 30 \times 2 = 60 · \boxed{"{"}160{"}"} · \revise{"{"}旧{"}"}{"{"}新{"}"}
 remove-with-what-hangs-under = 删除（连同下面挂着的）
 sample-not-saved = 示例，不保存
 view-only = 只读

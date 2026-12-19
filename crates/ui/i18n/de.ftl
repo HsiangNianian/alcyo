@@ -171,6 +171,8 @@ word = Wort
 sentence = Satz
 block = Block
 change-the-words = Wortlaut ändern
+add-a-formula = Formel darunter hinzufügen
+formula-example = z. B. 30 \times 2 = 60 · \boxed{"{"}160{"}"} · \revise{"{"}alt{"}"}{"{"}neu{"}"}
 remove-with-what-hangs-under = Entfernen, samt allem, was darunter hängt
 sample-not-saved = Beispiel, nicht gespeichert
 view-only = Nur Ansicht

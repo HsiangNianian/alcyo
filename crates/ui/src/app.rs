@@ -426,6 +426,8 @@ const TOOLBAR_W_EDIT: f32 = 72.0;
 const TOOLBAR_W_OPEN: f32 = 64.0;
 /// The bar while a label is being rewritten.
 const TOOLBAR_W_EDITING: f32 = 300.0;
+/// A topic, an item or a box also offers to add a formula under it.
+const TOOLBAR_W_FORMULA: f32 = 32.0;
 const PREPARING_PAGE_AFTER: Duration = Duration::from_secs(5);
 /// How much of the progress bar is estimated, ahead of the part that counts real tokens.
 const ESTIMATED_SHARE: f32 = 0.7;
@@ -1440,9 +1442,10 @@ impl Ink {
         let raised = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| &n.id == id)).is_some_and(|n| by_of_node(n).is_some());
         let fixed = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| &n.id == id)).is_some_and(|n| n.kind == Kind::Region);
         let opens = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| &n.id == id)).is_some_and(|n| n.opens().is_some());
+        let formula = self.graph.as_ref().and_then(|g| g.nodes.iter().find(|n| &n.id == id)).is_some_and(takes_formula);
         let width = match self.editing {
             true => TOOLBAR_W_EDITING,
-            false => (if has_text { TOOLBAR_W_WITH_UNITS } else { TOOLBAR_W }) + if raised { TOOLBAR_W_SPEAKER } else { 0.0 } + if fixed { 0.0 } else { TOOLBAR_W_EDIT } + if opens { TOOLBAR_W_OPEN } else { 0.0 },
+            false => (if has_text { TOOLBAR_W_WITH_UNITS } else { TOOLBAR_W }) + if raised { TOOLBAR_W_SPEAKER } else { 0.0 } + if fixed { 0.0 } else { TOOLBAR_W_EDIT } + if opens { TOOLBAR_W_OPEN } else { 0.0 } + if formula { TOOLBAR_W_FORMULA } else { 0.0 },
         };
         Some((x.clamp(8.0, (w - width - 8.0).max(8.0)), y.clamp(8.0, (floor - TOOLBAR_H - 8.0).max(8.0))))
     }
@@ -2793,6 +2796,9 @@ struct Workbench {
     /// A few words in the board's hand for Settings: the hand they were written in, their strokes, how wide
     /// and tall they are, and when the writing began, so a new hand writes them out again.
     hand_sample: Option<((f32, Writing, &'static str), Vec<Inked>, f32, f32, Instant)>,
+    /// A formula being written in the selection's bar, to go under this topic, item or box: the meeting, its board
+    /// and the node it was asked for under. Nothing is on the board until it is put there.
+    formula_under: Option<(String, usize, String)>,
     /// The file the audio is being kept in while listening, and when it began.
     keeping: Option<(String, f64)>,
     /// The board a document was opened from, and which document, for the way back.
@@ -7630,7 +7636,9 @@ impl Workbench {
 
     fn start_label(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(label) = self.live.graph.nodes.iter().find(|n| n.id == id).map(|n| n.label.clone()) else { return };
+        self.formula_under = None;
         self.label_input.update(cx, |state, cx| {
+            state.set_placeholder("", window, cx);
             state.set_value(label, window, cx);
             state.focus(window, cx);
             state.select_all(window, cx);
@@ -7639,8 +7647,25 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Write a formula to go under a topic, an item or a box, in the field a label is rewritten in, empty, with an
+    /// example of what it reads (crate formula: \times, \boxed, \revise). Nothing is added until it is put there.
+    fn start_formula(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable() || !self.live.graph.nodes.iter().any(|n| n.id == id && takes_formula(n)) {
+            return;
+        }
+        self.formula_under = Some((self.live.id().to_string(), self.live.page(), id.to_string()));
+        self.label_input.update(cx, |state, cx| {
+            state.set_value("", window, cx);
+            state.set_placeholder(t("formula-example"), window, cx);
+            state.focus(window, cx);
+        });
+        self.ink.borrow_mut().editing = true;
+        cx.notify();
+    }
+
     /// Put the new label on the board, or leave the old one when `keep` is false or nothing changed.
     fn finish_label(&mut self, keep: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let formula = self.formula_under.take();
         let id = {
             let mut ink = self.ink.borrow_mut();
             if !std::mem::take(&mut ink.editing) {
@@ -7649,6 +7674,17 @@ impl Workbench {
             ink.selected.clone()
         };
         let label = self.label_input.read(cx).value().trim().to_string();
+        // A formula goes under what it was asked for, as one change, only if that is still there, in this meeting
+        // and on this board; the field is left empty, so nothing typed is kept.
+        if let Some(under) = formula {
+            if let Some(op) = formula_to_add(&under, self.live.id(), self.live.page(), &self.live.graph, &label).filter(|_| keep) {
+                self.edit_board(&[op], cx);
+            }
+            self.label_input.update(cx, |state, cx| state.set_value("", window, cx));
+            window.focus(&self.focus, cx);
+            cx.notify();
+            return;
+        }
         if let Some(id) = id.filter(|_| keep && !label.is_empty()) {
             self.edit_board(&[Op::R(Ref::Id(id), label)], cx);
         }
@@ -10525,6 +10561,20 @@ fn meeting_when(ms: i64) -> Option<String> {
     Some(format!("{day} {}", at.format("%H:%M")))
 }
 
+/// What a formula can be added under by hand: a topic, an item or a box.
+fn takes_formula(n: &alcyo_board::graph::Node) -> bool {
+    matches!(n.kind, Kind::Topic | Kind::Item | Kind::Node)
+}
+
+/// The one change that puts a typed formula under what it was asked for (`formula_under`): none for nothing typed,
+/// another meeting or board, or a node no longer there or not one that takes it. The words go as typed; how they
+/// are shown is the board's (alcyo_board::formula), and what it does not read is shown as typed.
+fn formula_to_add((meeting, page, target): &(String, usize, String), meeting_now: &str, page_now: usize, g: &Graph, typed: &str) -> Option<Op> {
+    let typed = typed.trim();
+    let here = meeting == meeting_now && *page == page_now && g.nodes.iter().any(|n| &n.id == target && takes_formula(n));
+    (here && !typed.is_empty()).then(|| Op::Attached(Kind::Formula, Some(Ref::Id(target.clone())), typed.to_string()))
+}
+
 fn icon_button(id: &'static str, name: &'static str, tooltip: impl Into<gpui_kit::SharedString>) -> Quiet {
     Quiet::new(id).icon(name, 14.).square(px(28.)).tooltip(tooltip)
 }
@@ -11668,6 +11718,7 @@ impl Workbench {
             let editing = self.ink.borrow().editing;
             let raised = self.live.graph.nodes.iter().find(|n| n.id == id).and_then(|n| by_of_node(n)).map(str::to_string);
             let opens = self.live.graph.nodes.iter().find(|n| n.id == id).and_then(|n| n.opens()).map(str::to_string);
+            let formula_here = self.live.graph.nodes.iter().find(|n| n.id == id).is_some_and(takes_formula);
             let unit_now = self.ink.borrow().mark_unit;
             let active: Vec<String> = self
                 .ink
@@ -11788,9 +11839,10 @@ impl Workbench {
                     }))
                     // Imported text stays as it was printed, so only what was written can change.
                     .when(!fixed && !editing, |d| {
-                        let (rewrite, removed) = (id.clone(), id.clone());
+                        let (rewrite, removed, under) = (id.clone(), id.clone(), id.clone());
                         d.child(Separator::vertical().h(px(18.)))
                             .child(icon_button("rewrite", "pencil", t("change-the-words")).on_click(cx.listener(move |this, _, window, cx| this.start_label(&rewrite, window, cx))))
+                            .when(formula_here, |d| d.child(icon_button("add-formula", "plus", t("add-a-formula")).on_click(cx.listener(move |this, _, window, cx| this.start_formula(&under, window, cx)))))
                             .child(icon_button("remove", "trash", t("remove-with-what-hangs-under")).on_click(cx.listener(move |this, _, _, cx| this.remove(&removed, cx))))
                     }),
             );
@@ -15074,9 +15126,15 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     }
                 })
                 .detach();
-                cx.subscribe_in(&label_input, window, |this: &mut Workbench, _, event, window, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                        this.finish_label(true, window, cx);
+                cx.subscribe_in(&label_input, window, |this: &mut Workbench, input, event, window, cx| {
+                    // A formula is put on the board by Return or the check, and not while a word is still being
+                    // composed; leaving the field drops it.
+                    let formula = this.formula_under.is_some();
+                    match event {
+                        InputEvent::PressEnter { .. } if formula && input.update(cx, |state, cx| state.marked_text_range(window, cx).is_some()) => {}
+                        InputEvent::PressEnter { .. } => this.finish_label(true, window, cx),
+                        InputEvent::Blur => this.finish_label(!formula, window, cx),
+                        _ => {}
                     }
                 })
                 .detach();
@@ -15137,6 +15195,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     keeping: None,
                     welcome_line: None,
                     hand_sample: None,
+                    formula_under: None,
                     sharing: None,
                     watching: 0,
                     share_address: 0,
@@ -15622,6 +15681,37 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// A formula typed in the selection's bar is one change under what it was asked for, as typed, in that meeting
+    /// and on that board, and only for a topic, an item or a box still there; nothing typed, or anything else, adds
+    /// nothing, and nothing else on the board changes.
+    #[test]
+    fn a_formula_is_added_under_what_it_was_asked_for_and_nowhere_else() {
+        use alcyo_board::graph::{parse_ops, Graph, Kind, Op, Ref};
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「预算」\nL n1 「反光带」\nK n1 「备注」\nE 「签到」 -> 「领水」"));
+        let id = |label: &str| g.nodes.iter().find(|n| n.label == label).map(|n| n.id.clone()).unwrap();
+        let under = |label: &str| ("m1".to_string(), 0, id(label));
+        let typed = r"合计 $\boxed{160}$ 元";
+        for label in ["预算", "反光带", "签到"] {
+            let op = super::formula_to_add(&under(label), "m1", 0, &g, &format!("  {typed} "));
+            assert_eq!(op, Some(Op::Attached(Kind::Formula, Some(Ref::Id(id(label))), typed.into())), "{label}");
+        }
+        let item = under("反光带");
+        for (meeting, page, typed) in [("m1", 0, "   "), ("m2", 0, typed), ("m1", 1, typed)] {
+            assert_eq!(super::formula_to_add(&item, meeting, page, &g, typed), None, "{meeting} {page} {typed:?}");
+        }
+        assert_eq!(super::formula_to_add(&under("备注"), "m1", 0, &g, typed), None, "not under a note");
+        assert_eq!(super::formula_to_add(&("m1".into(), 0, "n99".into()), "m1", 0, &g, typed), None, "not under what is gone");
+        // Put there, it is one formula under the item, as typed, and the rest is as it was.
+        let before = g.nodes.len();
+        let mut after = g.clone();
+        after.apply(&[super::formula_to_add(&item, "m1", 0, &g, typed).unwrap()]);
+        let added: Vec<_> = after.nodes.iter().skip(before).collect();
+        assert_eq!(added.len(), 1);
+        assert_eq!((added[0].kind, added[0].label.as_str(), added[0].parent.as_deref()), (Kind::Formula, typed, Some(item.2.as_str())));
+        assert_eq!(&after.nodes[..before], &g.nodes[..]);
+    }
+
     /// Settings' sample of the hand has Chinese in its first point in either Chinese hand, and the same words in
     /// both, so choosing between them shows the difference in any interface language (seen in English with 1be77a5).
     #[test]

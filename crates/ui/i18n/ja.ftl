@@ -171,6 +171,8 @@ word = 語
 sentence = 文
 block = ブロック
 change-the-words = 文言を変更
+add-a-formula = 下に数式を追加
+formula-example = 例： 30 \times 2 = 60 · \boxed{"{"}160{"}"} · \revise{"{"}旧{"}"}{"{"}新{"}"}
 remove-with-what-hangs-under = 削除（下につながるものも含む）
 sample-not-saved = サンプル（保存されません）
 view-only = 閲覧のみ

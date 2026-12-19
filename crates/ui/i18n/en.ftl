@@ -182,6 +182,8 @@ word = Word
 sentence = Sentence
 block = Block
 change-the-words = Change the words
+add-a-formula = Add a formula under it
+formula-example = e.g. 30 \times 2 = 60 · \boxed{"{"}160{"}"} · \revise{"{"}old{"}"}{"{"}new{"}"}
 remove-with-what-hangs-under = Remove, with what hangs under it
 sample-not-saved = Sample, not saved
 view-only = View only
