@@ -1,12 +1,17 @@
-# QA only (qa/released-import, never merged): not the project's workflow. Run by hand after a release, one at a time:
-#   gh workflow run rust.yml --ref qa/released-import -f tag=v1.0.0-rc.3
+# QA only (qa/rc3-import-check, never merged): not the project's workflow. Run by hand, once, with no inputs:
+#   gh workflow run rust.yml --ref qa/rc3-import-check
 #
-# Checks, read only on ubuntu-22.04, that the Linux package users download from HsiangNianian/alcyo's own Release of
-# that tag imports a recording through its own form, as a person does on a desktop: heard on this computer with the
-# Chinese voice pack, drawn while importing by the real 4B board model, the recording kept with the meeting; closed as
-# a window manager closes it, then opened again, unchanged. The x86_64 tar.gz of the tag's published (not draft)
-# Release is checked against the size and SHA-256 digest GitHub recorded and its entries (all under one root, no
-# absolute or parent paths; files, folders, and links that stay inside); --version and --self-check as before.
+# A candidate, not a release: checks, read only on ubuntu-22.04, that the Linux package built for pull request #495 of
+# this repository (v1.0.0-rc.3, branch release/1.0.0-rc.3 at 44c3683040ae1b9d9599dbddafbd4aeab4f6c23f) imports a
+# recording through its own form, as a person does on a desktop: heard on this computer with the Chinese voice pack,
+# drawn while importing by the real 4B board model, the recording kept with the meeting; closed as a window manager
+# closes it, then opened again, unchanged. The package is taken from that one CI run alone (run 50514140068 of
+# .github/workflows/rust.yml, workflow 409394801, a pull_request run of this repository, not a fork): its "linux
+# package" job succeeded, its one "alcyo-linux" artifact unexpired, the zip checked against the size and SHA-256 digest
+# GitHub recorded, and only the entry alcyo-1.0.0-rc.3-x86_64-linux.tar.gz taken out of it, bounded, its SHA-256 said
+# in the result; then its entries (all under one root, no absolute or parent paths; files, folders, and links that stay
+# inside); --version and --self-check as before. The result and its name are the released check's, with the source
+# said in both.
 #
 # The board model, Qwen3-4B-Instruct-2507-Q4_K_M.gguf, comes from the eval workflow's fixed address, else its fallback,
 # and is kept only at 2497281120 bytes with the SHA-256 that crates/models/src/lib.rs pins (as on qa/released-board).
@@ -53,23 +58,19 @@
 # installed and must be there.
 #
 # Everything is written in one folder made new for the run (mktemp), and only there is anything removed. Nothing of
-# the project's is built, signed, published or installed. No secret is used: the token reads the Release's asset list
-# only, in that one step, and no token, key or password reaches the program. Only five files of the repository are
+# the project's is built, signed, published or installed. No secret is used: the run's own token, read only (contents
+# and actions), reads that run, its jobs, its artifact and the pull request, and downloads the artifact, in that one
+# step only, and no token, key or password reaches the program. Only five files of the repository are
 # checked out, without credentials kept. Only a short result and one small JSON of counts, times and why it failed
 # are uploaded: no screen, meeting, word heard, recording, label, environment, path or log.
 name: Rust
 
 on:
   workflow_dispatch:
-    inputs:
-      tag:
-        description: A published release of HsiangNianian/alcyo
-        required: true
-        type: choice
-        options: [v1.0.0-rc.2, v1.0.0-rc.3, v1.0.0]
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: released-import
@@ -81,8 +82,16 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 170
     env:
-      # The input reaches a script only through here, never written into one.
-      TAG: ${{ inputs.tag }}
+      # The one candidate, fixed here: no input, no other source.
+      TAG: v1.0.0-rc.3
+      PR_NUMBER: "495"
+      RUN_ID: "50514140068"
+      WORKFLOW_ID: "409394801"
+      WORKFLOW_PATH: .github/workflows/rust.yml
+      PR_BRANCH: release/1.0.0-rc.3
+      HEAD_SHA: 44c3683040ae1b9d9599dbddafbd4aeab4f6c23f
+      ARTIFACT: alcyo-linux
+      SOURCE: "pr-candidate (not a release): pull request #495, run 50514140068, job linux package, artifact alcyo-linux, head 44c3683040ae1b9d9599dbddafbd4aeab4f6c23f"
     defaults:
       run:
         shell: bash
@@ -100,7 +109,6 @@ jobs:
             echo "ROOT=$root"
             echo "ASSET=alcyo-$version-x86_64-linux.tar.gz"
             echo "TOP=alcyo-$version-x86_64-linux"
-            echo "BASE_URL=https://github.com/HsiangNianian/alcyo/releases/download/$TAG"
             echo "RESULT=$root/result/linux-x86_64.txt"
             echo "IMPORT_JSON=$root/result/released-import.json"
           } >> "$GITHUB_ENV"
@@ -109,46 +117,107 @@ jobs:
           if [ "$free" -lt 8 ]; then echo "::error::only ${free} GiB free"; exit 1; fi
           echo "disk_free_gib=$free" >> "$root/result/linux-x86_64.txt"
 
-      - name: The Release's asset, as GitHub lists it
+      - name: The pull request's candidate, from its one CI run
         env:
-          # Read only, for this request alone: the list is public; the token only spares the rate limit.
+          # Read only (contents, actions), in this step alone: the run, its jobs, its artifact and the pull request.
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-            -o "$ROOT/download/release.json" "https://api.github.com/repos/HsiangNianian/alcyo/releases/tags/$TAG" \
-            || { echo "release=NOT-FOUND" >> "$RESULT"; exit 1; }
-          # Read as data; only a checked digest and size go on, to GITHUB_ENV.
-          python3 -I - "$ROOT/download/release.json" "$TAG" "$ASSET" "$GITHUB_ENV" "$RESULT" <<'PY'
-          import json, re, sys
-          path, tag, name, env, result = sys.argv[1:6]
+          [ "$REPO" = HsiangNianian/alcyo ] || { echo "::error::not HsiangNianian/alcyo"; exit 1; }
+          d="$ROOT/download"
+          api() { gh api -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$@"; }
+          api "repos/$REPO/actions/runs/$RUN_ID" > "$d/run.json" || { echo "source=RUN-NOT-FOUND" >> "$RESULT"; exit 1; }
+          api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" > "$d/jobs.json"
+          api "repos/$REPO/actions/runs/$RUN_ID/artifacts?per_page=100" > "$d/artifacts.json"
+          api "repos/$REPO/pulls/$PR_NUMBER" > "$d/pull.json"
+          # Read as data; only the artifact's id, size and digest go on, to this step's shell.
+          python3 -I - "$d" "$REPO" "$RESULT" > "$d/artifact.env" <<'PY'
+          import json, os, re, sys
+          d, repo, result = sys.argv[1:4]
+          e = os.environ
           def fail(why):
-              open(result, "a", encoding="utf-8").write("release=FAILED (%s)\n" % why)
+              open(result, "a", encoding="utf-8").write("source=FAILED (%s)\n" % why)
               sys.exit("::error::" + why)
-          release = json.load(open(path, encoding="utf-8"))
-          if release.get("tag_name") != tag:
-              fail("the release found is not this tag's")
-          if release.get("draft") is not False:
-              fail("this tag's release is a draft, not what users download")
-          found = [a for a in release.get("assets", []) if isinstance(a, dict) and a.get("name") == name]
-          if len(found) != 1 or found[0].get("state") != "uploaded":
-              fail("not one uploaded asset of the expected name")
-          digest, size = found[0].get("digest"), found[0].get("size")
+          load = lambda name: json.load(open(os.path.join(d, name), encoding="utf-8"))
+          run, jobs, arts, pull = load("run.json"), load("jobs.json"), load("artifacts.json"), load("pull.json")
+          full = lambda r: (r or {}).get("full_name") if isinstance(r, dict) else None
+          if run.get("id") != int(e["RUN_ID"]) or run.get("workflow_id") != int(e["WORKFLOW_ID"]) or run.get("path") != e["WORKFLOW_PATH"]:
+              fail("not run %s of workflow %s (%s)" % (e["RUN_ID"], e["WORKFLOW_ID"], e["WORKFLOW_PATH"]))
+          if run.get("event") != "pull_request" or run.get("head_branch") != e["PR_BRANCH"] or run.get("head_sha") != e["HEAD_SHA"]:
+              fail("not a pull_request run of %s at %s" % (e["PR_BRANCH"], e["HEAD_SHA"]))
+          if full(run.get("repository")) != repo or full(run.get("head_repository")) != repo or (run.get("head_repository") or {}).get("fork") is not False:
+              fail("the run's code is not this repository's own (a fork)")
+          if run.get("status") != "completed":
+              fail("the run has not completed")
+          if not any(isinstance(p, dict) and p.get("number") == int(e["PR_NUMBER"]) and (p.get("head") or {}).get("sha") == e["HEAD_SHA"] for p in run.get("pull_requests") or []):
+              fail("the run is not for pull request #%s at its head" % e["PR_NUMBER"])
+          if pull.get("number") != int(e["PR_NUMBER"]) or (pull.get("head") or {}).get("ref") != e["PR_BRANCH"] or full((pull.get("head") or {}).get("repo")) != repo or full((pull.get("base") or {}).get("repo")) != repo:
+              fail("pull request #%s is not %s of this repository" % (e["PR_NUMBER"], e["PR_BRANCH"]))
+          package = [j for j in jobs.get("jobs") or [] if isinstance(j, dict) and j.get("name") == "linux package"]
+          if len(package) != 1 or package[0].get("status") != "completed" or package[0].get("conclusion") != "success" or package[0].get("head_sha") != e["HEAD_SHA"]:
+              fail("not one linux package job, succeeded, at the head")
+          found = [a for a in arts.get("artifacts") or [] if isinstance(a, dict) and a.get("name") == e["ARTIFACT"]]
+          if len(found) != 1:
+              fail("not one %s artifact" % e["ARTIFACT"])
+          a = found[0]
+          wr = a.get("workflow_run") or {}
+          if a.get("expired") is not False or wr.get("id") != int(e["RUN_ID"]) or wr.get("head_sha") != e["HEAD_SHA"] or wr.get("head_branch") != e["PR_BRANCH"] or wr.get("repository_id") != (run.get("repository") or {}).get("id") or wr.get("head_repository_id") != (run.get("repository") or {}).get("id"):
+              fail("the artifact is expired, or not this run's at the head")
+          digest, size = a.get("digest"), a.get("size_in_bytes")
           if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-              fail("GitHub recorded no SHA-256 digest for it")
-          if type(size) is not int or size <= 0:
-              fail("no size recorded")
-          with open(env, "a", encoding="utf-8") as f:
-              f.write("TGZ_SHA256=%s\nTGZ_SIZE=%d\n" % (digest[7:], size))
-          open(result, "a", encoding="utf-8").write("release=published prerelease=%s\n" % (release.get("prerelease") is True))
+              fail("GitHub recorded no SHA-256 digest for the artifact")
+          if type(size) is not int or not 0 < size <= 2 << 30 or type(a.get("id")) is not int:
+              fail("no size, or over 2 GiB, or no id")
+          print("ART_ID=%d\nART_SIZE=%d\nART_SHA256=%s" % (a["id"], size, digest[7:]))
+          with open(result, "a", encoding="utf-8") as f:
+              f.write("source=%s\n" % e["SOURCE"])
+              f.write("source_checked run=%s attempt=%s workflow=%s event=%s same_repository=yes job=linux-package:success artifact=%s artifact_id=%d artifact_bytes=%d artifact_sha256=%s expires=%s pr_head_now=%s\n" % (
+                  run["id"], run.get("run_attempt"), run["workflow_id"], run["event"], e["ARTIFACT"], a["id"], size, digest[7:], a.get("expires_at"), "same" if (pull.get("head") or {}).get("sha") == e["HEAD_SHA"] else "moved"))
           PY
-          rm -f -- "${ROOT:?}/download/release.json"
+          . "$d/artifact.env"
+          rm -f -- "$d/run.json" "$d/jobs.json" "$d/artifacts.json" "$d/pull.json" "$d/artifact.env"
+          api "repos/$REPO/actions/artifacts/$ART_ID/zip" > "$d/artifact.zip" || { echo "download=FAILED" >> "$RESULT"; exit 1; }
+          # The zip as GitHub recorded it, then the one tar.gz out of it by its exact name, bounded; nothing else is written.
+          python3 -I - "$d/artifact.zip" "$ART_SIZE" "$ART_SHA256" "$ASSET" "$d/$ASSET" "$GITHUB_ENV" "$RESULT" <<'PY'
+          import hashlib, os, sys, zipfile
+          path, size, digest, name, out, env, result = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7]
+          LIMIT = 2 << 30
+          def fail(why):
+              open(result, "a", encoding="utf-8").write("package=FAILED (%s)\n" % why)
+              sys.exit("::error::" + why)
+          if os.path.getsize(path) != size:
+              fail("the zip is %d bytes, GitHub recorded %d" % (os.path.getsize(path), size))
+          h = hashlib.sha256()
+          with open(path, "rb") as f:
+              for block in iter(lambda: f.read(1 << 20), b""):
+                  h.update(block)
+          if h.hexdigest() != digest:
+              fail("the zip's SHA-256 differs from GitHub's digest")
+          with zipfile.ZipFile(path) as z:
+              entries = [i for i in z.infolist() if i.filename == name]
+              if len(entries) != 1 or entries[0].is_dir() or not 0 < entries[0].file_size <= LIMIT:
+                  fail("not one file %s in the artifact, within 2 GiB" % name)
+              wanted, taken, t = entries[0].file_size, 0, hashlib.sha256()
+              with z.open(entries[0]) as src, open(out, "xb") as dst:
+                  for block in iter(lambda: src.read(1 << 20), b""):
+                      taken += len(block)
+                      if taken > wanted:
+                          fail("the entry is longer than the zip says")
+                      t.update(block)
+                      dst.write(block)
+              if taken != wanted:
+                  fail("the entry is shorter than the zip says")
+          with open(env, "a", encoding="utf-8") as f:
+              f.write("TGZ_SHA256=%s\nTGZ_SIZE=%d\n" % (t.hexdigest(), taken))
+          open(result, "a", encoding="utf-8").write("candidate_tar=%s bytes=%d sha256=%s zip_entries=%d (taken from the alcyo-linux artifact zip)\n" % (name, taken, t.hexdigest(), len(z.infolist())))
+          PY
+          rm -f -- "${ROOT:?}/download/artifact.zip"
 
       - name: Download, check size, digest and entries, unpack
         run: |
           set -euo pipefail
-          # The Release's own address, made here; no token: it is public, and redirects to another host.
-          curl -fsSL --retry 3 -o "$ROOT/download/$ASSET" "$BASE_URL/$ASSET" || { echo "download=FAILED" >> "$RESULT"; exit 1; }
+          # The tar.gz taken out of the candidate's artifact above, checked again by what was recorded as it was taken.
           python3 -I - "$ROOT/download/$ASSET" "$TGZ_SIZE" "$TGZ_SHA256" "$TOP" "$ROOT/unpacked" "$RESULT" <<'PY'
           import hashlib, os, posixpath, sys, tarfile
           path, size, digest, top, into, result = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6]
@@ -162,7 +231,7 @@ jobs:
               for block in iter(lambda: f.read(1 << 20), b""):
                   h.update(block)
           if h.hexdigest() != digest:
-              fail("SHA-256 differs from GitHub's digest")
+              fail("SHA-256 differs from the one taken out of the artifact")
           with tarfile.open(path, "r:gz") as t:
               members = t.getmembers()
               files = 0
@@ -184,7 +253,7 @@ jobs:
                   t.extractall(into, filter="data")
               else:
                   t.extractall(into)
-          open(result, "a", encoding="utf-8").write("package=%s size=%d sha256=matches-github-digest entries=%d files=%d\n" % (os.path.basename(path), size, len(members), files))
+          open(result, "a", encoding="utf-8").write("package=%s size=%d sha256=%s (pr-candidate artifact, not a release) entries=%d files=%d\n" % (os.path.basename(path), size, digest, len(members), files))
           PY
           rm -f -- "${ROOT:?}/download/$ASSET"
           exe="$ROOT/unpacked/$TOP/bin/alcyo"
@@ -1133,6 +1202,10 @@ jobs:
                   same = ((result["reopen"].get("looks") or {}).get("close") or {}).get("same_as_import") or {}
                   if not same.get("same"):
                       result["why"].append("reopened-transcript-not-seen:%s" % (same.get("why") or "not-compared"))
+                  # And soon: seen alike at the look of 15 or of 45 seconds; the later looks are kept to tell why not.
+                  early = [(((result["reopen"].get("looks") or {}).get(k) or {}).get("same_as_import") or {}) for k in ("15s", "45s")]
+                  if not any(e.get("same") for e in early):
+                      result["why"].append("reopened-transcript-not-seen-by-45s:%s" % "/".join(e.get("why") or "not-looked" for e in early))
               if others:
                   result["why"].append("port-%d-listened-on-after" % HELD)
               read_back(result, data, config, look, skip, placed_voice, before)
@@ -1441,7 +1514,7 @@ jobs:
           import json, os, sys
           path, tag, source, result = sys.argv[1:5]
           r = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {"ok": False, "why": ["no-result"]}
-          r = {"tag": tag, "runner": "ubuntu-22.04", "model": {"file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "bytes": 2497281120, "source": source}, **r}
+          r = {"tag": tag, "source": os.environ["SOURCE"], "runner": "ubuntu-22.04", "model": {"file": "Qwen3-4B-Instruct-2507-Q4_K_M.gguf", "bytes": 2497281120, "source": source}, **r}
           json.dump(r, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
           i, o, t = r.get("import") or {}, r.get("reopen") or {}, r.get("transcript") or {}
           # Where the window opened and was put, the dialog and the dark boxes in its corner as last seen: numbers only.
@@ -1502,7 +1575,7 @@ jobs:
           if path and os.path.exists(path):
               text = clean(open(path, encoding="utf-8", errors="replace").read())
               with open(path, "w", encoding="utf-8", newline="\n") as f:
-                  f.write("tag=%s runner=ubuntu-22.04\n%s" % (tag, text))
+                  f.write("tag=%s source=%s runner=ubuntu-22.04\n%s" % (tag, os.environ.get("SOURCE", "unknown"), text))
           if board and os.path.exists(board):
               data = values(json.load(open(board, encoding="utf-8")))
               if data.get("runner") != "ubuntu-22.04":
