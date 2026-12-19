@@ -1433,31 +1433,40 @@ impl Workbench {
                 }, cx))
                 .into_any_element(),
         ]);
-        // Chinese handwriting: each choice a whole row to tap, the chosen one checked, and the sample under them.
-        let shouji = saved.shouji;
-        let hand_choice = |on: bool, id: &'static str, title: &str, cx: &mut Context<Workbench>| {
+        // How the board is written, together and near the top: white paper or colours, then the Chinese hand,
+        // each choice a whole row to tap, the chosen one checked, and the sample, written as chosen, under them.
+        let hand_choice = |checked: bool, id: &'static str, title: &str, choose: fn(&mut Workbench, &mut Context<Workbench>), cx: &mut Context<Workbench>| {
             row()
                 .id(name(id, "row"))
                 .min_h(px(52.))
                 .cursor_pointer()
                 .child(div().flex_1().min_w_0().text_color(rgb(pal().text)).child(title.to_string()))
-                .child(radio(shouji == on, 22.))
-                .on_click(cx.listener(move |this, _, _, cx| this.choose_shouji(on, cx)))
+                .child(radio(checked, 22.))
+                .on_click(cx.listener(move |this, _, _, cx| choose(this, cx)))
         };
+        let hint = |text: &str| div().px(px(4.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(pal().faint)).child(text.to_string());
         let hand = div()
             .flex()
             .flex_col()
             .gap(px(8.))
+            .child(label(t("board-look"), None))
+            .child(group(vec![
+                hand_choice(saved.board_mono, "ipad-board-look-mono", t("board-look-mono"), |this, cx| this.choose_mono(true, cx), cx).into_any_element(),
+                hand_choice(!saved.board_mono, "ipad-board-look-colour", t("board-look-colour"), |this, cx| this.choose_mono(false, cx), cx).into_any_element(),
+            ]))
+            .child(hint(t("board-look-hint")))
             .child(label(t("chinese-handwriting"), None))
             .child(group(vec![
-                hand_choice(false, "ipad-chinese-hand-standard", t("chinese-hand-standard"), cx).into_any_element(),
-                hand_choice(true, "ipad-chinese-hand-shouji", t("chinese-hand-shouji"), cx).into_any_element(),
+                hand_choice(!saved.shouji, "ipad-chinese-hand-standard", t("chinese-hand-standard"), |this, cx| this.choose_shouji(false, cx), cx).into_any_element(),
+                hand_choice(saved.shouji, "ipad-chinese-hand-shouji", t("chinese-hand-shouji"), |this, cx| this.choose_shouji(true, cx), cx).into_any_element(),
                 div().px(px(16.)).py(px(12.)).bg(rgb(pal().paper)).child(crate::splash::written(sample, sample_w, sample_h, sample_started, super::HAND_SAMPLE_WRITING, window)).into_any_element(),
             ]))
-            .child(div().px(px(4.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(pal().faint)).child(t("chinese-handwriting-hint")));
+            .child(hint(t("chinese-handwriting-hint")));
         let (search_said, search_failed) = self.search_status().unwrap_or_else(|| (t("ipad-search-off").to_string(), false));
         vec![
             look_group.into_any_element(),
+            // Right under the look of the app, where it is found first.
+            hand.into_any_element(),
             listening.into_any_element(),
             // The floating board: whether leaving the app while listening floats it, and Slide Over, which keeps the
             // whole app in sight over another, as the other way.
@@ -1473,7 +1482,6 @@ impl Workbench {
                 .into_any_element()]))
                 .child(div().px(px(4.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.45)).text_color(rgb(pal().faint)).child(t("ipad-float-slide-over")))
                 .into_any_element(),
-            hand.into_any_element(),
             div().flex().flex_col().gap(px(8.)).child(label(t("ipad-pencil-touch"), None)).child(pencil).into_any_element(),
             // Search: by meaning, with its model running inside the app, or by the words themselves when it is off or
             // cannot run; the line under it says which, and why.

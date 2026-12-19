@@ -255,6 +255,7 @@ pub fn replay_page(doc: &Doc, pages: &[Page], glyphs: &mut Glyphs, sound: Option
         .collect();
     let mut data = meeting_data(doc);
     data["boards"] = json!(boards);
+    data["paper"] = json!(format!("#{:06x}", glyphs.paper()));
     if let Some(sound) = sound {
         use base64::Engine;
         data["sound"] = json!(format!("data:audio/webm;base64,{}", base64::engine::general_purpose::STANDARD.encode(sound.webm())));
@@ -294,6 +295,7 @@ impl Live {
         data["boards"] = json!(boards);
         data["current"] = json!(current.min(pages.len().saturating_sub(1)));
         data["live"] = json!(true);
+        data["paper"] = json!(format!("#{:06x}", glyphs.paper()));
         (data, images)
     }
 }
@@ -330,7 +332,8 @@ fn page_html(doc: &Doc, data: &Value) -> String {
     let head = if data["live"] == json!(true) { head.replacen("default-src 'none';", "default-src 'none'; connect-src 'self';", 1) } else { head.to_string() };
     let head = head
         .replacen("__LANG__", if doc.english { "en" } else { "zh-CN" }, 1)
-        .replacen("__PAPER__", &format!("#{PAPER:06x}"), 1)
+        // The boards' paper, as they were written: white for white paper and black ink.
+        .replacen("__PAPER__", data["paper"].as_str().filter(|p| p.len() == 7 && p.starts_with('#') && p[1..].chars().all(|c| c.is_ascii_hexdigit())).unwrap_or(&format!("#{PAPER:06x}")), 1)
         .replacen("__LICENSES__", &licenses.replace("-->", "- ->"), 1)
         .replacen("__TITLE__", &html_text(&format!("{} · {suffix}", doc.title)), 1);
     format!("{head}{}{tail}", script_safe(data))
@@ -785,6 +788,20 @@ mod tests {
         let kept = shapes.kept.len();
         shapes.place(written(glyphs, other, 300.0, 20.0, 28.0, "n3"));
         assert_eq!(shapes.kept.len(), kept);
+    }
+
+    /// White paper and black ink in the replay page: white paper, and the board's strokes in true black, where in
+    /// colour they are the marker's soft black on the usual paper.
+    #[test]
+    fn the_replay_is_white_paper_and_true_black_when_chosen() {
+        let p = page(&["T 「Plan」", "L 「Plan」 「why now」"]);
+        let mut g = glyphs();
+        let colour = replay_page(&doc("t", "a"), &[p.clone_page()], &mut g, None);
+        assert!(colour.contains("--paper:#fbfbf9") && colour.contains("\"#1e1e1e\"") && !colour.contains("\"#000000\""));
+        g.set_writing(alcyo_board::glyphs::Writing { shouji: false, mono: true });
+        let mono = replay_page(&doc("t", "a"), &[p], &mut g, None);
+        assert!(mono.contains("--paper:#ffffff") && mono.contains("\"#000000\"") && !mono.contains("\"#1e1e1e\""));
+        assert!(mono.contains("\"paper\":\"#ffffff\""), "and live viewers are told");
     }
 
     #[test]

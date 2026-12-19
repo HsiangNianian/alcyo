@@ -531,6 +531,7 @@ aside p{margin:2px 0}
     stream.addEventListener('lines', (e) => { parts.lines = JSON.parse(e.data) })
     stream.addEventListener('meeting', (e) => {
       const m = JSON.parse(e.data)
+      if (typeof m.paper === 'string' && /^#[0-9a-f]{6}$/i.test(m.paper)) document.documentElement.style.setProperty('--paper', m.paper)
       parts.boards.length = m.boards
       receive(Object.assign({}, m, { boards: parts.boards.slice(), lines: parts.lines }))
     })

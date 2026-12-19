@@ -52,29 +52,42 @@ pub enum HanziSource {
     Directory(PathBuf),
     /// A pack already in memory, as a web page carries a few characters of one.
     PackBytes(&'static [u8]),
-    /// Shouji's hand (手记) for the Chinese characters it has, and the source inside for the rest.
-    Shouji(Box<HanziSource>),
+    /// The source inside, written as chosen in Settings.
+    Chosen(Box<HanziSource>, Writing),
+}
+
+/// How the board is written, as chosen in Settings. It travels with the strokes' source, so whatever draws a
+/// board from the app's source (exports, sharing, the meetings' pictures) writes it the same way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Writing {
+    /// Chinese in Shouji's hand (手记) where it has the character.
+    pub shouji: bool,
+    /// White paper and black ink: what the board writes by itself is all in black, its highlights become lines
+    /// under the words, and the paper of exports is white. What a hand drew keeps its colours.
+    pub mono: bool,
 }
 
 impl HanziSource {
-    /// This source with Shouji's hand chosen, or not.
-    pub fn with_shouji(self, on: bool) -> Self {
-        let mut plain = self;
-        while let Self::Shouji(inner) = plain {
-            plain = *inner;
+    /// This source, written as `writing` says.
+    pub fn with_writing(self, writing: Writing) -> Self {
+        let mut base = self;
+        while let Self::Chosen(inner, _) = base {
+            base = *inner;
         }
-        if on { Self::Shouji(Box::new(plain)) } else { plain }
+        if writing == Writing::default() { base } else { Self::Chosen(Box::new(base), writing) }
     }
 
-    /// Whether Shouji's hand is chosen.
-    pub fn shouji(&self) -> bool {
-        matches!(self, Self::Shouji(_))
-    }
-
-    /// The source the standard strokes come from, whether Shouji's hand is chosen or not.
-    pub fn plain(&self) -> &Self {
+    pub fn writing(&self) -> Writing {
         match self {
-            Self::Shouji(inner) => inner.plain(),
+            Self::Chosen(_, writing) => *writing,
+            _ => Writing::default(),
+        }
+    }
+
+    /// The source the standard strokes come from, however the board is written.
+    pub fn base(&self) -> &Self {
+        match self {
+            Self::Chosen(inner, _) => inner.base(),
             other => other,
         }
     }
@@ -114,6 +127,8 @@ pub struct Glyphs {
     punct: HashMap<char, Arc<Glyph>>,
     kana: HashMap<char, Arc<Glyph>>,
     source: Hanzi,
+    /// How the board is written, as asked.
+    writing: Writing,
     /// Shouji's strokes, written in place of the standard ones where it has the character.
     shouji: Option<&'static Pack>,
     hanzi: HashMap<char, Option<Arc<Glyph>>>,
@@ -139,26 +154,46 @@ impl Glyphs {
             .iter()
             .map(|(c, strokes, advance)| (*c, Arc::new(Glyph { strokes: strokes.iter().map(|s| s.to_vec()).collect(), advance: *advance, latin: false })))
             .collect();
-        let in_shouji = matches!(source, HanziSource::Shouji(_));
-        let source = match source.with_shouji(false) {
+        let writing = source.writing();
+        let source = match source.with_writing(Writing::default()) {
             HanziSource::Pack(path) => Hanzi::Pack(Pack::read(&path)?),
             HanziSource::Directory(path) => Hanzi::Directory(path),
             HanziSource::PackBytes(bytes) => Hanzi::Pack(Pack::parse_static(bytes).context("the glyph pack is damaged")?),
-            HanziSource::Shouji(_) => unreachable!("taken off above"),
+            HanziSource::Chosen(..) => unreachable!("taken off above"),
         };
-        let mut glyphs = Self { latin, cursive, punct, kana, source, shouji: None, hanzi: HashMap::new(), messy: 0.0 };
-        glyphs.set_shouji(in_shouji);
+        let mut glyphs = Self { latin, cursive, punct, kana, source, writing: Writing::default(), shouji: None, hanzi: HashMap::new(), messy: 0.0 };
+        glyphs.set_writing(writing);
         Ok(glyphs)
     }
 
-    /// Write Chinese characters in Shouji's hand where it has them, or all in the standard strokes. Every
-    /// other character, and the messiness, stay as they are. Without the built-in strokes nothing changes.
-    pub fn set_shouji(&mut self, on: bool) {
-        self.use_shouji(if on { shouji() } else { None });
+    /// Write the board as `writing` says from now on. With Shouji, Chinese characters are in its hand where it
+    /// has them; every other character, and the messiness, stay as they are. Without the built-in strokes the
+    /// standard ones are used.
+    pub fn set_writing(&mut self, writing: Writing) {
+        if writing.shouji != self.writing.shouji || (writing.shouji && self.shouji.is_none()) {
+            self.use_shouji(if writing.shouji { shouji() } else { None });
+        }
+        self.writing = writing;
     }
 
+    /// How the board is written, as asked.
+    pub fn writing(&self) -> Writing {
+        self.writing
+    }
+
+    /// Whether Chinese is being written in Shouji's hand.
     pub fn shouji(&self) -> bool {
         self.shouji.is_some()
+    }
+
+    /// White paper and black ink.
+    pub fn mono(&self) -> bool {
+        self.writing.mono
+    }
+
+    /// The paper a board is drawn on away from the screen: white for white paper and black ink.
+    pub fn paper(&self) -> u32 {
+        if self.writing.mono { 0xff_ff_ff } else { crate::compose::PAPER }
     }
 
     fn use_shouji(&mut self, pack: Option<&'static Pack>) {
@@ -420,18 +455,23 @@ mod tests {
     }
 
     #[test]
-    fn choosing_shouji_wraps_the_source_once_and_takes_it_off_again() {
-        let on = HanziSource::Directory("hanzi".into()).with_shouji(true).with_shouji(true);
-        assert!(on.shouji());
-        assert!(matches!(&on, HanziSource::Shouji(inner) if matches!(**inner, HanziSource::Directory(_))));
-        assert!(matches!(on.plain(), HanziSource::Directory(_)));
-        let off = on.with_shouji(false);
-        assert!(!off.shouji() && matches!(off, HanziSource::Directory(_)));
+    fn the_writing_wraps_the_source_once_and_comes_off_again() {
+        let both = Writing { shouji: true, mono: true };
+        let on = HanziSource::Directory("hanzi".into()).with_writing(Writing { shouji: true, mono: false }).with_writing(both);
+        assert_eq!(on.writing(), both);
+        assert!(matches!(&on, HanziSource::Chosen(inner, _) if matches!(**inner, HanziSource::Directory(_))));
+        assert!(matches!(on.base(), HanziSource::Directory(_)));
+        let off = on.with_writing(Writing::default());
+        assert!(off.writing() == Writing::default() && matches!(off, HanziSource::Directory(_)));
+        let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { shouji: false, mono: true })).unwrap();
+        assert!(glyphs.mono() && glyphs.paper() == 0xff_ff_ff);
+        glyphs.set_writing(Writing::default());
+        assert!(!glyphs.mono() && glyphs.paper() == crate::compose::PAPER);
         // These tests are built without the strokes in the program: then the standard ones are used.
         #[cfg(not(feature = "shouji"))]
         {
-            let glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_shouji(true)).unwrap();
-            assert!(!glyphs.shouji());
+            let glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { shouji: true, mono: false })).unwrap();
+            assert!(!glyphs.shouji() && glyphs.writing().shouji);
         }
     }
 
@@ -456,7 +496,7 @@ mod tests {
                 assert!(s.iter().all(|p| (-40.0..=1064.0).contains(&p[0]) && (-164.0..=940.0).contains(&p[1])), "{ch} leaves its square");
             }
         }
-        let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_shouji(true)).unwrap();
+        let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { shouji: true, mono: false })).unwrap();
         assert!(glyphs.shouji());
         for ch in "会议板书手记會議書記".chars() {
             assert!(glyphs.get(ch).is_some_and(|g| !g.strokes.is_empty()), "{ch}");

@@ -13,7 +13,7 @@
 use crate::ink::{fill_stroke, page_pixmap, Picture, Sources};
 use crate::replay_page;
 use alcyo_board::board_layout::StableLayout;
-use alcyo_board::compose::{compose, Style, PAPER};
+use alcyo_board::compose::{compose, Style};
 use alcyo_board::glyphs::{Glyphs, Pt};
 use alcyo_board::graph::Graph;
 use alcyo_board::pen::{outline, Rng};
@@ -127,6 +127,8 @@ struct Still {
     page: Option<(Arc<Pixmap>, f64, f64)>,
     pictures: Vec<(Arc<Pixmap>, Picture)>,
     filled: Option<View>,
+    /// The paper, as the hand it was written in has it.
+    paper: u32,
 }
 
 /// The meeting as it happened, step by step, as the replay shows it.
@@ -201,7 +203,7 @@ impl Meeting {
         let (dx, dy) = ((f64::from(width) - view.2 * scale) / 2.0, (f64::from(height) - view.3 * scale) / 2.0);
         let at = Transform::from_translate(-view.0 as f32, -view.1 as f32).post_scale(scale as f32, scale as f32).post_translate(dx as f32, dy as f32);
         let mut canvas = Pixmap::new(width, height).ok_or_else(|| anyhow::anyhow!("the video is too big to make"))?;
-        let [_, r, g, b] = PAPER.to_be_bytes();
+        let [_, r, g, b] = still.paper.to_be_bytes();
         canvas.fill(Color::from_rgba8(r, g, b, 255));
         let paint = PixmapPaint { quality: FilterQuality::Bilinear, ..PixmapPaint::default() };
         if let Some((picture, w, h)) = &still.page {
@@ -304,7 +306,7 @@ impl Painter {
             add(b.x0, b.y0, b.x1, b.y1);
         }
         let filled = area.map(|a| (a[0], a[1], a[2] - a[0], a[3] - a[1]));
-        Ok(Still { at, board, strokes, page: page_pixels, pictures, filled })
+        Ok(Still { at, board, strokes, page: page_pixels, pictures, filled, paper: glyphs.paper() })
     }
 }
 

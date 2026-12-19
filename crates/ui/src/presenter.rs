@@ -156,7 +156,7 @@ struct PageArt {
 struct Art {
     /// Which meeting they are of, how many boards it had and which was being drawn on: when any of that
     /// changes, the boards not drawn on are made again.
-    key: Option<(String, usize, usize)>,
+    key: Option<(String, usize, usize, alcyo_board::glyphs::Writing)>,
     pages: HashMap<usize, PageArt>,
     making: bool,
     /// The live board's thumbnail: its strokes, and what it was made from (the board's generation and how many
@@ -281,6 +281,10 @@ fn fill_tier(tier: &mut Tier, drawn: &alcyo_export::ink::Drawn) {
 
 /// Faint dots under the board, as on the board's canvas, `gap` apart.
 fn paint_dots(window: &mut Window, bounds: Bounds<Pixels>, gap: f32, size_: f32) {
+    // White paper is plain: no grid on it.
+    if crate::theme::mono() {
+        return;
+    }
     let dot: Hsla = rgb(pal().line).into();
     let mut gy = bounds.origin.y + px(gap);
     while gy < bounds.origin.y + bounds.size.height {
@@ -535,7 +539,8 @@ impl Workbench {
     /// Make the pictures of the boards not being drawn on again when what they are changed, off the main thread
     /// once laid out, and the live board's thumbnail now and then as its ink arrives.
     fn keep_art(&mut self, cx: &mut Context<Self>) {
-        let key = (self.live.id().to_string(), self.live.pages(), self.live.page());
+        // Drawn again when the board is written another way.
+        let key = (self.live.id().to_string(), self.live.pages(), self.live.page(), self.ink.borrow().glyphs.writing());
         let (frame, captions) = (self.presenter.frame.get(), self.presenter.captions);
         // The live board's thumbnail, from its finished strokes.
         {

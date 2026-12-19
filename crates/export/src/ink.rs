@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 use alcyo_board::board_layout::{Bounds, StableLayout};
-use alcyo_board::compose::{compose, Piece, Style, PAPER};
+use alcyo_board::compose::{compose, Piece, Style};
 use alcyo_board::glyphs::{Glyphs, Pt};
 use alcyo_board::board_layout::Layout;
 use alcyo_board::graph::{Clip, Graph};
@@ -27,6 +27,8 @@ pub struct Composed {
     pub(crate) latest: Option<Bounds>,
     pub(crate) page: Option<Page>,
     pub(crate) pictures: Vec<Picture>,
+    /// The paper it is drawn on, as the hand it was written in has it: white for white paper and black ink.
+    pub(crate) paper: u32,
 }
 
 /// A clip's picture where its card is on the board: its part of the page, cut out as an image of its own.
@@ -90,6 +92,8 @@ pub struct Drawn {
     pub bounds: Bounds,
     pub page: Option<Page>,
     pub pictures: Vec<Picture>,
+    /// The paper under it all.
+    pub paper: u32,
 }
 
 /// Lay a board out from where its things already are, leaving the live layout alone.
@@ -101,7 +105,7 @@ pub fn compose_board(graph: &Graph, memory: &Value, image: Option<&PageImage>, s
     let page = image.zip(graph.underlay()).map(|(image, (w, h))| Page { image: image.clone(), w, h });
     let pictures = pictures(graph, &laid, sources, &mut HashMap::new()).into_iter().map(|(_, p)| p).collect();
     let latest = latest_area(graph, &laid);
-    Composed { pieces, bounds: laid.bounds, latest, page, pictures }
+    Composed { pieces, bounds: laid.bounds, latest, page, pictures, paper: glyphs.paper() }
 }
 
 /// How many of the newest nodes the floating board keeps in view when it cannot show all of the board legibly.
@@ -141,7 +145,7 @@ impl Composed {
             }
         }
         strokes.sort_by_key(|s| !s.style.under);
-        Drawn { strokes, bounds: self.bounds, page: self.page, pictures: self.pictures }
+        Drawn { strokes, bounds: self.bounds, page: self.page, pictures: self.pictures, paper: self.paper }
     }
 }
 
@@ -176,10 +180,11 @@ fn same_paint(a: Style, b: Style) -> bool {
 pub fn svg(board: &Drawn, title: &str) -> String {
     let (x, y, w, h) = board.frame(PADDING);
     let mut out = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}" width="{}" height="{}"><title>{}</title><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#{PAPER:06x}"/>"##,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}" width="{}" height="{}"><title>{}</title><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#{:06x}"/>"##,
         w.round(),
         h.round(),
         xml_text(title),
+        board.paper,
     );
     if let Some(page) = &board.page {
         let _ = write!(out, r#"<image href="{}" x="0" y="0" width="{}" height="{}" preserveAspectRatio="none"/>"#, page.image.data_url(), page.w, page.h);
@@ -230,7 +235,7 @@ pub fn png(board: &Drawn) -> Result<Vec<u8>> {
     let (x, y, w, h) = board.frame(PADDING);
     let scale = PNG_SCALE.min(PNG_MAX_SIDE / w.max(h));
     let mut canvas = Pixmap::new((w * scale).round().max(1.0) as u32, (h * scale).round().max(1.0) as u32).context("the picture is too big to make")?;
-    let [_, r, g, b] = PAPER.to_be_bytes();
+    let [_, r, g, b] = board.paper.to_be_bytes();
     canvas.fill(Color::from_rgba8(r, g, b, 255));
     let at = Transform::from_translate(-x as f32, -y as f32).post_scale(scale as f32, scale as f32);
     if let Some(page) = &board.page {
@@ -287,6 +292,33 @@ pub(crate) mod tests {
         compose_board(&g, &Value::Null, None, &Sources::new(), &mut glyphs).draw()
     }
 
+    /// White paper and black ink reaches the files: the paper of a PNG and an SVG is white, what the board wrote
+    /// is black, and a stroke drawn by hand in green stays green.
+    #[test]
+    fn white_paper_and_black_ink_reaches_the_pictures_and_a_hand_keeps_its_colour() {
+        use alcyo_board::glyphs::{HanziSource, Writing};
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「Plan」\nL 「Plan」 「why now」"));
+        g.annotate(alcyo_board::graph::Annotation { tool: "pen".into(), color: Some(0x2f_9e_44), points: vec![[0.0, 0.0], [40.0, 10.0]], ..Default::default() });
+        let source = HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs"));
+        let mut glyphs = Glyphs::load(source.clone()).unwrap();
+        assert_eq!(compose_board(&g, &Value::Null, None, &Sources::new(), &mut glyphs).draw().paper, alcyo_board::compose::PAPER, "as before unless chosen");
+        let mut glyphs = Glyphs::load(source.with_writing(Writing { shouji: false, mono: true })).unwrap();
+        let drawn = compose_board(&g, &Value::Null, None, &Sources::new(), &mut glyphs).draw();
+        assert_eq!(drawn.paper, 0xff_ff_ff);
+        assert!(svg(&drawn, "t").contains(r##"fill="#ffffff""##));
+        let picture = image::load_from_memory(&png(&drawn).unwrap()).unwrap().to_rgb8();
+        assert_eq!(picture.get_pixel(0, 0).0, [255, 255, 255]);
+        let colours: std::collections::HashSet<u32> = drawn.strokes.iter().map(|s| s.style.rgb).collect();
+        assert_eq!(colours, [0x00_00_00, 0x2f_9e_44].into_iter().collect(), "true black, and the hand's green: {colours:x?}");
+        let file = svg(&drawn, "t");
+        assert!(file.contains(r##"<g fill="#000000""##) && file.contains(r##"<g fill="#2f9e44""##) && !file.contains("#1e1e1e"));
+        // In colour the board's black is the marker's soft one, as before.
+        let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs"))).unwrap();
+        let before = compose_board(&g, &Value::Null, None, &Sources::new(), &mut glyphs).draw();
+        assert!(before.strokes.iter().any(|s| s.style.rgb == 0x1e_1e_1e) && before.strokes.iter().all(|s| s.style.rgb != 0x00_00_00));
+    }
+
     #[test]
     fn drawing_the_same_board_twice_gives_the_same_ink() {
         let (a, b) = (board("E 「用户」 -> 「网关」"), board("E 「用户」 -> 「网关」"));
@@ -318,7 +350,7 @@ pub(crate) mod tests {
         let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
         let (_, _, w, _) = drawn.frame(PADDING);
         assert_eq!(width, (w * 2.0).round() as u32);
-        let huge = Drawn { strokes: vec![], bounds: Bounds { x0: 0.0, y0: 0.0, x1: 20000.0, y1: 10.0 }, page: None, pictures: vec![] };
+        let huge = Drawn { strokes: vec![], bounds: Bounds { x0: 0.0, y0: 0.0, x1: 20000.0, y1: 10.0 }, page: None, pictures: vec![], paper: 0xff_ff_ff };
         let bytes = png(&huge).unwrap();
         assert_eq!(u32::from_be_bytes(bytes[16..20].try_into().unwrap()), 8000);
     }

@@ -1,6 +1,6 @@
 //! The window: the board, the transcript, and an input that accepts Chinese through the IME.
 
-use alcyo_board::glyphs::{Glyphs, HanziSource, Pt};
+use alcyo_board::glyphs::{Glyphs, HanziSource, Pt, Writing};
 use alcyo_board::board_layout::{target_at, Bounds as BoardBounds, Rect, StableLayout};
 use alcyo_board::check::check;
 use alcyo_board::compose::{annotation_look, compose, ink_boxes, InkBox, Owner, Style};
@@ -2781,7 +2781,7 @@ struct Workbench {
     welcome_line: Option<(String, Vec<Inked>, f32, f32, Instant)>,
     /// A few words in the board's hand for Settings: the hand they were written in, their strokes, how wide
     /// and tall they are, and when the writing began, so a new hand writes them out again.
-    hand_sample: Option<((f32, bool, &'static str), Vec<Inked>, f32, f32, Instant)>,
+    hand_sample: Option<((f32, Writing, &'static str), Vec<Inked>, f32, f32, Instant)>,
     /// The file the audio is being kept in while listening, and when it began.
     keeping: Option<(String, f64)>,
     /// The board a document was opened from, and which document, for the way back.
@@ -4988,7 +4988,7 @@ impl Workbench {
             *changed = true;
             return;
         }
-        sharing.offer(&self.live, self.store.as_ref(), !crate::i18n::chinese(), self.form.saved.shouji);
+        sharing.offer(&self.live, self.store.as_ref(), !crate::i18n::chinese(), self.writing());
         let watching = sharing.share().viewers();
         if watching != self.watching {
             self.watching = watching;
@@ -8314,6 +8314,7 @@ impl Workbench {
             meeting_search: self.form.saved.meeting_search,
             messy: self.form.saved.messy,
             shouji: self.form.saved.shouji,
+            board_mono: self.form.saved.board_mono,
             sidebar_hidden: self.form.saved.sidebar_hidden,
             minimap_hidden: self.form.saved.minimap_hidden,
             minimap_at: self.form.saved.minimap_at,
@@ -8369,8 +8370,8 @@ impl Workbench {
     /// The Settings sample in the board's hand as it is now, written again from the start when the hand changed.
     fn hand_sample(&mut self) -> (Vec<Inked>, f32, f32, Instant) {
         // Written again in a new hand, or in the words of a new language.
-        let made = (self.form.saved.messy, self.form.saved.shouji, crate::i18n::code());
-        let fresh = self.hand_sample.as_ref().is_some_and(|((m, shouji, code), ..)| (*m - made.0).abs() < 0.001 && *shouji == made.1 && *code == made.2);
+        let made = (self.form.saved.messy, self.writing(), crate::i18n::code());
+        let fresh = self.hand_sample.as_ref().is_some_and(|((m, writing, code), ..)| (*m - made.0).abs() < 0.001 && *writing == made.1 && *code == made.2);
         if !fresh {
             let (strokes, w, h) = hand_sample(&mut self.ink.borrow_mut().glyphs);
             self.hand_sample = Some((made, strokes, w, h, Instant::now()));
@@ -8404,17 +8405,39 @@ impl Workbench {
     /// written again at once, as with the messiness; the meetings' pictures, the scenes' examples, exports and
     /// sharing take their strokes from `hanzi`, so they follow. No meeting's file changes.
     fn choose_shouji(&mut self, on: bool, cx: &mut Context<Self>) {
-        if self.form.saved.shouji == on {
-            return;
+        if self.form.saved.shouji != on {
+            self.form.saved.shouji = on;
+            self.write_again(cx);
         }
-        self.form.saved.shouji = on;
+    }
+
+    /// The board on white paper in black ink, or in its colours, from now on: written again at once, the
+    /// meetings' pictures, exports and sharing with it. What a hand drew, and the meetings' files, stay as they are.
+    fn choose_mono(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.form.saved.board_mono != on {
+            self.form.saved.board_mono = on;
+            self.write_again(cx);
+        }
+    }
+
+    /// How the board is written, as Settings has it.
+    fn writing(&self) -> Writing {
+        Writing { shouji: self.form.saved.shouji, mono: self.form.saved.board_mono }
+    }
+
+    /// The choice in Settings saved, and the board written again in it where it is, as with the messiness.
+    fn write_again(&mut self, cx: &mut Context<Self>) {
         if let Err(e) = self.form.saved.save() {
             self.form.note = Some(format!("{e:#}"));
         }
-        self.hanzi = self.hanzi.clone().with_shouji(on);
+        let writing = self.writing();
+        theme::set_mono(writing.mono);
+        // Everything else drawn from the board takes its strokes from here, so it follows.
+        self.hanzi = self.hanzi.clone().with_writing(writing);
         self.welcome_line = None;
         let mut ink = self.ink.borrow_mut();
-        ink.glyphs.set_shouji(on);
+        ink.glyphs.set_writing(writing);
+        ink.recolor();
         if self.replay.is_none() {
             let (view, reading) = (ink.view, ink.reading);
             ink.open(&self.live.graph, &self.live.memory);
@@ -8422,6 +8445,7 @@ impl Workbench {
         }
         drop(ink);
         cx.notify();
+        cx.refresh_windows();
     }
 
     fn choose_language(&mut self, language: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -13298,6 +13322,14 @@ impl Workbench {
                                     .child(div().text_small().text_color(rgb(pal().muted)).child(t("messy"))),
                             )
                             .into_any_element(),
+                            row(t("board-look"), Some(t("board-look-hint")))
+                                .child(segmented(
+                                    [(true, "board-look-mono", t("board-look-mono")), (false, "board-look-colour", t("board-look-colour"))]
+                                        .into_iter()
+                                        .map(|(on, id, label)| choice(gpui_kit::ElementId::Name(id.into()), label, self.form.saved.board_mono == on).on_click(cx.listener(move |this, _, _, cx| this.choose_mono(on, cx))))
+                                        .collect(),
+                                ))
+                                .into_any_element(),
                             row(t("chinese-handwriting"), Some(t("chinese-handwriting-hint")))
                                 .child(segmented(
                                     [(false, "chinese-hand-standard", t("chinese-hand-standard")), (true, "chinese-hand-shouji", t("chinese-hand-shouji"))]
@@ -14174,7 +14206,8 @@ impl Workbench {
         });
         // The halftone ground shows where there is nothing to read yet: an empty board, with its middle kept
         // clear for the welcome, and the Meetings page.
-        if blank || matches!(self.panel, Panel::Library | Panel::Settings) {
+        // White paper is plain: an empty board on it has no dots.
+        if (blank && !theme::mono()) || matches!(self.panel, Panel::Library | Panel::Settings) {
             // On the Meetings page the ground keeps to the margins, so no row of text lies on dots.
             crate::ground::want(&self.ground, Some(if matches!(self.panel, Panel::Library | Panel::Settings) { (0.34, 4.) } else { (0.3, 0.3) }), cx);
         }
@@ -14188,7 +14221,7 @@ impl Workbench {
             let alert_frame = ipad::Frame::of(window);
             let parts = ipad::Parts {
                 board: board.into_any_element(),
-                ground: div().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank), |d, v| d.opacity(v.0.clamp(0., 1.))).into_any_element(),
+                ground: div().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank && !theme::mono()), |d, v| d.opacity(v.0.clamp(0., 1.))).into_any_element(),
                 welcome: welcome.map(IntoElement::into_any_element),
                 tray: tray.map(IntoElement::into_any_element),
                 offers: offers.into_any_element(),
@@ -14224,7 +14257,7 @@ impl Workbench {
             .on_drag_move(cx.listener(|this, event: &DragMoveEvent<MapGrab>, _, cx| this.move_map(event, cx)))
             .child(board)
             // Fading out as the first ink lands, rather than vanishing under it.
-            .child(div().absolute().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank), |d, v| d.opacity(v.0.clamp(0., 1.))))
+            .child(div().absolute().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank && !theme::mono()), |d, v| d.opacity(v.0.clamp(0., 1.))))
             // While it listens a red line runs along the top of the board, drawn from the left as listening
             // starts and faded away when it stops.
             .child(
@@ -14527,6 +14560,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let chosen = Settings::load();
     crate::i18n::choose(&chosen.interface_language);
     theme::choose(&chosen.appearance);
+    theme::set_mono(chosen.board_mono);
     let mut root: Option<PathBuf> = None;
     let mut case = None;
     let mut wav = None;
@@ -14621,8 +14655,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         backend_from(&settings, false, &binaries, &models)
     };
     let guidance = skill.then_some(Guidance { rules: true, hint: true, ..Default::default() });
-    // Shouji's hand is a layer over the standard strokes, chosen in Settings.
-    let hanzi = resources.hanzi.clone().with_shouji(settings.shouji);
+    // How the board is written (Shouji's hand, white paper and black ink) goes with the strokes' source.
+    let writing = Writing { shouji: settings.shouji, mono: settings.board_mono };
+    let hanzi = resources.hanzi.clone().with_writing(writing);
     let pdfium = resources.pdfium.clone();
     let search_dir = resources.search.clone();
     let voice_dir = resources.voice.clone();
@@ -14661,7 +14696,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     // Everything slow happens away from the window, which has to appear straight away.
     let (startup, starting) = channel::<Startup>();
     let messy = settings.messy;
-    let hanzi_source = resources.hanzi.with_shouji(settings.shouji);
+    let hanzi_source = resources.hanzi.with_writing(writing);
     std::thread::spawn(move || {
         let prepared = (|| -> Result<Prepared> {
             let dark = theme::is_dark();

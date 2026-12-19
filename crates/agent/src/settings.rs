@@ -51,6 +51,10 @@ pub struct Settings {
     pub messy: f32,
     /// Chinese on the board is written in Shouji's hand (手记) where it has the character. Off until chosen.
     pub shouji: bool,
+    /// The board on white paper in black ink: what it writes by itself is black, its highlights are lines under
+    /// the words, and what a hand drew keeps its colours. On for a new install; settings from before it keep
+    /// the colours they had until it is chosen.
+    pub board_mono: bool,
     /// The window's sidebar is put away. It is out until hidden.
     pub sidebar_hidden: bool,
     /// The map of the board is put away. It is out until closed.
@@ -103,7 +107,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { base_url: String::new(), api_key: String::new(), model: String::new(), api: String::new(), enabled: false, diarize: true, recognise_people: true, turn_pages: false, glossary: String::new(), templates: vec![], system_speech: false, speech_language: "auto".into(), interface_language: "en".into(), appearance: "auto".into(), listen: "microphone".into(), input: String::new(), computer: String::new(), meeting_search: true, messy: 0.0, shouji: false, sidebar_hidden: false, minimap_hidden: false, minimap_at: None, folded_groups: vec![], shortcuts: vec![], proxy: "system".into(), proxy_url: String::new(), proxy_user: String::new(), proxy_password: String::new(), keep_audio: true, reduce_motion: false, fade_tools: true, keep_screen_on: true, pencil_only: true, float_on_leave: false, pencil_double_tap: "eraser".into(), pencil_squeeze: "tools".into(), onboarded: false, replay_muted: false, pen: Value::Null, panels: Value::Null, scenes: Value::Null }
+        Self { base_url: String::new(), api_key: String::new(), model: String::new(), api: String::new(), enabled: false, diarize: true, recognise_people: true, turn_pages: false, glossary: String::new(), templates: vec![], system_speech: false, speech_language: "auto".into(), interface_language: "en".into(), appearance: "auto".into(), listen: "microphone".into(), input: String::new(), computer: String::new(), meeting_search: true, messy: 0.0, shouji: false, board_mono: true, sidebar_hidden: false, minimap_hidden: false, minimap_at: None, folded_groups: vec![], shortcuts: vec![], proxy: "system".into(), proxy_url: String::new(), proxy_user: String::new(), proxy_password: String::new(), keep_audio: true, reduce_motion: false, fade_tools: true, keep_screen_on: true, pencil_only: true, float_on_leave: false, pencil_double_tap: "eraser".into(), pencil_squeeze: "tools".into(), onboarded: false, replay_muted: false, pen: Value::Null, panels: Value::Null, scenes: Value::Null }
     }
 }
 
@@ -209,6 +213,7 @@ impl Settings {
             meeting_search: v["searchMeetings"].as_bool().unwrap_or(true),
             messy: v["messy"].as_f64().map_or(0.0, |m| m.clamp(0.0, 1.0) as f32),
             shouji: v["chineseHand"].as_str() == Some("shouji"),
+            board_mono: v["boardLook"].as_str() == Some("mono"),
             sidebar_hidden: v["sidebarHidden"].as_bool().unwrap_or(false),
             minimap_hidden: v["minimapHidden"].as_bool().unwrap_or(false),
             minimap_at: (|| {
@@ -241,7 +246,7 @@ impl Settings {
     pub fn save(&self) -> Result<()> {
         let dir = config_dir()?;
         fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-        let text = serde_json::to_string_pretty(&json!({ "baseUrl": self.base_url, "model": self.model, "api": self.api, "enabled": self.enabled, "diarize": self.diarize, "recognisePeople": self.recognise_people, "turnPages": self.turn_pages, "glossary": self.glossary, "templates": self.templates.iter().map(|(name, topics)| json!({ "name": name, "topics": topics })).collect::<Vec<_>>(), "systemSpeech": self.system_speech, "speechLanguage": self.speech_language, "interfaceLanguage": self.interface_language, "appearance": self.appearance, "listen": self.listen, "input": self.input, "computer": self.computer, "searchMeetings": self.meeting_search, "messy": self.messy, "chineseHand": if self.shouji { "shouji" } else { "standard" }, "sidebarHidden": self.sidebar_hidden, "minimapHidden": self.minimap_hidden, "minimapAt": self.minimap_at.map(|(right, bottom, x, y)| json!({ "right": right, "bottom": bottom, "x": x, "y": y })), "foldedGroups": self.folded_groups, "proxy": self.proxy, "proxyUrl": self.proxy_url, "proxyUser": self.proxy_user, "keepAudio": self.keep_audio, "reduceMotion": self.reduce_motion, "fadeTools": self.fade_tools, "keepScreenOn": self.keep_screen_on, "pencilOnly": self.pencil_only, "floatOnLeave": self.float_on_leave, "pencilDoubleTap": self.pencil_double_tap, "pencilSqueeze": self.pencil_squeeze, "onboarded": self.onboarded, "replayMuted": self.replay_muted, "pen": self.pen, "panels": self.panels, "scenes": self.scenes, "shortcuts": self.shortcuts.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>() }))?;
+        let text = serde_json::to_string_pretty(&json!({ "baseUrl": self.base_url, "model": self.model, "api": self.api, "enabled": self.enabled, "diarize": self.diarize, "recognisePeople": self.recognise_people, "turnPages": self.turn_pages, "glossary": self.glossary, "templates": self.templates.iter().map(|(name, topics)| json!({ "name": name, "topics": topics })).collect::<Vec<_>>(), "systemSpeech": self.system_speech, "speechLanguage": self.speech_language, "interfaceLanguage": self.interface_language, "appearance": self.appearance, "listen": self.listen, "input": self.input, "computer": self.computer, "searchMeetings": self.meeting_search, "messy": self.messy, "chineseHand": if self.shouji { "shouji" } else { "standard" }, "boardLook": if self.board_mono { "mono" } else { "colour" }, "sidebarHidden": self.sidebar_hidden, "minimapHidden": self.minimap_hidden, "minimapAt": self.minimap_at.map(|(right, bottom, x, y)| json!({ "right": right, "bottom": bottom, "x": x, "y": y })), "foldedGroups": self.folded_groups, "proxy": self.proxy, "proxyUrl": self.proxy_url, "proxyUser": self.proxy_user, "keepAudio": self.keep_audio, "reduceMotion": self.reduce_motion, "fadeTools": self.fade_tools, "keepScreenOn": self.keep_screen_on, "pencilOnly": self.pencil_only, "floatOnLeave": self.float_on_leave, "pencilDoubleTap": self.pencil_double_tap, "pencilSqueeze": self.pencil_squeeze, "onboarded": self.onboarded, "replayMuted": self.replay_muted, "pen": self.pen, "panels": self.panels, "scenes": self.scenes, "shortcuts": self.shortcuts.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>() }))?;
         let tmp = dir.join("remote.json.tmp");
         // Private from the first byte: the key must never sit in a file others can read.
         let _ = fs::remove_file(&tmp);
@@ -284,7 +289,24 @@ mod tests {
         let s = Settings::parse(r#"{"baseUrl":"https://api.deepseek.com","apiKey":"sk-test","model":"deepseek-flash","enabled":true}"#);
         assert_eq!(s.base_url, "https://api.deepseek.com");
         assert!(s.enabled && s.is_complete());
-        assert_eq!(Settings::parse("not json"), Settings::default());
+        // A file that is there keeps the board's colours: only a new install starts on white paper.
+        assert_eq!(Settings::parse("not json"), Settings { board_mono: false, ..Settings::default() });
+    }
+
+    /// A new install writes the board on white paper in black ink; settings saved before the choice existed keep
+    /// the colours they had; either choice, once made, is kept.
+    #[test]
+    fn white_paper_is_new_installs_default_and_older_settings_keep_their_colours() {
+        assert!(Settings::default().board_mono);
+        assert!(!Settings::parse("{}").board_mono);
+        assert!(!Settings::parse(r#"{"messy":0.4,"appearance":"dark"}"#).board_mono);
+        assert!(Settings::parse(r#"{"boardLook":"mono"}"#).board_mono);
+        assert!(!Settings::parse(r#"{"boardLook":"colour"}"#).board_mono);
+        assert!(!Settings::parse(r#"{"boardLook":"something-else"}"#).board_mono);
+        // Choosing it changes nothing else that was saved.
+        let old = Settings::parse(r#"{"messy":0.4,"chineseHand":"shouji","appearance":"dark"}"#);
+        let chosen = Settings::parse(&serde_json::to_string(&serde_json::json!({ "messy": 0.4, "chineseHand": "shouji", "appearance": "dark", "boardLook": "mono" })).unwrap());
+        assert_eq!(Settings { board_mono: true, ..old }, chosen);
     }
 
     #[test]
@@ -331,7 +353,8 @@ mod tests {
         let s = Settings::parse("{}");
         assert!(s.fade_tools && s.keep_screen_on && s.pencil_only && !s.onboarded && !s.float_on_leave);
         assert_eq!((s.pencil_double_tap.as_str(), s.pencil_squeeze.as_str()), ("eraser", "tools"));
-        assert_eq!(s, Settings::default());
+        // All as a new install has them, but the board's colours, which a file from before keeps.
+        assert_eq!(s, Settings { board_mono: false, ..Settings::default() });
         let s = Settings::parse(r#"{"fadeTools":false,"keepScreenOn":false,"pencilOnly":false,"pencilDoubleTap":"eraser","pencilSqueeze":"off","onboarded":true}"#);
         assert!(!s.fade_tools && !s.keep_screen_on && !s.pencil_only && s.onboarded);
         assert_eq!((s.pencil_double_tap.as_str(), s.pencil_squeeze.as_str()), ("eraser", "off"));
@@ -364,7 +387,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("alcyo-settings-{}", std::process::id()));
         std::env::set_var("ALCYO_CONFIG", &dir);
-        let s = Settings { base_url: "https://x".into(), api_key: "sk-secret".into(), model: "m".into(), api: "anthropic".into(), enabled: true, diarize: false, recognise_people: false, turn_pages: true, glossary: "鉴权; API = A P I".into(), templates: vec![("Sprint review".into(), vec!["Done".into(), "Next".into()])], system_speech: true, speech_language: "ja-JP".into(), interface_language: "zh".into(), appearance: "dark".into(), listen: "both".into(), input: "pulse:mic".into(), computer: "pulse:sink.monitor".into(), meeting_search: false, messy: 0.25, shouji: true, sidebar_hidden: true, minimap_hidden: true, minimap_at: Some((false, true, 24.0, 80.5)), folded_groups: vec!["earlier".into(), "pinned".into()], shortcuts: vec![("map".into(), "mod-shift-m".into()), ("tidy".into(), "mod-t".into())], proxy: "custom".into(), proxy_url: "socks5://127.0.0.1:7891".into(), proxy_user: "me".into(), proxy_password: "p@ss".into(), keep_audio: false, reduce_motion: true, fade_tools: false, keep_screen_on: false, pencil_only: false, float_on_leave: true, pencil_double_tap: "undo".into(), pencil_squeeze: "off".into(), onboarded: true, replay_muted: true, pen: json!({ "compact": true }), panels: json!({ "autoHide": true }), scenes: json!({ "default": "edu", "packs": { "edu": { "off": ["教研"], "own": ["韦达定理"], "people": 5 } } }) };
+        let s = Settings { base_url: "https://x".into(), api_key: "sk-secret".into(), model: "m".into(), api: "anthropic".into(), enabled: true, diarize: false, recognise_people: false, turn_pages: true, glossary: "鉴权; API = A P I".into(), templates: vec![("Sprint review".into(), vec!["Done".into(), "Next".into()])], system_speech: true, speech_language: "ja-JP".into(), interface_language: "zh".into(), appearance: "dark".into(), listen: "both".into(), input: "pulse:mic".into(), computer: "pulse:sink.monitor".into(), meeting_search: false, messy: 0.25, shouji: true, board_mono: false, sidebar_hidden: true, minimap_hidden: true, minimap_at: Some((false, true, 24.0, 80.5)), folded_groups: vec!["earlier".into(), "pinned".into()], shortcuts: vec![("map".into(), "mod-shift-m".into()), ("tidy".into(), "mod-t".into())], proxy: "custom".into(), proxy_url: "socks5://127.0.0.1:7891".into(), proxy_user: "me".into(), proxy_password: "p@ss".into(), keep_audio: false, reduce_motion: true, fade_tools: false, keep_screen_on: false, pencil_only: false, float_on_leave: true, pencil_double_tap: "undo".into(), pencil_squeeze: "off".into(), onboarded: true, replay_muted: true, pen: json!({ "compact": true }), panels: json!({ "autoHide": true }), scenes: json!({ "default": "edu", "packs": { "edu": { "off": ["教研"], "own": ["韦达定理"], "people": 5 } } }) };
         s.save().unwrap();
         assert_eq!(Settings::load(), s);
         assert_eq!(fs::metadata(dir.join("remote.json")).unwrap().permissions().mode() & 0o777, 0o600);

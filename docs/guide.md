@@ -125,7 +125,13 @@ Added to a meeting that already has a board, a document also leaves a card on th
 | **Whole meeting PDF** | A page per board, then the summary and transcript, with selectable text. |
 | **Recording (WAV)** | The recording alone, as one WAV file (16-bit PCM, 16 kHz mono), with or without a board: its parts one after another in the order the replay plays them, pauses left out, the stretches marked as kept out of the meeting silent (an older recording may not have all of a spoken command marked: see the note below). Offered once listening has stopped and the recording is saved; when there is none it says why (usually keeping the meeting's sound was off in Settings) and how to turn it on. From the tools: `alcyo-tools export <root> <meeting.json> --kind wav <out>`. |
 
-Exports always use marker on white paper, whatever the window's theme.
+Exports always use marker on paper, whatever the window's theme, and follow the board's look below.
+
+### White paper and black ink
+
+A new install writes the board on plain white paper, everything Alcyo writes in black, and marks it with lines rather than colours: an underline where a highlight was, boxes and strikethrough as before. What you draw by hand (pen, highlighter, their colours), and pictures and pages, stay exactly as drawn. PNG, SVG, PDF, the GIF and videos, the replay page and sharing all follow it. Settings from before keep the colours.
+
+To switch, open **Settings › General › Board** on a computer, or **Settings › General** on the iPad, just under the appearance, and choose **White paper, black ink** or **Colours**. **Chinese handwriting** next to it chooses Standard or Shouji, a looser hand, with a sample of both. The board changes at once; your meetings, handwriting and preferences are not changed. In the dark theme the board stays dark and the black is shown as chalk, so the text, the selection box and its handles stay easy to see; exports are still white paper and black ink.
 
 If commands were spoken over a circle on the iPad in a meeting with kept audio, the export panel says so: an older recording may still contain those commands, so listen to a file with sound before you share it. The recording itself is left as it is.
 
@@ -144,7 +150,7 @@ In **Settings › Speech › Listen to**, choose where the sound comes from: the
 ## Languages
 
 - **Hearing:** Chinese, English and Japanese, each with its own voice pack; the Chinese pack also hears Cantonese, and English mixed in. On a Mac or an iPad, Apple's own recognizer covers the languages the device supports.
-- **The pen:** boards are drawn stroke by stroke in Chinese, Japanese and English, and the pen also writes Korean, Russian and the accented letters of the other European languages.
+- **The pen:** boards are drawn stroke by stroke in Chinese (in the standard hand or Shouji), Japanese and English, and the pen also writes Korean, Russian and the accented letters of the other European languages.
 - **The interface:** English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch, Português, Русский and Italiano. English unless you choose another in Settings, where it can also follow the system. Board labels and summaries follow the meeting's language. Translations live in [`crates/ui/i18n`](../crates/ui/i18n), one Fluent file per language.
 
 ## Shortcuts
