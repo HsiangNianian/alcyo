@@ -779,6 +779,7 @@ impl Workbench {
     fn who_count_ipad(&self, exact: bool, others: usize, cx: &mut Context<Self>) -> gpui_kit::Div {
         let p = pal();
         let stepper = div()
+            .flex_none()
             .flex()
             .items_center()
             .h(px(36.))
@@ -816,11 +817,14 @@ impl Workbench {
                     cx.notify();
                 }))
         };
+        // On a narrow screen the stepper goes under Auto | Exactly rather than past the card's edge.
         div()
+            .max_w_full()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(px(10.))
-            .child(div().flex().p(px(2.)).gap(px(2.)).rounded(px(10.)).bg(if theme::is_dark() { alpha(0xff_ff_ff, 0.06) } else { alpha(0x76_76_80, 0.12) }).child(seg("who-auto", t("ppl-auto"), !exact, false)).child(seg("who-exact", t("ppl-exactly"), exact, true)))
+            .child(div().flex_none().flex().p(px(2.)).gap(px(2.)).rounded(px(10.)).bg(if theme::is_dark() { alpha(0xff_ff_ff, 0.06) } else { alpha(0x76_76_80, 0.12) }).child(seg("who-auto", t("ppl-auto"), !exact, false)).child(seg("who-exact", t("ppl-exactly"), exact, true)))
             .when(exact, |d| d.child(stepper))
     }
 

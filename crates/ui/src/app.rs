@@ -11,7 +11,7 @@ use alcyo_board::sugiyama::first_diagram;
 use alcyo_agent::settings::Settings;
 use alcyo_audio::{Listen, Sources};
 use alcyo_agent::{propose, Backend, Guidance, LocalServer, Provider, Said, Update};
-use alcyo_meetings::{Inbox, Tucked, default_dir, Info, Live, Spoken, Store, ViewOnly};
+use alcyo_meetings::{Inbox, Tucked, default_dir, Info, Live, Origin, Spoken, Store, ViewOnly};
 use alcyo_board::pen::{marker, outline, Inked, Rng};
 use crate::i18n::t;
 use crate::ta;
@@ -218,6 +218,14 @@ const WINDOWS_FRAME: [f32; 4] = [8.0, 4.0, 8.0, 8.0];
 /// On Windows the place is counted from the corner of the room, not of the screen: the toolkit gives it to the
 /// system as the window's placement (SetWindowPlacement), which reads it so, and a taskbar at the left or the top is
 /// already kept clear of. Elsewhere it is on the screen, and a Mac keeps a window off its menu bar itself.
+/// Whether the open meeting is written when it changes: anything in it, or a file of it on disk already (`origin`
+/// not New), whose turn to nothing must reach that file too: an import that heard nothing and failed or stopped, the
+/// last stroke erased. A meeting never saved and still empty is not written. A first save on its way leaves the
+/// meeting New until it lands; what changed meanwhile is written after it.
+fn worth_writing(has_content: bool, origin: &Origin) -> bool {
+    has_content || !matches!(origin, Origin::New)
+}
+
 fn main_window_place(visible: Option<[f32; 4]>, windows: bool) -> ([f32; 4], bool) {
     let usual = [0.0, 0.0, MAIN_SIZE.0, MAIN_SIZE.1];
     let Some([x, y, w, h]) = visible.filter(|v| v[2] > 0.0 && v[3] > 0.0) else { return (usual, false) };
@@ -4782,7 +4790,7 @@ impl Workbench {
     }
 
     fn dirty(&self) -> bool {
-        self.store.is_some() && self.live.read_only.is_none() && self.live.has_content() && self.live.changes != self.saved_changes
+        self.store.is_some() && self.live.read_only.is_none() && worth_writing(self.live.has_content(), &self.live.origin) && self.live.changes != self.saved_changes
     }
 
     fn pump(&mut self, cx: &mut Context<Self>) {
@@ -15055,7 +15063,7 @@ impl Workbench {
             .when_some(self.import_card(cx), |d, card| d.child(div().absolute().top(px(150.)).left_0().right_0().flex().justify_center().child(card)))
             .when_some(import_notice, |d, notice| d.child(div().absolute().top(px(20.)).left_0().right_0().flex().justify_center().child(notice)))
             .when_some(self.import_bar(false, cx), |d, bar| d.child(div().absolute().bottom(px(16.)).left_0().right_0().flex().justify_center().child(bar)))
-            .when_some(packs_note, |d, note| d.child(div().absolute().bottom(px(TOOLS_GAP + TOOLS_H + 12.0)).left_0().right_0().flex().justify_center().child(note)))
+            .when_some(packs_note, |d, note| d.child(div().absolute().bottom(px(TOOLS_GAP + TOOLS_H + 12.0)).left_0().right_0().px(px(12.)).flex().justify_center().child(note)))
             .when_some(swatches.filter(|_| !replaying), |d, bar| d.child(div().absolute().bottom(px(TOOLS_GAP + TOOLS_H + 8.0)).left_0().right_0().flex().justify_center().child(bar)))
             // One row along the lower edge: the zoom, the tools and the boards, never over each other. The tools
             // stay in the middle while both sides have room for what they hold; otherwise the three share the
@@ -16434,6 +16442,34 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// A meeting already on disk that turns empty is written, so its file says what happened to it; one never saved
+    /// and still empty is not. As met: an import saved with no line yet, failed after (no voice pack, a damaged file).
+    #[test]
+    fn a_meeting_on_disk_is_written_when_it_turns_empty_and_a_new_empty_one_is_not() {
+        use super::worth_writing;
+        use alcyo_meetings::{Live, Origin, Store};
+        assert!(!worth_writing(false, &Origin::New));
+        assert!(worth_writing(true, &Origin::New));
+        assert!(worth_writing(false, &Origin::Current));
+        assert!(worth_writing(false, &Origin::Legacy { source_hash: "h".into() }));
+        let dir = std::env::temp_dir().join(format!("alcyo-written-empty-{}", std::process::id()));
+        let store = Store::new(dir.clone());
+        let mut live = Live::new();
+        live.set_import_info(serde_json::json!({ "file": "a.wav", "state": "importing", "mode": "draw", "seconds": 32.0 }));
+        let id = live.id().to_string();
+        let origin = live.origin.clone();
+        store.save(&id, live.snapshot(), &origin, live.revision).unwrap();
+        let mut opened = Live::from_loaded(store.load(&id).unwrap().unwrap());
+        assert!(!opened.has_content() && worth_writing(opened.has_content(), &opened.origin));
+        let mut info = opened.import_info();
+        info["state"] = serde_json::json!("failed");
+        opened.set_import_info(info);
+        let origin = opened.origin.clone();
+        store.save(&id, opened.snapshot(), &origin, opened.revision).unwrap();
+        assert_eq!(Live::from_loaded(store.load(&id).unwrap().unwrap()).import_info()["state"], "failed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// Each tab of the settings page, and a scene's own page, scrolls by itself: none shares another's place.
     #[test]
     fn each_settings_tab_scrolls_by_itself() {

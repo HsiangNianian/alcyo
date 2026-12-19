@@ -1365,7 +1365,8 @@ impl Workbench {
             .child(div().text_ui().font_weight(FontWeight::MEDIUM).child(title))
             .when_some(text, |d, text| d.child(div().text_small().text_color(rgb(p.muted)).line_height(gpui_kit::relative(1.4)).child(text)))
             .when(!actions.is_empty(), |d| d.child(div().flex().flex_wrap().justify_end().gap_2().pt_2().children(actions)));
-        let card = div().id("vp-note").occlude().flex().items_start().gap_3().max_w(px(460.)).px(px(14.)).py(px(11.)).child(div().pt(px(1.)).child(lead)).child(words);
+        // As wide as its words, up to 460, and never wider than the room it is centred in: narrower, they wrap.
+        let card = div().id("vp-note").occlude().flex().items_start().gap_3().min_w_0().max_w(px(460.)).px(px(14.)).py(px(11.)).child(div().pt(px(1.)).child(lead)).child(words);
         let card = if ipad {
             ipad::glass(card.rounded(px(18.)), false).cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
                 this.packs.details = true;
