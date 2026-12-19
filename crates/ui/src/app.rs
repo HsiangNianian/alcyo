@@ -2428,6 +2428,17 @@ impl ModelStatus {
     }
 }
 
+/// The id of the settings page's scrolling body: one for each tab, and one for a scene's own page, as the iPad's sheet
+/// names its pages. Its scroll is kept by the id, so with one id for all a tab opened where another was left, Speech
+/// at its glossary after General was scrolled to Shouji's sample; now each opens at its top, by whichever way it is
+/// opened, and keeps its own place while it is the one shown.
+fn settings_page_id(tab: SettingsTab, scene: Option<alcyo_agent::scene::Scene>) -> String {
+    match scene.filter(|_| tab == SettingsTab::Scenes) {
+        Some(scene) => format!("settings-page-body-scene-{}", scene.id()),
+        None => format!("settings-page-body-{}", tab as u8),
+    }
+}
+
 /// The parts of the settings page.
 #[derive(Clone, Copy, PartialEq)]
 enum SettingsTab {
@@ -14299,7 +14310,7 @@ impl Workbench {
                                 cx.notify();
                             }))
                     })))
-                    .child(div().id("settings-page-body").flex_1().min_h_0().overflow_y_scroll().child(div().px_10().pb_12().child(page))),
+                    .child(div().id(gpui_kit::ElementId::Name(settings_page_id(self.settings_tab, self.scenes.open).into())).flex_1().min_h_0().overflow_y_scroll().child(div().px_10().pb_12().child(page))),
             );
         let summary_panel = (self.panel == Panel::Summary).then(|| self.summary_panel(editable, cx));
         let export_panel = (self.panel == Panel::Export).then(|| self.export_panel(cx));
@@ -16400,6 +16411,21 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// Each tab of the settings page, and a scene's own page, scrolls by itself: none shares another's place.
+    #[test]
+    fn each_settings_tab_scrolls_by_itself() {
+        use super::{settings_page_id, SettingsTab};
+        use alcyo_agent::scene::Scene;
+        let tabs = [SettingsTab::Model, SettingsTab::Speech, SettingsTab::General, SettingsTab::Storage, SettingsTab::Shortcuts, SettingsTab::About, SettingsTab::People, SettingsTab::Scenes];
+        let ids: std::collections::HashSet<String> = tabs.iter().map(|t| settings_page_id(*t, None)).collect();
+        assert_eq!(ids.len(), tabs.len());
+        assert_eq!(settings_page_id(SettingsTab::Speech, None), settings_page_id(SettingsTab::Speech, None));
+        let pack = Scene::ALL.iter().copied().find(|s| *s != Scene::General).expect("a scene with its own page");
+        assert_ne!(settings_page_id(SettingsTab::Scenes, Some(pack)), settings_page_id(SettingsTab::Scenes, None));
+        // A scene left open does not change another tab's.
+        assert_eq!(settings_page_id(SettingsTab::Speech, Some(pack)), settings_page_id(SettingsTab::Speech, None));
+    }
+
     /// A failed update says, in the interface's language, what happened and what to do, never the error's words
     /// (addresses, paths, the system's); going on from where it stopped, or discarded, only where the error says so.
     #[test]
