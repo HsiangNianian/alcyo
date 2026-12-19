@@ -786,6 +786,28 @@ mod tests {
         }
     }
 
+    /// The follow button says what it does: moved or zoomed by hand from the whole view, it offers the whole board
+    /// again, which is what a press then gives, not Follow; moving by hand stops following; and moving measures
+    /// nothing, writing the button only when its words change.
+    #[test]
+    fn the_follow_button_says_what_a_press_does_after_the_board_is_moved() {
+        let part = |from: &str| {
+            let rest = &TEMPLATE[TEMPLATE.find(from).unwrap()..];
+            &rest[..rest.find("\n  }\n").unwrap()]
+        };
+        let (say, moved, zoom) = (part("function sayLook"), part("function moved"), part("function zoom"));
+        assert!(say.contains("following || view ? W.whole : W.look"), "{say}");
+        assert!(say.contains("=== says) return"), "written only when it changes: {say}");
+        assert!(TEMPLATE.contains("if (following || view) { following = false; view = null; showView(true) }"), "a press when it says Whole board");
+        assert!(moved.contains("following = false") && moved.contains("sayLook()"), "{moved}");
+        assert!(!moved.contains("canFollow") && !moved.contains("getBoundingClientRect") && !moved.contains("showLook"), "nothing measured: {moved}");
+        assert!(zoom.contains("moved()"), "{zoom}");
+        let drag = &TEMPLATE[TEMPLATE.find("svg.addEventListener('pointermove'").unwrap()..];
+        let drag = &drag[..drag.find("\n  })\n").unwrap()];
+        assert!(drag.contains("moved()") && !drag.contains("showLook"), "{drag}");
+        assert!(!TEMPLATE.contains("stopFollowing"));
+    }
+
     #[test]
     fn a_moved_word_is_stored_once_and_put_down_twice() {
         let board = board_data(&moving_page(), &mut glyphs(), None);

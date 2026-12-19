@@ -241,17 +241,27 @@ aside p{margin:2px 0}
     view = [x, y, w, h]
     showView(true)
   }
-  function showLook() {
-    const button = $('look'), offered = canFollow()
-    if (!offered && following) { following = false; view = null; showView(true) }
-    button.hidden = !offered
-    button.textContent = following || view ? W.whole : W.look
-    button.setAttribute('aria-pressed', String(following))
+  /* What the button says is what it does: with the view the whole board, Follow this step; followed or moved by
+     hand, Whole board. Written only when it changes. */
+  let says = ''
+  function sayLook() {
+    const text = following || view ? W.whole : W.look
+    if (text + following === says) return
+    says = text + following
+    $('look').textContent = text
+    $('look').setAttribute('aria-pressed', String(following))
   }
-  function stopFollowing() {
-    if (!following) return
+  function showLook() {
+    const offered = canFollow()
+    if (!offered && following) { following = false; view = null; showView(true) }
+    $('look').hidden = !offered
+    sayLook()
+  }
+  /* The board moved or zoomed by hand, from following or the whole view: it stays where it is put, followed no more.
+     Nothing is measured, however often the pointer moves. */
+  function moved() {
     following = false
-    showLook()
+    sayLook()
   }
 
   /* The view, once a frame however many wheel or drag events came in it; at once when the board changes. */
@@ -475,7 +485,7 @@ aside p{margin:2px 0}
     const x = b[0] + (b[2] - rect.width * scale) / 2 + (cx - rect.left) * scale
     const y = b[1] + (b[3] - rect.height * scale) / 2 + (cy - rect.top) * scale
     view = [x - (x - b[0]) * factor, y - (y - b[1]) * factor, b[2] * factor, b[3] * factor]
-    stopFollowing()
+    moved()
     showView()
   }
   svg.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.0015), e.clientX, e.clientY) }, { passive: false })
@@ -490,7 +500,7 @@ aside p{margin:2px 0}
       const b = (view || board().box).slice(), rect = svg.getBoundingClientRect()
       const scale = Math.max(b[2] / rect.width, b[3] / rect.height)
       view = [b[0] - (e.clientX - last[0]) * scale, b[1] - (e.clientY - last[1]) * scale, b[2], b[3]]
-      stopFollowing()
+      moved()
       showView()
     } else if (touches.size === 2) {
       const [a, c] = [...touches.values()], apart = Math.hypot(a[0] - c[0], a[1] - c[1])
