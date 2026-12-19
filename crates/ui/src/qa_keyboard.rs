@@ -3,8 +3,9 @@
 //! paths, the Rename alert of the second of two made-up speakers is opened, the first's name typed in it with Return
 //! (no merge) and then a new one (a rename, the board given the keys back); then five made-up notes (`K`, the blue ↳
 //! notes) under one made-up topic are put on the board, those five alone circled, the circle's request field is
-//! opened, "合为一个主题「出门准备」" typed in it, and Return reads it (no model) into the one-topic alert, which, named
-//! by the request, opens on its outline with the keyboard down and nothing made; its name field is then focused as a
+//! opened, "这是同一件事的不同方面，不要把这些内容删除，合为一个主题「出门准备」" typed in it (the request that, on the
+//! iPad, once read as removing all five, or as no name), and Return reads it (no model) into the one-topic alert: no
+//! removal shown, nothing beside it changed. Named by the request, it opens on its outline with the keyboard down and nothing made; its name field is then focused as a
 //! tap on it gives it, the keyboard comes up and the name is typed again; it is made as its button makes it (the board
 //! given the keys back), and one undo is taken. Last, the same five circled, the alert as the card's button opens it,
 //! with no name: its field types at once; the name typed, Cancel, nothing made. Then two made-up top-level topics,
@@ -75,7 +76,9 @@ const RENAMED: &str = "示例丙";
 /// A made-up topic, and made-up notes on it, nothing anyone said.
 const PARENT: &str = "周末出游";
 const NOTES: [&str; 5] = ["带钥匙", "关窗", "带雨伞", "关灯", "带水杯"];
-const REQUEST: &str = "合为一个主题「出门准备」";
+/// Typed over the five, as typed on the iPad (f71f61f, 2026-12-19): its "不" of 不同 and its "不要…删除" are no part
+/// of what it asks, which is one topic named 出门准备.
+const REQUEST: &str = "这是同一件事的不同方面，不要把这些内容删除，合为一个主题「出门准备」";
 const TOPIC: &str = "出门准备";
 /// Two made-up top-level topics, the first with twelve notes and the second with two, made one under a name given.
 const TWO: [(&str, &[&str]); 2] = [("采购水果", &["苹果", "香蕉", "橙子", "葡萄", "西瓜", "草莓", "芒果", "菠萝", "桃子", "梨子", "樱桃", "柠檬"]), ("例会安排", &["定议程", "发纪要"])];
@@ -502,14 +505,14 @@ impl Workbench {
                 ok(check, "circle request field focused with keyboard", self.circle_edit.is_some() && focused == "circle request" && ime > 0.0);
             }
             // The request typed as the Chinese keyboard gives it: pinyin marked, then the text committed.
-            10 => type_keys(vec![Key::SelectAll, Key::Mark("heweiyigezhuti"), Key::Insert(REQUEST)]),
+            10 => type_keys(vec![Key::SelectAll, Key::Mark("zheshitongyijianshi"), Key::Insert(REQUEST)]),
             11 => {
                 look(check, "request typed", "05-typed");
                 ok(check, "05 typed through UIKit: the request composed and committed", typed("05"));
                 ok(check, "the request in the field, the keyboard still up", self.circle_request.read(cx).value().to_string() == REQUEST && focused == "circle request" && ime > 0.0);
             }
             // Return, as the keyboard gives it: a line break to the first responder, read as the Return key, so the
-            // one-topic alert opens with the name.
+            // one-topic alert opens with the name: not a removal's preview (the request card closed), not the model.
             12 => {
                 check.before_join = Some(self.live.graph.clone());
                 type_keys(vec![Key::Insert("\n")]);
@@ -518,10 +521,10 @@ impl Workbench {
                 look(check, "one-topic alert", "06-join");
                 ok(check, "06 Return given through UIKit", typed("06"));
                 let name = self.join_title.read(cx).value().to_string();
-                ok(check, "one-topic alert open with the name, by Return, asking no model", self.join.is_some() && self.circle_edit.is_none() && name == TOPIC && self.lasso_seq == check.asked_before);
+                ok(check, "one-topic alert open with the name, by Return, asking no model, no removal previewed (the request card closed)", self.join.is_some() && self.circle_edit.is_none() && name == TOPIC && self.lasso_seq == check.asked_before);
                 // Named by the request: the outline to check, not the keyboard over it.
                 ok(check, "named: the software keyboard down, the topic name field not focused", ime <= 0.0 && focused != "topic name");
-                ok(check, "the alert made nothing: the board as before the Return", check.before_join.as_ref() == Some(&self.live.graph));
+                ok(check, "the alert made nothing: the board as before the Return, the five and all beside them", check.before_join.as_ref() == Some(&self.live.graph));
                 let notes = self.qa_notes();
                 let outline = self.live.graph.join_preview(TOPIC, &notes).unwrap_or_default();
                 let listed = NOTES.iter().all(|n| outline.iter().any(|(depth, label)| *depth > 0 && label == n));
