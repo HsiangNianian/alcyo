@@ -140,7 +140,7 @@ pub fn write_wav(files: &[(Option<PathBuf>, f64, f64)], hushed: &[(f64, f64)], t
 /// A new file beside `target` for writing it, named so that nothing there is taken: made only if no such file or
 /// link is there already, tried again under another name if one is. Only this file is ever removed after.
 fn temporary_beside(target: &Path) -> Result<(File, PathBuf)> {
-    let name = target.file_name().context("the path has no file name")?.to_string_lossy().into_owned();
+    target.file_name().context("the path has no file name")?;
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     for attempt in 0..100_u32 {
         let path = target.with_file_name(format!(".alcyo-{}-{stamp}-{attempt}.part", std::process::id()));
