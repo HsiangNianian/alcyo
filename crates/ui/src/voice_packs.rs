@@ -1884,7 +1884,7 @@ impl Workbench {
             let line = div().min_h(px(60.)).flex().items_center().gap(px(12.)).px(px(16.));
             sheet::stack_if(line, stacked)
                 .when(pack == Pack::Live, |d| d.pl(px(32.)))
-                .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).py(px(8.)).child(div().flex().items_baseline().gap_2().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(pack_name(pack)).when(pack != Pack::Live, |d| d.child(div().text_size(px(13.)).font_weight(FontWeight::NORMAL).text_color(rgb(p.muted)).child(pack_tag(pack))))).child(div().text_size(px(12.5)).text_color(rgb(p.faint)).child(pack_hint(pack))))
+                .child(sheet::words_beside(div(), stacked).flex().flex_col().gap(px(2.)).py(px(8.)).child(div().flex().items_baseline().gap_2().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(pack_name(pack)).when(pack != Pack::Live, |d| d.child(div().text_size(px(13.)).font_weight(FontWeight::NORMAL).text_color(rgb(p.muted)).child(pack_tag(pack))))).child(div().text_size(px(12.5)).text_color(rgb(p.faint)).child(pack_hint(pack))))
                 .child(right)
                 .into_any_element()
         };

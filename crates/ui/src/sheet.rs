@@ -31,6 +31,12 @@ const COMPACT_BELOW: f32 = 440.0;
 /// The look's name and its segmented control, side by side while a row has room for both.
 const LOOK_KEY_W: f32 = 150.0;
 const LOOK_W: f32 = 270.0;
+/// The least the sheet is high while the window has the room: less, and a tab shows too little of itself.
+const SHEET_LEAST: f32 = 320.0;
+/// What the tabs down the left need to be shown whole: the sheet's name over them, the version under them.
+/// How high Done is to a finger, and the way back.
+const DONE_H: f32 = 44.0;
+const NAV_NEED: f32 = 20.0 + 4.0 + 30.0 + 14.0 + 8.0 * TAB_H + 7.0 * 2.0 + 8.0 + 22.0 + 20.0;
 /// The sheet rising and sinking: critically damped, so it settles in about a third of a second without
 /// overshooting.
 const RISE: SpringConfig = SpringConfig::new(260., 32.25, 1.);
@@ -84,6 +90,21 @@ impl Sheet {
     }
 }
 
+/// Where the sheet goes in a window `h` high, given the safe area's top and what is covered at the bottom (the
+/// higher of the safe area's bottom and the keyboard, not both): its top and its height. As the design has it, 12 pt
+/// clear of either side where there is room; never past the keyboard, the page scrolling in what is left.
+fn sheet_span(h: f32, safe_top: f32, below: f32) -> (f32, f32) {
+    let room = (h - safe_top - below).max(0.0);
+    let sheet_h = (room - 24.0).min(SHEET_H).max(SHEET_LEAST.min(room));
+    (safe_top + ((room - sheet_h) / 2.0).max(0.0), sheet_h)
+}
+
+/// Whether the tabs down the left are shown whole in a sheet `sheet_h` high. Where they are not, they scroll, and only
+/// the sheet's name over them pulls it down, so a scroll is not taken for a pull.
+fn tabs_fit(sheet_h: f32) -> bool {
+    sheet_h >= NAV_NEED
+}
+
 /// How wide the sheet is in a window `w` wide: as the design has it, or as the window allows.
 fn sheet_width(w: f32) -> f32 {
     SHEET_W.min(w - 32.0)
@@ -123,6 +144,12 @@ fn rows_stack(room: f32) -> bool {
 /// under them, at their own width.
 pub(super) fn stack_if(row: gpui_kit::Div, stacked: bool) -> gpui_kit::Div {
     row.when(stacked, |d| d.flex_col().items_start().gap(px(6.)).pt(px(10.)).pb(px(12.)))
+}
+
+/// A row's words: what is left beside the rest, or, stacked, the row's width at their own height, not a share of a
+/// column's height that has none to give.
+pub(super) fn words_beside(words: gpui_kit::Div, stacked: bool) -> gpui_kit::Div {
+    if stacked { words.flex_none().w_full() } else { words.flex_1().min_w_0() }
 }
 
 /// What the iPad shows once Settings is put away: the meetings page when it was opened over it (from the page's
@@ -656,10 +683,10 @@ impl Workbench {
         let (w, h) = (f32::from(size.width), f32::from(size.height));
         let safe = crate::platform::safe_area(window);
         let (safe_top, safe_bottom) = (f32::from(safe.top), f32::from(safe.bottom));
-        // As big as the design has it, or as the window allows: an 11" iPad upright, or a smaller window.
+        // As big as the design has it, or as the window allows: an 11" iPad upright, or a smaller window, and clear of
+        // the keyboard while it is up, which covers the safe area's bottom rather than adding to it.
         let sheet_w = sheet_width(w);
-        let sheet_h = SHEET_H.min(h - safe_top - safe_bottom - 24.0).max(320.0);
-        let top = safe_top + ((h - safe_top - safe_bottom - sheet_h) / 2.0).max(12.0);
+        let (top, sheet_h) = sheet_span(h, safe_top, safe_bottom.max(ipad::keyboard(window)));
         let left = ((w - sheet_w) / 2.0).round();
         let drag = self.sheet.drag.map_or(0.0, |(_, dy)| dy);
         let travel = h - top + 40.0;
@@ -768,24 +795,29 @@ impl Workbench {
         }))
     }
 
-    /// Done, which puts the sheet away keeping what was typed.
+    /// Done, which puts the sheet away keeping what was typed: drawn 40 pt high as it was, taken by a touch over
+    /// the whole 44 pt around it.
     fn sheet_done(&self, cx: &mut Context<Self>) -> Stateful<gpui_kit::Div> {
         div()
             .id("ipad-sheet-done")
             .flex_none()
-            .h(px(40.))
+            .h(px(DONE_H))
             .flex()
             .items_center()
-            .px(px(18.))
-            .rounded_full()
-            .bg(rgb(pal().accent))
-            .text_color(rgb(on_accent()))
-            .text_size(px(15.))
-            .font_weight(FontWeight::SEMIBOLD)
             .cursor_pointer()
             .active(|d| d.opacity(0.8))
-            .child(t("done"))
+            .child(div().h(px(40.)).flex().items_center().px(px(18.)).rounded_full().bg(rgb(pal().accent)).text_color(rgb(on_accent())).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t("done")))
             .on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx)))
+    }
+
+    /// A page going out of sight, for another tab, the tabs or the page it was pushed from, takes its field's keys
+    /// with it: nothing hidden keeps them, so the keyboard goes, and they are not handed to the board either, whose
+    /// shortcuts would act behind the sheet. What was typed stays in the field, saved as before.
+    fn leave_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sheet.menu = None;
+        if !self.focus.is_focused(window) {
+            window.blur(cx);
+        }
     }
 
     /// The tabs down the left, under the sheet's name, with the version at the foot. They scroll where the sheet is
@@ -830,7 +862,10 @@ impl Workbench {
                 .child(text)
                 .when(tab == SettingsTab::Scenes, |d| d.child(div().flex_1()).child(div().px(px(6.)).py(px(1.)).rounded(px(5.)).bg(tint(0x3b_5b_db, if theme::is_dark() { 0.3 } else { 0.12 })).text_color(rgb(if theme::is_dark() { 0x9f_b4_ff } else { 0x3b_5b_db })).map(|d| if crate::i18n::chinese() { d.text_size(px(11.)).font_weight(FontWeight::SEMIBOLD) } else { d.font_family(theme::MONO).text_size(px(9.5)) }).child(t("ppl-new-badge"))))
                 .when(compact, |d| d.when(tab != SettingsTab::Scenes, |d| d.child(div().flex_1())).child(chevron("chevron-right")))
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if this.settings_tab != tab {
+                        this.leave_page(window, cx);
+                    }
                     this.settings_tab = tab;
                     this.sheet.listing = false;
                     this.people.open = None;
@@ -841,9 +876,16 @@ impl Workbench {
                 }))
         }));
         let heading = div().flex_none().mt(px(4.)).mx(px(10.)).mb(px(14.)).text_size(px(24.)).font_weight(FontWeight::BOLD).child(t("settings"));
-        // Where the tabs are the whole sheet, its top is the name and Done, and only it pulls the sheet down: the
-        // tabs under it scroll.
-        let heading = if compact { self.grip(div().id("ipad-sheet-nav-top").flex_none().flex().items_center().pr(px(4.)).child(heading.flex_1().min_w_0()).child(self.sheet_done(cx)), cx).into_any_element() } else { heading.into_any_element() };
+        // Where the tabs are the whole sheet, its top is the name and Done. Where they are the whole sheet or are too
+        // many for it, only that top pulls the sheet down, and the tabs under it scroll.
+        let whole = !compact && tabs_fit(sheet_h);
+        let heading = if compact {
+            self.grip(div().id("ipad-sheet-nav-top").flex_none().flex().items_center().pr(px(4.)).child(heading.flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis()).child(self.sheet_done(cx)), cx).into_any_element()
+        } else if whole {
+            heading.into_any_element()
+        } else {
+            self.grip(div().id("ipad-sheet-nav-top").flex_none().child(heading), cx).into_any_element()
+        };
         let nav = div()
             .id("ipad-sheet-nav")
             .map(|d| if compact { d.flex_1().min_w_0().rounded(px(30.)) } else { d.flex_none().w(px(NAV_W)).rounded_l(px(30.)) })
@@ -868,7 +910,7 @@ impl Workbench {
                     .child(theme::app_mark(22.))
                     .child(ta!("ipad-version", version = alcyo_update::VERSION)),
             );
-        if compact { nav.into_any_element() } else { self.grip(nav, cx).into_any_element() }
+        if whole { self.grip(nav, cx).into_any_element() } else { nav.into_any_element() }
     }
 
     /// The chosen tab: its name and Done over its settings.
@@ -917,7 +959,8 @@ impl Workbench {
                         .cursor_pointer()
                         .child(icon("ipad/chevron-left").size(px(22.)))
                         .child(back_to)
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.leave_page(window, cx);
                             this.sheet.glossary = false;
                             this.scenes.ipad_pack = None;
                             this.people.open = None;
@@ -932,7 +975,10 @@ impl Workbench {
                 d.child(
                     div()
                         .id("ipad-sheet-to-tabs")
-                        .flex_none()
+                        .flex_shrink_0()
+                        .max_w(gpui_kit::relative(0.4))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
                         .flex()
                         .items_center()
                         .h(px(44.))
@@ -940,20 +986,21 @@ impl Workbench {
                         .text_color(rgb(pal().accent))
                         .text_size(px(15.))
                         .cursor_pointer()
-                        .child(icon("ipad/chevron-left").size(px(22.)))
-                        .child(t("settings"))
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .child(div().flex_none().child(icon("ipad/chevron-left").size(px(22.))))
+                        .child(div().min_w_0().overflow_hidden().text_ellipsis().child(t("settings")))
+                        .on_click(cx.listener(|this, _, window, cx| {
                             // Only the view goes: what was typed stays in its fields, saved as before when the sheet
                             // is put away.
+                            this.leave_page(window, cx);
                             this.sheet.listing = true;
-                            this.sheet.menu = None;
                             cx.notify();
                         })),
                 )
                 .child(div().w(px(6.)))
             })
             // A page pushed under a tab has its title in the middle, as iPadOS does, and no Done.
-            .map(|d| if sub_page { d.relative().child(div().absolute().left_0().right_0().top_0().bottom_0().flex().items_center().justify_center().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(title.to_string())) } else { d.child(div().text_size(px(19.)).font_weight(FontWeight::BOLD).when(compact, |d| d.min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis()).child(title.to_string())) })
+            // In one column a pushed page's title too sits in line, cut short rather than over the way back or Done.
+            .map(|d| if sub_page && !compact { d.relative().child(div().absolute().left_0().right_0().top_0().bottom_0().flex().items_center().justify_center().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(title.to_string())) } else { d.child(div().map(|d| if sub_page { d.text_size(px(17.)).font_weight(FontWeight::SEMIBOLD) } else { d.text_size(px(19.)).font_weight(FontWeight::BOLD) }).when(compact, |d| d.min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis()).child(title.to_string())) })
             .child(div().flex_1())
             .when(!sub_page, |d| d.child(self.sheet_done(cx)));
         let header = self.grip(header, cx);
@@ -999,11 +1046,13 @@ impl Workbench {
         // Only where the model can run: on the iPad, one with memory enough for it (platform::local_models).
         let local_possible = crate::platform::local_models();
         let remote = self.form.remote || !local_possible;
+        let stack_cards = cards_stack(page_w(self.sheet.width));
         let option = |id: &'static str, glyph: &str, title: &str, text: &str, on: bool| {
             div()
                 .id(id)
                 .relative()
-                .flex_1().min_w_0()
+                // One under the other, each its own height, the column's width; side by side, half each.
+                .map(|d| if stack_cards { d.flex_none() } else { d.flex_1().min_w_0() })
                 .flex()
                 .flex_col()
                 .gap(px(6.))
@@ -1020,7 +1069,7 @@ impl Workbench {
         // Side by side while each is wide enough for its name beside its radio, else one under the other.
         let options = div()
             .flex()
-            .when(cards_stack(page_w(self.sheet.width)), |d| d.flex_col())
+            .when(stack_cards, |d| d.flex_col())
             .gap(px(12.))
             .child(option("ipad-use-remote", "cloud", t("remote"), t("ipad-remote-card"), remote).on_click(cx.listener(|this, _, window, cx| {
                 this.form.remote = true;
@@ -1262,8 +1311,7 @@ impl Workbench {
             stack_if(row().min_h(px(62.)), stacked)
                 .child(
                     div()
-                        .flex_1()
-                        .min_w_0()
+                        .map(|d| words_beside(d, stacked))
                         .flex()
                         .flex_col()
                         .gap(px(2.))
@@ -2060,6 +2108,35 @@ mod tests {
         }
         // Rows of tabs, and the way back to them, are a finger high.
         assert!(TAB_H >= 44.0);
+    }
+
+    /// 1133 × 744 with 24 pt of safe area over and 20 under, as measured (93): the design's sheet, 12 pt clear, as
+    /// before; under the Chinese keyboard, 428 pt, which covers the safe area's bottom rather than adding to it, the
+    /// 292 pt left, a page still to scroll under its header, and tabs that scroll with only the top to pull.
+    #[test]
+    fn the_sheet_keeps_clear_of_the_keyboard_and_scrolls_in_what_is_left() {
+        assert_eq!(sheet_span(744., 24., 20.), (36., 676.));
+        assert!(tabs_fit(676.));
+        assert_eq!(sheet_span(1366., 24., 20.).1, SHEET_H);
+        let (top, sheet_h) = sheet_span(744., 24., 20f32.max(428.));
+        assert_eq!((top, sheet_h), (24., 292.));
+        assert!(sheet_h - HEADER_H >= 2.0 * 44.0, "a page to scroll");
+        assert!(!tabs_fit(sheet_h));
+        // At any height, with or without a keyboard, the sheet stays between the safe area's top and what covers the
+        // bottom, and is as the design has it whenever there is the room.
+        for h in 300..=1400 {
+            for keyboard in [0.0_f32, 300., 428.] {
+                let below = 20f32.max(keyboard);
+                let (top, sheet_h) = sheet_span(h as f32, 24., below);
+                if h as f32 >= 24. + below {
+                    assert!(top >= 24. && top + sheet_h <= h as f32 - below + 0.01, "{h} {keyboard}");
+                }
+                if h as f32 - 24. - below - 24. >= SHEET_H {
+                    assert_eq!(sheet_h, SHEET_H, "{h} {keyboard}");
+                }
+            }
+        }
+        assert!(DONE_H >= 44.0);
     }
 
     /// A sheet starts on its tab, not the list of tabs, laid out for the design's width until it is drawn; drawn
