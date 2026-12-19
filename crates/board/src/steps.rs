@@ -292,6 +292,34 @@ pub fn lines_shown(said: usize, heard: usize, all: usize, at_end: bool) -> usize
     }
 }
 
+/// The steps as a replay reads them, each step's `line` the transcript lines said by then; nothing kept changes.
+///
+/// A step's `line` is how many lines there were when it was saved; its `from`, the places (from 0) of the lines it
+/// was drawn from. Drawn as the lines were heard, `line` is what had been said. Drawn later (an import's lines drawn
+/// once all were there), every step is saved with them all, and a replay showed the whole transcript at its first
+/// stroke. So `line` counts only the lines shown (`at`) by the step's time (`t`), a line without its time not
+/// stopping the count; the lines a step was drawn from were said by then whatever it says; no step counts fewer than
+/// the one before, as a batch answered late would, nor more lines than there are. A step without `t`, or timed
+/// before the first line (not the lines' clock), keeps its `line`; one with neither `line` nor `from` is left as it is.
+pub fn with_lines_said(mut steps: Vec<Value>, lines: &[Value]) -> Vec<Value> {
+    let first = lines.iter().find_map(|l| l["at"].as_f64());
+    let mut floor = 0;
+    for step in &mut steps {
+        let line = step["line"].as_u64().map(|n| n as usize);
+        let from = step["from"].as_array().and_then(|f| f.iter().filter_map(Value::as_u64).max()).map(|p| p as usize + 1);
+        let by_then = step["t"].as_f64().filter(|t| first.is_some_and(|first| *t >= first)).map(|t| lines.iter().take_while(|l| l["at"].as_f64().is_none_or(|at| at <= t)).count());
+        let said = match (line, by_then) {
+            (Some(n), Some(by_then)) => Some(n.min(by_then)),
+            (n, _) => n,
+        };
+        if let Some(said) = said.max(from) {
+            floor = said.max(floor).min(lines.len());
+            step["line"] = Value::from(floor);
+        }
+    }
+    steps
+}
+
 /// How many steps have happened `seconds` into the sound, given each step's place in it.
 pub fn steps_heard(times: &[f64], seconds: f64) -> usize {
     times.partition_point(|t| *t <= seconds)
@@ -435,6 +463,40 @@ mod tests {
         // With sound: the steps all played but the sound still going, only what was heard.
         assert_eq!(lines_shown(505, 506, 507, false), 506);
         assert_eq!(lines_shown(505, 506, 507, true), 507);
+    }
+
+    /// Eleven lines imported and drawn later: every step saved with all eleven, drawn from [0], [1, 2], [3]… [10].
+    /// A replay shows, step by step, the lines said by then, and all eleven at its end.
+    #[test]
+    fn a_meeting_drawn_later_replays_its_lines_as_they_were_said() {
+        let at = [595_628.0, 600_428.0, 605_676.0, 613_260.0, 619_852.0, 628_204.0, 634_924.0, 642_732.0, 648_780.0, 654_956.0, 661_099.0];
+        let lines: Vec<Value> = at.iter().map(|at| json!({ "text": "…", "at": at })).collect();
+        let t = [610_931.0, 617_331.0, 621_555.0, 631_539.0, 635_379.0, 642_035.0, 646_643.0, 655_603.0, 659_827.0, 666_227.0];
+        let from = [vec![0], vec![1, 2], vec![3], vec![4], vec![5], vec![6], vec![7], vec![8], vec![9], vec![10]];
+        let steps: Vec<Value> = t.iter().zip(&from).map(|(t, from)| json!({ "t": t, "line": 11, "d": {}, "from": from })).collect();
+        let steps = with_lines_said(steps, &lines);
+        let said: Vec<u64> = steps.iter().map(|s| s["line"].as_u64().unwrap()).collect();
+        assert_eq!(said, [3, 4, 5, 6, 7, 7, 8, 10, 10, 11]);
+        let mut player = Player::new(steps.len());
+        player.seek(1);
+        assert_eq!(lines_shown(player.lines_said(&steps), 0, 11, false), 3, "the first stroke, not the whole transcript");
+        player.seek(steps.len());
+        assert_eq!(lines_shown(player.lines_said(&steps), 0, 11, true), 11);
+    }
+
+    /// Drawn as heard, steps read as they were kept; so do steps from before lines had their time. A batch answered
+    /// late never takes the count back, and no count goes past the lines there are.
+    #[test]
+    fn a_meeting_drawn_as_heard_replays_as_kept() {
+        let lines: Vec<Value> = [1000.0, 2000.0, 3000.0].iter().map(|at| json!({ "text": "…", "at": at })).collect();
+        let kept = vec![json!({ "t": 1500.0, "line": 1, "d": {}, "from": [0] }), json!({ "t": 3500.0, "line": 3, "d": {}, "from": [1, 2] }), json!({ "t": 3600.0, "line": 3, "d": {} })];
+        assert_eq!(with_lines_said(kept.clone(), &lines), kept);
+        let untimed: Vec<Value> = (0..3).map(|_| json!({ "text": "…" })).collect();
+        let old = vec![json!({ "t": 1.0, "line": 1, "d": {} }), json!({ "t": 2.0, "line": 3, "d": {} }), json!({ "t": 3.0, "d": {} })];
+        assert_eq!(with_lines_said(old.clone(), &untimed), old);
+        let late = vec![json!({ "t": 3500.0, "line": 3, "d": {} }), json!({ "t": 2500.0, "line": 3, "d": {}, "from": [0] }), json!({ "t": 3600.0, "line": 9, "d": {} })];
+        let said: Vec<u64> = with_lines_said(late, &lines).iter().map(|s| s["line"].as_u64().unwrap()).collect();
+        assert_eq!(said, [3, 3, 3]);
     }
 
     #[test]
