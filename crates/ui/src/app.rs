@@ -401,6 +401,8 @@ struct Dock {
     /// Undo, redo and tidy are on the tool bar.
     edit: bool,
     zoom: bool,
+    /// Without the zoom, the way to the whole board and back to reading still shows, alone: its figure ([`dock_plan`]).
+    fit: bool,
     /// The boards show only their number and the new-board button.
     page_compact: bool,
     /// The boards are shown at all: only a board too narrow for anything else goes without them.
@@ -410,9 +412,10 @@ struct Dock {
 }
 
 /// The fullest dock that fits a board `width` pixels wide, giving way in this order: the tools lose their
-/// names, the zoom goes, the listen button loses its key, the boards keep only their number and the new-board
-/// button, undo, redo and tidy go (their keys still work), the listen button keeps only its dot, and on a
-/// board too narrow even for that the boards go. `tools` is how many board tools there are, Circle among
+/// names, the zoom goes but for its figure, which fits the whole board and goes back to reading (a long board opened
+/// beside both panels, a laptop's 1180 to 1300 wide, kept none at all), the listen button loses its key, the boards
+/// keep only their number and the new-board button, the figure goes too, undo, redo and tidy go (their keys still
+/// work), the listen button keeps only its dot, and on a board too narrow even for that the boards go. `tools` is how many board tools there are, Circle among
 /// them; without `editable` there is no tool bar at all.
 fn dock_plan(width: f32, tools: usize, editable: bool) -> Dock {
     // Each part's width as drawn, in pixels, a little generous.
@@ -421,6 +424,7 @@ fn dock_plan(width: f32, tools: usize, editable: bool) -> Dock {
     const TOOL_ICON: f32 = 36.0;
     const EDIT: f32 = 12.0 + 3.0 * 36.0;
     const ZOOM: f32 = 138.0;
+    const FIT: f32 = 56.0;
     const PAGE: f32 = 150.0;
     const PAGE_COMPACT: f32 = 92.0;
     let room = width - 2.0 * DOCK_EDGE;
@@ -432,23 +436,30 @@ fn dock_plan(width: f32, tools: usize, editable: bool) -> Dock {
         // The bar's padding and the rule after the listen button.
         22.0 + mic_w + tools as f32 * if named { TOOL_NAMED } else { TOOL_ICON } + if edit { EDIT } else { 0.0 }
     };
-    // Named tools, listen button, edit tools, zoom, compact boards, boards at all.
+    // Named tools, listen button, edit tools, the zoom (2: all of it, 1: its figure alone, 0: none), compact boards,
+    // boards at all.
     let steps = [
-        (true, Mic::Full, true, true, false, true),
-        (false, Mic::Full, true, true, false, true),
-        (false, Mic::Full, true, false, false, true),
-        (false, Mic::Named, true, false, false, true),
-        (false, Mic::Named, true, false, true, true),
-        (false, Mic::Named, false, false, true, true),
-        (false, Mic::Dot, false, false, true, true),
-        (false, Mic::Dot, false, false, true, false),
+        (true, Mic::Full, true, 2, false, true),
+        (false, Mic::Full, true, 2, false, true),
+        (false, Mic::Full, true, 1, false, true),
+        (false, Mic::Named, true, 1, false, true),
+        (false, Mic::Named, true, 1, true, true),
+        (false, Mic::Named, true, 0, true, true),
+        (false, Mic::Named, false, 0, true, true),
+        (false, Mic::Dot, false, 0, true, true),
+        (false, Mic::Dot, false, 0, true, false),
     ];
+    let zoom_w = |zoom: u8| match zoom {
+        2 => ZOOM,
+        1 => FIT,
+        _ => 0.0,
+    };
     let page_w = |compact: bool, shown: bool| if !shown { 0.0 } else if compact { PAGE_COMPACT + DOCK_GAP } else { PAGE + DOCK_GAP };
-    let fits = |&(named, mic, edit, zoom, compact, shown): &(bool, Mic, bool, bool, bool, bool)| bar(named, mic, edit) + if zoom { ZOOM + DOCK_GAP } else { 0.0 } + page_w(compact, shown) <= room;
+    let fits = |&(named, mic, edit, zoom, compact, shown): &(bool, Mic, bool, u8, bool, bool)| bar(named, mic, edit) + if zoom > 0 { zoom_w(zoom) + DOCK_GAP } else { 0.0 } + page_w(compact, shown) <= room;
     let (named, mic, edit, zoom, page_compact, pages) = steps.iter().copied().find(|s| fits(s)).unwrap_or(steps[steps.len() - 1]);
-    let side = if zoom { ZOOM } else { 0.0 }.max(page_w(page_compact, pages) - DOCK_GAP);
+    let side = zoom_w(zoom).max(page_w(page_compact, pages) - DOCK_GAP);
     let centered = (room - bar(named, mic, edit)) / 2.0 - DOCK_GAP >= side;
-    Dock { named, mic, edit, zoom, page_compact, pages, centered }
+    Dock { named, mic, edit, zoom: zoom == 2, fit: zoom == 1, page_compact, pages, centered }
 }
 /// The map of the board: the room it has for the board, the edge around that, the grip above it that it is
 /// moved by, and how much of the board around its content it shows.
@@ -579,14 +590,31 @@ fn side_width(window_w: f32) -> f32 {
     }
 }
 
-/// Whether the desktop's sidebar is out in a window `window_w` wide: put away by choice (`hidden`, remembered), or for
-/// the board's room in a narrow window, or in a middling one while the panel beside the board is open (`side_open`), in
-/// both of which it is out only when asked for here (`asked`, not remembered).
+/// Whether the window is too narrow for the desktop's sidebar beside the board: narrow, or middling while the panel
+/// beside the board is open (`side_open`). Then the sidebar is out only when asked for here, and nothing remembered
+/// changes; otherwise it is out unless put away by choice, which is remembered. Both [`sidebar_out`] and
+/// [`sidebar_toggled`] ask this, so a click always changes what shows.
+fn sidebar_squeezed(window_w: f32, side_open: bool) -> bool {
+    window_w < SIDEBAR_FROM || (side_open && window_w < SIDEBAR_WITH_SIDE_FROM)
+}
+
+/// Whether the desktop's sidebar is out ([`sidebar_squeezed`]): `hidden` is put away by choice, remembered; `asked`,
+/// brought out while squeezed, not remembered.
 fn sidebar_out(window_w: f32, hidden: bool, side_open: bool, asked: bool) -> bool {
-    if window_w < SIDEBAR_FROM || (side_open && !hidden && window_w < SIDEBAR_WITH_SIDE_FROM) {
+    if sidebar_squeezed(window_w, side_open) {
         asked
     } else {
         !hidden
+    }
+}
+
+/// The sidebar's `(hidden, asked)` after its toggle ([`sidebar_out`]): while squeezed only what was asked here changes,
+/// so a remembered choice is not overwritten by a passing narrow window.
+fn sidebar_toggled(window_w: f32, side_open: bool, hidden: bool, asked: bool) -> (bool, bool) {
+    if sidebar_squeezed(window_w, side_open) {
+        (hidden, !asked)
+    } else {
+        (!hidden, asked)
     }
 }
 /// The room either side of a line of the transcript, and of what is beside the board, on the desktop.
@@ -8909,6 +8937,39 @@ impl Workbench {
         cx.notify();
     }
 
+    /// How far the board is zoomed, as a button that shows what it does: it fits the whole board, and once it has, it
+    /// is held down and goes back to where the board was being read. In the zoom's float, or alone where that has no room.
+    fn zoom_figure(&self, zoom: f32, resumable: bool, cx: &mut Context<Self>) -> gpui_kit::Stateful<gpui_kit::Div> {
+        div()
+            .id("zoom")
+            .w(px(48.))
+            .h(px(24.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(3.))
+            .rounded(px(2.))
+            .cursor_pointer()
+            .font_family(theme::MONO)
+            .text_meta()
+            .map(|d| if resumable { d.bg(rgb(pal().selected)).text_color(rgb(pal().text)) } else { d.text_color(rgb(pal().muted)) })
+            .hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+            .tooltip({
+                let tip = self.keys.tip(Action::Fit, if resumable { t("back-to-reading") } else { t("fit-the-board") });
+                move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if resumable {
+                    this.ink.borrow_mut().resume_reading();
+                    cx.notify();
+                } else {
+                    this.fit_board(cx);
+                }
+            }))
+            .child(icon("size").size(px(9.)).flex_none())
+            .child(format!("{:.0}%", zoom * 100.0))
+    }
+
     fn fit_board(&mut self, cx: &mut Context<Self>) {
         self.ink.borrow_mut().show_whole();
         cx.notify();
@@ -8932,15 +8993,17 @@ impl Workbench {
     fn toggle_sidebar(&mut self, window: &Window, cx: &mut Context<Self>) {
         if crate::platform::ipad_layout() {
             self.ipad_toggle_sidebar();
-        } else if f32::from(window.viewport_size().width) >= SIDEBAR_FROM
-            && !(self.sidebar_crowds() && !self.form.saved.sidebar_hidden && f32::from(window.viewport_size().width) < SIDEBAR_WITH_SIDE_FROM)
-        {
-            self.form.saved.sidebar_hidden = !self.form.saved.sidebar_hidden;
+        } else {
+            let (hidden, asked) = sidebar_toggled(f32::from(window.viewport_size().width), self.sidebar_crowds(), self.form.saved.sidebar_hidden, self.sidebar_narrow);
+            self.sidebar_narrow = asked;
+            if hidden == self.form.saved.sidebar_hidden {
+                cx.notify();
+                return;
+            }
+            self.form.saved.sidebar_hidden = hidden;
             if let Err(e) = self.form.saved.save() {
                 self.form.note = Some(format!("{e:#}"));
             }
-        } else {
-            self.sidebar_narrow = !self.sidebar_narrow;
         }
         cx.notify();
     }
@@ -13571,39 +13634,12 @@ impl Workbench {
             .h(px(32.))
             .px(px(theme::space::XS))
             .child(icon_button("zoom-out", "minus", self.keys.tip(Action::ZoomOut, t("zoom-out"))).on_click(cx.listener(|this, _, _, cx| this.zoom_by(1.0 / ZOOM_STEP, cx))))
-            .child(
-                div()
-                    .id("zoom")
-                    .w(px(48.))
-                    .h(px(24.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(3.))
-                    .rounded(px(2.))
-                    .cursor_pointer()
-                    .font_family(theme::MONO)
-                    .text_meta()
-                    .map(|d| if resumable { d.bg(rgb(pal().selected)).text_color(rgb(pal().text)) } else { d.text_color(rgb(pal().muted)) })
-                    .hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
-                    .tooltip({
-                        let tip = self.keys.tip(Action::Fit, if resumable { t("back-to-reading") } else { t("fit-the-board") });
-                        move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if resumable {
-                            this.ink.borrow_mut().resume_reading();
-                            cx.notify();
-                        } else {
-                            this.fit_board(cx);
-                        }
-                    }))
-                    .child(icon("size").size(px(9.)).flex_none())
-                    .child(format!("{:.0}%", zoom * 100.0)),
-            )
+            .child(self.zoom_figure(zoom, resumable, cx))
             .child(icon_button("zoom-in", "plus", self.keys.tip(Action::ZoomIn, t("zoom-in"))).on_click(cx.listener(|this, _, _, cx| this.zoom_by(ZOOM_STEP, cx))))
             .child(Separator::vertical().h(px(16.)).mx(px(theme::space::XS)))
             .child(icon_button("map-toggle", "map", self.keys.tip(Action::Map, if map_on { t("close-the-map-of-the") } else { t("map-of-the-board") })).selected(map_on).on_click(cx.listener(|this, _, _, cx| this.toggle_map(cx))));
+        // The zoom's figure alone, where the dock has no room for all of it: the whole board stays a click away.
+        let fit_tool = float().id("fit-tool").h(px(32.)).px(px(theme::space::XS)).child(self.zoom_figure(zoom, resumable, cx));
         // A meeting with several boards turns between them at the other corner.
         // Always there: which board this is, the way to the others, and a new one.
         let page_tools = Some(
@@ -15626,7 +15662,7 @@ impl Workbench {
                 if self.open_import().is_some_and(|j| j.mode == crate::import_audio::Mode::DrawWhileImporting) {
                     return d;
                 }
-                let zoom = dock.zoom.then_some(zoom_tools);
+                let zoom = if dock.zoom { Some(zoom_tools) } else { dock.fit.then_some(fit_tool) };
                 let side = |end: bool| div().flex().items_center().when(dock.centered, |d| d.flex_1().min_w_0()).when(end, |d| d.justify_end());
                 d.child(
                     div()
@@ -17964,7 +18000,7 @@ mod tests {
     /// the board in a middling window while that panel is open, unless asked for, and stays put away when put away.
     #[test]
     fn the_board_keeps_its_room_between_the_panels() {
-        use super::{side_width, sidebar_out, SIDE_W};
+        use super::{side_width, sidebar_out, sidebar_toggled, SIDE_W};
         assert!(side_width(990.0) < SIDE_W && side_width(1280.0) == SIDE_W && side_width(1920.0) > SIDE_W);
         // Out by default where there is room, whatever is beside the board.
         assert!(sidebar_out(1440.0, false, true, false));
@@ -17978,6 +18014,22 @@ mod tests {
         assert!(!sidebar_out(880.0, false, false, false) && sidebar_out(880.0, true, false, true));
         // What is left for the board at 990 with the panel open is more than with both out.
         assert!(990.0 - side_width(990.0) >= 640.0);
+        // Each click changes what shows, at once, and a second puts it back; squeezed, nothing remembered changes.
+        for w in [880.0, 1024.0, 1100.0, 1179.0, 1180.0, 1280.0, 1440.0] {
+            for side in [true, false] {
+                for hidden in [true, false] {
+                    for asked in [true, false] {
+                        let was = sidebar_out(w, hidden, side, asked);
+                        let (h1, a1) = sidebar_toggled(w, side, hidden, asked);
+                        assert_ne!(sidebar_out(w, h1, side, a1), was, "{w} side {side} hidden {hidden} asked {asked}");
+                        if w < 1180.0 && (side || w < 900.0) {
+                            assert_eq!(h1, hidden, "squeezed at {w}: the remembered choice stays");
+                        }
+                        assert_eq!(sidebar_toggled(w, side, h1, a1), (hidden, asked), "back again at {w}");
+                    }
+                }
+            }
+        }
     }
 
     /// Back to the latest from a zoomed-in view on a long board: what was last written, readably, at once, not the whole
@@ -18295,6 +18347,18 @@ mod tests {
             before = now;
         }
         assert!(dock_plan(300.0, 3, false).zoom || dock_plan(300.0, 3, false).mic == Mic::Full, "without tools the sides have the room");
+        // The whole board is a click away under the boards of common laptops, with both panels out or one: 1024 (the
+        // panel beside, 300), 1180 and 1280 (both, 236 and 340), 1366 (both), and a tool or two.
+        for board in [1024.0 - 300.0, 1180.0 - 236.0 - 340.0, 1280.0 - 236.0 - 340.0, 1366.0 - 236.0 - 340.0, 1440.0 - 236.0 - 340.0] {
+            for tools in [1, 2] {
+                let dock = dock_plan(board, tools, true);
+                assert!(dock.zoom || dock.fit, "{board} with {tools}: {dock:?}");
+                assert!(!(dock.zoom && dock.fit), "one or the other");
+            }
+        }
+        // Only where nothing else gives way first: a narrow board keeps its listen button named before the figure.
+        let narrow = dock_plan(380.0, 1, true);
+        assert!(!narrow.fit && narrow.mic == Mic::Named);
     }
 
     #[test]
