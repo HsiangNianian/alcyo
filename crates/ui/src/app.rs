@@ -151,9 +151,14 @@ const TOOLS_H: f32 = 44.0;
 const TOOLS_GAP: f32 = 16.0;
 /// The title bar's height, where the system does not put its own buttons in it.
 const BAR_H: f32 = 40.0;
+/// The window width from which the title bar's commands are named beside their icons.
+const BAR_NAMED_FROM: f32 = 1100.0;
 /// The sidebar's width, and the window width under which it gives its room to the board.
 const SIDEBAR_W: f32 = 236.0;
 const SIDEBAR_FROM: f32 = 900.0;
+/// Under this width a window with the panel beside the board open gives the sidebar's room to the board as well, so the
+/// board is not squeezed between the two (a 990 window kept about 420 for the board); asked for, it comes back.
+const SIDEBAR_WITH_SIDE_FROM: f32 = 1200.0;
 /// The welcome on an empty board: its width, its headline's size, and how long the pen takes over it.
 const WELCOME_W: f32 = 560.0;
 const WELCOME_SIZE: f32 = 34.0;
@@ -161,6 +166,24 @@ const WELCOME_WRITING: Duration = Duration::from_millis(1100);
 
 /// The meetings page's content, at its widest.
 const LIBRARY_W: f32 = 840.0;
+/// The Meetings page's column at its widest, its padding either side, and below what width its rows leave out who was
+/// there so the name keeps its room.
+const LIBRARY_PAGE_W: f32 = 920.0;
+const LIBRARY_PAD: f32 = 40.0;
+const LIBRARY_COMPACT_W: f32 = 600.0;
+/// A template card is never narrower than this; a row holds at most four.
+const TEMPLATE_CARD_MIN: f32 = 176.0;
+/// Where the Meetings page's templates begin, from the window's top (its bar, the page's head, the search field and
+/// the section's name), and how tall a card with its topics is at most (four of them) and a compact one, its name and
+/// how many alone; as measured on a 1366 × 768 desktop.
+const TEMPLATES_TOP: f32 = 210.0;
+const TEMPLATE_CARD_H: f32 = 156.0;
+const TEMPLATE_CHIP_H: f32 = 40.0;
+/// What the templates leave below them for the meetings, while there are any: the room under the cards and two
+/// meetings' rows, each under a heading of its own (today, yesterday), so at least two can be seen.
+const MEETINGS_ROOM: f32 = 32.0 + 2.0 * (46.0 + 66.0);
+/// A row of the sidebar: a page, a meeting, and the sheet that raises the selected one.
+const SIDE_ROW_H: f32 = 32.0;
 
 /// The board is at least this wide before the zoom control floats beside the tool bar.
 const ZOOM_TOOLS_FROM: f32 = 640.0;
@@ -235,6 +258,13 @@ fn worth_writing_live(live: &Live) -> bool {
 /// decides whether a new meeting is written.
 fn shows_something(live: &Live) -> bool {
     live.has_content() || live.recorded_secs() > 0.0
+}
+
+/// Whether an empty board (`blank`: nothing said, written or drawn on it) is a meeting that kept only sound, to be shown
+/// as one rather than as a new meeting: some sound noted with it (`recorded_secs`, the files not read), and nothing under
+/// way that says what the board is instead (`busy`: listening, an import going or failed, a replay).
+fn sound_only(blank: bool, recorded_secs: f64, busy: bool) -> bool {
+    blank && recorded_secs > 0.0 && !busy
 }
 
 /// A new meeting left with nothing in it but sound whose file was not finished yet: as it was, to be saved once the
@@ -380,6 +410,8 @@ struct Dock {
     /// Undo, redo and tidy are on the tool bar.
     edit: bool,
     zoom: bool,
+    /// Without the zoom, the way to the whole board and back to reading still shows, alone: its figure ([`dock_plan`]).
+    fit: bool,
     /// The boards show only their number and the new-board button.
     page_compact: bool,
     /// The boards are shown at all: only a board too narrow for anything else goes without them.
@@ -389,9 +421,10 @@ struct Dock {
 }
 
 /// The fullest dock that fits a board `width` pixels wide, giving way in this order: the tools lose their
-/// names, the zoom goes, the listen button loses its key, the boards keep only their number and the new-board
-/// button, undo, redo and tidy go (their keys still work), the listen button keeps only its dot, and on a
-/// board too narrow even for that the boards go. `tools` is how many board tools there are, Circle among
+/// names, the zoom goes but for its figure, which fits the whole board and goes back to reading (a long board opened
+/// beside both panels, a laptop's 1200 to 1300 wide, kept none at all), the listen button loses its key, the boards
+/// keep only their number and the new-board button, the figure goes too, undo, redo and tidy go (their keys still
+/// work), the listen button keeps only its dot, and on a board too narrow even for that the boards go. `tools` is how many board tools there are, Circle among
 /// them; without `editable` there is no tool bar at all.
 fn dock_plan(width: f32, tools: usize, editable: bool) -> Dock {
     // Each part's width as drawn, in pixels, a little generous.
@@ -399,7 +432,8 @@ fn dock_plan(width: f32, tools: usize, editable: bool) -> Dock {
     const TOOL_NAMED: f32 = 86.0;
     const TOOL_ICON: f32 = 36.0;
     const EDIT: f32 = 12.0 + 3.0 * 36.0;
-    const ZOOM: f32 = 134.0;
+    const ZOOM: f32 = 138.0;
+    const FIT: f32 = 56.0;
     const PAGE: f32 = 150.0;
     const PAGE_COMPACT: f32 = 92.0;
     let room = width - 2.0 * DOCK_EDGE;
@@ -411,23 +445,30 @@ fn dock_plan(width: f32, tools: usize, editable: bool) -> Dock {
         // The bar's padding and the rule after the listen button.
         22.0 + mic_w + tools as f32 * if named { TOOL_NAMED } else { TOOL_ICON } + if edit { EDIT } else { 0.0 }
     };
-    // Named tools, listen button, edit tools, zoom, compact boards, boards at all.
+    // Named tools, listen button, edit tools, the zoom (2: all of it, 1: its figure alone, 0: none), compact boards,
+    // boards at all.
     let steps = [
-        (true, Mic::Full, true, true, false, true),
-        (false, Mic::Full, true, true, false, true),
-        (false, Mic::Full, true, false, false, true),
-        (false, Mic::Named, true, false, false, true),
-        (false, Mic::Named, true, false, true, true),
-        (false, Mic::Named, false, false, true, true),
-        (false, Mic::Dot, false, false, true, true),
-        (false, Mic::Dot, false, false, true, false),
+        (true, Mic::Full, true, 2, false, true),
+        (false, Mic::Full, true, 2, false, true),
+        (false, Mic::Full, true, 1, false, true),
+        (false, Mic::Named, true, 1, false, true),
+        (false, Mic::Named, true, 1, true, true),
+        (false, Mic::Named, true, 0, true, true),
+        (false, Mic::Named, false, 0, true, true),
+        (false, Mic::Dot, false, 0, true, true),
+        (false, Mic::Dot, false, 0, true, false),
     ];
+    let zoom_w = |zoom: u8| match zoom {
+        2 => ZOOM,
+        1 => FIT,
+        _ => 0.0,
+    };
     let page_w = |compact: bool, shown: bool| if !shown { 0.0 } else if compact { PAGE_COMPACT + DOCK_GAP } else { PAGE + DOCK_GAP };
-    let fits = |&(named, mic, edit, zoom, compact, shown): &(bool, Mic, bool, bool, bool, bool)| bar(named, mic, edit) + if zoom { ZOOM + DOCK_GAP } else { 0.0 } + page_w(compact, shown) <= room;
+    let fits = |&(named, mic, edit, zoom, compact, shown): &(bool, Mic, bool, u8, bool, bool)| bar(named, mic, edit) + if zoom > 0 { zoom_w(zoom) + DOCK_GAP } else { 0.0 } + page_w(compact, shown) <= room;
     let (named, mic, edit, zoom, page_compact, pages) = steps.iter().copied().find(|s| fits(s)).unwrap_or(steps[steps.len() - 1]);
-    let side = if zoom { ZOOM } else { 0.0 }.max(page_w(page_compact, pages) - DOCK_GAP);
+    let side = zoom_w(zoom).max(page_w(page_compact, pages) - DOCK_GAP);
     let centered = (room - bar(named, mic, edit)) / 2.0 - DOCK_GAP >= side;
-    Dock { named, mic, edit, zoom, page_compact, pages, centered }
+    Dock { named, mic, edit, zoom: zoom == 2, fit: zoom == 1, page_compact, pages, centered }
 }
 /// The map of the board: the room it has for the board, the edge around that, the grip above it that it is
 /// moved by, and how much of the board around its content it shows.
@@ -543,8 +584,50 @@ fn bar_y(node: (f32, f32), height: f32, top: f32, floor: f32) -> f32 {
 const PREPARING_PAGE_AFTER: Duration = Duration::from_secs(5);
 /// How much of the progress bar is estimated, ahead of the part that counts real tokens.
 const ESTIMATED_SHARE: f32 = 0.7;
-/// The width of the panel beside the board: the transcript, the summary and the speakers.
+/// The width of the panel beside the board: the transcript, the summary and the speakers; see [`side_width`].
 const SIDE_W: f32 = 340.0;
+
+/// The panel beside the board, for a window `window_w` wide: narrower in a small window, so the board keeps its room,
+/// and wider in a large one, so lines of the transcript are not cut short.
+fn side_width(window_w: f32) -> f32 {
+    if window_w < 1100.0 {
+        300.0
+    } else if window_w >= 1600.0 {
+        380.0
+    } else {
+        SIDE_W
+    }
+}
+
+/// Whether the window is too narrow for the desktop's sidebar beside the board: narrow, or middling while the panel
+/// beside the board is open (`side_open`). Then the sidebar is out only when asked for here, and nothing remembered
+/// changes; otherwise it is out unless put away by choice, which is remembered. Both [`sidebar_out`] and
+/// [`sidebar_toggled`] ask this, so a click always changes what shows.
+fn sidebar_squeezed(window_w: f32, side_open: bool) -> bool {
+    window_w < SIDEBAR_FROM || (side_open && window_w < SIDEBAR_WITH_SIDE_FROM)
+}
+
+/// Whether the desktop's sidebar is out ([`sidebar_squeezed`]): `hidden` is put away by choice, remembered; `asked`,
+/// brought out while squeezed, not remembered.
+fn sidebar_out(window_w: f32, hidden: bool, side_open: bool, asked: bool) -> bool {
+    if sidebar_squeezed(window_w, side_open) {
+        asked
+    } else {
+        !hidden
+    }
+}
+
+/// The sidebar's `(hidden, asked)` after its toggle ([`sidebar_out`]): while squeezed only what was asked here changes,
+/// so a remembered choice is not overwritten by a passing narrow window.
+fn sidebar_toggled(window_w: f32, side_open: bool, hidden: bool, asked: bool) -> (bool, bool) {
+    if sidebar_squeezed(window_w, side_open) {
+        (hidden, !asked)
+    } else {
+        (!hidden, asked)
+    }
+}
+/// The room either side of a line of the transcript, and of what is beside the board, on the desktop.
+const LINE_PAD: f32 = 16.0;
 const JUMP_SHOWN: Duration = Duration::from_millis(2500);
 const JUMP_SCROLLING: Duration = Duration::from_millis(300);
 /// A heard line is typed in a few characters at a time, as the web demo does.
@@ -812,6 +895,10 @@ struct Ink {
     next_tidy_batch: u64,
     /// What a click can land on, in board coordinates.
     targets: Vec<Rect>,
+    /// The formulas written in flow boxes, where their ink lies, each with its box ([`boxed_formulas`]): for a click
+    /// and a circle only, and not among `targets`, which the rest of the board reads (marks' anchors, the newest
+    /// change, what was found) as it always has.
+    formulas: Vec<BoxedFormula>,
     /// Where each thing's ink lies, in board coordinates.
     ink_boxes: Vec<InkBox>,
     /// Whose contributions stand out, and the color that marks them.
@@ -918,8 +1005,13 @@ struct Ink {
     /// Counts each circle: a new one, one added to, or the circles cleared. What was chosen for one circle (speech as
     /// its command) is not for the next, even over the same things.
     circle_round: u64,
+    /// How many things the circles took in were let go on the desktop, past the eight a line points at
+    /// ([`ipad_circle_edit::keep_circled`]): what is left is then not edited as if it were all of it.
+    circled_cut: usize,
     /// The user asked for the whole board (Fit): it is fitted however small, until they move the view.
     overview: bool,
+    /// The view the whole board was asked from, to go back to reading there ([`Ink::resume_reading`]).
+    resume: Option<View>,
     /// A meeting was just opened and not yet shown: once the canvas has its size, a long board is read where it was
     /// last written ([`Ink::read_opened`]).
     opened: bool,
@@ -1112,6 +1204,19 @@ fn latest_view(auto_reads: bool, fit_k: f32, changed: Option<&Changed>, free: [f
     Some(reading_view(area, free, READING_ZOOM, end))
 }
 
+/// Where a board opened from its file is first shown when no one is talking on it: whole when it reads whole (at
+/// [`READABLE_ZOOM`] or more), else from its start, as a page is read: its first column at the top left, at the scale its
+/// whole width fits when that reads, else at [`READING_ZOOM`]. Not from where it was last written, at the bottom right
+/// with the first column cut off. `area` is all of the board.
+fn opening_view(area: Area, fit_k: f32, free: [f32; 4]) -> Option<View> {
+    if fit_k >= READABLE_ZOOM {
+        return None;
+    }
+    let across = (free[2] - 2.0 * READING_MARGIN) / (area[2] - area[0]).max(1.0);
+    let k = if across >= READABLE_ZOOM { across.min(1.0) } else { READING_ZOOM };
+    Some(reading_view(area, free, k, false))
+}
+
 /// Whether the board offers its way back to the latest: when the view was moved off the board's ink (`away`), or when
 /// a long board (whole below [`READABLE_ZOOM`]) is shown whole, too small to read, where the latest can be read by
 /// hand (`by_hand`: not a replay nor an imported page) and there is something written to read (`located`: a node
@@ -1224,6 +1329,141 @@ fn found_view(cur: View, area: Area, free: [f32; 4]) -> Option<View> {
     Some(reading_view(area, free, just.clamp(READABLE_ZOOM, READING_ZOOM), false))
 }
 
+/// The formula written in a flow box (the first formula of a node of the flow chart, `formula_in_box`), for a click and
+/// a circle: where its words are written, which box it is in, and where that box's name is written.
+struct BoxedFormula {
+    /// Its words' own ink, and any \boxed or revision drawn over them, with the formula's id.
+    words: Written,
+    host: String,
+    /// The box's name as written, which an icon in the box puts right of the box's middle. None where the name left
+    /// no ink (a ✓ alone may not).
+    name: Option<Written>,
+}
+
+/// Where some words are written on the board: around their ink, padded as around any ink
+/// (alcyo_board::compose::ink_boxes), and the lines of it, to tell by where the pen went what a click is nearer to
+/// where the two are close.
+struct Written {
+    at: Rect,
+    lines: Vec<Vec<[f32; 2]>>,
+}
+
+impl Written {
+    fn middle(&self) -> [f32; 2] {
+        [(self.at.x + self.at.w / 2.0) as f32, (self.at.y + self.at.h / 2.0) as f32]
+    }
+
+    /// How far (`x`, `y`) is from the nearest of its lines.
+    fn distance(&self, x: f64, y: f64) -> f64 {
+        let p = [x as f32, y as f32];
+        let to = |a: [f32; 2], b: [f32; 2]| {
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            let len = dx * dx + dy * dy;
+            let t = if len > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len).clamp(0.0, 1.0) } else { 0.0 };
+            (p[0] - (a[0] + t * dx)).hypot(p[1] - (a[1] + t * dy))
+        };
+        let line = |l: &Vec<[f32; 2]>| match l.as_slice() {
+            [] => f32::INFINITY,
+            [only] => to(*only, *only),
+            l => l.windows(2).map(|w| to(w[0], w[1])).fold(f32::INFINITY, f32::min),
+        };
+        f64::from(self.lines.iter().map(line).fold(f32::INFINITY, f32::min))
+    }
+}
+
+/// Where the pieces `mine` takes are written, as `id`; None for no ink.
+fn written(pieces: &[alcyo_board::compose::Piece], id: &str, mine: impl Fn(&str) -> bool) -> Option<Written> {
+    const PAD: f32 = 5.0;
+    let lines: Vec<Vec<[f32; 2]>> = pieces.iter().filter(|p| mine(&p.seed)).flat_map(|p| p.lines.iter().map(|l| l.points.clone())).filter(|l| !l.is_empty()).collect();
+    let (x0, y0, x1, y1) = lines.iter().flatten().fold(None, |acc: Option<(f32, f32, f32, f32)>, p| {
+        let (x0, y0, x1, y1) = acc.unwrap_or((p[0], p[1], p[0], p[1]));
+        Some((x0.min(p[0]), y0.min(p[1]), x1.max(p[0]), y1.max(p[1])))
+    })?;
+    let at = Rect { id: id.to_string(), x: f64::from(x0 - PAD), y: f64::from(y0 - PAD), w: f64::from(x1 - x0 + 2.0 * PAD), h: f64::from(y1 - y0 + 2.0 * PAD) };
+    Some(Written { at, lines })
+}
+
+/// Each formula written in a flow box, from the board as composed: its words as written (`{id}|{words}`, and
+/// `{id}|{words}|f…` drawn over them, in alcyo_board::compose), but not its marks, as a ring and its caption above it
+/// reach over the box's name; and the box's name (`{id}|{name}`). A formula that left no ink is not one: its box is
+/// chosen as before. A formula of a list, or a box's second, has a row and a target of its own already, and the box's
+/// own target still takes in the whole box, its name and the formula too. Only these few lines are kept.
+fn boxed_formulas(graph: &Graph, pieces: &[alcyo_board::compose::Piece]) -> Vec<BoxedFormula> {
+    graph
+        .nodes
+        .iter()
+        .filter(|n| alcyo_board::board_layout::formula_in_box(graph, n))
+        .filter_map(|n| {
+            let host = graph.nodes.iter().find(|h| n.parent.as_deref() == Some(h.id.as_str()))?;
+            let words = format!("{}|{}", n.id, alcyo_board::formula::shown(&n.label));
+            let drawn_over = |seed: &str| seed.strip_prefix(words.as_str()).and_then(|rest| rest.strip_prefix("|f")).is_some_and(|a| !a.is_empty() && a.bytes().all(|b| b.is_ascii_digit()));
+            let formula = written(pieces, &n.id, |seed| seed == words || drawn_over(seed))?;
+            let name = format!("{}|{}", host.id, host.label);
+            let name = written(pieces, &host.id, |seed| seed == name);
+            Some(BoxedFormula { words: formula, host: host.id.clone(), name })
+        })
+        .collect()
+}
+
+/// Where what can be chosen by `id` lies: its target, or the ink of a formula written in a flow box.
+fn chosen_area<'a>(targets: &'a [Rect], formulas: &'a [BoxedFormula], id: &str) -> Option<&'a Rect> {
+    targets.iter().find(|t| t.id == id).or_else(|| formulas.iter().map(|f| &f.words.at).find(|f| f.id == id))
+}
+
+/// The outline round what a click chose, in board units, while its toolbar is open on the desktop (`shown`: on the
+/// desktop and editable, as the toolbar is) and nothing is circled or being circled: just outside `area`, the formula
+/// in a box alone or the box whole, so what the bin removes is seen before it is. Gone with the choice.
+fn chosen_outline(shown: bool, circling: bool, circled: bool, area: Option<&Rect>) -> Option<[f32; 4]> {
+    const OUT: f64 = 3.0;
+    let t = area.filter(|_| shown && !circling && !circled)?;
+    Some([(t.x - OUT) as f32, (t.y - OUT) as f32, (t.w + 2.0 * OUT) as f32, (t.h + 2.0 * OUT) as f32])
+}
+
+fn inside_rect(r: &Rect, x: f64, y: f64) -> bool {
+    x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
+}
+
+/// What a click at (`x`, `y`) on the board chooses: the formula written in a flow box where its own words are, and only
+/// when the box is what lies there; anything else as [`target_at`] finds it, the box for its name or its blank.
+/// Before, the box was chosen over its formula, and editing or deleting it changed the box. Where the name's ink and
+/// the formula's come close (a letter's tail over a box drawn round a number: no margin between them keeps them apart),
+/// the line the click is nearer to says which; as near to both, the box, as before.
+fn pick_at(targets: &[Rect], formulas: &[BoxedFormula], x: f64, y: f64) -> Option<String> {
+    let under = target_at(targets, x, y)?;
+    let formula = formulas.iter().find(|f| f.host == under.id && inside_rect(&f.words.at, x, y)).filter(|f| match &f.name {
+        Some(name) if inside_rect(&name.at, x, y) => f.words.distance(x, y) < name.distance(x, y),
+        _ => true,
+    });
+    Some(formula.map_or(&under.id, |f| &f.words.at.id).clone())
+}
+
+/// What a circle takes in (`inside`, a point in it), in the board's order: what has its middle in it, as ever. A flow
+/// box with a formula written in it is taken once, as the box, when the middle of its name is in the circle (where it
+/// is written; else halfway between the box's top and the formula's words), however tight round the name, or round
+/// the whole box, with the formula in it; it is the formula when the formula's middle is in it and the name's is not;
+/// and the box, as before, when only the box's middle is.
+fn circled_ids(targets: &[Rect], formulas: &[BoxedFormula], inside: impl Fn([f32; 2]) -> bool) -> Vec<String> {
+    let middle = |t: &Rect| [(t.x + t.w / 2.0) as f32, (t.y + t.h / 2.0) as f32];
+    let mut out = vec![];
+    for t in targets {
+        let taken = match formulas.iter().find(|f| f.host == t.id) {
+            None => inside(middle(t)).then_some(&t.id),
+            Some(f) => {
+                let name = f.name.as_ref().map_or([(t.x + t.w / 2.0) as f32, ((t.y + f.words.at.y) / 2.0) as f32], Written::middle);
+                if inside(name) {
+                    Some(&t.id)
+                } else if inside(f.words.middle()) {
+                    Some(&f.words.at.id)
+                } else {
+                    inside(middle(t)).then_some(&t.id)
+                }
+            }
+        };
+        out.extend(taken.cloned());
+    }
+    out
+}
+
 /// Whether a closed shape holds a point, by counting crossings.
 fn encloses(shape: &[[f32; 2]], p: [f32; 2]) -> bool {
     let mut inside = false;
@@ -1307,6 +1547,7 @@ impl Ink {
         self.newest.take();
         self.clips = layout.clips.iter().filter_map(|r| Some((r.clone(), graph.nodes.iter().find(|n| n.id == r.id)?.clip()?))).collect();
         self.ink_boxes = ink_boxes(&pieces);
+        self.formulas = boxed_formulas(graph, &pieces);
         if let Some(id) = &self.selected {
             if !graph.nodes.iter().any(|n| &n.id == id) {
                 self.selected = None;
@@ -1480,7 +1721,7 @@ impl Ink {
         let v = self.shown();
         let x = v.x + (f32::from(at.x) - f32::from(self.canvas.origin.x)) / v.k;
         let y = v.y + (f32::from(at.y) - f32::from(self.canvas.origin.y)) / v.k;
-        self.selected = target_at(&self.targets, f64::from(x), f64::from(y)).map(|t| t.id.clone());
+        self.selected = pick_at(&self.targets, &self.formulas, f64::from(x), f64::from(y));
         self.selected_at = self.selected.as_ref().map(|_| (f64::from(x), f64::from(y)));
         self.mark_unit = MarkUnit::Block;
     }
@@ -1508,6 +1749,7 @@ impl Ink {
             if ipad_circle_edit::circle_starts_afresh(crate::platform::ipad_layout(), self.adding) {
                 self.loops.clear();
                 self.pointed.clear();
+                self.circled_cut = 0;
                 self.circle_round += 1;
             }
             self.drawing = Some(vec![start]);
@@ -1588,14 +1830,14 @@ impl Ink {
         // Adding ends here, whatever the circle took in: the card is back, with all of it.
         let adding = std::mem::take(&mut self.adding);
         let Some(shape) = self.drawing.take().filter(|s| s.len() >= 3) else { return };
-        let inside: Vec<String> = self.targets.iter().filter(|t| encloses(&shape, [(t.x + t.w / 2.0) as f32, (t.y + t.h / 2.0) as f32])).map(|t| t.id.clone()).collect();
+        let inside = circled_ids(&self.targets, &self.formulas, |p| encloses(&shape, p));
         if !ipad_circle_edit::take_in(&mut self.pointed, inside, adding) {
             return;
         }
         // On the desktop the next line points at what is circled, and a line points at eight at most: the latest are
         // kept. On the iPad the card acts on what is circled itself, so all of it is kept; only what goes to the model
         // is held to eight, and asking it with more is refused, never cut short (`ipad_circle_edit::model_may_take`).
-        ipad_circle_edit::keep_circled(&mut self.pointed, crate::platform::ipad_layout());
+        self.circled_cut += ipad_circle_edit::keep_circled(&mut self.pointed, crate::platform::ipad_layout());
         self.loops.push(shape);
         self.circle_round += 1;
         self.closed_at = Some(Instant::now());
@@ -1655,13 +1897,19 @@ impl Ink {
         self.loops.clear();
         self.drawing = None;
         self.pointed.clear();
+        self.circled_cut = 0;
+    }
+
+    /// Where what can be chosen by `id` lies ([`chosen_area`]).
+    fn target_of(&self, id: &str) -> Option<&Rect> {
+        chosen_area(&self.targets, &self.formulas, id)
     }
 
     /// Where the toolbar goes, in canvas pixels: under the selection, kept inside the canvas and above `below`, where
     /// what lies over the board's foot begins this frame ([`Workbench::board_covered_from`]).
     fn toolbar_at(&self, below: f32) -> Option<(f32, f32)> {
         let id = self.selected.as_ref()?;
-        let t = self.targets.iter().find(|t| &t.id == id)?;
+        let t = self.target_of(id)?;
         let v = self.shown();
         let (w, h) = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
         let x = (t.x as f32 - v.x) * v.k;
@@ -1732,6 +1980,7 @@ impl Ink {
         self.drawn.clear();
         self.timings.clear();
         self.targets.clear();
+        self.formulas.clear();
         self.newest.take();
         self.laid = None;
         self.live = 0.0;
@@ -1745,6 +1994,7 @@ impl Ink {
         self.view = None;
         self.reading = false;
         self.overview = false;
+        self.resume = None;
         self.opened = true;
         // What was found on the board before is not looked for on this one.
         self.sought = None;
@@ -1884,10 +2134,12 @@ impl Ink {
         self.view = view;
     }
 
-    /// A meeting just opened, its canvas now sized: a long board (whole below [`READABLE_ZOOM`]) is read where it was
-    /// last written rather than shown whole at 7% (a 40-minute meeting, 273 nodes, 2026-12-18). Not once the view was
-    /// moved or the whole board asked for, nor in a replay, on an imported page or on the iPad ([`Ink::auto_reads`]).
-    fn read_opened(&mut self) {
+    /// A meeting just opened, its canvas now sized: a long board (whole below [`READABLE_ZOOM`]) is not shown whole at 7%
+    /// (a 40-minute meeting, 273 nodes, 2026-12-18). While someone talks (`live`) it is read where it was last written;
+    /// otherwise from its start ([`opening_view`]), and what was last written stays the way back to the latest. Not once
+    /// the view was moved or the whole board asked for, nor in a replay, on an imported page or on the iPad
+    /// ([`Ink::auto_reads`]).
+    fn read_opened(&mut self, live: bool) {
         if !self.opened || f32::from(self.canvas.size.width) < 1.0 || f32::from(self.canvas.size.height) < 1.0 {
             return;
         }
@@ -1896,7 +2148,12 @@ impl Ink {
             return;
         }
         let newest = self.graph.as_ref().and_then(|g| newest_area(g, &self.targets));
-        self.view = latest_view(self.auto_reads(), self.fit().k, newest.as_ref(), self.free());
+        let e = &self.extent;
+        self.view = if live || e.x1 <= e.x0 || e.y1 <= e.y0 {
+            latest_view(self.auto_reads(), self.fit().k, newest.as_ref(), self.free())
+        } else {
+            opening_view([e.x0 as f32, e.y0 as f32, e.x1 as f32, e.y1 as f32], self.fit().k, self.free()).filter(|_| self.auto_reads())
+        };
         self.changed = newest;
     }
 
@@ -2022,13 +2279,34 @@ impl Ink {
         self.zoomed_at = Instant::now();
     }
 
-    /// The whole board, however small, until the user moves the view (Fit, Ctrl+0).
+    /// The whole board, however small, until the user moves the view (Fit, Ctrl+0). The view it was asked from is kept
+    /// to go back to ([`Ink::resume_reading`]).
     fn show_whole(&mut self) {
+        if let Some(view) = self.view {
+            self.resume = Some(view);
+        }
         self.glide_from_here();
         self.reading = false;
         self.overview = true;
         self.view = None;
         self.zoomed_at = Instant::now();
+    }
+
+    /// The view to go back to reading at, while the whole board is shown as asked: none once the view was moved.
+    fn resumable(&self) -> Option<View> {
+        self.resume.filter(|_| self.overview && self.view.is_none())
+    }
+
+    /// Back to the view the whole board was asked from, as if moved there by hand: new ink does not take it away at once.
+    fn resume_reading(&mut self) {
+        let Some(view) = self.resumable() else { return };
+        self.glide_from_here();
+        self.view = Some(view);
+        self.resume = None;
+        self.overview = false;
+        self.reading = true;
+        self.zoomed_at = Instant::now();
+        self.touched = Instant::now();
     }
 
     /// The board area visible now.
@@ -2411,6 +2689,9 @@ struct MeetingSearch {
     /// A question has been asked and its answer has not come back yet.
     asking: bool,
     hits: Vec<alcyo_search::service::Found>,
+    /// The hits shown were found while meetings were still being indexed, so may miss some: asked again once, when
+    /// that round ends (`ask_again_once_indexed`).
+    found_early: bool,
     /// Meetings saved since they were last indexed, with when. Each is indexed again a while after its last
     /// save, and never while listening.
     saved: HashMap<String, Instant>,
@@ -3333,6 +3614,8 @@ struct Workbench {
     ground: crate::ground::Shared,
     /// The sidebar brought out over a narrow window, where it otherwise gives its room to the board.
     sidebar_narrow: bool,
+    /// Every template shown on the Meetings page where they are compact and would be cut short; until the app quits.
+    templates_all: bool,
     /// Where on the map the pointer took hold of it, from the map's corner, so it does not jump under the pointer.
     map_grab: Point<Pixels>,
     /// The map was dragged somewhere new, which is written down once it is let go.
@@ -3689,6 +3972,19 @@ fn said_line(lines: &[serde_json::Value], first: usize, last: usize, query: &str
         .or_else(|| find(&now, &any))
         .or_else(|| find(&heard, &any))
         .or(there.first().map(|(i, _)| *i))
+}
+
+/// Whether an answer from the search worker, which answers in order, came while a round of indexing was still under
+/// way (or the first build had not begun its count): found from part of the meetings.
+fn found_early(indexing: Option<(usize, usize)>, building: Option<usize>) -> bool {
+    indexing.is_some() || building.is_some()
+}
+
+/// A round of indexing has just ended: whether the words in the search box are asked again. Only when what is shown
+/// was found early, the words are still there to ask (two characters or more), and no question for them is already
+/// on its way or waiting for typing to pause; it then answers after the round, so is not asked again.
+fn ask_again_once_indexed(found_early: bool, asked: &str, typing: bool, asking: bool) -> bool {
+    found_early && !typing && !asking && asked.chars().count() >= 2
 }
 
 /// The search box's words changed to `text`: they are asked for (once typing pauses), what was found for the old
@@ -4054,11 +4350,16 @@ fn read_import(source: ImportSource, vision: Option<Vision>, library: &std::path
 /// whatever the language, and it is what tells a meeting that names itself from its board apart, so only the
 /// showing of it follows the interface's language.
 pub(crate) fn shown_title(title: &str) -> String {
-    if title.trim().is_empty() || title == alcyo_meetings::UNTITLED {
+    if is_untitled(title) {
         t("quick-action-untitled").to_string()
     } else {
         title.to_string()
     }
+}
+
+/// Whether a meeting's title is that of one no one has named ([`shown_title`]).
+fn is_untitled(title: &str) -> bool {
+    title.trim().is_empty() || title == alcyo_meetings::UNTITLED
 }
 
 /// The title typed over a meeting's `current` one, to keep: none when it is empty, the same, or the untitled name
@@ -6485,7 +6786,7 @@ impl Workbench {
         let missing = alcyo_search::service::unindexed(data, &all);
         let building = (missing > 0 && missing * 2 >= all.len()).then_some(all.len());
         let _ = jobs.send(alcyo_search::service::Job::Index(all));
-        self.search = Some(MeetingSearch { jobs, events, indexing: None, building, held: false, asked: String::new(), typed_at: None, ticket: 0, asking: false, hits: vec![], saved: HashMap::new(), error: None, _guard: guard });
+        self.search = Some(MeetingSearch { jobs, events, indexing: None, building, held: false, asked: String::new(), typed_at: None, ticket: 0, asking: false, hits: vec![], found_early: false, saved: HashMap::new(), error: None, _guard: guard });
     }
 
     /// Whether search by meaning can run here now, or why meetings are searched by their words instead.
@@ -6530,6 +6831,7 @@ impl Workbench {
             self.start_search();
         }
         let Some(search) = &mut self.search else { return };
+        let mut round_ended = false;
         while let Ok(event) = search.events.try_recv() {
             *changed = true;
             match event {
@@ -6537,6 +6839,7 @@ impl Workbench {
                     search.indexing = (done < total).then_some((done, total));
                     if search.indexing.is_none() {
                         search.building = None;
+                        round_ended = true;
                     }
                 }
                 SearchEvent::Indexed { .. } => {}
@@ -6545,15 +6848,27 @@ impl Workbench {
                         search.hits = hits;
                         search.asking = false;
                         search.error = None;
+                        // The worker answers in order: before the round's end has come, it answered from part of it.
+                        search.found_early = found_early(search.indexing, search.building);
                     }
                 }
                 SearchEvent::Failed(error) => {
                     search.indexing = None;
                     search.building = None;
                     search.asking = false;
+                    search.found_early = false;
                     search.error = Some(error);
                 }
             }
+        }
+        // Found before the meetings were all indexed: the same words asked again, once, now they are. A new ticket, so
+        // the earlier answer is not taken for this one, and no hits meanwhile, so Return waits for it (`return_opens`).
+        if round_ended && ask_again_once_indexed(search.found_early, &search.asked, search.typed_at.is_some(), search.asking) {
+            search.found_early = false;
+            search.hits.clear();
+            search.ticket += 1;
+            search.asking = true;
+            let _ = search.jobs.send(Job::Find { text: search.asked.clone(), meetings: library.clone(), limit: 8, ticket: search.ticket });
         }
         // Indexing waits while listening, and goes on from where it stopped once listening stops.
         if search.held != listening {
@@ -6788,7 +7103,7 @@ impl Workbench {
         let id = self.live.id().to_string();
         let now = chrono::Local::now().timestamp_millis() as f64;
         let lines = self.live.lines.iter().filter(|l| !l["manual"].as_bool().unwrap_or(false) && !alcyo_meetings::is_gone(l)).count();
-        let entry = Info { id: id.clone(), title: self.live.title().to_string(), created_at: self.live.created_at().unwrap_or(now), updated_at: now, lines, pages: self.live.pages(), speakers: alcyo_meetings::speakers_of(&self.live.lines), read_error: None, import_failed: alcyo_meetings::import_failure(&self.live.import_info(), &self.live.lines) };
+        let entry = Info { id: id.clone(), title: self.live.title().to_string(), created_at: self.live.created_at().unwrap_or(now), updated_at: now, lines, pages: self.live.pages(), speakers: alcyo_meetings::speakers_of(&self.live.lines), read_error: None, import_failed: alcyo_meetings::import_failure(&self.live.import_info(), &self.live.lines), sound_secs: self.live.recorded_secs() };
         self.library.retain(|m| m.id != id);
         self.library.insert(0, entry);
     }
@@ -8527,6 +8842,37 @@ impl Workbench {
             cx.notify();
             return;
         }
+        // On the desktop, what is over the page takes its keys first ([`desk_over`]): the new meeting's dialog all of
+        // them, Escape as its ×, none reaching the page or a field under it; an open menu (Import on the Meetings page
+        // or the sidebar) Escape alone, which puts it away and leaves the page, its search and selection, as they were;
+        // so the voice packs' popover from the sidebar, while it is drawn.
+        let bare = { let m = &event.keystroke.modifiers; !(m.control || m.platform || m.alt || m.shift) };
+        let packs = self.packs_popover_up() && self.sidebar_shown(window);
+        match desk_over(crate::platform::ipad_layout(), self.who_on_top(), self.ipad.menu.is_some(), packs, event.keystroke.key == "escape" && bare) {
+            DeskOver::WhoClose => {
+                self.people.who = None;
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
+            DeskOver::WhoHolds => {
+                cx.stop_propagation();
+                return;
+            }
+            DeskOver::MenuClose => {
+                self.ipad.menu = None;
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
+            DeskOver::PacksClose => {
+                self.packs.details = false;
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
+            DeskOver::Nothing => {}
+        }
         // The pen rail's popover, or its eyedropper, goes first.
         if event.keystroke.key == "escape" && (self.ipad.rail.pop.is_some() || self.ipad.rail.eyedropper) {
             self.ipad.rail.pop = None;
@@ -8567,6 +8913,20 @@ impl Workbench {
             window.focus(&self.focus, cx);
             cx.notify();
             return;
+        }
+        // The line being typed, still empty, lets the search's keys through (Ctrl+K, ⌘K, or what they were changed to)
+        // as the board would, the old words chosen to type over: a note just sent leaves it empty and holding the keys.
+        if !self.focus.is_focused(window) && self.keys.action(&pressed) == Some(Action::Search) {
+            use gpui_kit::EntityInputHandler as _;
+            let line_held = gpui_kit::Focusable::focus_handle(self.input.read(cx), cx).is_focused(window);
+            let line_empty = self.input.read(cx).value().trim().is_empty();
+            let composing = line_held && self.input.update(cx, |state, cx| state.marked_text_range(window, cx).is_some());
+            let over = self.ipad.menu.is_some() || packs || self.shortcuts_shown || self.replay.is_some() || self.confirm_delete.is_some();
+            if search_from_empty_line(crate::platform::ipad_layout(), pressed.command, line_held, line_empty, composing, over) {
+                self.search_meetings(window, cx);
+                cx.stop_propagation();
+                return;
+            }
         }
         // Text fields keep their own undo.
         if !self.focus.is_focused(window) {
@@ -8650,6 +9010,11 @@ impl Workbench {
             Action::Tidy if self.editable() => self.tidy(cx),
             Action::ZoomIn => self.zoom_by(ZOOM_STEP, cx),
             Action::ZoomOut => self.zoom_by(1.0 / ZOOM_STEP, cx),
+            // Asked again over the whole board it showed, Fit goes back to where it was asked from (the desktop).
+            Action::Fit if !crate::platform::ipad_layout() && self.ink.borrow().resumable().is_some() => {
+                self.ink.borrow_mut().resume_reading();
+                cx.notify();
+            }
             Action::Fit => self.fit_board(cx),
             Action::Map => self.toggle_map(cx),
             Action::Replay => self.start_replay(window, cx),
@@ -8814,6 +9179,39 @@ impl Workbench {
         cx.notify();
     }
 
+    /// How far the board is zoomed, as a button that shows what it does: it fits the whole board, and once it has, it
+    /// is held down and goes back to where the board was being read. In the zoom's float, or alone where that has no room.
+    fn zoom_figure(&self, zoom: f32, resumable: bool, cx: &mut Context<Self>) -> gpui_kit::Stateful<gpui_kit::Div> {
+        div()
+            .id("zoom")
+            .w(px(48.))
+            .h(px(24.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(3.))
+            .rounded(px(2.))
+            .cursor_pointer()
+            .font_family(theme::MONO)
+            .text_meta()
+            .map(|d| if resumable { d.bg(rgb(pal().selected)).text_color(rgb(pal().text)) } else { d.text_color(rgb(pal().muted)) })
+            .hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+            .tooltip({
+                let tip = self.keys.tip(Action::Fit, if resumable { t("back-to-reading") } else { t("fit-the-board") });
+                move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if resumable {
+                    this.ink.borrow_mut().resume_reading();
+                    cx.notify();
+                } else {
+                    this.fit_board(cx);
+                }
+            }))
+            .child(icon("size").size(px(9.)).flex_none())
+            .child(format!("{:.0}%", zoom * 100.0))
+    }
+
     fn fit_board(&mut self, cx: &mut Context<Self>) {
         self.ink.borrow_mut().show_whole();
         cx.notify();
@@ -8825,20 +9223,29 @@ impl Workbench {
         if crate::platform::ipad_layout() {
             return self.ipad_sidebar_shown();
         }
-        if f32::from(window.viewport_size().width) >= SIDEBAR_FROM { !self.form.saved.sidebar_hidden } else { self.sidebar_narrow }
+        sidebar_out(f32::from(window.viewport_size().width), self.form.saved.sidebar_hidden, self.sidebar_crowds(), self.sidebar_narrow)
+    }
+
+    /// Whether the sidebar would crowd the board: the panel beside the board is open over a meeting.
+    fn sidebar_crowds(&self) -> bool {
+        self.panel.beside_board() && self.side_shown()
     }
 
     /// Put the sidebar away or bring it back. In a window with room for it, the choice is remembered.
     fn toggle_sidebar(&mut self, window: &Window, cx: &mut Context<Self>) {
         if crate::platform::ipad_layout() {
             self.ipad_toggle_sidebar();
-        } else if f32::from(window.viewport_size().width) >= SIDEBAR_FROM {
-            self.form.saved.sidebar_hidden = !self.form.saved.sidebar_hidden;
+        } else {
+            let (hidden, asked) = sidebar_toggled(f32::from(window.viewport_size().width), self.sidebar_crowds(), self.form.saved.sidebar_hidden, self.sidebar_narrow);
+            self.sidebar_narrow = asked;
+            if hidden == self.form.saved.sidebar_hidden {
+                cx.notify();
+                return;
+            }
+            self.form.saved.sidebar_hidden = hidden;
             if let Err(e) = self.form.saved.save() {
                 self.form.note = Some(format!("{e:#}"));
             }
-        } else {
-            self.sidebar_narrow = !self.sidebar_narrow;
         }
         cx.notify();
     }
@@ -8913,12 +9320,19 @@ impl Workbench {
         cx.notify();
     }
 
-    /// The meetings page, with its search box ready to type in.
+    /// The meetings page, with its search box ready to type in. Back on it from elsewhere on the desktop, the query
+    /// asked last is kept and selected, so what is typed takes its place rather than going on from its end.
     fn search_meetings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.panel != Panel::Library {
+        let back = self.panel != Panel::Library;
+        if back {
             self.toggle_panel(Panel::Library, cx);
         }
-        self.library_query.update(cx, |state, cx| state.focus(window, cx));
+        self.library_query.update(cx, |state, cx| {
+            state.focus(window, cx);
+            if back && !crate::platform::ipad_layout() {
+                state.select_all(window, cx);
+            }
+        });
         cx.notify();
     }
 
@@ -8936,7 +9350,8 @@ impl Workbench {
         let Some(store) = &self.store else { return };
         match store.delete(id) {
             Ok(()) => {
-                let title = self.library.iter().find(|m| m.id == id).map(|m| m.title.clone()).unwrap_or_default();
+                // As it was shown, for the note saying it went.
+                let title = shown_title(self.library.iter().find(|m| m.id == id).map_or("", |m| m.title.as_str()));
                 self.library.retain(|m| m.id != id);
                 if self.pinned.iter().any(|p| p == id) {
                     let _ = store.set_pinned(id, false);
@@ -9553,12 +9968,13 @@ impl Workbench {
         let _ = self.pipeline.said.send(Said { id: Some(id), line, ended: sentence.ended, asr_ms: Some(sentence.asr_ms), meeting, renames, span: Some((sentence.start, sentence.start + sentence.seconds)) });
     }
 
-    /// On the desktop, what is circled goes with the next line, spoken or typed, and the circles go away. On the iPad
+    /// On the desktop, what is circled goes with the next line, spoken or typed, and the circles go away; not while
+    /// a request is typed or one topic named over it, which keep it and point the line at nothing. On the iPad
     /// the circle is its card's alone: a line of the meeting, heard or typed beside the transcript, points at
     /// nothing and leaves the circle, and a request being typed over it, as they were. What is said or typed as the
     /// circle's own command goes by its own way (`lasso_heard`, `send_circle_edit`).
     fn take_pointing(&mut self) -> Vec<String> {
-        if !ipad_circle_edit::line_takes_circle(crate::platform::ipad_layout()) {
+        if !ipad_circle_edit::line_takes_circle(crate::platform::ipad_layout(), self.circle_edit.is_some() || self.join.is_some()) {
             return vec![];
         }
         let mut ink = self.ink.borrow_mut();
@@ -10188,9 +10604,9 @@ impl Workbench {
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap_2()
-                .h(px(30.))
-                .px_2()
+                .gap(px(10.))
+                .h(px(SIDE_ROW_H))
+                .px(px(10.))
                 .rounded(px(2.))
                 .cursor_pointer()
                 .text_ui()
@@ -10205,9 +10621,9 @@ impl Workbench {
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap_2()
-                .h(px(30.))
-                .px_2()
+                .gap(px(10.))
+                .h(px(SIDE_ROW_H))
+                .px(px(10.))
                 .rounded(px(2.))
                 .border_1()
                 .border_color(gpui_kit::transparent_black())
@@ -10237,9 +10653,9 @@ impl Workbench {
                 .flex_none()
                 .items_center()
                 .gap(px(theme::space::XS))
-                .px_2()
-                .pt_4()
-                .pb_1()
+                .px(px(10.))
+                .pt_5()
+                .pb(px(6.))
                 .cursor_pointer()
                 .font_family(theme::MONO)
                 .text_label()
@@ -10288,8 +10704,8 @@ impl Workbench {
                 .flex_none()
                 .items_center()
                 .gap_2()
-                .h(px(30.))
-                .px_2()
+                .h(px(SIDE_ROW_H))
+                .px(px(10.))
                 .rounded(px(2.))
                 .border_1()
                 .border_color(gpui_kit::transparent_black())
@@ -10355,7 +10771,7 @@ impl Workbench {
         let in_list = !page_open && rows_lit;
         let lit_shown = page_open || in_list;
         let (top, row) = self.side_sheet.get();
-        let visible = |row: f32| !in_list || self.side_list.get().is_some_and(|(from, to)| row >= from - 0.5 && row + 30. <= to + 0.5);
+        let visible = |row: f32| !in_list || self.side_list.get().is_some_and(|(from, to)| row >= from - 0.5 && row + SIDE_ROW_H <= to + 0.5);
         let selected_at = match (top, row) {
             (Some(top), Some(row)) if lit_shown && visible(row) => Some(row - top),
             _ => None,
@@ -10374,7 +10790,7 @@ impl Workbench {
                         .absolute()
                         .left(px(8.))
                         .right(px(8.))
-                        .h(px(30.))
+                        .h(px(SIDE_ROW_H))
                         .rounded(px(2.))
                         .border_1()
                         .border_color(rgb(pal().raised_line))
@@ -10402,8 +10818,8 @@ impl Workbench {
                     // not need the one solid fill, which belongs to listening.
                     .child(match self.store {
                         Some(_) => fade(
-                            nav("side-new", "plus", t("new-meeting"), false, None)
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            nav("side-new", "plus", t("new-meeting"), false, self.keys.label(Action::NewMeeting))
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                 .tooltip({
                                     let tip = self.keys.tip(Action::NewMeeting, t("new-meeting"));
                                     move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
@@ -10422,7 +10838,8 @@ impl Workbench {
                     })
                     .child(fade(nav("side-search", "search", t("search"), false, self.keys.label(Action::Search)).on_click(cx.listener(|this, _, window, cx| this.search_meetings(window, cx))), "side-search", false))
                     .child(fade(nav("side-all", "folder-open", t("all-meetings"), self.panel == Panel::Library, (!self.library.is_empty()).then(|| self.library.len().to_string())).on_click(cx.listener(|this, _, _, cx| this.toggle_panel(Panel::Library, cx))), "side-all", self.panel == Panel::Library))
-                    .child(import_item),
+                    .child(import_item)
+                    .child(div().mt_2().mx(px(10.)).h(px(1.)).bg(rgb(pal().line))),
             )
             .child(
                 div().flex_1().min_h_0().relative().flex().flex_col().child(
@@ -10456,8 +10873,8 @@ impl Workbench {
                             div()
                                 .id("side-more")
                                 .mt_1()
-                                .px_2()
-                                .h(px(30.))
+                                .px(px(10.))
+                                .h(px(SIDE_ROW_H))
                                 .flex()
                                 .flex_none()
                                 .items_center()
@@ -10591,6 +11008,91 @@ impl Workbench {
         }
     }
 
+    /// What the desktop's board shows for a meeting that kept only sound ([`sound_only`]): that it is a recording, how
+    /// long once that is sure (at least the replay's least, as noted with it), and a click away, its replay and its WAV,
+    /// made from the export panel; or why the WAV cannot be had yet. Kept above the tools along the bottom, scrolled when the board is short, and as
+    /// narrow as the board needs. Only the card takes the pointer: the board around it is the board.
+    fn sound_only_card(&self, cx: &mut Context<Self>) -> gpui_kit::Stateful<gpui_kit::Div> {
+        let secs = self.live.recorded_secs();
+        let sure = self.live.has_recording();
+        let wav_blocked = self.wav_blocked();
+        let busy = self.exporting.is_some();
+        div()
+            .id("sound-only-area")
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .bottom(px(TOOLS_H + TOOLS_GAP))
+            .flex()
+            .flex_col()
+            .items_center()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .id("sound-only")
+                    .occlude()
+                    .flex_none()
+                    .my_auto()
+                    .w(px(WELCOME_W * 0.75))
+                    .max_w(gpui_kit::relative(0.92))
+                    .flex()
+                    .flex_col()
+                    .gap(px(theme::space::M))
+                    .p(px(theme::space::L))
+                    .rounded(px(2.))
+                    .border_1()
+                    .border_color(rgb(pal().line))
+                    .bg(rgb(pal().surface))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .min_w_0()
+                            .child(icon("volume").size(px(14.)).flex_none())
+                            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_title().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(t("recording-wav")))
+                            .when(sure, |d| d.child(div().flex_none().font_family(theme::MONO).text_ui().text_color(rgb(pal().muted)).child(clock(secs * 1000.0)))),
+                    )
+                    .child(div().text_small().text_color(rgb(pal().muted)).child(wav_blocked.unwrap_or(t("exp-wav-short"))))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                Quiet::new("sound-only-replay")
+                                    .solid()
+                                    .h(px(32.))
+                                    .icon("play", 12.)
+                                    .label(t("replay"))
+                                    .tooltip(self.keys.tip(Action::Replay, t("replay")))
+                                    .disabled(!self.live.can_replay())
+                                    .on_click(cx.listener(|this, _, window, cx| this.start_replay(window, cx))),
+                            )
+                            .child(
+                                Quiet::new("sound-only-wav")
+                                    .outline()
+                                    .h(px(32.))
+                                    .icon("download", 12.)
+                                    .label(if busy { t("exporting") } else { t("export") })
+                                    // What it makes, in short: the whole of it, a long line, went past a small window.
+                                    // The export list says it in full, wrapped.
+                                    .tooltip(t("recording-wav"))
+                                    .disabled(wav_blocked.is_some() || busy)
+                                    // In the export panel, so what comes of it (saved, failed, a warning about the sound) is
+                                    // said where it always is.
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if this.panel != Panel::Export {
+                                            this.toggle_panel(Panel::Export, cx);
+                                        }
+                                        this.start_export(ExportKind::Wav, cx);
+                                    })),
+                            ),
+                    ),
+            )
+    }
+
     fn export_panel(&self, cx: &mut Context<Self>) -> gpui_kit::Stateful<gpui_kit::Div> {
         if crate::platform::ipad_layout() {
             return self.ipad_export_body(cx);
@@ -10627,6 +11129,9 @@ impl Workbench {
                 formats.insert(at, (ExportKind::Mp4, t("video-mp4-sound"), t("video-mp4-no-media-foundation"), false));
             }
         }
+        // What can be had first, in the order above, and what cannot after it, each saying why: a meeting that kept only
+        // sound shows its recording at the top, not under seven greyed rows.
+        formats.sort_by_key(|f| !f.3);
         let busy = self.exporting;
         let rows = formats.into_iter().enumerate().map(|(i, (kind, name, hint, available))| {
             let enabled = available && busy.is_none();
@@ -11307,6 +11812,13 @@ fn local_time(ms: f64) -> String {
     chrono::Local.timestamp_millis_opt(ms as i64).single().map_or(String::new(), |t| t.format("%Y-%m-%d %H:%M").to_string())
 }
 
+/// A button on the empty board's welcome keeps a press from the board under it. On the desktop the wheel over it goes
+/// on to the welcome, to scroll it: occluded, it went nowhere, and the templates under the fold could not be reached
+/// with the pointer on one (720 x 480). On the iPad, as it was.
+fn welcome_button(button: gpui_kit::Stateful<gpui_kit::Div>, ipad: bool) -> gpui_kit::Stateful<gpui_kit::Div> {
+    if ipad { button.occlude() } else { button.block_mouse_except_scroll() }
+}
+
 /// A template as a card: its name and how many topics, over a small sketch of the board it starts, each topic
 /// a column with its heading underlined and two items under it. The caller makes it do something.
 fn template_card(id: impl Into<gpui_kit::ElementId>, name: String, topics: &[String], w: f32) -> gpui_kit::Stateful<gpui_kit::Div> {
@@ -11364,6 +11876,270 @@ fn templates() -> Vec<(&'static str, Vec<String>)> {
         (t("stand-up"), topics(&["yesterday", "today", "blocked"])),
         (t("design-review"), topics(&["background", "options", "risks", "decision"])),
     ]
+}
+
+/// The Meetings page's column for the width the page is given: as wide as fits between its padding, at most
+/// [`LIBRARY_PAGE_W`].
+fn library_column(page_w: f32) -> f32 {
+    (page_w - 2.0 * LIBRARY_PAD).clamp(0.0, LIBRARY_PAGE_W)
+}
+
+/// How many template cards a row of the column holds: as many as fit at [`TEMPLATE_CARD_MIN`], one to four, and one
+/// fewer when that would leave a card alone on the last row (five in fours), so the rows look even.
+fn template_columns(column: f32, cards: usize) -> usize {
+    let gap = theme::space::M;
+    let fit = (((column + gap) / (TEMPLATE_CARD_MIN + gap)).floor() as usize).clamp(1, 4);
+    if cards > fit && fit > 2 && cards % fit == 1 { fit - 1 } else { fit }
+}
+
+/// Settings' column for the width its page is given (beside the sidebar, as the Meetings page): what is between its
+/// padding, at most [`LIBRARY_W`].
+fn settings_column(page_w: f32) -> f32 {
+    (page_w - 80.0).clamp(0.0, LIBRARY_W)
+}
+
+/// Whether the Meetings page's actions are named in full in a column this wide: Open folder in words and New meeting
+/// with its keys. Narrower than [`LIBRARY_COMPACT_W`] (720 × 480 with the sidebar out: 404), the folder is its icon
+/// and the keys go, both still in their tooltips.
+fn library_actions_named(column: f32) -> bool {
+    column >= LIBRARY_COMPACT_W
+}
+
+/// What sits over the desktop's window and takes a key first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum DeskOver {
+    /// The new meeting's dialog is closed, as by its ×: no meeting made, nothing heard.
+    WhoClose,
+    /// The new meeting's dialog keeps the key from everything under it.
+    WhoHolds,
+    /// The open menu is put away, and only it.
+    MenuClose,
+    /// The voice packs' popover from the sidebar is put away, and only it: the page under it stays.
+    PacksClose,
+    /// Nothing over the page: the key goes on as ever.
+    Nothing,
+}
+
+/// What a key does over the desktop's window (`escape`: Escape with no modifier): the new meeting's dialog, topmost
+/// (`who`), takes every key, Escape closing it; else an open menu takes Escape alone, else the voice packs' popover
+/// while it is drawn (`packs`). One at a time. On the iPad, as it was.
+fn desk_over(ipad: bool, who: bool, menu: bool, packs: bool, escape: bool) -> DeskOver {
+    match (ipad, who, menu, packs, escape) {
+        (true, ..) => DeskOver::Nothing,
+        (false, true, _, _, true) => DeskOver::WhoClose,
+        (false, true, _, _, false) => DeskOver::WhoHolds,
+        (false, false, true, _, true) => DeskOver::MenuClose,
+        (false, false, false, true, true) => DeskOver::PacksClose,
+        _ => DeskOver::Nothing,
+    }
+}
+
+/// Whether the search's keys, pressed in the line being typed on the desktop, go to the search as from the board: only
+/// with Ctrl or ⌘ held (a search changed to a letter alone types it), while that line holds the keys, is empty and
+/// has nothing being composed, and nothing is over the page. A line begun keeps them, as every other field does.
+fn search_from_empty_line(ipad: bool, command: bool, line_held: bool, line_empty: bool, composing: bool, over: bool) -> bool {
+    !ipad && command && line_held && line_empty && !composing && !over
+}
+
+/// Whether the Meetings page's list shows a meeting of this title for what is typed (`query`, trimmed and in lower
+/// case): every meeting while nothing is. One no one has named is found by the name it is shown by (`untitled`, in
+/// the interface's language) as well as by the English one its file keeps.
+fn title_holds(title: &str, query: &str, untitled: &str) -> bool {
+    query.is_empty() || title.to_lowercase().contains(query) || (is_untitled(title) && untitled.to_lowercase().contains(query))
+}
+
+/// The meeting Return in the Meetings page's search opens, of `titles` (id, title, readable): only when nothing else
+/// can be meant. Something typed, one title holding it, that meeting readable (an unreadable one cannot be opened
+/// by a click either; its title matched as the list matches it, [`title_holds`]), and what was said searched to the end (`said`, the meetings of the passages found; none
+/// while it is still asked, its index first built, or after it failed) finding nothing, or only that meeting.
+/// Else none, and Return does nothing, as before.
+fn return_opens<'a>(typed: &str, titles: impl IntoIterator<Item = (&'a str, &'a str, bool)>, said: Option<&[&str]>, untitled: &str) -> Option<&'a str> {
+    let query = typed.trim().to_lowercase();
+    let said = said.filter(|_| !query.is_empty())?;
+    let mut held = titles.into_iter().filter(|(_, title, _)| title_holds(title, &query, untitled));
+    match (held.next(), held.next()) {
+        (Some((id, _, true)), None) if said.iter().all(|meeting| *meeting == id) => Some(id),
+        _ => None,
+    }
+}
+
+/// Whether the Meetings page's search, which has the keys (`held`), is left behind on the desktop: the board back
+/// (`page`, beside it), the field drawn no more. Only that field: one that has the keys on the page, or any other,
+/// is left alone; the iPad's meetings keep theirs (home.rs).
+fn search_left_behind(ipad: bool, page: Panel, held: bool) -> bool {
+    !ipad && held && page.beside_board()
+}
+
+/// An import that failed as a whole, as the Meetings page and the meeting's own empty board say it: that it failed,
+/// and why with what to do where that is known (a recording that could not be read). `why` is kept short already
+/// (`alcyo_meetings::import_failure`), maybe empty.
+fn import_failed_words(why: &str) -> String {
+    if why.is_empty() {
+        t("lib-import-failed").to_string()
+    } else {
+        ta!("lib-import-failed-why", error = import_ui::import_error_shown(why))
+    }
+}
+
+/// What the desktop's empty board says in its headline's place when the meeting's import failed as a whole
+/// (`failure`, as `import_failure` gives it): opened, it showed the new meeting's welcome, and nothing of why it was
+/// empty. None on the iPad, as it was, and for any other meeting.
+fn welcome_import_failed(ipad: bool, failure: Option<&str>) -> Option<String> {
+    failure.filter(|_| !ipad).map(import_failed_words)
+}
+
+/// The Meetings page's width: the window less the sidebar when it is out. The page is laid over the meeting, the
+/// panel beside the board with it, so that panel takes nothing from it, whether it was left open or not.
+fn library_page_w(window_w: f32, sidebar_shown: bool) -> f32 {
+    window_w - if sidebar_shown { SIDEBAR_W } else { 0. }
+}
+
+/// How the templates show on the Meetings page.
+#[derive(Clone, Copy, Debug, PartialEq, Hash)]
+enum TemplateLook {
+    /// Cards with their topics.
+    Full,
+    /// Their names and how many topics alone, in at most `rows` rows unless all are asked for.
+    Compact { rows: usize },
+}
+
+/// How the templates show in a window `window_h` tall, `columns` to a row: as cards while there are no meetings, or
+/// while their rows leave [`MEETINGS_ROOM`] below them; else compact, in as many rows (one or two) as leave that room.
+fn template_look(window_h: f32, columns: usize, cards: usize, meetings: bool) -> TemplateLook {
+    let gap = theme::space::M;
+    let rows = cards.div_ceil(columns.max(1)) as f32;
+    if !meetings || TEMPLATES_TOP + rows * (TEMPLATE_CARD_H + gap) + MEETINGS_ROOM <= window_h {
+        return TemplateLook::Full;
+    }
+    let room = window_h - TEMPLATES_TOP - MEETINGS_ROOM + theme::space::S;
+    TemplateLook::Compact { rows: ((room / (TEMPLATE_CHIP_H + theme::space::S)).floor() as usize).clamp(1, 2) }
+}
+
+/// Of `cards` templates, how many are shown, and whether the button to show all (or fewer) is: compact and cut to its
+/// rows, the last place given to that button; every one, with it, once all are asked for.
+fn templates_shown(cards: usize, columns: usize, look: TemplateLook, all: bool) -> (usize, bool) {
+    match look {
+        TemplateLook::Full => (cards, false),
+        TemplateLook::Compact { rows } => {
+            let room = rows * columns.max(1);
+            if cards <= room {
+                (cards, false)
+            } else if all {
+                (cards, true)
+            } else {
+                (room - 1, true)
+            }
+        }
+    }
+}
+
+/// A meeting's row in the library is compact, without who was there, in a column narrower than this.
+fn library_compact(column: f32) -> bool {
+    column < LIBRARY_COMPACT_W
+}
+
+/// When a meeting in the library was last touched, as its group lets it be said: the time today and yesterday (groups
+/// 1 and 2), the date otherwise. `full` is [`local_time`]'s "YYYY-MM-DD HH:MM".
+fn library_when(full: &str, group: usize) -> String {
+    let mut parts = full.split(' ');
+    let (date, time) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+    if group == 1 || group == 2 { time.to_string() } else { date.to_string() }
+}
+
+/// What a library row says of a meeting that kept only sound: that it is a recording, and how long when that is sure
+/// (at least [`alcyo_meetings::MIN_RECORDING_SECS`], as replay asks), from the lengths noted with it.
+fn library_sound(secs: f64) -> String {
+    if secs >= alcyo_meetings::MIN_RECORDING_SECS {
+        format!("{} · {}", t("recording-wav"), clock(secs * 1000.0))
+    } else {
+        t("recording-wav").to_string()
+    }
+}
+
+/// The topics a template card lists, at most `max`, and how many more it has.
+fn template_lines(topics: &[String], max: usize) -> (&[String], usize) {
+    let shown = topics.len().min(max);
+    (&topics[..shown], topics.len() - shown)
+}
+
+/// A template on the Meetings page made compact: its name and how many topics, on one line.
+fn library_template_chip(id: impl Into<gpui_kit::ElementId>, name: String, topics: usize) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let p = pal();
+    div()
+        .id(id)
+        .w_full()
+        .h(px(TEMPLATE_CHIP_H))
+        .min_w_0()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_3()
+        .rounded(px(2.))
+        .border_1()
+        .border_color(rgb(p.line))
+        .bg(rgb(p.raised))
+        .cursor_pointer()
+        .hover(|d| d.border_color(rgb(pal().text)))
+        .active(|d| d.bg(rgb(pal().press)))
+        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_ui().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(name))
+        .child(div().flex_none().font_family(theme::MONO).text_meta().text_color(rgb(p.faint)).child(topics.to_string()))
+}
+
+/// A template on the Meetings page: its name underlined as a topic is on the board, and the topics it starts with,
+/// numbered, each on a line of its own; no sketch of lines that say nothing. The caller makes it do something.
+fn library_template_card(id: impl Into<gpui_kit::ElementId>, name: String, topics: &[String]) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let (shown, more) = template_lines(topics, 4);
+    let p = pal();
+    div()
+        .id(id)
+        .w_full()
+        .h_full()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(theme::space::M))
+        .p_4()
+        .rounded(px(2.))
+        .border_1()
+        .border_color(rgb(p.line))
+        .bg(rgb(p.raised))
+        .cursor_pointer()
+        .hover(|d| d.border_color(rgb(pal().text)))
+        .active(|d| d.bg(rgb(pal().press)))
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().text_ui().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(name))
+                        .child(div().h(px(1.5)).w_full().bg(rgb(p.text))),
+                )
+                .child(div().flex_none().font_family(theme::MONO).text_meta().text_color(rgb(p.faint)).child(topics.len().to_string())),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(theme::space::XS))
+                .children(shown.iter().enumerate().map(|(k, topic)| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_small()
+                        .child(div().w(px(14.)).flex_none().font_family(theme::MONO).text_meta().text_color(rgb(p.faint)).child(format!("{}.", k + 1)))
+                        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(rgb(p.muted)).child(topic.clone()))
+                }))
+                .when(more > 0, |d| d.child(div().pl(px(22.)).font_family(theme::MONO).text_meta().text_color(rgb(p.faint)).child(format!("+{more}")))),
+        )
 }
 
 /// A recorded sample replayed from its stored model output, with no model involved.
@@ -11465,6 +12241,16 @@ impl Render for Workbench {
         if let Some(ids) = self.join_asked.take().filter(|ids| *ids == self.ink.borrow().pointed) {
             self.open_join(ids, None, window, cx);
         }
+        // The new meeting's dialog over the desktop's window has the keys: none go to a field under it, as the
+        // Meetings page's search, where what is typed would land unseen.
+        if !crate::platform::ipad_layout() && self.who_on_top() && !self.focus.is_focused(window) {
+            window.focus(&self.focus, cx);
+        }
+        // The Meetings page's search left with the keys though the board is back (a meeting opened from its list,
+        // at once or once its last lines were heard): drawn no more, it would keep Ctrl+K and Ctrl+N from the board.
+        if search_left_behind(crate::platform::ipad_layout(), self.panel, gpui_kit::Focusable::focus_handle(self.library_query.read(cx), cx).is_focused(window)) {
+            window.focus(&self.focus, cx);
+        }
         let main = self.render_main(window, cx);
         // People and imports lay their dialogs, sheets and toasts over everything (round 8).
         let mut over = self.people_overlays(window, cx);
@@ -11485,10 +12271,10 @@ impl Render for Workbench {
 }
 
 impl Workbench {
-    fn library_list_intro(&self, query_empty: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        div().flex().flex_col()
+    fn library_list_intro(&self, query_empty: bool, columns: usize, look: TemplateLook, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        div().w_full().flex().flex_col()
             .when(self.store.is_none(), |d| {
-                d.child(div().p_2().text_ui().text_color(rgb(pal().faint)).child(t("this-is-a-sample-which")))
+                d.child(div().py_2().text_ui().text_color(rgb(pal().faint)).child(t("this-is-a-sample-which")))
             })
             .when(self.store.is_some() && query_empty, |d| {
                 let own: Vec<(String, Vec<String>, Option<usize>)> = templates()
@@ -11497,95 +12283,212 @@ impl Workbench {
                     .chain(self.form.saved.templates.iter().enumerate().map(|(i, (n, t))| (n.clone(), t.clone(), Some(i))))
                     .collect();
                 let has_topics = self.live.graph.nodes.iter().any(|n| n.kind == Kind::Topic);
-                let section = |name: &'static str| div().pt_2().pb_3().font_family(theme::MONO).text_label().text_color(rgb(pal().faint)).child(name.to_uppercase());
-                // Templates as cards, rows of three, or two when that leaves none alone; the page is at most
-                // LIBRARY_W wide.
-                let count = own.len() + usize::from(has_topics);
-                let per_row = if count % 4 != 1 || count < 4 { 4.0 } else { 3.0 };
-                let card_w = (LIBRARY_W - (per_row - 1.0) * 8.0) / per_row;
-                d.child(section(t("start-from-a-template")))
-                    .child(
-                        // A grid, so the cards fill the column edge to edge whatever its width.
-                        div()
-                            .grid()
-                            .grid_cols(per_row as u16)
-                            .gap_2()
-                            .pb_6()
-                            .children(own.into_iter().enumerate().map(|(i, (name, topics, saved))| {
-                                let tip = topics.join(" · ");
-                                let started = topics.clone();
-                                div()
-                                    .relative()
-                                    .group("template")
-                                    .child(
-                                        template_card(("template", i), name, &topics, card_w)
-                                            .w_full()
-                                            .h_full()
-                                            .relative()
-                                            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                                            .on_hover(cx.listener(move |this, over: &bool, _, cx| this.hover(gpui_kit::ElementId::NamedInteger("template".into(), i as u64), *over, cx)))
-                                            .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(started.clone(), cx)))
-                                            // Lifting off the page under the pointer: up a little, its shadow fading in.
-                                            .with_spring(("template-lift", i), SpringAnimation::new(motion::SNAP).to(self.hovered == Some(gpui_kit::ElementId::NamedInteger("template".into(), i as u64))), |d, t| {
-                                                d.top(px(-2. * t.0)).shadow(theme::shadow_at(theme::Lift::Float, t.0))
-                                            }),
-                                    )
-                                    // A template the user kept can be let go of, from its corner.
-                                    .when_some(saved, |d, index| {
-                                        d.child(
-                                            div()
-                                                .id(("forget-template", index))
-                                                .absolute()
-                                                .top(px(6.))
-                                                .right(px(6.))
-                                                .size(px(18.))
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .rounded_full()
-                                                .bg(rgb(pal().surface))
-                                                .opacity(0.)
-                                                .group_hover("template", |s| s.opacity(1.))
-                                                .cursor_pointer()
-                                                .child(icon("x").size(px(9.)).text_color(rgb(pal().muted)))
-                                                .tooltip(|window, cx| Tooltip::new(t("forget-this-template")).build(window, cx))
-                                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.forget_template(index, cx)
-                                                })),
-                                        )
-                                    })
-                            }))
-                            .when(has_topics, |d| {
-                                d.child(
-                                    div()
-                                        .id("save-template")
-                                        .w_full()
-                                        .min_h(px(92.))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .gap_2()
-                                        .rounded(px(3.))
-                                        .border_1()
-                                        .border_dashed()
-                                        .border_color(rgb(pal().faint))
-                                        .cursor_pointer()
-                                        .text_small()
-                                        .text_color(rgb(pal().muted))
-                                        .hover(|d| d.text_color(rgb(pal().text)).border_color(rgb(pal().text)))
-                                        .px_4()
-                                        .on_click(cx.listener(|this, _, _, cx| this.save_template(cx)))
-                                        .child(icon("plus").size(px(11.)).flex_none())
-                                        .child(div().min_w_0().text_center().child(t("keep-this-board-s-topics"))),
+                // The section's name, and keeping this board's topics as a template said beside it as a plain action:
+                // not a card among the templates, which it is not.
+                let heading = div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_4()
+                    .pt_4()
+                    .pb_3()
+                    .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_small().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(pal().muted)).child(t("start-from-a-template")))
+                    .when(has_topics, |d| {
+                        d.child(
+                            div()
+                                .id("save-template")
+                                .flex()
+                                .min_w_0()
+                                .items_center()
+                                .gap(px(6.))
+                                .h(px(24.))
+                                .px_2()
+                                .rounded(px(2.))
+                                .cursor_pointer()
+                                .text_small()
+                                .text_color(rgb(pal().muted))
+                                .hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                                .active(|d| d.bg(rgb(pal().press)))
+                                .on_click(cx.listener(|this, _, _, cx| this.save_template(cx)))
+                                .child(icon("plus").size(px(10.)).flex_none())
+                                .tooltip(|window, cx| Tooltip::new(t("keep-this-board-s-topics")).build(window, cx))
+                                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(t("keep-this-board-s-topics"))),
+                        )
+                    });
+                let total = own.len();
+                let (shown, toggle) = templates_shown(total, columns, look, self.templates_all);
+                let compact = matches!(look, TemplateLook::Compact { .. });
+                d.child(heading).child(
+                    // Cards of one width in even rows (`template_columns`), filling the column edge to edge.
+                    div()
+                        .w_full()
+                        .grid()
+                        .grid_cols(columns.max(1) as u16)
+                        .gap(px(if compact { theme::space::S } else { theme::space::M }))
+                        .pb_8()
+                        .children(own.into_iter().take(shown).enumerate().map(|(i, (name, topics, saved))| {
+                            let tip = topics.join(" · ");
+                            let started = topics.clone();
+                            // Compact: its name and how many topics, the topics themselves in its tooltip.
+                            let card = if compact { library_template_chip(("template", i), name, topics.len()) } else { library_template_card(("template", i), name, &topics) };
+                            div()
+                                .relative()
+                                .min_w_0()
+                                .group("template")
+                                .child(
+                                    card
+                                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                                        .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(started.clone(), cx))),
                                 )
-                            }),
-                    )
+                                // A template the user kept can be let go of, from its corner.
+                                .when_some(saved, |d, index| {
+                                    d.child(
+                                        div()
+                                            .id(("forget-template", index))
+                                            .absolute()
+                                            .top(px(if compact { (TEMPLATE_CHIP_H - 18.0) / 2.0 } else { 8. }))
+                                            .right(px(8.))
+                                            .size(px(18.))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded(px(2.))
+                                            .bg(rgb(pal().raised))
+                                            .opacity(0.)
+                                            .group_hover("template", |s| s.opacity(1.))
+                                            .cursor_pointer()
+                                            .hover(|d| d.bg(rgb(pal().hover)))
+                                            .child(icon("x").size(px(9.)).text_color(rgb(pal().muted)))
+                                            .tooltip(|window, cx| Tooltip::new(t("forget-this-template")).build(window, cx))
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.forget_template(index, cx)
+                                            })),
+                                    )
+                                })
+                        }))
+                        // Cut short: the rest a click away, and back again.
+                        .when(toggle, |d| {
+                            let all = self.templates_all;
+                            d.child(
+                                div()
+                                    .id("templates-all")
+                                    .h(px(TEMPLATE_CHIP_H))
+                                    .min_w_0()
+                                    .px_3()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(px(2.))
+                                    .border_1()
+                                    .border_dashed()
+                                    .border_color(rgb(pal().line))
+                                    .cursor_pointer()
+                                    .text_small()
+                                    .text_color(rgb(pal().muted))
+                                    .hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                                    .active(|d| d.bg(rgb(pal().press)))
+                                    .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(if all { t("fewer-templates").to_string() } else { crate::ta!("all-templates", n = total) }))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.templates_all = !this.templates_all;
+                                        cx.notify();
+                                    })),
+                            )
+                        }),
+                )
             })
             .when(self.store.is_some() && self.library.is_empty(), |d| {
-                d.child(div().py_4().text_ui().text_color(rgb(pal().faint)).child(t("no-meetings-yet-a-meeting")))
+                // Nothing yet: said once, in the column, where the meetings will be.
+                d.child(
+                    div()
+                        .py_6()
+                        .border_t_1()
+                        .border_color(rgb(pal().line))
+                        .text_ui()
+                        .text_color(rgb(pal().muted))
+                        .child(t("no-meetings-yet-a-meeting")),
+                )
             })
+            .into_any_element()
+    }
+
+    /// The Meetings page's head: its name and how many there are, then what can be done, the one solid button last
+    /// and most of all: open a new meeting (with its keys), import, and the folder they are kept in. It wraps under
+    /// the name in a narrow window rather than squeezing either.
+    fn library_header(&self, column: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let p = pal();
+        let named = library_actions_named(column);
+        let count = (!self.library.is_empty()).then(|| self.library.len().to_string());
+        let actions = self.store.as_ref().map(|store| {
+            let folder = store.folder();
+            let new_tip = self.keys.tip(Action::NewMeeting, t("new-meeting"));
+            let new_keys = self.keys.label(Action::NewMeeting);
+            let import_trigger = div()
+                .id("library-import")
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .h(px(32.))
+                .px(px(12.))
+                .rounded(px(2.))
+                .border_1()
+                .border_color(rgb(p.line))
+                .bg(rgb(p.raised))
+                .cursor_pointer()
+                .text_ui()
+                .hover(|d| d.bg(rgb(pal().hover)))
+                .active(|d| d.bg(rgb(pal().press)))
+                .child(icon("import").size(px(13.)).text_color(rgb(p.muted)))
+                .child(t("import"));
+            let folder_button = Quiet::new("library-folder").icon("folder", 13.).on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&folder)));
+            // Narrow: the folder's icon alone, its name in its tooltip; New meeting without its keys, in its tooltip
+            // as ever. Import and New meeting keep their words, and the row wraps under the title rather than past
+            // the window.
+            let folder_button = if named {
+                folder_button.h(px(32.)).label(t("open-folder")).tooltip(t("where-every-meeting-is-kept"))
+            } else {
+                folder_button.square(px(32.)).tooltip(format!("{} · {}", t("open-folder"), t("where-every-meeting-is-kept")))
+            };
+            div()
+                .flex()
+                .flex_wrap()
+                .justify_end()
+                .min_w_0()
+                .max_w_full()
+                .items_center()
+                .gap_2()
+                .child(folder_button)
+                .child(self.ipad_menu("library-import-menu", import_trigger, self.import_menu_rows(), false, cx))
+                .child(
+                    Quiet::new("library-page-new")
+                        .solid()
+                        .h(px(32.))
+                        .icon("plus", 12.)
+                        .label(t("new-meeting"))
+                        .when_some(new_keys.filter(|_| named), |b, keys| b.child(div().pl_1().font_family(theme::MONO).text_meta().opacity(0.6).child(keys)))
+                        .tooltip(new_tip)
+                        .on_click(cx.listener(|this, _, _, cx| this.ask_who(cx))),
+                )
+        });
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .pb_5()
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap_3()
+                    .min_w_0()
+                    .child(div().text_page().font_weight(gpui_kit::FontWeight::SEMIBOLD).whitespace_nowrap().child(t("meetings")))
+                    .when_some(count, |d, n| d.child(div().font_family(theme::MONO).text_ui().text_color(rgb(p.faint)).child(n))),
+            )
+            .children(actions)
             .into_any_element()
     }
 
@@ -11600,6 +12503,7 @@ impl Workbench {
         let query = self.search.as_ref().map(|s| s.asked.clone()).unwrap_or_default();
         let snippet = found_excerpt(&found.text.split('\n').map(|l| l.trim()).collect::<Vec<_>>().join("  "), &query, 180);
         div()
+            .w_full()
             .flex()
             .flex_col()
             .when_some(heading, |d, name| {
@@ -11622,7 +12526,7 @@ impl Workbench {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(div().text_ui().overflow_hidden().whitespace_nowrap().child(found.title.clone()))
+                            .child(div().text_ui().overflow_hidden().whitespace_nowrap().child(shown_title(&found.title)))
                             .child(div().font_family(theme::MONO).text_small().text_color(rgb(pal().faint)).child(place)),
                     )
                     .child(div().text_small().text_color(rgb(pal().muted)).child(snippet))
@@ -11633,6 +12537,7 @@ impl Workbench {
 
     fn library_status_row(&self, query_empty: bool, empty: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         div()
+            .w_full()
             .flex()
             .flex_col()
             .when(self.search.as_ref().is_some_and(|s| s.asking) && !query_empty, |d| {
@@ -11660,47 +12565,89 @@ impl Workbench {
             .into_any_element()
     }
 
-    fn library_meeting_row(&self, i: usize, m: &Info, group: usize, pinned: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn library_meeting_row(&self, i: usize, m: &Info, group: usize, pinned: bool, compact: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let id = m.id.clone();
         let current = id == self.live.id();
         let confirming = self.confirm_delete.as_deref() == Some(id.as_str());
         let (pin_id, delete_id, sure_id, folder_id) = (id.clone(), id.clone(), id.clone(), id.clone());
-        // When, as the group says it: the time today and yesterday, the date before; then how long.
-        let when = if group == 1 || group == 2 { local_time(m.updated_at).split(' ').nth(1).unwrap_or_default().to_string() } else { local_time(m.updated_at).split(' ').next().unwrap_or_default().to_string() };
+        // When, as the group says it, in a column of its own: the time today and yesterday, the date before.
+        let when = library_when(&local_time(m.updated_at), group);
         // Unreadable first; then an import that failed as a whole, said first so a long reason or name never hides it;
         // a stretch missing from one that came in is not that.
         let failed = m.read_error.is_some() || m.import_failed.is_some();
+        let import_failed_row = m.read_error.is_none() && m.import_failed.is_some();
         let detail = match (&m.read_error, &m.import_failed) {
             (Some(error), _) => crate::ta!("could-not-be-read-and", error = format!("{error}")),
-            (None, Some(why)) if why.is_empty() => format!("{} · {when}", crate::i18n::t("lib-import-failed")),
-            (None, Some(why)) => format!("{} · {when}", ta!("lib-import-failed-why", error = import_ui::import_error_shown(why))),
-            (None, None) if m.pages > 1 => format!("{when} · {} · {}", ta!("line-count", n = m.lines), ta!("board-count", n = m.pages)),
-            (None, None) => format!("{when} · {}", ta!("line-count", n = m.lines)),
+            (None, Some(why)) => import_failed_words(why),
+            (None, None) if m.pages > 1 => format!("{} · {}", ta!("line-count", n = m.lines), ta!("board-count", n = m.pages)),
+            // A meeting that kept only sound is its recording, not "0 lines": how long, once that is sure.
+            (None, None) if m.lines == 0 && m.sound_secs > 0.0 => library_sound(m.sound_secs),
+            (None, None) => ta!("line-count", n = m.lines),
         };
-        // A row of a list: the name with when and how long under it, its actions on the right.
+        // A row of the list, the column's whole width: the name over what is in it, who was there, when, and its
+        // actions, each in a column of its own so they line up from row to row. A long name is cut, never the row.
         let row = div()
             .id(("meeting", i))
             .group("meeting-row")
             .relative()
+            .w_full()
             .flex()
             .items_center()
-            .justify_between()
             .gap_4()
-            .px_3()
-            .py(px(theme::space::M))
-            // Rows of a list, each ruled off from the next; the meeting on the board is in the heavier weight.
+            .pl_4()
+            .pr_2()
+            .py(px(10.))
+            // Rows ruled off from each other; the meeting on the board marked by a stroke of ink at its edge.
             .border_b_1()
             .border_color(rgb(pal().line))
-            .when(m.read_error.is_none(), |d| d.cursor_pointer().hover(|d| d.bg(rgb(pal().hover))))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .when(m.read_error.is_none(), |d| d.cursor_pointer().hover(|d| d.bg(rgb(pal().hover))).active(|d| d.bg(rgb(pal().press))))
+            .when(current, |d| d.child(div().absolute().left_0().top(px(10.)).bottom(px(10.)).w(px(2.)).bg(rgb(pal().text))))
             .child(
                 div()
+                    .flex_1()
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
+                    .gap(px(3.))
                     .min_w_0()
-                    .child(div().text_body().overflow_hidden().whitespace_nowrap().text_ellipsis().when(m.read_error.is_some(), |d| d.text_color(rgb(pal().muted))).child(m.title.clone()))
-                    .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(theme::MONO).text_meta().text_color(rgb(if failed { pal().danger } else { pal().faint })).child(detail)),
+                    .child(
+                        div()
+                            .text_body()
+                            .font_weight(if current { gpui_kit::FontWeight::SEMIBOLD } else { gpui_kit::FontWeight::MEDIUM })
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .when(m.read_error.is_some(), |d| d.text_color(rgb(pal().muted)))
+                            .child(shown_title(&m.title)),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .min_w_0()
+                            .text_small()
+                            .text_color(rgb(if failed { pal().danger } else { pal().faint }))
+                            // A failure is marked as well as coloured, so it reads without colour too.
+                            .when(failed, |d| d.child(div().flex_none().when(import_failed_row, |d| d.mt(px(5.))).size(px(6.)).rounded_full().bg(rgb(pal().danger))))
+                            // An import that failed as a whole says why and what to do on up to three lines: on one, a
+                            // small window cut it at "Import failed: could not read…". Its words are kept short
+                            // (`import_failure`); the row is measured with them.
+                            .map(|d| if import_failed_row {
+                                // Cut, it ends in an ellipsis rather than mid-word, and the whole is shown on hover.
+                                let whole = detail.clone();
+                                d.items_start().child(
+                                    div()
+                                        .id(("lib-import-failed", i))
+                                        .min_w_0()
+                                        .line_clamp(3)
+                                        .text_ellipsis()
+                                        .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))
+                                        .child(detail),
+                                )
+                            } else {
+                                d.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(detail))
+                            }),
+                    ),
             )
             // A pinned meeting asks first, in its own row.
             .when(confirming, |d| {
@@ -11723,17 +12670,21 @@ impl Workbench {
                         }))),
                 )
             })
+            // Who was there: the first few speakers' badges, overlapping a little, in a slot of their own; left out of a
+            // compact row, which keeps its room for the name.
+            .when(!confirming && !compact, |d| {
+                d.child(div().w(px(84.)).flex_none().flex().items_center().justify_end().children(m.speakers.iter().enumerate().map(|(k, s)| {
+                    div().when(k > 0, |d| d.ml(px(-4.))).rounded_full().border_2().border_color(rgb(pal().paper)).child(speaker_badge(&m.speakers, s))
+                })))
+            })
+            // When, right-aligned in figures of one width.
+            .when(!confirming, |d| d.child(div().w(px(if compact { 76. } else { 84. })).flex_none().text_right().whitespace_nowrap().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(when.clone())))
             .when(!confirming, |d| d.child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap_1()
                     .flex_none()
-                    // Who was there: the first few speakers' badges, overlapping a little, in a slot of their
-                    // own so they line up from row to row whatever actions follow.
-                    .child(div().w(px(84.)).flex().items_center().justify_end().mr_2().children(m.speakers.iter().enumerate().map(|(k, s)| {
-                        div().when(k > 0, |d| d.ml(px(-4.))).rounded_full().border_2().border_color(rgb(pal().paper)).child(speaker_badge(&m.speakers, s))
-                    })))
                     // Shown on hover, and the pin stays once a meeting is pinned, in ink: red is for recording and
                     // for what is marked on the board.
                     .when(self.store.is_some(), |d| {
@@ -11835,6 +12786,8 @@ impl Workbench {
         let release = self.ink.clone();
         let listening = self.pipeline.listening();
         let on_ipad = crate::platform::ipad_layout();
+        // What a click chose is outlined while its toolbar is open: on the desktop, where the board may be edited.
+        let outlines_choice = !on_ipad && self.editable();
         let pencil_only = on_ipad && self.ipad_pencil_only();
         // On the iPad, the rail's tool decides with the setting what one touch does (ipad_rail::one_touch).
         let in_hand = if on_ipad { self.ipad.pens.tool } else { ipad_rail::Tool::Pen };
@@ -12139,7 +13092,7 @@ impl Workbench {
                         b.canvas = bounds;
                         b.dpr = window.scale_factor();
                         b.land_found();
-                        b.read_opened();
+                        b.read_opened(listening);
                         let started = Instant::now();
                         let uploads_before = b.base.uploads() + b.detail.as_ref().map_or(0, |(t, _)| t.uploads());
                         // Before the first stroke: a big board must not start at full resolution.
@@ -12322,6 +13275,16 @@ impl Workbench {
                                     ink.a = 0.8;
                                     window.paint_path(path, Background::from(ink));
                                 }
+                            }
+                            // What a click chose, while its toolbar is open: a formula in a box alone, a box whole, dashed in
+                            // the accent just outside it, over the writing only by a faint tint. An aid, never on the board.
+                            if let Some([x, y, w, h]) = b.selected.as_deref().and_then(|id| chosen_outline(outlines_choice, b.circling, !b.pointed.is_empty(), b.target_of(id))) {
+                                let area = Bounds::new(origin + point(px(x * v.k), px(y * v.k)), size(px(w * v.k), px(h * v.k)));
+                                let mut edge: Hsla = rgb(pal().accent).into();
+                                edge.a = 0.9;
+                                let mut tint: Hsla = rgb(pal().accent).into();
+                                tint.a = 0.06;
+                                window.paint_quad(gpui_kit::outline(area, edge, gpui_kit::BorderStyle::Dashed).border_widths(px(1.5)).corner_radii(px(6.)).background(tint));
                             }
                             // The box being cut, and where the selected clip was cut from when its page is under the board.
                             let source = b.selected.as_ref().and_then(|id| b.clips.iter().find(|(r, _)| &r.id == id)).map(|(_, c)| c).filter(|c| c.src.is_empty() || b.page_src.as_ref() == Some(&c.src)).map(|c| ([c.x as f32, c.y as f32], [(c.x + c.w) as f32, (c.y + c.h) as f32]));
@@ -12838,9 +13801,15 @@ impl Workbench {
                 let failed = matches!(self.save, SaveState::Failed(_));
                 d.child(chip(save_label, if failed { pal().danger } else { pal().faint }, false))
             });
-        // A command in the title bar, by name: there are few enough of them to say what they are.
+        // A command in the title bar, by name: there are few enough of them to say what they are. In a narrow window
+        // they are said by their icons and tips, so the meeting's name and how it stands keep their room.
+        let bar_compact = f32::from(window.viewport_size().width) < BAR_NAMED_FROM;
         let bar_button = |id: &'static str, icon_name: &'static str, label: &'static str| {
-            Quiet::new(id).icon(icon_name, 14.).label(label)
+            if bar_compact {
+                Quiet::new(id).icon(icon_name, 14.).square(px(28.)).tooltip(label)
+            } else {
+                Quiet::new(id).icon(icon_name, 14.).label(label)
+            }
         };
         let open_side = div()
             .flex()
@@ -12967,6 +13936,61 @@ impl Workbench {
                     })),
             )
         });
+        // Over a circle on the desktop, a small bar just above the tools: one topic (a rename, for one thing of its own)
+        // and a typed request, opened as the iPad's own alerts over the board, each shown before it is made and taken
+        // back by one undo. With more than eight circled the earliest were let go: said, and nothing offered that would
+        // act on only part of what was meant. While neither is open the next line still takes the circle.
+        let circle_offer = {
+            let cut = self.ink.borrow().circled_cut;
+            let card_up = self.join.is_some() || self.circle_edit.is_some();
+            ipad_circle_edit::desk_offer(editable && circling && self.replay.is_none() && !ipad, circled, cut, card_up)
+        };
+        let circle_bar = match circle_offer {
+            ipad_circle_edit::DeskOffer::None => None,
+            ipad_circle_edit::DeskOffer::TooMany => Some(
+                float()
+                    .id("circle-offer")
+                    .h(px(32.))
+                    .px(px(theme::space::S))
+                    .max_w(px(560.))
+                    .text_ui()
+                    .text_color(rgb(pal().muted))
+                    .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(t("circle-desk-too-many")))
+                    .tooltip(|window, cx| Tooltip::new(t("circle-desk-too-many")).build(window, cx)),
+            ),
+            ipad_circle_edit::DeskOffer::Edit => {
+                let naming = ipad_card::naming(&self.live.graph, &self.ink.borrow().pointed);
+                let join_word = t(if matches!(naming, ipad_card::Naming::Rename(_)) { "ipad-rename" } else { "ipad-join" });
+                let join = Quiet::new("circle-join").icon("ipad/merge", 14.).h(px(26.)).tooltip(join_word).on_click(cx.listener(|this, _, window, cx| {
+                    let ids = this.ink.borrow().pointed.clone();
+                    this.open_join(ids, None, window, cx);
+                }));
+                let typed = Quiet::new("circle-type").icon("ipad/keyboard", 14.).h(px(26.)).tooltip(t("circle-edit-open")).on_click(cx.listener(|this, _, window, cx| this.open_circle_edit(window, cx)));
+                // Named where the tools are; icons alone, with their tooltips, in a narrow window.
+                let (join, typed) = if named { (join.label(join_word), typed.label(t("circle-edit-open"))) } else { (join, typed) };
+                // Neither renamed nor made one topic (several boxes of a diagram, a clip): why, in place of the offer.
+                let join = match naming {
+                    ipad_card::Naming::Refused(why) => {
+                        let why = t(ipad_join::refused_key(&why));
+                        div()
+                            .id("circle-refused")
+                            .min_w_0()
+                            .max_w(px(320.))
+                            .px(px(theme::space::S))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_ui()
+                            .text_color(rgb(pal().muted))
+                            .child(why)
+                            .tooltip(move |window, cx| Tooltip::new(why).build(window, cx))
+                            .into_any_element()
+                    }
+                    _ => join.into_any_element(),
+                };
+                Some(float().id("circle-offer").h(px(32.)).px(px(3.)).gap(px(theme::space::HAIR)).child(join).child(typed))
+            }
+        };
         // How red the listen button is: it glides from ink as listening starts and back as it stops.
         if self.listen_flip.0 != listening {
             self.listen_flip = (listening, Some(Instant::now()));
@@ -13159,33 +14183,21 @@ impl Workbench {
                 })
         });
         let map_on = !self.form.saved.minimap_hidden;
-        // How far the board is zoomed, at its lower corner; the figure itself fits the board again.
+        // The whole board shown as asked, with a view to go back to: the way back is said in words beside the zoom.
+        let resumable = self.ink.borrow().resumable().is_some();
+        // How far the board is zoomed, at its lower corner. The figure is a button that shows what it does: it fits the
+        // board, and once it has, it is held down and goes back to where the board was being read.
         let zoom_tools = float()
             .id("zoom-tools")
             .h(px(32.))
             .px(px(theme::space::XS))
             .child(icon_button("zoom-out", "minus", self.keys.tip(Action::ZoomOut, t("zoom-out"))).on_click(cx.listener(|this, _, _, cx| this.zoom_by(1.0 / ZOOM_STEP, cx))))
-            .child(
-                div()
-                    .id("zoom")
-                    .w(px(44.))
-                    .flex()
-                    .justify_center()
-                    .cursor_pointer()
-                    .font_family(theme::MONO)
-                    .text_meta()
-                    .text_color(rgb(pal().muted))
-                    .hover(|d| d.text_color(rgb(pal().text)))
-                    .tooltip({
-                        let tip = self.keys.tip(Action::Fit, t("fit-the-board"));
-                        move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.fit_board(cx)))
-                    .child(format!("{:.0}%", zoom * 100.0)),
-            )
+            .child(self.zoom_figure(zoom, resumable, cx))
             .child(icon_button("zoom-in", "plus", self.keys.tip(Action::ZoomIn, t("zoom-in"))).on_click(cx.listener(|this, _, _, cx| this.zoom_by(ZOOM_STEP, cx))))
             .child(Separator::vertical().h(px(16.)).mx(px(theme::space::XS)))
             .child(icon_button("map-toggle", "map", self.keys.tip(Action::Map, if map_on { t("close-the-map-of-the") } else { t("map-of-the-board") })).selected(map_on).on_click(cx.listener(|this, _, _, cx| this.toggle_map(cx))));
+        // The zoom's figure alone, where the dock has no room for all of it: the whole board stays a click away.
+        let fit_tool = float().id("fit-tool").h(px(32.)).px(px(theme::space::XS)).child(self.zoom_figure(zoom, resumable, cx));
         // A meeting with several boards turns between them at the other corner.
         // Always there: which board this is, the way to the others, and a new one.
         let page_tools = Some(
@@ -13207,13 +14219,25 @@ impl Workbench {
         let offers_latest = away && self.replay.is_none();
         let page_offer = self.page_hint.clone().filter(|_| self.replay.is_none());
         let topic_offer = self.topic_hint.clone().filter(|_| self.replay.is_none() && self.editable());
-        let offering = offers_latest || page_offer.is_some() || topic_offer.is_some();
+        let offers_resume = resumable && self.replay.is_none();
+        let offering = offers_latest || offers_resume || page_offer.is_some() || topic_offer.is_some();
         let offers = div()
             .id("offers")
             .occlude()
             .flex()
             .items_center()
             .gap_2()
+            // The whole board asked for over a view being read: the way back to it, said, as well as by the figure.
+            .when(offers_resume, |d| {
+                let back = self.ink.clone();
+                d.child(offer("resume", pal().text).tooltip({
+                    let tip = self.keys.tip(Action::Fit, t("back-to-reading"));
+                    move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                }).child(t("back-to-reading")).on_click(cx.listener(move |_, _, _, cx| {
+                    back.borrow_mut().resume_reading();
+                    cx.notify();
+                })))
+            })
             .when(offers_latest, |d| {
                 let back = self.ink.clone();
                 d.child(offer("latest", pal().text).child(t("back-to-latest")).on_click(cx.listener(move |_, _, _, cx| {
@@ -13329,6 +14353,9 @@ impl Workbench {
                         .flex()
                         .flex_col()
                         .gap_4()
+                        // The list lays its rows out edge to edge, whatever padding it has at the sides: each row keeps
+                        // its own, so no badge touches the border and no word the edge.
+                        .when(!ipad, |d| d.px(px(LINE_PAD)))
                         .when(shown_lines > 0 && (lasso.is_some() || draft.is_some()), |d| d.pt_4())
                         .when_some(lasso, |d, row| d.child(row))
                         .when_some(draft, |d, draft| {
@@ -13501,12 +14528,12 @@ impl Workbench {
                 } else {
                     row.into_any_element()
                 };
-                div().pt(px(if same_as_before { 6. } else if before.is_some() { 16. } else { 0. })).child(row).into_any_element()
+                div().pt(px(if same_as_before { 6. } else if before.is_some() { 16. } else { 0. })).when(!ipad, |d| d.px(px(LINE_PAD))).child(row).into_any_element()
             }).unwrap_or_else(|_| div().into_any_element())
         })
         .min_h_0()
         .flex_1()
-        .map(|d| if ipad { d.px(px(18.)).pt(px(6.)).pb(px(12.)) } else { d.p_4() });
+        .map(|d| if ipad { d.px(px(18.)).pt(px(6.)).pb(px(12.)) } else { d.py(px(LINE_PAD)) });
         // On the desktop, what the iPad's card bar and select bar show while a line is edited or lines are picked.
         let edit_header = if ipad { None } else { self.ipad_edit_header(cx) };
         let select_bar = if ipad { None } else { self.ipad_select_bar(cx) };
@@ -13553,7 +14580,7 @@ impl Workbench {
         let typed = self.library_query.read(cx).value().to_string();
         self.search_typed(&typed);
         let query = typed.trim().to_lowercase();
-        let mut found: Vec<(usize, &Info)> = self.library.iter().enumerate().filter(|(_, m)| query.is_empty() || m.title.to_lowercase().contains(&query)).collect();
+        let mut found: Vec<(usize, &Info)> = self.library.iter().enumerate().filter(|(_, m)| title_holds(&m.title, &query, t("quick-action-untitled"))).collect();
         // Pinned meetings first, in the order they were pinned; the rest stay newest first.
         let pin_rank = |id: &str| self.pinned.iter().position(|p| p == id).unwrap_or(usize::MAX);
         found.sort_by_key(|(_, m)| pin_rank(&m.id));
@@ -13580,6 +14607,14 @@ impl Workbench {
         let query_empty = query.is_empty();
         let meetings_empty = rows.is_empty();
         let has_topics = self.live.graph.nodes.iter().any(|n| n.kind == Kind::Topic);
+        // The Meetings page's column, from the width it has beside the sidebar ([`library_page_w`]): how many template
+        // cards a row holds, and whether a meeting's row is compact. With meetings to find, the templates are made
+        // compact where their cards would leave too little of the window for them ([`template_look`]).
+        let library_col = library_column(library_page_w(f32::from(window.viewport_size().width), sidebar_shown));
+        let template_count = templates().len() + self.form.saved.templates.len();
+        let template_cols = template_columns(library_col, template_count);
+        let template_look = template_look(f32::from(window.viewport_size().height), template_cols, template_count, !self.library.is_empty());
+        let compact_rows = library_compact(library_col);
         let show_asking = self.search.as_ref().is_some_and(|s| s.asking) && !query_empty;
         let show_empty = !self.library.is_empty() && meetings_empty && self.search.as_ref().is_none_or(|s| s.hits.is_empty() && !s.asking);
         let mut items = Vec::with_capacity(rows.len() + 3);
@@ -13601,12 +14636,12 @@ impl Workbench {
         items.extend(rows.into_iter().map(|(index, group, heading, pinned)| LibraryRow::Meeting { index, group, heading, pinned }));
         items.push(LibraryRow::Bottom);
         let library_keys: Vec<u64> = items.iter().map(|item| match item {
-            LibraryRow::Intro => row_key(&(0u8, self.store.is_some(), query_empty, self.library.is_empty(), self.form.saved.templates.len(), has_topics)),
+            LibraryRow::Intro => row_key(&(0u8, self.store.is_some(), query_empty, self.library.is_empty(), self.form.saved.templates.len(), has_topics, template_cols, template_look, self.templates_all)),
             LibraryRow::SearchHit { index, heading, found } => row_key(&(1u8, *index, *heading, &found.meeting, &found.title, &found.text)),
             LibraryRow::Status => row_key(&(2u8, show_asking, show_empty, self.search.is_some(), self.deleted_meeting.as_ref().map(|(id, _)| id.as_str()))),
             LibraryRow::Meeting { index, group, heading, pinned } => {
                 let m = &self.library[*index];
-                row_key(&(3u8, &m.id, &m.title, m.updated_at.to_bits(), *group, *heading, *pinned))
+                row_key(&(3u8, &m.id, &m.title, m.updated_at.to_bits(), *group, *heading, *pinned, compact_rows, m.read_error.is_some(), m.import_failed.as_deref()))
             }
             LibraryRow::Bottom => row_key(&4u8),
         }).collect();
@@ -13639,17 +14674,29 @@ impl Workbench {
             })
             .child(gpui_kit::list(self.library_scroll.state.clone(), move |index, _, cx| {
                 workbench.update(cx, |this, cx| match &items[index] {
-                    LibraryRow::Intro => this.library_list_intro(query_empty, cx),
+                    LibraryRow::Intro => this.library_list_intro(query_empty, template_cols, template_look, cx),
                     LibraryRow::SearchHit { index, heading, found } => this.library_search_hit_row(*index, *heading, found, cx),
                     LibraryRow::Status => this.library_status_row(query_empty, meetings_empty, cx),
                     LibraryRow::Meeting { index, group, heading, pinned } => {
                         let Some(m) = this.library.get(*index) else {
                             return div().into_any_element();
                         };
-                        div().flex().flex_col().when(*heading, |d| {
+                        // A group's name over its rows, ruled off from them, in the column's whole width.
+                        div().w_full().flex().flex_col().when(*heading, |d| {
                             let name = [t("pinned-2"), t("today-2"), t("yesterday-2"), t("earlier-2")][*group];
-                            d.child(div().pt_5().pb_1().px_3().font_family(theme::MONO).text_label().text_color(rgb(pal().faint)).child(name.to_uppercase()))
-                        }).child(this.library_meeting_row(*index, m, *group, *pinned, cx)).into_any_element()
+                            d.child(
+                                div()
+                                    .pt_6()
+                                    .pb_2()
+                                    .pl_4()
+                                    .border_b_1()
+                                    .border_color(rgb(pal().line))
+                                    .font_family(theme::MONO)
+                                    .text_label()
+                                    .text_color(rgb(pal().faint))
+                                    .child(name.to_uppercase()),
+                            )
+                        }).child(this.library_meeting_row(*index, m, *group, *pinned, compact_rows, cx)).into_any_element()
                     }
                     LibraryRow::Bottom => div().h(px(32.)).into_any_element(),
                 }).unwrap_or_else(|_| div().into_any_element())
@@ -14290,7 +15337,7 @@ impl Workbench {
             }
             SettingsTab::Storage => self.desktop_storage(cx),
             SettingsTab::People if crate::platform::ipad_layout() => div().into_any_element(),
-            SettingsTab::People => self.desktop_people(cx),
+            SettingsTab::People => self.desktop_people(settings_column(library_page_w(f32::from(window.viewport_size().width), sidebar_shown)), f32::from(window.viewport_size().height), cx),
             SettingsTab::Scenes => self.desktop_scenes(cx),
             SettingsTab::About => {
                 let update: gpui_kit::AnyElement = match &self.update {
@@ -14520,44 +15567,20 @@ impl Workbench {
                     .occlude()
                     .absolute()
                     .size_full()
+                    // Plain paper: no dots behind a page of names and times.
                     .bg(rgb(pal().paper))
                     .flex()
                     .justify_center()
-                    .child(div().absolute().size_full().child(ground_layer(&self.ground)))
                     .child(
                         div()
                             .w_full()
-                            .max_w(px(LIBRARY_W + 80.))
+                            .max_w(px(LIBRARY_PAGE_W + 2. * LIBRARY_PAD))
                             .h_full()
                             .flex()
                             .flex_col()
-                            .px_10()
+                            .px(px(LIBRARY_PAD))
                             .pt_8()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .pb_3()
-                                    .child(div().text_page().font_weight(gpui_kit::FontWeight::MEDIUM).child(t("meetings")))
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .when_some(self.store.as_ref().map(Store::folder), |d, folder| {
-                                                d.child(
-                                                    Quiet::new("library-folder")
-                                                        .outline()
-                                                        .icon("folder", 13.)
-                                                        .label(t("open-folder"))
-                                                        .tooltip(t("where-every-meeting-is-kept"))
-                                                        .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&folder))),
-                                                )
-                                            })
-                                            .when(self.store.is_some() && !sidebar_shown, |d| d.child(Quiet::new("library-page-new").solid().label(t("new-meeting")).on_click(cx.listener(|this, _, _, cx| this.ask_who(cx))))),
-                                    ),
-                            )
+                            .child(self.library_header(library_col, cx))
                             .child(library),
                     )
                     .into_any_element(),
@@ -14725,7 +15748,7 @@ impl Workbench {
         let needs_pack = self.packs_missing();
         // The board's own width, the window less the panes beside it: on a board too narrow for the welcome's words
         // (720 x 480 with both panes, tinyfix37-meeting-720.png) the line saying why is left out, its link kept.
-        let board_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if side_shown { SIDE_W } else { 0. };
+        let board_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if side_shown { side_width(f32::from(window.viewport_size().width)) } else { 0. };
         let pack_words = ipad || (board_w * 0.92).min(WELCOME_W) >= 220.;
         // On the iPad, what fits the band it is laid in (ipad.rs): short, the shortcuts go first, then the drop line.
         let (keys_row, drop_row) = if ipad {
@@ -14735,7 +15758,15 @@ impl Workbench {
         } else {
             (true, true)
         };
-        let welcome = (blank && self.open_import().is_none()).then(|| {
+        // A meeting that kept only sound, opened again on the desktop: its recording, how long, and what can be done with
+        // it, where a new meeting's welcome would be; the board, the field and the tools stay as they are, to go on with
+        // it. The iPad has its own way to it, in its export sheet.
+        let import_failure = alcyo_meetings::import_failure(&self.live.import_info(), &self.live.lines);
+        let busy = self.pipeline.listening() || self.open_import().is_some() || self.replay.is_some() || import_failure.is_some();
+        // Its import failed as a whole: in the headline's place, why and what to do, as the Meetings page says it.
+        let import_failed_says = welcome_import_failed(ipad, import_failure.as_deref());
+        let sound_card = (!ipad && sound_only(blank, self.live.recorded_secs(), busy)).then(|| self.sound_only_card(cx));
+        let welcome = (blank && self.open_import().is_none() && sound_card.is_none()).then(|| {
             // Written on the board, so in the board's colours.
             let pal = theme::board;
             let starts: Vec<(String, Vec<String>)> = if scene == alcyo_agent::scene::Scene::General {
@@ -14767,6 +15798,11 @@ impl Workbench {
                 .items_center()
                 .map(|d| if ipad { d.bottom_0() } else { d.bottom(px(TOOLS_H + TOOLS_GAP)) })
                 .overflow_y_scroll()
+                // On the desktop the wheel over it scrolls it and goes no further, at its end too: the empty board
+                // under it zoomed as it scrolled (720 x 480). Its own scrolling comes first: GPUI runs
+                // an element's offset before its `on_scroll`, and the board's after both. A press still reaches the
+                // board, to start a stroke on its words.
+                .when(!ipad, |d| d.on_scroll(|_, _, cx| cx.stop_propagation()))
                 .child(
                 // Its words are written over the board, and a stroke may start on them; only its buttons, tapped with
                 // the Pencil too, keep the touch from the board under them.
@@ -14781,9 +15817,27 @@ impl Workbench {
                     .flex_col()
                     .items_center()
                     .text_center()
-                    .map(|d| match written {
-                        Some(line) => d.child(line),
-                        None => d.child(div().text_page().child(headline)),
+                    .map(|d| match (import_failed_says.clone(), written) {
+                        (Some(why), _) => d.child(
+                            // As wide as the welcome and no wider, its words wrapping in it, centred: with no width
+                            // its own one line's, the centring cut it at both ends on a narrow board (720 x 480 with
+                            // the sidebar, 184 wide).
+                            div()
+                                .id("welcome-import-failed")
+                                .w_full()
+                                .max_w(px(420.))
+                                .flex()
+                                .justify_center()
+                                .items_start()
+                                .gap(px(theme::space::S))
+                                .text_ui()
+                                .line_height(px(21.))
+                                .text_color(rgb(pal().danger))
+                                .child(div().flex_none().mt(px(7.)).size(px(6.)).rounded_full().bg(rgb(pal().danger)))
+                                .child(div().min_w_0().text_left().child(why)),
+                        ),
+                        (None, Some(line)) => d.child(line),
+                        (None, None) => d.child(div().text_page().child(headline)),
                     })
                     .child(div().mt(px(theme::space::M)).max_w(px(400.)).text_ui().line_height(px(21.)).text_color(rgb(pal().muted)).child(t("flows-notes-decisions-and-to")))
                     .when(keys_row, |d| d.child(
@@ -14820,7 +15874,7 @@ impl Workbench {
                                 .child(
                                     div()
                                         .id("welcome-choose-packs")
-                                        .occlude()
+                                        .map(|d| welcome_button(d, ipad))
                                         .max_w_full()
                                         .text_center()
                                         .cursor_pointer()
@@ -14841,14 +15895,15 @@ impl Workbench {
                                 .items_center()
                                 .gap_3()
                                 .child(rule())
-                                .child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(t("or-start-from-a-template")))
+                                .child(div().min_w_0().text_center().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(t("or-start-from-a-template")))
                                 .child(rule()),
                         )
                         .child(
                             div().mt(px(theme::space::L)).w_full().flex().flex_wrap().justify_center().gap(px(8.)).children(starts.into_iter().enumerate().map(|(i, (name, topics))| {
                                 let tip = topics.join(" · ");
                                 template_card(("start-from", i), name, &topics, card_w)
-                                    .occlude()
+                                    .max_w_full()
+                                    .map(|d| welcome_button(d, ipad))
                                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                                     .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(topics.clone(), cx)))
                             })),
@@ -14857,16 +15912,19 @@ impl Workbench {
                     .when(drop_row, |d| d.child(
                         div()
                             .mt(px(theme::space::XXL))
+                            .w_full()
                             .flex()
+                            .justify_center()
                             .items_center()
                             .gap(px(theme::space::S))
                             .text_small()
                             .text_color(rgb(pal().faint))
                             .child(icon("import").size(px(12.)))
-                            .child(t("drop-a-pdf-or-an")),
+                            .child(div().min_w_0().text_center().child(t("drop-a-pdf-or-an"))),
                     )),
             )
         });
+        let welcome = welcome.or(sound_card);
         // The board fills its column; what works on it floats over its edges.
         let canvas_width = f32::from(self.ink.borrow().canvas.size.width);
         // The whole board in miniature, with the part in view lit on it: a click or a drag on it looks elsewhere,
@@ -15093,11 +16151,11 @@ impl Workbench {
             div().absolute().top_0().bottom_0().left_0().w(px(TRAY_CARD_W + 24.0)).overflow_hidden().child(cards)
         });
         // The halftone ground shows where there is nothing to read yet: an empty board, with its middle kept
-        // clear for the welcome, and the Meetings page.
+        // clear for the welcome, and the Settings page. The Meetings page is plain paper, a list to read.
         // White paper is plain: an empty board on it has no dots.
-        if (blank && !theme::mono()) || matches!(self.panel, Panel::Library | Panel::Settings) {
-            // On the Meetings page the ground keeps to the margins, so no row of text lies on dots.
-            crate::ground::want(&self.ground, Some(if matches!(self.panel, Panel::Library | Panel::Settings) { (0.34, 4.) } else { (0.3, 0.3) }), cx);
+        if (blank && !theme::mono()) || self.panel == Panel::Settings {
+            // On a page the ground keeps to the margins, so no row of text lies on dots.
+            crate::ground::want(&self.ground, Some(if self.panel == Panel::Settings { (0.34, 4.) } else { (0.3, 0.3) }), cx);
         }
         // The iPad lays the same parts out its own way: the board over the whole screen, the rest floating on it.
         if ipad {
@@ -15135,6 +16193,8 @@ impl Workbench {
             return self.ipad_layers(parts, window, cx);
         }
         let packs_note = self.packs_dock_note(cx);
+        // The circle's bar goes above the line being heard, or the note on the packs, where either shows over the tools.
+        let above_tools = TOOLS_GAP + TOOLS_H + 8.0 + if caption.is_some() || packs_note.is_some() { 36.0 } else { 0.0 };
         let lower = replay_bar.map(|bar| float().id("replay-tools").w(px(620.)).max_w(gpui_kit::relative(0.94)).h(px(TOOLS_H)).child(bar)).or(tool_bar);
         let canvas_area = div()
             .relative()
@@ -15193,7 +16253,7 @@ impl Workbench {
                 if self.open_import().is_some_and(|j| j.mode == crate::import_audio::Mode::DrawWhileImporting) {
                     return d;
                 }
-                let zoom = dock.zoom.then_some(zoom_tools);
+                let zoom = if dock.zoom { Some(zoom_tools) } else { dock.fit.then_some(fit_tool) };
                 let side = |end: bool| div().flex().items_center().when(dock.centered, |d| d.flex_1().min_w_0()).when(end, |d| d.justify_end());
                 d.child(
                     div()
@@ -15210,7 +16270,19 @@ impl Workbench {
                         .when_some(lower, |d, bar| d.child(div().flex_none().child(bar)))
                         .child(side(true).when_some(page_tools.filter(|_| dock.pages), |d, tools| d.child(tools))),
                 )
-            });
+            })
+            .when_some(circle_bar.filter(|_| !replaying), |d, bar| d.child(div().absolute().bottom(px(above_tools)).left_0().right_0().px(px(12.)).flex().justify_center().child(bar)))
+            // One topic named, or a request typed, over the circle: the iPad's own alerts, sized to the board and over
+            // all of it, the tools too. The rest of the window (the transcript, its typing) is the meeting's as ever.
+            .when_some(
+                {
+                    let board = self.ink.borrow().canvas.size;
+                    let frame = ipad::Frame::of(window).within(f32::from(board.width), f32::from(board.height));
+                    self.ipad_join_alert(&frame, cx).or_else(|| self.ipad_circle_edit_alert(&frame, cx))
+                },
+                |d, alert| d.child(alert),
+            );
+        let side_w = side_width(f32::from(window.viewport_size().width));
         let side_tabs = [
             (Panel::Transcript, "tab-transcript", t("transcript-2"), 0),
             (Panel::Summary, "tab-summary", t("summary-2"), 0),
@@ -15221,7 +16293,7 @@ impl Workbench {
         let side = div()
             .id("side")
             .occlude()
-            .w(px(SIDE_W))
+            .w(px(side_w))
             .flex_none()
             .h_full()
             .flex()
@@ -15250,13 +16322,15 @@ impl Workbench {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .gap(px(theme::space::S))
+                            .gap(px(6.))
+                            .min_w_0()
                             .cursor_pointer()
                             .text_ui()
-                            .px_1()
-                            .map(|d| if on { d.text_color(rgb(pal().text)).font_weight(gpui_kit::FontWeight::MEDIUM) } else { d.text_color(rgb(pal().muted)).hover(|d| d.text_color(rgb(pal().text))) })
-                            .child(label)
-                            .when(count > 0, |d| d.child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(count.to_string())))
+                            .px_2()
+                            .map(|d| if on { d.text_color(rgb(pal().text)).font_weight(gpui_kit::FontWeight::SEMIBOLD) } else { d.text_color(rgb(pal().muted)).hover(|d| d.text_color(rgb(pal().text))) })
+                            // A long name (Zusammenfassung) is cut short in a narrow panel, the count beside it kept.
+                            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label))
+                            .when(count > 0, |d| d.child(div().flex_none().font_family(theme::MONO).text_meta().font_weight(gpui_kit::FontWeight::NORMAL).text_color(rgb(pal().faint)).child(count.to_string())))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.panel = panel;
                                 this.transcript_open = true;
@@ -15279,7 +16353,9 @@ impl Workbench {
                 d.child(transcript).when(editable, |d| {
                     d.child(
                         div()
-                            .p_3()
+                            .px(px(LINE_PAD))
+                            .pt_3()
+                            .pb(px(LINE_PAD))
                             .flex()
                             .flex_col()
                             .gap_2()
@@ -15342,7 +16418,7 @@ impl Workbench {
             .child(main)
             // The panels slide open and shut rather than appearing: each is drawn at its full width inside a
             // frame whose width moves, so its contents do not reflow on the way, and the board follows the room.
-            .child(div().flex_none().h_full().overflow_hidden().flex().justify_end().child(side).with_spring("side-slide", SpringAnimation::new(motion::GLIDE).to(if side_shown { SIDE_W } else { 0. }), |d, w| d.w(px(w.max(0.))).opacity((w / SIDE_W).clamp(0., 1.))))
+            .child(div().flex_none().h_full().overflow_hidden().flex().justify_end().child(side).with_spring("side-slide", SpringAnimation::new(motion::GLIDE).to(if side_shown { side_w } else { 0. }), move |d, w| d.w(px(w.max(0.))).opacity((w / side_w).clamp(0., 1.))))
             .when(self.panel == Panel::Settings, |d| d.child(settings))
             .when_some(overlay.take_if(|_| !in_dialog), |d, page| d.child(page))
             .when_some(preparing_page, |d, page| d.child(page));
@@ -15626,6 +16702,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 graph: None,
                 next_tidy_batch: 0,
                 targets: vec![],
+                formulas: vec![],
                 ink_boxes: vec![],
                 insets: [0.0; 4],
                 trace: None,
@@ -15676,8 +16753,10 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 hand_rub: None,
                 by_hand: false,
                 circle_round: 0,
+                circled_cut: 0,
                 adding: false,
                 overview: false,
+                resume: None,
                 opened: false,
                 sought: None,
                 replaying: false,
@@ -15928,9 +17007,39 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     }
                 })
                 .detach();
-                cx.subscribe_in(&library_query, window, |_: &mut Workbench, _, event, _, cx| {
-                    if matches!(event, InputEvent::Change) {
-                        cx.notify();
+                cx.subscribe_in(&library_query, window, |this: &mut Workbench, input, event, window, cx| {
+                    use gpui_kit::EntityInputHandler as _;
+                    match event {
+                        InputEvent::Change => cx.notify(),
+                        // On the desktop's Meetings page, Return opens the one meeting found, as a click on it does
+                        // ([`return_opens`]); not while a word is being composed, nor under the new meeting's dialog,
+                        // a menu, the shortcuts, or a meeting's delete waiting to be confirmed. The iPad as it was.
+                        InputEvent::PressEnter { .. }
+                            if !crate::platform::ipad_layout()
+                                && this.panel == Panel::Library
+                                && this.people.who.is_none()
+                                && this.ipad.menu.is_none()
+                                && this.confirm_delete.is_none()
+                                && !this.shortcuts_shown
+                                && !input.update(cx, |state, cx| state.marked_text_range(window, cx).is_some()) =>
+                        {
+                            let typed = input.read(cx).value().to_string();
+                            this.search_typed(&typed);
+                            // What was said, searched for too, once settled: the meetings of the passages it found.
+                            let said: Option<Vec<&str>> = match &this.search {
+                                None => Some(vec![]),
+                                Some(s) if !s.asking && s.typed_at.is_none() && s.building.is_none() && s.error.is_none() => {
+                                    Some(s.hits.iter().map(|found| found.meeting.as_str()).collect())
+                                }
+                                Some(_) => None,
+                            };
+                            let titles = this.library.iter().map(|m| (m.id.as_str(), m.title.as_str(), m.read_error.is_none()));
+                            let opens = return_opens(&typed, titles, said.as_deref(), t("quick-action-untitled")).map(str::to_string);
+                            if let Some(id) = opens {
+                                this.open_meeting(&id, cx);
+                            }
+                        }
+                        _ => {}
                     }
                 })
                 .detach();
@@ -16069,6 +17178,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     listen_flip: (false, None),
                     ground: Default::default(),
                     sidebar_narrow: false,
+                    templates_all: false,
                     map_grab: Point::default(),
                     map_moved: false,
                     speaker_hovered: None,
@@ -16543,6 +17653,24 @@ mod switch_tests {
         assert_eq!(ticket, now, "the same words: nothing more");
     }
 
+    /// Words found while the first build was still indexing are asked again once when it ends, and not again: not
+    /// when the answer came after the end, nor while new words wait for typing to pause or their answer, nor for
+    /// fewer than two characters.
+    #[test]
+    fn words_found_before_indexing_ended_are_asked_again_once() {
+        use super::{ask_again_once_indexed, found_early};
+        // Typed at 0/3, answered before the worker's count began, then midway: from part of the meetings.
+        assert!(found_early(None, Some(3)));
+        assert!(found_early(Some((1, 3)), None));
+        assert!(ask_again_once_indexed(true, "七月灯会", false, false), "3/3: asked again");
+        // Its answer comes after the round's end: nothing more, and the next round's end asks nothing.
+        let again = found_early(None, None);
+        assert!(!again && !ask_again_once_indexed(again, "七月灯会", false, false));
+        assert!(!ask_again_once_indexed(true, "七月灯会", true, false), "new words wait for typing to pause");
+        assert!(!ask_again_once_indexed(true, "七月灯会", false, true), "their answer is still to come");
+        assert!(!ask_again_once_indexed(true, "七", false, false) && !ask_again_once_indexed(true, "", false, false));
+    }
+
     /// The search box says what it finds: on the desktop, what was said, written or decided only while search by
     /// meaning runs, else meeting names, which is all it then finds; on the iPad, what was said either way.
     #[test]
@@ -16559,6 +17687,389 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// The Meetings page fits the width it is given: its column never wider than the page allows, template cards in
+    /// even rows of one to four (never five as four and one), rows compact in a narrow column, a row's time as its
+    /// group says it, and a template's topics cut at four with how many more.
+    #[test]
+    fn the_meetings_page_fits_its_width() {
+        use super::{library_column, library_compact, library_when, template_columns, template_lines, LIBRARY_PAGE_W};
+        assert_eq!(library_column(1440.0 - 236.0), LIBRARY_PAGE_W, "a wide window: the column at its widest");
+        assert_eq!(library_column(744.0), 664.0, "980 wide less the sidebar");
+        assert_eq!(library_column(40.0), 0.0, "never below nothing");
+        assert_eq!(template_columns(LIBRARY_PAGE_W, 4), 4);
+        assert_eq!(template_columns(LIBRARY_PAGE_W, 5), 3, "five as three and two, not four and one");
+        assert_eq!(template_columns(LIBRARY_PAGE_W, 6), 4, "four and two");
+        assert_eq!(template_columns(664.0, 3), 3, "a 980 window holds three");
+        assert_eq!(template_columns(664.0, 4), 2, "four there as two and two, not three and one");
+        assert_eq!(template_columns(400.0, 4), 2);
+        assert_eq!(template_columns(120.0, 4), 1, "one at least, however narrow");
+        assert!(library_compact(560.0) && !library_compact(664.0));
+        assert_eq!(library_when("2026-12-19 12:59", 1), "12:59", "today: the time");
+        assert_eq!(library_when("2026-12-19 12:59", 2), "12:59", "yesterday: the time");
+        assert_eq!(library_when("2026-12-18 09:00", 3), "2026-12-18", "earlier: the date");
+        assert_eq!(library_when("2026-12-18 09:00", 0), "2026-12-18", "pinned: the date");
+        assert_eq!(library_when("", 1), "", "an unreadable time says nothing");
+        let topics: Vec<String> = ["a", "b", "c", "d", "e", "f"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(template_lines(&topics, 4), (&topics[..4], 2));
+        assert_eq!(template_lines(&topics[..3], 4), (&topics[..3], 0));
+        assert_eq!(template_lines(&[], 4), (&[][..], 0));
+    }
+
+    /// Found on a PC (pc22g): at 720 × 480 with the sidebar out, in German, New meeting's keys went past the window.
+    /// There, a 404 column, the folder is its icon and the keys go. With the sidebar away the same window's column is
+    /// 640 (720 less the page's padding), wide enough (pc22g-720x480): it keeps them, as a laptop's window does. The
+    /// change is at a 600 column exactly, with the sidebar out (916 wide) or away (680).
+    #[test]
+    fn the_meetings_actions_fit_a_small_window() {
+        use super::{library_actions_named, library_column, library_page_w};
+        let col = |w: f32, sidebar: bool| library_column(library_page_w(w, sidebar));
+        assert_eq!(col(720.0, true), 404.0);
+        assert!(!library_actions_named(col(720.0, true)), "720 × 480, the sidebar out: 404, the folder an icon, no keys");
+        assert_eq!(col(720.0, false), 640.0);
+        assert!(library_actions_named(col(720.0, false)), "720 × 480, the sidebar away: 640, named in full with the keys");
+        assert!(library_actions_named(col(1024.0, true)) && library_actions_named(col(1366.0, true)));
+        // At the edge: a 600 column is named in full, 599 is not, the sidebar out or away.
+        assert_eq!((col(916.0, true), col(915.0, true)), (600.0, 599.0));
+        assert!(library_actions_named(col(916.0, true)) && !library_actions_named(col(915.0, true)), "the sidebar out");
+        assert_eq!((col(680.0, false), col(679.0, false)), (600.0, 599.0));
+        assert!(library_actions_named(col(680.0, false)) && !library_actions_named(col(679.0, false)), "the sidebar away");
+        // Folder as an icon (32), Import and New meeting in German at 8 px a letter with their padding and icons, and
+        // the gaps between: within 404.
+        let word = |s: &str| s.chars().count() as f32 * 8.0;
+        let row = 32.0 + (24.0 + 13.0 + 8.0 + word("Importieren")) + (20.0 + 12.0 + 8.0 + word("Neue Besprechung")) + 2.0 * 8.0;
+        assert!(row <= col(720.0, true), "{row}");
+    }
+
+    /// Settings › People at the desktop's real sizes. At 720 (the window's least), with the sidebar out or away, and
+    /// at 1024 with it out, the person beside a 290 list had too little room: a name's field 20 wide, Delete over
+    /// the Latin spelling. Now the list goes over the person where there is not room for both, and narrows first
+    /// where there nearly is; a laptop's window keeps them side by side as they were.
+    #[test]
+    fn settings_people_gives_the_person_room_at_every_window() {
+        use super::people_ui::{people_split, PeopleSplit};
+        use super::{library_page_w, settings_column, LIBRARY_W};
+        let col = |w: f32, sidebar: bool| settings_column(library_page_w(w, sidebar));
+        assert_eq!((col(720.0, true), col(720.0, false), col(1024.0, true)), (404.0, 640.0, 708.0));
+        assert_eq!(people_split(col(720.0, true)), PeopleSplit::Stacked, "720 x 480, the sidebar out");
+        assert_eq!(people_split(col(720.0, false)), PeopleSplit::Stacked, "720 x 480, the sidebar away");
+        assert_eq!(people_split(col(1024.0, true)), PeopleSplit::Side { list: 248.0 }, "1024, the sidebar out: a narrower list");
+        assert_eq!(people_split(col(1024.0, false)), PeopleSplit::Side { list: 290.0 });
+        assert_eq!(col(1366.0, true), LIBRARY_W);
+        assert_eq!(people_split(col(1366.0, true)), PeopleSplit::Side { list: 290.0 }, "as it was");
+        // Side by side only while the person keeps 460 beside a list of at least 240.
+        assert_eq!(people_split(700.0), PeopleSplit::Side { list: 240.0 });
+        assert_eq!(people_split(699.0), PeopleSplit::Stacked);
+        for column in [700.0, 708.0, 750.0, 840.0] {
+            let PeopleSplit::Side { list } = people_split(column) else { unreachable!() };
+            assert!(column - list >= 460.0 && (240.0..=290.0).contains(&list), "{column}: {list}");
+        }
+    }
+
+    /// Settings › People stacked on a short window: the list and, under it, the person's name in view at once. At
+    /// 720 x 480 the panel starts some 216 down; a list 240 tall put the name at 476, out of the window, and the
+    /// person chosen seemed not to open. A tall window keeps the list as tall as before.
+    #[test]
+    fn settings_people_stacked_shows_the_name_on_a_short_window() {
+        use super::people_ui::{people_list_stacked_h, PEOPLE_LIST_STACKED_H};
+        let list = people_list_stacked_h(480.0);
+        // The panel's top as measured, its border, the list, its line, the person's padding and the name's row.
+        let name_bottom = 216.0 + 1.0 + list + 1.0 + 18.0 + 44.0;
+        assert!(name_bottom <= 480.0, "the name ends at {name_bottom}");
+        assert!(list >= 120.0, "the search, a person and the note: {list}");
+        assert_eq!(people_list_stacked_h(800.0), PEOPLE_LIST_STACKED_H, "a tall window: as before");
+        assert!(people_list_stacked_h(560.0) > list && people_list_stacked_h(560.0) <= PEOPLE_LIST_STACKED_H);
+        assert_eq!(people_list_stacked_h(300.0), 120.0, "never less than a person in view");
+    }
+
+    /// The first formula of a flow box is written in the box, under its name, and chosen there on its own:
+    /// a click on its words, or a circle round them, is the formula, to rewrite or remove it alone; a click on the name
+    /// or the box's blank, or a circle round the whole box or tight round the name (right of the box's middle, as the
+    /// box has an icon), is the box, once. A box's second formula, and a list's, keep their own rows and targets, and
+    /// what the layout gives as targets is as it was. (Latin and digits, as these tests have no Chinese strokes.)
+    #[test]
+    fn a_formula_written_in_a_box_is_chosen_on_its_own() {
+        use super::{boxed_formulas, circled_ids, pick_at, BoxedFormula};
+        use alcyo_board::board_layout::{target_at, Rect, StableLayout};
+        use alcyo_board::glyphs::{Glyphs, HanziSource};
+        use alcyo_board::graph::{parse_ops, Graph};
+        let mut g = Graph::default();
+        g.apply(&parse_ops("E 「Sign in」 -> 「Go」\nT 「Plan」\nL 「Plan」 「Step」"));
+        let id = |g: &Graph, label: &str| g.nodes.iter().find(|n| n.label == label).map(|n| n.id.clone()).unwrap();
+        let (sign_in, step) = (id(&g, "Sign in"), id(&g, "Step"));
+        g.apply(&parse_ops(&format!("I {sign_in} 「人」\nF {sign_in} 「30 \\times 2」\nF {sign_in} 「1/2」\nF {step} 「7 + 1」")));
+        let (host, first, second, listed) = (id(&g, "Sign in"), id(&g, "30 \\times 2"), id(&g, "1/2"), id(&g, "7 + 1"));
+        let mut glyphs = Glyphs::load(HanziSource::Directory(Default::default())).unwrap();
+        let laid = StableLayout::default().layout(&g, &mut alcyo_board::sugiyama::first_diagram);
+        let (pieces, _) = alcyo_board::compose::compose(&g, &laid, &mut glyphs);
+        let targets = laid.targets();
+        let formulas = boxed_formulas(&g, &pieces);
+        assert_eq!(formulas.iter().map(|f| (f.words.at.id.as_str(), f.host.as_str())).collect::<Vec<_>>(), [(first.as_str(), host.as_str())], "the first only");
+        assert!(!targets.iter().any(|t| t.id == first), "the layout's targets as they were");
+        assert!(targets.iter().any(|t| t.id == second) && targets.iter().any(|t| t.id == listed), "rows of their own");
+        let (f, b) = (&formulas[0], targets.iter().find(|t| t.id == host).unwrap());
+        let middle = |r: &Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let words = &f.words.at;
+        let name = f.name.as_ref().expect("the name's ink").middle();
+        assert!(f64::from(name[0]) > middle(b).0 + 5.0 && f64::from(name[1]) < words.y, "right of the middle, over the formula: {name:?} {b:?} {words:?}");
+        assert!(words.y > b.y && words.y + words.h < b.y + b.h + 5.0, "in the box: {words:?} {b:?}");
+        // Clicks: on any point of either's ink, where the formula's ink and the name's come close too.
+        let (fx, fy) = middle(words);
+        assert_eq!(pick_at(&targets, &formulas, fx, fy).as_deref(), Some(first.as_str()), "its words");
+        for (who, ink) in [(&first, &f.words), (&host, f.name.as_ref().unwrap())] {
+            for p in ink.lines.iter().flatten() {
+                assert_eq!(pick_at(&targets, &formulas, f64::from(p[0]), f64::from(p[1])).as_deref(), Some(who.as_str()), "{p:?}");
+            }
+        }
+        assert_eq!(pick_at(&targets, &formulas, f64::from(name[0]), f64::from(name[1])).as_deref(), Some(host.as_str()), "the name");
+        assert_eq!(pick_at(&targets, &formulas, b.x + 3.0, b.y + 4.0).as_deref(), Some(host.as_str()), "the blank");
+        for t in targets.iter().filter(|t| t.id != host) {
+            let (x, y) = middle(t);
+            assert_eq!(pick_at(&targets, &formulas, x, y), target_at(&targets, x, y).map(|t| t.id.clone()), "{} as it was", t.id);
+        }
+        // Circles.
+        fn within(r: &Rect, pad: f64) -> impl Fn([f32; 2]) -> bool + '_ {
+            move |p| (f64::from(p[0]) - (r.x - pad)).min(r.x + r.w + pad - f64::from(p[0])) >= 0.0 && (f64::from(p[1]) - (r.y - pad)).min(r.y + r.h + pad - f64::from(p[1])) >= 0.0
+        }
+        assert_eq!(circled_ids(&targets, &formulas, within(b, 2.0)), [host.clone()], "the whole box, once");
+        assert_eq!(circled_ids(&targets, &formulas, within(words, 1.0)), [first.clone()], "the formula alone");
+        let tight = |p: [f32; 2]| (p[0] - name[0]).hypot(p[1] - name[1]) <= 6.0;
+        assert_eq!(circled_ids(&targets, &formulas, tight), [host.clone()], "tight round the name");
+        // Ringed, the formula's ring and its caption reach over the name: still the box's.
+        g.nodes.iter_mut().find(|n| n.id == first).unwrap().marks.push("圈出".into());
+        let (ringed, _) = alcyo_board::compose::compose(&g, &laid, &mut glyphs);
+        let ringed = boxed_formulas(&g, &ringed);
+        let kept = |fs: &[BoxedFormula]| fs.iter().map(|f| (f.words.at.id.clone(), [f.words.at.x, f.words.at.y, f.words.at.w, f.words.at.h], f.words.lines.clone(), f.host.clone(), f.name.as_ref().map(|n| n.middle()))).collect::<Vec<_>>();
+        assert_eq!(kept(&ringed), kept(&formulas), "its words, not its marks");
+        // Nothing written: no formula to choose, and the box as before.
+        assert!(boxed_formulas(&g, &[]).is_empty());
+    }
+
+    /// A box whose name left no ink (a ✓ alone may not): its name is taken halfway between the box's top and the
+    /// formula's words. A circle round the box's middle alone is the box, as before.
+    #[test]
+    fn a_box_with_a_name_left_unwritten_is_circled_by_where_its_name_goes() {
+        use super::{circled_ids, BoxedFormula, Written};
+        use alcyo_board::board_layout::Rect;
+        let rect = |id: &str, x: f64, y: f64, w: f64, h: f64| Rect { id: id.into(), x, y, w, h };
+        let targets = [rect("n1", 0.0, 0.0, 200.0, 64.0), rect("n2", 0.0, 120.0, 200.0, 64.0)];
+        let formulas = [BoxedFormula { words: Written { at: rect("n3", 60.0, 40.0, 80.0, 18.0), lines: vec![vec![[65.0, 49.0], [135.0, 49.0]]] }, host: "n1".into(), name: None }];
+        let near = |at: [f32; 2]| move |p: [f32; 2]| (p[0] - at[0]).hypot(p[1] - at[1]) <= 4.0;
+        assert_eq!(circled_ids(&targets, &formulas, near([100.0, 20.0])), ["n1"], "where its name goes");
+        assert_eq!(circled_ids(&targets, &formulas, near([100.0, 49.0])), ["n3"], "the formula");
+        assert_eq!(circled_ids(&targets, &formulas, near([100.0, 32.0])), ["n1"], "the box's middle alone, as before");
+        assert_eq!(circled_ids(&targets, &formulas, near([100.0, 152.0])), ["n2"], "a box with no formula, as before");
+        assert!(circled_ids(&targets, &formulas, near([190.0, 60.0])).is_empty());
+    }
+
+    /// While a click's toolbar is open on the desktop, what it chose is outlined: the formula in a box alone, not its
+    /// box; the box whole when the box is chosen. Not on the iPad or a board that cannot be edited, not while circling
+    /// or with something circled, and not once the choice is gone.
+    #[test]
+    fn what_a_click_chose_is_outlined_while_its_toolbar_is_open() {
+        use super::{chosen_area, chosen_outline, BoxedFormula, Written};
+        use alcyo_board::board_layout::Rect;
+        let rect = |id: &str, x: f64, y: f64, w: f64, h: f64| Rect { id: id.into(), x, y, w, h };
+        let targets = [rect("n1", 0.0, 0.0, 200.0, 64.0), rect("n2", 0.0, 120.0, 200.0, 64.0)];
+        let formulas = [BoxedFormula { words: Written { at: rect("n3", 60.0, 36.0, 80.0, 22.0), lines: vec![vec![[65.0, 47.0], [135.0, 47.0]]] }, host: "n1".into(), name: None }];
+        let area = |id: &str| chosen_area(&targets, &formulas, id).map(|r| (r.id.clone(), r.x, r.y, r.w, r.h));
+        assert_eq!(area("n3"), Some(("n3".to_string(), 60.0, 36.0, 80.0, 22.0)), "the formula alone");
+        assert_eq!(area("n1"), Some(("n1".to_string(), 0.0, 0.0, 200.0, 64.0)), "the box whole");
+        assert_eq!(area("n9"), None);
+        let outline = |id: &str, shown: bool, circling: bool, circled: bool| chosen_outline(shown, circling, circled, chosen_area(&targets, &formulas, id));
+        assert_eq!(outline("n3", true, false, false), Some([57.0, 33.0, 86.0, 28.0]), "just outside the formula, inside its box");
+        assert_eq!(outline("n1", true, false, false), Some([-3.0, -3.0, 206.0, 70.0]));
+        assert_eq!(outline("n3", false, false, false), None, "the iPad, or a board that cannot be edited");
+        assert_eq!(outline("n3", true, true, false), None, "circling");
+        assert_eq!(outline("n3", true, false, true), None, "something circled");
+        assert_eq!(chosen_outline(true, false, false, None), None, "nothing chosen");
+    }
+
+    /// Where a name's ink and its box's formula's come close, their margins over each other (a letter's tail over a
+    /// box drawn round a number), a click goes to the line it is nearer to: on the formula's, the formula, never its
+    /// box to be removed whole; on the name's, the box; as near to both, the box, as before. Out of that, as before.
+    #[test]
+    fn where_a_name_and_its_formula_come_close_the_nearer_line_says() {
+        use super::{pick_at, BoxedFormula, Written};
+        use alcyo_board::board_layout::Rect;
+        let rect = |id: &str, x: f64, y: f64, w: f64, h: f64| Rect { id: id.into(), x, y, w, h };
+        let targets = [rect("n1", 0.0, 0.0, 200.0, 64.0)];
+        // The name's tail reaches down to 34, the box's top round the number up to 33: their inks a pixel over each
+        // other, the margins of five round them over each other from 28 to 39.
+        let name = Written { at: rect("n1", 70.0, 5.0, 70.0, 34.0), lines: vec![vec![[75.0, 10.0], [135.0, 10.0]], vec![[100.0, 12.0], [100.0, 34.0]]] };
+        let words = Written { at: rect("n2", 75.0, 28.0, 50.0, 30.0), lines: vec![vec![[80.0, 33.0], [120.0, 33.0]], vec![[80.0, 53.0], [120.0, 53.0]]] };
+        let formulas = [BoxedFormula { words, host: "n1".into(), name: Some(name) }];
+        let pick = |x: f64, y: f64| pick_at(&targets, &formulas, x, y);
+        assert_eq!(pick(100.0, 34.0).as_deref(), Some("n1"), "on the name's tail, under the formula's top");
+        assert_eq!(pick(100.0, 30.0).as_deref(), Some("n1"), "on the name's tail");
+        assert_eq!(pick(85.0, 33.0).as_deref(), Some("n2"), "on the formula's top, in the name's margin");
+        assert_eq!(pick(118.0, 37.0).as_deref(), Some("n2"), "nearer the formula's line");
+        assert_eq!(pick(102.0, 31.0).as_deref(), Some("n1"), "as near to both, two from each: the box");
+        assert_eq!(pick(100.0, 45.0).as_deref(), Some("n2"), "out of the name's margin: the formula");
+        assert_eq!(pick(100.0, 20.0).as_deref(), Some("n1"), "out of the formula's: the box");
+        assert_eq!(pick(5.0, 60.0).as_deref(), Some("n1"), "the blank");
+    }
+
+    /// An import that failed as a whole (a recording that could not be read): the Meetings page and the meeting's own
+    /// empty board say that it failed and what to do, in the same words; opened, the desktop's board said only the
+    /// new meeting's welcome. The iPad, and any meeting whose import did not fail as a whole, as they were.
+    #[test]
+    fn a_failed_import_says_why_on_its_empty_board() {
+        use super::{import_failed_words, welcome_import_failed};
+        use crate::i18n::t;
+        let unreadable = "reading the recording's format: Invalid data found when processing input";
+        let said = import_failed_words(unreadable);
+        assert_eq!(said, crate::ta!("lib-import-failed-why", error = t("import-recording-unreadable")));
+        assert!(said.contains(t("import-recording-unreadable")), "what to do: {said}");
+        assert_eq!(import_failed_words(""), t("lib-import-failed"));
+        assert_eq!(import_failed_words("disk full"), crate::ta!("lib-import-failed-why", error = "disk full"), "any other kept as it was");
+        assert_eq!(welcome_import_failed(false, Some(unreadable)), Some(said));
+        assert_eq!(welcome_import_failed(false, Some("")).as_deref(), Some(t("lib-import-failed")));
+        assert_eq!(welcome_import_failed(true, Some(unreadable)), None, "the iPad as it was");
+        assert_eq!(welcome_import_failed(false, None), None, "a new meeting, one going, retried or in part: its welcome");
+    }
+
+    /// Found on a PC (pc21a): Escape with Import's menu open on the Meetings page left the page for the board, and with
+    /// the new meeting's dialog up it left the page under the dialog, which stayed, and Ctrl+K then moved the page
+    /// under it. Escape now puts away only the menu, then the dialog as its × does; under the dialog no key reaches
+    /// anything. A modified Escape, or any key with no menu, goes on as before; the iPad as it was.
+    #[test]
+    fn escape_closes_only_what_is_on_top_of_the_desktop() {
+        use super::{desk_over, DeskOver};
+        assert_eq!(desk_over(false, false, true, false, true), DeskOver::MenuClose, "the menu, and the page stays");
+        assert_eq!(desk_over(false, false, false, false, true), DeskOver::Nothing, "the next Escape as before");
+        assert_eq!(desk_over(false, false, true, false, false), DeskOver::Nothing, "other keys, a modified Escape too");
+        assert_eq!(desk_over(false, true, false, false, true), DeskOver::WhoClose, "Escape as the dialog's ×");
+        assert_eq!(desk_over(false, true, true, false, true), DeskOver::WhoClose, "the dialog over a menu left open");
+        assert_eq!(desk_over(false, true, false, false, false), DeskOver::WhoHolds, "Ctrl+K, Space, letters: kept from the page");
+        for (who, menu, packs, escape) in [(true, false, false, true), (true, false, false, false), (false, true, false, true), (false, false, true, true)] {
+            assert_eq!(desk_over(true, who, menu, packs, escape), DeskOver::Nothing, "the iPad as it was");
+        }
+    }
+
+    /// Found on a PC: with Settings open, Escape over the voice packs' popover from the sidebar closed Settings and
+    /// left the popover over the board. Escape now puts away the popover alone, Settings staying, and the next one
+    /// goes on as before. A menu or the new meeting's dialog over it goes first; other keys, a modified Escape, a
+    /// popover not drawn (its sidebar away, the packs arrived) and the iPad as they were.
+    /// A note sent leaves its line empty with the keys: Ctrl+K (⌘K) goes to the search from there, as from the board.
+    /// Not from a line begun, while composing, for a letter alone, on the iPad, or under a menu or popover.
+    #[test]
+    fn the_search_keys_leave_an_empty_line() {
+        use super::search_from_empty_line;
+        assert!(search_from_empty_line(false, true, true, true, false, false));
+        assert!(!search_from_empty_line(false, true, true, false, false, false), "a line begun keeps its keys");
+        assert!(!search_from_empty_line(false, true, true, true, true, false), "the input method's");
+        assert!(!search_from_empty_line(false, false, true, true, false, false), "a search changed to a letter alone types it");
+        assert!(!search_from_empty_line(false, true, false, true, false, false), "another field has the keys");
+        assert!(!search_from_empty_line(false, true, true, true, false, true), "a menu or popover is over the page");
+        assert!(!search_from_empty_line(true, true, true, true, false, false), "the iPad as it was");
+    }
+
+    #[test]
+    fn escape_puts_away_the_voice_packs_popover_alone() {
+        use super::{desk_over, DeskOver};
+        assert_eq!(desk_over(false, false, false, true, true), DeskOver::PacksClose, "the popover, and the page stays");
+        assert_eq!(desk_over(false, false, false, false, true), DeskOver::Nothing, "the next Escape as before");
+        assert_eq!(desk_over(false, false, false, true, false), DeskOver::Nothing, "other keys, a modified Escape too");
+        assert_eq!(desk_over(false, false, true, true, true), DeskOver::MenuClose, "a menu first, one at a time");
+        assert_eq!(desk_over(false, true, false, true, true), DeskOver::WhoClose, "the dialog first");
+        assert_eq!(desk_over(false, true, false, true, false), DeskOver::WhoHolds, "keys under the dialog kept from it");
+        assert_eq!(desk_over(true, false, false, true, true), DeskOver::Nothing, "the iPad as it was");
+    }
+
+    /// On a PC, a meeting opened by a click on its title in the Meetings page's list, typed into its search, left
+    /// the keys with the field, no longer drawn: Ctrl+K and Ctrl+N did nothing until the board was clicked. The keys
+    /// go back to the board once it is shown, however the meeting came, and stay on the page while it is. Return
+    /// opens a meeting only where nothing else could be meant.
+    #[test]
+    fn a_meeting_opened_from_the_search_gives_the_keys_back() {
+        use super::{return_opens, search_left_behind, title_holds, Panel};
+        for page in [Panel::Transcript, Panel::Summary, Panel::Speakers] {
+            assert!(search_left_behind(false, page, true), "the board back: its keys");
+            assert!(!search_left_behind(false, page, false), "another field, or the board, has them");
+            assert!(!search_left_behind(true, page, true), "the iPad as it was");
+        }
+        for page in [Panel::Library, Panel::Settings, Panel::Import] {
+            assert!(!search_left_behind(false, page, true), "the page still out, or not yet left: the field keeps them");
+        }
+
+        const NOTHING_SAID: Option<&[&str]> = Some(&[]);
+        let library = [("a", "七月灯会复盘 出口位置调整", true), ("b", "周六骑行 安全和预算复盘", true), ("c", "七月例会", true), ("d", "Broken", false)];
+        assert_eq!(return_opens("七月灯会", library, NOTHING_SAID, "Untitled meeting"), Some("a"), "one title: opened");
+        assert_eq!(return_opens("  七月灯会 ", library, NOTHING_SAID, "Untitled meeting"), Some("a"), "as the list shows it, trimmed");
+        assert_eq!(return_opens("broken", library, NOTHING_SAID, "Untitled meeting"), None, "an unreadable one no click opens");
+        assert_eq!(return_opens("七月", library, NOTHING_SAID, "Untitled meeting"), None, "two titles: neither");
+        assert_eq!(return_opens("复盘", library, NOTHING_SAID, "Untitled meeting"), None, "two titles: neither");
+        assert_eq!(return_opens("", library, NOTHING_SAID, "Untitled meeting"), None, "nothing typed");
+        assert_eq!(return_opens("   ", library, NOTHING_SAID, "Untitled meeting"), None, "nothing typed");
+        assert_eq!(return_opens("国庆", library, NOTHING_SAID, "Untitled meeting"), None, "no title");
+        assert_eq!(return_opens("七月灯会", library, None, "Untitled meeting"), None, "what was said not known yet, or failed");
+        assert_eq!(return_opens("七月灯会", library, Some(&["a", "a", "a", "a", "a"]), "Untitled meeting"), Some("a"), "said in that meeting alone");
+        assert_eq!(return_opens("七月灯会", library, Some(&["a", "b"]), "Untitled meeting"), None, "said in another meeting too");
+        assert_eq!(return_opens("七月灯会", library, Some(&["b"]), "Untitled meeting"), None, "said in another meeting only");
+        assert_eq!(return_opens("七月", library, Some(&["a"]), "Untitled meeting"), None, "two titles, said in one of them");
+        assert_eq!(return_opens("国庆", library, Some(&["b"]), "Untitled meeting"), None, "said somewhere, in no title");
+        assert_eq!(return_opens("broken", library, Some(&["d"]), "Untitled meeting"), None, "unreadable, said there");
+        let shown = "未命名会议";
+        assert!(title_holds("七月灯会复盘", "", shown) && title_holds("Night Ride", "night", shown) && !title_holds("七月灯会", "灯笼", shown));
+
+        // One no one has named: found by its name as shown, in Chinese, and by the English one its file keeps.
+        use alcyo_meetings::UNTITLED;
+        assert!(title_holds(UNTITLED, "未命名", shown) && title_holds("", "未命名", shown) && title_holds(UNTITLED, "untitled", shown));
+        assert!(!title_holds("周会", "未命名", shown) && !title_holds(UNTITLED, "周会", shown), "a name of its own, as it is");
+        assert!(title_holds("未命名的想法", "未命名", shown), "a name given, held as any is");
+        let named = [("u", UNTITLED, true), ("w", "周会", true)];
+        assert_eq!(return_opens("未命名", named, NOTHING_SAID, shown), Some("u"), "entered by its name as shown");
+        assert_eq!(return_opens("Untitled", named, NOTHING_SAID, shown), Some("u"), "and by its English one");
+        let two = [("u", UNTITLED, true), ("v", "", true), ("w", "周会", true)];
+        assert_eq!(return_opens("未命名", two, NOTHING_SAID, shown), None, "two unnamed: neither");
+    }
+
+    /// Found on a PC (pc21a): the Meetings page, with the transcript left open, took the side panel's width off as
+    /// well, though the page covers it: 1366 wide held two by two, and 640 one card a row, no meeting in view.
+    #[test]
+    fn the_meetings_page_is_as_wide_as_beside_the_sidebar() {
+        use super::{library_column, library_compact, library_page_w, template_columns, LIBRARY_PAGE_W};
+        let col = library_column(library_page_w(1366.0, true));
+        assert_eq!(col, LIBRARY_PAGE_W, "1366 less the sidebar: the column at its widest, 920");
+        assert_eq!(template_columns(col, 4), 4, "the four templates in a row");
+        assert!(!library_compact(col), "who was there is shown");
+        let col = library_column(library_page_w(1024.0, true));
+        assert_eq!((col, template_columns(col, 4)), (708.0, 2));
+        let col = library_column(library_page_w(640.0, false));
+        assert_eq!((col, template_columns(col, 4)), (560.0, 2), "two by two, not one a row");
+        assert!(library_compact(col));
+        assert_eq!(library_column(library_page_w(1440.0, true)), LIBRARY_PAGE_W);
+    }
+
+    /// With meetings to find, the templates never take the window: as cards where a row of them leaves room for two
+    /// meetings (1366 × 768, 1440 × 900), compact where not (1024 × 640, 640 × 640: two meetings then in view), and cut
+    /// to their rows, the rest a click away, however many were kept or however short the window.
+    #[test]
+    fn the_templates_leave_room_for_two_meetings() {
+        use super::{template_look, templates_shown, TemplateLook, MEETINGS_ROOM, TEMPLATES_TOP, TEMPLATE_CHIP_H};
+        assert_eq!(template_look(768.0, 4, 4, true), TemplateLook::Full, "1366 × 768: one row, previews kept");
+        assert_eq!(template_look(900.0, 4, 4, true), TemplateLook::Full, "1440 × 900");
+        assert_eq!(template_look(640.0, 2, 4, false), TemplateLook::Full, "no meeting yet: the cards");
+        for (w, h, cols) in [(1024.0, 640.0, 2), (640.0, 640.0, 2)] {
+            let look = template_look(h, cols, 4, true);
+            assert_eq!(look, TemplateLook::Compact { rows: 2 }, "{w} × {h}");
+            let (shown, toggle) = templates_shown(4, cols, look, false);
+            assert_eq!((shown, toggle), (4, false), "all four, nothing to reach for");
+            let bottom = TEMPLATES_TOP + 2.0 * (TEMPLATE_CHIP_H + 8.0) + MEETINGS_ROOM;
+            assert!(bottom <= h, "{w} × {h}: two meetings in view, the last ending at {bottom}");
+        }
+        // Many kept: cut to two rows, the last place the button for all of them; all of them once asked for.
+        let look = template_look(768.0, 4, 12, true);
+        assert_eq!(look, TemplateLook::Compact { rows: 2 });
+        assert_eq!(templates_shown(12, 4, look, false), (7, true));
+        assert_eq!(templates_shown(12, 4, look, true), (12, true), "and the button to show fewer");
+        // A short or narrow window: one row, and one a row.
+        assert_eq!(template_look(480.0, 4, 4, true), TemplateLook::Compact { rows: 1 });
+        assert_eq!(templates_shown(4, 4, TemplateLook::Compact { rows: 1 }, false), (4, false));
+        assert_eq!(templates_shown(4, 1, template_look(640.0, 1, 4, true), false), (1, true), "320 wide: one, and all a click away");
+        assert_eq!(templates_shown(4, 4, TemplateLook::Full, false), (4, false));
+    }
+
     /// A meeting already on disk that turns empty is written, so its file says what happened to it; one never saved
     /// and still empty is not. As met: an import saved with no line yet, failed after (no voice pack, a damaged file).
     #[test]
@@ -16615,6 +18126,20 @@ mod tests {
         assert!(opened.kept_sound() && opened.has_recording() && !opened.has_content() && opened.audio().len() == 1);
         assert!(worth_writing_live(&opened), "on disk now: written when it changes");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A meeting that kept only sound is shown as its recording, on the board and in the list, not as a new meeting or
+    /// "0 lines"; not while listening, importing, after a failed import or in a replay, nor with anything on the board.
+    #[test]
+    fn a_meeting_that_kept_only_sound_is_shown_as_its_recording() {
+        use super::{library_sound, sound_only, t};
+        assert!(sound_only(true, 64.0, false));
+        assert!(sound_only(true, 0.4, false), "shorter than replay asks: still its sound, the length unsaid");
+        assert!(!sound_only(true, 0.0, false), "a new meeting: the welcome");
+        assert!(!sound_only(false, 64.0, false), "something said, written or drawn: the board");
+        assert!(!sound_only(true, 64.0, true), "listening, importing, failed or replaying: as before");
+        assert_eq!(library_sound(64.0), format!("{} · 1:04", t("recording-wav")));
+        assert_eq!(library_sound(0.4), t("recording-wav"));
     }
 
     /// A meeting with sound noted the old way (0.36.3, or an import: its file, start and length, never told finished) is
@@ -17438,8 +18963,8 @@ mod tests {
         assert!((end.y + 760.0 / READING_ZOOM - 3000.0) > 0.0 && (end.y + 760.0 / READING_ZOOM - 3000.0) < 50.0, "{end:?}");
     }
 
-    /// A long meeting opened from its file is read where it was last written: the newest nodes by number, wherever
-    /// they were laid out; a board with nothing numbered has no such place.
+    /// A long meeting opened while someone talks is read where it was last written: the newest nodes by number,
+    /// wherever they were laid out; a board with nothing numbered has no such place. Back to the latest goes there too.
     #[test]
     fn an_opened_board_is_read_where_it_was_last_written() {
         use super::{latest_view, newest_area, shows, Rect, READING_ZOOM};
@@ -17457,6 +18982,62 @@ mod tests {
         assert!(shows(v, free, [0.0, 3040.0, 200.0, 3064.0]), "the newest of all, from the end: {v:?}");
         assert_eq!(latest_view(true, 0.8, Some(&newest), free), None, "readable whole: shown whole");
         assert_eq!(newest_area(&Graph::default(), &[]), None);
+    }
+
+    /// A long board opened when no one is talking is read from its start, its first column at the top left, not from
+    /// where it was last written with that column cut off; at the scale its whole width fits when that reads. A board
+    /// readable whole is shown whole.
+    #[test]
+    fn an_opened_board_is_read_from_its_start() {
+        use super::{opening_view, shows, READABLE_ZOOM, READING_MARGIN, READING_ZOOM};
+        let free = [0.0, 0.0, 780.0, 760.0];
+        // Tall and narrow enough to fit across: its width, from the top.
+        let tall = [0.0, 0.0, 700.0, 4000.0];
+        let v = opening_view(tall, 0.18, free).unwrap();
+        assert!(v.k >= READABLE_ZOOM && v.k <= 1.0, "{v:?}");
+        assert!(shows(v, free, [0.0, 0.0, 700.0, 200.0]), "the top, all across: {v:?}");
+        // Wide too: from the top left corner, at the reading scale.
+        let wide = [100.0, 50.0, 3000.0, 2500.0];
+        let v = opening_view(wide, 0.2, free).unwrap();
+        assert_eq!(v.k, READING_ZOOM);
+        assert!((v.x - (100.0 - READING_MARGIN / READING_ZOOM)).abs() < 1e-3 && (v.y - (50.0 - READING_MARGIN / READING_ZOOM)).abs() < 1e-3, "{v:?}");
+        assert_eq!(opening_view(wide, 0.8, free), None, "readable whole: shown whole");
+    }
+
+    /// The panel beside the board is narrower in a small window and wider in a large one; the sidebar gives its room to
+    /// the board in a middling window while that panel is open, unless asked for, and stays put away when put away.
+    #[test]
+    fn the_board_keeps_its_room_between_the_panels() {
+        use super::{side_width, sidebar_out, sidebar_toggled, SIDEBAR_FROM, SIDEBAR_WITH_SIDE_FROM, SIDE_W};
+        assert!(side_width(990.0) < SIDE_W && side_width(1280.0) == SIDE_W && side_width(1920.0) > SIDE_W);
+        // Out by default where there is room, whatever is beside the board.
+        assert!(sidebar_out(1440.0, false, true, false));
+        assert!(sidebar_out(1000.0, false, false, false), "nothing beside the board: room enough");
+        // Middling, with the panel open: away until asked for.
+        assert!(!sidebar_out(1000.0, false, true, false));
+        assert!(sidebar_out(1000.0, false, true, true), "asked for, it is out");
+        // Put away by choice: away everywhere.
+        assert!(!sidebar_out(1440.0, true, false, false) && !sidebar_out(1000.0, true, true, false));
+        // Narrow: as it was, only when asked for.
+        assert!(!sidebar_out(880.0, false, false, false) && sidebar_out(880.0, true, false, true));
+        // What is left for the board at 990 with the panel open is more than with both out.
+        assert!(990.0 - side_width(990.0) >= 640.0);
+        // Each click changes what shows, at once, and a second puts it back; squeezed, nothing remembered changes.
+        for w in [880.0, 1024.0, 1100.0, SIDEBAR_WITH_SIDE_FROM - 1.0, SIDEBAR_WITH_SIDE_FROM, 1280.0, 1440.0] {
+            for side in [true, false] {
+                for hidden in [true, false] {
+                    for asked in [true, false] {
+                        let was = sidebar_out(w, hidden, side, asked);
+                        let (h1, a1) = sidebar_toggled(w, side, hidden, asked);
+                        assert_ne!(sidebar_out(w, h1, side, a1), was, "{w} side {side} hidden {hidden} asked {asked}");
+                        if w < SIDEBAR_WITH_SIDE_FROM && (side || w < SIDEBAR_FROM) {
+                            assert_eq!(h1, hidden, "squeezed at {w}: the remembered choice stays");
+                        }
+                        assert_eq!(sidebar_toggled(w, side, h1, a1), (hidden, asked), "back again at {w}");
+                    }
+                }
+            }
+        }
     }
 
     /// Back to the latest from a zoomed-in view on a long board: what was last written, readably, at once, not the whole
@@ -17774,6 +19355,21 @@ mod tests {
             before = now;
         }
         assert!(dock_plan(300.0, 3, false).zoom || dock_plan(300.0, 3, false).mic == Mic::Full, "without tools the sides have the room");
+        // The whole board is a click away in the windows of common laptops, the panel beside the board open and the
+        // sidebar as it is there by default (out from SIDEBAR_WITH_SIDE_FROM), with one tool, two, or three (a page
+        // imported, with clips): 1024, 1180, 1192, 1200 (the sidebar out again), 1280, 1366 and 1440.
+        use super::{side_width, sidebar_out, SIDEBAR_W, SIDEBAR_WITH_SIDE_FROM};
+        for window in [1024.0, 1180.0, 1192.0, SIDEBAR_WITH_SIDE_FROM, 1280.0, 1366.0, 1440.0] {
+            let board = window - side_width(window) - if sidebar_out(window, false, true, false) { SIDEBAR_W } else { 0.0 };
+            for tools in [1, 2, 3] {
+                let dock = dock_plan(board, tools, true);
+                assert!(dock.zoom || dock.fit, "{window} ({board} of board) with {tools}: {dock:?}");
+                assert!(!(dock.zoom && dock.fit), "one or the other");
+            }
+        }
+        // Only where nothing else gives way first: a narrow board keeps its listen button named before the figure.
+        let narrow = dock_plan(380.0, 1, true);
+        assert!(!narrow.fit && narrow.mic == Mic::Named);
     }
 
     #[test]

@@ -221,7 +221,8 @@ impl Workbench {
         // A new request starts empty: nothing typed over another circle is kept. Or with the sentence just said over
         // this circle and not understood, once, to be read over and changed before anything is sent or done. Its
         // example is of what works on what is circled: renaming one thing, or making several one topic.
-        let draft = self.take_voice_draft();
+        // On the desktop speech is never the circle's: nothing said is taken into the request.
+        let draft = if crate::platform::ipad_layout() { self.take_voice_draft() } else { None };
         let example = t(super::ipad_card::request_example(&self.live.graph, &pointed));
         let words = draft.as_ref().map_or(String::new(), |(words, _)| words.clone());
         self.circle_request.update(cx, |state, cx| {
@@ -285,15 +286,20 @@ impl Workbench {
         // Read as the "goes where" note reads it (read_here): one reading, here, with no model.
         let command = match lasso::request(&text, &pointed) {
             // One topic: its own alert, named if the request named it, its outline shown before it is made.
+            // What can be neither renamed nor made one topic says why here, rather than open an alert of none.
             Request::Typed(Typed::OneTopic(title)) => {
+                if let Some(why) = self.circle_naming_refused(&pointed) {
+                    self.circle_edit_failed(why, cx);
+                    return;
+                }
                 self.close_circle_edit(window, cx);
                 self.open_join(pointed, title, window, cx);
                 return;
             }
             // A name and a note typed as such are written as typed: no one is named from them, as from what was said.
             Request::Typed(Typed::Rename(name)) => {
-                match self.live.graph.own_roots(&pointed) {
-                    Ok(roots) if roots.len() == 1 => self.circle_edit_preview(vec![Op::Spelled(Ref::Id(roots[0].clone()), name)], cx),
+                match super::ipad_card::naming(&self.live.graph, &pointed) {
+                    super::ipad_card::Naming::Rename(id) => self.circle_edit_preview(vec![Op::Spelled(Ref::Id(id), name)], cx),
                     _ => self.circle_edit_failed("circle-edit-rename-one", cx),
                 }
                 return;
@@ -316,10 +322,13 @@ impl Workbench {
         match command {
             Some(command) if command.verb == Verb::NewBoard => self.circle_edit_failed("circle-edit-use-button", cx),
             // Merging is made one topic, its name asked and its outline shown first.
-            Some(command) if command.verb == Verb::Join => {
-                self.close_circle_edit(window, cx);
-                self.open_join(pointed, None, window, cx);
-            }
+            Some(command) if command.verb == Verb::Join => match self.circle_naming_refused(&pointed) {
+                Some(why) => self.circle_edit_failed(why, cx),
+                None => {
+                    self.close_circle_edit(window, cx);
+                    self.open_join(pointed, None, window, cx);
+                }
+            },
             // A group over plain text would show nothing: said, with what to do instead.
             Some(command) if command.verb == Verb::Group && super::ipad_card::group_is_plain(&self.live.graph, &pointed) => {
                 let why = super::ipad_card::plain_group_guide(&self.live.graph, &pointed);
@@ -363,6 +372,14 @@ impl Workbench {
                 self.session().command(seq, text, pointed);
                 cx.notify();
             }
+        }
+    }
+
+    /// Why what is circled can be neither renamed nor made one topic (`ipad_card::naming`), as the key of its words.
+    fn circle_naming_refused(&self, pointed: &[String]) -> Option<&'static str> {
+        match super::ipad_card::naming(&self.live.graph, pointed) {
+            super::ipad_card::Naming::Refused(why) => Some(super::ipad_join::refused_key(&why)),
+            _ => None,
         }
     }
 
@@ -640,10 +657,33 @@ fn shade(a: f32) -> gpui_kit::Hsla {
     c
 }
 
-/// Whether a line of the meeting takes what is circled with it: on the desktop, the way to point at things; on the
-/// iPad never, where the circle belongs to its card and someone talking must not take it away mid-edit.
-pub(crate) fn line_takes_circle(ipad: bool) -> bool {
-    !ipad
+/// Whether a line of the meeting takes what is circled with it: on the desktop, the way to point at things, but not
+/// while it is being edited there (a request typed over it, or one topic named), when someone talking must not take
+/// it away mid-edit; on the iPad never, where the circle belongs to its card.
+pub(crate) fn line_takes_circle(ipad: bool, editing: bool) -> bool {
+    !ipad && !editing
+}
+
+/// What the desktop offers over its circle, in a small bar above the tools.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum DeskOffer {
+    /// Nothing: no circle, a board that cannot change, or a request or one topic already open over it.
+    None,
+    /// One topic (or a rename, for one thing of its own) and a typed request, each previewed before it is made.
+    Edit,
+    /// More were circled than a line points at, and the earliest were let go ([`keep_circled`]): editing the rest
+    /// would act on part of what was meant, so it is not offered, and the bar says so.
+    TooMany,
+}
+
+/// What the desktop's bar offers: `circled` kept, `cut` let go past eight, on a board that can change and is being
+/// circled (`editable`), with no card up (`card_up`).
+pub(crate) fn desk_offer(editable: bool, circled: usize, cut: usize, card_up: bool) -> DeskOffer {
+    match (editable && circled > 0 && !card_up, cut > 0) {
+        (false, _) => DeskOffer::None,
+        (true, true) => DeskOffer::TooMany,
+        (true, false) => DeskOffer::Edit,
+    }
 }
 
 /// Whether a request typed over a circle is read here, with no model: one topic, a rename, what the card's buttons
@@ -666,12 +706,14 @@ pub(crate) fn model_may_take(circled: usize) -> bool {
 }
 
 /// What a closed circle keeps of what it took in, in the order taken: on the desktop, where the next line points at
-/// it, the latest eight; on the iPad, where the card acts on it, all of it.
-pub(crate) fn keep_circled(pointed: &mut Vec<String>, ipad: bool) {
-    if !ipad {
-        let over = pointed.len().saturating_sub(alcyo_board::graph::MAX_POINTED);
-        pointed.drain(..over);
+/// it, the latest eight; on the iPad, where the card acts on it, all of it. How many were let go.
+pub(crate) fn keep_circled(pointed: &mut Vec<String>, ipad: bool) -> usize {
+    if ipad {
+        return 0;
     }
+    let over = pointed.len().saturating_sub(alcyo_board::graph::MAX_POINTED);
+    pointed.drain(..over);
+    over
 }
 
 /// Whether a new stroke of the circle starts afresh, what was circled let go: on the iPad, one circle at a time with its
@@ -701,7 +743,7 @@ pub(crate) fn may_add(command_busy: bool, typing: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{asks_again, circle_starts_afresh, hears_voice, host_of, keep_circled, may_add, take_in, line_takes_circle, model_may_take, read_here, still_holds, voice_hears_draft, voice_may_change, voice_takes, VoiceTake};
+    use super::{asks_again, circle_starts_afresh, desk_offer, hears_voice, host_of, keep_circled, may_add, take_in, line_takes_circle, model_may_take, read_here, still_holds, voice_hears_draft, voice_may_change, voice_takes, DeskOffer, VoiceTake};
 
     /// A change of the circle's field that leaves its words as they were, to the letter (the iPad's Return, a line
     /// break the field drops after its Enter), keeps what was made for them; any change, a space, a letter, a word
@@ -754,8 +796,35 @@ mod tests {
     /// while someone talks. On the desktop a line still points at what is circled.
     #[test]
     fn a_meeting_line_leaves_the_ipads_circle_alone() {
-        assert!(!line_takes_circle(true));
-        assert!(line_takes_circle(false));
+        assert!(!line_takes_circle(true, false));
+        assert!(!line_takes_circle(true, true));
+        assert!(line_takes_circle(false, false));
+    }
+
+    /// On the desktop, a line said or typed while a request or one topic is open over the circle points at nothing
+    /// and leaves the circle to the edit; once it is closed, the next line takes the circle as before.
+    #[test]
+    fn a_desktop_edit_keeps_its_circle_from_the_meeting() {
+        assert!(!line_takes_circle(false, true));
+        assert!(line_takes_circle(false, false));
+    }
+
+    /// The desktop's bar over a circle: editing offered for up to eight circled, and never over what is left of more,
+    /// whose earliest were let go; nothing with no circle, on a board that cannot change, or under an open card.
+    #[test]
+    fn the_desktop_never_edits_what_is_left_of_more_than_eight() {
+        let mut eleven: Vec<String> = (1..=11).map(|i| format!("n{i}")).collect();
+        let cut = keep_circled(&mut eleven, false);
+        assert_eq!(eleven.len(), 8);
+        assert_eq!(desk_offer(true, eleven.len(), cut, false), DeskOffer::TooMany, "eight of eleven are not made one topic");
+        let mut eight: Vec<String> = (1..=8).map(|i| format!("n{i}")).collect();
+        let cut = keep_circled(&mut eight, false);
+        assert_eq!(desk_offer(true, eight.len(), cut, false), DeskOffer::Edit);
+        assert_eq!(desk_offer(true, 1, 0, false), DeskOffer::Edit, "one thing: renamed");
+        assert_eq!(desk_offer(true, 0, 0, false), DeskOffer::None);
+        assert_eq!(desk_offer(false, 2, 0, false), DeskOffer::None, "read only, a replay, or not circling");
+        assert_eq!(desk_offer(true, 2, 0, true), DeskOffer::None, "a card is up already");
+        assert_eq!(desk_offer(true, 8, 3, true), DeskOffer::None);
     }
 
     /// What is typed is read here when it is one of the common changes; only the rest goes to the model, and where
@@ -785,11 +854,11 @@ mod tests {
     fn a_circle_on_the_ipad_keeps_all_it_took_in() {
         let eleven: Vec<String> = (1..=11).map(|i| format!("n{i}")).collect();
         let mut ipad = eleven.clone();
-        keep_circled(&mut ipad, true);
+        assert_eq!(keep_circled(&mut ipad, true), 0);
         assert_eq!(ipad, eleven);
         assert!(!model_may_take(ipad.len()));
         let mut desktop = eleven.clone();
-        keep_circled(&mut desktop, false);
+        assert_eq!(keep_circled(&mut desktop, false), 3, "three let go, and said so");
         assert_eq!(desktop, eleven[3..].to_vec());
         assert!(model_may_take(desktop.len()) && model_may_take(1) && !model_may_take(9));
     }
@@ -1037,7 +1106,7 @@ mod tests {
         for key in [
             "circle-edit-placeholder", "circle-edit-open", "circle-edit-send", "circle-edit-apply", "circle-edit-asking", "circle-edit-preview", "circle-edit-changed", "circle-edit-use-button",
             "circle-edit-not-understood", "circle-edit-no-model", "circle-edit-nothing", "circle-edit-outside", "circle-edit-rename-one", "ipad-circle-voice", "ipad-rename", "ipad-circle-things", "join-unsupported",
-            "ipad-circle-add", "ipad-circle-adding",
+            "ipad-circle-add", "ipad-circle-adding", "circle-desk-too-many", "ipad-join",
         ] {
             assert_ne!(crate::i18n::t(key), key, "{key}");
         }

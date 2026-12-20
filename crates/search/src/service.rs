@@ -319,10 +319,12 @@ fn serve(spawn: &Spawn, model: &Path) -> Result<Loaded> {
     let base = format!("http://127.0.0.1:{port}");
     let health = format!("{base}/health");
     // Dropped on the way out, it stops a server that did not come up.
-    let mut server = Loaded { embed: Box::new(Embedder::new(&base, FAMILY, DIMS)), child: Some(child), last_used: Instant::now() };
+    let mut server = Loaded { embed: Box::new(Embedder::local(&base, FAMILY, DIMS)), child: Some(child), last_used: Instant::now() };
     let started = Instant::now();
+    // Its own server, asked straight (crate::embed::local_agent).
+    let asking = crate::embed::local_agent(Duration::from_secs(2));
     loop {
-        if ureq::get(&health).timeout(Duration::from_secs(2)).call().is_ok_and(|r| r.status() == 200) {
+        if asking.get(&health).call().is_ok_and(|r| r.status() == 200) {
             return Ok(server);
         }
         if !server.alive() {

@@ -1450,7 +1450,7 @@ impl Live {
 
     /// How long the audio kept of this meeting is in all, in seconds, as noted with it (the files are not read).
     pub fn recorded_secs(&self) -> f64 {
-        self.raw.get("audio").and_then(Value::as_array).map_or(0.0, |all| all.iter().filter(|a| a["file"].is_string()).filter_map(|a| a["ms"].as_f64()).map(|ms| ms.max(0.0)).sum::<f64>() / 1000.0)
+        crate::store::noted_sound_secs(self.raw.get("audio").unwrap_or(&Value::Null))
     }
 
     /// The meeting kept enough sound to replay: at least `MIN_RECORDING_SECS` of it.

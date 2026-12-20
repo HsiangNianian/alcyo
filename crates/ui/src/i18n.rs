@@ -483,6 +483,74 @@ mod tests {
         }
     }
 
+    /// The new meeting's dialog on the desktop and the Import menu, every message they use, in every language: in
+    /// German they fell back to English (pc22g), and so did each person's voiceprint badge beside them (PC 17a).
+    /// Their counts take the language's plural.
+    #[test]
+    fn the_desktop_new_meeting_dialog_and_import_menu_are_in_every_language() {
+        const IDS: [&str; 34] = [
+            "ppl-who-title", "ppl-who-hint", "ppl-none-saved-dot", "ppl-none-saved-desk", "ppl-open-settings", "ppl-saved-people", "ppl-edit-dots",
+            "ppl-how-many-people", "ppl-others-not-saved", "ppl-tell-apart-by-voice", "ppl-auto", "ppl-exactly", "ppl-auto-up-to-8",
+            "ppl-known-number-short", "ppl-auto-a", "ppl-auto-b", "ppl-auto-c", "ppl-auto-named-rest", "ppl-names-over-voices", "ppl-total-bold", "ppl-total-rest",
+            "ppl-names-two", "ppl-names-more", "ppl-import-instead-dots", "ppl-skip", "ppl-start-meeting",
+            "ppl-voice", "ppl-no-voice", "ppl-voice-rerecord",
+            "imp-menu-recording", "imp-menu-recording-sub", "imp-menu-recording-files", "imp-menu-document", "imp-menu-document-sub",
+        ];
+        let text = |source: &str, id: &str| source.lines().find_map(|l| l.strip_prefix(&format!("{id} = ")).map(str::to_string));
+        for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
+            let own = messages(source);
+            for id in IDS {
+                assert!(own.contains_key(id), "{code}: no {id}");
+            }
+            if *code != "en" {
+                for id in ["ppl-who-title", "ppl-who-hint", "ppl-skip", "ppl-start-meeting", "ppl-import-instead-dots", "imp-menu-recording", "imp-menu-document", "ppl-voice", "ppl-no-voice", "ppl-voice-rerecord"] {
+                    assert_ne!(text(source, id), text(SOURCES[ENGLISH], id), "{code}: {id} is English");
+                }
+            }
+        }
+        let total = |code: &str, n: usize| {
+            let language = LANGUAGES.iter().position(|(c, _)| *c == code).unwrap();
+            let mut args = FluentArgs::new();
+            args.set("total", n);
+            format(language, "ppl-total-bold", Some(&args)).unwrap()
+        };
+        // More ticked than voices told apart: each language says both, the cap as a figure, in its own words.
+        for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
+            let said = text(source, "ppl-names-over-voices").unwrap();
+            assert!(said.contains('8') && !said.contains('{'), "{code}: {said}");
+            if *code != "en" {
+                assert_ne!(Some(said), text(SOURCES[ENGLISH], "ppl-names-over-voices"), "{code}");
+            }
+        }
+        assert_eq!([total("de", 1), total("de", 3)], ["1 Person", "3 Personen"]);
+        assert_eq!([total("ru", 1), total("ru", 3), total("ru", 5)], ["1 человек", "3 человека", "5 человек"]);
+    }
+
+    /// Settings › People on the desktop, as reached from the new meeting's dialog: what shows of its list, an empty
+    /// one, a person's name, Latin spelling, role and other names, deleting them and a person with no voiceprint yet,
+    /// in every language, not left in English (German showed "Search people", "Delete person"), each with English's
+    /// names for what it is given.
+    #[test]
+    fn the_desktop_people_page_is_in_every_language() {
+        const IDS: [&str; 18] = [
+            "ppl-search", "ppl-stay-computer-short", "ppl-empty-title", "ppl-empty-hint", "ppl-add-a-person", "ppl-latin", "ppl-role-note",
+            "ppl-note-placeholder", "ppl-delete-person-short", "ppl-also-called", "ppl-nicknames-desk", "ppl-alias-placeholder",
+            "ppl-delete-person-q", "ppl-delete-person-hint", "ppl-no-voiceprint", "ppl-record-hint", "ppl-record", "ppl-privacy-computer",
+        ];
+        let english = messages(SOURCES[ENGLISH]);
+        let text = |source: &str, id: &str| source.lines().find_map(|l| l.strip_prefix(&format!("{id} = ")).map(str::to_string));
+        for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
+            let own = messages(source);
+            for id in IDS {
+                assert_eq!(own.get(id), english.get(id), "{code}: {id} is not there, or not with English's names");
+                if *code != "en" {
+                    assert_ne!(text(source, id), text(SOURCES[ENGLISH], id), "{code}: {id} is English");
+                }
+            }
+        }
+        assert!(english["ppl-delete-person-q"].contains("name") && english["ppl-stay-computer-short"].contains("kb"));
+    }
+
     #[test]
     fn counts_take_their_languages_plural() {
         let count = |language: usize, n: usize| {

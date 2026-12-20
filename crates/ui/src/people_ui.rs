@@ -38,6 +38,48 @@ pub(super) fn who_fit(w: f32, h: f32, safe_top: f32, safe_bottom: f32) -> WhoFit
 /// The most people not saved the stepper counts to.
 const OTHERS_MOST: usize = 8;
 
+/// The fewest and most people not saved an exact count may add to `ticked` saved ones: together no more than the
+/// voices a meeting tells apart ([`MOST_SPEAKERS`], what it keeps as its number), and one at least, never "exactly
+/// nobody". With that many ticked already, none: the names are all kept, to say who is who.
+fn others_bounds(ticked: usize) -> (usize, usize) {
+    let most = MOST_SPEAKERS.saturating_sub(ticked).min(OTHERS_MOST);
+    (usize::from(ticked == 0).min(most), most)
+}
+
+/// The people not saved an exact count adds, as its stepper shows them and the meeting starts with them.
+fn others_counted(ticked: usize, others: usize) -> usize {
+    let (fewest, most) = others_bounds(ticked);
+    others.clamp(fewest, most)
+}
+
+/// Which of its sayings the new meeting's dialog shows under it, for `ticked` saved people.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum WhoSays {
+    /// "N people: S saved, O not saved", N what the meeting keeps.
+    Exact,
+    /// Nobody ticked, Auto: up to 8 voices.
+    Auto,
+    /// Some ticked, Auto: them and anyone else heard, up to 8 in all.
+    Named,
+    /// As many ticked as voices are told apart, or more: their names, all kept to say who is who, and up to 8 voices.
+    NamesOverVoices,
+}
+
+fn who_says(ticked: usize, exact: bool) -> WhoSays {
+    match (ticked, exact) {
+        (n, true) if n <= MOST_SPEAKERS => WhoSays::Exact,
+        (0, false) => WhoSays::Auto,
+        (n, false) if n < MOST_SPEAKERS => WhoSays::Named,
+        _ => WhoSays::NamesOverVoices,
+    }
+}
+
+/// How many voices an exact count tells apart, the number the meeting keeps: at most [`MOST_SPEAKERS`], however
+/// many names are ticked.
+fn exact_voices(ticked: usize, others: usize) -> usize {
+    (ticked + others_counted(ticked, others)).min(MOST_SPEAKERS)
+}
+
 fn alpha(color: u32, a: f32) -> Hsla {
     let mut c: Hsla = rgb(color).into();
     c.a = a;
@@ -465,14 +507,20 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Whether the new meeting's dialog is the topmost thing over the window: up, with none of the sheets it opens
+    /// (adding someone, saving a speaker, a voice being recorded, a removal to confirm) over it, which keep their keys.
+    pub(super) fn who_on_top(&self) -> bool {
+        let p = &self.people;
+        p.who.is_some() && !p.adding && p.save_as.is_none() && !p.recorder.as_ref().is_some_and(|r| r.sheet) && p.deleting.is_none() && p.removing.is_none()
+    }
+
     /// Start the meeting with the people ticked, or none when skipped.
     pub(super) fn start_with_people(&mut self, skip: bool, cx: &mut Context<Self>) {
         let Some(who) = self.people.who.take() else { return };
         self.new_meeting(cx);
         if !skip {
             self.live.set_people(&who.ticked);
-            let total = who.exact.then(|| who.ticked.len() + who.others).filter(|n| *n > 0);
-            self.set_participants(total.map(|n| n.min(MOST_SPEAKERS)), cx);
+            self.set_participants(who.exact.then(|| exact_voices(who.ticked.len(), who.others)), cx);
         }
         // The long list asks whether to listen at once; the grid's dialog starts the meeting quiet.
         if who.listen && self.people.all.people.len() > GRID_MOST && crate::platform::ipad_layout() && !self.pipeline.listening() {
@@ -493,23 +541,26 @@ impl Workbench {
     }
 
     /// What the new meeting's dialog says under it: who is expected, the important part in bold.
+    /// The number said is the one the meeting starts with ([`exact_voices`]). Ticked past the voices told apart, the
+    /// names are all kept, to say who is who, and it says so rather than a count larger than it keeps.
     fn who_summary(&self, ticked: &[String], exact: bool, others: usize) -> Vec<(String, bool)> {
-        if exact {
-            let total = ticked.len() + others;
-            return vec![(ta!("ppl-total-bold", total = total), true), (ta!("ppl-total-rest", saved = ticked.len(), others = others), false)];
+        let names = || -> Vec<String> { ticked.iter().filter_map(|id| self.people.all.get(id).map(|p| p.name.clone())).collect() };
+        match who_says(ticked.len(), exact) {
+            WhoSays::Exact => {
+                let others = others_counted(ticked.len(), others);
+                vec![(ta!("ppl-total-bold", total = exact_voices(ticked.len(), others)), true), (ta!("ppl-total-rest", saved = ticked.len(), others = others), false)]
+            }
+            WhoSays::Auto => vec![(t("ppl-auto-a").to_string(), false), (t("ppl-auto-b").to_string(), true), (t("ppl-auto-c").to_string(), false)],
+            WhoSays::Named => vec![(names_phrase(&names()), true), (t("ppl-auto-named-rest").to_string(), false)],
+            WhoSays::NamesOverVoices => vec![(names_phrase(&names()), true), (t("ppl-names-over-voices").to_string(), false)],
         }
-        if ticked.is_empty() {
-            return vec![(t("ppl-auto-a").to_string(), false), (t("ppl-auto-b").to_string(), true), (t("ppl-auto-c").to_string(), false)];
-        }
-        let names: Vec<String> = ticked.iter().filter_map(|id| self.people.all.get(id).map(|p| p.name.clone())).collect();
-        vec![(names_phrase(&names), true), (t("ppl-auto-named-rest").to_string(), false)]
     }
 
     /// The new meeting's dialog: saved people to tick, how many others, and a way to import a recording instead.
     pub(super) fn who_dialog(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let who = self.people.who.as_ref()?;
         let ipad = crate::platform::ipad_layout();
-        let (ticked, exact, others) = (who.ticked.clone(), who.exact, who.others);
+        let (ticked, exact, others) = (who.ticked.clone(), who.exact, others_counted(who.ticked.len(), who.others));
         if !ipad {
             return Some(self.who_dialog_desktop(&ticked, exact, others, cx));
         }
@@ -778,6 +829,7 @@ impl Workbench {
     /// The iPad's Auto | Exactly, and the stepper beside it once exact.
     fn who_count_ipad(&self, exact: bool, others: usize, cx: &mut Context<Self>) -> gpui_kit::Div {
         let p = pal();
+        let (fewest, most) = others_bounds(self.people.who.as_ref().map_or(0, |w| w.ticked.len()));
         let stepper = div()
             .flex_none()
             .flex()
@@ -785,16 +837,18 @@ impl Workbench {
             .h(px(36.))
             .rounded(px(10.))
             .bg(if theme::is_dark() { alpha(0xff_ff_ff, 0.06) } else { alpha(0x76_76_80, 0.08) })
-            .child(div().id("who-less").w(px(40.)).h_full().flex().items_center().justify_center().cursor_pointer().when(others == 0, |d| d.opacity(0.35)).child(icon("minus").size(px(14.))).on_click(cx.listener(|this, _, _, cx| {
+            .child(div().id("who-less").w(px(40.)).h_full().flex().items_center().justify_center().cursor_pointer().when(others <= fewest, |d| d.opacity(0.35)).child(icon("minus").size(px(14.))).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(who) = this.people.who.as_mut() {
-                    who.others = who.others.saturating_sub(1);
+                    let n = who.ticked.len();
+                    who.others = others_counted(n, others_counted(n, who.others).saturating_sub(1));
                 }
                 cx.notify();
             })))
             .child(div().w(px(32.)).text_center().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(others.to_string()))
-            .child(div().id("who-more").w(px(40.)).h_full().flex().items_center().justify_center().cursor_pointer().when(others >= OTHERS_MOST, |d| d.opacity(0.35)).child(icon("plus").size(px(14.))).on_click(cx.listener(|this, _, _, cx| {
+            .child(div().id("who-more").w(px(40.)).h_full().flex().items_center().justify_center().cursor_pointer().when(others >= most, |d| d.opacity(0.35)).child(icon("plus").size(px(14.))).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(who) = this.people.who.as_mut() {
-                    who.others = (who.others + 1).min(OTHERS_MOST);
+                    let n = who.ticked.len();
+                    who.others = others_counted(n, others_counted(n, who.others) + 1);
                 }
                 cx.notify();
             })));
@@ -825,7 +879,8 @@ impl Workbench {
             .items_center()
             .gap(px(10.))
             .child(div().flex_none().flex().p(px(2.)).gap(px(2.)).rounded(px(10.)).bg(if theme::is_dark() { alpha(0xff_ff_ff, 0.06) } else { alpha(0x76_76_80, 0.12) }).child(seg("who-auto", t("ppl-auto"), !exact, false)).child(seg("who-exact", t("ppl-exactly"), exact, true)))
-            .when(exact, |d| d.child(stepper))
+            // Nothing to add once as many are ticked as voices are told apart: no stepper.
+            .when(exact && most > 0, |d| d.child(stepper))
     }
 
     /// More saved people than the grid holds: a form sheet with a search and a list (demo 1 · B).
@@ -945,6 +1000,7 @@ impl Workbench {
     /// The new meeting's dialog on the desktop (demo 1 · A, desktop): a square-cornered dialog with a ticked list.
     fn who_dialog_desktop(&mut self, ticked: &[String], exact: bool, others: usize, cx: &mut Context<Self>) -> AnyElement {
         let p = pal();
+        let (fewest, most) = others_bounds(ticked.len());
         let people = self.people.all.people.clone();
         let empty = people.is_empty();
         let rows: Vec<AnyElement> = people
@@ -954,15 +1010,54 @@ impl Workbench {
                 let on = ticked.contains(&person.id);
                 let id = person.id.clone();
                 let aka: Vec<&str> = person.aliases.iter().filter(|a| !a.misheard).map(|a| a.text.as_str()).take(3).collect();
+                // The name first, cut only where the row has no room for it, its spelling in Latin letters after it,
+                // and the other names on a line of their own under it: before, the other names took their whole width
+                // over the name, and the badge went past the row. The badge gives way before the name, its words cut
+                // as far as its icon. All of it is in the row's tooltip.
+                let (voice, voice_color) = Self::voice_state(person);
+                let mut whole = person.name.clone();
+                if !person.latin.is_empty() {
+                    whole = format!("{whole} ({})", person.latin);
+                }
+                let every_alias = Self::aka(person);
+                let whole = [whole.as_str(), every_alias.as_str(), voice.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
                 desk_row(i)
                     .id(name_id("who-drow", &person.id))
                     .cursor_pointer()
                     .when(on, |d| d.bg(alpha(p.accent, if theme::is_dark() { 0.14 } else { 0.06 })))
                     .child(checkbox(on))
                     .child(avatar(&person.name, 20.))
-                    .child(div().flex_1().min_w_0().flex().items_baseline().gap(px(5.)).child(div().text_size(px(13.5)).child(person.name.clone())).when(!person.latin.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(rgb(p.faint)).child(person.latin.clone()))))
-                    .child(div().flex_none().font_family(theme::MONO).text_size(px(11.5)).text_color(rgb(p.faint)).child(aka.join(" · ")))
-                    .child(Self::voice_badge(person))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(WHO_NAME_LEAST))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_baseline()
+                                    .gap(px(5.))
+                                    .min_w_0()
+                                    .child(div().flex_none().max_w_full().text_size(px(13.5)).truncate().child(person.name.clone()))
+                                    .when(!person.latin.is_empty(), |d| d.child(div().flex_1().min_w_0().text_size(px(12.)).text_color(rgb(p.faint)).truncate().child(person.latin.clone()))),
+                            )
+                            .when(!aka.is_empty(), |d| d.child(div().font_family(theme::MONO).text_size(px(11.5)).text_color(rgb(p.faint)).truncate().child(aka.join(" · ")))),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_1()
+                            .min_w(px(13.))
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .text_size(px(12.))
+                            .text_color(rgb(voice_color))
+                            .child(div().flex_none().child(icon("ipad/waveform").size(px(13.))))
+                            .child(div().min_w_0().truncate().child(voice)),
+                    )
+                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(whole.clone()).build(window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.toggle_tick(&id);
                         cx.notify();
@@ -1017,23 +1112,26 @@ impl Workbench {
             .border_color(rgb(p.line))
             .rounded(px(2.))
             .bg(rgb(p.surface))
-            .child(div().id("who-less").w(px(28.)).h_full().flex().items_center().justify_center().cursor_pointer().text_color(rgb(p.muted)).when(others == 0, |d| d.opacity(0.3)).child(icon("minus").size(px(12.))).on_click(cx.listener(|this, _, _, cx| {
+            .child(div().id("who-less").w(px(28.)).h_full().flex().items_center().justify_center().cursor_pointer().text_color(rgb(p.muted)).when(others <= fewest, |d| d.opacity(0.3)).child(icon("minus").size(px(12.))).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(who) = this.people.who.as_mut() {
-                    who.others = who.others.saturating_sub(1);
+                    let n = who.ticked.len();
+                    who.others = others_counted(n, others_counted(n, who.others).saturating_sub(1));
                 }
                 cx.notify();
             })))
             .child(div().min_w(px(30.)).h_full().flex().items_center().justify_center().border_l_1().border_r_1().border_color(rgb(p.line)).text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(others.to_string()))
-            .child(div().id("who-more").w(px(28.)).h_full().flex().items_center().justify_center().cursor_pointer().text_color(rgb(p.muted)).when(others >= OTHERS_MOST, |d| d.opacity(0.3)).child(icon("plus").size(px(12.))).on_click(cx.listener(|this, _, _, cx| {
+            .child(div().id("who-more").w(px(28.)).h_full().flex().items_center().justify_center().cursor_pointer().text_color(rgb(p.muted)).when(others >= most, |d| d.opacity(0.3)).child(icon("plus").size(px(12.))).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(who) = this.people.who.as_mut() {
-                    who.others = (who.others + 1).min(OTHERS_MOST);
+                    let n = who.ticked.len();
+                    who.others = others_counted(n, others_counted(n, who.others) + 1);
                 }
                 cx.notify();
             })));
         let count = desk_row(0)
             .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().text_size(px(13.5)).child(t("ppl-tell-apart-by-voice"))).child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(if exact { t("ppl-known-number-short") } else { t("ppl-auto-up-to-8") })))
             .child(div().flex().p(px(2.)).gap(px(2.)).border_1().border_color(rgb(p.line)).rounded(px(3.)).bg(rgb(p.chrome)).child(seg("who-auto", t("ppl-auto"), !exact, false)).child(seg("who-exact", t("ppl-exactly"), exact, true)))
-            .when(exact, |d| d.child(stepper));
+            // Nothing to add once as many are ticked as voices are told apart: no stepper.
+            .when(exact && most > 0, |d| d.child(stepper));
         let body = div()
             .flex()
             .flex_col()
@@ -1209,13 +1307,17 @@ impl Workbench {
 
     /// The badge at a person's row: their voice, or none.
     fn voice_badge(person: &Person) -> gpui_kit::Div {
-        let p = pal();
-        let (text, color) = match &person.voice {
+        let (text, color) = Self::voice_state(person);
+        div().flex_none().flex().items_center().gap(px(4.)).text_size(px(12.)).text_color(rgb(color)).whitespace_nowrap().child(icon("ipad/waveform").size(px(13.))).child(text)
+    }
+
+    /// What a person's voice badge says, and in which colour: a voiceprint, one to record again, or none.
+    fn voice_state(person: &Person) -> (String, u32) {
+        match &person.voice {
             Some(v) if voice_poor(v) => (t("ppl-voice-rerecord").to_string(), orange()),
             Some(_) => (t("ppl-voice").to_string(), good()),
-            None => (t("ppl-no-voice").to_string(), p.faint),
-        };
-        div().flex_none().flex().items_center().gap(px(4.)).text_size(px(12.)).text_color(rgb(color)).whitespace_nowrap().child(icon("ipad/waveform").size(px(13.))).child(text)
+            None => (t("ppl-no-voice").to_string(), pal().faint),
+        }
     }
 
     /// Settings › People on the iPad: the list, or a person's page over it.
@@ -2960,7 +3062,7 @@ pub(super) fn now_ms_ui() -> u64 {
 impl Workbench {
     /// Settings › People on the desktop (demo 2 · A, desktop): in one framed panel, the list with a search and
     /// Add at the left, the person chosen at the right, edited in place.
-    pub(super) fn desktop_people(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn desktop_people(&mut self, column: f32, window_h: f32, cx: &mut Context<Self>) -> AnyElement {
         let p = pal();
         if self.people.all.people.is_empty() {
             return div()
@@ -2997,6 +3099,8 @@ impl Workbench {
                 let voice = q.voice.as_ref().map(|v| if voice_poor(v) { orange() } else { good() });
                 div()
                     .id(name_id("ppl-drow", &q.id))
+                    // The whole row is the person, not only as far as its words go.
+                    .w_full()
                     .flex()
                     .items_center()
                     .gap(px(12.))
@@ -3021,14 +3125,16 @@ impl Workbench {
         }).flex_1().min_h_0();
 
         let kb = self.people.voiceprint_kb();
+        let split = people_split(column);
         let list = div()
-            .w(px(290.))
             .flex_none()
-            .h_full()
             .flex()
             .flex_col()
-            .border_r_1()
             .border_color(rgb(p.line))
+            .map(|d| match split {
+                PeopleSplit::Side { list } => d.w(px(list)).h_full().border_r_1(),
+                PeopleSplit::Stacked => d.w_full().h(px(people_list_stacked_h(window_h))).border_b_1(),
+            })
             .child(
                 div()
                     .flex_none()
@@ -3047,6 +3153,7 @@ impl Workbench {
             .mt(px(16.))
             .h(px(700.))
             .flex()
+            .when(split == PeopleSplit::Stacked, |d| d.flex_col())
             .border_1()
             .border_color(rgb(p.line))
             .rounded(px(3.))
@@ -3079,7 +3186,7 @@ impl Workbench {
             .id("ppl-desk-detail")
             .flex_1()
             .min_w_0()
-            .h_full()
+            .min_h_0()
             .overflow_y_scroll()
             .px(px(22.))
             .py(px(18.))
@@ -3087,12 +3194,25 @@ impl Workbench {
             .flex_col()
             .gap(px(16.))
             .child(
+                // The name first: it takes what room there is, at least enough to read and edit it; the Latin spelling
+                // goes under it, and Delete under both, where the row is too narrow, rather than over them.
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(14.))
                     .child(avatar(&person.name, 44.))
-                    .child(div().flex_1().min_w_0().flex().items_center().gap(px(8.)).child(boxed(Some(260.), 34., 15., &self.people.name, "", cx)).child(div().text_color(rgb(p.faint)).child(boxed(Some(150.), 34., 13., &self.people.latin, t("ppl-latin"), cx))))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(PERSON_NAME_LEAST))
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(div().flex_1().min_w(px(PERSON_NAME_LEAST)).max_w(px(260.)).child(boxed(None, 34., 15., &self.people.name, "", cx)))
+                            .child(div().flex_none().w(px(150.)).text_color(rgb(p.faint)).child(boxed(None, 34., 13., &self.people.latin, t("ppl-latin"), cx))),
+                    )
                     .child(remove),
             )
             .child(div().flex().items_center().gap(px(10.)).child(div().w(px(110.)).flex_none().text_color(rgb(p.muted)).text_size(px(13.)).child(t("ppl-role-note"))).child(boxed(None, 30., 13., &self.people.note, t("ppl-note-placeholder"), cx)))
@@ -3148,6 +3268,51 @@ pub(super) fn placeheld(state: &Entity<InputState>, size: f32, placeholder: &str
         .when(empty, |d| d.child(div().absolute().left_0().top_0().bottom_0().flex().items_center().text_size(px(size)).text_color(rgb(pal().faint)).whitespace_nowrap().child(placeholder.to_string())))
         .child(field_input(state, size))
 }
+
+/// How Settings › People lays out on the desktop in a column so wide: the list beside the person, narrowed as far as
+/// [`PEOPLE_LIST_LEAST`] to leave the person [`PERSON_LEAST`] (1024 with the sidebar out); else, narrower (720
+/// wide, the sidebar out or away), the list over the person. Before, the list kept 290 whatever the window, and the
+/// person had 114 (720 with the sidebar out): their name's field was 20 wide, Delete over the Latin spelling.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum PeopleSplit {
+    Side { list: f32 },
+    Stacked,
+}
+
+const PEOPLE_LIST_W: f32 = 290.0;
+const PEOPLE_LIST_LEAST: f32 = 240.0;
+/// The least the person beside the list is given: room to read and edit their name beside Delete, the Latin spelling
+/// under it where it does not fit too.
+const PERSON_LEAST: f32 = 460.0;
+/// The list's height over the person, stacked, at most: its search, three or four people and the note under them.
+pub(super) const PEOPLE_LIST_STACKED_H: f32 = 240.0;
+/// The least of it: its search, a person and the note.
+const PEOPLE_LIST_STACKED_LEAST: f32 = 120.0;
+/// Where Settings › People's panel starts on the desktop's least window, at most: under Settings' title and its
+/// tabs, in two rows there (216 at 720 x 480, the sidebar out or away), with a little to spare.
+const PEOPLE_PANEL_TOP: f32 = 230.0;
+/// What of the person shows under the list, stacked: the padding above them and their name's row.
+const PERSON_HEAD_SHOWN: f32 = 80.0;
+
+/// The list's height over the person, stacked, in a window `window_h` tall: as tall as it can be while the person's
+/// name still shows under it in the window's first view, where it is taken to be edited.
+pub(super) fn people_list_stacked_h(window_h: f32) -> f32 {
+    (window_h - PEOPLE_PANEL_TOP - PERSON_HEAD_SHOWN).clamp(PEOPLE_LIST_STACKED_LEAST, PEOPLE_LIST_STACKED_H)
+}
+/// The least a person's name field is given, before the Latin spelling and then Delete go under it.
+const PERSON_NAME_LEAST: f32 = 160.0;
+
+/// How Settings › People lays out in Settings' column ([`PeopleSplit`]).
+pub(super) fn people_split(column: f32) -> PeopleSplit {
+    if column - PEOPLE_LIST_LEAST >= PERSON_LEAST {
+        PeopleSplit::Side { list: (column - PERSON_LEAST).clamp(PEOPLE_LIST_LEAST, PEOPLE_LIST_W) }
+    } else {
+        PeopleSplit::Stacked
+    }
+}
+
+/// The least a person's name is given in the desktop's new meeting dialog, before their voice badge gives way.
+const WHO_NAME_LEAST: f32 = 140.0;
 
 /// A row of a desktop card: a hairline above all but the first.
 pub(super) fn desk_row(i: usize) -> gpui_kit::Div {
@@ -3427,6 +3592,49 @@ mod who_fit_tests {
         let tiny = who_fit(320., 480., 0., 0.);
         assert_eq!((tiny.margin, tiny.card_w, tiny.pad, tiny.stack, tiny.low), (12., 296., 18., true, true));
         assert!(!who_fit(1024., 768., 24., 20.).stack);
+    }
+}
+
+#[cfg(test)]
+mod who_count_tests {
+    use super::*;
+
+    /// The new meeting's count says what the meeting keeps (nine ticked and three more said: "12" was said while 8 was
+    /// kept). Saved and not saved together never pass the voices told apart; an exact count is never nobody; nine
+    /// ticked are all kept as names, and it says so rather than a count past 8.
+    #[test]
+    fn the_new_meetings_count_is_what_it_keeps() {
+        assert_eq!(MOST_SPEAKERS, 8);
+        assert_eq!(others_bounds(0), (1, 8), "nobody ticked: one at least, never exactly nobody");
+        assert_eq!(others_bounds(1), (0, 7));
+        assert_eq!(others_bounds(7), (0, 1));
+        assert_eq!(others_bounds(8), (0, 0), "as many ticked as voices: none to add, no stepper");
+        assert_eq!(others_bounds(9), (0, 0));
+        assert_eq!(others_counted(0, 0), 1);
+        assert_eq!(others_counted(9, 3), 0, "the three said more are not added past 8");
+        assert_eq!(others_counted(6, 5), 2);
+        assert_eq!(others_counted(3, 2), 2, "within: as said");
+        for ticked in 0..=12 {
+            for others in 0..=10 {
+                let kept = exact_voices(ticked, others);
+                assert!((1..=MOST_SPEAKERS).contains(&kept), "{ticked} + {others}: {kept}");
+                let (fewest, most) = others_bounds(ticked);
+                assert!(fewest <= most && ticked + most <= MOST_SPEAKERS.max(ticked), "{ticked}");
+                if ticked <= MOST_SPEAKERS {
+                    assert_eq!(kept, ticked + others_counted(ticked, others), "said as kept: {ticked} + {others}");
+                }
+            }
+        }
+        assert_eq!(exact_voices(9, 3), 8, "the meeting keeps 8");
+        // What is said under the dialog.
+        assert_eq!(who_says(0, false), WhoSays::Auto);
+        assert_eq!(who_says(3, false), WhoSays::Named);
+        assert_eq!(who_says(7, false), WhoSays::Named);
+        assert_eq!(who_says(8, false), WhoSays::NamesOverVoices, "no one else heard past 8");
+        assert_eq!(who_says(9, false), WhoSays::NamesOverVoices, "nine named, up to 8 voices");
+        assert_eq!(who_says(0, true), WhoSays::Exact);
+        assert_eq!(who_says(8, true), WhoSays::Exact, "8 people: 8 saved, 0 not saved");
+        assert_eq!(who_says(9, true), WhoSays::NamesOverVoices, "never 12, nor 9");
     }
 }
 

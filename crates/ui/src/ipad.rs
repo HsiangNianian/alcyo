@@ -2678,7 +2678,7 @@ pub(super) fn paint_circles(ink: &Ink, origin: Point<Pixels>, k: f32, window: &m
     let since = ink.closed_at.map_or(10.0, |t| t.elapsed().as_secs_f32());
     let mut moving = false;
     for (i, id) in ink.pointed.iter().enumerate() {
-        let Some(t) = ink.targets.iter().find(|t| &t.id == id) else { continue };
+        let Some(t) = ink.target_of(id) else { continue };
         let p = ((since - 0.06 - i as f32 * 0.05) / 0.16).clamp(0., 1.);
         moving |= p < 1.0;
         let ease = 1. - (1. - p).powi(3);

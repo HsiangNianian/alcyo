@@ -1145,7 +1145,7 @@ impl Workbench {
                         .min_w_0()
                         .text_size(px(12.5))
                         .text_color(rgb(p.faint))
-                        .child(div().flex_none().max_w(px(180.)).overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::SEMIBOLD).text_color(rgb(p.text)).text_size(px(14.)).child(found.title.clone()))
+                        .child(div().flex_none().max_w(px(180.)).overflow_hidden().whitespace_nowrap().text_ellipsis().font_weight(FontWeight::SEMIBOLD).text_color(rgb(p.text)).text_size(px(14.)).child(shown_title(&found.title)))
                         .child(div().flex_none().child(place))
                         .when_some(who, |d, who| d.child(div().flex_none().child("·")).child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(who)))
                         .when_some(when, |d, when| d.child(div().flex_none().font_family(theme::MONO).child(when))),
