@@ -10865,7 +10865,9 @@ impl Workbench {
                                     .h(px(32.))
                                     .icon("download", 12.)
                                     .label(if busy { t("exporting") } else { t("export") })
-                                    .tooltip(t("recording-wav-hint"))
+                                    // What it makes, in short: the whole of it, a long line, went past a small window.
+                                    // The export list says it in full, wrapped.
+                                    .tooltip(t("recording-wav"))
                                     .disabled(wav_blocked.is_some() || busy)
                                     // In the export panel, so what comes of it (saved, failed, a warning about the sound) is
                                     // said where it always is.
