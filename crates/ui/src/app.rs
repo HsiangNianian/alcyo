@@ -7508,18 +7508,6 @@ impl Workbench {
         cx.notify();
     }
 
-    /// Open a meeting from the Meetings page's list, by a click on it or Return in its search ([`return_opens`]).
-    /// Opened out of the search, its field gives the keys back to the board, as the iPad's cards do (home.rs):
-    /// the field is drawn no more, and keys left with it reach nothing, Ctrl+K and Ctrl+N either. Not when the
-    /// meeting was not entered (still saving, its last lines still heard), which leaves the page and its field.
-    fn open_listed(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_meeting(id, cx);
-        let searching = gpui_kit::Focusable::focus_handle(self.library_query.read(cx), cx).is_focused(window);
-        if list_hands_keys_back(searching, self.panel, self.live.id() == id) {
-            window.focus(&self.focus, cx);
-        }
-    }
-
     /// A line with its names written as the glossary has them. What was heard is kept for the line.
     fn as_glossary_writes(&mut self, heard: &str) -> String {
         let written = Glossary::parse(&self.form.saved.glossary).correct(heard);
@@ -11906,10 +11894,11 @@ fn return_opens<'a>(typed: &str, titles: impl IntoIterator<Item = (&'a str, &'a 
     }
 }
 
-/// Whether opening a meeting from the Meetings page gives the keys back to the board: when its search had them
-/// (`searching`), and the meeting was entered, the page gone (`page`, now).
-fn list_hands_keys_back(searching: bool, page: Panel, entered: bool) -> bool {
-    searching && entered && page != Panel::Library
+/// Whether the Meetings page's search, which has the keys (`held`), is left behind on the desktop: the board back
+/// (`page`, beside it), the field drawn no more. Only that field: one that has the keys on the page, or any other,
+/// is left alone; the iPad's meetings keep theirs (home.rs).
+fn search_left_behind(ipad: bool, page: Panel, held: bool) -> bool {
+    !ipad && held && page.beside_board()
 }
 
 /// An import that failed as a whole, as the Meetings page and the meeting's own empty board say it: that it failed,
@@ -12186,6 +12175,11 @@ impl Render for Workbench {
         // The new meeting's dialog over the desktop's window has the keys: none go to a field under it, as the
         // Meetings page's search, where what is typed would land unseen.
         if !crate::platform::ipad_layout() && self.who_on_top() && !self.focus.is_focused(window) {
+            window.focus(&self.focus, cx);
+        }
+        // The Meetings page's search left with the keys though the board is back (a meeting opened from its list,
+        // at once or once its last lines were heard): drawn no more, it would keep Ctrl+K and Ctrl+N from the board.
+        if search_left_behind(crate::platform::ipad_layout(), self.panel, gpui_kit::Focusable::focus_handle(self.library_query.read(cx), cx).is_focused(window)) {
             window.focus(&self.focus, cx);
         }
         let main = self.render_main(window, cx);
@@ -12684,7 +12678,7 @@ impl Workbench {
                         )
                     }),
             ))
-            .when(m.read_error.is_none(), |d| d.on_click(cx.listener(move |this, _, window, cx| this.open_listed(&id, window, cx))));
+            .when(m.read_error.is_none(), |d| d.on_click(cx.listener(move |this, _, _, cx| this.open_meeting(&id, cx))));
         row.into_any_element()
     }
 
@@ -16950,12 +16944,13 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                         InputEvent::Change => cx.notify(),
                         // On the desktop's Meetings page, Return opens the one meeting found, as a click on it does
                         // ([`return_opens`]); not while a word is being composed, nor under the new meeting's dialog,
-                        // a menu or the shortcuts. The iPad as it was.
+                        // a menu, the shortcuts, or a meeting's delete waiting to be confirmed. The iPad as it was.
                         InputEvent::PressEnter { .. }
                             if !crate::platform::ipad_layout()
                                 && this.panel == Panel::Library
                                 && this.people.who.is_none()
                                 && this.ipad.menu.is_none()
+                                && this.confirm_delete.is_none()
                                 && !this.shortcuts_shown
                                 && !input.update(cx, |state, cx| state.marked_text_range(window, cx).is_some()) =>
                         {
@@ -16967,7 +16962,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                             });
                             let titles = this.library.iter().map(|m| (m.id.as_str(), m.title.as_str(), m.read_error.is_none()));
                             if let Some(id) = return_opens(&typed, titles, said_none).map(str::to_string) {
-                                this.open_listed(&id, window, cx);
+                                this.open_meeting(&id, cx);
                             }
                         }
                         _ => {}
@@ -17861,15 +17856,19 @@ mod tests {
 
     /// On a PC, a meeting opened by a click on its title in the Meetings page's list, typed into its search, left
     /// the keys with the field, no longer drawn: Ctrl+K and Ctrl+N did nothing until the board was clicked. The keys
-    /// go back to the board once the meeting is entered, the one open or another. Return opens a meeting only where
-    /// nothing else could be meant.
+    /// go back to the board once it is shown, however the meeting came, and stay on the page while it is. Return
+    /// opens a meeting only where nothing else could be meant.
     #[test]
     fn a_meeting_opened_from_the_search_gives_the_keys_back() {
-        use super::{list_hands_keys_back, return_opens, title_holds, Panel};
-        assert!(list_hands_keys_back(true, Panel::Transcript, true), "entered: the board's keys");
-        assert!(!list_hands_keys_back(true, Panel::Library, false), "not left, still saving: the field keeps them");
-        assert!(!list_hands_keys_back(true, Panel::Transcript, false), "another meeting still to open");
-        assert!(!list_hands_keys_back(false, Panel::Transcript, true), "the search did not have them");
+        use super::{return_opens, search_left_behind, title_holds, Panel};
+        for page in [Panel::Transcript, Panel::Summary, Panel::Speakers] {
+            assert!(search_left_behind(false, page, true), "the board back: its keys");
+            assert!(!search_left_behind(false, page, false), "another field, or the board, has them");
+            assert!(!search_left_behind(true, page, true), "the iPad as it was");
+        }
+        for page in [Panel::Library, Panel::Settings, Panel::Import] {
+            assert!(!search_left_behind(false, page, true), "the page still out, or not yet left: the field keeps them");
+        }
 
         let library = [("a", "七月灯会复盘 出口位置调整", true), ("b", "周六骑行 安全和预算复盘", true), ("c", "七月例会", true), ("d", "Broken", false)];
         assert_eq!(return_opens("七月灯会", library, true), Some("a"), "one title: opened");
