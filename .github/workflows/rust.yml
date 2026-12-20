@@ -1,5 +1,11 @@
-# QA only (qa/released-flow, never merged): not the project's workflow. Run by hand after a release:
-#   gh workflow run rust.yml --ref qa/released-flow -f tag=v0.36.4
+# QA only (qa/desktop-keys, never merged): not the project's workflow. Run by hand for v1.0.0-rc.4 or v1.0.0:
+#   gh workflow run rust.yml --ref qa/desktop-keys -f tag=v1.0.0-rc.4
+#
+# On Windows Server 2022 alone, the released package is checked as below, and then its keys: with two made-up
+# meetings (titles sky and forest, one made-up line each), real key presses search, open and type into each, and the
+# meetings saved must hold each typed line once, in its own meeting, after the window is closed as a user would.
+# Keys are sent only while the program's own main window is in front, uncovered and not minimised; never forced
+# there. No key is a space (Space listens). The macOS machines and steps described below are left out on this branch.
 #
 # Checks the desktop packages users download from HsiangNianian/alcyo's own Release of that tag, read only: on macOS
 # 26 (arm64), macOS 15 (Intel) and Windows Server 2022, the ZIP for that machine is downloaded from the Release's own
@@ -23,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The released tag, as v1.2.3 or v1.2.3-rc.4
+        description: The released tag, v1.0.0-rc.4 or v1.0.0
         required: true
         type: string
 
@@ -39,8 +45,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-26, arch: arm64, kind: macos }
-          - { runner: macos-15-intel, arch: x86_64, kind: macos }
           - { runner: windows-2022, arch: x86_64, kind: windows }
     env:
       # The input reaches a script only through here, never written into one.
@@ -61,6 +65,11 @@ jobs:
             echo "::error::the tag must be v<major>.<minor>.<patch>, or that with -rc.<n>"
             exit 1
           fi
+          # The keys checked here are those of 1.0.
+          case "$TAG" in
+            v1.0.0-rc.4 | v1.0.0) ;;
+            *) echo "::error::this check is for v1.0.0-rc.4 or v1.0.0 only"; exit 1 ;;
+          esac
           version=${TAG#v}
           root="$RUNNER_TEMP/alcyo released qa"
           # On Windows, D:/a/... : a path Git Bash, PowerShell and the program all read alike.
@@ -171,71 +180,6 @@ jobs:
             echo "dmg=none-in-release" >> "$RESULT"
           fi
 
-      # Before the program is run at all.
-      - name: macOS signature, Gatekeeper and the disk image's ticket
-        if: matrix.kind == 'macos'
-        run: |
-          set -uo pipefail
-          failed=0
-          # A command, its output to a file, stopped after <limit> s: prints "<exit> <seconds>", or "timeout <limit>".
-          timed() {
-            local limit=$1 out=$2 start pid n=0
-            shift 2
-            start=$(date +%s)
-            "$@" > "$out" 2>&1 &
-            pid=$!
-            while kill -0 "$pid" 2>/dev/null; do
-              if [ "$n" -ge "$limit" ]; then
-                kill -TERM "$pid" 2>/dev/null; sleep 1; kill -KILL "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
-                echo "timeout $limit"; return
-              fi
-              sleep 1; n=$((n + 1))
-            done
-            wait "$pid"
-            echo "$? $(($(date +%s) - start))"
-          }
-          # What Gatekeeper said it judged by ("source="), and nothing else of its output: no path, no name.
-          source_of() { sed -n 's/^source=//p' "$1" | head -n 1 | tr -cd '[:alnum:] ._()-' | cut -c1-60; }
-          cdhash() { codesign -dvvv "$1" 2>&1 | sed -n 's/^CDHash=//p' | head -n 1 | tr -cd '0-9a-f'; }
-          diag="$ROOT/gatekeeper"
-          mkdir -p "$diag"
-          if codesign --verify --deep --strict "$APP" > /dev/null 2>&1; then echo "codesign=ok" >> "$RESULT"; else echo "codesign=FAILED" >> "$RESULT"; failed=1; fi
-          echo "signed_by=$(codesign -dvv "$APP" 2>&1 | sed -n 's/^Authority=//p' | head -n 1)" >> "$RESULT"
-          # The first assessment of the downloaded app, as before, and how long it took and what it judged by.
-          read -r code secs <<< "$(timed 180 "$diag/assess.txt" spctl --assess --type execute --verbose=4 "$APP")"
-          if [ "$code" = 0 ]; then echo "gatekeeper=accepted" >> "$RESULT"; else echo "gatekeeper=REJECTED" >> "$RESULT"; failed=1; fi
-          echo "gatekeeper_detail=exit:$code secs:$secs source:$(source_of "$diag/assess.txt")" >> "$RESULT"
-          if xcrun stapler validate "$APP" > /dev/null 2>&1; then echo "zip_app_stapled=yes" >> "$RESULT"; else echo "zip_app_stapled=no" >> "$RESULT"; fi
-          if [ -n "${DMG_SHA256:-}" ]; then
-            if xcrun stapler validate "$ROOT/download/$DMG" > /dev/null 2>&1; then echo "dmg_stapled=ok" >> "$RESULT"; else echo "dmg_stapled=NO" >> "$RESULT"; failed=1; fi
-          fi
-          # A trial only, never the package tested nor in place of it: a copy of the app with its notarization ticket
-          # stapled (Apple's way for an app shipped in a ZIP), zipped and unpacked again as a user's download would be.
-          # It needs Apple's ticket service; whatever it says, this step's result is the original app's alone.
-          trial="$ROOT/staple trial"
-          rm -rf "$trial" && mkdir -p "$trial/unpacked"
-          before=$(cdhash "$APP")
-          if ditto "$APP" "$trial/Alcyo.app" > /dev/null 2>&1; then
-            read -r code secs <<< "$(timed 120 "$diag/staple.txt" xcrun stapler staple "$trial/Alcyo.app")"
-            echo "trial_staple=exit:$code secs:$secs" >> "$RESULT"
-            if xcrun stapler validate "$trial/Alcyo.app" > /dev/null 2>&1; then echo "trial_stapled=yes" >> "$RESULT"; else echo "trial_stapled=no" >> "$RESULT"; fi
-            if ditto -c -k --keepParent "$trial/Alcyo.app" "$trial/Alcyo.zip" > /dev/null 2>&1 && ditto -x -k "$trial/Alcyo.zip" "$trial/unpacked" > /dev/null 2>&1; then
-              again="$trial/unpacked/Alcyo.app"
-              if codesign --verify --deep --strict "$again" > /dev/null 2>&1; then sig=ok; else sig=FAILED; fi
-              if [ -n "$before" ] && [ "$(cdhash "$again")" = "$before" ]; then same=same; else same=DIFFERS; fi
-              if xcrun stapler validate "$again" > /dev/null 2>&1; then kept=yes; else kept=no; fi
-              read -r code secs <<< "$(timed 180 "$diag/trial-assess.txt" spctl --assess --type execute --verbose=4 "$again")"
-              echo "trial_rezipped=codesign:$sig cdhash:$same stapled:$kept gatekeeper_exit:$code secs:$secs source:$(source_of "$diag/trial-assess.txt")" >> "$RESULT"
-            else
-              echo "trial_rezipped=NOT-RUN (zip or unzip failed)" >> "$RESULT"
-            fi
-          else
-            echo "trial=NOT-RUN (copy failed)" >> "$RESULT"
-          fi
-          # The original app as downloaded, untouched by the trial.
-          [ "$(cdhash "$APP")" = "$before" ] || { echo "original_cdhash=CHANGED" >> "$RESULT"; failed=1; }
-          exit $failed
-
       - name: --version and --self-check
         env:
           ALCYO_DATA: ${{ env.ROOT }}/data
@@ -264,68 +208,6 @@ jobs:
           parsed=$?
           echo "self_check=exit:$code $summary" >> "$RESULT"
           [ "$code" = 0 ] && [ "$parsed" = 0 ]
-
-      - name: A window that stays, macOS
-        if: matrix.kind == 'macos'
-        env:
-          ALCYO_DATA: ${{ env.ROOT }}/data
-          ALCYO_CONFIG: ${{ env.ROOT }}/config
-        run: |
-          set -uo pipefail
-          # How many windows the system lists for one process id: on screen, of the normal layer, of a window's size,
-          # not transparent. Bounds and owner need no screen-recording permission; nothing is captured. -1 when the
-          # system gives no window list at all (no window server for this session).
-          cat > "$ROOT/windows.swift" <<'SWIFT'
-          import CoreGraphics
-          import Foundation
-          let pid = Int32(CommandLine.arguments[1]) ?? -1
-          guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]], !list.isEmpty else {
-              print(-1)
-              exit(0)
-          }
-          var shown = 0
-          for w in list where (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid {
-              let layer = (w[kCGWindowLayer as String] as? NSNumber)?.intValue ?? -1
-              let bounds = w[kCGWindowBounds as String] as? [String: Any] ?? [:]
-              let width = (bounds["Width"] as? NSNumber)?.doubleValue ?? 0
-              let height = (bounds["Height"] as? NSNumber)?.doubleValue ?? 0
-              let alpha = (w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 0
-              if layer == 0 && width >= 200 && height >= 150 && alpha > 0 { shown += 1 }
-          }
-          print(shown)
-          SWIFT
-          xcrun swiftc -O -o "$ROOT/windows" "$ROOT/windows.swift" > /dev/null 2>&1 || { echo "window=NOT-CHECKED (window list tool did not build)" >> "$RESULT"; exit 1; }
-          # The program itself, not through Launch Services, so the process id is this one; its output stays here.
-          "$EXE" > "$ROOT/app-output.txt" 2>&1 &
-          pid=$!
-          state="no-window (running, none on screen within 60 s)"
-          held=0
-          for s in $(seq 65); do
-            sleep 1
-            if ! kill -0 "$pid" 2>/dev/null; then
-              wait "$pid"
-              code=$?
-              after=$([ "$held" -gt 0 ] && echo "a window shown $held s" || echo "no window")
-              if [ "$code" -gt 128 ]; then state="CRASHED (signal $((code - 128)) at $s s, $after)"; else state="EXITED (code $code at $s s, $after)"; fi
-              break
-            fi
-            n=$("$ROOT/windows" "$pid")
-            if [ "$n" = -1 ]; then state="window-list-unavailable (no window server for this session)"; break; fi
-            # Five seconds on screen in a row, the process still running: not a splash that came and went.
-            if [ "$n" -gt 0 ]; then held=$((held + 1)); else held=0; fi
-            if [ "$held" -ge 5 ]; then state="visible ($n window(s), on screen 5 s in a row, up at $((s - 4)) s)"; break; fi
-            [ "$s" -le 60 ] || [ "$held" -gt 0 ] || break
-          done
-          # Only this process, and what it started.
-          if kill -0 "$pid" 2>/dev/null; then
-            pkill -TERM -P "$pid" 2>/dev/null || true
-            kill -TERM "$pid" 2>/dev/null || true
-            for _ in 1 2 3 4 5; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-            kill -KILL "$pid" 2>/dev/null || true
-            wait "$pid" 2>/dev/null || true
-          fi
-          echo "window=$state" >> "$RESULT"
-          case "$state" in visible*) exit 0 ;; *) exit 1 ;; esac
 
       - name: A window that stays, Windows
         if: matrix.kind == 'windows'
@@ -363,6 +245,206 @@ jobs:
           }
           Add-Content -Path $env:RESULT -Value "window=$state"
           if (-not $state.StartsWith('visible')) { exit 1 }
+
+      # Real keys into the released program, Windows only. Its own new folders: two made-up meetings, English, light,
+      # no board model, no meeting search, no sound kept, no proxy, no voice packs asked for or fetched. Keys go by
+      # SendInput (built into Windows, compiled here by Add-Type), each only after checking that the program's main
+      # window is the one in front, its own, shown, not covered at five points and with no modifier held; at the
+      # first doubt no key more is sent. The window is never brought forward by this step. One line out: counts,
+      # states and fixed reasons only, no line's words or path.
+      - name: Keys, search and lines saved, Windows
+        if: matrix.kind == 'windows'
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Remove-Item Env:ALCYO_RESOURCES -ErrorAction SilentlyContinue
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          public static class QaKeys {
+              [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+              [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+              [StructLayout(LayoutKind.Explicit)] struct UNION { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+              [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public UNION u; }
+              [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+              [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+              [DllImport("user32.dll")] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+              [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+              [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+              [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+              [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+              [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+              [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+              [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+              [DllImport("user32.dll")] static extern short VkKeyScan(char c);
+              [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+              public static int Sent;
+              // Empty when keys may go to this window now; else why not.
+              public static string Ready(IntPtr hwnd, uint pid) {
+                  if (hwnd == IntPtr.Zero) return "no-main-window";
+                  IntPtr front = GetForegroundWindow();
+                  if (front != hwnd) return "not-in-front";
+                  uint owner;
+                  GetWindowThreadProcessId(front, out owner);
+                  if (owner != pid) return "front-window-not-this-process";
+                  if (IsIconic(hwnd) || !IsWindowVisible(hwnd)) return "not-shown";
+                  RECT r;
+                  if (!GetWindowRect(hwnd, out r)) return "no-window-bounds";
+                  int w = r.Right - r.Left, h = r.Bottom - r.Top;
+                  if (w < 200 || h < 150) return "window-too-small";
+                  double[] fx = { 0.5, 0.25, 0.75, 0.25, 0.75 }, fy = { 0.5, 0.3, 0.3, 0.75, 0.75 };
+                  for (int i = 0; i < fx.Length; i++) {
+                      POINT p; p.X = r.Left + (int)(w * fx[i]); p.Y = r.Top + (int)(h * fy[i]);
+                      IntPtr at = WindowFromPoint(p);
+                      if (at == IntPtr.Zero || GetAncestor(at, 2) != hwnd) return "covered";
+                  }
+                  for (int vk = 0x10; vk <= 0x12; vk++) if ((GetAsyncKeyState(vk) & 0x8000) != 0) return "modifier-held";
+                  return "";
+              }
+              static INPUT Key(ushort vk, bool up) { INPUT i = new INPUT(); i.type = 1; i.u.ki.wVk = vk; i.u.ki.dwFlags = up ? 2u : 0u; return i; }
+              // One key, with Ctrl or not, pressed and let go.
+              public static string Press(IntPtr hwnd, uint pid, ushort vk, bool ctrl) {
+                  string why = Ready(hwnd, pid);
+                  if (why.Length > 0) return why;
+                  List<INPUT> keys = new List<INPUT>();
+                  if (ctrl) keys.Add(Key(0x11, false));
+                  keys.Add(Key(vk, false));
+                  keys.Add(Key(vk, true));
+                  if (ctrl) keys.Add(Key(0x11, true));
+                  INPUT[] a = keys.ToArray();
+                  if (SendInput((uint)a.Length, a, Marshal.SizeOf(typeof(INPUT))) != a.Length) return "input-refused";
+                  Sent++;
+                  return "";
+              }
+              // A character as its key, on this keyboard, without Shift; never a space.
+              public static string Char(IntPtr hwnd, uint pid, char c) {
+                  if (char.IsWhiteSpace(c)) return "space-refused";
+                  short k = VkKeyScan(c);
+                  if (k == -1 || (k & 0xFF00) != 0) return "key-not-plain";
+                  return Press(hwnd, pid, (ushort)(k & 0xFF), false);
+              }
+          }
+          '@
+
+          $root = "$env:ROOT/keys"
+          $data = "$root/data"
+          $config = "$root/config"
+          foreach ($d in "$data/meetings/v2", "$data/models/voice", $config) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+          $utf8 = New-Object System.Text.UTF8Encoding $false
+          function Write-AlcyoJson($path, $value) { [IO.File]::WriteAllText($path, ($value | ConvertTo-Json -Depth 8 -Compress), $utf8) }
+          # English, light, no model of a service, no meeting search, no sound kept, no proxy, past the first run.
+          Write-AlcyoJson "$config/remote.json" ([ordered]@{ interfaceLanguage = 'en'; appearance = 'light'; enabled = $false; searchMeetings = $false; keepAudio = $false; systemSpeech = $false; proxy = 'off'; onboarded = $true })
+          # The voice packs' question answered with none: no first page, nothing brought back for meetings found.
+          Write-AlcyoJson "$data/models/voice/packs.json" ([ordered]@{ wanted = @(); decided = $true; restoring = @(); told = $true })
+          # Two meetings as the app saves them (v2), alike but for their titles and one made-up line each, so neither
+          # opens on a new meeting's first steps. Ids as the app makes them: the time, then four letters or digits.
+          $now = [DateTimeOffset]::UtcNow
+          $stamp = $now.ToString('yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture)
+          $ms = $now.ToUnixTimeMilliseconds()
+          $sky = @{ id = "$stamp-qsky"; title = 'sky'; seed = 'seedbeta'; at = $ms - 60000 }
+          $forest = @{ id = "$stamp-qfor"; title = 'forest'; seed = 'seedalpha'; at = $ms }
+          foreach ($m in $sky, $forest) {
+            Write-AlcyoJson "$data/meetings/v2/$($m.id).json" ([ordered]@{
+              version = 2; id = $m.id; title = $m.title; createdAt = $m.at; updatedAt = $m.at
+              graph = [ordered]@{ nodes = @(); edges = @(); groups = @(); nextNode = 1; nextGroup = 1 }
+              layout = $null
+              # As the app keeps a line no model drew: loaded as it is, nothing for a model to do.
+              lines = @([ordered]@{ id = 'L1'; text = $m.seed; page = 0; at = $m.at; ms = 0; failed = $true; boardFailure = 'cancelled'; ops = '' })
+              history = @()
+              steps = @(); storageRevision = 1
+            })
+          }
+          # Typed: no space, no capital, no letter m (the board's Map key, were a field not to have the keys).
+          $first = 'keyedfirst'
+          $second = 'keyedsecond'
+
+          # A meeting's lines as saved, and how many of them read exactly so.
+          function Read-AlcyoMeeting($m) {
+            $j = [IO.File]::ReadAllText("$data/meetings/v2/$($m.id).json", $utf8) | ConvertFrom-Json
+            [pscustomobject]@{ title = [string]$j.title; texts = @(@($j.lines) | Where-Object { $_ -and -not $_.deleted } | ForEach-Object { [string]$_.text }) }
+          }
+          function Measure-AlcyoText($texts, $text) { @($texts | Where-Object { $_ -ceq $text }).Count }
+          function Test-AlcyoMeeting($m, $own, $other) {
+            $s = Read-AlcyoMeeting $m
+            $slashed = (Measure-AlcyoText $s.texts "/$own") + (Measure-AlcyoText $s.texts "/$other")
+            [pscustomobject]@{
+              ok = ($s.title -ceq $m.title) -and $s.texts.Count -eq 2 -and $s.texts[0] -ceq $m.seed -and (Measure-AlcyoText $s.texts $own) -eq 1 -and (Measure-AlcyoText $s.texts $other) -eq 0
+              said = "lines:$($s.texts.Count),seed:$(Measure-AlcyoText $s.texts $m.seed),own:$(Measure-AlcyoText $s.texts $own),other:$(Measure-AlcyoText $s.texts $other),slash:$slashed,title:$(if ($s.title -ceq $m.title) { 'kept' } else { 'CHANGED' })"
+            }
+          }
+
+          if (-not [Environment]::UserInteractive) {
+            Add-Content -Path $env:RESULT -Value 'keys=NOT-RUN why=no-interactive-desktop'
+            exit 1
+          }
+          $env:ALCYO_DATA = $data
+          $env:ALCYO_CONFIG = $config
+          # Its silent look for a newer release goes nowhere: a closed port on this machine.
+          $env:ALCYO_UPDATE_URL = 'http://127.0.0.1:9/'
+          $p = Start-Process -FilePath $env:EXE -ArgumentList @('--open', $sky.id, '--panel', 'library') -PassThru -RedirectStandardOutput "$root/out.txt" -RedirectStandardError "$root/err.txt"
+          $ok = $false
+          $why = '-'
+          $closed = '-'
+          try {
+            # Its main window, up and steady, then in front of its own accord: 60 s, then 15 s.
+            $hwnd = [IntPtr]::Zero
+            for ($s = 0; $s -lt 60 -and $hwnd -eq [IntPtr]::Zero -and -not $p.HasExited; $s++) { Start-Sleep -Seconds 1; $p.Refresh(); $hwnd = $p.MainWindowHandle }
+            if ($p.HasExited) { throw 'exited-before-a-window' }
+            if ($hwnd -eq [IntPtr]::Zero) { throw 'no-main-window-in-60s' }
+            Start-Sleep -Seconds 3
+            $ready = 'not-checked'
+            for ($s = 0; $s -lt 15; $s++) { $p.Refresh(); $hwnd = $p.MainWindowHandle; $ready = [QaKeys]::Ready($hwnd, [uint32]$p.Id); if (-not $ready) { break }; Start-Sleep -Seconds 1 }
+            if ($ready) { throw "before-any-key:$ready" }
+            function Send-AlcyoKey([int]$vk, [bool]$ctrl) {
+              $p.Refresh()
+              $r = [QaKeys]::Press($p.MainWindowHandle, [uint32]$p.Id, [uint16]$vk, $ctrl)
+              if ($r) { throw "stopped:$r" }
+              Start-Sleep -Milliseconds 120
+            }
+            function Send-AlcyoText([string]$text) {
+              foreach ($c in $text.ToCharArray()) {
+                $p.Refresh()
+                $r = [QaKeys]::Char($p.MainWindowHandle, [uint32]$p.Id, $c)
+                if ($r) { throw "stopped:$r" }
+                Start-Sleep -Milliseconds 80
+              }
+            }
+            # Ctrl+K to the search first (whatever page is shown); the second title; Return opens it. / and a line, Return.
+            Send-AlcyoKey 0x4B $true; Start-Sleep -Seconds 1
+            Send-AlcyoText $forest.title; Send-AlcyoKey 0x0D $false; Start-Sleep -Seconds 3
+            Send-AlcyoText '/'; Start-Sleep -Seconds 1
+            Send-AlcyoText $first; Send-AlcyoKey 0x0D $false; Start-Sleep -Seconds 2
+            # Ctrl+K back to the search, its query not cleared by hand: the first title typed; Return. / and another line.
+            Send-AlcyoKey 0x4B $true; Start-Sleep -Seconds 1
+            Send-AlcyoText $sky.title; Send-AlcyoKey 0x0D $false; Start-Sleep -Seconds 3
+            Send-AlcyoText '/'; Start-Sleep -Seconds 1
+            Send-AlcyoText $second; Send-AlcyoKey 0x0D $false; Start-Sleep -Seconds 2
+            $ok = $true
+          } catch {
+            $message = [string]$_.Exception.Message
+            $why = if ($message -match '^[a-z:-]+$') { $message } else { "checker-error:$($_.Exception.GetType().Name)" }
+          } finally {
+            # Closed as a user would; only if that fails in 30 s, this process and what it started stopped.
+            if (-not $p.HasExited) {
+              [void]$p.CloseMainWindow()
+              if ($p.WaitForExit(30000)) { $closed = "exit:$($p.ExitCode)" } else {
+                $closed = 'NOT-CLOSED-IN-30S,stopped'
+                Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+                Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+                $p.WaitForExit(10000) | Out-Null
+              }
+            } else { $closed = "had-exited:$($p.ExitCode)" }
+          }
+          # After it closed: each meeting its seed kept as written and its own typed line, once; nothing else made.
+          $made = @(Get-ChildItem -Path "$data/meetings/v2" -Filter '*.json' -File).Count
+          $fs = Test-AlcyoMeeting $forest $first $second
+          $ss = Test-AlcyoMeeting $sky $second $first
+          $saved = $ok -and $closed -eq 'exit:0' -and $fs.ok -and $ss.ok -and $made -eq 2
+          $state = if ($saved) { 'ok' } else { 'FAILED' }
+          Add-Content -Path $env:RESULT -Value "keys=$state sent=$([QaKeys]::Sent) why=$why close=$closed meetings=$made forest=$($fs.said) sky=$($ss.said)"
+          if (-not $saved) { exit 1 }
 
       # One Python stdlib script, the same on macOS and Windows, and on Linux against a stand-in program: to try it alone,
       # save the lines between <<'PY' and PY below as flow_check.py and run python3 -I flow_check.py <program> <folder>.
