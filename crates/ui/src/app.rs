@@ -161,6 +161,15 @@ const WELCOME_WRITING: Duration = Duration::from_millis(1100);
 
 /// The meetings page's content, at its widest.
 const LIBRARY_W: f32 = 840.0;
+/// The Meetings page's column at its widest, its padding either side, and below what width its rows leave out who was
+/// there so the name keeps its room.
+const LIBRARY_PAGE_W: f32 = 920.0;
+const LIBRARY_PAD: f32 = 40.0;
+const LIBRARY_COMPACT_W: f32 = 600.0;
+/// A template card is never narrower than this; a row holds at most four.
+const TEMPLATE_CARD_MIN: f32 = 176.0;
+/// A row of the sidebar: a page, a meeting, and the sheet that raises the selected one.
+const SIDE_ROW_H: f32 = 32.0;
 
 /// The board is at least this wide before the zoom control floats beside the tool bar.
 const ZOOM_TOOLS_FROM: f32 = 640.0;
@@ -10188,9 +10197,9 @@ impl Workbench {
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap_2()
-                .h(px(30.))
-                .px_2()
+                .gap(px(10.))
+                .h(px(SIDE_ROW_H))
+                .px(px(10.))
                 .rounded(px(2.))
                 .cursor_pointer()
                 .text_ui()
@@ -10205,9 +10214,9 @@ impl Workbench {
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap_2()
-                .h(px(30.))
-                .px_2()
+                .gap(px(10.))
+                .h(px(SIDE_ROW_H))
+                .px(px(10.))
                 .rounded(px(2.))
                 .border_1()
                 .border_color(gpui_kit::transparent_black())
@@ -10237,9 +10246,9 @@ impl Workbench {
                 .flex_none()
                 .items_center()
                 .gap(px(theme::space::XS))
-                .px_2()
-                .pt_4()
-                .pb_1()
+                .px(px(10.))
+                .pt_5()
+                .pb(px(6.))
                 .cursor_pointer()
                 .font_family(theme::MONO)
                 .text_label()
@@ -10288,8 +10297,8 @@ impl Workbench {
                 .flex_none()
                 .items_center()
                 .gap_2()
-                .h(px(30.))
-                .px_2()
+                .h(px(SIDE_ROW_H))
+                .px(px(10.))
                 .rounded(px(2.))
                 .border_1()
                 .border_color(gpui_kit::transparent_black())
@@ -10355,7 +10364,7 @@ impl Workbench {
         let in_list = !page_open && rows_lit;
         let lit_shown = page_open || in_list;
         let (top, row) = self.side_sheet.get();
-        let visible = |row: f32| !in_list || self.side_list.get().is_some_and(|(from, to)| row >= from - 0.5 && row + 30. <= to + 0.5);
+        let visible = |row: f32| !in_list || self.side_list.get().is_some_and(|(from, to)| row >= from - 0.5 && row + SIDE_ROW_H <= to + 0.5);
         let selected_at = match (top, row) {
             (Some(top), Some(row)) if lit_shown && visible(row) => Some(row - top),
             _ => None,
@@ -10374,7 +10383,7 @@ impl Workbench {
                         .absolute()
                         .left(px(8.))
                         .right(px(8.))
-                        .h(px(30.))
+                        .h(px(SIDE_ROW_H))
                         .rounded(px(2.))
                         .border_1()
                         .border_color(rgb(pal().raised_line))
@@ -10402,8 +10411,8 @@ impl Workbench {
                     // not need the one solid fill, which belongs to listening.
                     .child(match self.store {
                         Some(_) => fade(
-                            nav("side-new", "plus", t("new-meeting"), false, None)
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            nav("side-new", "plus", t("new-meeting"), false, self.keys.label(Action::NewMeeting))
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                 .tooltip({
                                     let tip = self.keys.tip(Action::NewMeeting, t("new-meeting"));
                                     move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
@@ -10422,7 +10431,8 @@ impl Workbench {
                     })
                     .child(fade(nav("side-search", "search", t("search"), false, self.keys.label(Action::Search)).on_click(cx.listener(|this, _, window, cx| this.search_meetings(window, cx))), "side-search", false))
                     .child(fade(nav("side-all", "folder-open", t("all-meetings"), self.panel == Panel::Library, (!self.library.is_empty()).then(|| self.library.len().to_string())).on_click(cx.listener(|this, _, _, cx| this.toggle_panel(Panel::Library, cx))), "side-all", self.panel == Panel::Library))
-                    .child(import_item),
+                    .child(import_item)
+                    .child(div().mt_2().mx(px(10.)).h(px(1.)).bg(rgb(pal().line))),
             )
             .child(
                 div().flex_1().min_h_0().relative().flex().flex_col().child(
@@ -10456,8 +10466,8 @@ impl Workbench {
                             div()
                                 .id("side-more")
                                 .mt_1()
-                                .px_2()
-                                .h(px(30.))
+                                .px(px(10.))
+                                .h(px(SIDE_ROW_H))
                                 .flex()
                                 .flex_none()
                                 .items_center()
@@ -11366,6 +11376,95 @@ fn templates() -> Vec<(&'static str, Vec<String>)> {
     ]
 }
 
+/// The Meetings page's column for the width the page is given: as wide as fits between its padding, at most
+/// [`LIBRARY_PAGE_W`].
+fn library_column(page_w: f32) -> f32 {
+    (page_w - 2.0 * LIBRARY_PAD).clamp(0.0, LIBRARY_PAGE_W)
+}
+
+/// How many template cards a row of the column holds: as many as fit at [`TEMPLATE_CARD_MIN`], one to four, and one
+/// fewer when that would leave a card alone on the last row (five in fours), so the rows look even.
+fn template_columns(column: f32, cards: usize) -> usize {
+    let gap = theme::space::M;
+    let fit = (((column + gap) / (TEMPLATE_CARD_MIN + gap)).floor() as usize).clamp(1, 4);
+    if cards > fit && fit > 2 && cards % fit == 1 { fit - 1 } else { fit }
+}
+
+/// A meeting's row in the library is compact, without who was there, in a column narrower than this.
+fn library_compact(column: f32) -> bool {
+    column < LIBRARY_COMPACT_W
+}
+
+/// When a meeting in the library was last touched, as its group lets it be said: the time today and yesterday (groups
+/// 1 and 2), the date otherwise. `full` is [`local_time`]'s "YYYY-MM-DD HH:MM".
+fn library_when(full: &str, group: usize) -> String {
+    let mut parts = full.split(' ');
+    let (date, time) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+    if group == 1 || group == 2 { time.to_string() } else { date.to_string() }
+}
+
+/// The topics a template card lists, at most `max`, and how many more it has.
+fn template_lines(topics: &[String], max: usize) -> (&[String], usize) {
+    let shown = topics.len().min(max);
+    (&topics[..shown], topics.len() - shown)
+}
+
+/// A template on the Meetings page: its name underlined as a topic is on the board, and the topics it starts with,
+/// numbered, each on a line of its own; no sketch of lines that say nothing. The caller makes it do something.
+fn library_template_card(id: impl Into<gpui_kit::ElementId>, name: String, topics: &[String]) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let (shown, more) = template_lines(topics, 4);
+    let p = pal();
+    div()
+        .id(id)
+        .w_full()
+        .h_full()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(theme::space::M))
+        .p_4()
+        .rounded(px(2.))
+        .border_1()
+        .border_color(rgb(p.line))
+        .bg(rgb(p.raised))
+        .cursor_pointer()
+        .hover(|d| d.border_color(rgb(pal().text)))
+        .active(|d| d.bg(rgb(pal().press)))
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .justify_between()
+                .gap_2()
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().text_ui().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(name))
+                        .child(div().h(px(1.5)).w_full().bg(rgb(p.text))),
+                )
+                .child(div().flex_none().font_family(theme::MONO).text_meta().text_color(rgb(p.faint)).child(topics.len().to_string())),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(theme::space::XS))
+                .children(shown.iter().enumerate().map(|(k, topic)| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_small()
+                        .child(div().w(px(14.)).flex_none().font_family(theme::MONO).text_meta().text_color(rgb(p.faint)).child(format!("{}.", k + 1)))
+                        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(rgb(p.muted)).child(topic.clone()))
+                }))
+                .when(more > 0, |d| d.child(div().pl(px(22.)).font_family(theme::MONO).text_meta().text_color(rgb(p.faint)).child(format!("+{more}")))),
+        )
+}
+
 /// A recorded sample replayed from its stored model output, with no model involved.
 fn demo_board(root: &std::path::Path, name: &str) -> Result<Graph> {
     #[derive(Deserialize)]
@@ -11485,10 +11584,10 @@ impl Render for Workbench {
 }
 
 impl Workbench {
-    fn library_list_intro(&self, query_empty: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        div().flex().flex_col()
+    fn library_list_intro(&self, query_empty: bool, columns: usize, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        div().w_full().flex().flex_col()
             .when(self.store.is_none(), |d| {
-                d.child(div().p_2().text_ui().text_color(rgb(pal().faint)).child(t("this-is-a-sample-which")))
+                d.child(div().py_2().text_ui().text_color(rgb(pal().faint)).child(t("this-is-a-sample-which")))
             })
             .when(self.store.is_some() && query_empty, |d| {
                 let own: Vec<(String, Vec<String>, Option<usize>)> = templates()
@@ -11497,95 +11596,173 @@ impl Workbench {
                     .chain(self.form.saved.templates.iter().enumerate().map(|(i, (n, t))| (n.clone(), t.clone(), Some(i))))
                     .collect();
                 let has_topics = self.live.graph.nodes.iter().any(|n| n.kind == Kind::Topic);
-                let section = |name: &'static str| div().pt_2().pb_3().font_family(theme::MONO).text_label().text_color(rgb(pal().faint)).child(name.to_uppercase());
-                // Templates as cards, rows of three, or two when that leaves none alone; the page is at most
-                // LIBRARY_W wide.
-                let count = own.len() + usize::from(has_topics);
-                let per_row = if count % 4 != 1 || count < 4 { 4.0 } else { 3.0 };
-                let card_w = (LIBRARY_W - (per_row - 1.0) * 8.0) / per_row;
-                d.child(section(t("start-from-a-template")))
-                    .child(
-                        // A grid, so the cards fill the column edge to edge whatever its width.
-                        div()
-                            .grid()
-                            .grid_cols(per_row as u16)
-                            .gap_2()
-                            .pb_6()
-                            .children(own.into_iter().enumerate().map(|(i, (name, topics, saved))| {
-                                let tip = topics.join(" · ");
-                                let started = topics.clone();
-                                div()
-                                    .relative()
-                                    .group("template")
-                                    .child(
-                                        template_card(("template", i), name, &topics, card_w)
-                                            .w_full()
-                                            .h_full()
-                                            .relative()
-                                            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                                            .on_hover(cx.listener(move |this, over: &bool, _, cx| this.hover(gpui_kit::ElementId::NamedInteger("template".into(), i as u64), *over, cx)))
-                                            .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(started.clone(), cx)))
-                                            // Lifting off the page under the pointer: up a little, its shadow fading in.
-                                            .with_spring(("template-lift", i), SpringAnimation::new(motion::SNAP).to(self.hovered == Some(gpui_kit::ElementId::NamedInteger("template".into(), i as u64))), |d, t| {
-                                                d.top(px(-2. * t.0)).shadow(theme::shadow_at(theme::Lift::Float, t.0))
-                                            }),
-                                    )
-                                    // A template the user kept can be let go of, from its corner.
-                                    .when_some(saved, |d, index| {
-                                        d.child(
-                                            div()
-                                                .id(("forget-template", index))
-                                                .absolute()
-                                                .top(px(6.))
-                                                .right(px(6.))
-                                                .size(px(18.))
-                                                .flex()
-                                                .items_center()
-                                                .justify_center()
-                                                .rounded_full()
-                                                .bg(rgb(pal().surface))
-                                                .opacity(0.)
-                                                .group_hover("template", |s| s.opacity(1.))
-                                                .cursor_pointer()
-                                                .child(icon("x").size(px(9.)).text_color(rgb(pal().muted)))
-                                                .tooltip(|window, cx| Tooltip::new(t("forget-this-template")).build(window, cx))
-                                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.stop_propagation();
-                                                    this.forget_template(index, cx)
-                                                })),
-                                        )
-                                    })
-                            }))
-                            .when(has_topics, |d| {
-                                d.child(
-                                    div()
-                                        .id("save-template")
-                                        .w_full()
-                                        .min_h(px(92.))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .gap_2()
-                                        .rounded(px(3.))
-                                        .border_1()
-                                        .border_dashed()
-                                        .border_color(rgb(pal().faint))
-                                        .cursor_pointer()
-                                        .text_small()
-                                        .text_color(rgb(pal().muted))
-                                        .hover(|d| d.text_color(rgb(pal().text)).border_color(rgb(pal().text)))
-                                        .px_4()
-                                        .on_click(cx.listener(|this, _, _, cx| this.save_template(cx)))
-                                        .child(icon("plus").size(px(11.)).flex_none())
-                                        .child(div().min_w_0().text_center().child(t("keep-this-board-s-topics"))),
+                // The section's name, and keeping this board's topics as a template said beside it as a plain action:
+                // not a card among the templates, which it is not.
+                let heading = div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_4()
+                    .pt_4()
+                    .pb_3()
+                    .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_small().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(pal().muted)).child(t("start-from-a-template")))
+                    .when(has_topics, |d| {
+                        d.child(
+                            div()
+                                .id("save-template")
+                                .flex()
+                                .min_w_0()
+                                .items_center()
+                                .gap(px(6.))
+                                .h(px(24.))
+                                .px_2()
+                                .rounded(px(2.))
+                                .cursor_pointer()
+                                .text_small()
+                                .text_color(rgb(pal().muted))
+                                .hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                                .active(|d| d.bg(rgb(pal().press)))
+                                .on_click(cx.listener(|this, _, _, cx| this.save_template(cx)))
+                                .child(icon("plus").size(px(10.)).flex_none())
+                                .tooltip(|window, cx| Tooltip::new(t("keep-this-board-s-topics")).build(window, cx))
+                                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(t("keep-this-board-s-topics"))),
+                        )
+                    });
+                d.child(heading).child(
+                    // Cards of one width in even rows (`template_columns`), filling the column edge to edge.
+                    div()
+                        .w_full()
+                        .grid()
+                        .grid_cols(columns.max(1) as u16)
+                        .gap_3()
+                        .pb_8()
+                        .children(own.into_iter().enumerate().map(|(i, (name, topics, saved))| {
+                            let tip = topics.join(" · ");
+                            let started = topics.clone();
+                            div()
+                                .relative()
+                                .min_w_0()
+                                .group("template")
+                                .child(
+                                    library_template_card(("template", i), name, &topics)
+                                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                                        .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(started.clone(), cx))),
                                 )
-                            }),
-                    )
+                                // A template the user kept can be let go of, from its corner.
+                                .when_some(saved, |d, index| {
+                                    d.child(
+                                        div()
+                                            .id(("forget-template", index))
+                                            .absolute()
+                                            .top(px(8.))
+                                            .right(px(8.))
+                                            .size(px(18.))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded(px(2.))
+                                            .bg(rgb(pal().raised))
+                                            .opacity(0.)
+                                            .group_hover("template", |s| s.opacity(1.))
+                                            .cursor_pointer()
+                                            .hover(|d| d.bg(rgb(pal().hover)))
+                                            .child(icon("x").size(px(9.)).text_color(rgb(pal().muted)))
+                                            .tooltip(|window, cx| Tooltip::new(t("forget-this-template")).build(window, cx))
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.forget_template(index, cx)
+                                            })),
+                                    )
+                                })
+                        })),
+                )
             })
             .when(self.store.is_some() && self.library.is_empty(), |d| {
-                d.child(div().py_4().text_ui().text_color(rgb(pal().faint)).child(t("no-meetings-yet-a-meeting")))
+                // Nothing yet: said once, in the column, where the meetings will be.
+                d.child(
+                    div()
+                        .py_6()
+                        .border_t_1()
+                        .border_color(rgb(pal().line))
+                        .text_ui()
+                        .text_color(rgb(pal().muted))
+                        .child(t("no-meetings-yet-a-meeting")),
+                )
             })
+            .into_any_element()
+    }
+
+    /// The Meetings page's head: its name and how many there are, then what can be done, the one solid button last
+    /// and most of all: open a new meeting (with its keys), import, and the folder they are kept in. It wraps under
+    /// the name in a narrow window rather than squeezing either.
+    fn library_header(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let p = pal();
+        let count = (!self.library.is_empty()).then(|| self.library.len().to_string());
+        let actions = self.store.as_ref().map(|store| {
+            let folder = store.folder();
+            let new_tip = self.keys.tip(Action::NewMeeting, t("new-meeting"));
+            let new_keys = self.keys.label(Action::NewMeeting);
+            let import_trigger = div()
+                .id("library-import")
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .h(px(32.))
+                .px(px(12.))
+                .rounded(px(2.))
+                .border_1()
+                .border_color(rgb(p.line))
+                .bg(rgb(p.raised))
+                .cursor_pointer()
+                .text_ui()
+                .hover(|d| d.bg(rgb(pal().hover)))
+                .active(|d| d.bg(rgb(pal().press)))
+                .child(icon("import").size(px(13.)).text_color(rgb(p.muted)))
+                .child(t("import"));
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .child(
+                    Quiet::new("library-folder")
+                        .h(px(32.))
+                        .icon("folder", 13.)
+                        .label(t("open-folder"))
+                        .tooltip(t("where-every-meeting-is-kept"))
+                        .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&folder))),
+                )
+                .child(self.ipad_menu("library-import-menu", import_trigger, self.import_menu_rows(), false, cx))
+                .child(
+                    Quiet::new("library-page-new")
+                        .solid()
+                        .h(px(32.))
+                        .icon("plus", 12.)
+                        .label(t("new-meeting"))
+                        .when_some(new_keys, |b, keys| b.child(div().pl_1().font_family(theme::MONO).text_meta().opacity(0.6).child(keys)))
+                        .tooltip(new_tip)
+                        .on_click(cx.listener(|this, _, _, cx| this.ask_who(cx))),
+                )
+        });
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .pb_5()
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap_3()
+                    .min_w_0()
+                    .child(div().text_page().font_weight(gpui_kit::FontWeight::SEMIBOLD).whitespace_nowrap().child(t("meetings")))
+                    .when_some(count, |d, n| d.child(div().font_family(theme::MONO).text_ui().text_color(rgb(p.faint)).child(n))),
+            )
+            .children(actions)
             .into_any_element()
     }
 
@@ -11600,6 +11777,7 @@ impl Workbench {
         let query = self.search.as_ref().map(|s| s.asked.clone()).unwrap_or_default();
         let snippet = found_excerpt(&found.text.split('\n').map(|l| l.trim()).collect::<Vec<_>>().join("  "), &query, 180);
         div()
+            .w_full()
             .flex()
             .flex_col()
             .when_some(heading, |d, name| {
@@ -11633,6 +11811,7 @@ impl Workbench {
 
     fn library_status_row(&self, query_empty: bool, empty: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         div()
+            .w_full()
             .flex()
             .flex_col()
             .when(self.search.as_ref().is_some_and(|s| s.asking) && !query_empty, |d| {
@@ -11660,47 +11839,70 @@ impl Workbench {
             .into_any_element()
     }
 
-    fn library_meeting_row(&self, i: usize, m: &Info, group: usize, pinned: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn library_meeting_row(&self, i: usize, m: &Info, group: usize, pinned: bool, compact: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let id = m.id.clone();
         let current = id == self.live.id();
         let confirming = self.confirm_delete.as_deref() == Some(id.as_str());
         let (pin_id, delete_id, sure_id, folder_id) = (id.clone(), id.clone(), id.clone(), id.clone());
-        // When, as the group says it: the time today and yesterday, the date before; then how long.
-        let when = if group == 1 || group == 2 { local_time(m.updated_at).split(' ').nth(1).unwrap_or_default().to_string() } else { local_time(m.updated_at).split(' ').next().unwrap_or_default().to_string() };
+        // When, as the group says it, in a column of its own: the time today and yesterday, the date before.
+        let when = library_when(&local_time(m.updated_at), group);
         // Unreadable first; then an import that failed as a whole, said first so a long reason or name never hides it;
         // a stretch missing from one that came in is not that.
         let failed = m.read_error.is_some() || m.import_failed.is_some();
         let detail = match (&m.read_error, &m.import_failed) {
             (Some(error), _) => crate::ta!("could-not-be-read-and", error = format!("{error}")),
-            (None, Some(why)) if why.is_empty() => format!("{} · {when}", crate::i18n::t("lib-import-failed")),
-            (None, Some(why)) => format!("{} · {when}", ta!("lib-import-failed-why", error = import_ui::import_error_shown(why))),
-            (None, None) if m.pages > 1 => format!("{when} · {} · {}", ta!("line-count", n = m.lines), ta!("board-count", n = m.pages)),
-            (None, None) => format!("{when} · {}", ta!("line-count", n = m.lines)),
+            (None, Some(why)) if why.is_empty() => crate::i18n::t("lib-import-failed").to_string(),
+            (None, Some(why)) => ta!("lib-import-failed-why", error = import_ui::import_error_shown(why)),
+            (None, None) if m.pages > 1 => format!("{} · {}", ta!("line-count", n = m.lines), ta!("board-count", n = m.pages)),
+            (None, None) => ta!("line-count", n = m.lines),
         };
-        // A row of a list: the name with when and how long under it, its actions on the right.
+        // A row of the list, the column's whole width: the name over what is in it, who was there, when, and its
+        // actions, each in a column of its own so they line up from row to row. A long name is cut, never the row.
         let row = div()
             .id(("meeting", i))
             .group("meeting-row")
             .relative()
+            .w_full()
             .flex()
             .items_center()
-            .justify_between()
             .gap_4()
-            .px_3()
-            .py(px(theme::space::M))
-            // Rows of a list, each ruled off from the next; the meeting on the board is in the heavier weight.
+            .pl_4()
+            .pr_2()
+            .py(px(10.))
+            // Rows ruled off from each other; the meeting on the board marked by a stroke of ink at its edge.
             .border_b_1()
             .border_color(rgb(pal().line))
-            .when(m.read_error.is_none(), |d| d.cursor_pointer().hover(|d| d.bg(rgb(pal().hover))))
-            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .when(m.read_error.is_none(), |d| d.cursor_pointer().hover(|d| d.bg(rgb(pal().hover))).active(|d| d.bg(rgb(pal().press))))
+            .when(current, |d| d.child(div().absolute().left_0().top(px(10.)).bottom(px(10.)).w(px(2.)).bg(rgb(pal().text))))
             .child(
                 div()
+                    .flex_1()
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
+                    .gap(px(3.))
                     .min_w_0()
-                    .child(div().text_body().overflow_hidden().whitespace_nowrap().text_ellipsis().when(m.read_error.is_some(), |d| d.text_color(rgb(pal().muted))).child(m.title.clone()))
-                    .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(theme::MONO).text_meta().text_color(rgb(if failed { pal().danger } else { pal().faint })).child(detail)),
+                    .child(
+                        div()
+                            .text_body()
+                            .font_weight(if current { gpui_kit::FontWeight::SEMIBOLD } else { gpui_kit::FontWeight::MEDIUM })
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .when(m.read_error.is_some(), |d| d.text_color(rgb(pal().muted)))
+                            .child(m.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .min_w_0()
+                            .text_small()
+                            .text_color(rgb(if failed { pal().danger } else { pal().faint }))
+                            // A failure is marked as well as coloured, so it reads without colour too.
+                            .when(failed, |d| d.child(div().flex_none().size(px(6.)).rounded_full().bg(rgb(pal().danger))))
+                            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(detail)),
+                    ),
             )
             // A pinned meeting asks first, in its own row.
             .when(confirming, |d| {
@@ -11723,17 +11925,21 @@ impl Workbench {
                         }))),
                 )
             })
+            // Who was there: the first few speakers' badges, overlapping a little, in a slot of their own; left out of a
+            // compact row, which keeps its room for the name.
+            .when(!confirming && !compact, |d| {
+                d.child(div().w(px(84.)).flex_none().flex().items_center().justify_end().children(m.speakers.iter().enumerate().map(|(k, s)| {
+                    div().when(k > 0, |d| d.ml(px(-4.))).rounded_full().border_2().border_color(rgb(pal().paper)).child(speaker_badge(&m.speakers, s))
+                })))
+            })
+            // When, right-aligned in figures of one width.
+            .when(!confirming, |d| d.child(div().w(px(if compact { 76. } else { 84. })).flex_none().text_right().whitespace_nowrap().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(when.clone())))
             .when(!confirming, |d| d.child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap_1()
                     .flex_none()
-                    // Who was there: the first few speakers' badges, overlapping a little, in a slot of their
-                    // own so they line up from row to row whatever actions follow.
-                    .child(div().w(px(84.)).flex().items_center().justify_end().mr_2().children(m.speakers.iter().enumerate().map(|(k, s)| {
-                        div().when(k > 0, |d| d.ml(px(-4.))).rounded_full().border_2().border_color(rgb(pal().paper)).child(speaker_badge(&m.speakers, s))
-                    })))
                     // Shown on hover, and the pin stays once a meeting is pinned, in ink: red is for recording and
                     // for what is marked on the board.
                     .when(self.store.is_some(), |d| {
@@ -13580,6 +13786,12 @@ impl Workbench {
         let query_empty = query.is_empty();
         let meetings_empty = rows.is_empty();
         let has_topics = self.live.graph.nodes.iter().any(|n| n.kind == Kind::Topic);
+        // The Meetings page's column, from the width it has beside the sidebar and the side panel: how many template
+        // cards a row holds, and whether a meeting's row is compact.
+        let library_page_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if self.side_shown() { SIDE_W } else { 0. };
+        let library_col = library_column(library_page_w);
+        let template_cols = template_columns(library_col, templates().len() + self.form.saved.templates.len());
+        let compact_rows = library_compact(library_col);
         let show_asking = self.search.as_ref().is_some_and(|s| s.asking) && !query_empty;
         let show_empty = !self.library.is_empty() && meetings_empty && self.search.as_ref().is_none_or(|s| s.hits.is_empty() && !s.asking);
         let mut items = Vec::with_capacity(rows.len() + 3);
@@ -13601,12 +13813,12 @@ impl Workbench {
         items.extend(rows.into_iter().map(|(index, group, heading, pinned)| LibraryRow::Meeting { index, group, heading, pinned }));
         items.push(LibraryRow::Bottom);
         let library_keys: Vec<u64> = items.iter().map(|item| match item {
-            LibraryRow::Intro => row_key(&(0u8, self.store.is_some(), query_empty, self.library.is_empty(), self.form.saved.templates.len(), has_topics)),
+            LibraryRow::Intro => row_key(&(0u8, self.store.is_some(), query_empty, self.library.is_empty(), self.form.saved.templates.len(), has_topics, template_cols)),
             LibraryRow::SearchHit { index, heading, found } => row_key(&(1u8, *index, *heading, &found.meeting, &found.title, &found.text)),
             LibraryRow::Status => row_key(&(2u8, show_asking, show_empty, self.search.is_some(), self.deleted_meeting.as_ref().map(|(id, _)| id.as_str()))),
             LibraryRow::Meeting { index, group, heading, pinned } => {
                 let m = &self.library[*index];
-                row_key(&(3u8, &m.id, &m.title, m.updated_at.to_bits(), *group, *heading, *pinned))
+                row_key(&(3u8, &m.id, &m.title, m.updated_at.to_bits(), *group, *heading, *pinned, compact_rows))
             }
             LibraryRow::Bottom => row_key(&4u8),
         }).collect();
@@ -13639,17 +13851,29 @@ impl Workbench {
             })
             .child(gpui_kit::list(self.library_scroll.state.clone(), move |index, _, cx| {
                 workbench.update(cx, |this, cx| match &items[index] {
-                    LibraryRow::Intro => this.library_list_intro(query_empty, cx),
+                    LibraryRow::Intro => this.library_list_intro(query_empty, template_cols, cx),
                     LibraryRow::SearchHit { index, heading, found } => this.library_search_hit_row(*index, *heading, found, cx),
                     LibraryRow::Status => this.library_status_row(query_empty, meetings_empty, cx),
                     LibraryRow::Meeting { index, group, heading, pinned } => {
                         let Some(m) = this.library.get(*index) else {
                             return div().into_any_element();
                         };
-                        div().flex().flex_col().when(*heading, |d| {
+                        // A group's name over its rows, ruled off from them, in the column's whole width.
+                        div().w_full().flex().flex_col().when(*heading, |d| {
                             let name = [t("pinned-2"), t("today-2"), t("yesterday-2"), t("earlier-2")][*group];
-                            d.child(div().pt_5().pb_1().px_3().font_family(theme::MONO).text_label().text_color(rgb(pal().faint)).child(name.to_uppercase()))
-                        }).child(this.library_meeting_row(*index, m, *group, *pinned, cx)).into_any_element()
+                            d.child(
+                                div()
+                                    .pt_6()
+                                    .pb_2()
+                                    .pl_4()
+                                    .border_b_1()
+                                    .border_color(rgb(pal().line))
+                                    .font_family(theme::MONO)
+                                    .text_label()
+                                    .text_color(rgb(pal().faint))
+                                    .child(name.to_uppercase()),
+                            )
+                        }).child(this.library_meeting_row(*index, m, *group, *pinned, compact_rows, cx)).into_any_element()
                     }
                     LibraryRow::Bottom => div().h(px(32.)).into_any_element(),
                 }).unwrap_or_else(|_| div().into_any_element())
@@ -14520,44 +14744,20 @@ impl Workbench {
                     .occlude()
                     .absolute()
                     .size_full()
+                    // Plain paper: no dots behind a page of names and times.
                     .bg(rgb(pal().paper))
                     .flex()
                     .justify_center()
-                    .child(div().absolute().size_full().child(ground_layer(&self.ground)))
                     .child(
                         div()
                             .w_full()
-                            .max_w(px(LIBRARY_W + 80.))
+                            .max_w(px(LIBRARY_PAGE_W + 2. * LIBRARY_PAD))
                             .h_full()
                             .flex()
                             .flex_col()
-                            .px_10()
+                            .px(px(LIBRARY_PAD))
                             .pt_8()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_between()
-                                    .pb_3()
-                                    .child(div().text_page().font_weight(gpui_kit::FontWeight::MEDIUM).child(t("meetings")))
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap_2()
-                                            .when_some(self.store.as_ref().map(Store::folder), |d, folder| {
-                                                d.child(
-                                                    Quiet::new("library-folder")
-                                                        .outline()
-                                                        .icon("folder", 13.)
-                                                        .label(t("open-folder"))
-                                                        .tooltip(t("where-every-meeting-is-kept"))
-                                                        .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&folder))),
-                                                )
-                                            })
-                                            .when(self.store.is_some() && !sidebar_shown, |d| d.child(Quiet::new("library-page-new").solid().label(t("new-meeting")).on_click(cx.listener(|this, _, _, cx| this.ask_who(cx))))),
-                                    ),
-                            )
+                            .child(self.library_header(cx))
                             .child(library),
                     )
                     .into_any_element(),
@@ -15093,11 +15293,11 @@ impl Workbench {
             div().absolute().top_0().bottom_0().left_0().w(px(TRAY_CARD_W + 24.0)).overflow_hidden().child(cards)
         });
         // The halftone ground shows where there is nothing to read yet: an empty board, with its middle kept
-        // clear for the welcome, and the Meetings page.
+        // clear for the welcome, and the Settings page. The Meetings page is plain paper, a list to read.
         // White paper is plain: an empty board on it has no dots.
-        if (blank && !theme::mono()) || matches!(self.panel, Panel::Library | Panel::Settings) {
-            // On the Meetings page the ground keeps to the margins, so no row of text lies on dots.
-            crate::ground::want(&self.ground, Some(if matches!(self.panel, Panel::Library | Panel::Settings) { (0.34, 4.) } else { (0.3, 0.3) }), cx);
+        if (blank && !theme::mono()) || self.panel == Panel::Settings {
+            // On a page the ground keeps to the margins, so no row of text lies on dots.
+            crate::ground::want(&self.ground, Some(if self.panel == Panel::Settings { (0.34, 4.) } else { (0.3, 0.3) }), cx);
         }
         // The iPad lays the same parts out its own way: the board over the whole screen, the rest floating on it.
         if ipad {
@@ -16559,6 +16759,34 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// The Meetings page fits the width it is given: its column never wider than the page allows, template cards in
+    /// even rows of one to four (never five as four and one), rows compact in a narrow column, a row's time as its
+    /// group says it, and a template's topics cut at four with how many more.
+    #[test]
+    fn the_meetings_page_fits_its_width() {
+        use super::{library_column, library_compact, library_when, template_columns, template_lines, LIBRARY_PAGE_W};
+        assert_eq!(library_column(1440.0 - 236.0), LIBRARY_PAGE_W, "a wide window: the column at its widest");
+        assert_eq!(library_column(744.0), 664.0, "980 wide less the sidebar");
+        assert_eq!(library_column(40.0), 0.0, "never below nothing");
+        assert_eq!(template_columns(LIBRARY_PAGE_W, 4), 4);
+        assert_eq!(template_columns(LIBRARY_PAGE_W, 5), 3, "five as three and two, not four and one");
+        assert_eq!(template_columns(LIBRARY_PAGE_W, 6), 4, "four and two");
+        assert_eq!(template_columns(664.0, 3), 3, "a 980 window holds three");
+        assert_eq!(template_columns(664.0, 4), 2, "four there as two and two, not three and one");
+        assert_eq!(template_columns(400.0, 4), 2);
+        assert_eq!(template_columns(120.0, 4), 1, "one at least, however narrow");
+        assert!(library_compact(560.0) && !library_compact(664.0));
+        assert_eq!(library_when("2026-12-19 12:59", 1), "12:59", "today: the time");
+        assert_eq!(library_when("2026-12-19 12:59", 2), "12:59", "yesterday: the time");
+        assert_eq!(library_when("2026-12-18 09:00", 3), "2026-12-18", "earlier: the date");
+        assert_eq!(library_when("2026-12-18 09:00", 0), "2026-12-18", "pinned: the date");
+        assert_eq!(library_when("", 1), "", "an unreadable time says nothing");
+        let topics: Vec<String> = ["a", "b", "c", "d", "e", "f"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(template_lines(&topics, 4), (&topics[..4], 2));
+        assert_eq!(template_lines(&topics[..3], 4), (&topics[..3], 0));
+        assert_eq!(template_lines(&[], 4), (&[][..], 0));
+    }
+
     /// A meeting already on disk that turns empty is written, so its file says what happened to it; one never saved
     /// and still empty is not. As met: an import saved with no line yet, failed after (no voice pack, a damaged file).
     #[test]
