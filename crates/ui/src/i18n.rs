@@ -488,10 +488,10 @@ mod tests {
     /// Their counts take the language's plural.
     #[test]
     fn the_desktop_new_meeting_dialog_and_import_menu_are_in_every_language() {
-        const IDS: [&str; 33] = [
+        const IDS: [&str; 34] = [
             "ppl-who-title", "ppl-who-hint", "ppl-none-saved-dot", "ppl-none-saved-desk", "ppl-open-settings", "ppl-saved-people", "ppl-edit-dots",
             "ppl-how-many-people", "ppl-others-not-saved", "ppl-tell-apart-by-voice", "ppl-auto", "ppl-exactly", "ppl-auto-up-to-8",
-            "ppl-known-number-short", "ppl-auto-a", "ppl-auto-b", "ppl-auto-c", "ppl-auto-named-rest", "ppl-total-bold", "ppl-total-rest",
+            "ppl-known-number-short", "ppl-auto-a", "ppl-auto-b", "ppl-auto-c", "ppl-auto-named-rest", "ppl-names-over-voices", "ppl-total-bold", "ppl-total-rest",
             "ppl-names-two", "ppl-names-more", "ppl-import-instead-dots", "ppl-skip", "ppl-start-meeting",
             "ppl-voice", "ppl-no-voice", "ppl-voice-rerecord",
             "imp-menu-recording", "imp-menu-recording-sub", "imp-menu-recording-files", "imp-menu-document", "imp-menu-document-sub",
@@ -514,6 +514,14 @@ mod tests {
             args.set("total", n);
             format(language, "ppl-total-bold", Some(&args)).unwrap()
         };
+        // More ticked than voices told apart: each language says both, the cap as a figure, in its own words.
+        for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
+            let said = text(source, "ppl-names-over-voices").unwrap();
+            assert!(said.contains('8') && !said.contains('{'), "{code}: {said}");
+            if *code != "en" {
+                assert_ne!(Some(said), text(SOURCES[ENGLISH], "ppl-names-over-voices"), "{code}");
+            }
+        }
         assert_eq!([total("de", 1), total("de", 3)], ["1 Person", "3 Personen"]);
         assert_eq!([total("ru", 1), total("ru", 3), total("ru", 5)], ["1 человек", "3 человека", "5 человек"]);
     }

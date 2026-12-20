@@ -1294,6 +1294,7 @@ ppl-auto-a = Alcyo 自动分辨谁在说话，
 ppl-auto-b = 最多 8 人
 ppl-auto-c = 。
 ppl-auto-named-rest = ，以及其他听到的人（共最多 8 人）
+ppl-names-over-voices = ：名字都用来认人，按声音最多区分 8 人
 ppl-names-two = { $a }、{ $b }
 ppl-names-more = { $a }、{ $b } 等 { $n } 人
 ppl-names-plus = { $names } 等 { $n } 人

@@ -1297,6 +1297,7 @@ ppl-auto-a = Alcyo distingue quién habla,{" "}
 ppl-auto-b = hasta 8 personas
 ppl-auto-c = .
 ppl-auto-named-rest = , y a cualquier otra persona que oiga (hasta 8 en total)
+ppl-names-over-voices = : todos los nombres ayudan a saber quién es quién, y se distinguen hasta 8 voces
 ppl-auto-up-to-8 = Auto: hasta 8.
 ppl-edit-dots = Editar…
 ppl-exactly = Exacto

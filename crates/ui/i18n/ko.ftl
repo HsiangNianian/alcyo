@@ -1185,6 +1185,7 @@ ppl-auto-a = Alcyo가 누가 말하는지 구분합니다(
 ppl-auto-b = 최대 8명
 ppl-auto-c = ).
 ppl-auto-named-rest = , 그리고 들리는 다른 사람(모두 최대 8명)
+ppl-names-over-voices = : 이름은 모두 누가 누구인지 알아보는 데 쓰이고, 목소리로는 최대 8명까지 구분합니다
 ppl-auto-up-to-8 = 자동: 최대 8명.
 ppl-edit-dots = 편집…
 ppl-exactly = 지정

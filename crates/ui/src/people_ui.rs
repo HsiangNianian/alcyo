@@ -38,6 +38,48 @@ pub(super) fn who_fit(w: f32, h: f32, safe_top: f32, safe_bottom: f32) -> WhoFit
 /// The most people not saved the stepper counts to.
 const OTHERS_MOST: usize = 8;
 
+/// The fewest and most people not saved an exact count may add to `ticked` saved ones: together no more than the
+/// voices a meeting tells apart ([`MOST_SPEAKERS`], what it keeps as its number), and one at least, never "exactly
+/// nobody". With that many ticked already, none: the names are all kept, to say who is who.
+fn others_bounds(ticked: usize) -> (usize, usize) {
+    let most = MOST_SPEAKERS.saturating_sub(ticked).min(OTHERS_MOST);
+    (usize::from(ticked == 0).min(most), most)
+}
+
+/// The people not saved an exact count adds, as its stepper shows them and the meeting starts with them.
+fn others_counted(ticked: usize, others: usize) -> usize {
+    let (fewest, most) = others_bounds(ticked);
+    others.clamp(fewest, most)
+}
+
+/// Which of its sayings the new meeting's dialog shows under it, for `ticked` saved people.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum WhoSays {
+    /// "N people: S saved, O not saved", N what the meeting keeps.
+    Exact,
+    /// Nobody ticked, Auto: up to 8 voices.
+    Auto,
+    /// Some ticked, Auto: them and anyone else heard, up to 8 in all.
+    Named,
+    /// As many ticked as voices are told apart, or more: their names, all kept to say who is who, and up to 8 voices.
+    NamesOverVoices,
+}
+
+fn who_says(ticked: usize, exact: bool) -> WhoSays {
+    match (ticked, exact) {
+        (n, true) if n <= MOST_SPEAKERS => WhoSays::Exact,
+        (0, false) => WhoSays::Auto,
+        (n, false) if n < MOST_SPEAKERS => WhoSays::Named,
+        _ => WhoSays::NamesOverVoices,
+    }
+}
+
+/// How many voices an exact count tells apart, the number the meeting keeps: at most [`MOST_SPEAKERS`], however
+/// many names are ticked.
+fn exact_voices(ticked: usize, others: usize) -> usize {
+    (ticked + others_counted(ticked, others)).min(MOST_SPEAKERS)
+}
+
 fn alpha(color: u32, a: f32) -> Hsla {
     let mut c: Hsla = rgb(color).into();
     c.a = a;
@@ -478,8 +520,7 @@ impl Workbench {
         self.new_meeting(cx);
         if !skip {
             self.live.set_people(&who.ticked);
-            let total = who.exact.then(|| who.ticked.len() + who.others).filter(|n| *n > 0);
-            self.set_participants(total.map(|n| n.min(MOST_SPEAKERS)), cx);
+            self.set_participants(who.exact.then(|| exact_voices(who.ticked.len(), who.others)), cx);
         }
         // The long list asks whether to listen at once; the grid's dialog starts the meeting quiet.
         if who.listen && self.people.all.people.len() > GRID_MOST && crate::platform::ipad_layout() && !self.pipeline.listening() {
@@ -500,23 +541,26 @@ impl Workbench {
     }
 
     /// What the new meeting's dialog says under it: who is expected, the important part in bold.
+    /// The number said is the one the meeting starts with ([`exact_voices`]). Ticked past the voices told apart, the
+    /// names are all kept, to say who is who, and it says so rather than a count larger than it keeps.
     fn who_summary(&self, ticked: &[String], exact: bool, others: usize) -> Vec<(String, bool)> {
-        if exact {
-            let total = ticked.len() + others;
-            return vec![(ta!("ppl-total-bold", total = total), true), (ta!("ppl-total-rest", saved = ticked.len(), others = others), false)];
+        let names = || -> Vec<String> { ticked.iter().filter_map(|id| self.people.all.get(id).map(|p| p.name.clone())).collect() };
+        match who_says(ticked.len(), exact) {
+            WhoSays::Exact => {
+                let others = others_counted(ticked.len(), others);
+                vec![(ta!("ppl-total-bold", total = exact_voices(ticked.len(), others)), true), (ta!("ppl-total-rest", saved = ticked.len(), others = others), false)]
+            }
+            WhoSays::Auto => vec![(t("ppl-auto-a").to_string(), false), (t("ppl-auto-b").to_string(), true), (t("ppl-auto-c").to_string(), false)],
+            WhoSays::Named => vec![(names_phrase(&names()), true), (t("ppl-auto-named-rest").to_string(), false)],
+            WhoSays::NamesOverVoices => vec![(names_phrase(&names()), true), (t("ppl-names-over-voices").to_string(), false)],
         }
-        if ticked.is_empty() {
-            return vec![(t("ppl-auto-a").to_string(), false), (t("ppl-auto-b").to_string(), true), (t("ppl-auto-c").to_string(), false)];
-        }
-        let names: Vec<String> = ticked.iter().filter_map(|id| self.people.all.get(id).map(|p| p.name.clone())).collect();
-        vec![(names_phrase(&names), true), (t("ppl-auto-named-rest").to_string(), false)]
     }
 
     /// The new meeting's dialog: saved people to tick, how many others, and a way to import a recording instead.
     pub(super) fn who_dialog(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let who = self.people.who.as_ref()?;
         let ipad = crate::platform::ipad_layout();
-        let (ticked, exact, others) = (who.ticked.clone(), who.exact, who.others);
+        let (ticked, exact, others) = (who.ticked.clone(), who.exact, others_counted(who.ticked.len(), who.others));
         if !ipad {
             return Some(self.who_dialog_desktop(&ticked, exact, others, cx));
         }
@@ -785,6 +829,7 @@ impl Workbench {
     /// The iPad's Auto | Exactly, and the stepper beside it once exact.
     fn who_count_ipad(&self, exact: bool, others: usize, cx: &mut Context<Self>) -> gpui_kit::Div {
         let p = pal();
+        let (fewest, most) = others_bounds(self.people.who.as_ref().map_or(0, |w| w.ticked.len()));
         let stepper = div()
             .flex_none()
             .flex()
@@ -792,16 +837,18 @@ impl Workbench {
             .h(px(36.))
             .rounded(px(10.))
             .bg(if theme::is_dark() { alpha(0xff_ff_ff, 0.06) } else { alpha(0x76_76_80, 0.08) })
-            .child(div().id("who-less").w(px(40.)).h_full().flex().items_center().justify_center().cursor_pointer().when(others == 0, |d| d.opacity(0.35)).child(icon("minus").size(px(14.))).on_click(cx.listener(|this, _, _, cx| {
+            .child(div().id("who-less").w(px(40.)).h_full().flex().items_center().justify_center().cursor_pointer().when(others <= fewest, |d| d.opacity(0.35)).child(icon("minus").size(px(14.))).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(who) = this.people.who.as_mut() {
-                    who.others = who.others.saturating_sub(1);
+                    let n = who.ticked.len();
+                    who.others = others_counted(n, others_counted(n, who.others).saturating_sub(1));
                 }
                 cx.notify();
             })))
             .child(div().w(px(32.)).text_center().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(others.to_string()))
-            .child(div().id("who-more").w(px(40.)).h_full().flex().items_center().justify_center().cursor_pointer().when(others >= OTHERS_MOST, |d| d.opacity(0.35)).child(icon("plus").size(px(14.))).on_click(cx.listener(|this, _, _, cx| {
+            .child(div().id("who-more").w(px(40.)).h_full().flex().items_center().justify_center().cursor_pointer().when(others >= most, |d| d.opacity(0.35)).child(icon("plus").size(px(14.))).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(who) = this.people.who.as_mut() {
-                    who.others = (who.others + 1).min(OTHERS_MOST);
+                    let n = who.ticked.len();
+                    who.others = others_counted(n, others_counted(n, who.others) + 1);
                 }
                 cx.notify();
             })));
@@ -832,7 +879,8 @@ impl Workbench {
             .items_center()
             .gap(px(10.))
             .child(div().flex_none().flex().p(px(2.)).gap(px(2.)).rounded(px(10.)).bg(if theme::is_dark() { alpha(0xff_ff_ff, 0.06) } else { alpha(0x76_76_80, 0.12) }).child(seg("who-auto", t("ppl-auto"), !exact, false)).child(seg("who-exact", t("ppl-exactly"), exact, true)))
-            .when(exact, |d| d.child(stepper))
+            // Nothing to add once as many are ticked as voices are told apart: no stepper.
+            .when(exact && most > 0, |d| d.child(stepper))
     }
 
     /// More saved people than the grid holds: a form sheet with a search and a list (demo 1 · B).
@@ -952,6 +1000,7 @@ impl Workbench {
     /// The new meeting's dialog on the desktop (demo 1 · A, desktop): a square-cornered dialog with a ticked list.
     fn who_dialog_desktop(&mut self, ticked: &[String], exact: bool, others: usize, cx: &mut Context<Self>) -> AnyElement {
         let p = pal();
+        let (fewest, most) = others_bounds(ticked.len());
         let people = self.people.all.people.clone();
         let empty = people.is_empty();
         let rows: Vec<AnyElement> = people
@@ -1063,23 +1112,26 @@ impl Workbench {
             .border_color(rgb(p.line))
             .rounded(px(2.))
             .bg(rgb(p.surface))
-            .child(div().id("who-less").w(px(28.)).h_full().flex().items_center().justify_center().cursor_pointer().text_color(rgb(p.muted)).when(others == 0, |d| d.opacity(0.3)).child(icon("minus").size(px(12.))).on_click(cx.listener(|this, _, _, cx| {
+            .child(div().id("who-less").w(px(28.)).h_full().flex().items_center().justify_center().cursor_pointer().text_color(rgb(p.muted)).when(others <= fewest, |d| d.opacity(0.3)).child(icon("minus").size(px(12.))).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(who) = this.people.who.as_mut() {
-                    who.others = who.others.saturating_sub(1);
+                    let n = who.ticked.len();
+                    who.others = others_counted(n, others_counted(n, who.others).saturating_sub(1));
                 }
                 cx.notify();
             })))
             .child(div().min_w(px(30.)).h_full().flex().items_center().justify_center().border_l_1().border_r_1().border_color(rgb(p.line)).text_size(px(13.)).font_weight(FontWeight::MEDIUM).child(others.to_string()))
-            .child(div().id("who-more").w(px(28.)).h_full().flex().items_center().justify_center().cursor_pointer().text_color(rgb(p.muted)).when(others >= OTHERS_MOST, |d| d.opacity(0.3)).child(icon("plus").size(px(12.))).on_click(cx.listener(|this, _, _, cx| {
+            .child(div().id("who-more").w(px(28.)).h_full().flex().items_center().justify_center().cursor_pointer().text_color(rgb(p.muted)).when(others >= most, |d| d.opacity(0.3)).child(icon("plus").size(px(12.))).on_click(cx.listener(|this, _, _, cx| {
                 if let Some(who) = this.people.who.as_mut() {
-                    who.others = (who.others + 1).min(OTHERS_MOST);
+                    let n = who.ticked.len();
+                    who.others = others_counted(n, others_counted(n, who.others) + 1);
                 }
                 cx.notify();
             })));
         let count = desk_row(0)
             .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().text_size(px(13.5)).child(t("ppl-tell-apart-by-voice"))).child(div().text_size(px(12.)).text_color(rgb(p.muted)).child(if exact { t("ppl-known-number-short") } else { t("ppl-auto-up-to-8") })))
             .child(div().flex().p(px(2.)).gap(px(2.)).border_1().border_color(rgb(p.line)).rounded(px(3.)).bg(rgb(p.chrome)).child(seg("who-auto", t("ppl-auto"), !exact, false)).child(seg("who-exact", t("ppl-exactly"), exact, true)))
-            .when(exact, |d| d.child(stepper));
+            // Nothing to add once as many are ticked as voices are told apart: no stepper.
+            .when(exact && most > 0, |d| d.child(stepper));
         let body = div()
             .flex()
             .flex_col()
@@ -3540,6 +3592,49 @@ mod who_fit_tests {
         let tiny = who_fit(320., 480., 0., 0.);
         assert_eq!((tiny.margin, tiny.card_w, tiny.pad, tiny.stack, tiny.low), (12., 296., 18., true, true));
         assert!(!who_fit(1024., 768., 24., 20.).stack);
+    }
+}
+
+#[cfg(test)]
+mod who_count_tests {
+    use super::*;
+
+    /// The new meeting's count says what the meeting keeps (nine ticked and three more said: "12" was said while 8 was
+    /// kept). Saved and not saved together never pass the voices told apart; an exact count is never nobody; nine
+    /// ticked are all kept as names, and it says so rather than a count past 8.
+    #[test]
+    fn the_new_meetings_count_is_what_it_keeps() {
+        assert_eq!(MOST_SPEAKERS, 8);
+        assert_eq!(others_bounds(0), (1, 8), "nobody ticked: one at least, never exactly nobody");
+        assert_eq!(others_bounds(1), (0, 7));
+        assert_eq!(others_bounds(7), (0, 1));
+        assert_eq!(others_bounds(8), (0, 0), "as many ticked as voices: none to add, no stepper");
+        assert_eq!(others_bounds(9), (0, 0));
+        assert_eq!(others_counted(0, 0), 1);
+        assert_eq!(others_counted(9, 3), 0, "the three said more are not added past 8");
+        assert_eq!(others_counted(6, 5), 2);
+        assert_eq!(others_counted(3, 2), 2, "within: as said");
+        for ticked in 0..=12 {
+            for others in 0..=10 {
+                let kept = exact_voices(ticked, others);
+                assert!((1..=MOST_SPEAKERS).contains(&kept), "{ticked} + {others}: {kept}");
+                let (fewest, most) = others_bounds(ticked);
+                assert!(fewest <= most && ticked + most <= MOST_SPEAKERS.max(ticked), "{ticked}");
+                if ticked <= MOST_SPEAKERS {
+                    assert_eq!(kept, ticked + others_counted(ticked, others), "said as kept: {ticked} + {others}");
+                }
+            }
+        }
+        assert_eq!(exact_voices(9, 3), 8, "the meeting keeps 8");
+        // What is said under the dialog.
+        assert_eq!(who_says(0, false), WhoSays::Auto);
+        assert_eq!(who_says(3, false), WhoSays::Named);
+        assert_eq!(who_says(7, false), WhoSays::Named);
+        assert_eq!(who_says(8, false), WhoSays::NamesOverVoices, "no one else heard past 8");
+        assert_eq!(who_says(9, false), WhoSays::NamesOverVoices, "nine named, up to 8 voices");
+        assert_eq!(who_says(0, true), WhoSays::Exact);
+        assert_eq!(who_says(8, true), WhoSays::Exact, "8 people: 8 saved, 0 not saved");
+        assert_eq!(who_says(9, true), WhoSays::NamesOverVoices, "never 12, nor 9");
     }
 }
 

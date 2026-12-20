@@ -1458,6 +1458,7 @@ ppl-auto-a = Alcyo works out who is talking,{" "}
 ppl-auto-b = up to 8 people
 ppl-auto-c = .
 ppl-auto-named-rest = , and anyone else Alcyo hears (up to 8 in all)
+ppl-names-over-voices = : all their names help say who is who, and up to 8 voices are told apart
 ppl-names-two = { $a } and { $b }
 # $n, everyone counted, is what the Chinese says; English says how many more.
 ppl-names-more = { $a }, { $b } and { $more } more{ $n ->
