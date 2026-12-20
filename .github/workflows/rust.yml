@@ -1252,7 +1252,8 @@ jobs:
                       result["why"].append("reopened-transcript-not-seen-by-45s:%s" % "/".join(e.get("why") or "not-looked" for e in early))
               if others:
                   result["why"].append("port-%d-listened-on-after" % HELD)
-              read_back(result, data, config, look, skip, placed_voice, before)
+              # The WAV the program was given to import (a copy of the clip), read again for its samples.
+              read_back(result, data, config, look, skip, placed_voice, before, given)
               result["recording_given_unchanged"] = os.path.exists(given) and sha_of(given) == given_sha
               if not result["recording_given_unchanged"]:
                   result["why"].append("recording-given-changed")
@@ -1456,7 +1457,7 @@ jobs:
               return r
 
 
-          def read_back(result, data, config, look, skip, placed_voice, before):
+          def read_back(result, data, config, look, skip, placed_voice, before, given_wav):
               found, bad = meetings_in(data)
               imported = [m for m in found.values() if isinstance(m.get("imported"), dict)]
               result["meetings"] = len(found)
@@ -1509,7 +1510,7 @@ jobs:
               # v1.0.0-rc.3 and v1.0.0: every sample given is in the kept file. ffmpeg's own Opus decoder, its look-ahead
               # and end as the file's pages say, mono 48 kHz s16: exactly three times the 16 kHz samples given.
               if len(sys.argv) > 9 and sys.argv[9] in ("v1.0.0-rc.3", "v1.0.0"):
-                  with wave.open(wav) as w:
+                  with wave.open(given_wav) as w:
                       given_samples = w.getnframes() if (w.getnchannels(), w.getframerate(), w.getsampwidth()) == (1, 16000, 2) else None
                   decoded = None
                   if len(kept) == 1:
