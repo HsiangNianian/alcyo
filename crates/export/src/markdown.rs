@@ -365,12 +365,22 @@ fn board(g: &Graph, h: &str, w: &Words, english: bool, out: &mut Vec<String>) {
         out.push(String::new());
     }
 
-    let loose: Vec<&Node> = g.nodes.iter().filter(|n| live(n) && is_attach(n) && n.parent.as_deref().filter(|p| !p.is_empty()).is_none_or(|p| label_of(p).is_none())).collect();
+    // A card on the board has no margin of its own: a note, a question or a formula on one goes with the loose ones,
+    // named by the card's name as the board shows it (board_layout), and nothing else of the card.
+    let card_of = |n: &Node| n.parent.as_deref().and_then(|p| g.nodes.iter().find(|c| c.id == p && c.kind == Kind::Clip && live(c)));
+    let loose: Vec<&Node> = g
+        .nodes
+        .iter()
+        .filter(|n| live(n) && is_attach(n) && (n.parent.as_deref().filter(|p| !p.is_empty()).is_none_or(|p| label_of(p).is_none()) || card_of(n).is_some()))
+        .collect();
     if !loose.is_empty() {
         out.extend([format!("{h} {}", w.open), String::new()]);
         for n in &loose {
-            out.push(format!("- {}", attach_line(n, w)));
-            // An open question's answers and notes under it, as under any other.
+            out.push(match card_of(n).filter(|card| !card.label.trim().is_empty()) {
+                Some(card) => format!("- {}{}{}", text(&card.label), w.colon, attach_line(n, w)),
+                None => format!("- {}", attach_line(n, w)),
+            });
+            // An open question's answers and notes under it, or a card's note's, as under any other.
             seen.insert(n.id.as_str());
             walk(g, *n, 2, &under("", "-"), w, &mut seen, out);
         }
@@ -572,6 +582,53 @@ mod tests {
         let pos = |label: &str| lines.iter().position(|l| l.contains(label)).unwrap();
         for (above, below) in [("事项1", "备注甲"), ("备注甲", "追问乙"), ("根问题丁", "根问题回答戊"), ("图框备注庚", "图框追问辛"), ("圈注备注壬", "圈注追问癸")] {
             assert!(pos(above) < pos(below), "{above} before {below}\n{md}");
+        }
+    }
+
+    /// A note on a card (a clip) is with the loose ones, named by the card's name as the board writes it, and what is
+    /// under it under it; nothing else of the card (where its picture is, its id), no draft and nothing on a draft card.
+    /// A card with no note on it adds nothing, as before.
+    #[test]
+    fn a_note_on_a_card_is_listed_by_the_cards_name_and_nothing_else_of_it() {
+        let node = |id: &str, kind: &str, parent: Option<&str>, label: &str| {
+            serde_json::json!({"id": id, "label": label, "aliases": [], "kind": kind, "parent": parent, "marks": [], "ink": "ink"})
+        };
+        let card = |id: &str, label: &str| {
+            let mut c = node(id, "clip", None, label);
+            c["src"] = "asset:p.png".into();
+            c["clip"] = serde_json::json!({"src": "asset:p.png", "pw": 800.0, "ph": 600.0, "x": 1.0, "y": 1.0, "w": 100.0, "h": 100.0});
+            c
+        };
+        let plain = vec![node("t", "topic", None, "Plan"), node("i", "item", Some("t"), "Ship it")];
+        let mut with_cards = plain.clone();
+        with_cards.extend([card("c1", "Prices for May"), card("c2", "Hidden card"), card("c3", " ")]);
+        let mut noted = with_cards.clone();
+        noted.extend([
+            node("n2", "note", Some("c1"), "Follow up on prices"),
+            node("n3", "question", Some("n2"), "By Friday?"),
+            node("n4", "note", Some("c1"), "draft thought"),
+            node("n6", "note", Some("c2"), "under a draft card"),
+            node("n8", "note", Some("c3"), "nameless"),
+        ]);
+        for n in noted.iter_mut().chain(with_cards.iter_mut()) {
+            if n["id"] == "n4" || n["id"] == "c2" {
+                n["ink"] = "draft".into();
+            }
+        }
+        let md = |nodes: &[Value]| {
+            let g: Graph = serde_json::from_value(serde_json::json!({"nodes": nodes, "edges": [], "groups": []})).unwrap();
+            markdown(&Doc { title: "t".into(), exported: String::new(), began: String::new(), summary: String::new(), boards: vec![g], lines: vec![], english: true, omits_visuals: false }, 0)
+        };
+        assert_eq!(md(&with_cards), md(&plain), "cards with nothing on them add nothing");
+        assert!(!md(&plain).contains("Open items"));
+        let out = md(&noted);
+        let lines: Vec<&str> = out.lines().collect();
+        let at = lines.iter().position(|l| *l == "- Prices for May: Note: Follow up on prices").unwrap_or_else(|| panic!("{out}"));
+        assert_eq!(lines[at + 1], "   - ? By Friday?", "{out}");
+        assert!(lines.contains(&"- Note: nameless"), "a card without a name: the note alone\n{out}");
+        assert!(lines[..at].contains(&"## Open items"), "{out}");
+        for hidden in ["asset:", "p.png", "c1", "n2", "draft thought", "Hidden card", "under a draft card"] {
+            assert!(!out.contains(hidden), "{hidden}\n{out}");
         }
     }
 
