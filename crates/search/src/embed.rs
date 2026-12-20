@@ -63,13 +63,16 @@ impl Embedder {
     /// A server named from outside, such as `ALCYO_BOARD_EMBED` (alcyo_agent::semantic): reached as any address,
     /// through the environment's proxy where one is named.
     pub fn new(base: &str, family: Family, dims: usize) -> Self {
-        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(120)).build();
-        Self { url: format!("{}/v1/embeddings", base.trim_end_matches('/')), family, dims, agent }
+        Self::asking(base, family, dims, ureq::AgentBuilder::new().timeout(Duration::from_secs(120)).build())
     }
 
     /// The server this app started itself ([`local_agent`]).
     pub(crate) fn local(base: &str, family: Family, dims: usize) -> Self {
-        Self { agent: local_agent(Duration::from_secs(120)), ..Self::new(base, family, dims) }
+        Self::asking(base, family, dims, local_agent(Duration::from_secs(120)))
+    }
+
+    fn asking(base: &str, family: Family, dims: usize, agent: ureq::Agent) -> Self {
+        Self { url: format!("{}/v1/embeddings", base.trim_end_matches('/')), family, dims, agent }
     }
 
     pub fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>> {
@@ -132,8 +135,9 @@ mod tests {
         assert!((v[0] - 0.6).abs() < 1e-6 && (v[1] - 0.8).abs() < 1e-6);
     }
 
-    /// A server on 127.0.0.1 answering each request it is sent once with `status` and `body`, and counting them.
-    fn answering(status: &'static str, headers: &'static str, body: &'static str) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    /// A server on 127.0.0.1 giving `replies` (status, headers, body) in turn, one to each request, then no more,
+    /// and counting the requests.
+    fn answering(replies: &'static [(&'static str, &'static str, &'static str)]) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
         use std::io::{BufRead, BufReader, Read, Write};
         use std::sync::atomic::Ordering;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -141,7 +145,8 @@ mod tests {
         let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let seen = count.clone();
         std::thread::spawn(move || {
-            for stream in listener.incoming() {
+            // The replies counted first: once they are all given, no request is waited for any more.
+            for ((status, headers, body), stream) in replies.iter().zip(listener.incoming()) {
                 let Ok(mut stream) = stream else { return };
                 seen.fetch_add(1, Ordering::SeqCst);
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
@@ -160,6 +165,8 @@ mod tests {
         (base, count)
     }
 
+    const OK: &str = "200 OK";
+    const JSON: &str = "Content-Type: application/json\r\n";
     const VECTOR: &str = r#"{"data":[{"index":0,"embedding":[3.0,4.0]}]}"#;
 
     /// The search model's own server is asked straight, though the environment names a proxy that answers nothing
@@ -181,18 +188,20 @@ mod tests {
             assert!(out.status.success() && said.contains("1 passed"), "{said}");
             return;
         }
-        let (base, _) = answering("200 OK", "Content-Type: application/json\r\n", VECTOR);
+        let (base, _) = answering(&[(OK, JSON, VECTOR), (OK, "", "")]);
         let v = Embedder::local(&base, Family::Gemma, 2).embed(&["x".to_string()]).expect("the vectors, straight from the server");
         assert!((v[0][0] - 0.6).abs() < 1e-6);
         let health = local_agent(Duration::from_secs(2)).get(&format!("{base}/health")).call();
         assert!(health.is_ok_and(|r| r.status() == 200), "its health, straight from it");
     }
 
+    /// Sent on from its own server, to the same server, the request is not followed: followed, it would come back
+    /// with the vectors, asked twice.
     #[test]
     fn the_search_models_own_server_leads_nowhere_else() {
-        let (base, count) = answering("307 Temporary Redirect", "Location: http://example.invalid/\r\n", "");
-        assert!(Embedder::local(&base, Family::Gemma, 2).embed(&["x".to_string()]).is_err());
-        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let (base, count) = answering(&[("307 Temporary Redirect", "Location: /again\r\n", ""), (OK, JSON, VECTOR)]);
+        assert!(Embedder::local(&base, Family::Gemma, 2).embed(&["x".to_string()]).is_err(), "the redirect, not its vectors");
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 1, "asked once");
     }
 
     #[test]
