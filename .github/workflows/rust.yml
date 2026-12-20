@@ -5,10 +5,8 @@
 # repository (v1.0.0-rc.3, branch fix/sound-only-meeting at 94ccf4d18752c4ebbadc91d791586611095ffe0e) keeps a meeting
 # that only listened, nothing said in it. The package is taken from that one CI run alone (run 50537640916, attempt 1, of
 # .github/workflows/rust.yml, workflow 409394801, a pull_request run of this repository, not a fork): the whole run
-# completed, its "linux package" job succeeded, its one "alcyo-linux" artifact the one pinned below by id and SHA-256
-# (not known yet: until both are filled in by hand, the run stops before anything is downloaded), unexpired, the zip as
-# GitHub
-# recorded it, and only alcyo-1.0.0-rc.3-x86_64-linux.tar.gz taken out of it, bounded; then its entries (all under one
+# completed, its "linux package" job succeeded, its one "alcyo-linux" artifact the one pinned below (17330836146, by
+# id, SHA-256 and size), unexpired, the zip as GitHub recorded it, and only alcyo-1.0.0-rc.3-x86_64-linux.tar.gz taken out of it, bounded; then its entries (all under one
 # root, no absolute or parent paths); --version and --self-check. Only the Chinese SenseVoice pack is fetched, from where
 # crates/models/src/voice/catalogue.rs says, at the size and SHA-256 it pins. No board model, no speech, no microphone.
 #
@@ -50,20 +48,21 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
-      # The one candidate, fixed here: no input, no other source. #500's final head and its Rust run; that run's artifact
-      # (by id and SHA-256) is filled in by hand once it is there, and until then the placeholders stop the run (first step).
+      # The one candidate, fixed here: no input, no other source. #500's final head, its Rust run, and that run's Linux
+      # artifact by id, SHA-256 and zip size, all filled in by hand from the run that succeeded.
       TAG: v1.0.0-rc.3
       PR_NUMBER: "500"
       RUN_ID: "50537640916"
       RUN_ATTEMPT: "1"
-      ARTIFACT_ID: "PENDING"
-      ARTIFACT_SHA256: "PENDING"
+      ARTIFACT_ID: "17330836146"
+      ARTIFACT_SHA256: f14bee72983470570e2f46688840c44f4d46cc181b8e4fb0da0672701eb5c018
+      ARTIFACT_BYTES: "485783247"
       WORKFLOW_ID: "409394801"
       WORKFLOW_PATH: .github/workflows/rust.yml
       PR_BRANCH: fix/sound-only-meeting
       HEAD_SHA: 94ccf4d18752c4ebbadc91d791586611095ffe0e
       ARTIFACT: alcyo-linux
-      SOURCE: "pr-candidate (not a release): pull request #500, run 50537640916 attempt 1, job linux package, artifact alcyo-linux (pinned id and SHA-256), head 94ccf4d18752c4ebbadc91d791586611095ffe0e"
+      SOURCE: "pr-candidate (not a release): pull request #500, run 50537640916 attempt 1, job linux package, artifact alcyo-linux 17330836146 (pinned SHA-256 and size), head 94ccf4d18752c4ebbadc91d791586611095ffe0e"
     defaults:
       run:
         shell: bash
@@ -71,13 +70,13 @@ jobs:
       - name: The candidate pinned, and a folder of the run's own
         run: |
           set -euo pipefail
-          # The head, the run and its artifact by id and SHA-256, all filled in by hand: never one learned from the run. The
-          # artifact's two are still placeholders until it is there.
+          # The head, the run and its artifact by id, SHA-256 and size, all filled in by hand: never one learned from the run.
           [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::HEAD_SHA is not pinned yet"; exit 1; }
           [[ "$RUN_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::RUN_ID is not pinned yet"; exit 1; }
           [[ "$RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]] || { echo "::error::RUN_ATTEMPT is not pinned"; exit 1; }
           [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || { echo "::error::ARTIFACT_ID is not pinned yet"; exit 1; }
           [[ "$ARTIFACT_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::ARTIFACT_SHA256 is not pinned yet"; exit 1; }
+          [[ "$ARTIFACT_BYTES" =~ ^[1-9][0-9]*$ ]] || { echo "::error::ARTIFACT_BYTES is not pinned yet"; exit 1; }
           [ "$TAG" = v1.0.0-rc.3 ] || { echo "::error::not the candidate's version"; exit 1; }
           version=${TAG#v}
           # A folder of this run's own, new and unique: nothing outside it is written or removed.
@@ -147,6 +146,8 @@ jobs:
               fail("the %s artifact is not %s" % (e["ARTIFACT"], e["ARTIFACT_ID"]))
           if a.get("digest") != "sha256:" + e["ARTIFACT_SHA256"]:
               fail("the %s artifact's digest is not the one pinned here" % e["ARTIFACT"])
+          if a.get("size_in_bytes") != int(e["ARTIFACT_BYTES"]):
+              fail("the %s artifact's size is not the one pinned here" % e["ARTIFACT"])
           if a.get("expired") is not False or wr.get("id") != int(e["RUN_ID"]) or wr.get("head_sha") != e["HEAD_SHA"] or wr.get("head_branch") != e["PR_BRANCH"] or wr.get("repository_id") != (run.get("repository") or {}).get("id") or wr.get("head_repository_id") != (run.get("repository") or {}).get("id"):
               fail("the artifact is expired, or not this run's at the head")
           digest, size = a.get("digest"), a.get("size_in_bytes")
