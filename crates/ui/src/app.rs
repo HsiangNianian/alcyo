@@ -15032,7 +15032,7 @@ impl Workbench {
             }
             SettingsTab::Storage => self.desktop_storage(cx),
             SettingsTab::People if crate::platform::ipad_layout() => div().into_any_element(),
-            SettingsTab::People => self.desktop_people(settings_column(library_page_w(f32::from(window.viewport_size().width), sidebar_shown)), cx),
+            SettingsTab::People => self.desktop_people(settings_column(library_page_w(f32::from(window.viewport_size().width), sidebar_shown)), f32::from(window.viewport_size().height), cx),
             SettingsTab::Scenes => self.desktop_scenes(cx),
             SettingsTab::About => {
                 let update: gpui_kit::AnyElement = match &self.update {
@@ -17385,6 +17385,22 @@ mod tests {
             let PeopleSplit::Side { list } = people_split(column) else { unreachable!() };
             assert!(column - list >= 460.0 && (240.0..=290.0).contains(&list), "{column}: {list}");
         }
+    }
+
+    /// Settings › People stacked on a short window: the list and, under it, the person's name in view at once. At
+    /// 720 x 480 the panel starts some 216 down; a list 240 tall put the name at 476, out of the window, and the
+    /// person chosen seemed not to open. A tall window keeps the list as tall as before.
+    #[test]
+    fn settings_people_stacked_shows_the_name_on_a_short_window() {
+        use super::people_ui::{people_list_stacked_h, PEOPLE_LIST_STACKED_H};
+        let list = people_list_stacked_h(480.0);
+        // The panel's top as measured, its border, the list, its line, the person's padding and the name's row.
+        let name_bottom = 216.0 + 1.0 + list + 1.0 + 18.0 + 44.0;
+        assert!(name_bottom <= 480.0, "the name ends at {name_bottom}");
+        assert!(list >= 120.0, "the search, a person and the note: {list}");
+        assert_eq!(people_list_stacked_h(800.0), PEOPLE_LIST_STACKED_H, "a tall window: as before");
+        assert!(people_list_stacked_h(560.0) > list && people_list_stacked_h(560.0) <= PEOPLE_LIST_STACKED_H);
+        assert_eq!(people_list_stacked_h(300.0), 120.0, "never less than a person in view");
     }
 
     /// Found on a PC (pc21a): Escape with Import's menu open on the Meetings page left the page for the board, and with

@@ -3010,7 +3010,7 @@ pub(super) fn now_ms_ui() -> u64 {
 impl Workbench {
     /// Settings › People on the desktop (demo 2 · A, desktop): in one framed panel, the list with a search and
     /// Add at the left, the person chosen at the right, edited in place.
-    pub(super) fn desktop_people(&mut self, column: f32, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn desktop_people(&mut self, column: f32, window_h: f32, cx: &mut Context<Self>) -> AnyElement {
         let p = pal();
         if self.people.all.people.is_empty() {
             return div()
@@ -3081,7 +3081,7 @@ impl Workbench {
             .border_color(rgb(p.line))
             .map(|d| match split {
                 PeopleSplit::Side { list } => d.w(px(list)).h_full().border_r_1(),
-                PeopleSplit::Stacked => d.w_full().h(px(PEOPLE_LIST_STACKED_H)).border_b_1(),
+                PeopleSplit::Stacked => d.w_full().h(px(people_list_stacked_h(window_h))).border_b_1(),
             })
             .child(
                 div()
@@ -3232,8 +3232,21 @@ const PEOPLE_LIST_LEAST: f32 = 240.0;
 /// The least the person beside the list is given: room to read and edit their name beside Delete, the Latin spelling
 /// under it where it does not fit too.
 const PERSON_LEAST: f32 = 460.0;
-/// The list's height over the person, stacked: its search, three or four people and the note under them.
-const PEOPLE_LIST_STACKED_H: f32 = 240.0;
+/// The list's height over the person, stacked, at most: its search, three or four people and the note under them.
+pub(super) const PEOPLE_LIST_STACKED_H: f32 = 240.0;
+/// The least of it: its search, a person and the note.
+const PEOPLE_LIST_STACKED_LEAST: f32 = 120.0;
+/// Where Settings › People's panel starts on the desktop's least window, at most: under Settings' title and its
+/// tabs, in two rows there (216 at 720 x 480, the sidebar out or away), with a little to spare.
+const PEOPLE_PANEL_TOP: f32 = 230.0;
+/// What of the person shows under the list, stacked: the padding above them and their name's row.
+const PERSON_HEAD_SHOWN: f32 = 80.0;
+
+/// The list's height over the person, stacked, in a window `window_h` tall: as tall as it can be while the person's
+/// name still shows under it in the window's first view, where it is taken to be edited.
+pub(super) fn people_list_stacked_h(window_h: f32) -> f32 {
+    (window_h - PEOPLE_PANEL_TOP - PERSON_HEAD_SHOWN).clamp(PEOPLE_LIST_STACKED_LEAST, PEOPLE_LIST_STACKED_H)
+}
 /// The least a person's name field is given, before the Latin spelling and then Delete go under it.
 const PERSON_NAME_LEAST: f32 = 160.0;
 
