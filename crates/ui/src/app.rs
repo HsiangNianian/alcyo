@@ -84,6 +84,10 @@ mod ipad_float;
 // The Speakers tab on the iPad: one list, a menu on each row.
 #[path = "ipad_speakers.rs"]
 mod ipad_speakers;
+// A Pencil check on the iOS simulator only, behind ALCYO_QA_PENCIL (qa/ipad-pencil-038, never merged).
+#[cfg(all(target_os = "ios", target_abi = "sim"))]
+#[path = "qa_pencil.rs"]
+mod qa_pencil;
 // What is circled made one topic, and a request typed over a circle, on the iPad.
 #[path = "ipad_join.rs"]
 mod ipad_join;
@@ -12132,6 +12136,8 @@ impl Render for Workbench {
         self.sync_people_fields(window, cx);
         // Pencil handwriting in the text fields, on the iPad.
         crate::scribble::install(window, cx);
+        #[cfg(all(target_os = "ios", target_abi = "sim"))]
+        self.qa_pencil(window, cx);
         // A spoken "merge": asked now, over what is still circled.
         if let Some(ids) = self.join_asked.take().filter(|ids| *ids == self.ink.borrow().pointed) {
             self.open_join(ids, None, window, cx);
