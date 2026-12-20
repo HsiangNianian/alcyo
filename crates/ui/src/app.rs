@@ -8917,6 +8917,7 @@ impl Workbench {
         // The line being typed, still empty, lets the search's keys through (Ctrl+K, ⌘K, or what they were changed to)
         // as the board would, the old words chosen to type over: a note just sent leaves it empty and holding the keys.
         if !self.focus.is_focused(window) && self.keys.action(&pressed) == Some(Action::Search) {
+            use gpui_kit::EntityInputHandler as _;
             let line_held = gpui_kit::Focusable::focus_handle(self.input.read(cx), cx).is_focused(window);
             let line_empty = self.input.read(cx).value().trim().is_empty();
             let composing = line_held && self.input.update(cx, |state, cx| state.marked_text_range(window, cx).is_some());
