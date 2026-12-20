@@ -15816,7 +15816,7 @@ impl Workbench {
             .child(main)
             // The panels slide open and shut rather than appearing: each is drawn at its full width inside a
             // frame whose width moves, so its contents do not reflow on the way, and the board follows the room.
-            .child(div().flex_none().h_full().overflow_hidden().flex().justify_end().child(side).with_spring("side-slide", SpringAnimation::new(motion::GLIDE).to(if side_shown { side_w } else { 0. }), |d, w| d.w(px(w.max(0.))).opacity((w / side_w).clamp(0., 1.))))
+            .child(div().flex_none().h_full().overflow_hidden().flex().justify_end().child(side).with_spring("side-slide", SpringAnimation::new(motion::GLIDE).to(if side_shown { side_w } else { 0. }), move |d, w| d.w(px(w.max(0.))).opacity((w / side_w).clamp(0., 1.))))
             .when(self.panel == Panel::Settings, |d| d.child(settings))
             .when_some(overlay.take_if(|_| !in_dialog), |d, page| d.child(page))
             .when_some(preparing_page, |d, page| d.child(page));
