@@ -9,5 +9,5 @@ mod store;
 
 pub use inbox::{Inbox, Tucked};
 pub use edit::{is_gone, is_held, shown, EditKind};
-pub use live::{History, LineEdit, Live, Note, Snap, Spoken, ViewOnly, UNTITLED};
-pub use store::{audio_path_in, decode_data_url, default_dir, new_id, import_failure, speakers_of, Info, Loaded, Origin, PageImage, Store};
+pub use live::{History, LineEdit, Live, Note, Snap, Spoken, ViewOnly, MIN_RECORDING_SECS, UNTITLED};
+pub use store::{audio_path_in, decode_data_url, default_dir, new_id, import_failure, noted_sound_secs, speakers_of, Info, Loaded, Origin, PageImage, Store};

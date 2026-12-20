@@ -251,6 +251,13 @@ fn shows_something(live: &Live) -> bool {
     live.has_content() || live.recorded_secs() > 0.0
 }
 
+/// Whether an empty board (`blank`: nothing said, written or drawn on it) is a meeting that kept only sound, to be shown
+/// as one rather than as a new meeting: some sound noted with it (`recorded_secs`, the files not read), and nothing under
+/// way that says what the board is instead (`busy`: listening, an import going or failed, a replay).
+fn sound_only(blank: bool, recorded_secs: f64, busy: bool) -> bool {
+    blank && recorded_secs > 0.0 && !busy
+}
+
 /// A new meeting left with nothing in it but sound whose file was not finished yet: as it was, to be saved once the
 /// file is told finished with sound in it (`Event::Kept`, which can come after the meeting was left).
 struct LeftSound {
@@ -6871,7 +6878,7 @@ impl Workbench {
         let id = self.live.id().to_string();
         let now = chrono::Local::now().timestamp_millis() as f64;
         let lines = self.live.lines.iter().filter(|l| !l["manual"].as_bool().unwrap_or(false) && !alcyo_meetings::is_gone(l)).count();
-        let entry = Info { id: id.clone(), title: self.live.title().to_string(), created_at: self.live.created_at().unwrap_or(now), updated_at: now, lines, pages: self.live.pages(), speakers: alcyo_meetings::speakers_of(&self.live.lines), read_error: None, import_failed: alcyo_meetings::import_failure(&self.live.import_info(), &self.live.lines) };
+        let entry = Info { id: id.clone(), title: self.live.title().to_string(), created_at: self.live.created_at().unwrap_or(now), updated_at: now, lines, pages: self.live.pages(), speakers: alcyo_meetings::speakers_of(&self.live.lines), read_error: None, import_failed: alcyo_meetings::import_failure(&self.live.import_info(), &self.live.lines), sound_secs: self.live.recorded_secs() };
         self.library.retain(|m| m.id != id);
         self.library.insert(0, entry);
     }
@@ -10687,6 +10694,89 @@ impl Workbench {
         }
     }
 
+    /// What the desktop's board shows for a meeting that kept only sound ([`sound_only`]): that it is a recording, how
+    /// long once that is sure (at least the replay's least, as noted with it), and a click away, its replay and its WAV,
+    /// made from the export panel; or why the WAV cannot be had yet. Kept above the tools along the bottom, scrolled when the board is short, and as
+    /// narrow as the board needs. Only the card takes the pointer: the board around it is the board.
+    fn sound_only_card(&self, cx: &mut Context<Self>) -> gpui_kit::Stateful<gpui_kit::Div> {
+        let secs = self.live.recorded_secs();
+        let sure = self.live.has_recording();
+        let wav_blocked = self.wav_blocked();
+        let busy = self.exporting.is_some();
+        div()
+            .id("sound-only-area")
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .bottom(px(TOOLS_H + TOOLS_GAP))
+            .flex()
+            .flex_col()
+            .items_center()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .id("sound-only")
+                    .occlude()
+                    .flex_none()
+                    .my_auto()
+                    .w(px(WELCOME_W * 0.75))
+                    .max_w(gpui_kit::relative(0.92))
+                    .flex()
+                    .flex_col()
+                    .gap(px(theme::space::M))
+                    .p(px(theme::space::L))
+                    .rounded(px(2.))
+                    .border_1()
+                    .border_color(rgb(pal().line))
+                    .bg(rgb(pal().surface))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .min_w_0()
+                            .child(icon("volume").size(px(14.)).flex_none())
+                            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_title().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(t("recording-wav")))
+                            .when(sure, |d| d.child(div().flex_none().font_family(theme::MONO).text_ui().text_color(rgb(pal().muted)).child(clock(secs * 1000.0)))),
+                    )
+                    .child(div().text_small().text_color(rgb(pal().muted)).child(wav_blocked.unwrap_or(t("exp-wav-short"))))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(
+                                Quiet::new("sound-only-replay")
+                                    .solid()
+                                    .h(px(32.))
+                                    .icon("play", 12.)
+                                    .label(t("replay"))
+                                    .tooltip(self.keys.tip(Action::Replay, t("replay")))
+                                    .disabled(!self.live.can_replay())
+                                    .on_click(cx.listener(|this, _, window, cx| this.start_replay(window, cx))),
+                            )
+                            .child(
+                                Quiet::new("sound-only-wav")
+                                    .outline()
+                                    .h(px(32.))
+                                    .icon("download", 12.)
+                                    .label(if busy { t("exporting") } else { t("export") })
+                                    .tooltip(t("recording-wav-hint"))
+                                    .disabled(wav_blocked.is_some() || busy)
+                                    // In the export panel, so what comes of it (saved, failed, a warning about the sound) is
+                                    // said where it always is.
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if this.panel != Panel::Export {
+                                            this.toggle_panel(Panel::Export, cx);
+                                        }
+                                        this.start_export(ExportKind::Wav, cx);
+                                    })),
+                            ),
+                    ),
+            )
+    }
+
     fn export_panel(&self, cx: &mut Context<Self>) -> gpui_kit::Stateful<gpui_kit::Div> {
         if crate::platform::ipad_layout() {
             return self.ipad_export_body(cx);
@@ -10723,6 +10813,9 @@ impl Workbench {
                 formats.insert(at, (ExportKind::Mp4, t("video-mp4-sound"), t("video-mp4-no-media-foundation"), false));
             }
         }
+        // What can be had first, in the order above, and what cannot after it, each saying why: a meeting that kept only
+        // sound shows its recording at the top, not under seven greyed rows.
+        formats.sort_by_key(|f| !f.3);
         let busy = self.exporting;
         let rows = formats.into_iter().enumerate().map(|(i, (kind, name, hint, available))| {
             let enabled = available && busy.is_none();
@@ -11489,6 +11582,16 @@ fn library_when(full: &str, group: usize) -> String {
     if group == 1 || group == 2 { time.to_string() } else { date.to_string() }
 }
 
+/// What a library row says of a meeting that kept only sound: that it is a recording, and how long when that is sure
+/// (at least [`alcyo_meetings::MIN_RECORDING_SECS`], as replay asks), from the lengths noted with it.
+fn library_sound(secs: f64) -> String {
+    if secs >= alcyo_meetings::MIN_RECORDING_SECS {
+        format!("{} · {}", t("recording-wav"), clock(secs * 1000.0))
+    } else {
+        t("recording-wav").to_string()
+    }
+}
+
 /// The topics a template card lists, at most `max`, and how many more it has.
 fn template_lines(topics: &[String], max: usize) -> (&[String], usize) {
     let shown = topics.len().min(max);
@@ -11940,6 +12043,8 @@ impl Workbench {
             (None, Some(why)) if why.is_empty() => crate::i18n::t("lib-import-failed").to_string(),
             (None, Some(why)) => ta!("lib-import-failed-why", error = import_ui::import_error_shown(why)),
             (None, None) if m.pages > 1 => format!("{} · {}", ta!("line-count", n = m.lines), ta!("board-count", n = m.pages)),
+            // A meeting that kept only sound is its recording, not "0 lines": how long, once that is sure.
+            (None, None) if m.lines == 0 && m.sound_secs > 0.0 => library_sound(m.sound_secs),
             (None, None) => ta!("line-count", n = m.lines),
         };
         // A row of the list, the column's whole width: the name over what is in it, who was there, when, and its
@@ -15057,7 +15162,12 @@ impl Workbench {
         } else {
             (true, true)
         };
-        let welcome = (blank && self.open_import().is_none()).then(|| {
+        // A meeting that kept only sound, opened again on the desktop: its recording, how long, and what can be done with
+        // it, where a new meeting's welcome would be; the board, the field and the tools stay as they are, to go on with
+        // it. The iPad has its own way to it, in its export sheet.
+        let busy = self.pipeline.listening() || self.open_import().is_some() || self.replay.is_some() || alcyo_meetings::import_failure(&self.live.import_info(), &self.live.lines).is_some();
+        let sound_card = (!ipad && sound_only(blank, self.live.recorded_secs(), busy)).then(|| self.sound_only_card(cx));
+        let welcome = (blank && self.open_import().is_none() && sound_card.is_none()).then(|| {
             // Written on the board, so in the board's colours.
             let pal = theme::board;
             let starts: Vec<(String, Vec<String>)> = if scene == alcyo_agent::scene::Scene::General {
@@ -15189,6 +15299,7 @@ impl Workbench {
                     )),
             )
         });
+        let welcome = welcome.or(sound_card);
         // The board fills its column; what works on it floats over its edges.
         let canvas_width = f32::from(self.ink.borrow().canvas.size.width);
         // The whole board in miniature, with the part in view lit on it: a click or a drag on it looks elsewhere,
@@ -16971,6 +17082,20 @@ mod tests {
         assert!(opened.kept_sound() && opened.has_recording() && !opened.has_content() && opened.audio().len() == 1);
         assert!(worth_writing_live(&opened), "on disk now: written when it changes");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A meeting that kept only sound is shown as its recording, on the board and in the list, not as a new meeting or
+    /// "0 lines"; not while listening, importing, after a failed import or in a replay, nor with anything on the board.
+    #[test]
+    fn a_meeting_that_kept_only_sound_is_shown_as_its_recording() {
+        use super::{library_sound, sound_only, t};
+        assert!(sound_only(true, 64.0, false));
+        assert!(sound_only(true, 0.4, false), "shorter than replay asks: still its sound, the length unsaid");
+        assert!(!sound_only(true, 0.0, false), "a new meeting: the welcome");
+        assert!(!sound_only(false, 64.0, false), "something said, written or drawn: the board");
+        assert!(!sound_only(true, 64.0, true), "listening, importing, failed or replaying: as before");
+        assert_eq!(library_sound(64.0), format!("{} · 1:04", t("recording-wav")));
+        assert_eq!(library_sound(0.4), t("recording-wav"));
     }
 
     /// A meeting with sound noted the old way (0.36.3, or an import: its file, start and length, never told finished) is
