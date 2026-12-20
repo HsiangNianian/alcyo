@@ -17300,15 +17300,23 @@ mod tests {
     }
 
     /// Found on a PC (pc22g): at 720 × 480 with the sidebar out, in German, New meeting's keys went past the window.
-    /// There the folder is its icon and the keys go; a laptop's window keeps them.
+    /// There, a 404 column, the folder is its icon and the keys go. With the sidebar away the same window's column is
+    /// 640 (720 less the page's padding), wide enough (pc22g-720x480): it keeps them, as a laptop's window does. The
+    /// change is at a 600 column exactly, with the sidebar out (916 wide) or away (680).
     #[test]
     fn the_meetings_actions_fit_a_small_window() {
         use super::{library_actions_named, library_column, library_page_w};
         let col = |w: f32, sidebar: bool| library_column(library_page_w(w, sidebar));
         assert_eq!(col(720.0, true), 404.0);
-        assert!(!library_actions_named(col(720.0, true)), "720 × 480, the sidebar out");
-        assert!(!library_actions_named(col(720.0, false)), "720, the sidebar away: 640 less its padding");
+        assert!(!library_actions_named(col(720.0, true)), "720 × 480, the sidebar out: 404, the folder an icon, no keys");
+        assert_eq!(col(720.0, false), 640.0);
+        assert!(library_actions_named(col(720.0, false)), "720 × 480, the sidebar away: 640, named in full with the keys");
         assert!(library_actions_named(col(1024.0, true)) && library_actions_named(col(1366.0, true)));
+        // At the edge: a 600 column is named in full, 599 is not, the sidebar out or away.
+        assert_eq!((col(916.0, true), col(915.0, true)), (600.0, 599.0));
+        assert!(library_actions_named(col(916.0, true)) && !library_actions_named(col(915.0, true)), "the sidebar out");
+        assert_eq!((col(680.0, false), col(679.0, false)), (600.0, 599.0));
+        assert!(library_actions_named(col(680.0, false)) && !library_actions_named(col(679.0, false)), "the sidebar away");
         // Folder as an icon (32), Import and New meeting in German at 8 px a letter with their padding and icons, and
         // the gaps between: within 404.
         let word = |s: &str| s.chars().count() as f32 * 8.0;
