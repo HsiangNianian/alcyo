@@ -479,7 +479,7 @@ ob-1-title =
     drawn as it is said.
 ob-1-text = Alcyo listens to the room and draws a board while people talk: flow charts, lists, decisions and open questions, in a hand-drawn style.
 ob-1-tip = It needs the microphone
-ob-1-tip-hint = Speech is recognized on this iPad. The sound is not uploaded or kept unless you choose to.
+ob-1-tip-hint = Speech is recognized on this iPad. The sound is kept with each meeting on this iPad, unless you turn it off in Settings › Speech.
 ob-1-allow = Allow the microphone
 # Captions along the foot of each step's picture.
 ob-2-title =
