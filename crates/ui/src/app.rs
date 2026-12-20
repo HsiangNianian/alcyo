@@ -2689,6 +2689,9 @@ struct MeetingSearch {
     /// A question has been asked and its answer has not come back yet.
     asking: bool,
     hits: Vec<alcyo_search::service::Found>,
+    /// The hits shown were found while meetings were still being indexed, so may miss some: asked again once, when
+    /// that round ends (`ask_again_once_indexed`).
+    found_early: bool,
     /// Meetings saved since they were last indexed, with when. Each is indexed again a while after its last
     /// save, and never while listening.
     saved: HashMap<String, Instant>,
@@ -3969,6 +3972,19 @@ fn said_line(lines: &[serde_json::Value], first: usize, last: usize, query: &str
         .or_else(|| find(&now, &any))
         .or_else(|| find(&heard, &any))
         .or(there.first().map(|(i, _)| *i))
+}
+
+/// Whether an answer from the search worker, which answers in order, came while a round of indexing was still under
+/// way (or the first build had not begun its count): found from part of the meetings.
+fn found_early(indexing: Option<(usize, usize)>, building: Option<usize>) -> bool {
+    indexing.is_some() || building.is_some()
+}
+
+/// A round of indexing has just ended: whether the words in the search box are asked again. Only when what is shown
+/// was found early, the words are still there to ask (two characters or more), and no question for them is already
+/// on its way or waiting for typing to pause; it then answers after the round, so is not asked again.
+fn ask_again_once_indexed(found_early: bool, asked: &str, typing: bool, asking: bool) -> bool {
+    found_early && !typing && !asking && asked.chars().count() >= 2
 }
 
 /// The search box's words changed to `text`: they are asked for (once typing pauses), what was found for the old
@@ -6770,7 +6786,7 @@ impl Workbench {
         let missing = alcyo_search::service::unindexed(data, &all);
         let building = (missing > 0 && missing * 2 >= all.len()).then_some(all.len());
         let _ = jobs.send(alcyo_search::service::Job::Index(all));
-        self.search = Some(MeetingSearch { jobs, events, indexing: None, building, held: false, asked: String::new(), typed_at: None, ticket: 0, asking: false, hits: vec![], saved: HashMap::new(), error: None, _guard: guard });
+        self.search = Some(MeetingSearch { jobs, events, indexing: None, building, held: false, asked: String::new(), typed_at: None, ticket: 0, asking: false, hits: vec![], found_early: false, saved: HashMap::new(), error: None, _guard: guard });
     }
 
     /// Whether search by meaning can run here now, or why meetings are searched by their words instead.
@@ -6815,6 +6831,7 @@ impl Workbench {
             self.start_search();
         }
         let Some(search) = &mut self.search else { return };
+        let mut round_ended = false;
         while let Ok(event) = search.events.try_recv() {
             *changed = true;
             match event {
@@ -6822,6 +6839,7 @@ impl Workbench {
                     search.indexing = (done < total).then_some((done, total));
                     if search.indexing.is_none() {
                         search.building = None;
+                        round_ended = true;
                     }
                 }
                 SearchEvent::Indexed { .. } => {}
@@ -6830,15 +6848,27 @@ impl Workbench {
                         search.hits = hits;
                         search.asking = false;
                         search.error = None;
+                        // The worker answers in order: before the round's end has come, it answered from part of it.
+                        search.found_early = found_early(search.indexing, search.building);
                     }
                 }
                 SearchEvent::Failed(error) => {
                     search.indexing = None;
                     search.building = None;
                     search.asking = false;
+                    search.found_early = false;
                     search.error = Some(error);
                 }
             }
+        }
+        // Found before the meetings were all indexed: the same words asked again, once, now they are. A new ticket, so
+        // the earlier answer is not taken for this one, and no hits meanwhile, so Return waits for it (`return_opens`).
+        if round_ended && ask_again_once_indexed(search.found_early, &search.asked, search.typed_at.is_some(), search.asking) {
+            search.found_early = false;
+            search.hits.clear();
+            search.ticket += 1;
+            search.asking = true;
+            let _ = search.jobs.send(Job::Find { text: search.asked.clone(), meetings: library.clone(), limit: 8, ticket: search.ticket });
         }
         // Indexing waits while listening, and goes on from where it stopped once listening stops.
         if search.held != listening {
@@ -17600,6 +17630,24 @@ mod switch_tests {
         let now = ticket;
         assert!(!query_changed(&mut asked, &mut hits, &mut ticket, "A"));
         assert_eq!(ticket, now, "the same words: nothing more");
+    }
+
+    /// Words found while the first build was still indexing are asked again once when it ends, and not again: not
+    /// when the answer came after the end, nor while new words wait for typing to pause or their answer, nor for
+    /// fewer than two characters.
+    #[test]
+    fn words_found_before_indexing_ended_are_asked_again_once() {
+        use super::{ask_again_once_indexed, found_early};
+        // Typed at 0/3, answered before the worker's count began, then midway: from part of the meetings.
+        assert!(found_early(None, Some(3)));
+        assert!(found_early(Some((1, 3)), None));
+        assert!(ask_again_once_indexed(true, "七月灯会", false, false), "3/3: asked again");
+        // Its answer comes after the round's end: nothing more, and the next round's end asks nothing.
+        let again = found_early(None, None);
+        assert!(!again && !ask_again_once_indexed(again, "七月灯会", false, false));
+        assert!(!ask_again_once_indexed(true, "七月灯会", true, false), "new words wait for typing to pause");
+        assert!(!ask_again_once_indexed(true, "七月灯会", false, true), "their answer is still to come");
+        assert!(!ask_again_once_indexed(true, "七", false, false) && !ask_again_once_indexed(true, "", false, false));
     }
 
     /// The search box says what it finds: on the desktop, what was said, written or decided only while search by
