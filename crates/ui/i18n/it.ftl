@@ -240,6 +240,7 @@ previous-board = Lavagna precedente
 next-board = Lavagna successiva
 new-board = Nuova lavagna
 back-to-latest = ↓ Torna all'ultimo
+back-to-reading = Torna alla lettura
 this-seems-to-be-about = Sembra che si parli di un'altra pagina. Fai clic, oppure di' “vai lì”.
 page-n-title = → Pagina { $n } · { $title }
 the-talk-moved-on-to = La discussione è passata a un nuovo argomento. Fai clic per dargli una lavagna tutta sua.
@@ -256,6 +257,8 @@ building-the-search-index-until = Creazione dell'indice di ricerca. Finché non 
 this-is-a-sample-which = Questo è un esempio, che non viene salvato, quindi qui non ci sono riunioni da elencare.
 start-from-a-template = Parti da un modello
 forget-this-template = Dimentica questo modello
+all-templates = Tutti i modelli ({ $n })
+fewer-templates = Meno modelli
 keep-this-board-s-topics = Conserva gli argomenti di questa lavagna come modello
 meetings = Riunioni
 no-meetings-yet-a-meeting = Ancora nessuna riunione. Una riunione viene salvata qui non appena si dice o si digita qualcosa.
@@ -276,6 +279,31 @@ lib-import-failed = Importazione non riuscita
 lib-import-failed-why = Importazione non riuscita: { $error }
 import-recording-unreadable = impossibile leggere la registrazione. Verifica che si riproduca o convertila in WAV e riprova.
 home-import-unreadable = Illeggibile · Prova in WAV
+home-search = Cerca nel parlato
+home-all = Tutte
+home-with-summary = Con riepilogo
+home-imported = Importate
+home-week = Settimana { $n }
+home-weeks = Settimane { $from }–{ $to }
+home-mic-ready = Mic dell’iPad · pronto
+home-new-hint = Parla e la lavagna disegna
+home-board-of = lavagna { $page } di { $pages }
+home-minutes = { $n } min
+home-imported-pages = importato, { $n ->
+        [one] { $n } pagina
+       *[other] { $n } pagine
+    }
+home-pin = Fissa
+home-nothing-here = Ancora niente qui.
+home-nothing-found = Nessuna riunione ha questo nel nome o in ciò che è stato detto.
+home-found-passages = { $n ->
+        [one] { $n } passaggio trovato
+       *[other] { $n } passaggi trovati
+    }
+home-word-search = Parole in ciò che è stato detto · { $n ->
+        [one] { $n } riunione
+       *[other] { $n } riunioni
+    }
 imp-failed = Impossibile importare { $name }: { $error }
 delete-this-pinned-meeting = Eliminare questa riunione fissata?
 unpin = Sblocca
@@ -1024,6 +1052,7 @@ circle-edit-no-model = Il modello non è raggiungibile. “Rename to …”, “
 circle-edit-nothing = Qui non cambia nulla.
 circle-edit-outside = Andrebbe oltre ciò che è cerchiato, quindi non viene proposto.
 circle-too-many-for-model = Sono cerchiati più di 8 elementi e il modello ne accetta al massimo 8. I pulsanti della scheda funzionano comunque su tutti. Per chiedere al modello, cerchiane meno.
+circle-desk-too-many = Più di 8 cerchiati: solo gli ultimi 8 vanno con la frase successiva. Per farne un tema o scrivere una modifica, cerchiane al massimo 8.
 circle-group-plain-many = Il testo semplice non mostra gruppi. Per metterli insieme: one topic “Preparativi”.
 circle-group-plain-one = Il testo semplice non mostra gruppi. Questo si può rinominare, es. rename to “Preparativi”.
 circle-remove-uncircled = Qui dentro c’è anche altro non cerchiato. Cerchia anche quello, poi tocca «Rimuovi».
@@ -1282,3 +1311,63 @@ vp-n-packs = { $n ->
 vp-starts-when-ready = Inizia quando è pronto
 vp-storage-name = Pacchetto vocale · { $name }
 vp-storage-downloaded = Scaricato
+
+# The new meeting's dialog on the desktop, and the Import menu.
+imp-menu-document = Documento o immagine…
+imp-menu-document-sub = PDF, immagine o link arXiv
+imp-menu-recording = Registrazione…
+imp-menu-recording-files = m4a, mp3, wav, flac, audio di video
+imp-menu-recording-sub = Una riunione già svolta
+ppl-auto = Auto
+ppl-auto-a = Alcyo capisce chi parla,{" "}
+ppl-auto-b = fino a 8 persone
+ppl-auto-c = .
+ppl-auto-named-rest = , e chiunque altro senta (fino a 8 in tutto)
+ppl-names-over-voices = : tutti i nomi aiutano a capire chi è chi, e si distinguono fino a 8 voci
+ppl-auto-up-to-8 = Auto: fino a 8.
+ppl-edit-dots = Modifica…
+ppl-exactly = Esatto
+ppl-how-many-people = Quante persone
+ppl-import-instead-dots = Importa invece una registrazione…
+ppl-known-number-short = Un numero noto è più affidabile.
+ppl-names-more = { $a }, { $b } e altri { $more }
+ppl-names-two = { $a } e { $b }
+ppl-no-voice = Nessuna impronta vocale
+ppl-none-saved-desk = Salva le persone in Impostazioni › Persone con la loro voce e i loro nomi, poi spuntale qui.
+ppl-none-saved-dot = Ancora nessuno salvato.
+ppl-open-settings = Apri Impostazioni
+ppl-others-not-saved = Altre, non salvate
+ppl-saved-people = Persone salvate
+ppl-skip = Salta
+ppl-start-meeting = Inizia riunione
+ppl-tell-apart-by-voice = Persone che Alcyo deve distinguere dalla voce
+ppl-total-bold = { $total ->
+        [one] { $total } persona
+       *[other] { $total } persone
+    }
+ppl-total-rest = : { $saved } salvate, { $others } non salvate
+ppl-voice = Impronta vocale
+ppl-voice-rerecord = Impronta vocale · da registrare di nuovo
+ppl-who-hint = Spunta le persone salvate: la loro voce viene riconosciuta e il nome scritto bene sulla lavagna.
+ppl-who-title = Chi c’è in questa riunione?
+
+# Settings › People on the desktop: its list, an empty one, a person's name, Latin spelling, role and other names,
+# deleting them, and a person with no voiceprint yet.
+ppl-add-a-person = Aggiungi una persona
+ppl-alias-placeholder = Un altro nome, poi Invio
+ppl-also-called = Chiamato anche
+ppl-delete-person-hint = Anche l’impronta vocale e gli altri nomi vengono eliminati. Le riunioni mantengono il nome con cui sono state scritte.
+ppl-delete-person-q = Eliminare { $name }?
+ppl-delete-person-short = Elimina persona
+ppl-empty-hint = Con un breve campione della voce, Alcyo mette il loro nome su ciò che dicono. Con i nomi con cui sono chiamate, la lavagna li scrive giusti.
+ppl-empty-title = Salva le persone delle tue riunioni
+ppl-latin = Nome in caratteri latini
+ppl-nicknames-desk = soprannomi, altre grafie, ciò che sente il riconoscimento vocale
+ppl-no-voiceprint = Ancora nessuna impronta vocale
+ppl-note-placeholder = es. Responsabile prodotto
+ppl-privacy-computer = Un’impronta vocale è una descrizione della voce. Resta su questo computer e serve solo a riconoscere le persone nelle tue riunioni.
+ppl-record = Registra
+ppl-record-hint = Registra 15 secondi di { $name } che legge una frase, e Alcyo metterà il suo nome su ciò che dice.
+ppl-role-note = Ruolo o nota
+ppl-search = Cerca persone
+ppl-stay-computer-short = Le impronte vocali restano su questo computer · { $kb } KB

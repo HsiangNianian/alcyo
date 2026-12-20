@@ -43,7 +43,7 @@ A file someone converted (to ONNX, or to int8) names that conversion apart: what
 
 ## Privacy
 
-- **Local by default**: audio is recognized on your computer and meetings stay there. No account or API key is needed, and no bot joins your call: it listens through your own microphone or computer sound.
+- **Local by default**: audio is recognized on your computer and meetings stay there. No account or API key is needed, and no bot joins your call: it listens through your own microphone or computer sound. **Settings › Speech › Keep the sound with the meeting** is on in a new install, so each meeting's sound is also kept beside it on your device. Turn it off before you start listening to keep none. Recordings already kept stay as they are. This is not the diagnostic bundle's **Recorded sound**, which is off each time the bundle's window opens (see below).
 - **Remote by choice**: under **Remote**, pick OpenAI, Anthropic, Google Gemini, Mistral, xAI, Groq, OpenRouter or DeepSeek, or Custom for any OpenAI-compatible address (Ollama, LM Studio, vLLM or a company gateway), enter the key, and type a model or pick one from the list the provider returns; then **Test** and **Save**. Lines, speaker names and board text go to that service only; audio does not. The local model stays the default.
 - **Key storage**: the API key and the proxy password are kept in the system keychain (the macOS Keychain, the Windows Credential Manager, or GNOME Keyring / KWallet on Linux), never in the settings file, and never logged. On a Linux desktop without a keychain they go to `secrets.json` in the settings folder, readable only by you and encrypted with a key tied to this computer, so a copy of the file is useless elsewhere.
 

@@ -52,9 +52,11 @@ Click **Start listening** (or press `Space`), or type a line in the transcript's
 | During the discussion | After the discussion |
 |---|---|
 | **Talk and draw**: flows, topics, nested items, questions, formulas and notes share one board. | **Summarize**: collect conclusions, decisions and to-dos into a summary you can edit, tick off and copy. |
-| **Circle and refer**: circle things, then say or type "connect these two" or "star this", and the model knows what you mean. On the iPad, tap a button on the card or type a line instead of speaking. | **Replay and fork**: watch the board grow, seek, change speed, or start a new board from any recorded moment. |
+| **Circle and refer**: circle things, then say or type "connect these two" or "star this", and the model knows what you mean. On a computer, the bar over a circle also makes one topic or a typed change, shown first; on the iPad, tap a button on the card or type a line instead of speaking. | **Replay and fork**: watch the board grow, seek, change speed, or start a new board from any recorded moment. |
 | **Correct the board**: select something to strike, circle, underline, star or highlight it, change its words or remove it. Undo and redo cover all of it. | **Trace who said what**: hover a speaker to see their part of the board; jump from an item to the line behind it. |
 | **Tell speakers apart** by voice and give them real names; the same voice keeps its name. | **Find a meeting** again in the sidebar, or search all of them, and carry on where it stopped. |
+
+**Who is in the meeting.** A new meeting (`Ctrl+N`) first asks who is in it. Every saved person you tick is kept with the meeting, however many, to say who is who. Voices are told apart for up to 8 people: under **Exactly**, those ticked and **Others, not saved** together count up to 8, and the dialog shows the number the meeting will keep.
 
 Light mode uses whiteboard markers; when the system is dark, the board becomes a chalkboard.
 
@@ -64,9 +66,18 @@ When a long board is shown whole and too small to read, or you have moved the vi
 
 ### On a computer
 
+The transcript's input is not the bar's **Type what to change…** (below): a line typed there, like one said, is a line of the meeting and takes the circle with it. Two titles apart, made one topic, keep the board's order, whichever was circled first, and the new topic takes the place of the first of them. A diagram's boxes stay in their diagram, and a page's block or a clip cannot go under a topic: the bar says why. One box of a diagram, or one piece of writing in it, can still be renamed.
+
 Click **Circle** in the tool bar under the board, then drag around things on the board. Draw as many loops as you like; everything with its middle inside a loop is taken in, up to eight. The next line, spoken or typed, carries those targets to the model, and the circles go away. `Esc` or the same button cancels. Circles never become part of the board or its exports.
 
-The iPad works differently: a circle brings up a card, its buttons and simple typed lines are done on the iPad with a preview first, and speech counts as a command only after you tap **Voice**. On the computer there is no card and no preview: the line goes to the board model as every line of the meeting does.
+To change it directly instead, without speaking or without a model: once something is circled, a small bar shows above the tool bar with **One topic** (**Rename** when only one thing is circled) and **Type what to change…**. Loops add up, so a second loop brings in another title elsewhere on the board.
+
+- **One topic**: give the name, check the outline and click **Make**. Or type `one topic “Safety check”` under **Type what to change…** and press Return: the same outline opens, then click **Make**. When the things circled sit under the same title, the new topic is made inside that title, holding them. With only one thing circled, the button and the confirmation both say **Rename**.
+- **Rename and note**: type `rename to “Safety check”` or `note: due Friday`, click **Preview** to see what “This will:” lists, then **Apply**.
+
+These are handled on the computer and need no model; anything else says first where it would go, and is sent only when you click **Send**. **Cancel** or `Esc` closes it with the board unchanged and the circle kept; any change made comes back with one **Undo**. While it is open, what is said in the meeting and lines typed into the transcript go to the meeting as usual: they do not take the circle away and are never mixed into the change. With more than eight circled, the earliest are let go, so the bar only says so and offers no change, rather than change just eight of them; circle eight or fewer and try again.
+
+The iPad works differently: a circle brings up a card, its buttons and simple typed lines are done on the iPad with a preview first, and speech counts as a command only after you tap **Voice**. On the computer speech is never the circle's command: the next line goes to the board model as every line of the meeting does; to preview a change first, use the bar above.
 
 ### On the iPad
 
@@ -126,11 +137,13 @@ The model takes eight things at most. With more circled, you are asked to circle
 
 **What changes.** The card changes the **board**, not the transcript. To fix the transcript itself, press and hold the line in the transcript and choose **Edit Text**: what was heard is kept (tap **Edited** to see it), and the board that line drew is redrawn to match. With no board model set up, the text is saved and the board catches up once you choose one.
 
-**Recording (WAV).** A meeting keeps its recording only if **Settings › Speech › Keep the sound with the meeting** was on while it ran. Once listening stops and the recording is saved, **Recording (WAV)** is offered in Export. If it was off, that row says why.
+**Recording (WAV).** A meeting keeps its recording only if **Settings › Speech › Keep the sound with the meeting** was on while it ran. Once listening stops and the recording is saved, **Recording (WAV)** is offered in Export. If it was off, that row says why. A new install has the setting on. Turn it off before you start listening if you want no sound kept. Recordings already kept stay as they are, whichever way it is set.
 
 ## Formulas
 
 Select a topic, an item or a box on the board (on the iPad, take the **Hand** on the pen rail, then tap it) and tap **Formula** in the bar that appears; on a narrow board it is on the bar's second row, with change and remove. Type the formula in the field, for example `3 \times 4 = \boxed{12}`, and press Return (on the iPad, the check) to write it under what you selected; one **Undo** takes it back. Esc, an empty field, or tapping elsewhere adds nothing. Three commands are drawn: `\times` between two numbers, `\boxed{12}` (a box round it) and `\revise{old}{new}` (the old words struck out, the new after them). To write words beside them, put the formula in `$…$`, as in `Total $\boxed{160}$ yuan`. Anything else, an unknown command included, is written exactly as typed. PNG, SVG and PDF show the formula as drawn; Markdown keeps `$…$` for numbers multiplied or boxed, and writes the rest readably, a revision with its old words struck out.
+
+A box's first formula is written inside the box, under its name. Click its words to choose the formula alone; click the name or the box's blank to choose the box. On a computer, while the bar is open, a dashed outline shows what it acts on: **Remove** takes the formula alone, or the box with everything under it, its formula too.
 
 ## Crop, inbox and mark
 

@@ -240,6 +240,7 @@ previous-board = Предыдущая доска
 next-board = Следующая доска
 new-board = Новая доска
 back-to-latest = ↓ К последнему
+back-to-reading = Вернуться к чтению
 this-seems-to-be-about = Похоже, речь о другой странице. Нажмите или скажите «перейти туда».
 page-n-title = → Страница { $n } · { $title }
 the-talk-moved-on-to = Разговор перешёл на новую тему. Нажмите, чтобы выделить ей отдельную доску.
@@ -256,6 +257,8 @@ building-the-search-index-until = Строится индекс поиска. П
 this-is-a-sample-which = Это пример, он не сохраняется, поэтому встреч для списка здесь нет.
 start-from-a-template = Начать с шаблона
 forget-this-template = Забыть этот шаблон
+all-templates = Все шаблоны ({ $n })
+fewer-templates = Меньше шаблонов
 keep-this-board-s-topics = Сохранить темы этой доски как шаблон
 meetings = Встречи
 no-meetings-yet-a-meeting = Встреч пока нет. Встреча сохраняется здесь, как только что-то сказано или набрано.
@@ -276,6 +279,37 @@ lib-import-failed = Не удалось импортировать
 lib-import-failed-why = Не удалось импортировать: { $error }
 import-recording-unreadable = не удаётся прочитать запись. Проверьте, воспроизводится ли она, или преобразуйте её в WAV и попробуйте снова.
 home-import-unreadable = Ошибка · Попробуйте WAV
+home-search = Искать сказанное
+home-all = Все
+home-with-summary = Со сводкой
+home-imported = Импортированные
+home-week = Неделя { $n }
+home-weeks = Недели { $from }–{ $to }
+home-mic-ready = Микрофон iPad · готов
+home-new-hint = Доска рисует, пока говорят
+home-board-of = доска { $page } из { $pages }
+home-minutes = { $n } мин
+home-imported-pages = импорт, { $n ->
+        [one] { $n } страница
+        [few] { $n } страницы
+        [many] { $n } страниц
+       *[other] { $n } страницы
+    }
+home-pin = Закрепить
+home-nothing-here = Здесь пока ничего нет.
+home-nothing-found = Нет встреч, где это есть в названии или в сказанном.
+home-found-passages = { $n ->
+        [one] Найден { $n } фрагмент
+        [few] Найдено { $n } фрагмента
+        [many] Найдено { $n } фрагментов
+       *[other] Найдено { $n } фрагмента
+    }
+home-word-search = Слова в сказанном · { $n ->
+        [one] { $n } встреча
+        [few] { $n } встречи
+        [many] { $n } встреч
+       *[other] { $n } встречи
+    }
 imp-failed = Не удалось импортировать { $name }: { $error }
 delete-this-pinned-meeting = Удалить эту закреплённую встречу?
 unpin = Открепить
@@ -1018,6 +1052,7 @@ circle-edit-no-model = Модель недоступна. “Rename to …”, �
 circle-edit-nothing = Здесь это ничего не меняет.
 circle-edit-outside = Это вышло бы за пределы обведённого, поэтому не предлагается.
 circle-too-many-for-model = Обведено больше 8 элементов, а модель принимает не больше 8. Кнопки карточки по-прежнему действуют на все. Чтобы спросить модель, обведите меньше.
+circle-desk-too-many = Обведено больше 8: со следующей фразой пойдут только 8 последних. Чтобы сделать одну тему или написать правку, обведите не больше 8.
 circle-group-plain-many = В простом тексте групп не видно. Чтобы объединить: one topic “Подготовка”.
 circle-group-plain-one = В простом тексте групп не видно. Этот элемент можно переименовать, например: rename to “Подготовка”.
 circle-remove-uncircled = Здесь есть и необведённое. Обведите и его, затем нажмите «Удалить».
@@ -1274,3 +1309,65 @@ vp-n-packs = { $n ->
 vp-starts-when-ready = Начнётся, когда будет готово
 vp-storage-name = Голосовой пакет · { $name }
 vp-storage-downloaded = Загружено
+
+# The new meeting's dialog on the desktop, and the Import menu.
+imp-menu-document = Документ или изображение…
+imp-menu-document-sub = PDF, изображение или ссылка arXiv
+imp-menu-recording = Запись…
+imp-menu-recording-files = m4a, mp3, wav, flac, звук из видео
+imp-menu-recording-sub = Уже прошедшая встреча
+ppl-auto = Авто
+ppl-auto-a = Alcyo различает, кто говорит,{" "}
+ppl-auto-b = до 8 человек
+ppl-auto-c = .
+ppl-auto-named-rest = , а также всех, кого услышит (всего до 8)
+ppl-names-over-voices = : все имена помогают узнать, кто есть кто, а голосов различается до 8
+ppl-auto-up-to-8 = Авто: до 8.
+ppl-edit-dots = Изменить…
+ppl-exactly = Точно
+ppl-how-many-people = Сколько людей
+ppl-import-instead-dots = Вместо этого импортировать запись…
+ppl-known-number-short = С известным числом надёжнее.
+ppl-names-more = { $a }, { $b } и ещё { $more }
+ppl-names-two = { $a } и { $b }
+ppl-no-voice = Нет отпечатка
+ppl-none-saved-desk = Сохраните людей в Настройки › Люди с их голосом и именами, затем отметьте их здесь.
+ppl-none-saved-dot = Пока никто не сохранён.
+ppl-open-settings = Открыть настройки
+ppl-others-not-saved = Другие, не сохранены
+ppl-saved-people = Сохранённые люди
+ppl-skip = Пропустить
+ppl-start-meeting = Начать встречу
+ppl-tell-apart-by-voice = Сколько людей Alcyo различает по голосу
+ppl-total-bold = { $total ->
+        [one] { $total } человек
+        [few] { $total } человека
+        [many] { $total } человек
+       *[other] { $total } человека
+    }
+ppl-total-rest = : сохранено { $saved }, не сохранено { $others }
+ppl-voice = Голосовой отпечаток
+ppl-voice-rerecord = Отпечаток · перезаписать
+ppl-who-hint = Отметьте сохранённых людей: их голоса будут узнаны, а имена написаны на доске правильно.
+ppl-who-title = Кто на этой встрече?
+
+# Settings › People on the desktop: its list, an empty one, a person's name, Latin spelling, role and other names,
+# deleting them, and a person with no voiceprint yet.
+ppl-add-a-person = Добавить человека
+ppl-alias-placeholder = Другое имя, затем Enter
+ppl-also-called = Также называют
+ppl-delete-person-hint = Голосовой отпечаток и другие имена тоже удалятся. Во встречах останется имя, которым они были записаны.
+ppl-delete-person-q = Удалить { $name }?
+ppl-delete-person-short = Удалить человека
+ppl-empty-hint = По короткому образцу голоса Alcyo подписывает именем то, что человек говорит. Зная, как его называют, доска пишет имя правильно.
+ppl-empty-title = Сохраните людей, с которыми встречаетесь
+ppl-latin = Имя латиницей
+ppl-nicknames-desk = прозвища, другие написания, что слышит распознавание речи
+ppl-no-voiceprint = Голосового отпечатка ещё нет
+ppl-note-placeholder = например, руководитель продукта
+ppl-privacy-computer = Голосовой отпечаток — это описание голоса. Он хранится на этом компьютере и нужен только для того, чтобы узнавать людей на ваших встречах.
+ppl-record = Записать
+ppl-record-hint = Запишите 15 секунд, как { $name } читает фразу, и Alcyo будет подписывать его слова этим именем.
+ppl-role-note = Роль или заметка
+ppl-search = Поиск людей
+ppl-stay-computer-short = Голосовые отпечатки хранятся на этом компьютере · { $kb } КБ
