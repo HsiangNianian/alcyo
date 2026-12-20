@@ -66,7 +66,7 @@ When a long board is shown whole and too small to read, or you have moved the vi
 
 ### On a computer
 
-A circle is used two ways here. A line said, or typed in the transcript's input, is a line of the meeting: it takes what is circled to the board model. **Type what to change…** on the bar over the circle (below) is not: it shows the change first, and the simple ones stay on this computer. Made one topic, two titles apart keep the board's order, whichever was circled first, and the new topic takes the place of the first of them on the board. A diagram's boxes stay in their diagram, and a page's block or a clip cannot go under a topic: the bar says why instead. One box of a diagram, or one piece of writing in it, can still be renamed.
+The transcript's input is not the bar's **Type what to change…** (below): a line typed there, like one said, is a line of the meeting and takes the circle with it. Two titles apart, made one topic, keep the board's order, whichever was circled first, and the new topic takes the place of the first of them. A diagram's boxes stay in their diagram, and a page's block or a clip cannot go under a topic: the bar says why. One box of a diagram, or one piece of writing in it, can still be renamed.
 
 Click **Circle** in the tool bar under the board, then drag around things on the board. Draw as many loops as you like; everything with its middle inside a loop is taken in, up to eight. The next line, spoken or typed, carries those targets to the model, and the circles go away. `Esc` or the same button cancels. Circles never become part of the board or its exports.
 
