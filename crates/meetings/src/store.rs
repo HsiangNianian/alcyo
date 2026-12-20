@@ -96,6 +96,15 @@ pub struct Info {
     pub read_error: Option<String>,
     /// A recording imported into it that failed as a whole, with why ([`import_failure`]): only shown, never saved.
     pub import_failed: Option<String>,
+    /// How long the sound noted with it is, in seconds ([`noted_sound_secs`]): read off the meeting's file as it is
+    /// listed, the sound itself never.
+    pub sound_secs: f64,
+}
+
+/// How long the sound noted in a meeting's `audio` is in all, in seconds: each file's length as noted with it, the
+/// files not read.
+pub fn noted_sound_secs(audio: &Value) -> f64 {
+    audio.as_array().map_or(0.0, |all| all.iter().filter(|a| a["file"].is_string()).filter_map(|a| a["ms"].as_f64()).map(|ms| ms.max(0.0)).sum::<f64>() / 1000.0)
 }
 
 /// How much of why an import failed a list row keeps: enough to read, never a whole log.
@@ -147,6 +156,7 @@ pub(crate) fn info(v: &Value) -> Option<Info> {
         speakers: speakers_of(v["lines"].as_array().map_or(&[][..], Vec::as_slice)),
         read_error: None,
         import_failed: import_failure(&v["imported"], v["lines"].as_array().map_or(&[][..], Vec::as_slice)),
+        sound_secs: noted_sound_secs(&v["audio"]),
     })
 }
 
@@ -308,6 +318,7 @@ impl Store {
                 speakers: vec![],
                 read_error: Some(error),
                 import_failed: None,
+                sound_secs: 0.0,
             }));
         }
         Ok(())
@@ -669,6 +680,19 @@ mod tests {
         m
     }
 
+
+    /// A listed meeting says how long the sound noted with it is, from the lengths in its file; entries without a file
+    /// or a length, and a negative length, count nothing; no sound, nothing.
+    #[test]
+    fn a_listed_meeting_says_how_long_its_sound_is() {
+        let mut m = meeting("snd-1");
+        assert_eq!(info(&Value::Object(m.clone())).unwrap().sound_secs, 0.0);
+        m.insert("audio".into(), json!([{"file": "a.opus", "start": 0.0, "ms": 61_500.0}, {"file": "b.opus", "start": 1.0, "ms": 2_500.0}, {"start": 2.0, "ms": 9_000.0}, {"file": "c.opus", "ms": -5.0}]));
+        let listed = info(&Value::Object(m)).unwrap();
+        assert_eq!(listed.sound_secs, 64.0);
+        assert_eq!(listed.lines, 0);
+        assert_eq!(noted_sound_secs(&Value::Null), 0.0);
+    }
     #[test]
     fn saving_and_loading_keeps_unknown_fields_and_counts_revisions() {
         let dir = Dir::new();

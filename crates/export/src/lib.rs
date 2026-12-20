@@ -383,13 +383,15 @@ impl Frozen {
 }
 
 /// `<the meeting's title>.png`, so a chat or the Files app shows a name that says what it is; `alcyo-20260102-0304.md`
-/// for a meeting with no title. What a file name cannot hold is left out of the title.
+/// for a meeting with no title, or with the store's own [`alcyo_meetings::UNTITLED`] (that exactly: a title of the
+/// person's is theirs, whatever it says), so two such meetings are not both `Untitled meeting.wav`. What a file name
+/// cannot hold is left out of the title.
 pub fn file_name(kind: Kind, title: &str) -> String {
     let mut stem: String = title.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
     stem = stem.trim_start_matches('.').chars().take(80).collect::<String>();
     // 80 characters of four bytes are more than a file name holds (255 bytes), with an extension of five.
     stem = within(&stem, STEM_BYTES).trim().to_string();
-    if stem.is_empty() {
+    if stem.is_empty() || title == alcyo_meetings::UNTITLED {
         stem = format!("alcyo-{}", chrono::Local::now().format("%Y%m%d-%H%M"));
     }
     format!("{stem}.{}", kind.extension())
@@ -524,6 +526,13 @@ mod tests {
         let four = file_name(Kind::LiveVideo, &"😀".repeat(80));
         assert!(four.len() <= 255 && four == format!("{}.webm", "😀".repeat(60)), "{}", four.len());
         assert!(file_name(Kind::Pdf, "").starts_with("alcyo-") && file_name(Kind::Pdf, "..").starts_with("alcyo-"));
+        // A recording never named (RC.3, in Chinese: two meetings, both "Untitled meeting.wav") is named by when.
+        let unnamed = file_name(Kind::Wav, alcyo_meetings::UNTITLED);
+        assert!(unnamed.starts_with("alcyo-") && unnamed.ends_with(".wav") && !unnamed.contains("Untitled"), "{unnamed}");
+        // A title someone gave is kept, though it says the same in their language or has the words in it.
+        assert_eq!(file_name(Kind::Wav, "未命名会议"), "未命名会议.wav");
+        assert_eq!(file_name(Kind::Wav, "Untitled meeting notes"), "Untitled meeting notes.wav");
+        assert_eq!(file_name(Kind::Wav, "untitled meeting"), "untitled meeting.wav");
         assert_eq!(beside(Path::new("/t/Export/Weekly sync.svg"), Kind::Png), PathBuf::from("/t/Export/Weekly sync.png"));
         assert_eq!(beside(Path::new("/t/v1.2.webm"), Kind::Mp4), PathBuf::from("/t/v1.2.mp4"));
     }

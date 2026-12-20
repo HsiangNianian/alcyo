@@ -20,6 +20,9 @@ use gpui_kit::{AnyElement, ElementId, FontWeight};
 
 /// The least a pack's track keeps in a download's list when its name and status take the row.
 const PACK_TRACK_MIN: f32 = 24.;
+/// The least a voice pack's name and what it is are given in Settings on the desktop, before what is beside them
+/// goes on to a line of its own: a few words of the small type a line.
+const PACK_WORDS_MIN: f32 = 200.;
 /// How long a short note over the dock stays.
 const NOTE_FOR: Duration = Duration::from_secs(6);
 /// How long "ready" stays in the sidebar row after the last pack arrived.
@@ -1077,12 +1080,15 @@ impl Workbench {
                 t("vp-carry-on-plain")
             }))
             .child(div().rounded(px(3.)).border_1().border_color(rgb(p.line)).bg(rgb(p.surface)).child(self.packs_progress_body(true, cx)))
+            // Long labels, in German say, go on to a line of their own on a narrow page rather than out of it.
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
+                    .justify_end()
                     .items_center()
                     .gap_2()
-                    .child(div().flex_1().min_w_0().text_meta().text_color(rgb(p.faint)).when(!done && self.packs.failed.is_none(), |d| d.child(t("vp-resume-note"))))
+                    .child(div().flex_1().min_w_0().text_meta().text_color(rgb(p.faint)).when(!done && self.packs.failed.is_none(), |d| d.min_w(px(160.)).child(t("vp-resume-note"))))
                     .when(!done, |d| d.children(self.packs_controls("vp-first", cx)))
                     .child(Quiet::new("vp-first-continue").solid().label(if done { t("vp-done") } else { t("vp-continue") }).on_click(cx.listener(|this, _, _, cx| this.packs_first_done(cx)))),
             )
@@ -1115,12 +1121,14 @@ impl Workbench {
         let (failed, paused) = (self.packs.failed.is_some(), self.packs.paused);
         let done = self.packs.all_here();
         let tone = if failed { p.warning } else if paused { p.faint } else { p.text };
+        // The desktop's popover and first page wrap their words within the card; the iPad's step as it was.
+        let desk = !crate::platform::ipad_layout();
         let head = div()
             .flex()
             .items_baseline()
             .gap_2()
             .child(div().text_size(px(if big { 17. } else { 14. })).font_weight(FontWeight::MEDIUM).child(if done { of_said(0, got.total()) } else { of_said(got.done(), got.total()) }))
-            .child(div().flex_1().text_small().text_color(rgb(p.muted)).child(if done {
+            .child(div().flex_1().when(desk, |d| d.min_w_0()).text_small().text_color(rgb(p.muted)).child(if done {
                 String::new()
             } else if paused {
                 t("vp-paused").to_string()
@@ -1131,9 +1139,10 @@ impl Workbench {
             }))
             .when_some(speed(&got).filter(|_| !done && !paused && !failed), |d, s| d.child(div().font_family(theme::MONO).text_meta().text_color(rgb(p.faint)).child(s)))
             .when(done, |d| d.child(icon("check").size(px(15.)).text_color(rgb(0x1f_8a_4c))));
-        let source = div().flex().items_start().gap_2().text_small().text_color(rgb(if failed { p.warning } else { p.muted })).map(|d| {
+        // Where it comes from, or why it stopped: wrapped within the card in every language, never written past it.
+        let source = div().flex().when(desk, |d| d.flex_wrap()).items_start().gap_2().text_small().text_color(rgb(if failed { p.warning } else { p.muted })).map(|d| {
             if failed {
-                d.child(icon("cloud-off").size(px(14.))).child(div().flex_1().child(t("vp-unreachable")))
+                d.child(icon("cloud-off").size(px(14.))).child(div().flex_1().when(desk, |d| d.min_w_0()).child(t("vp-unreachable")))
             } else if done {
                 d.child(icon("cloud-off").size(px(0.))).child(t("vp-checked"))
             } else {
@@ -1213,8 +1222,9 @@ impl Workbench {
                 if failed {
                     d.text_color(rgb(p.warning))
                         .child(icon("cloud-off").size(px(14.)))
-                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().child(t("vp-row-stopped")))
-                        .child(div().id("vp-side-retry").text_small().text_color(rgb(p.accent)).child(t("vp-retry")).on_click(cx.listener(|this, _, _, cx| {
+                        // Cut with an ellipsis in a long language; the popover says it all, and Retry stays whole.
+                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(t("vp-row-stopped")))
+                        .child(div().id("vp-side-retry").flex_none().text_small().text_color(rgb(p.accent)).child(t("vp-retry")).on_click(cx.listener(|this, _, _, cx| {
                             cx.stop_propagation();
                             this.packs_retry(None, cx);
                         })))
@@ -1222,7 +1232,7 @@ impl Workbench {
                     d.child(icon("check").size(px(14.)).text_color(rgb(0x1f_8a_4c))).child(div().flex_1().min_w_0().child(if self.packs.restored { t("vp-back-done-row") } else { t("vp-all-ready") }))
                 } else {
                     d.child(ring(share, 15., if self.packs.paused { p.faint } else { p.text }))
-                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().child(if restoring { t("vp-back-row") } else { t("vp-packs") }))
+                        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(if restoring { t("vp-back-row") } else { t("vp-packs") }))
                         .child(div().font_family(theme::MONO).text_meta().text_color(rgb(p.faint)).child(if self.packs.paused { t("vp-paused").to_lowercase() } else { format!("{}%", self.packs.percent()) }))
                 }
             })
@@ -1231,7 +1241,7 @@ impl Workbench {
                 cx.notify();
             }));
         let telling = !ready && self.packs_tell();
-        let pop = (self.packs.details && !ready).then(|| self.packs_popover(cx));
+        let pop = self.packs_popover_up().then(|| self.packs_popover(cx));
         let bubble = (telling && !self.packs.details).then(|| {
             let (names, size) = self.packs_restoring_said();
             div()
@@ -1262,6 +1272,13 @@ impl Workbench {
         )
     }
 
+    /// Whether the sidebar's popover is drawn, the sidebar being out: asked for, with packs downloading or stopped,
+    /// and not once they have arrived ([`Self::packs_side_row`]).
+    pub(super) fn packs_popover_up(&self) -> bool {
+        let ready = self.packs.ready_at.is_some() && !self.packs.under_way();
+        self.packs.details && !ready && (self.packs.under_way() || self.packs.failed.is_some())
+    }
+
     fn packs_popover(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = pal();
         let failed = self.packs.failed.is_some();
@@ -1281,6 +1298,7 @@ impl Workbench {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_2()
                     .px_3()
@@ -1288,8 +1306,8 @@ impl Workbench {
                     .border_t_1()
                     .border_color(rgb(p.line))
                     .children(self.packs_controls("vp-pop", cx))
-                    .child(div().flex_1())
-                    .child(div().id("vp-pop-settings").text_small().text_color(rgb(p.accent)).cursor_pointer().child(t("vp-speech-settings")).on_click(cx.listener(|this, _, _, cx| {
+                    // At the right, or on a line of its own when the buttons' words are long.
+                    .child(div().id("vp-pop-settings").ml_auto().text_small().text_color(rgb(p.accent)).cursor_pointer().child(t("vp-speech-settings")).on_click(cx.listener(|this, _, _, cx| {
                         this.packs.details = false;
                         this.settings_tab = SettingsTab::Speech;
                         if this.panel != Panel::Settings {
@@ -1475,10 +1493,15 @@ impl Workbench {
                 })))
                 .into_any_element(),
         };
+        // On the desktop the name and what it is keep room enough to read, a few words a line: where the window
+        // leaves less beside the figures and their button, those go on to a line of their own, at the right, whole.
+        // In a wide window all is on one line, as before. The iPad's as it was.
+        let desk = !crate::platform::ipad_layout();
         div()
             .flex()
             .items_center()
             .gap_4()
+            .when(desk, |d| d.flex_wrap().gap_y_2())
             .px_4()
             .py_3()
             .when(sub, |d| d.pl(px(36.)))
@@ -1486,14 +1509,14 @@ impl Workbench {
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .map(|d| if desk { d.min_w(px(PACK_WORDS_MIN)) } else { d.min_w_0() })
                     .flex()
                     .flex_col()
                     .gap(px(2.))
                     .child(div().flex().items_baseline().gap_2().child(div().text_ui().child(pack_name(pack))).when(!sub, |d| d.child(div().text_small().text_color(rgb(p.muted)).child(pack_tag(pack)))))
                     .child(div().text_small().text_color(rgb(p.muted)).child(if sub { format!("{} {}", pack_hint(pack), t("vp-with-zh")) } else { pack_hint(pack).to_string() })),
             )
-            .child(right)
+            .map(|d| if desk { d.child(div().flex_none().ml_auto().child(right)) } else { d.child(right) })
             .into_any_element()
     }
 
@@ -1519,7 +1542,7 @@ impl Workbench {
                         .text_small()
                         .text_color(rgb(p.warning))
                         .child(icon("cloud-off").size(px(14.)))
-                        .child(div().flex_1().child(t("vp-unreachable")))
+                        .child(div().flex_1().when(!crate::platform::ipad_layout(), |d| d.min_w_0()).child(t("vp-unreachable")))
                         .children(self.packs_controls("vp-set", cx)),
                 )
             })

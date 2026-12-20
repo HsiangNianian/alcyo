@@ -411,7 +411,7 @@ impl Workbench {
     /// the sheet as far as the bar or the keyboard, its words and buttons shown rather than a sliver of it.
     fn circle_card_room(&self, f: &Frame, pointed: &[String]) -> (f32, [&'static str; 6], f32, f32, f32) {
         let w = CIRCLE_CARD_W.min(f.w - 2.0 * f.margin);
-        let rename = self.live.graph.own_roots(pointed).is_ok_and(|r| r.len() == 1);
+        let rename = one_of_its_own(&self.live.graph, pointed);
         let labels = [t("ipad-highlight"), t("ipad-group"), t(if rename { "ipad-rename" } else { "ipad-join" }), t("ipad-note"), t("ipad-new-board"), t("ipad-remove")];
         let h = circle_card_h(w, &labels, self.circle_offer(pointed));
         let least = f.top() + 70.0;
@@ -1647,7 +1647,55 @@ pub(super) fn plain_group_guide(graph: &alcyo_board::graph::Graph, pointed: &[St
 
 /// Whether what is circled is one thing of its own (with what is under it): what renaming takes.
 pub(super) fn one_of_its_own(graph: &alcyo_board::graph::Graph, pointed: &[String]) -> bool {
-    graph.own_roots(pointed).is_ok_and(|r| r.len() == 1)
+    matches!(naming(graph, pointed), Naming::Rename(_))
+}
+
+/// What naming what is circled does, on the iPad's card and alert, the desktop's bar and a typed request alike.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Naming {
+    /// One thing of its own (with what is under it): only its words change, by this id.
+    Rename(String),
+    /// This many things of their own, made one topic.
+    Join(usize),
+    /// Neither, and why.
+    Refused(alcyo_board::graph::JoinRefused),
+}
+
+/// What naming what is circled does ([`Naming`]). As `Graph::own_roots` has it, but one box of a flow diagram, or one
+/// thing written in one, is renamed as any one thing is (RC.3: a box's note alone, circled, was offered One topic, of
+/// "0 things", and could not be renamed). Its links, its place and what is under it stay; several of a diagram are
+/// still not made one topic.
+pub(crate) fn naming(graph: &alcyo_board::graph::Graph, pointed: &[String]) -> Naming {
+    use alcyo_board::graph::JoinRefused;
+    match graph.own_roots(pointed) {
+        Ok(roots) if roots.len() == 1 => Naming::Rename(roots[0].clone()),
+        Ok(roots) if roots.len() >= 2 => Naming::Join(roots.len()),
+        Ok(_) => Naming::Refused(JoinRefused::TooFew),
+        Err(JoinRefused::Diagram(id)) => one_in_diagram(graph, pointed).map_or(Naming::Refused(JoinRefused::Diagram(id)), Naming::Rename),
+        Err(why) => Naming::Refused(why),
+    }
+}
+
+/// The one thing of its own circled, of a diagram among them: none if there are more, or one is gone, a page's block
+/// or a clip. One circled under another circled goes with it, as in `Graph::own_roots`.
+fn one_in_diagram(graph: &alcyo_board::graph::Graph, pointed: &[String]) -> Option<String> {
+    use alcyo_board::graph::Kind;
+    let node = |id: &str| graph.nodes.iter().find(|n| n.id == id);
+    let mut one: Option<&String> = None;
+    for id in pointed {
+        let n = node(id)?;
+        if matches!(n.kind, Kind::Region | Kind::Clip) {
+            return None;
+        }
+        let under_circled = std::iter::successors(n.parent.as_ref(), |p| node(p).and_then(|m| m.parent.as_ref())).take(graph.nodes.len()).any(|p| pointed.contains(p));
+        if !under_circled {
+            if one.is_some_and(|o| o != id) {
+                return None;
+            }
+            one = Some(id);
+        }
+    }
+    one.cloned()
 }
 
 /// The example the request's field gives: renaming for one thing, one topic for several.
@@ -1683,6 +1731,55 @@ mod tests {
         assert_eq!(super::plain_group_guide(&g, &ids(&["n2", "n3"])), "circle-group-plain-many");
         assert_eq!(super::request_example(&g, &ids(&["n2"])), "circle-edit-placeholder-one");
         assert_eq!(super::request_example(&g, &ids(&["n2", "n3", "n4"])), "circle-edit-placeholder");
+    }
+
+    /// RC.3, a night ride's board: 「签到」 linked to 「领水」 (a flow diagram), and under 签到 its note
+    /// 「集合地点：东门，6:30」. The note alone circled was offered One topic, said "0 things", and could not be
+    /// renamed. One box, or one thing written in one, is renamed as any one thing is, by its own id and only its words;
+    /// several of the diagram are still not made one topic, and say why; what is gone or a clip is never renamed.
+    #[test]
+    fn one_box_of_a_diagram_or_its_note_is_renamed_as_any_one_thing() {
+        use super::{naming, one_of_its_own, request_example, Naming};
+        use alcyo_board::graph::{Clip, Graph, JoinRefused};
+        let mut g = Graph::default();
+        g.apply(&alcyo_board::graph::parse_ops("E 「签到」 -> 「领水」\nK 「签到」 「集合地点：东门，6:30」\nT 「装备」\nL 「装备」 「头灯」\nT 「返程」"));
+        let id = |g: &Graph, label: &str| g.nodes.iter().find(|n| n.label == label).unwrap().id.clone();
+        let (check_in, water, note, gear, lamp, home) = (id(&g, "签到"), id(&g, "领水"), id(&g, "集合地点：东门，6:30"), id(&g, "装备"), id(&g, "头灯"), id(&g, "返程"));
+        let ids = |v: &[&String]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // The note alone, the box alone, the box with its note: one thing, renamed by its own id; the request's example
+        // is renaming's, and the desktop's and the iPad's offer is Rename (`one_of_its_own`).
+        assert_eq!(naming(&g, &ids(&[&note])), Naming::Rename(note.clone()));
+        assert_eq!(naming(&g, &ids(&[&check_in])), Naming::Rename(check_in.clone()));
+        assert_eq!(naming(&g, &ids(&[&check_in, &note])), Naming::Rename(check_in.clone()), "the note goes with its box");
+        assert!(one_of_its_own(&g, &ids(&[&note])));
+        assert_eq!(request_example(&g, &ids(&[&note])), "circle-edit-placeholder-one");
+        // Renamed as the alert and the request do: only that one's words; its links, its place and the rest as they were.
+        let mut after = g.clone();
+        after.apply(&[Op::Spelled(Ref::Id(note.clone()), "集合：东门 6:30".into())]);
+        assert_eq!(after.edges, g.edges);
+        for (was, now) in g.nodes.iter().zip(&after.nodes) {
+            assert_eq!((&was.id, was.kind, &was.parent), (&now.id, now.kind, &now.parent));
+            assert_eq!(now.label == was.label, now.id != note, "{}", now.id);
+        }
+        // Several of the diagram, or one with a point elsewhere: neither renamed nor made one topic, and why is the
+        // diagram's (no count of none); the board's own refusal is as it was.
+        assert_eq!(naming(&g, &ids(&[&check_in, &water])), Naming::Refused(JoinRefused::Diagram(check_in.clone())));
+        assert_eq!(naming(&g, &ids(&[&note, &water])), Naming::Refused(JoinRefused::Diagram(note.clone())));
+        assert_eq!(naming(&g, &ids(&[&check_in, &lamp])), Naming::Refused(JoinRefused::Diagram(check_in.clone())));
+        assert!(!one_of_its_own(&g, &ids(&[&check_in, &water])));
+        assert_eq!(g.clone().join_topic("集合", &ids(&[&note])), Err(JoinRefused::Diagram(note.clone())));
+        assert_eq!(g.clone().join_topic("集合", &ids(&[&check_in, &water])), Err(JoinRefused::Diagram(check_in.clone())));
+        // Gone, or a clip, never renamed, alone or with a box.
+        let clip = g.add_clip("剪下的卡片", "", &Clip { src: String::new(), pw: 1.0, ph: 1.0, x: 0.0, y: 0.0, w: 1.0, h: 1.0 });
+        let gone = "n99".to_string();
+        assert_eq!(naming(&g, &ids(&[&clip])), Naming::Refused(JoinRefused::Unsupported(clip.clone())));
+        assert_eq!(naming(&g, &ids(&[&gone])), Naming::Refused(JoinRefused::Gone(gone.clone())));
+        for circled in [ids(&[&check_in, &clip]), ids(&[&clip, &note]), ids(&[&note, &gone]), ids(&[&gone, &check_in])] {
+            assert!(matches!(naming(&g, &circled), Naming::Refused(_)), "{circled:?}");
+        }
+        // What is not of a diagram, as it was: one point renamed, two topics made one.
+        assert_eq!(naming(&g, &ids(&[&lamp])), Naming::Rename(lamp.clone()));
+        assert_eq!(naming(&g, &ids(&[&gear, &home])), Naming::Join(2));
     }
 
     /// Speech or the model's reading of it, arriving after the circle changed: circled again (the same ids, a new
