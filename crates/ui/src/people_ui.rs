@@ -961,15 +961,54 @@ impl Workbench {
                 let on = ticked.contains(&person.id);
                 let id = person.id.clone();
                 let aka: Vec<&str> = person.aliases.iter().filter(|a| !a.misheard).map(|a| a.text.as_str()).take(3).collect();
+                // The name first, cut only where the row has no room for it, its spelling in Latin letters after it,
+                // and the other names on a line of their own under it: before, the other names took their whole width
+                // over the name, and the badge went past the row. The badge gives way before the name, its words cut
+                // as far as its icon. All of it is in the row's tooltip.
+                let (voice, voice_color) = Self::voice_state(person);
+                let mut whole = person.name.clone();
+                if !person.latin.is_empty() {
+                    whole = format!("{whole} ({})", person.latin);
+                }
+                let every_alias = Self::aka(person);
+                let whole = [whole.as_str(), every_alias.as_str(), voice.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n");
                 desk_row(i)
                     .id(name_id("who-drow", &person.id))
                     .cursor_pointer()
                     .when(on, |d| d.bg(alpha(p.accent, if theme::is_dark() { 0.14 } else { 0.06 })))
                     .child(checkbox(on))
                     .child(avatar(&person.name, 20.))
-                    .child(div().flex_1().min_w_0().flex().items_baseline().gap(px(5.)).child(div().text_size(px(13.5)).child(person.name.clone())).when(!person.latin.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(rgb(p.faint)).child(person.latin.clone()))))
-                    .child(div().flex_none().font_family(theme::MONO).text_size(px(11.5)).text_color(rgb(p.faint)).child(aka.join(" · ")))
-                    .child(Self::voice_badge(person))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(WHO_NAME_LEAST))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_baseline()
+                                    .gap(px(5.))
+                                    .min_w_0()
+                                    .child(div().flex_none().max_w_full().text_size(px(13.5)).truncate().child(person.name.clone()))
+                                    .when(!person.latin.is_empty(), |d| d.child(div().flex_1().min_w_0().text_size(px(12.)).text_color(rgb(p.faint)).truncate().child(person.latin.clone()))),
+                            )
+                            .when(!aka.is_empty(), |d| d.child(div().font_family(theme::MONO).text_size(px(11.5)).text_color(rgb(p.faint)).truncate().child(aka.join(" · ")))),
+                    )
+                    .child(
+                        div()
+                            .flex_shrink_1()
+                            .min_w(px(13.))
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .text_size(px(12.))
+                            .text_color(rgb(voice_color))
+                            .child(div().flex_none().child(icon("ipad/waveform").size(px(13.))))
+                            .child(div().min_w_0().truncate().child(voice)),
+                    )
+                    .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(whole.clone()).build(window, cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.toggle_tick(&id);
                         cx.notify();
@@ -1216,13 +1255,17 @@ impl Workbench {
 
     /// The badge at a person's row: their voice, or none.
     fn voice_badge(person: &Person) -> gpui_kit::Div {
-        let p = pal();
-        let (text, color) = match &person.voice {
+        let (text, color) = Self::voice_state(person);
+        div().flex_none().flex().items_center().gap(px(4.)).text_size(px(12.)).text_color(rgb(color)).whitespace_nowrap().child(icon("ipad/waveform").size(px(13.))).child(text)
+    }
+
+    /// What a person's voice badge says, and in which colour: a voiceprint, one to record again, or none.
+    fn voice_state(person: &Person) -> (String, u32) {
+        match &person.voice {
             Some(v) if voice_poor(v) => (t("ppl-voice-rerecord").to_string(), orange()),
             Some(_) => (t("ppl-voice").to_string(), good()),
-            None => (t("ppl-no-voice").to_string(), p.faint),
-        };
-        div().flex_none().flex().items_center().gap(px(4.)).text_size(px(12.)).text_color(rgb(color)).whitespace_nowrap().child(icon("ipad/waveform").size(px(13.))).child(text)
+            None => (t("ppl-no-voice").to_string(), pal().faint),
+        }
     }
 
     /// Settings › People on the iPad: the list, or a person's page over it.
@@ -3155,6 +3198,9 @@ pub(super) fn placeheld(state: &Entity<InputState>, size: f32, placeholder: &str
         .when(empty, |d| d.child(div().absolute().left_0().top_0().bottom_0().flex().items_center().text_size(px(size)).text_color(rgb(pal().faint)).whitespace_nowrap().child(placeholder.to_string())))
         .child(field_input(state, size))
 }
+
+/// The least a person's name is given in the desktop's new meeting dialog, before their voice badge gives way.
+const WHO_NAME_LEAST: f32 = 140.0;
 
 /// A row of a desktop card: a hairline above all but the first.
 pub(super) fn desk_row(i: usize) -> gpui_kit::Div {
