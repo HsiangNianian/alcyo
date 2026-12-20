@@ -919,6 +919,7 @@ circle-edit-no-model = 모델에 연결할 수 없습니다. “Rename to …”
 circle-edit-nothing = 여기서는 바뀌는 것이 없습니다.
 circle-edit-outside = 감싼 범위를 넘어서므로 제안하지 않습니다.
 circle-too-many-for-model = 8개보다 많이 감쌌습니다. 모델은 최대 8개까지 받습니다. 카드의 버튼은 전부에 쓸 수 있습니다. 모델에 요청하려면 더 적게 감싸세요.
+circle-desk-too-many = 8개보다 많이 감쌌습니다. 다음 문장에는 마지막으로 감싼 8개만 전달됩니다. 한 주제로 묶거나 수정 내용을 입력하려면 8개 이하로 감싸세요.
 circle-group-plain-many = 일반 텍스트에서는 그룹이 보이지 않습니다. 하나로 묶으려면: one topic “준비”.
 circle-group-plain-one = 일반 텍스트에서는 그룹이 보이지 않습니다. 이 항목은 이름을 바꿀 수 있습니다. 예: rename to “준비”.
 circle-remove-uncircled = 감싸지 않은 항목도 들어 있습니다. 그것도 감싼 뒤 “삭제”를 누르세요.

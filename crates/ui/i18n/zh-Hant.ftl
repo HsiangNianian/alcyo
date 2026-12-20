@@ -951,6 +951,7 @@ circle-edit-goes-local = 這句要求由本機的板書模型處理，不傳給�
 circle-edit-goes-remote = 點「傳送」會把這句要求、圈中各項的編號和文字（每項最多 80 字）交給 { $host }。
 circle-edit-send-model = 傳送
 circle-too-many-for-model = 圈中超過 8 項，模型一次最多處理 8 項。卡片上的按鈕仍對全部生效；要交給模型，請縮小範圍重新圈選。
+circle-desk-too-many = 圈中超過 8 項：下一句只帶最近圈的 8 項。要合為一個主題或輸入修改，請圈 8 項以內。
 circle-group-plain-many = 正文不會顯示分組。要把這幾項放在一起，請用：合為一個主題「出門準備」。
 circle-group-plain-one = 正文不會顯示分組。這一項可以改名，例如：改名為「出門準備」。
 circle-remove-uncircled = 還包含未圈中的內容，請一起圈選後再刪除。

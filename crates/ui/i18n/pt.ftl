@@ -1023,6 +1023,7 @@ circle-edit-no-model = Não foi possível acessar o modelo. “Rename to …”,
 circle-edit-nothing = Isso não muda nada aqui.
 circle-edit-outside = Isso iria além do que está circulado, então não é oferecido.
 circle-too-many-for-model = Há mais de 8 itens circulados e o modelo aceita no máximo 8. Os botões do cartão continuam valendo para todos. Para pedir ao modelo, circule menos.
+circle-desk-too-many = Mais de 8 circulados: só os 8 últimos vão com a próxima frase. Para fazer um tema ou digitar uma alteração, circule 8 ou menos.
 circle-group-plain-many = Texto simples não mostra grupos. Para reuni-los: one topic “Preparativos”.
 circle-group-plain-one = Texto simples não mostra grupos. Este pode ser renomeado, ex.: rename to “Preparativos”.
 circle-remove-uncircled = Isto também contém itens não circulados. Circule-os também e toque em “Remover”.

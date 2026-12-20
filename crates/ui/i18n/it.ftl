@@ -1024,6 +1024,7 @@ circle-edit-no-model = Il modello non è raggiungibile. “Rename to …”, “
 circle-edit-nothing = Qui non cambia nulla.
 circle-edit-outside = Andrebbe oltre ciò che è cerchiato, quindi non viene proposto.
 circle-too-many-for-model = Sono cerchiati più di 8 elementi e il modello ne accetta al massimo 8. I pulsanti della scheda funzionano comunque su tutti. Per chiedere al modello, cerchiane meno.
+circle-desk-too-many = Più di 8 cerchiati: solo gli ultimi 8 vanno con la frase successiva. Per farne un tema o scrivere una modifica, cerchiane al massimo 8.
 circle-group-plain-many = Il testo semplice non mostra gruppi. Per metterli insieme: one topic “Preparativi”.
 circle-group-plain-one = Il testo semplice non mostra gruppi. Questo si può rinominare, es. rename to “Preparativi”.
 circle-remove-uncircled = Qui dentro c’è anche altro non cerchiato. Cerchia anche quello, poi tocca «Rimuovi».

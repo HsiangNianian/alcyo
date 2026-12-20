@@ -1024,6 +1024,7 @@ circle-edit-no-model = No se pudo contactar con el modelo. “Rename to …”, 
 circle-edit-nothing = Eso no cambia nada aquí.
 circle-edit-outside = Eso iría más allá de lo rodeado, así que no se ofrece.
 circle-too-many-for-model = Hay más de 8 elementos rodeados y el modelo admite 8 como máximo. Los botones de la tarjeta siguen sirviendo para todos. Para preguntar al modelo, rodea menos.
+circle-desk-too-many = Más de 8 rodeados: solo los 8 últimos van con la siguiente frase. Para hacer un tema o escribir un cambio, rodea 8 o menos.
 circle-group-plain-many = El texto simple no muestra grupos. Para juntarlos: one topic “Preparativos”.
 circle-group-plain-one = El texto simple no muestra grupos. Este se puede renombrar, p. ej. rename to “Preparativos”.
 circle-remove-uncircled = Esto también contiene cosas sin rodear. Rodéalas también y luego toca «Eliminar».

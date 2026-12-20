@@ -1024,6 +1024,7 @@ circle-edit-no-model = Le modèle est injoignable. “Rename to …”, “note:
 circle-edit-nothing = Cela ne change rien ici.
 circle-edit-outside = Cela irait au-delà de ce qui est entouré, donc ce n’est pas proposé.
 circle-too-many-for-model = Plus de 8 éléments sont entourés, et le modèle en accepte 8 au plus. Les boutons de la carte agissent toujours sur tous. Pour interroger le modèle, entourez-en moins.
+circle-desk-too-many = Plus de 8 entourés : seuls les 8 derniers accompagnent la phrase suivante. Pour en faire un sujet ou écrire une modification, entourez-en 8 au plus.
 circle-group-plain-many = Le texte brut n’affiche pas de groupe. Pour les réunir : one topic “Préparatifs”.
 circle-group-plain-one = Le texte brut n’affiche pas de groupe. Celui-ci peut être renommé, ex. : rename to “Préparatifs”.
 circle-remove-uncircled = Ceci contient aussi des éléments non entourés. Entourez-les aussi, puis touchez « Supprimer ».

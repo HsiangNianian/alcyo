@@ -919,6 +919,7 @@ circle-edit-no-model = モデルに接続できません。「Rename to …」�
 circle-edit-nothing = ここでは何も変わりません。
 circle-edit-outside = 囲んだ範囲を超えてしまうため、表示しません。
 circle-too-many-for-model = 9 件以上囲まれていますが、モデルが扱えるのは 8 件までです。カードのボタンはすべてに使えます。モデルに頼むには、囲む数を減らしてください。
+circle-desk-too-many = 9 件以上囲まれています。次の発言には最後に囲んだ 8 件だけが渡されます。1つのトピックにまとめたり変更を入力したりするには、8 件以内で囲んでください。
 circle-group-plain-many = プレーンテキストではグループは表示されません。まとめるには：one topic「準備」。
 circle-group-plain-one = プレーンテキストではグループは表示されません。これは名前を変更できます。例：rename to「準備」。
 circle-remove-uncircled = 囲んでいないものも含まれています。それも囲んでから「削除」をタップしてください。

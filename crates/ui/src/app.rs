@@ -992,6 +992,9 @@ struct Ink {
     /// Counts each circle: a new one, one added to, or the circles cleared. What was chosen for one circle (speech as
     /// its command) is not for the next, even over the same things.
     circle_round: u64,
+    /// How many things the circles took in were let go on the desktop, past the eight a line points at
+    /// ([`ipad_circle_edit::keep_circled`]): what is left is then not edited as if it were all of it.
+    circled_cut: usize,
     /// The user asked for the whole board (Fit): it is fitted however small, until they move the view.
     overview: bool,
     /// The view the whole board was asked from, to go back to reading there ([`Ink::resume_reading`]).
@@ -1597,6 +1600,7 @@ impl Ink {
             if ipad_circle_edit::circle_starts_afresh(crate::platform::ipad_layout(), self.adding) {
                 self.loops.clear();
                 self.pointed.clear();
+                self.circled_cut = 0;
                 self.circle_round += 1;
             }
             self.drawing = Some(vec![start]);
@@ -1684,7 +1688,7 @@ impl Ink {
         // On the desktop the next line points at what is circled, and a line points at eight at most: the latest are
         // kept. On the iPad the card acts on what is circled itself, so all of it is kept; only what goes to the model
         // is held to eight, and asking it with more is refused, never cut short (`ipad_circle_edit::model_may_take`).
-        ipad_circle_edit::keep_circled(&mut self.pointed, crate::platform::ipad_layout());
+        self.circled_cut += ipad_circle_edit::keep_circled(&mut self.pointed, crate::platform::ipad_layout());
         self.loops.push(shape);
         self.circle_round += 1;
         self.closed_at = Some(Instant::now());
@@ -1744,6 +1748,7 @@ impl Ink {
         self.loops.clear();
         self.drawing = None;
         self.pointed.clear();
+        self.circled_cut = 0;
     }
 
     /// Where the toolbar goes, in canvas pixels: under the selection, kept inside the canvas and above `below`, where
@@ -9718,12 +9723,13 @@ impl Workbench {
         let _ = self.pipeline.said.send(Said { id: Some(id), line, ended: sentence.ended, asr_ms: Some(sentence.asr_ms), meeting, renames, span: Some((sentence.start, sentence.start + sentence.seconds)) });
     }
 
-    /// On the desktop, what is circled goes with the next line, spoken or typed, and the circles go away. On the iPad
+    /// On the desktop, what is circled goes with the next line, spoken or typed, and the circles go away; not while
+    /// a request is typed or one topic named over it, which keep it and point the line at nothing. On the iPad
     /// the circle is its card's alone: a line of the meeting, heard or typed beside the transcript, points at
     /// nothing and leaves the circle, and a request being typed over it, as they were. What is said or typed as the
     /// circle's own command goes by its own way (`lasso_heard`, `send_circle_edit`).
     fn take_pointing(&mut self) -> Vec<String> {
-        if !ipad_circle_edit::line_takes_circle(crate::platform::ipad_layout()) {
+        if !ipad_circle_edit::line_takes_circle(crate::platform::ipad_layout(), self.circle_edit.is_some() || self.join.is_some()) {
             return vec![];
         }
         let mut ink = self.ink.borrow_mut();
@@ -13433,6 +13439,41 @@ impl Workbench {
                     })),
             )
         });
+        // Over a circle on the desktop, a small bar just above the tools: one topic (a rename, for one thing of its own)
+        // and a typed request, opened as the iPad's own alerts over the board, each shown before it is made and taken
+        // back by one undo. With more than eight circled the earliest were let go: said, and nothing offered that would
+        // act on only part of what was meant. While neither is open the next line still takes the circle.
+        let circle_offer = {
+            let cut = self.ink.borrow().circled_cut;
+            let card_up = self.join.is_some() || self.circle_edit.is_some();
+            ipad_circle_edit::desk_offer(editable && circling && self.replay.is_none() && !ipad, circled, cut, card_up)
+        };
+        let circle_bar = match circle_offer {
+            ipad_circle_edit::DeskOffer::None => None,
+            ipad_circle_edit::DeskOffer::TooMany => Some(
+                float()
+                    .id("circle-offer")
+                    .h(px(32.))
+                    .px(px(theme::space::S))
+                    .max_w(px(560.))
+                    .text_ui()
+                    .text_color(rgb(pal().muted))
+                    .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(t("circle-desk-too-many")))
+                    .tooltip(|window, cx| Tooltip::new(t("circle-desk-too-many")).build(window, cx)),
+            ),
+            ipad_circle_edit::DeskOffer::Edit => {
+                let rename = ipad_card::one_of_its_own(&self.live.graph, &self.ink.borrow().pointed);
+                let join_word = t(if rename { "ipad-rename" } else { "ipad-join" });
+                let join = Quiet::new("circle-join").icon("ipad/merge", 14.).h(px(26.)).tooltip(join_word).on_click(cx.listener(|this, _, window, cx| {
+                    let ids = this.ink.borrow().pointed.clone();
+                    this.open_join(ids, None, window, cx);
+                }));
+                let typed = Quiet::new("circle-type").icon("ipad/keyboard", 14.).h(px(26.)).tooltip(t("circle-edit-open")).on_click(cx.listener(|this, _, window, cx| this.open_circle_edit(window, cx)));
+                // Named where the tools are; icons alone, with their tooltips, in a narrow window.
+                let (join, typed) = if named { (join.label(join_word), typed.label(t("circle-edit-open"))) } else { (join, typed) };
+                Some(float().id("circle-offer").h(px(32.)).px(px(3.)).gap(px(theme::space::HAIR)).child(join).child(typed))
+            }
+        };
         // How red the listen button is: it glides from ink as listening starts and back as it stops.
         if self.listen_flip.0 != listening {
             self.listen_flip = (listening, Some(Instant::now()));
@@ -15604,6 +15645,8 @@ impl Workbench {
             return self.ipad_layers(parts, window, cx);
         }
         let packs_note = self.packs_dock_note(cx);
+        // The circle's bar goes above the line being heard, or the note on the packs, where either shows over the tools.
+        let above_tools = TOOLS_GAP + TOOLS_H + 8.0 + if caption.is_some() || packs_note.is_some() { 36.0 } else { 0.0 };
         let lower = replay_bar.map(|bar| float().id("replay-tools").w(px(620.)).max_w(gpui_kit::relative(0.94)).h(px(TOOLS_H)).child(bar)).or(tool_bar);
         let canvas_area = div()
             .relative()
@@ -15679,7 +15722,18 @@ impl Workbench {
                         .when_some(lower, |d, bar| d.child(div().flex_none().child(bar)))
                         .child(side(true).when_some(page_tools.filter(|_| dock.pages), |d, tools| d.child(tools))),
                 )
-            });
+            })
+            .when_some(circle_bar.filter(|_| !replaying), |d, bar| d.child(div().absolute().bottom(px(above_tools)).left_0().right_0().px(px(12.)).flex().justify_center().child(bar)))
+            // One topic named, or a request typed, over the circle: the iPad's own alerts, sized to the board and over
+            // all of it, the tools too. The rest of the window (the transcript, its typing) is the meeting's as ever.
+            .when_some(
+                {
+                    let board = self.ink.borrow().canvas.size;
+                    let frame = ipad::Frame::of(window).within(f32::from(board.width), f32::from(board.height));
+                    self.ipad_join_alert(&frame, cx).or_else(|| self.ipad_circle_edit_alert(&frame, cx))
+                },
+                |d, alert| d.child(alert),
+            );
         let side_w = side_width(f32::from(window.viewport_size().width));
         let side_tabs = [
             (Panel::Transcript, "tab-transcript", t("transcript-2"), 0),
@@ -16150,6 +16204,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 hand_rub: None,
                 by_hand: false,
                 circle_round: 0,
+                circled_cut: 0,
                 adding: false,
                 overview: false,
                 resume: None,

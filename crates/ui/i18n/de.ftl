@@ -1027,6 +1027,7 @@ circle-edit-no-model = Das Modell ist nicht erreichbar. “Rename to …”, “
 circle-edit-nothing = Das ändert hier nichts.
 circle-edit-outside = Das würde über das Eingekreiste hinausgehen und wird daher nicht angeboten.
 circle-too-many-for-model = Mehr als 8 sind eingekreist, das Modell nimmt höchstens 8. Die Tasten der Karte wirken weiter auf alle. Für das Modell weniger einkreisen.
+circle-desk-too-many = Mehr als 8 eingekreist: Nur die letzten 8 gehen mit dem nächsten Satz. Für ein Thema oder eine eingetippte Änderung höchstens 8 einkreisen.
 circle-group-plain-many = Reiner Text zeigt keine Gruppe. Zum Zusammenfassen: one topic “Vorbereitung”.
 circle-group-plain-one = Reiner Text zeigt keine Gruppe. Dies lässt sich umbenennen, z. B. rename to “Vorbereitung”.
 circle-remove-uncircled = Darin steckt auch nicht Eingekreistes. Auch das einkreisen, dann auf „Entfernen“ tippen.

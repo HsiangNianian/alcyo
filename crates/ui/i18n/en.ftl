@@ -799,6 +799,7 @@ circle-edit-goes-local = This request is handled by the board model on this devi
 circle-edit-goes-remote = Tap “Send” to give { $host } this request, and each circled item’s ID and words (up to 80 characters each).
 circle-edit-send-model = Send
 circle-too-many-for-model = More than 8 are circled, and the model takes 8 at most. The card’s buttons still work on all of them; to ask the model, circle fewer.
+circle-desk-too-many = More than 8 circled: only the latest 8 go with the next line. To make one topic or type a change, circle 8 or fewer.
 circle-group-plain-many = Plain text shows no group. To put these together: one topic “Getting ready”.
 circle-group-plain-one = Plain text shows no group. This one can be renamed, e.g. rename to “Getting ready”.
 circle-remove-uncircled = This also holds things not circled. Circle them too, then remove.
