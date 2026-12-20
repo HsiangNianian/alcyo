@@ -7508,6 +7508,18 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Open a meeting from the Meetings page's list, by a click on it or Return in its search ([`return_opens`]).
+    /// Opened out of the search, its field gives the keys back to the board, as the iPad's cards do (home.rs):
+    /// the field is drawn no more, and keys left with it reach nothing, Ctrl+K and Ctrl+N either. Not when the
+    /// meeting was not entered (still saving, its last lines still heard), which leaves the page and its field.
+    fn open_listed(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_meeting(id, cx);
+        let searching = gpui_kit::Focusable::focus_handle(self.library_query.read(cx), cx).is_focused(window);
+        if list_hands_keys_back(searching, self.panel, self.live.id() == id) {
+            window.focus(&self.focus, cx);
+        }
+    }
+
     /// A line with its names written as the glossary has them. What was heard is kept for the line.
     fn as_glossary_writes(&mut self, heard: &str) -> String {
         let written = Glossary::parse(&self.form.saved.glossary).correct(heard);
@@ -9263,12 +9275,19 @@ impl Workbench {
         cx.notify();
     }
 
-    /// The meetings page, with its search box ready to type in.
+    /// The meetings page, with its search box ready to type in. Back on it from elsewhere on the desktop, the query
+    /// asked last is kept and selected, so what is typed takes its place rather than going on from its end.
     fn search_meetings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.panel != Panel::Library {
+        let back = self.panel != Panel::Library;
+        if back {
             self.toggle_panel(Panel::Library, cx);
         }
-        self.library_query.update(cx, |state, cx| state.focus(window, cx));
+        self.library_query.update(cx, |state, cx| {
+            state.focus(window, cx);
+            if back && !crate::platform::ipad_layout() {
+                state.select_all(window, cx);
+            }
+        });
         cx.notify();
     }
 
@@ -11865,6 +11884,34 @@ fn desk_over(ipad: bool, who: bool, menu: bool, escape: bool) -> DeskOver {
     }
 }
 
+/// Whether the Meetings page's list shows a meeting of this title for what is typed (`query`, trimmed and in lower
+/// case): every meeting while nothing is.
+fn title_holds(title: &str, query: &str) -> bool {
+    query.is_empty() || title.to_lowercase().contains(query)
+}
+
+/// The meeting Return in the Meetings page's search opens, of `titles` (id, title, readable): only when nothing else
+/// can be meant. Something typed, one title holding it, that meeting readable (an unreadable one cannot be opened
+/// by a click either), and what was said searched with nothing found and nothing still to come (`said_none`).
+/// Else none, and Return does nothing, as before.
+fn return_opens<'a>(typed: &str, titles: impl IntoIterator<Item = (&'a str, &'a str, bool)>, said_none: bool) -> Option<&'a str> {
+    let query = typed.trim().to_lowercase();
+    if query.is_empty() || !said_none {
+        return None;
+    }
+    let mut held = titles.into_iter().filter(|(_, title, _)| title_holds(title, &query));
+    match (held.next(), held.next()) {
+        (Some((id, _, true)), None) => Some(id),
+        _ => None,
+    }
+}
+
+/// Whether opening a meeting from the Meetings page gives the keys back to the board: when its search had them
+/// (`searching`), and the meeting was entered, the page gone (`page`, now).
+fn list_hands_keys_back(searching: bool, page: Panel, entered: bool) -> bool {
+    searching && entered && page != Panel::Library
+}
+
 /// An import that failed as a whole, as the Meetings page and the meeting's own empty board say it: that it failed,
 /// and why with what to do where that is known (a recording that could not be read). `why` is kept short already
 /// (`alcyo_meetings::import_failure`), maybe empty.
@@ -12637,7 +12684,7 @@ impl Workbench {
                         )
                     }),
             ))
-            .when(m.read_error.is_none(), |d| d.on_click(cx.listener(move |this, _, _, cx| this.open_meeting(&id, cx))));
+            .when(m.read_error.is_none(), |d| d.on_click(cx.listener(move |this, _, window, cx| this.open_listed(&id, window, cx))));
         row.into_any_element()
     }
 
@@ -14470,7 +14517,7 @@ impl Workbench {
         let typed = self.library_query.read(cx).value().to_string();
         self.search_typed(&typed);
         let query = typed.trim().to_lowercase();
-        let mut found: Vec<(usize, &Info)> = self.library.iter().enumerate().filter(|(_, m)| query.is_empty() || m.title.to_lowercase().contains(&query)).collect();
+        let mut found: Vec<(usize, &Info)> = self.library.iter().enumerate().filter(|(_, m)| title_holds(&m.title, &query)).collect();
         // Pinned meetings first, in the order they were pinned; the rest stay newest first.
         let pin_rank = |id: &str| self.pinned.iter().position(|p| p == id).unwrap_or(usize::MAX);
         found.sort_by_key(|(_, m)| pin_rank(&m.id));
@@ -16897,9 +16944,33 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     }
                 })
                 .detach();
-                cx.subscribe_in(&library_query, window, |_: &mut Workbench, _, event, _, cx| {
-                    if matches!(event, InputEvent::Change) {
-                        cx.notify();
+                cx.subscribe_in(&library_query, window, |this: &mut Workbench, input, event, window, cx| {
+                    use gpui_kit::EntityInputHandler as _;
+                    match event {
+                        InputEvent::Change => cx.notify(),
+                        // On the desktop's Meetings page, Return opens the one meeting found, as a click on it does
+                        // ([`return_opens`]); not while a word is being composed, nor under the new meeting's dialog,
+                        // a menu or the shortcuts. The iPad as it was.
+                        InputEvent::PressEnter { .. }
+                            if !crate::platform::ipad_layout()
+                                && this.panel == Panel::Library
+                                && this.people.who.is_none()
+                                && this.ipad.menu.is_none()
+                                && !this.shortcuts_shown
+                                && !input.update(cx, |state, cx| state.marked_text_range(window, cx).is_some()) =>
+                        {
+                            let typed = input.read(cx).value().to_string();
+                            this.search_typed(&typed);
+                            // What was said, searched for too: settled, and nothing found, nothing still to look in.
+                            let said_none = this.search.as_ref().is_none_or(|s| {
+                                s.hits.is_empty() && !s.asking && s.typed_at.is_none() && s.building.is_none() && s.error.is_none()
+                            });
+                            let titles = this.library.iter().map(|m| (m.id.as_str(), m.title.as_str(), m.read_error.is_none()));
+                            if let Some(id) = return_opens(&typed, titles, said_none).map(str::to_string) {
+                                this.open_listed(&id, window, cx);
+                            }
+                        }
+                        _ => {}
                     }
                 })
                 .detach();
@@ -17786,6 +17857,31 @@ mod tests {
         for (who, menu, escape) in [(true, false, true), (true, false, false), (false, true, true)] {
             assert_eq!(desk_over(true, who, menu, escape), DeskOver::Nothing, "the iPad as it was");
         }
+    }
+
+    /// On a PC, a meeting opened by a click on its title in the Meetings page's list, typed into its search, left
+    /// the keys with the field, no longer drawn: Ctrl+K and Ctrl+N did nothing until the board was clicked. The keys
+    /// go back to the board once the meeting is entered, the one open or another. Return opens a meeting only where
+    /// nothing else could be meant.
+    #[test]
+    fn a_meeting_opened_from_the_search_gives_the_keys_back() {
+        use super::{list_hands_keys_back, return_opens, title_holds, Panel};
+        assert!(list_hands_keys_back(true, Panel::Transcript, true), "entered: the board's keys");
+        assert!(!list_hands_keys_back(true, Panel::Library, false), "not left, still saving: the field keeps them");
+        assert!(!list_hands_keys_back(true, Panel::Transcript, false), "another meeting still to open");
+        assert!(!list_hands_keys_back(false, Panel::Transcript, true), "the search did not have them");
+
+        let library = [("a", "七月灯会复盘 出口位置调整", true), ("b", "周六骑行 安全和预算复盘", true), ("c", "七月例会", true), ("d", "Broken", false)];
+        assert_eq!(return_opens("七月灯会", library, true), Some("a"), "one title: opened");
+        assert_eq!(return_opens("  七月灯会 ", library, true), Some("a"), "as the list shows it, trimmed");
+        assert_eq!(return_opens("broken", library, true), None, "an unreadable one no click opens");
+        assert_eq!(return_opens("七月", library, true), None, "two titles: neither");
+        assert_eq!(return_opens("复盘", library, true), None, "two titles: neither");
+        assert_eq!(return_opens("", library, true), None, "nothing typed");
+        assert_eq!(return_opens("   ", library, true), None, "nothing typed");
+        assert_eq!(return_opens("国庆", library, true), None, "no title");
+        assert_eq!(return_opens("七月灯会", library, false), None, "what was said found too, or not yet known");
+        assert!(title_holds("七月灯会复盘", "") && title_holds("Night Ride", "night") && !title_holds("七月灯会", "灯笼"));
     }
 
     /// Found on a PC (pc21a): the Meetings page, with the transcript left open, took the side panel's width off as
