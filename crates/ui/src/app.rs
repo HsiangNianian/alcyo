@@ -8661,6 +8661,29 @@ impl Workbench {
             cx.notify();
             return;
         }
+        // On the desktop, what is over the page takes its keys first ([`desk_over`]): the new meeting's dialog all of
+        // them, Escape as its ×, none reaching the page or a field under it; an open menu (Import on the Meetings page
+        // or the sidebar) Escape alone, which puts it away and leaves the page, its search and selection, as they were.
+        let bare = { let m = &event.keystroke.modifiers; !(m.control || m.platform || m.alt || m.shift) };
+        match desk_over(crate::platform::ipad_layout(), self.who_on_top(), self.ipad.menu.is_some(), event.keystroke.key == "escape" && bare) {
+            DeskOver::WhoClose => {
+                self.people.who = None;
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
+            DeskOver::WhoHolds => {
+                cx.stop_propagation();
+                return;
+            }
+            DeskOver::MenuClose => {
+                self.ipad.menu = None;
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
+            DeskOver::Nothing => {}
+        }
         // The pen rail's popover, or its eyedropper, goes first.
         if event.keystroke.key == "escape" && (self.ipad.rail.pop.is_some() || self.ipad.rail.eyedropper) {
             self.ipad.rail.pop = None;
@@ -11649,6 +11672,31 @@ fn template_columns(column: f32, cards: usize) -> usize {
     if cards > fit && fit > 2 && cards % fit == 1 { fit - 1 } else { fit }
 }
 
+/// What sits over the desktop's window and takes a key first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum DeskOver {
+    /// The new meeting's dialog is closed, as by its ×: no meeting made, nothing heard.
+    WhoClose,
+    /// The new meeting's dialog keeps the key from everything under it.
+    WhoHolds,
+    /// The open menu is put away, and only it.
+    MenuClose,
+    /// Nothing over the page: the key goes on as ever.
+    Nothing,
+}
+
+/// What a key does over the desktop's window (`escape`: Escape with no modifier): the new meeting's dialog, topmost
+/// (`who`), takes every key, Escape closing it; else an open menu takes Escape alone. On the iPad, as it was.
+fn desk_over(ipad: bool, who: bool, menu: bool, escape: bool) -> DeskOver {
+    match (ipad, who, menu, escape) {
+        (true, ..) => DeskOver::Nothing,
+        (false, true, _, true) => DeskOver::WhoClose,
+        (false, true, _, false) => DeskOver::WhoHolds,
+        (false, false, true, true) => DeskOver::MenuClose,
+        _ => DeskOver::Nothing,
+    }
+}
+
 /// The Meetings page's width: the window less the sidebar when it is out. The page is laid over the meeting, the
 /// panel beside the board with it, so that panel takes nothing from it, whether it was left open or not.
 fn library_page_w(window_w: f32, sidebar_shown: bool) -> f32 {
@@ -11901,6 +11949,11 @@ impl Render for Workbench {
         // A spoken "merge": asked now, over what is still circled.
         if let Some(ids) = self.join_asked.take().filter(|ids| *ids == self.ink.borrow().pointed) {
             self.open_join(ids, None, window, cx);
+        }
+        // The new meeting's dialog over the desktop's window has the keys: none go to a field under it, as the
+        // Meetings page's search, where what is typed would land unseen.
+        if !crate::platform::ipad_layout() && self.who_on_top() && !self.focus.is_focused(window) {
+            window.focus(&self.focus, cx);
         }
         let main = self.render_main(window, cx);
         // People and imports lay their dialogs, sheets and toasts over everything (round 8).
@@ -17231,6 +17284,24 @@ mod tests {
         assert_eq!(template_lines(&topics, 4), (&topics[..4], 2));
         assert_eq!(template_lines(&topics[..3], 4), (&topics[..3], 0));
         assert_eq!(template_lines(&[], 4), (&[][..], 0));
+    }
+
+    /// Found on a PC (pc21a): Escape with Import's menu open on the Meetings page left the page for the board, and with
+    /// the new meeting's dialog up it left the page under the dialog, which stayed, and Ctrl+K then moved the page
+    /// under it. Escape now puts away only the menu, then the dialog as its × does; under the dialog no key reaches
+    /// anything. A modified Escape, or any key with no menu, goes on as before; the iPad as it was.
+    #[test]
+    fn escape_closes_only_what_is_on_top_of_the_desktop() {
+        use super::{desk_over, DeskOver};
+        assert_eq!(desk_over(false, false, true, true), DeskOver::MenuClose, "the menu, and the page stays");
+        assert_eq!(desk_over(false, false, false, true), DeskOver::Nothing, "the next Escape as before");
+        assert_eq!(desk_over(false, false, true, false), DeskOver::Nothing, "other keys, a modified Escape too");
+        assert_eq!(desk_over(false, true, false, true), DeskOver::WhoClose, "Escape as the dialog's ×");
+        assert_eq!(desk_over(false, true, true, true), DeskOver::WhoClose, "the dialog over a menu left open");
+        assert_eq!(desk_over(false, true, false, false), DeskOver::WhoHolds, "Ctrl+K, Space, letters: kept from the page");
+        for (who, menu, escape) in [(true, false, true), (true, false, false), (false, true, true)] {
+            assert_eq!(desk_over(true, who, menu, escape), DeskOver::Nothing, "the iPad as it was");
+        }
     }
 
     /// Found on a PC (pc21a): the Meetings page, with the transcript left open, took the side panel's width off as

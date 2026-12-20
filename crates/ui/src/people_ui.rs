@@ -465,6 +465,13 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Whether the new meeting's dialog is the topmost thing over the window: up, with none of the sheets it opens
+    /// (adding someone, saving a speaker, a voice being recorded, a removal to confirm) over it, which keep their keys.
+    pub(super) fn who_on_top(&self) -> bool {
+        let p = &self.people;
+        p.who.is_some() && !p.adding && p.save_as.is_none() && !p.recorder.as_ref().is_some_and(|r| r.sheet) && p.deleting.is_none() && p.removing.is_none()
+    }
+
     /// Start the meeting with the people ticked, or none when skipped.
     pub(super) fn start_with_people(&mut self, skip: bool, cx: &mut Context<Self>) {
         let Some(who) = self.people.who.take() else { return };
