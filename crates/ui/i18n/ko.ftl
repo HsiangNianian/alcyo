@@ -948,6 +948,13 @@ circle-change-added = “{ $label }” 추가
 circle-change-added-under = “{ $under }” 아래에 “{ $label }” 추가
 circle-change-marked = “{ $label }” 표시: { $mark }
 circle-change-unmarked = “{ $label }” 표시 해제: { $mark }
+mark-name = { $mark ->
+        [strike] 취소선
+        [circle] 동그라미
+        [underline] 밑줄
+        [star] 별표
+       *[highlight] 강조
+    }
 circle-change-grouped = “{ $label }”을(를) “{ $group }”에 넣기
 circle-change-other = “{ $label }” 변경
 ipad-circle-voice = 음성

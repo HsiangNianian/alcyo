@@ -1062,6 +1062,13 @@ circle-change-added = Aggiungi «{ $label }»
 circle-change-added-under = Aggiungi «{ $label }» sotto «{ $under }»
 circle-change-marked = Segna «{ $label }»: { $mark }
 circle-change-unmarked = Togli il segno da «{ $label }»: { $mark }
+mark-name = { $mark ->
+        [strike] Barratura
+        [circle] Cerchio
+        [underline] Sottolineatura
+        [star] Stella
+       *[highlight] Evidenziato
+    }
 circle-change-grouped = Metti «{ $label }» in «{ $group }»
 circle-change-other = Modifica «{ $label }»
 ipad-circle-voice = Voce

@@ -140,8 +140,8 @@ mod fingers;
 #[path = "permission_ui.rs"]
 mod permission_ui;
 
-/// What the board stores, and what each is called on its button.
-const MARKS: [(&str, &str); 5] = [("划掉", "Strike"), ("圈出", "Circle"), ("下划线", "Underline"), ("星标", "Star"), ("高亮", "Highlight")];
+/// The marks as the board stores them (alcyo_board's own five); each button says its name with `i18n::mark_name`.
+const MARKS: [&str; 5] = ["划掉", "圈出", "下划线", "星标", "高亮"];
 /// How much one press of a zoom key scales the board.
 const ZOOM_STEP: f32 = 1.25;
 /// Remote services filled in with one click: name, address, model and the API each speaks.
@@ -13550,10 +13550,10 @@ impl Workbench {
                                 }))
                         }))
                     })
-                    .children(MARKS.iter().filter(|_| !editing).map(|(mark, english)| {
+                    .children(MARKS.iter().filter(|_| !editing).map(|mark| {
                         let on = active.iter().any(|m| m == mark);
                         let id = id.clone();
-                        let label = if crate::i18n::chinese() { *mark } else { *english };
+                        let label = crate::i18n::mark_name(mark);
                         div()
                             .id(*mark)
                             .px_2()

@@ -982,6 +982,13 @@ circle-change-added-under = 在「{ $under }」下新增「{ $label }」
 circle-change-removed = 刪除「{ $label }」
 circle-change-marked = 給「{ $label }」加上{ $mark }
 circle-change-unmarked = 去掉「{ $label }」的{ $mark }
+mark-name = { $mark ->
+        [strike] 劃掉
+        [circle] 圈出
+        [underline] 底線
+        [star] 星號
+       *[highlight] 醒目標示
+    }
 circle-change-grouped = 把「{ $label }」放進「{ $group }」
 circle-change-other = 修改「{ $label }」
 ipad-circle-voice = 語音

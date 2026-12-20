@@ -948,6 +948,13 @@ circle-change-added = 「{ $label }」を追加
 circle-change-added-under = 「{ $under }」の下に「{ $label }」を追加
 circle-change-marked = 「{ $label }」に印を付ける：{ $mark }
 circle-change-unmarked = 「{ $label }」の印を外す：{ $mark }
+mark-name = { $mark ->
+        [strike] 取り消し線
+        [circle] 丸囲み
+        [underline] 下線
+        [star] 星印
+       *[highlight] ハイライト
+    }
 circle-change-grouped = 「{ $label }」を「{ $group }」に入れる
 circle-change-other = 「{ $label }」を変更
 ipad-circle-voice = 音声
