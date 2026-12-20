@@ -20,7 +20,8 @@
 #     closed: exactly one meeting, no line and nothing drawn in it, one sound
 #     entry finished (heard, more than 0 ms), its one file beside it decoded by ffmpeg's own Opus decoder to about as
 #     long; opened again on its Export panel, which stays and does not look like B's page asking for a board model; and
-#     opened again to replay, which plays (a stream on the server).
+#     opened again to replay, which plays: from before it starts, a playback stream more than there was, and the 440 Hz
+#     tone on the null sink's monitor (read by parec as numbers in memory only; no sound written or uploaded).
 # Every run closed as a window manager closes it, gone within two minutes with all it started.
 #
 # Everything is written in one folder made new for the run (mktemp), and only there is anything removed. Nothing of
@@ -358,9 +359,10 @@ jobs:
           #   A, as a new install has it (no keepAudio written: the app's default): the same; then exactly one meeting, nothing said or drawn in it, one
           #     sound file entered as finished with samples, decoded by ffmpeg to about as long; opened again on its Export panel
           #     (`--open <id> --panel export`), which must stay there, not look like B's no-model page, and close; and opened
-          #     again to replay (`--replay`), which must play: a stream on the private server.
+          #     again to replay (`--replay`), which must play: watched from before it starts (no tone playing), a playback stream
+          #     more than there was, and the 440 Hz tone on the null sink's monitor, read by parec as s16 numbers in memory only.
           # Listening is told by the server, not the screen: a recording stream while it listens, none once it stopped.
-          import array, json, os, shutil, signal, socket, struct, subprocess, sys, tempfile, time, zlib
+          import array, json, math, os, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, zlib
 
           SCREEN = (1280, 800)
           SLACK = 4
@@ -380,8 +382,12 @@ jobs:
           # change between them, and at least this share must differ from B's page asking for a board model.
           EARLY, LATE = 6, 30
           STILL, APART = 0.05, 0.05
-          # Replay: a playback stream within this long.
+          # Replay: watched from the program's start for at most this long; done once the tone was heard and then quiet this long.
+          # A tenth of a second is louder than LOUD (RMS of full scale) to count; at least HEARD seconds of it, whose median
+          # share of power at the tone (Goertzel, 10 Hz wide) is at least TONE_SHARE. Its frequency by crossings is reported.
           REPLAY_LIMIT = 45
+          QUIET_AFTER = 1.5
+          LOUD, HEARD, TONE_SHARE = 0.003, 0.5, 0.5
           # The kept file decoded is this close to its length as entered, in seconds.
           LENGTH_SLACK = 1.5
           TONE_HZ, TONE_AMP, TONE_SECS = 440, 0.1, 30
@@ -500,6 +506,96 @@ jobs:
               def close(self):
                   self.quiet()
                   stop(self.p)
+
+
+          def tone_stats(s, rate=48000, hz=TONE_HZ):
+              # One tenth of a second of s16: its RMS (of full scale), its frequency by crossings, and the share of its
+              # power at the tone (Goertzel). Numbers only.
+              n = len(s)
+              ms = sum(v * v for v in s) / n
+              if not ms:
+                  return 0.0, 0.0, 0.0
+              k = 2 * math.cos(2 * math.pi * hz / rate)
+              s1 = s2 = 0.0
+              for v in s:
+                  s1, s2 = v + k * s1 - s2, s1
+              power = s1 * s1 + s2 * s2 - k * s1 * s2
+              # Crossings counted with hysteresis: only a swing through +-0.3 RMS flips the sign, so noise near zero does not.
+              band, sign, crossings = 0.3 * ms ** 0.5, 0, 0
+              for v in s:
+                  now = 1 if v > band else -1 if v < -band else sign
+                  if sign and now != sign:
+                      crossings += 1
+                  sign = now
+              return ms ** 0.5 / 32768, crossings * rate / (2 * n), 2 * power / (n * n) / ms
+
+
+          class Watch:
+              # Replay as the server has it, from before the program starts (the tone player stopped): playback streams counted
+              # against what was there, and the null sink's monitor read by parec, a tenth of a second at a time, kept only as
+              # tone_stats numbers in memory; no sound is written or uploaded. Bounded by REPLAY_LIMIT.
+              def __init__(self, pulse):
+                  self.pulse, self.t0 = pulse, time.monotonic()
+                  self.baseline = pulse.count("sink-inputs")
+                  self.first, self.peak, self.chunks = None, self.baseline or 0, []
+                  self.done = threading.Event()
+                  self.rec = subprocess.Popen(["parec", "--device=qa_null.monitor", "--format=s16le", "--rate=48000", "--channels=1", "--raw", "--latency-msec=100"],
+                                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=pulse.env, start_new_session=True)
+                  self.threads = [threading.Thread(target=self.read, daemon=True), threading.Thread(target=self.poll, daemon=True)]
+                  for t in self.threads:
+                      t.start()
+
+              def running(self):
+                  return not self.done.is_set() and time.monotonic() - self.t0 < REPLAY_LIMIT
+
+              def read(self):
+                  need = 4800 * 2
+                  while self.running():
+                      b = self.rec.stdout.read(need)
+                      if len(b) < need:
+                          break
+                      s = array.array("h")
+                      s.frombytes(b)
+                      self.chunks.append((time.monotonic() - self.t0,) + tone_stats(s))
+
+              def poll(self):
+                  while self.running():
+                      c = self.pulse.count("sink-inputs")
+                      if c is not None:
+                          self.peak = max(self.peak, c)
+                          if self.first is None and self.baseline is not None and c > self.baseline:
+                              self.first = round(time.monotonic() - self.t0, 1)
+                      time.sleep(0.25)
+
+              def finished(self):
+                  # The tone heard, then quiet for QUIET_AFTER: the replay over.
+                  loud = [c for c in self.chunks if c[1] > LOUD]
+                  return bool(loud) and self.chunks[-1][0] - loud[-1][0] >= QUIET_AFTER
+
+              def stop(self):
+                  self.done.set()
+                  stop(self.rec)
+                  for t in self.threads:
+                      t.join(5)
+
+              def summary(self):
+                  loud = [c for c in self.chunks if c[1] > LOUD]
+                  med = lambda v: sorted(v)[len(v) // 2] if v else None
+                  return {
+                      "playing_before_launch": self.baseline,
+                      "first_playing_s": self.first,
+                      "playing_peak": self.peak,
+                      "monitor": {
+                          "secs_read": round(len(self.chunks) / 10, 1),
+                          "loud_secs": round(len(loud) / 10, 1),
+                          "first_loud_s": round(loud[0][0], 1) if loud else None,
+                          "max_rms": round(max((c[1] for c in self.chunks), default=0.0), 4),
+                          "rms_median_loud": round(med([c[1] for c in loud]) or 0.0, 4),
+                          "hz_median_loud": round(med([c[2] for c in loud]) or 0.0, 1),
+                          "tone_share_median_loud": round(med([c[3] for c in loud]) or 0.0, 3),
+                      },
+                  }
+
 
 
           class Screen:
@@ -655,6 +751,9 @@ jobs:
               # One start of the program: its window found and put at 0,0; then `plan` ("listen", "export" or "replay"); then
               # closed as a window manager closes it, and gone with all it started.
               r = {"why": []}
+              # Replay is watched from before the program starts, the tone player stopped: what plays after is the program's.
+              pulse.quiet()
+              watch = Watch(pulse) if plan == "replay" else None
               started = time.monotonic()
               # What the program says stays in the run's folder, removed with it; never uploaded.
               with open(os.path.join(logs, "out-%s.txt" % name), "wb") as out:
@@ -676,7 +775,9 @@ jobs:
                           if abs(r["window"][0]) > SLACK or abs(r["window"][1]) > SLACK or tuple(r["window"][2:]) != SCREEN:
                               r["why"].append("window-not-placed")
                           r["focused"] = screen.focus(win)
-                          time.sleep(SETTLE)
+                          # Replay starts by itself: its screen and streams looked at at once, not after SETTLE.
+                          if plan != "replay":
+                              time.sleep(SETTLE)
                           # Streams the program has open by itself, before anything is pressed: what listening and replay add to.
                           r["streams_at_start"] = {"recording": pulse.count("source-outputs"), "playing": pulse.count("sink-inputs")}
                           px = screen.pixels()
@@ -701,18 +802,29 @@ jobs:
                               elif r["export"]["apart_from_no_model_page"] < APART:
                                   r["why"].append("export-looks-like-the-model-page")
                           elif plan == "replay":
-                              seen = None
-                              while time.monotonic() - started < r["window_s"] + SETTLE + REPLAY_LIMIT and p.poll() is None:
-                                  if (pulse.count("sink-inputs") or 0) > (r["streams_at_start"]["playing"] or 0):
-                                      seen = round(time.monotonic() - started)
+                              shot = False
+                              while watch.running() and p.poll() is None and not watch.finished():
+                                  if watch.first is not None and not shot:
                                       px = screen.pixels()
                                       if px:
                                           png(os.path.join(shots, "%s-playing.png" % name), px)
-                                      break
-                                  time.sleep(1)
-                              r["replay_playing_s"] = seen
-                              if seen is None:
+                                      shot = True
+                                  time.sleep(0.25)
+                              px = screen.pixels()
+                              if px:
+                                  png(os.path.join(shots, "%s-end.png" % name), px)
+                              watch.stop()
+                              r["replay"] = watch.summary()
+                              r["replay_playing_s"] = r["replay"]["first_playing_s"]
+                              m = r["replay"]["monitor"]
+                              if r["replay"]["playing_before_launch"] is None:
+                                  r["why"].append("streams-not-read-before-launch")
+                              if r["replay_playing_s"] is None:
                                   r["why"].append("replay-not-heard")
+                              if m["loud_secs"] < HEARD:
+                                  r["why"].append("replay-silent-on-monitor")
+                              elif m["tone_share_median_loud"] < TONE_SHARE:
+                                  r["why"].append("replay-not-the-tone")
                           if p.poll() is None:
                               if not screen.close(win):
                                   r["why"].append("window-takes-no-wm-delete")
@@ -728,6 +840,8 @@ jobs:
                           time.sleep(3)
                           left = pids_of(p.pid, package)
                   finally:
+                      if watch is not None:
+                          watch.stop()
                       pulse.quiet()
                       stop(p)
                       for pid in pids_of(p.pid, package):
@@ -944,7 +1058,7 @@ jobs:
               f.write("b_sound_off %s\n" % pick(r.get("b"), "keep_audio_key", "window_s", "asks", "listened_s", "stopped_in_s", "close_s", "exit", "meetings", "sound_files", "left_behind"))
               f.write("a_sound_kept %s meeting=%s decoded=%s\n" % (pick(r.get("a"), "keep_audio_key", "apart_from_b", "window_s", "asks", "listened_s", "stopped_in_s", "close_s", "exit", "meetings", "sound_files", "left_behind"), (r.get("a") or {}).get("meeting"), (r.get("a") or {}).get("decoded")))
               f.write("a_export %s export=%s\n" % (pick(r.get("a_export"), "window_s", "close_s", "exit", "left_behind"), (r.get("a_export") or {}).get("export")))
-              f.write("a_replay %s\n" % pick(r.get("a_replay"), "window_s", "replay_playing_s", "close_s", "exit", "left_behind"))
+              f.write("a_replay %s replay=%s\n" % (pick(r.get("a_replay"), "window_s", "replay_playing_s", "close_s", "exit", "left_behind"), (r.get("a_replay") or {}).get("replay")))
               f.write("a_after %s\n" % r.get("a_after"))
               if not r.get("ok"):
                   f.write("why=%s\n" % ",".join(r.get("why", [])))
