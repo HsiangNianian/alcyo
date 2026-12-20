@@ -1238,7 +1238,7 @@ impl Workbench {
                 cx.notify();
             }));
         let telling = !ready && self.packs_tell();
-        let pop = (self.packs.details && !ready).then(|| self.packs_popover(cx));
+        let pop = self.packs_popover_up().then(|| self.packs_popover(cx));
         let bubble = (telling && !self.packs.details).then(|| {
             let (names, size) = self.packs_restoring_said();
             div()
@@ -1267,6 +1267,13 @@ impl Workbench {
                 })
                 .into_any_element(),
         )
+    }
+
+    /// Whether the sidebar's popover is drawn, the sidebar being out: asked for, with packs downloading or stopped,
+    /// and not once they have arrived ([`Self::packs_side_row`]).
+    pub(super) fn packs_popover_up(&self) -> bool {
+        let ready = self.packs.ready_at.is_some() && !self.packs.under_way();
+        self.packs.details && !ready && (self.packs.under_way() || self.packs.failed.is_some())
     }
 
     fn packs_popover(&mut self, cx: &mut Context<Self>) -> AnyElement {

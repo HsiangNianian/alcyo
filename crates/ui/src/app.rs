@@ -8814,9 +8814,11 @@ impl Workbench {
         }
         // On the desktop, what is over the page takes its keys first ([`desk_over`]): the new meeting's dialog all of
         // them, Escape as its ×, none reaching the page or a field under it; an open menu (Import on the Meetings page
-        // or the sidebar) Escape alone, which puts it away and leaves the page, its search and selection, as they were.
+        // or the sidebar) Escape alone, which puts it away and leaves the page, its search and selection, as they were;
+        // so the voice packs' popover from the sidebar, while it is drawn.
         let bare = { let m = &event.keystroke.modifiers; !(m.control || m.platform || m.alt || m.shift) };
-        match desk_over(crate::platform::ipad_layout(), self.who_on_top(), self.ipad.menu.is_some(), event.keystroke.key == "escape" && bare) {
+        let packs = self.packs_popover_up() && self.sidebar_shown(window);
+        match desk_over(crate::platform::ipad_layout(), self.who_on_top(), self.ipad.menu.is_some(), packs, event.keystroke.key == "escape" && bare) {
             DeskOver::WhoClose => {
                 self.people.who = None;
                 cx.stop_propagation();
@@ -8829,6 +8831,12 @@ impl Workbench {
             }
             DeskOver::MenuClose => {
                 self.ipad.menu = None;
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
+            DeskOver::PacksClose => {
+                self.packs.details = false;
                 cx.stop_propagation();
                 cx.notify();
                 return;
@@ -11862,18 +11870,22 @@ enum DeskOver {
     WhoHolds,
     /// The open menu is put away, and only it.
     MenuClose,
+    /// The voice packs' popover from the sidebar is put away, and only it: the page under it stays.
+    PacksClose,
     /// Nothing over the page: the key goes on as ever.
     Nothing,
 }
 
 /// What a key does over the desktop's window (`escape`: Escape with no modifier): the new meeting's dialog, topmost
-/// (`who`), takes every key, Escape closing it; else an open menu takes Escape alone. On the iPad, as it was.
-fn desk_over(ipad: bool, who: bool, menu: bool, escape: bool) -> DeskOver {
-    match (ipad, who, menu, escape) {
+/// (`who`), takes every key, Escape closing it; else an open menu takes Escape alone, else the voice packs' popover
+/// while it is drawn (`packs`). One at a time. On the iPad, as it was.
+fn desk_over(ipad: bool, who: bool, menu: bool, packs: bool, escape: bool) -> DeskOver {
+    match (ipad, who, menu, packs, escape) {
         (true, ..) => DeskOver::Nothing,
-        (false, true, _, true) => DeskOver::WhoClose,
-        (false, true, _, false) => DeskOver::WhoHolds,
-        (false, false, true, true) => DeskOver::MenuClose,
+        (false, true, _, _, true) => DeskOver::WhoClose,
+        (false, true, _, _, false) => DeskOver::WhoHolds,
+        (false, false, true, _, true) => DeskOver::MenuClose,
+        (false, false, false, true, true) => DeskOver::PacksClose,
         _ => DeskOver::Nothing,
     }
 }
@@ -17854,15 +17866,31 @@ mod tests {
     #[test]
     fn escape_closes_only_what_is_on_top_of_the_desktop() {
         use super::{desk_over, DeskOver};
-        assert_eq!(desk_over(false, false, true, true), DeskOver::MenuClose, "the menu, and the page stays");
-        assert_eq!(desk_over(false, false, false, true), DeskOver::Nothing, "the next Escape as before");
-        assert_eq!(desk_over(false, false, true, false), DeskOver::Nothing, "other keys, a modified Escape too");
-        assert_eq!(desk_over(false, true, false, true), DeskOver::WhoClose, "Escape as the dialog's ×");
-        assert_eq!(desk_over(false, true, true, true), DeskOver::WhoClose, "the dialog over a menu left open");
-        assert_eq!(desk_over(false, true, false, false), DeskOver::WhoHolds, "Ctrl+K, Space, letters: kept from the page");
-        for (who, menu, escape) in [(true, false, true), (true, false, false), (false, true, true)] {
-            assert_eq!(desk_over(true, who, menu, escape), DeskOver::Nothing, "the iPad as it was");
+        assert_eq!(desk_over(false, false, true, false, true), DeskOver::MenuClose, "the menu, and the page stays");
+        assert_eq!(desk_over(false, false, false, false, true), DeskOver::Nothing, "the next Escape as before");
+        assert_eq!(desk_over(false, false, true, false, false), DeskOver::Nothing, "other keys, a modified Escape too");
+        assert_eq!(desk_over(false, true, false, false, true), DeskOver::WhoClose, "Escape as the dialog's ×");
+        assert_eq!(desk_over(false, true, true, false, true), DeskOver::WhoClose, "the dialog over a menu left open");
+        assert_eq!(desk_over(false, true, false, false, false), DeskOver::WhoHolds, "Ctrl+K, Space, letters: kept from the page");
+        for (who, menu, packs, escape) in [(true, false, false, true), (true, false, false, false), (false, true, false, true), (false, false, true, true)] {
+            assert_eq!(desk_over(true, who, menu, packs, escape), DeskOver::Nothing, "the iPad as it was");
         }
+    }
+
+    /// Found on a PC: with Settings open, Escape over the voice packs' popover from the sidebar closed Settings and
+    /// left the popover over the board. Escape now puts away the popover alone, Settings staying, and the next one
+    /// goes on as before. A menu or the new meeting's dialog over it goes first; other keys, a modified Escape, a
+    /// popover not drawn (its sidebar away, the packs arrived) and the iPad as they were.
+    #[test]
+    fn escape_puts_away_the_voice_packs_popover_alone() {
+        use super::{desk_over, DeskOver};
+        assert_eq!(desk_over(false, false, false, true, true), DeskOver::PacksClose, "the popover, and the page stays");
+        assert_eq!(desk_over(false, false, false, false, true), DeskOver::Nothing, "the next Escape as before");
+        assert_eq!(desk_over(false, false, false, true, false), DeskOver::Nothing, "other keys, a modified Escape too");
+        assert_eq!(desk_over(false, false, true, true, true), DeskOver::MenuClose, "a menu first, one at a time");
+        assert_eq!(desk_over(false, true, false, true, true), DeskOver::WhoClose, "the dialog first");
+        assert_eq!(desk_over(false, true, false, true, false), DeskOver::WhoHolds, "keys under the dialog kept from it");
+        assert_eq!(desk_over(true, false, false, true, true), DeskOver::Nothing, "the iPad as it was");
     }
 
     /// On a PC, a meeting opened by a click on its title in the Meetings page's list, typed into its search, left
