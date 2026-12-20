@@ -240,6 +240,7 @@ previous-board = 前のボード
 next-board = 次のボード
 new-board = 新しいボード
 back-to-latest = ↓ 最新に戻る
+back-to-reading = 読んでいた所に戻る
 this-seems-to-be-about = 別のページの話のようです。クリックするか、「そこへ移動」と話してください。
 page-n-title = → { $n } ページ · { $title }
 the-talk-moved-on-to = 話題が変わりました。クリックすると専用のボードを作ります。

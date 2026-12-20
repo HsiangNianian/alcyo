@@ -240,6 +240,7 @@ previous-board = Pizarra anterior
 next-board = Pizarra siguiente
 new-board = Nueva pizarra
 back-to-latest = ↓ Volver a lo último
+back-to-reading = Volver a la lectura
 this-seems-to-be-about = Parece tratarse de otra página. Haz clic o di «ve allí».
 page-n-title = → Página { $n } · { $title }
 the-talk-moved-on-to = La conversación pasó a un tema nuevo. Haz clic para darle su propia pizarra.

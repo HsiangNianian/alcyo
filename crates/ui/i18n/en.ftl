@@ -254,6 +254,7 @@ previous-board = Previous board
 next-board = Next board
 new-board = New board
 back-to-latest = ↓ Back to latest
+back-to-reading = Back to reading
 this-seems-to-be-about = This seems to be about another page. Click, or say “go there”.
 page-n-title = → Page { $n } · { $title }
 the-talk-moved-on-to = The talk moved on to a new topic. Click to give it a board of its own.

@@ -240,6 +240,7 @@ previous-board = Vorherige Tafel
 next-board = Nächste Tafel
 new-board = Neue Tafel
 back-to-latest = ↓ Zurück zum Neuesten
+back-to-reading = Zurück zur Lesestelle
 this-seems-to-be-about = Das scheint eine andere Seite zu betreffen. Klicken oder „geh dorthin“ sagen.
 page-n-title = → Seite { $n } · { $title }
 the-talk-moved-on-to = Das Gespräch hat ein neues Thema erreicht. Klicken, um ihm eine eigene Tafel zu geben.

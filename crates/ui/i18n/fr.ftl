@@ -240,6 +240,7 @@ previous-board = Tableau précédent
 next-board = Tableau suivant
 new-board = Nouveau tableau
 back-to-latest = ↓ Retour au plus récent
+back-to-reading = Revenir à la lecture
 this-seems-to-be-about = Cela semble concerner une autre page. Cliquez, ou dites « allons-y ».
 page-n-title = → Page { $n } · { $title }
 the-talk-moved-on-to = La discussion est passée à un nouveau sujet. Cliquez pour lui donner son propre tableau.

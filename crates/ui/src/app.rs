@@ -151,9 +151,14 @@ const TOOLS_H: f32 = 44.0;
 const TOOLS_GAP: f32 = 16.0;
 /// The title bar's height, where the system does not put its own buttons in it.
 const BAR_H: f32 = 40.0;
+/// The window width from which the title bar's commands are named beside their icons.
+const BAR_NAMED_FROM: f32 = 1100.0;
 /// The sidebar's width, and the window width under which it gives its room to the board.
 const SIDEBAR_W: f32 = 236.0;
 const SIDEBAR_FROM: f32 = 900.0;
+/// Under this width a window with the panel beside the board open gives the sidebar's room to the board as well, so the
+/// board is not squeezed between the two (a 990 window kept about 420 for the board); asked for, it comes back.
+const SIDEBAR_WITH_SIDE_FROM: f32 = 1180.0;
 /// The welcome on an empty board: its width, its headline's size, and how long the pen takes over it.
 const WELCOME_W: f32 = 560.0;
 const WELCOME_SIZE: f32 = 34.0;
@@ -408,7 +413,7 @@ fn dock_plan(width: f32, tools: usize, editable: bool) -> Dock {
     const TOOL_NAMED: f32 = 86.0;
     const TOOL_ICON: f32 = 36.0;
     const EDIT: f32 = 12.0 + 3.0 * 36.0;
-    const ZOOM: f32 = 134.0;
+    const ZOOM: f32 = 138.0;
     const PAGE: f32 = 150.0;
     const PAGE_COMPACT: f32 = 92.0;
     let room = width - 2.0 * DOCK_EDGE;
@@ -552,8 +557,33 @@ fn bar_y(node: (f32, f32), height: f32, top: f32, floor: f32) -> f32 {
 const PREPARING_PAGE_AFTER: Duration = Duration::from_secs(5);
 /// How much of the progress bar is estimated, ahead of the part that counts real tokens.
 const ESTIMATED_SHARE: f32 = 0.7;
-/// The width of the panel beside the board: the transcript, the summary and the speakers.
+/// The width of the panel beside the board: the transcript, the summary and the speakers; see [`side_width`].
 const SIDE_W: f32 = 340.0;
+
+/// The panel beside the board, for a window `window_w` wide: narrower in a small window, so the board keeps its room,
+/// and wider in a large one, so lines of the transcript are not cut short.
+fn side_width(window_w: f32) -> f32 {
+    if window_w < 1100.0 {
+        300.0
+    } else if window_w >= 1600.0 {
+        380.0
+    } else {
+        SIDE_W
+    }
+}
+
+/// Whether the desktop's sidebar is out in a window `window_w` wide: put away by choice (`hidden`, remembered), or for
+/// the board's room in a narrow window, or in a middling one while the panel beside the board is open (`side_open`), in
+/// both of which it is out only when asked for here (`asked`, not remembered).
+fn sidebar_out(window_w: f32, hidden: bool, side_open: bool, asked: bool) -> bool {
+    if window_w < SIDEBAR_FROM || (side_open && !hidden && window_w < SIDEBAR_WITH_SIDE_FROM) {
+        asked
+    } else {
+        !hidden
+    }
+}
+/// The room either side of a line of the transcript, and of what is beside the board, on the desktop.
+const LINE_PAD: f32 = 16.0;
 const JUMP_SHOWN: Duration = Duration::from_millis(2500);
 const JUMP_SCROLLING: Duration = Duration::from_millis(300);
 /// A heard line is typed in a few characters at a time, as the web demo does.
@@ -929,6 +959,8 @@ struct Ink {
     circle_round: u64,
     /// The user asked for the whole board (Fit): it is fitted however small, until they move the view.
     overview: bool,
+    /// The view the whole board was asked from, to go back to reading there ([`Ink::resume_reading`]).
+    resume: Option<View>,
     /// A meeting was just opened and not yet shown: once the canvas has its size, a long board is read where it was
     /// last written ([`Ink::read_opened`]).
     opened: bool,
@@ -1119,6 +1151,19 @@ fn latest_view(auto_reads: bool, fit_k: f32, changed: Option<&Changed>, free: [f
     }
     let (area, end) = focus(changed?, free)?;
     Some(reading_view(area, free, READING_ZOOM, end))
+}
+
+/// Where a board opened from its file is first shown when no one is talking on it: whole when it reads whole (at
+/// [`READABLE_ZOOM`] or more), else from its start, as a page is read: its first column at the top left, at the scale its
+/// whole width fits when that reads, else at [`READING_ZOOM`]. Not from where it was last written, at the bottom right
+/// with the first column cut off. `area` is all of the board.
+fn opening_view(area: Area, fit_k: f32, free: [f32; 4]) -> Option<View> {
+    if fit_k >= READABLE_ZOOM {
+        return None;
+    }
+    let across = (free[2] - 2.0 * READING_MARGIN) / (area[2] - area[0]).max(1.0);
+    let k = if across >= READABLE_ZOOM { across.min(1.0) } else { READING_ZOOM };
+    Some(reading_view(area, free, k, false))
 }
 
 /// Whether the board offers its way back to the latest: when the view was moved off the board's ink (`away`), or when
@@ -1754,6 +1799,7 @@ impl Ink {
         self.view = None;
         self.reading = false;
         self.overview = false;
+        self.resume = None;
         self.opened = true;
         // What was found on the board before is not looked for on this one.
         self.sought = None;
@@ -1893,10 +1939,12 @@ impl Ink {
         self.view = view;
     }
 
-    /// A meeting just opened, its canvas now sized: a long board (whole below [`READABLE_ZOOM`]) is read where it was
-    /// last written rather than shown whole at 7% (a 40-minute meeting, 273 nodes, 2026-12-18). Not once the view was
-    /// moved or the whole board asked for, nor in a replay, on an imported page or on the iPad ([`Ink::auto_reads`]).
-    fn read_opened(&mut self) {
+    /// A meeting just opened, its canvas now sized: a long board (whole below [`READABLE_ZOOM`]) is not shown whole at 7%
+    /// (a 40-minute meeting, 273 nodes, 2026-12-18). While someone talks (`live`) it is read where it was last written;
+    /// otherwise from its start ([`opening_view`]), and what was last written stays the way back to the latest. Not once
+    /// the view was moved or the whole board asked for, nor in a replay, on an imported page or on the iPad
+    /// ([`Ink::auto_reads`]).
+    fn read_opened(&mut self, live: bool) {
         if !self.opened || f32::from(self.canvas.size.width) < 1.0 || f32::from(self.canvas.size.height) < 1.0 {
             return;
         }
@@ -1905,7 +1953,12 @@ impl Ink {
             return;
         }
         let newest = self.graph.as_ref().and_then(|g| newest_area(g, &self.targets));
-        self.view = latest_view(self.auto_reads(), self.fit().k, newest.as_ref(), self.free());
+        let e = &self.extent;
+        self.view = if live || e.x1 <= e.x0 || e.y1 <= e.y0 {
+            latest_view(self.auto_reads(), self.fit().k, newest.as_ref(), self.free())
+        } else {
+            opening_view([e.x0 as f32, e.y0 as f32, e.x1 as f32, e.y1 as f32], self.fit().k, self.free()).filter(|_| self.auto_reads())
+        };
         self.changed = newest;
     }
 
@@ -2031,13 +2084,34 @@ impl Ink {
         self.zoomed_at = Instant::now();
     }
 
-    /// The whole board, however small, until the user moves the view (Fit, Ctrl+0).
+    /// The whole board, however small, until the user moves the view (Fit, Ctrl+0). The view it was asked from is kept
+    /// to go back to ([`Ink::resume_reading`]).
     fn show_whole(&mut self) {
+        if let Some(view) = self.view {
+            self.resume = Some(view);
+        }
         self.glide_from_here();
         self.reading = false;
         self.overview = true;
         self.view = None;
         self.zoomed_at = Instant::now();
+    }
+
+    /// The view to go back to reading at, while the whole board is shown as asked: none once the view was moved.
+    fn resumable(&self) -> Option<View> {
+        self.resume.filter(|_| self.overview && self.view.is_none())
+    }
+
+    /// Back to the view the whole board was asked from, as if moved there by hand: new ink does not take it away at once.
+    fn resume_reading(&mut self) {
+        let Some(view) = self.resumable() else { return };
+        self.glide_from_here();
+        self.view = Some(view);
+        self.resume = None;
+        self.overview = false;
+        self.reading = true;
+        self.zoomed_at = Instant::now();
+        self.touched = Instant::now();
     }
 
     /// The board area visible now.
@@ -8659,6 +8733,11 @@ impl Workbench {
             Action::Tidy if self.editable() => self.tidy(cx),
             Action::ZoomIn => self.zoom_by(ZOOM_STEP, cx),
             Action::ZoomOut => self.zoom_by(1.0 / ZOOM_STEP, cx),
+            // Asked again over the whole board it showed, Fit goes back to where it was asked from (the desktop).
+            Action::Fit if !crate::platform::ipad_layout() && self.ink.borrow().resumable().is_some() => {
+                self.ink.borrow_mut().resume_reading();
+                cx.notify();
+            }
             Action::Fit => self.fit_board(cx),
             Action::Map => self.toggle_map(cx),
             Action::Replay => self.start_replay(window, cx),
@@ -8834,14 +8913,21 @@ impl Workbench {
         if crate::platform::ipad_layout() {
             return self.ipad_sidebar_shown();
         }
-        if f32::from(window.viewport_size().width) >= SIDEBAR_FROM { !self.form.saved.sidebar_hidden } else { self.sidebar_narrow }
+        sidebar_out(f32::from(window.viewport_size().width), self.form.saved.sidebar_hidden, self.sidebar_crowds(), self.sidebar_narrow)
+    }
+
+    /// Whether the sidebar would crowd the board: the panel beside the board is open over a meeting.
+    fn sidebar_crowds(&self) -> bool {
+        self.panel.beside_board() && self.side_shown()
     }
 
     /// Put the sidebar away or bring it back. In a window with room for it, the choice is remembered.
     fn toggle_sidebar(&mut self, window: &Window, cx: &mut Context<Self>) {
         if crate::platform::ipad_layout() {
             self.ipad_toggle_sidebar();
-        } else if f32::from(window.viewport_size().width) >= SIDEBAR_FROM {
+        } else if f32::from(window.viewport_size().width) >= SIDEBAR_FROM
+            && !(self.sidebar_crowds() && !self.form.saved.sidebar_hidden && f32::from(window.viewport_size().width) < SIDEBAR_WITH_SIDE_FROM)
+        {
             self.form.saved.sidebar_hidden = !self.form.saved.sidebar_hidden;
             if let Err(e) = self.form.saved.save() {
                 self.form.note = Some(format!("{e:#}"));
@@ -12345,7 +12431,7 @@ impl Workbench {
                         b.canvas = bounds;
                         b.dpr = window.scale_factor();
                         b.land_found();
-                        b.read_opened();
+                        b.read_opened(listening);
                         let started = Instant::now();
                         let uploads_before = b.base.uploads() + b.detail.as_ref().map_or(0, |(t, _)| t.uploads());
                         // Before the first stroke: a big board must not start at full resolution.
@@ -13044,9 +13130,15 @@ impl Workbench {
                 let failed = matches!(self.save, SaveState::Failed(_));
                 d.child(chip(save_label, if failed { pal().danger } else { pal().faint }, false))
             });
-        // A command in the title bar, by name: there are few enough of them to say what they are.
+        // A command in the title bar, by name: there are few enough of them to say what they are. In a narrow window
+        // they are said by their icons and tips, so the meeting's name and how it stands keep their room.
+        let bar_compact = f32::from(window.viewport_size().width) < BAR_NAMED_FROM;
         let bar_button = |id: &'static str, icon_name: &'static str, label: &'static str| {
-            Quiet::new(id).icon(icon_name, 14.).label(label)
+            if bar_compact {
+                Quiet::new(id).icon(icon_name, 14.).square(px(28.)).tooltip(label)
+            } else {
+                Quiet::new(id).icon(icon_name, 14.).label(label)
+            }
         };
         let open_side = div()
             .flex()
@@ -13365,7 +13457,10 @@ impl Workbench {
                 })
         });
         let map_on = !self.form.saved.minimap_hidden;
-        // How far the board is zoomed, at its lower corner; the figure itself fits the board again.
+        // The whole board shown as asked, with a view to go back to: the way back is said in words beside the zoom.
+        let resumable = self.ink.borrow().resumable().is_some();
+        // How far the board is zoomed, at its lower corner. The figure is a button that shows what it does: it fits the
+        // board, and once it has, it is held down and goes back to where the board was being read.
         let zoom_tools = float()
             .id("zoom-tools")
             .h(px(32.))
@@ -13374,19 +13469,31 @@ impl Workbench {
             .child(
                 div()
                     .id("zoom")
-                    .w(px(44.))
+                    .w(px(48.))
+                    .h(px(24.))
                     .flex()
+                    .items_center()
                     .justify_center()
+                    .gap(px(3.))
+                    .rounded(px(2.))
                     .cursor_pointer()
                     .font_family(theme::MONO)
                     .text_meta()
-                    .text_color(rgb(pal().muted))
-                    .hover(|d| d.text_color(rgb(pal().text)))
+                    .map(|d| if resumable { d.bg(rgb(pal().selected)).text_color(rgb(pal().text)) } else { d.text_color(rgb(pal().muted)) })
+                    .hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
                     .tooltip({
-                        let tip = self.keys.tip(Action::Fit, t("fit-the-board"));
+                        let tip = self.keys.tip(Action::Fit, if resumable { t("back-to-reading") } else { t("fit-the-board") });
                         move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
                     })
-                    .on_click(cx.listener(|this, _, _, cx| this.fit_board(cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if resumable {
+                            this.ink.borrow_mut().resume_reading();
+                            cx.notify();
+                        } else {
+                            this.fit_board(cx);
+                        }
+                    }))
+                    .child(icon("size").size(px(9.)).flex_none())
                     .child(format!("{:.0}%", zoom * 100.0)),
             )
             .child(icon_button("zoom-in", "plus", self.keys.tip(Action::ZoomIn, t("zoom-in"))).on_click(cx.listener(|this, _, _, cx| this.zoom_by(ZOOM_STEP, cx))))
@@ -13413,13 +13520,25 @@ impl Workbench {
         let offers_latest = away && self.replay.is_none();
         let page_offer = self.page_hint.clone().filter(|_| self.replay.is_none());
         let topic_offer = self.topic_hint.clone().filter(|_| self.replay.is_none() && self.editable());
-        let offering = offers_latest || page_offer.is_some() || topic_offer.is_some();
+        let offers_resume = resumable && self.replay.is_none();
+        let offering = offers_latest || offers_resume || page_offer.is_some() || topic_offer.is_some();
         let offers = div()
             .id("offers")
             .occlude()
             .flex()
             .items_center()
             .gap_2()
+            // The whole board asked for over a view being read: the way back to it, said, as well as by the figure.
+            .when(offers_resume, |d| {
+                let back = self.ink.clone();
+                d.child(offer("resume", pal().text).tooltip({
+                    let tip = self.keys.tip(Action::Fit, t("back-to-reading"));
+                    move |window, cx| Tooltip::new(tip.clone()).build(window, cx)
+                }).child(t("back-to-reading")).on_click(cx.listener(move |_, _, _, cx| {
+                    back.borrow_mut().resume_reading();
+                    cx.notify();
+                })))
+            })
             .when(offers_latest, |d| {
                 let back = self.ink.clone();
                 d.child(offer("latest", pal().text).child(t("back-to-latest")).on_click(cx.listener(move |_, _, _, cx| {
@@ -13535,6 +13654,9 @@ impl Workbench {
                         .flex()
                         .flex_col()
                         .gap_4()
+                        // The list lays its rows out edge to edge, whatever padding it has at the sides: each row keeps
+                        // its own, so no badge touches the border and no word the edge.
+                        .when(!ipad, |d| d.px(px(LINE_PAD)))
                         .when(shown_lines > 0 && (lasso.is_some() || draft.is_some()), |d| d.pt_4())
                         .when_some(lasso, |d, row| d.child(row))
                         .when_some(draft, |d, draft| {
@@ -13707,12 +13829,12 @@ impl Workbench {
                 } else {
                     row.into_any_element()
                 };
-                div().pt(px(if same_as_before { 6. } else if before.is_some() { 16. } else { 0. })).child(row).into_any_element()
+                div().pt(px(if same_as_before { 6. } else if before.is_some() { 16. } else { 0. })).when(!ipad, |d| d.px(px(LINE_PAD))).child(row).into_any_element()
             }).unwrap_or_else(|_| div().into_any_element())
         })
         .min_h_0()
         .flex_1()
-        .map(|d| if ipad { d.px(px(18.)).pt(px(6.)).pb(px(12.)) } else { d.p_4() });
+        .map(|d| if ipad { d.px(px(18.)).pt(px(6.)).pb(px(12.)) } else { d.py(px(LINE_PAD)) });
         // On the desktop, what the iPad's card bar and select bar show while a line is edited or lines are picked.
         let edit_header = if ipad { None } else { self.ipad_edit_header(cx) };
         let select_bar = if ipad { None } else { self.ipad_select_bar(cx) };
@@ -13788,7 +13910,7 @@ impl Workbench {
         let has_topics = self.live.graph.nodes.iter().any(|n| n.kind == Kind::Topic);
         // The Meetings page's column, from the width it has beside the sidebar and the side panel: how many template
         // cards a row holds, and whether a meeting's row is compact.
-        let library_page_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if self.side_shown() { SIDE_W } else { 0. };
+        let library_page_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if self.side_shown() { side_width(f32::from(window.viewport_size().width)) } else { 0. };
         let library_col = library_column(library_page_w);
         let template_cols = template_columns(library_col, templates().len() + self.form.saved.templates.len());
         let compact_rows = library_compact(library_col);
@@ -14925,7 +15047,7 @@ impl Workbench {
         let needs_pack = self.packs_missing();
         // The board's own width, the window less the panes beside it: on a board too narrow for the welcome's words
         // (720 x 480 with both panes, tinyfix37-meeting-720.png) the line saying why is left out, its link kept.
-        let board_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if side_shown { SIDE_W } else { 0. };
+        let board_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if side_shown { side_width(f32::from(window.viewport_size().width)) } else { 0. };
         let pack_words = ipad || (board_w * 0.92).min(WELCOME_W) >= 220.;
         // On the iPad, what fits the band it is laid in (ipad.rs): short, the shortcuts go first, then the drop line.
         let (keys_row, drop_row) = if ipad {
@@ -15411,6 +15533,7 @@ impl Workbench {
                         .child(side(true).when_some(page_tools.filter(|_| dock.pages), |d, tools| d.child(tools))),
                 )
             });
+        let side_w = side_width(f32::from(window.viewport_size().width));
         let side_tabs = [
             (Panel::Transcript, "tab-transcript", t("transcript-2"), 0),
             (Panel::Summary, "tab-summary", t("summary-2"), 0),
@@ -15421,7 +15544,7 @@ impl Workbench {
         let side = div()
             .id("side")
             .occlude()
-            .w(px(SIDE_W))
+            .w(px(side_w))
             .flex_none()
             .h_full()
             .flex()
@@ -15450,13 +15573,15 @@ impl Workbench {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .gap(px(theme::space::S))
+                            .gap(px(6.))
+                            .min_w_0()
                             .cursor_pointer()
                             .text_ui()
-                            .px_1()
-                            .map(|d| if on { d.text_color(rgb(pal().text)).font_weight(gpui_kit::FontWeight::MEDIUM) } else { d.text_color(rgb(pal().muted)).hover(|d| d.text_color(rgb(pal().text))) })
-                            .child(label)
-                            .when(count > 0, |d| d.child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(count.to_string())))
+                            .px_2()
+                            .map(|d| if on { d.text_color(rgb(pal().text)).font_weight(gpui_kit::FontWeight::SEMIBOLD) } else { d.text_color(rgb(pal().muted)).hover(|d| d.text_color(rgb(pal().text))) })
+                            // A long name (Zusammenfassung) is cut short in a narrow panel, the count beside it kept.
+                            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(label))
+                            .when(count > 0, |d| d.child(div().flex_none().font_family(theme::MONO).text_meta().font_weight(gpui_kit::FontWeight::NORMAL).text_color(rgb(pal().faint)).child(count.to_string())))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.panel = panel;
                                 this.transcript_open = true;
@@ -15479,7 +15604,9 @@ impl Workbench {
                 d.child(transcript).when(editable, |d| {
                     d.child(
                         div()
-                            .p_3()
+                            .px(px(LINE_PAD))
+                            .pt_3()
+                            .pb(px(LINE_PAD))
                             .flex()
                             .flex_col()
                             .gap_2()
@@ -15542,7 +15669,7 @@ impl Workbench {
             .child(main)
             // The panels slide open and shut rather than appearing: each is drawn at its full width inside a
             // frame whose width moves, so its contents do not reflow on the way, and the board follows the room.
-            .child(div().flex_none().h_full().overflow_hidden().flex().justify_end().child(side).with_spring("side-slide", SpringAnimation::new(motion::GLIDE).to(if side_shown { SIDE_W } else { 0. }), |d, w| d.w(px(w.max(0.))).opacity((w / SIDE_W).clamp(0., 1.))))
+            .child(div().flex_none().h_full().overflow_hidden().flex().justify_end().child(side).with_spring("side-slide", SpringAnimation::new(motion::GLIDE).to(if side_shown { side_w } else { 0. }), |d, w| d.w(px(w.max(0.))).opacity((w / side_w).clamp(0., 1.))))
             .when(self.panel == Panel::Settings, |d| d.child(settings))
             .when_some(overlay.take_if(|_| !in_dialog), |d, page| d.child(page))
             .when_some(preparing_page, |d, page| d.child(page));
@@ -15878,6 +16005,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 circle_round: 0,
                 adding: false,
                 overview: false,
+                resume: None,
                 opened: false,
                 sought: None,
                 replaying: false,
@@ -17666,8 +17794,8 @@ mod tests {
         assert!((end.y + 760.0 / READING_ZOOM - 3000.0) > 0.0 && (end.y + 760.0 / READING_ZOOM - 3000.0) < 50.0, "{end:?}");
     }
 
-    /// A long meeting opened from its file is read where it was last written: the newest nodes by number, wherever
-    /// they were laid out; a board with nothing numbered has no such place.
+    /// A long meeting opened while someone talks is read where it was last written: the newest nodes by number,
+    /// wherever they were laid out; a board with nothing numbered has no such place. Back to the latest goes there too.
     #[test]
     fn an_opened_board_is_read_where_it_was_last_written() {
         use super::{latest_view, newest_area, shows, Rect, READING_ZOOM};
@@ -17685,6 +17813,46 @@ mod tests {
         assert!(shows(v, free, [0.0, 3040.0, 200.0, 3064.0]), "the newest of all, from the end: {v:?}");
         assert_eq!(latest_view(true, 0.8, Some(&newest), free), None, "readable whole: shown whole");
         assert_eq!(newest_area(&Graph::default(), &[]), None);
+    }
+
+    /// A long board opened when no one is talking is read from its start, its first column at the top left, not from
+    /// where it was last written with that column cut off; at the scale its whole width fits when that reads. A board
+    /// readable whole is shown whole.
+    #[test]
+    fn an_opened_board_is_read_from_its_start() {
+        use super::{opening_view, shows, READABLE_ZOOM, READING_MARGIN, READING_ZOOM};
+        let free = [0.0, 0.0, 780.0, 760.0];
+        // Tall and narrow enough to fit across: its width, from the top.
+        let tall = [0.0, 0.0, 700.0, 4000.0];
+        let v = opening_view(tall, 0.18, free).unwrap();
+        assert!(v.k >= READABLE_ZOOM && v.k <= 1.0, "{v:?}");
+        assert!(shows(v, free, [0.0, 0.0, 700.0, 200.0]), "the top, all across: {v:?}");
+        // Wide too: from the top left corner, at the reading scale.
+        let wide = [100.0, 50.0, 3000.0, 2500.0];
+        let v = opening_view(wide, 0.2, free).unwrap();
+        assert_eq!(v.k, READING_ZOOM);
+        assert!((v.x - (100.0 - READING_MARGIN / READING_ZOOM)).abs() < 1e-3 && (v.y - (50.0 - READING_MARGIN / READING_ZOOM)).abs() < 1e-3, "{v:?}");
+        assert_eq!(opening_view(wide, 0.8, free), None, "readable whole: shown whole");
+    }
+
+    /// The panel beside the board is narrower in a small window and wider in a large one; the sidebar gives its room to
+    /// the board in a middling window while that panel is open, unless asked for, and stays put away when put away.
+    #[test]
+    fn the_board_keeps_its_room_between_the_panels() {
+        use super::{side_width, sidebar_out, SIDE_W};
+        assert!(side_width(990.0) < SIDE_W && side_width(1280.0) == SIDE_W && side_width(1920.0) > SIDE_W);
+        // Out by default where there is room, whatever is beside the board.
+        assert!(sidebar_out(1440.0, false, true, false));
+        assert!(sidebar_out(1000.0, false, false, false), "nothing beside the board: room enough");
+        // Middling, with the panel open: away until asked for.
+        assert!(!sidebar_out(1000.0, false, true, false));
+        assert!(sidebar_out(1000.0, false, true, true), "asked for, it is out");
+        // Put away by choice: away everywhere.
+        assert!(!sidebar_out(1440.0, true, false, false) && !sidebar_out(1000.0, true, true, false));
+        // Narrow: as it was, only when asked for.
+        assert!(!sidebar_out(880.0, false, false, false) && sidebar_out(880.0, true, false, true));
+        // What is left for the board at 990 with the panel open is more than with both out.
+        assert!(990.0 - side_width(990.0) >= 640.0);
     }
 
     /// Back to the latest from a zoomed-in view on a long board: what was last written, readably, at once, not the whole

@@ -240,6 +240,7 @@ previous-board = Lavagna precedente
 next-board = Lavagna successiva
 new-board = Nuova lavagna
 back-to-latest = ↓ Torna all'ultimo
+back-to-reading = Torna alla lettura
 this-seems-to-be-about = Sembra che si parli di un'altra pagina. Fai clic, oppure di' “vai lì”.
 page-n-title = → Pagina { $n } · { $title }
 the-talk-moved-on-to = La discussione è passata a un nuovo argomento. Fai clic per dargli una lavagna tutta sua.

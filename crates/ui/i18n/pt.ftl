@@ -240,6 +240,7 @@ previous-board = Quadro anterior
 next-board = Próximo quadro
 new-board = Novo quadro
 back-to-latest = ↓ Voltar ao mais recente
+back-to-reading = Voltar à leitura
 this-seems-to-be-about = Parece tratar de outra página. Clique ou diga “vá para lá”.
 page-n-title = → Página { $n } · { $title }
 the-talk-moved-on-to = A conversa mudou para um novo tópico. Clique para dar a ele um quadro próprio.

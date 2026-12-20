@@ -270,6 +270,7 @@ previous-board = 上一張板
 next-board = 下一張板
 new-board = 新增一張板
 back-to-latest = ↓ 回到最新
+back-to-reading = 回到閱讀處
 this-seems-to-be-about = 剛才說的像是另一頁的內容。點一下，或說「跳過去」。
 page-n-title = → 第 { $n } 頁 · { $title }
 the-talk-moved-on-to = 討論換到了新話題。點一下，把它移到新的一張板上。

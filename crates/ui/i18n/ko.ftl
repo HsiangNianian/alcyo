@@ -240,6 +240,7 @@ previous-board = 이전 보드
 next-board = 다음 보드
 new-board = 새 보드
 back-to-latest = ↓ 최신으로 돌아가기
+back-to-reading = 읽던 곳으로
 this-seems-to-be-about = 다른 페이지에 관한 이야기 같습니다. 클릭하거나 “거기로 가” 라고 말하세요.
 page-n-title = → { $n }페이지 · { $title }
 the-talk-moved-on-to = 대화가 새 주제로 넘어갔습니다. 클릭하면 별도의 보드로 만듭니다.
