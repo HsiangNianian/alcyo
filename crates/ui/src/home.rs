@@ -1357,10 +1357,7 @@ impl Workbench {
         let detail = match () {
             _ if self.import_badge(&e.id).is_some() => self.import_badge(&e.id),
             // Failed, first, as the desktop's list says it: the file's name is the title already.
-            _ if import_failed => Some(match recording["error"].as_str().map(str::trim).filter(|e| !e.is_empty()) {
-                Some(error) => ta!("lib-import-failed-why", error = super::import_ui::import_error_shown(error)),
-                None => crate::i18n::t("lib-import-failed").to_string(),
-            }),
+            _ if import_failed => Some(failed_import_line(recording["error"].as_str())),
             _ if imported => Some(if recording["state"] == "later" { ta!("imp-sub-later", n = e.speakers.len()) } else { ta!("imp-sub-done", n = e.speakers.len()) }),
             _ if e.open && pages > 1 => Some(ta!("home-board-of", page = page + 1, pages = pages)),
             _ if meta.imported.is_some() => Some(ta!("home-imported-pages", n = meta.imported.unwrap_or(1))),
@@ -1769,8 +1766,33 @@ impl Workbench {
     }
 }
 
+/// A card's line for an import that failed as a whole, from the error as kept. A recording that could not be read is
+/// said short, the failure and what to try in one line a narrow card shows whole; any other as the desktop's list says
+/// it, "Import failed" first.
+fn failed_import_line(error: Option<&str>) -> String {
+    match error.map(str::trim).filter(|e| !e.is_empty()) {
+        Some(error) if super::import_ui::unreadable_recording(error) => crate::i18n::t("home-import-unreadable").to_string(),
+        Some(error) => ta!("lib-import-failed-why", error = super::import_ui::import_error_shown(error)),
+        None => crate::i18n::t("lib-import-failed").to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    /// A recording that could not be read is said short on a card, whole; any other failure, or none given, as before.
+    #[test]
+    fn a_card_says_an_unreadable_recording_short() {
+        use super::failed_import_line;
+        let short = crate::i18n::t("home-import-unreadable");
+        assert_eq!(failed_import_line(Some("reading the recording's format: unsupported feature: core (probe): no suitable format reader found")), short);
+        assert_eq!(failed_import_line(Some(" no sound in the file ")), short);
+        let other = "opening /tmp/a.wav: No such file or directory (os error 2)";
+        assert_eq!(failed_import_line(Some(other)), crate::ta!("lib-import-failed-why", error = other.to_string()));
+        assert_eq!(failed_import_line(Some("no sound in the filename")), crate::ta!("lib-import-failed-why", error = "no sound in the filename".to_string()));
+        assert_eq!(failed_import_line(None), crate::i18n::t("lib-import-failed"));
+        assert_eq!(failed_import_line(Some("  ")), crate::i18n::t("lib-import-failed"));
+    }
+
     use super::*;
 
     #[test]

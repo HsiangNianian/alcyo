@@ -223,6 +223,19 @@ fn line_text_in(language: usize, line: &serde_json::Value) -> String {
     format(language, &id, Some(&fluent_args(&args))).or_else(|| format(ENGLISH, &id, Some(&fluent_args(&args)))).unwrap_or_else(|| text.to_string())
 }
 
+/// A mark's name in the language shown, as the mark buttons and a circle's preview say it. The board keeps a mark by
+/// its name in Chinese (划掉), and earlier versions in English too; a mark this does not know keeps its name.
+pub fn mark_name(mark: &str) -> String {
+    mark_name_in(current(), mark)
+}
+
+fn mark_name_in(language: usize, mark: &str) -> String {
+    let Some((key, ..)) = MARK_NAMES.iter().find(|(key, en, zh)| [*key, *en, *zh].contains(&mark)) else { return mark.to_string() };
+    let mut args = FluentArgs::new();
+    args.set("mark", *key);
+    message_in(language, "mark-name", Some(&args))
+}
+
 /// The notes a meeting can hold, so ones written as plain text by earlier versions are read again.
 const NOTES: [&str; 8] = ["note-board-forked", "note-new-board", "note-moved-to-new-board", "note-imported-image", "note-imported-image-capped", "note-imported-pdf", "note-mark-added", "note-mark-removed"];
 /// Each mark's key, by its name in the earlier app's English and Chinese.
@@ -341,6 +354,26 @@ mod tests {
         }
     }
 
+    /// Each language tells the five marks apart, whether the board keeps one in Chinese or English or by its key;
+    /// one not known keeps its name. (In English a circle's preview once said 划掉.)
+    #[test]
+    fn every_mark_is_named_in_every_language() {
+        for (language, (code, _)) in LANGUAGES.iter().enumerate() {
+            let names: BTreeSet<String> = MARK_NAMES.iter().map(|(key, ..)| mark_name_in(language, key)).collect();
+            assert_eq!(names.len(), MARK_NAMES.len(), "{code}: {names:?}");
+            for (key, en, zh) in MARK_NAMES {
+                let name = mark_name_in(language, key);
+                assert_eq!((mark_name_in(language, en), mark_name_in(language, zh)), (name.clone(), name.clone()), "{code}: {key}");
+            }
+            assert_eq!(mark_name_in(language, "波浪线"), "波浪线", "{code}");
+        }
+        let name = |code: &str, mark: &str| mark_name_in(LANGUAGES.iter().position(|(c, _)| *c == code).unwrap(), mark);
+        assert_eq!(name("en", "划掉"), "Strike");
+        assert_eq!(name("zh-Hans", "Strike"), "划掉");
+        assert_eq!(name("ja", "star"), "星印");
+        assert_eq!(name("de", "高亮"), "Hervorheben");
+    }
+
     #[test]
     fn every_message_the_code_names_is_in_english() {
         let english = messages(SOURCES[ENGLISH]);
@@ -455,9 +488,11 @@ mod tests {
         let text = |source: &str, id: &str| source.lines().find_map(|l| l.strip_prefix(&format!("{id} = ")).map(str::to_string));
         for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
             assert!(text(source, "import-recording-unreadable").is_some_and(|t| t.contains("WAV")), "{code}");
+            // On an iPad card, short: the failure and WAV in a line a narrow card shows whole.
+            assert!(text(source, "home-import-unreadable").is_some_and(|t| t.contains("WAV") && t.chars().count() <= 30), "{code}: home-import-unreadable");
             assert!(text(source, "imp-failed").is_some_and(|t| t.contains("{ $name }") && t.contains("{ $error }")), "{code}: imp-failed");
             if *code != "en" {
-                for id in ["import-recording-unreadable", "imp-failed"] {
+                for id in ["import-recording-unreadable", "imp-failed", "home-import-unreadable"] {
                     assert_ne!(text(source, id), text(SOURCES[ENGLISH], id), "{code}: {id} is English");
                 }
             }

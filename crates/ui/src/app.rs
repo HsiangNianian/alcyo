@@ -140,8 +140,8 @@ mod fingers;
 #[path = "permission_ui.rs"]
 mod permission_ui;
 
-/// What the board stores, and what each is called on its button.
-const MARKS: [(&str, &str); 5] = [("划掉", "Strike"), ("圈出", "Circle"), ("下划线", "Underline"), ("星标", "Star"), ("高亮", "Highlight")];
+/// The marks as the board stores them (alcyo_board's own five); each button says its name with `i18n::mark_name`.
+const MARKS: [&str; 5] = ["划掉", "圈出", "下划线", "星标", "高亮"];
 /// How much one press of a zoom key scales the board.
 const ZOOM_STEP: f32 = 1.25;
 /// Remote services filled in with one click: name, address, model and the API each speaks.
@@ -11199,51 +11199,78 @@ impl Workbench {
                             .on_click(move |_, _, _| crate::platform::share_file(&shared)),
                     )
             }
+            // Under the title, above the formats: its words scroll on their own past a few lines (a long path, a long
+            // error), so neither they nor the button push the formats out of the dialog.
             Exported::Saved { path, text_left_out } => {
                 let shown = path.clone();
                 div()
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(div().text_small().child(ta!("saved-to-path", path = path.display().to_string())))
-                    .when(*text_left_out, |d| {
-                        d.child(div().text_small().text_color(rgb(pal().warning)).child(t("no-usable-font-was-found")))
-                    })
+                    .child(
+                        div()
+                            .id("export-saved")
+                            .max_h(px(EXPORT_RESULT_MAX))
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_small().child(ta!("saved-to-path", path = path.display().to_string())))
+                            .when(*text_left_out, |d| d.child(div().text_small().text_color(rgb(pal().warning)).child(t("no-usable-font-was-found")))),
+                    )
                     .child(button("reveal-export", t("show-in-folder")).on_click(cx.listener(move |_, _, _, cx| cx.reveal_path(&shown))))
             }
-            Exported::Failed(error) => div().text_small().text_color(rgb(pal().danger)).child(crate::ta!("could-not-export", error = format!("{error}"))),
+            Exported::Failed(error) => div().child(
+                div()
+                    .id("export-failed")
+                    .max_h(px(EXPORT_RESULT_MAX))
+                    .overflow_y_scroll()
+                    .text_small()
+                    .text_color(rgb(pal().danger))
+                    .child(crate::ta!("could-not-export", error = format!("{error}"))),
+            ),
         });
         div()
             .id("export-panel")
             .flex_1()
-            .overflow_y_scroll()
+            .min_h_0()
             .flex()
             .flex_col()
             .gap_2()
-            // Sound kept with a command said over a circle marked in it: before any format, as an older version may have
-            // left the command in it.
-            .when(self.live.sound_may_hold_commands(), |d| {
-                d.child(div().id("export-circle-voice").px_3().py_2().rounded(px(4.)).border_1().border_color(rgb(pal().warning)).text_small().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(rgb(pal().warning)).child(t("export-circle-voice-warning")))
-            })
-            .when(self.live.read_only == Some(ViewOnly::ImportedContent), |d| {
-                d.child(div().text_small().text_color(rgb(pal().warning)).child(t("free-edit-content-is-not")))
-            })
-            .children(rows)
-            .when_some(result, |d, result| d.child(result))
-            // For testing: what a developer needs to see what happened in this meeting (#360).
+            .when_some(result, |d, result| d.child(result.flex_none()))
             .child(
                 div()
-                    .id("export-diagnostics")
+                    .id("export-formats")
+                    .flex_auto()
+                    .min_h(px(EXPORT_FORMATS_MIN))
+                    .overflow_y_scroll()
                     .flex()
-                    .items_start()
-                    .justify_between()
-                    .gap_3()
-                    .py_2()
-                    .cursor_pointer()
-                    .hover(|d| d.bg(rgb(pal().selected)))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_panel(Panel::Diagnostics, cx)))
-                    .child(div().flex_1().min_w_0().child(div().text_ui().child(t("diag-title"))).child(div().text_small().text_color(rgb(pal().muted)).child(t("diag-row-hint"))))
-                    .child(div().pt(px(2.)).font_family(theme::MONO).text_small().text_color(rgb(pal().faint)).whitespace_nowrap().child(".zip →")),
+                    .flex_col()
+                    .gap_2()
+                    // Sound kept with a command said over a circle marked in it: before any format, as an older version may have
+                    // left the command in it.
+                    .when(self.live.sound_may_hold_commands(), |d| {
+                        d.child(div().id("export-circle-voice").px_3().py_2().rounded(px(4.)).border_1().border_color(rgb(pal().warning)).text_small().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(rgb(pal().warning)).child(t("export-circle-voice-warning")))
+                    })
+                    .when(self.live.read_only == Some(ViewOnly::ImportedContent), |d| {
+                        d.child(div().text_small().text_color(rgb(pal().warning)).child(t("free-edit-content-is-not")))
+                    })
+                    .children(rows)
+                    // For testing: what a developer needs to see what happened in this meeting (#360).
+                    .child(
+                        div()
+                            .id("export-diagnostics")
+                            .flex()
+                            .items_start()
+                            .justify_between()
+                            .gap_3()
+                            .py_2()
+                            .cursor_pointer()
+                            .hover(|d| d.bg(rgb(pal().selected)))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_panel(Panel::Diagnostics, cx)))
+                            .child(div().flex_1().min_w_0().child(div().text_ui().child(t("diag-title"))).child(div().text_small().text_color(rgb(pal().muted)).child(t("diag-row-hint"))))
+                            .child(div().pt(px(2.)).font_family(theme::MONO).text_small().text_color(rgb(pal().faint)).whitespace_nowrap().child(".zip →")),
+                    ),
             )
     }
 
@@ -11588,6 +11615,11 @@ impl Workbench {
 
 /// How long a note may be to stand in the iPad summary's toolbar, whole.
 const SUMMARY_NOTE_FITS: usize = 28;
+
+/// The desktop export dialog: the words of what an export did, under its title, scroll on their own past this height,
+/// so a long path or error leaves the formats room; and the formats keep at least this, about two rows, to export again.
+const EXPORT_RESULT_MAX: f32 = 120.;
+const EXPORT_FORMATS_MIN: f32 = 110.;
 
 /// "Written 19:24" for a summary written today, with its date for one written before.
 fn summary_written_label(at_ms: i64) -> String {
@@ -13518,10 +13550,10 @@ impl Workbench {
                                 }))
                         }))
                     })
-                    .children(MARKS.iter().filter(|_| !editing).map(|(mark, english)| {
+                    .children(MARKS.iter().filter(|_| !editing).map(|mark| {
                         let on = active.iter().any(|m| m == mark);
                         let id = id.clone();
-                        let label = if crate::i18n::chinese() { *mark } else { *english };
+                        let label = crate::i18n::mark_name(mark);
                         div()
                             .id(*mark)
                             .px_2()

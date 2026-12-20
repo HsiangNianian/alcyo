@@ -286,6 +286,7 @@ could-not-be-read-and = 无法读取，文件保持原样：{ $error }
 lib-import-failed = 导入失败
 lib-import-failed-why = 导入失败：{ $error }
 import-recording-unreadable = 读不了这段录音。请检查能否播放，或转成 WAV 再试。
+home-import-unreadable = 读不了录音，试试转为 WAV
 delete-this-pinned-meeting = 删除这场置顶的会议？
 unpin = 取消置顶
 pin-to-the-top = 置顶
@@ -749,6 +750,13 @@ circle-change-added-under = 在「{ $under }」下添加「{ $label }」
 circle-change-removed = 删除「{ $label }」
 circle-change-marked = 给「{ $label }」加上{ $mark }
 circle-change-unmarked = 去掉「{ $label }」的{ $mark }
+mark-name = { $mark ->
+        [strike] 划掉
+        [circle] 圈出
+        [underline] 下划线
+        [star] 星标
+       *[highlight] 高亮
+    }
 circle-change-grouped = 把「{ $label }」放进「{ $group }」
 circle-change-other = 修改「{ $label }」
 ipad-circle-voice = 语音

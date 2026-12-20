@@ -526,8 +526,8 @@ impl Workbench {
             Change::Added { label, under: Some(under), .. } => ta!("circle-change-added-under", label = label.clone(), under = under.clone()),
             Change::Added { label, under: None, .. } => ta!("circle-change-added", label = label.clone()),
             Change::Removed { label } => ta!("circle-change-removed", label = label.clone()),
-            Change::Marked { label, mark } => ta!("circle-change-marked", label = label.clone(), mark = mark.clone()),
-            Change::Unmarked { label, mark } => ta!("circle-change-unmarked", label = label.clone(), mark = mark.clone()),
+            Change::Marked { label, mark } => ta!("circle-change-marked", label = label.clone(), mark = crate::i18n::mark_name(mark)),
+            Change::Unmarked { label, mark } => ta!("circle-change-unmarked", label = label.clone(), mark = crate::i18n::mark_name(mark)),
             Change::Grouped { label, group } => ta!("circle-change-grouped", label = label.clone(), group = group.clone()),
             Change::Icon { label, .. } | Change::Alias { label, .. } | Change::Moved { label, .. } => ta!("circle-change-other", label = label.clone()),
         }
@@ -778,6 +778,21 @@ mod tests {
         let long = "很长的备注".repeat(60);
         let line = said(&Change::Added { kind: Kind::Note, label: long.clone(), under: Some("登录与注册".into()) });
         assert!(line.contains(&long) && line.contains("登录与注册"));
+    }
+
+    /// A mark added or taken away is named in the language shown, not as the board keeps it (划掉); one not known
+    /// keeps its name.
+    #[test]
+    fn a_preview_names_marks_in_the_language_shown() {
+        use alcyo_board::graph::Change;
+        let said = |change: &Change| super::Workbench::change_said(change);
+        let (label, mark) = ("登录与注册".to_string(), "划掉".to_string());
+        let marked = said(&Change::Marked { label: label.clone(), mark: mark.clone() });
+        assert_eq!(marked, crate::ta!("circle-change-marked", label = label.clone(), mark = crate::i18n::mark_name(&mark)));
+        let unmarked = said(&Change::Unmarked { label: label.clone(), mark: mark.clone() });
+        assert_eq!(unmarked, crate::ta!("circle-change-unmarked", label = label.clone(), mark = crate::i18n::mark_name(&mark)));
+        assert!(crate::i18n::chinese() || !marked.contains("划掉") && !unmarked.contains("划掉"), "{marked} {unmarked}");
+        assert!(said(&Change::Marked { label, mark: "波浪线".into() }).contains("波浪线"));
     }
 
     /// A request whose words were said never shows or makes a removal, alone or with anything else; typed, it may.

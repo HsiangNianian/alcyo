@@ -278,6 +278,32 @@ could-not-be-read-and = Konnte nicht gelesen werden, die Datei bleibt unverände
 lib-import-failed = Import fehlgeschlagen
 lib-import-failed-why = Import fehlgeschlagen: { $error }
 import-recording-unreadable = Die Aufnahme lässt sich nicht lesen. Prüfen, ob sie abspielbar ist, oder in WAV umwandeln und erneut versuchen.
+home-import-unreadable = Audio unlesbar · WAV nutzen
+home-search = Gesagtes suchen
+home-all = Alle
+home-with-summary = Mit Zusammenfassung
+home-imported = Importiert
+home-week = Woche { $n }
+home-weeks = Wochen { $from }–{ $to }
+home-mic-ready = iPad-Mikrofon · bereit
+home-new-hint = Die Tafel zeichnet live mit
+home-board-of = Tafel { $page } von { $pages }
+home-minutes = { $n } Min.
+home-imported-pages = importiert, { $n ->
+        [one] { $n } Seite
+       *[other] { $n } Seiten
+    }
+home-pin = Anheften
+home-nothing-here = Noch nichts hier.
+home-nothing-found = Keine Besprechung enthält das im Namen oder im Gesagten.
+home-found-passages = { $n ->
+        [one] { $n } Stelle gefunden
+       *[other] { $n } Stellen gefunden
+    }
+home-word-search = Wörter im Gesagten · { $n ->
+        [one] { $n } Besprechung
+       *[other] { $n } Besprechungen
+    }
 imp-failed = { $name } konnte nicht importiert werden: { $error }
 delete-this-pinned-meeting = Diese angeheftete Besprechung löschen?
 unpin = Lösen
@@ -1039,6 +1065,13 @@ circle-change-added = „{ $label }“ hinzufügen
 circle-change-added-under = „{ $label }“ unter „{ $under }“ hinzufügen
 circle-change-marked = „{ $label }“ markieren: { $mark }
 circle-change-unmarked = Markierung von „{ $label }“ entfernen: { $mark }
+mark-name = { $mark ->
+        [strike] Durchstreichen
+        [circle] Einkreisen
+        [underline] Unterstreichen
+        [star] Stern
+       *[highlight] Hervorheben
+    }
 circle-change-grouped = „{ $label }“ in „{ $group }“ einordnen
 circle-change-other = „{ $label }“ ändern
 ipad-circle-voice = Sprechen

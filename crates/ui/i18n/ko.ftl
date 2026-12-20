@@ -278,6 +278,23 @@ could-not-be-read-and = 읽을 수 없으며 파일은 그대로 둡니다: { $e
 lib-import-failed = 가져오기 실패
 lib-import-failed-why = 가져오기 실패: { $error }
 import-recording-unreadable = 이 녹음을 읽을 수 없습니다. 재생되는지 확인하거나 WAV로 변환해 다시 시도하세요.
+home-import-unreadable = 녹음 읽기 실패 · WAV로 변환
+home-search = 말한 내용 검색
+home-all = 전체
+home-with-summary = 요약 있음
+home-imported = 가져옴
+home-week = { $n }주차
+home-weeks = { $from }–{ $to }주차
+home-mic-ready = iPad 마이크 · 준비됨
+home-new-hint = 말하면 보드에 그려집니다
+home-board-of = 보드 { $page }/{ $pages }
+home-minutes = { $n }분
+home-imported-pages = 가져옴, { $n }페이지
+home-pin = 고정
+home-nothing-here = 아직 회의가 없습니다.
+home-nothing-found = 이름이나 말한 내용에 이 말이 들어간 회의가 없습니다.
+home-found-passages = { $n }곳 찾음
+home-word-search = 단어 검색 · 회의 { $n }개
 imp-failed = { $name }을(를) 가져올 수 없습니다: { $error }
 delete-this-pinned-meeting = 고정된 이 회의를 삭제할까요?
 unpin = 고정 해제
@@ -931,6 +948,13 @@ circle-change-added = “{ $label }” 추가
 circle-change-added-under = “{ $under }” 아래에 “{ $label }” 추가
 circle-change-marked = “{ $label }” 표시: { $mark }
 circle-change-unmarked = “{ $label }” 표시 해제: { $mark }
+mark-name = { $mark ->
+        [strike] 취소선
+        [circle] 동그라미
+        [underline] 밑줄
+        [star] 별표
+       *[highlight] 강조
+    }
 circle-change-grouped = “{ $label }”을(를) “{ $group }”에 넣기
 circle-change-other = “{ $label }” 변경
 ipad-circle-voice = 음성

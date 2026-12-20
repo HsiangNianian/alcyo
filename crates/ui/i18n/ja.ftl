@@ -278,6 +278,23 @@ could-not-be-read-and = 読み込めませんでした。ファイルはその�
 lib-import-failed = インポートに失敗しました
 lib-import-failed-why = インポートに失敗しました：{ $error }
 import-recording-unreadable = この録音を読み込めません。再生できるか確認するか、WAV に変換してもう一度お試しください。
+home-import-unreadable = 読み込めません · WAVで再試行
+home-search = 話したことを検索
+home-all = すべて
+home-with-summary = 要約あり
+home-imported = インポート
+home-week = 第{ $n }週
+home-weeks = 第{ $from }–{ $to }週
+home-mic-ready = iPad マイク · 準備完了
+home-new-hint = 話すとボードに描かれます
+home-board-of = ボード { $page }/{ $pages }
+home-minutes = { $n } 分
+home-imported-pages = インポート、{ $n } ページ
+home-pin = 固定
+home-nothing-here = まだ会議はありません。
+home-nothing-found = 名前にも発言にもこの語を含む会議はありません。
+home-found-passages = { $n } 件見つかりました
+home-word-search = 語句で検索 · 会議 { $n } 件
 imp-failed = { $name } をインポートできませんでした：{ $error }
 delete-this-pinned-meeting = 固定した会議を削除しますか？
 unpin = 固定を解除
@@ -931,6 +948,13 @@ circle-change-added = 「{ $label }」を追加
 circle-change-added-under = 「{ $under }」の下に「{ $label }」を追加
 circle-change-marked = 「{ $label }」に印を付ける：{ $mark }
 circle-change-unmarked = 「{ $label }」の印を外す：{ $mark }
+mark-name = { $mark ->
+        [strike] 取り消し線
+        [circle] 丸囲み
+        [underline] 下線
+        [star] 星印
+       *[highlight] ハイライト
+    }
 circle-change-grouped = 「{ $label }」を「{ $group }」に入れる
 circle-change-other = 「{ $label }」を変更
 ipad-circle-voice = 音声

@@ -278,6 +278,32 @@ could-not-be-read-and = Não foi possível ler, e o arquivo foi deixado como est
 lib-import-failed = Falha ao importar
 lib-import-failed-why = Falha ao importar: { $error }
 import-recording-unreadable = não foi possível ler a gravação. Verifique se ela toca ou converta-a para WAV e tente de novo.
+home-import-unreadable = Áudio ilegível · Tente WAV
+home-search = Buscar nas falas
+home-all = Todas
+home-with-summary = Com resumo
+home-imported = Importadas
+home-week = Semana { $n }
+home-weeks = Semanas { $from }–{ $to }
+home-mic-ready = Mic do iPad · pronto
+home-new-hint = Fale e o quadro desenha
+home-board-of = quadro { $page } de { $pages }
+home-minutes = { $n } min
+home-imported-pages = importado, { $n ->
+        [one] { $n } página
+       *[other] { $n } páginas
+    }
+home-pin = Fixar
+home-nothing-here = Nada aqui ainda.
+home-nothing-found = Nenhuma reunião tem isso no nome ou no que foi dito.
+home-found-passages = { $n ->
+        [one] { $n } trecho encontrado
+       *[other] { $n } trechos encontrados
+    }
+home-word-search = Palavras no que foi dito · { $n ->
+        [one] { $n } reunião
+       *[other] { $n } reuniões
+    }
 imp-failed = Não foi possível importar { $name }: { $error }
 delete-this-pinned-meeting = Excluir esta reunião fixada?
 unpin = Desafixar
@@ -1035,6 +1061,13 @@ circle-change-added = Adicionar “{ $label }”
 circle-change-added-under = Adicionar “{ $label }” sob “{ $under }”
 circle-change-marked = Marcar “{ $label }”: { $mark }
 circle-change-unmarked = Desmarcar “{ $label }”: { $mark }
+mark-name = { $mark ->
+        [strike] Risco
+        [circle] Círculo
+        [underline] Sublinhado
+        [star] Estrela
+       *[highlight] Destaque
+    }
 circle-change-grouped = Colocar “{ $label }” em “{ $group }”
 circle-change-other = Alterar “{ $label }”
 ipad-circle-voice = Voz
