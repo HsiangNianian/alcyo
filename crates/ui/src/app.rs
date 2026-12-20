@@ -8914,6 +8914,19 @@ impl Workbench {
             cx.notify();
             return;
         }
+        // The line being typed, still empty, lets the search's keys through (Ctrl+K, ⌘K, or what they were changed to)
+        // as the board would, the old words chosen to type over: a note just sent leaves it empty and holding the keys.
+        if !self.focus.is_focused(window) && self.keys.action(&pressed) == Some(Action::Search) {
+            let line_held = gpui_kit::Focusable::focus_handle(self.input.read(cx), cx).is_focused(window);
+            let line_empty = self.input.read(cx).value().trim().is_empty();
+            let composing = line_held && self.input.update(cx, |state, cx| state.marked_text_range(window, cx).is_some());
+            let over = self.ipad.menu.is_some() || packs || self.shortcuts_shown || self.replay.is_some() || self.confirm_delete.is_some();
+            if search_from_empty_line(crate::platform::ipad_layout(), pressed.command, line_held, line_empty, composing, over) {
+                self.search_meetings(window, cx);
+                cx.stop_propagation();
+                return;
+            }
+        }
         // Text fields keep their own undo.
         if !self.focus.is_focused(window) {
             return;
@@ -11918,6 +11931,13 @@ fn desk_over(ipad: bool, who: bool, menu: bool, packs: bool, escape: bool) -> De
         (false, false, false, true, true) => DeskOver::PacksClose,
         _ => DeskOver::Nothing,
     }
+}
+
+/// Whether the search's keys, pressed in the line being typed on the desktop, go to the search as from the board: only
+/// with Ctrl or ⌘ held (a search changed to a letter alone types it), while that line holds the keys, is empty and
+/// has nothing being composed, and nothing is over the page. A line begun keeps them, as every other field does.
+fn search_from_empty_line(ipad: bool, command: bool, line_held: bool, line_empty: bool, composing: bool, over: bool) -> bool {
+    !ipad && command && line_held && line_empty && !composing && !over
 }
 
 /// Whether the Meetings page's list shows a meeting of this title for what is typed (`query`, trimmed and in lower
@@ -17929,6 +17949,20 @@ mod tests {
     /// left the popover over the board. Escape now puts away the popover alone, Settings staying, and the next one
     /// goes on as before. A menu or the new meeting's dialog over it goes first; other keys, a modified Escape, a
     /// popover not drawn (its sidebar away, the packs arrived) and the iPad as they were.
+    /// A note sent leaves its line empty with the keys: Ctrl+K (⌘K) goes to the search from there, as from the board.
+    /// Not from a line begun, while composing, for a letter alone, on the iPad, or under a menu or popover.
+    #[test]
+    fn the_search_keys_leave_an_empty_line() {
+        use super::search_from_empty_line;
+        assert!(search_from_empty_line(false, true, true, true, false, false));
+        assert!(!search_from_empty_line(false, true, true, false, false, false), "a line begun keeps its keys");
+        assert!(!search_from_empty_line(false, true, true, true, true, false), "the input method's");
+        assert!(!search_from_empty_line(false, false, true, true, false, false), "a search changed to a letter alone types it");
+        assert!(!search_from_empty_line(false, true, false, true, false, false), "another field has the keys");
+        assert!(!search_from_empty_line(false, true, true, true, false, true), "a menu or popover is over the page");
+        assert!(!search_from_empty_line(true, true, true, true, false, false), "the iPad as it was");
+    }
+
     #[test]
     fn escape_puts_away_the_voice_packs_popover_alone() {
         use super::{desk_over, DeskOver};
