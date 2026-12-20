@@ -158,7 +158,7 @@ const SIDEBAR_W: f32 = 236.0;
 const SIDEBAR_FROM: f32 = 900.0;
 /// Under this width a window with the panel beside the board open gives the sidebar's room to the board as well, so the
 /// board is not squeezed between the two (a 990 window kept about 420 for the board); asked for, it comes back.
-const SIDEBAR_WITH_SIDE_FROM: f32 = 1180.0;
+const SIDEBAR_WITH_SIDE_FROM: f32 = 1200.0;
 /// The welcome on an empty board: its width, its headline's size, and how long the pen takes over it.
 const WELCOME_W: f32 = 560.0;
 const WELCOME_SIZE: f32 = 34.0;
@@ -413,7 +413,7 @@ struct Dock {
 
 /// The fullest dock that fits a board `width` pixels wide, giving way in this order: the tools lose their
 /// names, the zoom goes but for its figure, which fits the whole board and goes back to reading (a long board opened
-/// beside both panels, a laptop's 1180 to 1300 wide, kept none at all), the listen button loses its key, the boards
+/// beside both panels, a laptop's 1200 to 1300 wide, kept none at all), the listen button loses its key, the boards
 /// keep only their number and the new-board button, the figure goes too, undo, redo and tidy go (their keys still
 /// work), the listen button keeps only its dot, and on a board too narrow even for that the boards go. `tools` is how many board tools there are, Circle among
 /// them; without `editable` there is no tool bar at all.
@@ -18000,7 +18000,7 @@ mod tests {
     /// the board in a middling window while that panel is open, unless asked for, and stays put away when put away.
     #[test]
     fn the_board_keeps_its_room_between_the_panels() {
-        use super::{side_width, sidebar_out, sidebar_toggled, SIDE_W};
+        use super::{side_width, sidebar_out, sidebar_toggled, SIDEBAR_FROM, SIDEBAR_WITH_SIDE_FROM, SIDE_W};
         assert!(side_width(990.0) < SIDE_W && side_width(1280.0) == SIDE_W && side_width(1920.0) > SIDE_W);
         // Out by default where there is room, whatever is beside the board.
         assert!(sidebar_out(1440.0, false, true, false));
@@ -18015,14 +18015,14 @@ mod tests {
         // What is left for the board at 990 with the panel open is more than with both out.
         assert!(990.0 - side_width(990.0) >= 640.0);
         // Each click changes what shows, at once, and a second puts it back; squeezed, nothing remembered changes.
-        for w in [880.0, 1024.0, 1100.0, 1179.0, 1180.0, 1280.0, 1440.0] {
+        for w in [880.0, 1024.0, 1100.0, SIDEBAR_WITH_SIDE_FROM - 1.0, SIDEBAR_WITH_SIDE_FROM, 1280.0, 1440.0] {
             for side in [true, false] {
                 for hidden in [true, false] {
                     for asked in [true, false] {
                         let was = sidebar_out(w, hidden, side, asked);
                         let (h1, a1) = sidebar_toggled(w, side, hidden, asked);
                         assert_ne!(sidebar_out(w, h1, side, a1), was, "{w} side {side} hidden {hidden} asked {asked}");
-                        if w < 1180.0 && (side || w < 900.0) {
+                        if w < SIDEBAR_WITH_SIDE_FROM && (side || w < SIDEBAR_FROM) {
                             assert_eq!(h1, hidden, "squeezed at {w}: the remembered choice stays");
                         }
                         assert_eq!(sidebar_toggled(w, side, h1, a1), (hidden, asked), "back again at {w}");
@@ -18347,12 +18347,15 @@ mod tests {
             before = now;
         }
         assert!(dock_plan(300.0, 3, false).zoom || dock_plan(300.0, 3, false).mic == Mic::Full, "without tools the sides have the room");
-        // The whole board is a click away under the boards of common laptops, with both panels out or one: 1024 (the
-        // panel beside, 300), 1180 and 1280 (both, 236 and 340), 1366 (both), and a tool or two.
-        for board in [1024.0 - 300.0, 1180.0 - 236.0 - 340.0, 1280.0 - 236.0 - 340.0, 1366.0 - 236.0 - 340.0, 1440.0 - 236.0 - 340.0] {
-            for tools in [1, 2] {
+        // The whole board is a click away in the windows of common laptops, the panel beside the board open and the
+        // sidebar as it is there by default (out from SIDEBAR_WITH_SIDE_FROM), with one tool, two, or three (a page
+        // imported, with clips): 1024, 1180, 1192, 1200 (the sidebar out again), 1280, 1366 and 1440.
+        use super::{side_width, sidebar_out, SIDEBAR_W, SIDEBAR_WITH_SIDE_FROM};
+        for window in [1024.0, 1180.0, 1192.0, SIDEBAR_WITH_SIDE_FROM, 1280.0, 1366.0, 1440.0] {
+            let board = window - side_width(window) - if sidebar_out(window, false, true, false) { SIDEBAR_W } else { 0.0 };
+            for tools in [1, 2, 3] {
                 let dock = dock_plan(board, tools, true);
-                assert!(dock.zoom || dock.fit, "{board} with {tools}: {dock:?}");
+                assert!(dock.zoom || dock.fit, "{window} ({board} of board) with {tools}: {dock:?}");
                 assert!(!(dock.zoom && dock.fit), "one or the other");
             }
         }
