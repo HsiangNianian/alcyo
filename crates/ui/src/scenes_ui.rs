@@ -347,7 +347,7 @@ impl Workbench {
             .flex()
             .flex_col()
             .items_center()
-            .child(div().mt(px(theme::space::XXL)).w_full().flex().items_center().gap_3().child(rule()).child(div().font_family(theme::MONO).text_meta().text_color(rgb(p.faint)).child(t("scene-this-meeting-is"))).child(rule()))
+            .child(div().mt(px(theme::space::XXL)).w_full().flex().items_center().gap_3().child(rule()).child(div().min_w_0().text_center().font_family(theme::MONO).text_meta().text_color(rgb(p.faint)).child(t("scene-this-meeting-is"))).child(rule()))
             .child(div().mt(px(theme::space::M)).flex().flex_wrap().justify_center().gap(px(6.)).children(Scene::ALL.into_iter().map(|s| {
                 let on = s == chosen;
                 div()
@@ -370,16 +370,19 @@ impl Workbench {
                     .child(short(s))
                     .on_click(cx.listener(move |this, _, _, cx| this.pick_scene(s, cx)))
             })))
+            // As wide as the welcome, its line wrapping in it: as wide as its one line, the centring cut it at both
+            // ends on a narrow board (720 x 480 with the sidebar).
             .child(
                 div()
                     .mt(px(theme::space::S))
+                    .w_full()
                     .flex()
                     .flex_wrap()
                     .justify_center()
                     .gap(px(6.))
                     .text_small()
                     .text_color(rgb(p.muted))
-                    .child(line)
+                    .child(div().min_w_0().max_w_full().text_center().child(line))
                     .when(chosen != Scene::General, |d| {
                         d.child(
                             div()

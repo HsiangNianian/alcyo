@@ -12523,7 +12523,17 @@ impl Workbench {
                             // small window cut it at "Import failed: could not read…". Its words are kept short
                             // (`import_failure`); the row is measured with them.
                             .map(|d| if import_failed_row {
-                                d.items_start().child(div().min_w_0().line_clamp(3).child(detail))
+                                // Cut, it ends in an ellipsis rather than mid-word, and the whole is shown on hover.
+                                let whole = detail.clone();
+                                d.items_start().child(
+                                    div()
+                                        .id(("lib-import-failed", i))
+                                        .min_w_0()
+                                        .line_clamp(3)
+                                        .text_ellipsis()
+                                        .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx))
+                                        .child(detail),
+                                )
                             } else {
                                 d.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(detail))
                             }),
@@ -15699,10 +15709,15 @@ impl Workbench {
                     .text_center()
                     .map(|d| match (import_failed_says.clone(), written) {
                         (Some(why), _) => d.child(
+                            // As wide as the welcome and no wider, its words wrapping in it, centred: with no width
+                            // its own one line's, the centring cut it at both ends on a narrow board (720 x 480 with
+                            // the sidebar, 184 wide).
                             div()
                                 .id("welcome-import-failed")
+                                .w_full()
                                 .max_w(px(420.))
                                 .flex()
+                                .justify_center()
                                 .items_start()
                                 .gap(px(theme::space::S))
                                 .text_ui()
@@ -15770,13 +15785,14 @@ impl Workbench {
                                 .items_center()
                                 .gap_3()
                                 .child(rule())
-                                .child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(t("or-start-from-a-template")))
+                                .child(div().min_w_0().text_center().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(t("or-start-from-a-template")))
                                 .child(rule()),
                         )
                         .child(
                             div().mt(px(theme::space::L)).w_full().flex().flex_wrap().justify_center().gap(px(8.)).children(starts.into_iter().enumerate().map(|(i, (name, topics))| {
                                 let tip = topics.join(" · ");
                                 template_card(("start-from", i), name, &topics, card_w)
+                                    .max_w_full()
                                     .map(|d| welcome_button(d, ipad))
                                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                                     .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(topics.clone(), cx)))
@@ -15786,13 +15802,15 @@ impl Workbench {
                     .when(drop_row, |d| d.child(
                         div()
                             .mt(px(theme::space::XXL))
+                            .w_full()
                             .flex()
+                            .justify_center()
                             .items_center()
                             .gap(px(theme::space::S))
                             .text_small()
                             .text_color(rgb(pal().faint))
                             .child(icon("import").size(px(12.)))
-                            .child(t("drop-a-pdf-or-an")),
+                            .child(div().min_w_0().text_center().child(t("drop-a-pdf-or-an"))),
                     )),
             )
         });
