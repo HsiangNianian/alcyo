@@ -1305,6 +1305,7 @@ ppl-import-instead-dots = Importar una grabación en su lugar…
 ppl-known-number-short = Un número conocido es más fiable.
 ppl-names-more = { $a }, { $b } y { $more } más
 ppl-names-two = { $a } y { $b }
+ppl-no-voice = Sin huella de voz
 ppl-none-saved-desk = Guarda personas en Ajustes › Personas con su voz y sus nombres, y márcalas aquí.
 ppl-none-saved-dot = Aún no hay nadie guardado.
 ppl-open-settings = Abrir Ajustes
@@ -1318,5 +1319,7 @@ ppl-total-bold = { $total ->
        *[other] { $total } personas
     }
 ppl-total-rest = : { $saved } guardadas, { $others } sin guardar
+ppl-voice = Huella de voz
+ppl-voice-rerecord = Huella de voz · volver a grabar
 ppl-who-hint = Marca las personas guardadas: se reconoce su voz y su nombre se escribe bien en la pizarra.
 ppl-who-title = ¿Quién está en esta reunión?

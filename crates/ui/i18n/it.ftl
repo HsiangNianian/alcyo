@@ -1305,6 +1305,7 @@ ppl-import-instead-dots = Importa invece una registrazione…
 ppl-known-number-short = Un numero noto è più affidabile.
 ppl-names-more = { $a }, { $b } e altri { $more }
 ppl-names-two = { $a } e { $b }
+ppl-no-voice = Nessuna impronta vocale
 ppl-none-saved-desk = Salva le persone in Impostazioni › Persone con la loro voce e i loro nomi, poi spuntale qui.
 ppl-none-saved-dot = Ancora nessuno salvato.
 ppl-open-settings = Apri Impostazioni
@@ -1318,5 +1319,7 @@ ppl-total-bold = { $total ->
        *[other] { $total } persone
     }
 ppl-total-rest = : { $saved } salvate, { $others } non salvate
+ppl-voice = Impronta vocale
+ppl-voice-rerecord = Impronta vocale · da registrare di nuovo
 ppl-who-hint = Spunta le persone salvate: la loro voce viene riconosciuta e il nome scritto bene sulla lavagna.
 ppl-who-title = Chi c’è in questa riunione?

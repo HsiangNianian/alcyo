@@ -484,14 +484,16 @@ mod tests {
     }
 
     /// The new meeting's dialog on the desktop and the Import menu, every message they use, in every language: in
-    /// German they fell back to English (pc22g). Their counts take the language's plural.
+    /// German they fell back to English (pc22g), and so did each person's voiceprint badge beside them (PC 17a).
+    /// Their counts take the language's plural.
     #[test]
     fn the_desktop_new_meeting_dialog_and_import_menu_are_in_every_language() {
-        const IDS: [&str; 30] = [
+        const IDS: [&str; 33] = [
             "ppl-who-title", "ppl-who-hint", "ppl-none-saved-dot", "ppl-none-saved-desk", "ppl-open-settings", "ppl-saved-people", "ppl-edit-dots",
             "ppl-how-many-people", "ppl-others-not-saved", "ppl-tell-apart-by-voice", "ppl-auto", "ppl-exactly", "ppl-auto-up-to-8",
             "ppl-known-number-short", "ppl-auto-a", "ppl-auto-b", "ppl-auto-c", "ppl-auto-named-rest", "ppl-total-bold", "ppl-total-rest",
             "ppl-names-two", "ppl-names-more", "ppl-import-instead-dots", "ppl-skip", "ppl-start-meeting",
+            "ppl-voice", "ppl-no-voice", "ppl-voice-rerecord",
             "imp-menu-recording", "imp-menu-recording-sub", "imp-menu-recording-files", "imp-menu-document", "imp-menu-document-sub",
         ];
         let text = |source: &str, id: &str| source.lines().find_map(|l| l.strip_prefix(&format!("{id} = ")).map(str::to_string));
@@ -501,7 +503,7 @@ mod tests {
                 assert!(own.contains_key(id), "{code}: no {id}");
             }
             if *code != "en" {
-                for id in ["ppl-who-title", "ppl-who-hint", "ppl-skip", "ppl-start-meeting", "ppl-import-instead-dots", "imp-menu-recording", "imp-menu-document"] {
+                for id in ["ppl-who-title", "ppl-who-hint", "ppl-skip", "ppl-start-meeting", "ppl-import-instead-dots", "imp-menu-recording", "imp-menu-document", "ppl-voice", "ppl-no-voice", "ppl-voice-rerecord"] {
                     assert_ne!(text(source, id), text(SOURCES[ENGLISH], id), "{code}: {id} is English");
                 }
             }

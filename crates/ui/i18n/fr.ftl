@@ -1305,6 +1305,7 @@ ppl-import-instead-dots = Importer un enregistrement à la place…
 ppl-known-number-short = Un nombre connu est plus fiable.
 ppl-names-more = { $a }, { $b } et { $more } autres
 ppl-names-two = { $a } et { $b }
+ppl-no-voice = Sans empreinte vocale
 ppl-none-saved-desk = Enregistrez des personnes dans Réglages › Personnes avec leur voix et leurs noms, puis cochez-les ici.
 ppl-none-saved-dot = Personne n’est encore enregistré.
 ppl-open-settings = Ouvrir les Réglages
@@ -1318,5 +1319,7 @@ ppl-total-bold = { $total ->
        *[other] { $total } personnes
     }
 ppl-total-rest = : { $saved } enregistrées, { $others } non enregistrées
+ppl-voice = Empreinte vocale
+ppl-voice-rerecord = Empreinte vocale · à réenregistrer
 ppl-who-hint = Cochez les personnes enregistrées : leur voix est reconnue et leur nom bien écrit sur le tableau.
 ppl-who-title = Qui participe à cette réunion ?

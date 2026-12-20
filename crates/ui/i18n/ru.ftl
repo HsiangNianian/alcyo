@@ -1297,6 +1297,7 @@ ppl-import-instead-dots = Вместо этого импортировать з�
 ppl-known-number-short = С известным числом надёжнее.
 ppl-names-more = { $a }, { $b } и ещё { $more }
 ppl-names-two = { $a } и { $b }
+ppl-no-voice = Нет отпечатка
 ppl-none-saved-desk = Сохраните людей в Настройки › Люди с их голосом и именами, затем отметьте их здесь.
 ppl-none-saved-dot = Пока никто не сохранён.
 ppl-open-settings = Открыть настройки
@@ -1312,5 +1313,7 @@ ppl-total-bold = { $total ->
        *[other] { $total } человека
     }
 ppl-total-rest = : сохранено { $saved }, не сохранено { $others }
+ppl-voice = Голосовой отпечаток
+ppl-voice-rerecord = Отпечаток · перезаписать
 ppl-who-hint = Отметьте сохранённых людей: их голоса будут узнаны, а имена написаны на доске правильно.
 ppl-who-title = Кто на этой встрече?

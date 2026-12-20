@@ -1304,6 +1304,7 @@ ppl-import-instead-dots = Importar uma gravação em vez disso…
 ppl-known-number-short = Um número conhecido é mais confiável.
 ppl-names-more = { $a }, { $b } e mais { $more }
 ppl-names-two = { $a } e { $b }
+ppl-no-voice = Sem impressão de voz
 ppl-none-saved-desk = Salve pessoas em Configurações › Pessoas com a voz e os nomes delas, depois marque-as aqui.
 ppl-none-saved-dot = Ninguém salvo ainda.
 ppl-open-settings = Abrir Configurações
@@ -1317,5 +1318,7 @@ ppl-total-bold = { $total ->
        *[other] { $total } pessoas
     }
 ppl-total-rest = : { $saved } salvas, { $others } não salvas
+ppl-voice = Impressão de voz
+ppl-voice-rerecord = Impressão de voz · gravar de novo
 ppl-who-hint = Marque as pessoas salvas: a voz delas é reconhecida e o nome escrito certo no quadro.
 ppl-who-title = Quem está nesta reunião?

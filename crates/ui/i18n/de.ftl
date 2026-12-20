@@ -1304,6 +1304,7 @@ ppl-import-instead-dots = Stattdessen Aufnahme importieren…
 ppl-known-number-short = Eine feste Zahl ist zuverlässiger.
 ppl-names-more = { $a }, { $b } und { $more } weitere
 ppl-names-two = { $a } und { $b }
+ppl-no-voice = Kein Stimmabdruck
 ppl-none-saved-desk = Personen unter Einstellungen › Personen mit Stimme und Namen speichern, dann hier anhaken.
 ppl-none-saved-dot = Noch niemand gespeichert.
 ppl-open-settings = Einstellungen öffnen
@@ -1317,5 +1318,7 @@ ppl-total-bold = { $total ->
        *[other] { $total } Personen
     }
 ppl-total-rest = : { $saved } gespeichert, { $others } nicht gespeichert
+ppl-voice = Stimmabdruck
+ppl-voice-rerecord = Stimmabdruck · neu aufnehmen
 ppl-who-hint = Gespeicherte Personen anhaken: ihre Stimmen werden erkannt, ihre Namen auf der Tafel richtig geschrieben.
 ppl-who-title = Wer ist in dieser Besprechung?
