@@ -13,6 +13,8 @@
 # Windows: the process's main window). No window, an exit, a crash and no window list are told apart. Then, with other
 # new empty folders, the app's own scripted run says two made-up lines (one Chinese, one English, each with a made-up
 # speaker) and must exit by itself having saved one meeting, with those lines in order, word for word and by whom.
+# Then the same app, run again on its own with those folders and --open that meeting, must say in its event log that
+# this version started and opened it, keep running a few seconds, and leave the two lines as they were (reopen=).
 #
 # Nothing is built, checked out, signed, published or installed; no secret is used and no permission asked for. The
 # token reads the Release's asset list only, in that one step; nothing read from the network is run or sourced. Only
@@ -373,11 +375,14 @@ jobs:
           py=$(command -v python3 || command -v python)
           cat > "$ROOT/flow_check.py" <<'PY'
           # QA only (qa/released-flow): the released program saves a scripted meeting as said. Python stdlib alone.
-          # python3 -I flow_check.py <program> <folder not there yet>: one line out; exit 0 only when it all holds.
+          # python3 -I flow_check.py <program> <folder not there yet> <version, as 1.0.0>: one line out; exit 0 only when it
+          # all holds. Then the same program, on its own, opens that meeting by --open from the same folders (reopen=).
           import json, os, signal, subprocess, sys, time
 
           # The app waits up to 240 s for the board to go quiet after the last line, then 6 s to save and leave.
           LIMIT = 480
+          # Opened again: how long it may take to say so in its events, and how long it must then keep running.
+          REOPEN, KEEP = 90, 5
           CASE = "qa-flow"
           # Made up: nobody's words or names.
           TURNS = [{"speaker": "测试甲", "text": "我们周五发布第一版，测试先过一遍。"}, {"speaker": "Sample Speaker B", "text": "I will write the release notes by Thursday."}]
@@ -406,7 +411,75 @@ jobs:
                   pass
 
 
-          def check(program, root):
+          def saved_lines(data):
+              """Every meeting saved, in the folders this version or an older one keeps them in, and the one's lines."""
+              meetings = {}
+              for sub in ("meetings", os.path.join("meetings", "v2")):
+                  folder = os.path.join(data, sub)
+                  for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+                      if name.endswith(".json"):
+                          with open(os.path.join(folder, name), encoding="utf-8") as f:
+                              m = json.load(f)
+                          if isinstance(m, dict) and "id" in m:
+                              meetings.setdefault(m["id"], m)
+              lines = [l for l in next(iter(meetings.values())).get("lines", []) if isinstance(l, dict) and not l.get("deleted")] if len(meetings) == 1 else []
+              return meetings, lines
+
+
+          def events_after(logs, before):
+              """The events written since `before` (each file's length then), in order: read, never repeated."""
+              out = []
+              for name in sorted(os.listdir(logs)) if os.path.isdir(logs) else []:
+                  if name.startswith("events-") and name.endswith(".jsonl"):
+                      with open(os.path.join(logs, name), "rb") as f:
+                          f.seek(before.get(name, 0))
+                          for line in f.read().decode("utf-8", "replace").splitlines():
+                              try:
+                                  e = json.loads(line)
+                              except ValueError:
+                                  continue
+                              if isinstance(e, dict):
+                                  out.append(e)
+              return sorted(out, key=lambda e: e.get("t", 0) if isinstance(e.get("t"), (int, float)) else 0)
+
+
+          def reopen(program, root, data, env, group, version, mid, want):
+              """The same program, on its own, opens the saved meeting: why not, or None when it did and kept it as said."""
+              logs = os.path.join(data, "logs")
+              before = {n: os.path.getsize(os.path.join(logs, n)) for n in os.listdir(logs)} if os.path.isdir(logs) else {}
+              with open(os.path.join(root, "reopen-out.txt"), "wb") as out, open(os.path.join(root, "reopen-err.txt"), "wb") as err:
+                  p = subprocess.Popen([program, "--open", mid], stdin=subprocess.DEVNULL, stdout=out, stderr=err, cwd=root, env=env, **group)
+                  why, until = "no-open-event-in-%ds" % REOPEN, time.monotonic() + REOPEN
+                  try:
+                      while time.monotonic() < until:
+                          gone = p.poll() is not None
+                          started = False
+                          for e in events_after(logs, before):
+                              if e.get("kind") == "app.start":
+                                  started = e.get("version") == version
+                              elif started and e.get("kind") == "app.meeting" and e.get("open") == mid and e.get("meeting") == mid:
+                                  why = None
+                          if why is None or gone:
+                              why = why and "exited-before-open"
+                              break
+                          time.sleep(1)
+                      if why is None:
+                          time.sleep(KEEP)
+                          if p.poll() is not None:
+                              why = "exited-within-%ds-of-open" % KEEP
+                  finally:
+                      stop(p)
+              if why:
+                  return why
+              meetings, lines = saved_lines(data)
+              if len(meetings) != 1 or mid not in meetings:
+                  return "meetings-changed"
+              if [(l.get("speaker"), l.get("text")) for l in lines] != want:
+                  return "lines-changed"
+              return None
+
+
+          def check(program, root, version):
               data, config, case = (os.path.join(root, d) for d in ("data", "config", "case"))
               for d in (data, config, os.path.join(case, "eval")):
                   os.makedirs(d)
@@ -443,19 +516,9 @@ jobs:
                   say(False, why="its-own-save-at-exit-failed", secs=secs)
               if sys.platform == "darwin" and not done:
                   say(False, why="exited-without-its-done-line", secs=secs)
-              # Every meeting saved, in the folders this version or an older one keeps them in.
-              meetings = {}
-              for sub in ("meetings", os.path.join("meetings", "v2")):
-                  folder = os.path.join(data, sub)
-                  for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
-                      if name.endswith(".json"):
-                          with open(os.path.join(folder, name), encoding="utf-8") as f:
-                              m = json.load(f)
-                          if isinstance(m, dict) and "id" in m:
-                              meetings.setdefault(m["id"], m)
+              meetings, lines = saved_lines(data)
               if len(meetings) != 1:
                   say(False, why="meetings-saved", meetings=len(meetings), secs=secs)
-              lines = [l for l in next(iter(meetings.values())).get("lines", []) if isinstance(l, dict) and not l.get("deleted")]
               got = [(l.get("speaker"), l.get("text")) for l in lines]
               want = [(t["speaker"], t["text"]) for t in TURNS]
               if got != want:
@@ -469,18 +532,25 @@ jobs:
               large = sum(1 for d, _, names in os.walk(data) for n in names if n.endswith(".gguf") or os.path.getsize(os.path.join(d, n)) > 50 << 20)
               if large:
                   say(False, why="a-model-or-large-file-in-data", files=large)
-              say(True, exit=0, secs=secs, meetings=1, lines="%d/%d" % (len(got), len(want)), order="as-said", text="match", speakers="match", board=board, done_line=done, exit_save_ok=saved[-1] if saved else "not-said")
+              facts = dict(exit=0, secs=secs, meetings=1, lines="%d/%d" % (len(got), len(want)), order="as-said", text="match", speakers="match", board=board, done_line=done, exit_save_ok=saved[-1] if saved else "not-said")
+              why = reopen(program, root, data, env, group, version, next(iter(meetings)), want)
+              # The meeting's own check passed either way: flow=ok, and whether it opened again last.
+              if why:
+                  facts["reopen_why"] = why
+              facts["reopen"] = "fail" if why else "ok"
+              print("flow=ok " + " ".join("%s=%s" % kv for kv in facts.items()))
+              sys.exit(1 if why else 0)
 
 
           if __name__ == "__main__":
               try:
-                  check(sys.argv[1], sys.argv[2])
+                  check(sys.argv[1], sys.argv[2], sys.argv[3])
               except SystemExit:
                   raise
               except Exception as e:
                   say(False, why="checker-error", kind=type(e).__name__)
           PY
-          "$py" -I "$ROOT/flow_check.py" "$EXE" "$ROOT/flow" >> "$RESULT"
+          "$py" -I "$ROOT/flow_check.py" "$EXE" "$ROOT/flow" "${TAG#v}" >> "$RESULT"
 
       - name: The result
         if: always()
