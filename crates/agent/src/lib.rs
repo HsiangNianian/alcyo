@@ -4407,16 +4407,37 @@ exit 1
         drained: Receiver<()>,
     }
 
-/// A server that answers every request with this status, type and body.
+    /// One request read whole: its path, and its body as long as its Content-Length says and no longer, however its
+    /// bytes arrive. A stand-in reads it before answering: closing a socket with some of a request unread resets it,
+    /// and the client then fails reading a reply it already has (macOS 26 CI: ureq's reset socket, EINVAL).
+    fn read_request(reader: &mut impl std::io::BufRead) -> (String, Vec<u8>) {
+        let (mut length, mut path) = (0, String::new());
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                break;
+            }
+            if path.is_empty() {
+                path = line.split_whitespace().nth(1).unwrap_or_default().to_string();
+            }
+            if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = n.trim().parse().unwrap_or(0);
+            }
+        }
+        let mut body = vec![0_u8; length];
+        let _ = std::io::Read::read_exact(reader, &mut body);
+        (path, body)
+    }
+
+    /// A server that answers every request with this status, type and body, once it has read the request whole.
     fn serve(status: &'static str, kind: &'static str, body: &'static str) -> String {
-        use std::io::{Read, Write};
+        use std::io::{BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
+                read_request(&mut BufReader::new(stream.try_clone().unwrap()));
                 let mut stream = stream;
-                let mut request = [0_u8; 65536];
-                let _ = stream.read(&mut request);
                 let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             }
         });
@@ -4425,32 +4446,46 @@ exit 1
 
     /// A server that answers every request with `body` and keeps each request's body, read whole.
     fn serve_recording(body: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
-        use std::io::{BufRead, BufReader, Read, Write};
+        use std::io::{BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let asked = Arc::new(Mutex::new(vec![]));
         let keep = asked.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut length = 0;
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
-                        break;
-                    }
-                    if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                        length = n.trim().parse().unwrap_or(0);
-                    }
-                }
-                let mut request = vec![0_u8; length];
-                let _ = reader.read_exact(&mut request);
+                let (_, request) = read_request(&mut BufReader::new(stream.try_clone().unwrap()));
                 keep.lock().unwrap().push(String::from_utf8_lossy(&request).to_string());
                 let mut stream = stream;
                 let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
             }
         });
         (base, asked)
+    }
+
+    /// A request read by a stand-in server comes whole and no further, its head and body cut anywhere: a byte at a
+    /// time, or a few, or all at once; what follows it is left unread.
+    #[test]
+    fn a_stand_in_reads_a_request_whole_however_it_arrives() {
+        struct Trickle<'a>(&'a [u8], usize);
+        impl std::io::Read for Trickle<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                let n = self.1.min(buf.len()).min(self.0.len());
+                buf[..n].copy_from_slice(&self.0[..n]);
+                self.0 = &self.0[n..];
+                Ok(n)
+            }
+        }
+        let body = r#"{"messages":[{"role":"user","content":"板书 board"}]}"#;
+        let wire = format!("POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\ncontent-length: {}\r\n\r\n{body}NEXT", body.len());
+        for step in [1, 2, 3, 7, 64, wire.len()] {
+            let mut reader = std::io::BufReader::with_capacity(5, Trickle(wire.as_bytes(), step));
+            let (path, read) = read_request(&mut reader);
+            assert_eq!(path, "/v1/chat/completions", "{step} at a time");
+            assert_eq!(read, body.as_bytes(), "{step} at a time: the body whole, by its length");
+            let mut rest = String::new();
+            std::io::Read::read_to_string(&mut reader, &mut rest).unwrap();
+            assert_eq!(rest, "NEXT", "{step} at a time: nothing past it taken");
+        }
     }
 
     fn remote(base: String) -> Provider {
