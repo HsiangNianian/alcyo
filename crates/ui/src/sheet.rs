@@ -2095,6 +2095,41 @@ impl Workbench {
     }
 }
 
+/// Where the sheet is drawn now, by the sheet's own measures, for the simulator's keyboard check (qa_keyboard.rs):
+/// nothing here changes it.
+#[cfg(all(target_os = "ios", target_abi = "sim"))]
+pub(super) struct QaSheet {
+    pub(super) left: f32,
+    pub(super) top: f32,
+    pub(super) w: f32,
+    pub(super) h: f32,
+    pub(super) safe_top: f32,
+    pub(super) safe_bottom: f32,
+    pub(super) keyboard: f32,
+    pub(super) compact: bool,
+    pub(super) tabs_fit: bool,
+    pub(super) header_h: f32,
+    pub(super) nav_w: f32,
+    pub(super) tab_h: f32,
+    pub(super) page_pad: f32,
+}
+
+#[cfg(all(target_os = "ios", target_abi = "sim"))]
+impl Workbench {
+    /// The sheet as `sheet_layer` lays it out in this window, through the same functions.
+    pub(super) fn qa_sheet(&self, window: &Window) -> QaSheet {
+        let size = window.viewport_size();
+        let (w, h) = (f32::from(size.width), f32::from(size.height));
+        let safe = crate::platform::safe_area(window);
+        let (safe_top, safe_bottom) = (f32::from(safe.top), f32::from(safe.bottom));
+        let keyboard = ipad::keyboard(window);
+        let sheet_w = sheet_width(w);
+        let (top, sheet_h) = sheet_span(h, safe_top, safe_bottom.max(keyboard));
+        let left = ((w - sheet_w) / 2.0).round();
+        QaSheet { left, top, w: sheet_w, h: sheet_h, safe_top, safe_bottom, keyboard, compact: compact(sheet_w), tabs_fit: tabs_fit(sheet_h), header_h: HEADER_H, nav_w: NAV_W, tab_h: TAB_H, page_pad: PAGE_PAD }
+    }
+}
+
 #[cfg(test)]
 mod reveal_tests {
     use super::{reveal_by, REVEAL_MARGIN};

@@ -84,6 +84,10 @@ mod ipad_float;
 // The Speakers tab on the iPad: one list, a menu on each row.
 #[path = "ipad_speakers.rs"]
 mod ipad_speakers;
+// A keyboard check on the iOS simulator only, behind ALCYO_QA_KEYBOARD (qa/ipad-ime-rc, never merged).
+#[cfg(all(target_os = "ios", target_abi = "sim"))]
+#[path = "qa_keyboard.rs"]
+mod qa_keyboard;
 // What is circled made one topic, and a request typed over a circle, on the iPad.
 #[path = "ipad_join.rs"]
 mod ipad_join;
@@ -12132,6 +12136,8 @@ impl Render for Workbench {
         self.sync_people_fields(window, cx);
         // Pencil handwriting in the text fields, on the iPad.
         crate::scribble::install(window, cx);
+        #[cfg(all(target_os = "ios", target_abi = "sim"))]
+        self.qa_keyboard(window, cx);
         // A spoken "merge": asked now, over what is still circled.
         if let Some(ids) = self.join_asked.take().filter(|ids| *ids == self.ink.borrow().pointed) {
             self.open_join(ids, None, window, cx);
@@ -16853,11 +16859,16 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     _ => {}
                 })
                 .detach();
-                cx.subscribe_in(&circle_request, window, |this: &mut Workbench, _, event, window, cx| match event {
-                    InputEvent::PressEnter { .. } => this.send_circle_edit(ipad_circle_edit::Press::Key, window, cx),
-                    // A preview is of what was sent: typing again asks again.
-                    InputEvent::Change => this.circle_request_changed(cx),
-                    _ => {}
+                cx.subscribe_in(&circle_request, window, |this: &mut Workbench, _, event, window, cx| {
+                    match event {
+                        InputEvent::PressEnter { .. } => this.send_circle_edit(ipad_circle_edit::Press::Key, window, cx),
+                        // A preview is of what was sent: typing again asks again.
+                        InputEvent::Change => this.circle_request_changed(cx),
+                        _ => {}
+                    }
+                    // The keyboard check notes each, with the phase it left (qa/ipad-edit-probe, never merged).
+                    #[cfg(all(target_os = "ios", target_abi = "sim"))]
+                    qa_keyboard::note_circle_event(event, this);
                 })
                 .detach();
                 cx.subscribe_in(&speaker_name, window, |this: &mut Workbench, _, event, window, cx| {
