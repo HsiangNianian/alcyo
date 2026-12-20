@@ -1208,3 +1208,24 @@ ppl-voice = 声紋
 ppl-voice-rerecord = 声紋 · 録り直し推奨
 ppl-who-hint = 保存した人物を選ぶと、会議で声を聞き分け、板書に名前を正しく書きます。
 ppl-who-title = この会議に誰がいますか？
+
+# Settings › People on the desktop: its list, an empty one, a person's name, Latin spelling, role and other names,
+# deleting them, and a person with no voiceprint yet.
+ppl-add-a-person = 人物を追加
+ppl-alias-placeholder = 別の呼び名を入力して Enter
+ppl-also-called = 別名・他の表記
+ppl-delete-person-hint = 声紋と呼び名も一緒に削除されます。会議に書かれた名前はそのままです。
+ppl-delete-person-q = { $name } を削除しますか？
+ppl-delete-person-short = この人物を削除
+ppl-empty-hint = 短い音声サンプルがあれば、発言にその人の名前が付きます。呼び名を登録すれば、板書に名前を正しく書きます。
+ppl-empty-title = 会議でよく会う人を保存
+ppl-latin = ローマ字表記
+ppl-nicknames-desk = あだ名、他の表記、音声認識での聞き取られ方
+ppl-no-voiceprint = 声紋はまだありません
+ppl-note-placeholder = 例：プロダクト責任者
+ppl-privacy-computer = 声紋は声の特徴を表したものです。このコンピューターにだけ保存され、会議で人を識別するためだけに使われます。
+ppl-record = 録音
+ppl-record-hint = { $name } が文を読む声を約 15 秒録音すると、発言にその名前が付きます。
+ppl-role-note = 役割またはメモ
+ppl-search = 人物を検索
+ppl-stay-computer-short = 声紋はこのコンピューターにのみ保存 · { $kb } KB

@@ -1241,3 +1241,24 @@ ppl-voice = 聲紋
 ppl-voice-rerecord = 聲紋 · 建議重錄
 ppl-who-hint = 勾選已儲存的人：會上認出他們的聲音，板上把名字寫對。
 ppl-who-title = 這場會議有誰？
+
+# Settings › People on the desktop: its list, an empty one, a person's name, Latin spelling, role and other names,
+# deleting them, and a person with no voiceprint yet.
+ppl-add-a-person = 新增人員
+ppl-alias-placeholder = 另一個叫法，按 Enter 新增
+ppl-also-called = 別名和其他寫法
+ppl-delete-person-hint = 聲紋和各種叫法一起刪除。會議裡已寫下的名字不變。
+ppl-delete-person-q = 刪除 { $name }？
+ppl-delete-person-short = 刪除此人
+ppl-empty-hint = 錄一小段聲音，會上說的話會直接標上名字；記下各種叫法，板上就能寫對名字。
+ppl-empty-title = 儲存常開會的人
+ppl-latin = 拉丁字母拼寫
+ppl-nicknames-desk = 暱稱、其他寫法、語音辨識常聽成的字
+ppl-no-voiceprint = 還沒有聲紋
+ppl-note-placeholder = 例如：產品負責人
+ppl-privacy-computer = 聲紋是對聲音特徵的描述，只儲存在本機，只用於在你的會議裡認人。
+ppl-record = 錄製
+ppl-record-hint = 錄 { $name } 讀一段話（約 15 秒），之後會上說的話會直接標上名字。
+ppl-role-note = 角色或備註
+ppl-search = 搜尋人員
+ppl-stay-computer-short = 聲紋只存在本機 · { $kb } KB

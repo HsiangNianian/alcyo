@@ -1323,3 +1323,24 @@ ppl-voice = Huella de voz
 ppl-voice-rerecord = Huella de voz · volver a grabar
 ppl-who-hint = Marca las personas guardadas: se reconoce su voz y su nombre se escribe bien en la pizarra.
 ppl-who-title = ¿Quién está en esta reunión?
+
+# Settings › People on the desktop: its list, an empty one, a person's name, Latin spelling, role and other names,
+# deleting them, and a person with no voiceprint yet.
+ppl-add-a-person = Añadir persona
+ppl-alias-placeholder = Otro nombre y luego Intro
+ppl-also-called = También llamado
+ppl-delete-person-hint = Su huella de voz y sus otros nombres también se eliminan. Las reuniones conservan el nombre con el que se escribieron.
+ppl-delete-person-q = ¿Eliminar a { $name }?
+ppl-delete-person-short = Eliminar persona
+ppl-empty-hint = Con una muestra corta de su voz, Alcyo pone su nombre a lo que dicen. Con los nombres por los que se les conoce, la pizarra los escribe bien.
+ppl-empty-title = Guarda a las personas con las que te reúnes
+ppl-latin = Nombre en alfabeto latino
+ppl-nicknames-desk = apodos, otras grafías, lo que oye el reconocimiento de voz
+ppl-no-voiceprint = Aún sin huella de voz
+ppl-note-placeholder = p. ej., Responsable de producto
+ppl-privacy-computer = Una huella de voz es una descripción de una voz. Se queda en este equipo y solo sirve para reconocer a las personas en tus reuniones.
+ppl-record = Grabar
+ppl-record-hint = Graba 15 segundos de { $name } leyendo una frase, y Alcyo pondrá su nombre a lo que diga.
+ppl-role-note = Cargo o nota
+ppl-search = Buscar personas
+ppl-stay-computer-short = Las huellas de voz se quedan en este equipo · { $kb } KB

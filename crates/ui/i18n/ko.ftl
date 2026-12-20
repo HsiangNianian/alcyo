@@ -1208,3 +1208,24 @@ ppl-voice = 성문
 ppl-voice-rerecord = 성문 · 다시 녹음 권장
 ppl-who-hint = 저장된 사람을 고르면 회의에서 목소리를 알아듣고 보드에 이름을 바르게 씁니다.
 ppl-who-title = 이 회의에 누가 있나요?
+
+# Settings › People on the desktop: its list, an empty one, a person's name, Latin spelling, role and other names,
+# deleting them, and a person with no voiceprint yet.
+ppl-add-a-person = 사람 추가
+ppl-alias-placeholder = 다른 이름 입력 후 Enter
+ppl-also-called = 다른 이름·표기
+ppl-delete-person-hint = 성문과 다른 이름도 함께 삭제됩니다. 회의에 이미 적힌 이름은 그대로입니다.
+ppl-delete-person-q = { $name }을(를) 삭제할까요?
+ppl-delete-person-short = 이 사람 삭제
+ppl-empty-hint = 짧은 음성 샘플이 있으면 그 사람의 말에 이름이 붙습니다. 부르는 이름을 적어 두면 보드에 이름을 바르게 씁니다.
+ppl-empty-title = 자주 회의하는 사람 저장
+ppl-latin = 로마자 표기
+ppl-nicknames-desk = 별명, 다른 표기, 음성 인식이 듣는 이름
+ppl-no-voiceprint = 아직 성문 없음
+ppl-note-placeholder = 예: 제품 책임자
+ppl-privacy-computer = 성문은 목소리의 특징을 설명한 것입니다. 이 컴퓨터에만 저장되며 회의에서 사람을 알아보는 데만 쓰입니다.
+ppl-record = 녹음
+ppl-record-hint = { $name }이(가) 문장을 읽는 목소리를 약 15초 녹음하면 회의에서 한 말에 이름이 붙습니다.
+ppl-role-note = 역할 또는 메모
+ppl-search = 사람 검색
+ppl-stay-computer-short = 성문은 이 컴퓨터에만 저장 · { $kb }KB

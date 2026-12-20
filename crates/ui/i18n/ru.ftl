@@ -1317,3 +1317,24 @@ ppl-voice = Голосовой отпечаток
 ppl-voice-rerecord = Отпечаток · перезаписать
 ppl-who-hint = Отметьте сохранённых людей: их голоса будут узнаны, а имена написаны на доске правильно.
 ppl-who-title = Кто на этой встрече?
+
+# Settings › People on the desktop: its list, an empty one, a person's name, Latin spelling, role and other names,
+# deleting them, and a person with no voiceprint yet.
+ppl-add-a-person = Добавить человека
+ppl-alias-placeholder = Другое имя, затем Enter
+ppl-also-called = Также называют
+ppl-delete-person-hint = Голосовой отпечаток и другие имена тоже удалятся. Во встречах останется имя, которым они были записаны.
+ppl-delete-person-q = Удалить { $name }?
+ppl-delete-person-short = Удалить человека
+ppl-empty-hint = По короткому образцу голоса Alcyo подписывает именем то, что человек говорит. Зная, как его называют, доска пишет имя правильно.
+ppl-empty-title = Сохраните людей, с которыми встречаетесь
+ppl-latin = Имя латиницей
+ppl-nicknames-desk = прозвища, другие написания, что слышит распознавание речи
+ppl-no-voiceprint = Голосового отпечатка ещё нет
+ppl-note-placeholder = например, руководитель продукта
+ppl-privacy-computer = Голосовой отпечаток — это описание голоса. Он хранится на этом компьютере и нужен только для того, чтобы узнавать людей на ваших встречах.
+ppl-record = Записать
+ppl-record-hint = Запишите 15 секунд, как { $name } читает фразу, и Alcyo будет подписывать его слова этим именем.
+ppl-role-note = Роль или заметка
+ppl-search = Поиск людей
+ppl-stay-computer-short = Голосовые отпечатки хранятся на этом компьютере · { $kb } КБ

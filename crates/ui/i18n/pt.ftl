@@ -1322,3 +1322,24 @@ ppl-voice = Impressão de voz
 ppl-voice-rerecord = Impressão de voz · gravar de novo
 ppl-who-hint = Marque as pessoas salvas: a voz delas é reconhecida e o nome escrito certo no quadro.
 ppl-who-title = Quem está nesta reunião?
+
+# Settings › People on the desktop: its list, an empty one, a person's name, Latin spelling, role and other names,
+# deleting them, and a person with no voiceprint yet.
+ppl-add-a-person = Adicionar pessoa
+ppl-alias-placeholder = Outro nome e depois Enter
+ppl-also-called = Também chamado
+ppl-delete-person-hint = A impressão de voz e os outros nomes também são excluídos. As reuniões mantêm o nome com que foram escritas.
+ppl-delete-person-q = Excluir { $name }?
+ppl-delete-person-short = Excluir pessoa
+ppl-empty-hint = Com uma amostra curta da voz, o Alcyo põe o nome delas no que dizem. Com os nomes pelos quais são chamadas, o quadro os escreve certo.
+ppl-empty-title = Salve as pessoas das suas reuniões
+ppl-latin = Nome em letras latinas
+ppl-nicknames-desk = apelidos, outras grafias, o que o reconhecimento de fala ouve
+ppl-no-voiceprint = Ainda sem impressão de voz
+ppl-note-placeholder = ex.: Líder de produto
+ppl-privacy-computer = Uma impressão de voz é uma descrição da voz. Fica neste computador e só serve para reconhecer pessoas nas suas reuniões.
+ppl-record = Gravar
+ppl-record-hint = Grave 15 segundos de { $name } lendo uma frase, e o Alcyo põe o nome no que a pessoa disser.
+ppl-role-note = Cargo ou nota
+ppl-search = Buscar pessoas
+ppl-stay-computer-short = As impressões de voz ficam neste computador · { $kb } KB

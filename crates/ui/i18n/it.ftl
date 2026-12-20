@@ -1323,3 +1323,24 @@ ppl-voice = Impronta vocale
 ppl-voice-rerecord = Impronta vocale · da registrare di nuovo
 ppl-who-hint = Spunta le persone salvate: la loro voce viene riconosciuta e il nome scritto bene sulla lavagna.
 ppl-who-title = Chi c’è in questa riunione?
+
+# Settings › People on the desktop: its list, an empty one, a person's name, Latin spelling, role and other names,
+# deleting them, and a person with no voiceprint yet.
+ppl-add-a-person = Aggiungi una persona
+ppl-alias-placeholder = Un altro nome, poi Invio
+ppl-also-called = Chiamato anche
+ppl-delete-person-hint = Anche l’impronta vocale e gli altri nomi vengono eliminati. Le riunioni mantengono il nome con cui sono state scritte.
+ppl-delete-person-q = Eliminare { $name }?
+ppl-delete-person-short = Elimina persona
+ppl-empty-hint = Con un breve campione della voce, Alcyo mette il loro nome su ciò che dicono. Con i nomi con cui sono chiamate, la lavagna li scrive giusti.
+ppl-empty-title = Salva le persone delle tue riunioni
+ppl-latin = Nome in caratteri latini
+ppl-nicknames-desk = soprannomi, altre grafie, ciò che sente il riconoscimento vocale
+ppl-no-voiceprint = Ancora nessuna impronta vocale
+ppl-note-placeholder = es. Responsabile prodotto
+ppl-privacy-computer = Un’impronta vocale è una descrizione della voce. Resta su questo computer e serve solo a riconoscere le persone nelle tue riunioni.
+ppl-record = Registra
+ppl-record-hint = Registra 15 secondi di { $name } che legge una frase, e Alcyo metterà il suo nome su ciò che dice.
+ppl-role-note = Ruolo o nota
+ppl-search = Cerca persone
+ppl-stay-computer-short = Le impronte vocali restano su questo computer · { $kb } KB

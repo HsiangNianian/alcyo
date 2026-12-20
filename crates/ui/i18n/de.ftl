@@ -1322,3 +1322,24 @@ ppl-voice = Stimmabdruck
 ppl-voice-rerecord = Stimmabdruck · neu aufnehmen
 ppl-who-hint = Gespeicherte Personen anhaken: ihre Stimmen werden erkannt, ihre Namen auf der Tafel richtig geschrieben.
 ppl-who-title = Wer ist in dieser Besprechung?
+
+# Settings › People on the desktop: its list, an empty one, a person's name, Latin spelling, role and other names,
+# deleting them, and a person with no voiceprint yet.
+ppl-add-a-person = Person hinzufügen
+ppl-alias-placeholder = Weiterer Name, dann Eingabe
+ppl-also-called = Auch genannt
+ppl-delete-person-hint = Stimmabdruck und weitere Namen werden mitgelöscht. Besprechungen behalten den Namen, mit dem sie geschrieben wurden.
+ppl-delete-person-q = { $name } löschen?
+ppl-delete-person-short = Person löschen
+ppl-empty-hint = Mit einer kurzen Sprachprobe setzt Alcyo ihren Namen an das, was sie sagen. Mit den Namen, unter denen sie bekannt sind, schreibt die Tafel sie richtig.
+ppl-empty-title = Personen aus Ihren Besprechungen speichern
+ppl-latin = Name in lateinischer Schrift
+ppl-nicknames-desk = Spitznamen, andere Schreibweisen, was die Spracherkennung hört
+ppl-no-voiceprint = Noch kein Stimmabdruck
+ppl-note-placeholder = z. B. Produktleitung
+ppl-privacy-computer = Ein Stimmabdruck beschreibt eine Stimme. Er bleibt auf diesem Computer und dient nur dazu, Personen in Ihren Besprechungen zu erkennen.
+ppl-record = Aufnehmen
+ppl-record-hint = 15 Sekunden aufnehmen, in denen { $name } einen Satz vorliest, dann setzt Alcyo den Namen an das Gesagte.
+ppl-role-note = Rolle oder Notiz
+ppl-search = Personen suchen
+ppl-stay-computer-short = Stimmabdrücke bleiben auf diesem Computer · { $kb } KB
