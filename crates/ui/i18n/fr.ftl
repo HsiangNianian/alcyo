@@ -1285,3 +1285,38 @@ vp-n-packs = { $n ->
 vp-starts-when-ready = Démarre une fois prêt
 vp-storage-name = Pack vocal · { $name }
 vp-storage-downloaded = Téléchargé
+
+# The new meeting's dialog on the desktop, and the Import menu.
+imp-menu-document = Document ou image…
+imp-menu-document-sub = PDF, image ou lien arXiv
+imp-menu-recording = Enregistrement…
+imp-menu-recording-files = m4a, mp3, wav, flac, son de vidéo
+imp-menu-recording-sub = Une réunion déjà tenue
+ppl-auto = Auto
+ppl-auto-a = Alcyo distingue qui parle,{" "}
+ppl-auto-b = jusqu’à 8 personnes
+ppl-auto-c = .
+ppl-auto-named-rest = , et toute autre personne entendue (8 au plus en tout)
+ppl-auto-up-to-8 = Auto : jusqu’à 8.
+ppl-edit-dots = Modifier…
+ppl-exactly = Exact
+ppl-how-many-people = Combien de personnes
+ppl-import-instead-dots = Importer un enregistrement à la place…
+ppl-known-number-short = Un nombre connu est plus fiable.
+ppl-names-more = { $a }, { $b } et { $more } autres
+ppl-names-two = { $a } et { $b }
+ppl-none-saved-desk = Enregistrez des personnes dans Réglages › Personnes avec leur voix et leurs noms, puis cochez-les ici.
+ppl-none-saved-dot = Personne n’est encore enregistré.
+ppl-open-settings = Ouvrir les Réglages
+ppl-others-not-saved = Autres, non enregistrées
+ppl-saved-people = Personnes enregistrées
+ppl-skip = Passer
+ppl-start-meeting = Commencer la réunion
+ppl-tell-apart-by-voice = Personnes qu’Alcyo doit distinguer à la voix
+ppl-total-bold = { $total ->
+        [one] { $total } personne
+       *[other] { $total } personnes
+    }
+ppl-total-rest = : { $saved } enregistrées, { $others } non enregistrées
+ppl-who-hint = Cochez les personnes enregistrées : leur voix est reconnue et leur nom bien écrit sur le tableau.
+ppl-who-title = Qui participe à cette réunion ?

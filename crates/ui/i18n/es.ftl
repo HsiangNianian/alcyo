@@ -1285,3 +1285,38 @@ vp-n-packs = { $n ->
 vp-starts-when-ready = Empieza cuando esté listo
 vp-storage-name = Paquete de voz · { $name }
 vp-storage-downloaded = Descargado
+
+# The new meeting's dialog on the desktop, and the Import menu.
+imp-menu-document = Documento o imagen…
+imp-menu-document-sub = PDF, imagen o enlace de arXiv
+imp-menu-recording = Grabación…
+imp-menu-recording-files = m4a, mp3, wav, flac, sonido de vídeo
+imp-menu-recording-sub = Una reunión que ya tuvo lugar
+ppl-auto = Auto
+ppl-auto-a = Alcyo distingue quién habla,{" "}
+ppl-auto-b = hasta 8 personas
+ppl-auto-c = .
+ppl-auto-named-rest = , y a cualquier otra persona que oiga (hasta 8 en total)
+ppl-auto-up-to-8 = Auto: hasta 8.
+ppl-edit-dots = Editar…
+ppl-exactly = Exacto
+ppl-how-many-people = Cuántas personas
+ppl-import-instead-dots = Importar una grabación en su lugar…
+ppl-known-number-short = Un número conocido es más fiable.
+ppl-names-more = { $a }, { $b } y { $more } más
+ppl-names-two = { $a } y { $b }
+ppl-none-saved-desk = Guarda personas en Ajustes › Personas con su voz y sus nombres, y márcalas aquí.
+ppl-none-saved-dot = Aún no hay nadie guardado.
+ppl-open-settings = Abrir Ajustes
+ppl-others-not-saved = Otras, sin guardar
+ppl-saved-people = Personas guardadas
+ppl-skip = Omitir
+ppl-start-meeting = Empezar reunión
+ppl-tell-apart-by-voice = Personas que Alcyo debe distinguir por la voz
+ppl-total-bold = { $total ->
+        [one] { $total } persona
+       *[other] { $total } personas
+    }
+ppl-total-rest = : { $saved } guardadas, { $others } sin guardar
+ppl-who-hint = Marca las personas guardadas: se reconoce su voz y su nombre se escribe bien en la pizarra.
+ppl-who-title = ¿Quién está en esta reunión?

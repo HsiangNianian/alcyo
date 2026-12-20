@@ -1277,3 +1277,40 @@ vp-n-packs = { $n ->
 vp-starts-when-ready = Начнётся, когда будет готово
 vp-storage-name = Голосовой пакет · { $name }
 vp-storage-downloaded = Загружено
+
+# The new meeting's dialog on the desktop, and the Import menu.
+imp-menu-document = Документ или изображение…
+imp-menu-document-sub = PDF, изображение или ссылка arXiv
+imp-menu-recording = Запись…
+imp-menu-recording-files = m4a, mp3, wav, flac, звук из видео
+imp-menu-recording-sub = Уже прошедшая встреча
+ppl-auto = Авто
+ppl-auto-a = Alcyo различает, кто говорит,{" "}
+ppl-auto-b = до 8 человек
+ppl-auto-c = .
+ppl-auto-named-rest = , а также всех, кого услышит (всего до 8)
+ppl-auto-up-to-8 = Авто: до 8.
+ppl-edit-dots = Изменить…
+ppl-exactly = Точно
+ppl-how-many-people = Сколько людей
+ppl-import-instead-dots = Вместо этого импортировать запись…
+ppl-known-number-short = С известным числом надёжнее.
+ppl-names-more = { $a }, { $b } и ещё { $more }
+ppl-names-two = { $a } и { $b }
+ppl-none-saved-desk = Сохраните людей в Настройки › Люди с их голосом и именами, затем отметьте их здесь.
+ppl-none-saved-dot = Пока никто не сохранён.
+ppl-open-settings = Открыть настройки
+ppl-others-not-saved = Другие, не сохранены
+ppl-saved-people = Сохранённые люди
+ppl-skip = Пропустить
+ppl-start-meeting = Начать встречу
+ppl-tell-apart-by-voice = Сколько людей Alcyo различает по голосу
+ppl-total-bold = { $total ->
+        [one] { $total } человек
+        [few] { $total } человека
+        [many] { $total } человек
+       *[other] { $total } человека
+    }
+ppl-total-rest = : сохранено { $saved }, не сохранено { $others }
+ppl-who-hint = Отметьте сохранённых людей: их голоса будут узнаны, а имена написаны на доске правильно.
+ppl-who-title = Кто на этой встрече?
