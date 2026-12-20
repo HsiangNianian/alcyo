@@ -66,17 +66,11 @@ When a long board is shown whole and too small to read, or you have moved the vi
 
 ### On a computer
 
-Click **Circle** in the tool bar under the board, then drag around things on the board. Loops add up: everything with its middle inside one is taken in, and the latest eight are kept. `Esc` or the same button cancels. Circles never become part of the board or its exports.
+A circle is used two ways here. A line said, or typed in the transcript's input, is a line of the meeting: it takes what is circled to the board model. **Type what to change…** on the bar over the circle (below) is not: it shows the change first, and the simple ones stay on this computer. Made one topic, two titles apart keep the board's order, whichever was circled first, and the new topic takes the place of the first of them on the board. A diagram's boxes stay in their diagram, and a page's block or a clip cannot go under a topic: the bar says why instead. One box of a diagram, or one piece of writing in it, can still be renamed.
 
-**The next line takes the circle.** The next line, spoken or typed in the transcript's input, carries what is circled to the board model, and the circles go away. While **One topic** or **Type what to change…** is open, lines take nothing and the circle stays.
+Click **Circle** in the tool bar under the board, then drag around things on the board. Draw as many loops as you like; everything with its middle inside a loop is taken in, up to eight. The next line, spoken or typed, carries those targets to the model, and the circles go away. `Esc` or the same button cancels. Circles never become part of the board or its exports.
 
-**Change it here.** Over a circle, a small bar above the tools offers **One topic** (**Rename** with one thing circled) and **Type what to change…**. They open the same alerts as on the iPad (below), and show the change before it is made: **Make**, **Rename** or **Apply** makes it, closing the alert makes nothing, and one **Undo** takes it back. One topic, a rename, and the kinds of typed line listed for the iPad are done on this computer and send nothing. Any other typed request says where it would go, and is sent only when you click **Send**. Speech never goes into a request on a computer.
-
-**An example.** Circle the titles “Buy tickets” and “Pack bags”, click **One topic**, name it *Getting ready*, check the outline and click **Make**. What is under each title comes along. The new topic takes the place of the first of them on the board, and they keep the board's order, whichever you circled first.
-
-One topic needs two or more things of their own; one inside another goes with it. A diagram's boxes stay in their diagram, and a page's block or a clip cannot go under a topic: the bar says why instead. One box of a diagram, or one piece of writing in it, can be renamed. With more than eight circled, the bar offers nothing and says so: circle eight or fewer.
-
-The iPad works differently: a circle belongs to its card, **Add** adds to it, and speech counts as a command only after you tap **Voice**.
+The iPad works differently: a circle brings up a card, its buttons and simple typed lines are done on the iPad with a preview first, and speech counts as a command only after you tap **Voice**. On the computer there is no card and no preview: the line goes to the board model as every line of the meeting does.
 
 ### On the iPad
 
