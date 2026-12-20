@@ -115,7 +115,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # The window and audio crates need system libraries and native downloads: the linux package job tests them.
       - run: cargo run -q -p alcyo-tools -- fetch pdfium
-      - run: cargo test -p alcyo-board -p alcyo-agent -p alcyo-meetings -p alcyo-models -p alcyo-export -p alcyo-import -p alcyo-update -p alcyo-tools -p alcyo-keep -p alcyo-diag
+      - run: cargo test -p alcyo-board -p alcyo-agent -p alcyo-search -p alcyo-meetings -p alcyo-models -p alcyo-export -p alcyo-import -p alcyo-update -p alcyo-tools -p alcyo-keep -p alcyo-diag
       - name: Check the recorded boards for layout defects
         run: cargo run --release -p alcyo-tools -- check . --all-demos --tidy
 
