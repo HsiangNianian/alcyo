@@ -4334,11 +4334,16 @@ fn read_import(source: ImportSource, vision: Option<Vision>, library: &std::path
 /// whatever the language, and it is what tells a meeting that names itself from its board apart, so only the
 /// showing of it follows the interface's language.
 pub(crate) fn shown_title(title: &str) -> String {
-    if title.trim().is_empty() || title == alcyo_meetings::UNTITLED {
+    if is_untitled(title) {
         t("quick-action-untitled").to_string()
     } else {
         title.to_string()
     }
+}
+
+/// Whether a meeting's title is that of one no one has named ([`shown_title`]).
+fn is_untitled(title: &str) -> bool {
+    title.trim().is_empty() || title == alcyo_meetings::UNTITLED
 }
 
 /// The title typed over a meeting's `current` one, to keep: none when it is empty, the same, or the untitled name
@@ -9293,7 +9298,8 @@ impl Workbench {
         let Some(store) = &self.store else { return };
         match store.delete(id) {
             Ok(()) => {
-                let title = self.library.iter().find(|m| m.id == id).map(|m| m.title.clone()).unwrap_or_default();
+                // As it was shown, for the note saying it went.
+                let title = shown_title(self.library.iter().find(|m| m.id == id).map_or("", |m| m.title.as_str()));
                 self.library.retain(|m| m.id != id);
                 if self.pinned.iter().any(|p| p == id) {
                     let _ = store.set_pinned(id, false);
@@ -11873,20 +11879,21 @@ fn desk_over(ipad: bool, who: bool, menu: bool, escape: bool) -> DeskOver {
 }
 
 /// Whether the Meetings page's list shows a meeting of this title for what is typed (`query`, trimmed and in lower
-/// case): every meeting while nothing is.
-fn title_holds(title: &str, query: &str) -> bool {
-    query.is_empty() || title.to_lowercase().contains(query)
+/// case): every meeting while nothing is. One no one has named is found by the name it is shown by (`untitled`, in
+/// the interface's language) as well as by the English one its file keeps.
+fn title_holds(title: &str, query: &str, untitled: &str) -> bool {
+    query.is_empty() || title.to_lowercase().contains(query) || (is_untitled(title) && untitled.to_lowercase().contains(query))
 }
 
 /// The meeting Return in the Meetings page's search opens, of `titles` (id, title, readable): only when nothing else
 /// can be meant. Something typed, one title holding it, that meeting readable (an unreadable one cannot be opened
-/// by a click either), and what was said searched to the end (`said`, the meetings of the passages found; none
+/// by a click either; its title matched as the list matches it, [`title_holds`]), and what was said searched to the end (`said`, the meetings of the passages found; none
 /// while it is still asked, its index first built, or after it failed) finding nothing, or only that meeting.
 /// Else none, and Return does nothing, as before.
-fn return_opens<'a>(typed: &str, titles: impl IntoIterator<Item = (&'a str, &'a str, bool)>, said: Option<&[&str]>) -> Option<&'a str> {
+fn return_opens<'a>(typed: &str, titles: impl IntoIterator<Item = (&'a str, &'a str, bool)>, said: Option<&[&str]>, untitled: &str) -> Option<&'a str> {
     let query = typed.trim().to_lowercase();
     let said = said.filter(|_| !query.is_empty())?;
-    let mut held = titles.into_iter().filter(|(_, title, _)| title_holds(title, &query));
+    let mut held = titles.into_iter().filter(|(_, title, _)| title_holds(title, &query, untitled));
     match (held.next(), held.next()) {
         (Some((id, _, true)), None) if said.iter().all(|meeting| *meeting == id) => Some(id),
         _ => None,
@@ -12456,7 +12463,7 @@ impl Workbench {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(div().text_ui().overflow_hidden().whitespace_nowrap().child(found.title.clone()))
+                            .child(div().text_ui().overflow_hidden().whitespace_nowrap().child(shown_title(&found.title)))
                             .child(div().font_family(theme::MONO).text_small().text_color(rgb(pal().faint)).child(place)),
                     )
                     .child(div().text_small().text_color(rgb(pal().muted)).child(snippet))
@@ -12547,7 +12554,7 @@ impl Workbench {
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .when(m.read_error.is_some(), |d| d.text_color(rgb(pal().muted)))
-                            .child(m.title.clone()),
+                            .child(shown_title(&m.title)),
                     )
                     .child(
                         div()
@@ -14510,7 +14517,7 @@ impl Workbench {
         let typed = self.library_query.read(cx).value().to_string();
         self.search_typed(&typed);
         let query = typed.trim().to_lowercase();
-        let mut found: Vec<(usize, &Info)> = self.library.iter().enumerate().filter(|(_, m)| title_holds(&m.title, &query)).collect();
+        let mut found: Vec<(usize, &Info)> = self.library.iter().enumerate().filter(|(_, m)| title_holds(&m.title, &query, t("quick-action-untitled"))).collect();
         // Pinned meetings first, in the order they were pinned; the rest stay newest first.
         let pin_rank = |id: &str| self.pinned.iter().position(|p| p == id).unwrap_or(usize::MAX);
         found.sort_by_key(|(_, m)| pin_rank(&m.id));
@@ -16964,7 +16971,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                                 Some(_) => None,
                             };
                             let titles = this.library.iter().map(|m| (m.id.as_str(), m.title.as_str(), m.read_error.is_none()));
-                            let opens = return_opens(&typed, titles, said.as_deref()).map(str::to_string);
+                            let opens = return_opens(&typed, titles, said.as_deref(), t("quick-action-untitled")).map(str::to_string);
                             if let Some(id) = opens {
                                 this.open_meeting(&id, cx);
                             }
@@ -17876,22 +17883,34 @@ mod tests {
 
         const NOTHING_SAID: Option<&[&str]> = Some(&[]);
         let library = [("a", "七月灯会复盘 出口位置调整", true), ("b", "周六骑行 安全和预算复盘", true), ("c", "七月例会", true), ("d", "Broken", false)];
-        assert_eq!(return_opens("七月灯会", library, NOTHING_SAID), Some("a"), "one title: opened");
-        assert_eq!(return_opens("  七月灯会 ", library, NOTHING_SAID), Some("a"), "as the list shows it, trimmed");
-        assert_eq!(return_opens("broken", library, NOTHING_SAID), None, "an unreadable one no click opens");
-        assert_eq!(return_opens("七月", library, NOTHING_SAID), None, "two titles: neither");
-        assert_eq!(return_opens("复盘", library, NOTHING_SAID), None, "two titles: neither");
-        assert_eq!(return_opens("", library, NOTHING_SAID), None, "nothing typed");
-        assert_eq!(return_opens("   ", library, NOTHING_SAID), None, "nothing typed");
-        assert_eq!(return_opens("国庆", library, NOTHING_SAID), None, "no title");
-        assert_eq!(return_opens("七月灯会", library, None), None, "what was said not known yet, or failed");
-        assert_eq!(return_opens("七月灯会", library, Some(&["a", "a", "a", "a", "a"])), Some("a"), "said in that meeting alone");
-        assert_eq!(return_opens("七月灯会", library, Some(&["a", "b"])), None, "said in another meeting too");
-        assert_eq!(return_opens("七月灯会", library, Some(&["b"])), None, "said in another meeting only");
-        assert_eq!(return_opens("七月", library, Some(&["a"])), None, "two titles, said in one of them");
-        assert_eq!(return_opens("国庆", library, Some(&["b"])), None, "said somewhere, in no title");
-        assert_eq!(return_opens("broken", library, Some(&["d"])), None, "unreadable, said there");
-        assert!(title_holds("七月灯会复盘", "") && title_holds("Night Ride", "night") && !title_holds("七月灯会", "灯笼"));
+        assert_eq!(return_opens("七月灯会", library, NOTHING_SAID, "Untitled meeting"), Some("a"), "one title: opened");
+        assert_eq!(return_opens("  七月灯会 ", library, NOTHING_SAID, "Untitled meeting"), Some("a"), "as the list shows it, trimmed");
+        assert_eq!(return_opens("broken", library, NOTHING_SAID, "Untitled meeting"), None, "an unreadable one no click opens");
+        assert_eq!(return_opens("七月", library, NOTHING_SAID, "Untitled meeting"), None, "two titles: neither");
+        assert_eq!(return_opens("复盘", library, NOTHING_SAID, "Untitled meeting"), None, "two titles: neither");
+        assert_eq!(return_opens("", library, NOTHING_SAID, "Untitled meeting"), None, "nothing typed");
+        assert_eq!(return_opens("   ", library, NOTHING_SAID, "Untitled meeting"), None, "nothing typed");
+        assert_eq!(return_opens("国庆", library, NOTHING_SAID, "Untitled meeting"), None, "no title");
+        assert_eq!(return_opens("七月灯会", library, None, "Untitled meeting"), None, "what was said not known yet, or failed");
+        assert_eq!(return_opens("七月灯会", library, Some(&["a", "a", "a", "a", "a"]), "Untitled meeting"), Some("a"), "said in that meeting alone");
+        assert_eq!(return_opens("七月灯会", library, Some(&["a", "b"]), "Untitled meeting"), None, "said in another meeting too");
+        assert_eq!(return_opens("七月灯会", library, Some(&["b"]), "Untitled meeting"), None, "said in another meeting only");
+        assert_eq!(return_opens("七月", library, Some(&["a"]), "Untitled meeting"), None, "two titles, said in one of them");
+        assert_eq!(return_opens("国庆", library, Some(&["b"]), "Untitled meeting"), None, "said somewhere, in no title");
+        assert_eq!(return_opens("broken", library, Some(&["d"]), "Untitled meeting"), None, "unreadable, said there");
+        let shown = "未命名会议";
+        assert!(title_holds("七月灯会复盘", "", shown) && title_holds("Night Ride", "night", shown) && !title_holds("七月灯会", "灯笼", shown));
+
+        // One no one has named: found by its name as shown, in Chinese, and by the English one its file keeps.
+        use alcyo_meetings::UNTITLED;
+        assert!(title_holds(UNTITLED, "未命名", shown) && title_holds("", "未命名", shown) && title_holds(UNTITLED, "untitled", shown));
+        assert!(!title_holds("周会", "未命名", shown) && !title_holds(UNTITLED, "周会", shown), "a name of its own, as it is");
+        assert!(title_holds("未命名的想法", "未命名", shown), "a name given, held as any is");
+        let named = [("u", UNTITLED, true), ("w", "周会", true)];
+        assert_eq!(return_opens("未命名", named, NOTHING_SAID, shown), Some("u"), "entered by its name as shown");
+        assert_eq!(return_opens("Untitled", named, NOTHING_SAID, shown), Some("u"), "and by its English one");
+        let two = [("u", UNTITLED, true), ("v", "", true), ("w", "周会", true)];
+        assert_eq!(return_opens("未命名", two, NOTHING_SAID, shown), None, "two unnamed: neither");
     }
 
     /// Found on a PC (pc21a): the Meetings page, with the transcript left open, took the side panel's width off as
