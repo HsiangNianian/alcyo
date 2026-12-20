@@ -11672,6 +11672,13 @@ fn template_columns(column: f32, cards: usize) -> usize {
     if cards > fit && fit > 2 && cards % fit == 1 { fit - 1 } else { fit }
 }
 
+/// Whether the Meetings page's actions are named in full in a column this wide: Open folder in words and New meeting
+/// with its keys. Narrower than [`LIBRARY_COMPACT_W`] (720 × 480 with the sidebar out: 404), the folder is its icon
+/// and the keys go, both still in their tooltips.
+fn library_actions_named(column: f32) -> bool {
+    column >= LIBRARY_COMPACT_W
+}
+
 /// What sits over the desktop's window and takes a key first.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum DeskOver {
@@ -12120,8 +12127,9 @@ impl Workbench {
     /// The Meetings page's head: its name and how many there are, then what can be done, the one solid button last
     /// and most of all: open a new meeting (with its keys), import, and the folder they are kept in. It wraps under
     /// the name in a narrow window rather than squeezing either.
-    fn library_header(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn library_header(&self, column: f32, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let p = pal();
+        let named = library_actions_named(column);
         let count = (!self.library.is_empty()).then(|| self.library.len().to_string());
         let actions = self.store.as_ref().map(|store| {
             let folder = store.folder();
@@ -12145,19 +12153,24 @@ impl Workbench {
                 .active(|d| d.bg(rgb(pal().press)))
                 .child(icon("import").size(px(13.)).text_color(rgb(p.muted)))
                 .child(t("import"));
+            let folder_button = Quiet::new("library-folder").icon("folder", 13.).on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&folder)));
+            // Narrow: the folder's icon alone, its name in its tooltip; New meeting without its keys, in its tooltip
+            // as ever. Import and New meeting keep their words, and the row wraps under the title rather than past
+            // the window.
+            let folder_button = if named {
+                folder_button.h(px(32.)).label(t("open-folder")).tooltip(t("where-every-meeting-is-kept"))
+            } else {
+                folder_button.square(px(32.)).tooltip(format!("{} · {}", t("open-folder"), t("where-every-meeting-is-kept")))
+            };
             div()
                 .flex()
-                .flex_none()
+                .flex_wrap()
+                .justify_end()
+                .min_w_0()
+                .max_w_full()
                 .items_center()
                 .gap_2()
-                .child(
-                    Quiet::new("library-folder")
-                        .h(px(32.))
-                        .icon("folder", 13.)
-                        .label(t("open-folder"))
-                        .tooltip(t("where-every-meeting-is-kept"))
-                        .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&folder))),
-                )
+                .child(folder_button)
                 .child(self.ipad_menu("library-import-menu", import_trigger, self.import_menu_rows(), false, cx))
                 .child(
                     Quiet::new("library-page-new")
@@ -12165,7 +12178,7 @@ impl Workbench {
                         .h(px(32.))
                         .icon("plus", 12.)
                         .label(t("new-meeting"))
-                        .when_some(new_keys, |b, keys| b.child(div().pl_1().font_family(theme::MONO).text_meta().opacity(0.6).child(keys)))
+                        .when_some(new_keys.filter(|_| named), |b, keys| b.child(div().pl_1().font_family(theme::MONO).text_meta().opacity(0.6).child(keys)))
                         .tooltip(new_tip)
                         .on_click(cx.listener(|this, _, _, cx| this.ask_who(cx))),
                 )
@@ -15229,7 +15242,7 @@ impl Workbench {
                             .flex_col()
                             .px(px(LIBRARY_PAD))
                             .pt_8()
-                            .child(self.library_header(cx))
+                            .child(self.library_header(library_col, cx))
                             .child(library),
                     )
                     .into_any_element(),
@@ -17284,6 +17297,23 @@ mod tests {
         assert_eq!(template_lines(&topics, 4), (&topics[..4], 2));
         assert_eq!(template_lines(&topics[..3], 4), (&topics[..3], 0));
         assert_eq!(template_lines(&[], 4), (&[][..], 0));
+    }
+
+    /// Found on a PC (pc22g): at 720 × 480 with the sidebar out, in German, New meeting's keys went past the window.
+    /// There the folder is its icon and the keys go; a laptop's window keeps them.
+    #[test]
+    fn the_meetings_actions_fit_a_small_window() {
+        use super::{library_actions_named, library_column, library_page_w};
+        let col = |w: f32, sidebar: bool| library_column(library_page_w(w, sidebar));
+        assert_eq!(col(720.0, true), 404.0);
+        assert!(!library_actions_named(col(720.0, true)), "720 × 480, the sidebar out");
+        assert!(!library_actions_named(col(720.0, false)), "720, the sidebar away: 640 less its padding");
+        assert!(library_actions_named(col(1024.0, true)) && library_actions_named(col(1366.0, true)));
+        // Folder as an icon (32), Import and New meeting in German at 8 px a letter with their padding and icons, and
+        // the gaps between: within 404.
+        let word = |s: &str| s.chars().count() as f32 * 8.0;
+        let row = 32.0 + (24.0 + 13.0 + 8.0 + word("Importieren")) + (20.0 + 12.0 + 8.0 + word("Neue Besprechung")) + 2.0 * 8.0;
+        assert!(row <= col(720.0, true), "{row}");
     }
 
     /// Found on a PC (pc21a): Escape with Import's menu open on the Meetings page left the page for the board, and with
