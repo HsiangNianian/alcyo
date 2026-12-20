@@ -895,6 +895,10 @@ struct Ink {
     next_tidy_batch: u64,
     /// What a click can land on, in board coordinates.
     targets: Vec<Rect>,
+    /// The formulas written in flow boxes, where their ink lies, each with its box ([`boxed_formulas`]): for a click
+    /// and a circle only, and not among `targets`, which the rest of the board reads (marks' anchors, the newest
+    /// change, what was found) as it always has.
+    formulas: Vec<BoxedFormula>,
     /// Where each thing's ink lies, in board coordinates.
     ink_boxes: Vec<InkBox>,
     /// Whose contributions stand out, and the color that marks them.
@@ -1325,6 +1329,93 @@ fn found_view(cur: View, area: Area, free: [f32; 4]) -> Option<View> {
     Some(reading_view(area, free, just.clamp(READABLE_ZOOM, READING_ZOOM), false))
 }
 
+/// The formula written in a flow box (the first formula of a node of the flow chart, `formula_in_box`), for a click and
+/// a circle: where its words are, which box it is in, and the middle of that box's name where it is written.
+#[derive(Clone, Debug, PartialEq)]
+struct BoxedFormula {
+    /// Its words' own ink, and any \boxed or revision drawn over them, with the formula's id.
+    words: Rect,
+    host: String,
+    /// The middle of the box's name as written, which an icon in the box puts right of the box's middle. None where
+    /// the name left no ink (a ✓ alone may not).
+    name: Option<[f32; 2]>,
+}
+
+/// Where the ink of the pieces `mine` takes lies, padded as around any ink (alcyo_board::compose::ink_boxes); None for
+/// none.
+fn ink_bounds(pieces: &[alcyo_board::compose::Piece], mine: impl Fn(&str) -> bool) -> Option<(f32, f32, f32, f32)> {
+    const PAD: f32 = 5.0;
+    let points = pieces.iter().filter(|p| mine(&p.seed)).flat_map(|p| p.lines.iter().flat_map(|l| l.points.iter()));
+    let (x0, y0, x1, y1) = points.fold(None, |acc: Option<(f32, f32, f32, f32)>, p| {
+        let (x0, y0, x1, y1) = acc.unwrap_or((p[0], p[1], p[0], p[1]));
+        Some((x0.min(p[0]), y0.min(p[1]), x1.max(p[0]), y1.max(p[1])))
+    })?;
+    Some((x0 - PAD, y0 - PAD, x1 - x0 + 2.0 * PAD, y1 - y0 + 2.0 * PAD))
+}
+
+/// Each formula written in a flow box, from the board as composed: its words as written (`{id}|{words}`, and
+/// `{id}|{words}|f…` drawn over them, in alcyo_board::compose), but not its marks, as a ring and its caption above it
+/// reach over the box's name; and the box's name (`{id}|{name}`). A formula that left no ink is not one: its box is
+/// chosen as before. A formula of a list, or a box's second, has a row and a target of its own already, and the box's
+/// own target still takes in the whole box, its name and the formula too.
+fn boxed_formulas(graph: &Graph, pieces: &[alcyo_board::compose::Piece]) -> Vec<BoxedFormula> {
+    graph
+        .nodes
+        .iter()
+        .filter(|n| alcyo_board::board_layout::formula_in_box(graph, n))
+        .filter_map(|n| {
+            let host = graph.nodes.iter().find(|h| n.parent.as_deref() == Some(h.id.as_str()))?;
+            let words = format!("{}|{}", n.id, alcyo_board::formula::shown(&n.label));
+            let drawn_over = |seed: &str| seed.strip_prefix(words.as_str()).and_then(|rest| rest.strip_prefix("|f")).is_some_and(|a| !a.is_empty() && a.bytes().all(|b| b.is_ascii_digit()));
+            let (x, y, w, h) = ink_bounds(pieces, |seed| seed == words || drawn_over(seed))?;
+            let name = format!("{}|{}", host.id, host.label);
+            let name = ink_bounds(pieces, |seed| seed == name).map(|(x, y, w, h)| [x + w / 2.0, y + h / 2.0]);
+            let words = Rect { id: n.id.clone(), x: f64::from(x), y: f64::from(y), w: f64::from(w), h: f64::from(h) };
+            Some(BoxedFormula { words, host: host.id.clone(), name })
+        })
+        .collect()
+}
+
+fn inside_rect(r: &Rect, x: f64, y: f64) -> bool {
+    x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
+}
+
+/// What a click at (`x`, `y`) on the board chooses: the formula written in a flow box where its own words are, and only
+/// when the box is what lies there; anything else as [`target_at`] finds it, the box for its name or its blank.
+/// Before, the box was chosen over its formula, and editing or deleting it changed the box.
+fn pick_at(targets: &[Rect], formulas: &[BoxedFormula], x: f64, y: f64) -> Option<String> {
+    let under = target_at(targets, x, y)?;
+    let formula = formulas.iter().find(|f| f.host == under.id && inside_rect(&f.words, x, y));
+    Some(formula.map_or(&under.id, |f| &f.words.id).clone())
+}
+
+/// What a circle takes in (`inside`, a point in it), in the board's order: what has its middle in it, as ever. A flow
+/// box with a formula written in it is taken once, as the box, when the middle of its name is in the circle (where it
+/// is written; else halfway between the box's top and the formula's words), however tight round the name, or round
+/// the whole box, with the formula in it; it is the formula when the formula's middle is in it and the name's is not;
+/// and the box, as before, when only the box's middle is.
+fn circled_ids(targets: &[Rect], formulas: &[BoxedFormula], inside: impl Fn([f32; 2]) -> bool) -> Vec<String> {
+    let middle = |t: &Rect| [(t.x + t.w / 2.0) as f32, (t.y + t.h / 2.0) as f32];
+    let mut out = vec![];
+    for t in targets {
+        let taken = match formulas.iter().find(|f| f.host == t.id) {
+            None => inside(middle(t)).then_some(&t.id),
+            Some(f) => {
+                let name = f.name.unwrap_or([(t.x + t.w / 2.0) as f32, ((t.y + f.words.y) / 2.0) as f32]);
+                if inside(name) {
+                    Some(&t.id)
+                } else if inside(middle(&f.words)) {
+                    Some(&f.words.id)
+                } else {
+                    inside(middle(t)).then_some(&t.id)
+                }
+            }
+        };
+        out.extend(taken.cloned());
+    }
+    out
+}
+
 /// Whether a closed shape holds a point, by counting crossings.
 fn encloses(shape: &[[f32; 2]], p: [f32; 2]) -> bool {
     let mut inside = false;
@@ -1408,6 +1499,7 @@ impl Ink {
         self.newest.take();
         self.clips = layout.clips.iter().filter_map(|r| Some((r.clone(), graph.nodes.iter().find(|n| n.id == r.id)?.clip()?))).collect();
         self.ink_boxes = ink_boxes(&pieces);
+        self.formulas = boxed_formulas(graph, &pieces);
         if let Some(id) = &self.selected {
             if !graph.nodes.iter().any(|n| &n.id == id) {
                 self.selected = None;
@@ -1581,7 +1673,7 @@ impl Ink {
         let v = self.shown();
         let x = v.x + (f32::from(at.x) - f32::from(self.canvas.origin.x)) / v.k;
         let y = v.y + (f32::from(at.y) - f32::from(self.canvas.origin.y)) / v.k;
-        self.selected = target_at(&self.targets, f64::from(x), f64::from(y)).map(|t| t.id.clone());
+        self.selected = pick_at(&self.targets, &self.formulas, f64::from(x), f64::from(y));
         self.selected_at = self.selected.as_ref().map(|_| (f64::from(x), f64::from(y)));
         self.mark_unit = MarkUnit::Block;
     }
@@ -1690,7 +1782,7 @@ impl Ink {
         // Adding ends here, whatever the circle took in: the card is back, with all of it.
         let adding = std::mem::take(&mut self.adding);
         let Some(shape) = self.drawing.take().filter(|s| s.len() >= 3) else { return };
-        let inside: Vec<String> = self.targets.iter().filter(|t| encloses(&shape, [(t.x + t.w / 2.0) as f32, (t.y + t.h / 2.0) as f32])).map(|t| t.id.clone()).collect();
+        let inside = circled_ids(&self.targets, &self.formulas, |p| encloses(&shape, p));
         if !ipad_circle_edit::take_in(&mut self.pointed, inside, adding) {
             return;
         }
@@ -1760,11 +1852,16 @@ impl Ink {
         self.circled_cut = 0;
     }
 
+    /// Where what can be chosen by `id` lies: its target, or the ink of a formula written in a flow box.
+    fn target_of(&self, id: &str) -> Option<&Rect> {
+        self.targets.iter().find(|t| t.id == id).or_else(|| self.formulas.iter().map(|f| &f.words).find(|f| f.id == id))
+    }
+
     /// Where the toolbar goes, in canvas pixels: under the selection, kept inside the canvas and above `below`, where
     /// what lies over the board's foot begins this frame ([`Workbench::board_covered_from`]).
     fn toolbar_at(&self, below: f32) -> Option<(f32, f32)> {
         let id = self.selected.as_ref()?;
-        let t = self.targets.iter().find(|t| &t.id == id)?;
+        let t = self.target_of(id)?;
         let v = self.shown();
         let (w, h) = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
         let x = (t.x as f32 - v.x) * v.k;
@@ -1835,6 +1932,7 @@ impl Ink {
         self.drawn.clear();
         self.timings.clear();
         self.targets.clear();
+        self.formulas.clear();
         self.newest.take();
         self.laid = None;
         self.live = 0.0;
@@ -16416,6 +16514,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 graph: None,
                 next_tidy_batch: 0,
                 targets: vec![],
+                formulas: vec![],
                 ink_boxes: vec![],
                 insets: [0.0; 4],
                 trace: None,
@@ -17444,6 +17543,78 @@ mod tests {
         assert_eq!(people_list_stacked_h(800.0), PEOPLE_LIST_STACKED_H, "a tall window: as before");
         assert!(people_list_stacked_h(560.0) > list && people_list_stacked_h(560.0) <= PEOPLE_LIST_STACKED_H);
         assert_eq!(people_list_stacked_h(300.0), 120.0, "never less than a person in view");
+    }
+
+    /// The first formula of a flow box is written in the box, under its name, and chosen there on its own:
+    /// a click on its words, or a circle round them, is the formula, to rewrite or remove it alone; a click on the name
+    /// or the box's blank, or a circle round the whole box or tight round the name (right of the box's middle, as the
+    /// box has an icon), is the box, once. A box's second formula, and a list's, keep their own rows and targets, and
+    /// what the layout gives as targets is as it was. (Latin and digits, as these tests have no Chinese strokes.)
+    #[test]
+    fn a_formula_written_in_a_box_is_chosen_on_its_own() {
+        use super::{boxed_formulas, circled_ids, pick_at};
+        use alcyo_board::board_layout::{target_at, Rect, StableLayout};
+        use alcyo_board::glyphs::{Glyphs, HanziSource};
+        use alcyo_board::graph::{parse_ops, Graph};
+        let mut g = Graph::default();
+        g.apply(&parse_ops("E 「Sign in」 -> 「Go」\nT 「Plan」\nL 「Plan」 「Step」"));
+        let id = |g: &Graph, label: &str| g.nodes.iter().find(|n| n.label == label).map(|n| n.id.clone()).unwrap();
+        let (sign_in, step) = (id(&g, "Sign in"), id(&g, "Step"));
+        g.apply(&parse_ops(&format!("I {sign_in} 「人」\nF {sign_in} 「30 \\times 2」\nF {sign_in} 「1/2」\nF {step} 「7 + 1」")));
+        let (host, first, second, listed) = (id(&g, "Sign in"), id(&g, "30 \\times 2"), id(&g, "1/2"), id(&g, "7 + 1"));
+        let mut glyphs = Glyphs::load(HanziSource::Directory(Default::default())).unwrap();
+        let laid = StableLayout::default().layout(&g, &mut alcyo_board::sugiyama::first_diagram);
+        let (pieces, _) = alcyo_board::compose::compose(&g, &laid, &mut glyphs);
+        let targets = laid.targets();
+        let formulas = boxed_formulas(&g, &pieces);
+        assert_eq!(formulas.iter().map(|f| (f.words.id.as_str(), f.host.as_str())).collect::<Vec<_>>(), [(first.as_str(), host.as_str())], "the first only");
+        assert!(!targets.iter().any(|t| t.id == first), "the layout's targets as they were");
+        assert!(targets.iter().any(|t| t.id == second) && targets.iter().any(|t| t.id == listed), "rows of their own");
+        let (f, b) = (&formulas[0], targets.iter().find(|t| t.id == host).unwrap());
+        let middle = |r: &Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let name = f.name.expect("the name's ink");
+        assert!(f64::from(name[0]) > middle(b).0 + 5.0 && f64::from(name[1]) < f.words.y, "right of the middle, over the formula: {name:?} {b:?} {:?}", f.words);
+        assert!(f.words.y > b.y && f.words.y + f.words.h < b.y + b.h + 5.0, "in the box: {:?} {b:?}", f.words);
+        // Clicks.
+        let (fx, fy) = middle(&f.words);
+        assert_eq!(pick_at(&targets, &formulas, fx, fy).as_deref(), Some(first.as_str()), "its words");
+        assert_eq!(pick_at(&targets, &formulas, f.words.x + 1.0, f.words.y + 1.0).as_deref(), Some(first.as_str()));
+        assert_eq!(pick_at(&targets, &formulas, f64::from(name[0]), f64::from(name[1])).as_deref(), Some(host.as_str()), "the name");
+        assert_eq!(pick_at(&targets, &formulas, b.x + 3.0, b.y + 4.0).as_deref(), Some(host.as_str()), "the blank");
+        for t in targets.iter().filter(|t| t.id != host) {
+            let (x, y) = middle(t);
+            assert_eq!(pick_at(&targets, &formulas, x, y), target_at(&targets, x, y).map(|t| t.id.clone()), "{} as it was", t.id);
+        }
+        // Circles.
+        let within = |r: &Rect, pad: f64| move |p: [f32; 2]| (f64::from(p[0]) - (r.x - pad)).min(r.x + r.w + pad - f64::from(p[0])) >= 0.0 && (f64::from(p[1]) - (r.y - pad)).min(r.y + r.h + pad - f64::from(p[1])) >= 0.0;
+        assert_eq!(circled_ids(&targets, &formulas, within(b, 2.0)), [host.clone()], "the whole box, once");
+        assert_eq!(circled_ids(&targets, &formulas, within(&f.words, 1.0)), [first.clone()], "the formula alone");
+        let tight = |p: [f32; 2]| (p[0] - name[0]).hypot(p[1] - name[1]) <= 6.0;
+        assert_eq!(circled_ids(&targets, &formulas, tight), [host.clone()], "tight round the name");
+        // Ringed, the formula's ring and its caption reach over the name: still the box's.
+        g.nodes.iter_mut().find(|n| n.id == first).unwrap().marks.push("圈出".into());
+        let (ringed, _) = alcyo_board::compose::compose(&g, &laid, &mut glyphs);
+        let ringed = boxed_formulas(&g, &ringed);
+        assert_eq!(ringed, formulas, "its words, not its marks");
+        // Nothing written: no formula to choose, and the box as before.
+        assert!(boxed_formulas(&g, &[]).is_empty());
+    }
+
+    /// A box whose name left no ink (a ✓ alone may not): its name is taken halfway between the box's top and the
+    /// formula's words. A circle round the box's middle alone is the box, as before.
+    #[test]
+    fn a_box_with_a_name_left_unwritten_is_circled_by_where_its_name_goes() {
+        use super::{circled_ids, BoxedFormula};
+        use alcyo_board::board_layout::Rect;
+        let rect = |id: &str, x: f64, y: f64, w: f64, h: f64| Rect { id: id.into(), x, y, w, h };
+        let targets = [rect("n1", 0.0, 0.0, 200.0, 64.0), rect("n2", 0.0, 120.0, 200.0, 64.0)];
+        let formulas = [BoxedFormula { words: rect("n3", 60.0, 40.0, 80.0, 18.0), host: "n1".into(), name: None }];
+        let near = |at: [f32; 2]| move |p: [f32; 2]| (p[0] - at[0]).hypot(p[1] - at[1]) <= 4.0;
+        assert_eq!(circled_ids(&targets, &formulas, near([100.0, 20.0])), ["n1"], "where its name goes");
+        assert_eq!(circled_ids(&targets, &formulas, near([100.0, 49.0])), ["n3"], "the formula");
+        assert_eq!(circled_ids(&targets, &formulas, near([100.0, 32.0])), ["n1"], "the box's middle alone, as before");
+        assert_eq!(circled_ids(&targets, &formulas, near([100.0, 152.0])), ["n2"], "a box with no formula, as before");
+        assert!(circled_ids(&targets, &formulas, near([190.0, 60.0])).is_empty());
     }
 
     /// An import that failed as a whole (a recording that could not be read): the Meetings page and the meeting's own
