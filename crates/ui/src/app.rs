@@ -11599,6 +11599,13 @@ fn local_time(ms: f64) -> String {
     chrono::Local.timestamp_millis_opt(ms as i64).single().map_or(String::new(), |t| t.format("%Y-%m-%d %H:%M").to_string())
 }
 
+/// A button on the empty board's welcome keeps a press from the board under it. On the desktop the wheel over it goes
+/// on to the welcome, to scroll it: occluded, it went nowhere, and the templates under the fold could not be reached
+/// with the pointer on one (720 x 480). On the iPad, as it was.
+fn welcome_button(button: gpui_kit::Stateful<gpui_kit::Div>, ipad: bool) -> gpui_kit::Stateful<gpui_kit::Div> {
+    if ipad { button.occlude() } else { button.block_mouse_except_scroll() }
+}
+
 /// A template as a card: its name and how many topics, over a small sketch of the board it starts, each topic
 /// a column with its heading underlined and two items under it. The caller makes it do something.
 fn template_card(id: impl Into<gpui_kit::ElementId>, name: String, topics: &[String], w: f32) -> gpui_kit::Stateful<gpui_kit::Div> {
@@ -15457,6 +15464,11 @@ impl Workbench {
                 .items_center()
                 .map(|d| if ipad { d.bottom_0() } else { d.bottom(px(TOOLS_H + TOOLS_GAP)) })
                 .overflow_y_scroll()
+                // On the desktop the wheel over it scrolls it and goes no further, at its end too: the empty board
+                // under it zoomed as it scrolled (720 x 480). Its own scrolling comes first: GPUI runs
+                // an element's offset before its `on_scroll`, and the board's after both. A press still reaches the
+                // board, to start a stroke on its words.
+                .when(!ipad, |d| d.on_scroll(|_, _, cx| cx.stop_propagation()))
                 .child(
                 // Its words are written over the board, and a stroke may start on them; only its buttons, tapped with
                 // the Pencil too, keep the touch from the board under them.
@@ -15510,7 +15522,7 @@ impl Workbench {
                                 .child(
                                     div()
                                         .id("welcome-choose-packs")
-                                        .occlude()
+                                        .map(|d| welcome_button(d, ipad))
                                         .max_w_full()
                                         .text_center()
                                         .cursor_pointer()
@@ -15538,7 +15550,7 @@ impl Workbench {
                             div().mt(px(theme::space::L)).w_full().flex().flex_wrap().justify_center().gap(px(8.)).children(starts.into_iter().enumerate().map(|(i, (name, topics))| {
                                 let tip = topics.join(" · ");
                                 template_card(("start-from", i), name, &topics, card_w)
-                                    .occlude()
+                                    .map(|d| welcome_button(d, ipad))
                                     .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                                     .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(topics.clone(), cx)))
                             })),
