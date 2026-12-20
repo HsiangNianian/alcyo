@@ -11880,16 +11880,15 @@ fn title_holds(title: &str, query: &str) -> bool {
 
 /// The meeting Return in the Meetings page's search opens, of `titles` (id, title, readable): only when nothing else
 /// can be meant. Something typed, one title holding it, that meeting readable (an unreadable one cannot be opened
-/// by a click either), and what was said searched with nothing found and nothing still to come (`said_none`).
+/// by a click either), and what was said searched to the end (`said`, the meetings of the passages found; none
+/// while it is still asked, its index first built, or after it failed) finding nothing, or only that meeting.
 /// Else none, and Return does nothing, as before.
-fn return_opens<'a>(typed: &str, titles: impl IntoIterator<Item = (&'a str, &'a str, bool)>, said_none: bool) -> Option<&'a str> {
+fn return_opens<'a>(typed: &str, titles: impl IntoIterator<Item = (&'a str, &'a str, bool)>, said: Option<&[&str]>) -> Option<&'a str> {
     let query = typed.trim().to_lowercase();
-    if query.is_empty() || !said_none {
-        return None;
-    }
+    let said = said.filter(|_| !query.is_empty())?;
     let mut held = titles.into_iter().filter(|(_, title, _)| title_holds(title, &query));
     match (held.next(), held.next()) {
-        (Some((id, _, true)), None) => Some(id),
+        (Some((id, _, true)), None) if said.iter().all(|meeting| *meeting == id) => Some(id),
         _ => None,
     }
 }
@@ -16956,12 +16955,17 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                         {
                             let typed = input.read(cx).value().to_string();
                             this.search_typed(&typed);
-                            // What was said, searched for too: settled, and nothing found, nothing still to look in.
-                            let said_none = this.search.as_ref().is_none_or(|s| {
-                                s.hits.is_empty() && !s.asking && s.typed_at.is_none() && s.building.is_none() && s.error.is_none()
-                            });
+                            // What was said, searched for too, once settled: the meetings of the passages it found.
+                            let said: Option<Vec<&str>> = match &this.search {
+                                None => Some(vec![]),
+                                Some(s) if !s.asking && s.typed_at.is_none() && s.building.is_none() && s.error.is_none() => {
+                                    Some(s.hits.iter().map(|found| found.meeting.as_str()).collect())
+                                }
+                                Some(_) => None,
+                            };
                             let titles = this.library.iter().map(|m| (m.id.as_str(), m.title.as_str(), m.read_error.is_none()));
-                            if let Some(id) = return_opens(&typed, titles, said_none).map(str::to_string) {
+                            let opens = return_opens(&typed, titles, said.as_deref()).map(str::to_string);
+                            if let Some(id) = opens {
                                 this.open_meeting(&id, cx);
                             }
                         }
@@ -17870,16 +17874,23 @@ mod tests {
             assert!(!search_left_behind(false, page, true), "the page still out, or not yet left: the field keeps them");
         }
 
+        const NOTHING_SAID: Option<&[&str]> = Some(&[]);
         let library = [("a", "七月灯会复盘 出口位置调整", true), ("b", "周六骑行 安全和预算复盘", true), ("c", "七月例会", true), ("d", "Broken", false)];
-        assert_eq!(return_opens("七月灯会", library, true), Some("a"), "one title: opened");
-        assert_eq!(return_opens("  七月灯会 ", library, true), Some("a"), "as the list shows it, trimmed");
-        assert_eq!(return_opens("broken", library, true), None, "an unreadable one no click opens");
-        assert_eq!(return_opens("七月", library, true), None, "two titles: neither");
-        assert_eq!(return_opens("复盘", library, true), None, "two titles: neither");
-        assert_eq!(return_opens("", library, true), None, "nothing typed");
-        assert_eq!(return_opens("   ", library, true), None, "nothing typed");
-        assert_eq!(return_opens("国庆", library, true), None, "no title");
-        assert_eq!(return_opens("七月灯会", library, false), None, "what was said found too, or not yet known");
+        assert_eq!(return_opens("七月灯会", library, NOTHING_SAID), Some("a"), "one title: opened");
+        assert_eq!(return_opens("  七月灯会 ", library, NOTHING_SAID), Some("a"), "as the list shows it, trimmed");
+        assert_eq!(return_opens("broken", library, NOTHING_SAID), None, "an unreadable one no click opens");
+        assert_eq!(return_opens("七月", library, NOTHING_SAID), None, "two titles: neither");
+        assert_eq!(return_opens("复盘", library, NOTHING_SAID), None, "two titles: neither");
+        assert_eq!(return_opens("", library, NOTHING_SAID), None, "nothing typed");
+        assert_eq!(return_opens("   ", library, NOTHING_SAID), None, "nothing typed");
+        assert_eq!(return_opens("国庆", library, NOTHING_SAID), None, "no title");
+        assert_eq!(return_opens("七月灯会", library, None), None, "what was said not known yet, or failed");
+        assert_eq!(return_opens("七月灯会", library, Some(&["a", "a", "a", "a", "a"])), Some("a"), "said in that meeting alone");
+        assert_eq!(return_opens("七月灯会", library, Some(&["a", "b"])), None, "said in another meeting too");
+        assert_eq!(return_opens("七月灯会", library, Some(&["b"])), None, "said in another meeting only");
+        assert_eq!(return_opens("七月", library, Some(&["a"])), None, "two titles, said in one of them");
+        assert_eq!(return_opens("国庆", library, Some(&["b"])), None, "said somewhere, in no title");
+        assert_eq!(return_opens("broken", library, Some(&["d"])), None, "unreadable, said there");
         assert!(title_holds("七月灯会复盘", "") && title_holds("Night Ride", "night") && !title_holds("七月灯会", "灯笼"));
     }
 
