@@ -173,6 +173,15 @@ const LIBRARY_PAD: f32 = 40.0;
 const LIBRARY_COMPACT_W: f32 = 600.0;
 /// A template card is never narrower than this; a row holds at most four.
 const TEMPLATE_CARD_MIN: f32 = 176.0;
+/// Where the Meetings page's templates begin, from the window's top (its bar, the page's head, the search field and
+/// the section's name), and how tall a card with its topics is at most (four of them) and a compact one, its name and
+/// how many alone; as measured on a 1366 × 768 desktop.
+const TEMPLATES_TOP: f32 = 210.0;
+const TEMPLATE_CARD_H: f32 = 156.0;
+const TEMPLATE_CHIP_H: f32 = 40.0;
+/// What the templates leave below them for the meetings, while there are any: the room under the cards and two
+/// meetings' rows, each under a heading of its own (today, yesterday), so at least two can be seen.
+const MEETINGS_ROOM: f32 = 32.0 + 2.0 * (46.0 + 66.0);
 /// A row of the sidebar: a page, a meeting, and the sheet that raises the selected one.
 const SIDE_ROW_H: f32 = 32.0;
 
@@ -3456,6 +3465,8 @@ struct Workbench {
     ground: crate::ground::Shared,
     /// The sidebar brought out over a narrow window, where it otherwise gives its room to the board.
     sidebar_narrow: bool,
+    /// Every template shown on the Meetings page where they are compact and would be cut short; until the app quits.
+    templates_all: bool,
     /// Where on the map the pointer took hold of it, from the map's corner, so it does not jump under the pointer.
     map_grab: Point<Pixels>,
     /// The map was dragged somewhere new, which is written down once it is let go.
@@ -11638,6 +11649,51 @@ fn template_columns(column: f32, cards: usize) -> usize {
     if cards > fit && fit > 2 && cards % fit == 1 { fit - 1 } else { fit }
 }
 
+/// The Meetings page's width: the window less the sidebar when it is out. The page is laid over the meeting, the
+/// panel beside the board with it, so that panel takes nothing from it, whether it was left open or not.
+fn library_page_w(window_w: f32, sidebar_shown: bool) -> f32 {
+    window_w - if sidebar_shown { SIDEBAR_W } else { 0. }
+}
+
+/// How the templates show on the Meetings page.
+#[derive(Clone, Copy, Debug, PartialEq, Hash)]
+enum TemplateLook {
+    /// Cards with their topics.
+    Full,
+    /// Their names and how many topics alone, in at most `rows` rows unless all are asked for.
+    Compact { rows: usize },
+}
+
+/// How the templates show in a window `window_h` tall, `columns` to a row: as cards while there are no meetings, or
+/// while their rows leave [`MEETINGS_ROOM`] below them; else compact, in as many rows (one or two) as leave that room.
+fn template_look(window_h: f32, columns: usize, cards: usize, meetings: bool) -> TemplateLook {
+    let gap = theme::space::M;
+    let rows = cards.div_ceil(columns.max(1)) as f32;
+    if !meetings || TEMPLATES_TOP + rows * (TEMPLATE_CARD_H + gap) + MEETINGS_ROOM <= window_h {
+        return TemplateLook::Full;
+    }
+    let room = window_h - TEMPLATES_TOP - MEETINGS_ROOM + theme::space::S;
+    TemplateLook::Compact { rows: ((room / (TEMPLATE_CHIP_H + theme::space::S)).floor() as usize).clamp(1, 2) }
+}
+
+/// Of `cards` templates, how many are shown, and whether the button to show all (or fewer) is: compact and cut to its
+/// rows, the last place given to that button; every one, with it, once all are asked for.
+fn templates_shown(cards: usize, columns: usize, look: TemplateLook, all: bool) -> (usize, bool) {
+    match look {
+        TemplateLook::Full => (cards, false),
+        TemplateLook::Compact { rows } => {
+            let room = rows * columns.max(1);
+            if cards <= room {
+                (cards, false)
+            } else if all {
+                (cards, true)
+            } else {
+                (room - 1, true)
+            }
+        }
+    }
+}
+
 /// A meeting's row in the library is compact, without who was there, in a column narrower than this.
 fn library_compact(column: f32) -> bool {
     column < LIBRARY_COMPACT_W
@@ -11665,6 +11721,30 @@ fn library_sound(secs: f64) -> String {
 fn template_lines(topics: &[String], max: usize) -> (&[String], usize) {
     let shown = topics.len().min(max);
     (&topics[..shown], topics.len() - shown)
+}
+
+/// A template on the Meetings page made compact: its name and how many topics, on one line.
+fn library_template_chip(id: impl Into<gpui_kit::ElementId>, name: String, topics: usize) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let p = pal();
+    div()
+        .id(id)
+        .w_full()
+        .h(px(TEMPLATE_CHIP_H))
+        .min_w_0()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .px_3()
+        .rounded(px(2.))
+        .border_1()
+        .border_color(rgb(p.line))
+        .bg(rgb(p.raised))
+        .cursor_pointer()
+        .hover(|d| d.border_color(rgb(pal().text)))
+        .active(|d| d.bg(rgb(pal().press)))
+        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_ui().font_weight(gpui_kit::FontWeight::SEMIBOLD).child(name))
+        .child(div().flex_none().font_family(theme::MONO).text_meta().text_color(rgb(p.faint)).child(topics.to_string()))
 }
 
 /// A template on the Meetings page: its name underlined as a topic is on the board, and the topics it starts with,
@@ -11842,7 +11922,7 @@ impl Render for Workbench {
 }
 
 impl Workbench {
-    fn library_list_intro(&self, query_empty: bool, columns: usize, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn library_list_intro(&self, query_empty: bool, columns: usize, look: TemplateLook, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         div().w_full().flex().flex_col()
             .when(self.store.is_none(), |d| {
                 d.child(div().py_2().text_ui().text_color(rgb(pal().faint)).child(t("this-is-a-sample-which")))
@@ -11886,23 +11966,28 @@ impl Workbench {
                                 .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(t("keep-this-board-s-topics"))),
                         )
                     });
+                let total = own.len();
+                let (shown, toggle) = templates_shown(total, columns, look, self.templates_all);
+                let compact = matches!(look, TemplateLook::Compact { .. });
                 d.child(heading).child(
                     // Cards of one width in even rows (`template_columns`), filling the column edge to edge.
                     div()
                         .w_full()
                         .grid()
                         .grid_cols(columns.max(1) as u16)
-                        .gap_3()
+                        .gap(px(if compact { theme::space::S } else { theme::space::M }))
                         .pb_8()
-                        .children(own.into_iter().enumerate().map(|(i, (name, topics, saved))| {
+                        .children(own.into_iter().take(shown).enumerate().map(|(i, (name, topics, saved))| {
                             let tip = topics.join(" · ");
                             let started = topics.clone();
+                            // Compact: its name and how many topics, the topics themselves in its tooltip.
+                            let card = if compact { library_template_chip(("template", i), name, topics.len()) } else { library_template_card(("template", i), name, &topics) };
                             div()
                                 .relative()
                                 .min_w_0()
                                 .group("template")
                                 .child(
-                                    library_template_card(("template", i), name, &topics)
+                                    card
                                         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                                         .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(started.clone(), cx))),
                                 )
@@ -11912,7 +11997,7 @@ impl Workbench {
                                         div()
                                             .id(("forget-template", index))
                                             .absolute()
-                                            .top(px(8.))
+                                            .top(px(if compact { (TEMPLATE_CHIP_H - 18.0) / 2.0 } else { 8. }))
                                             .right(px(8.))
                                             .size(px(18.))
                                             .flex()
@@ -11933,7 +12018,35 @@ impl Workbench {
                                             })),
                                     )
                                 })
-                        })),
+                        }))
+                        // Cut short: the rest a click away, and back again.
+                        .when(toggle, |d| {
+                            let all = self.templates_all;
+                            d.child(
+                                div()
+                                    .id("templates-all")
+                                    .h(px(TEMPLATE_CHIP_H))
+                                    .min_w_0()
+                                    .px_3()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(px(2.))
+                                    .border_1()
+                                    .border_dashed()
+                                    .border_color(rgb(pal().line))
+                                    .cursor_pointer()
+                                    .text_small()
+                                    .text_color(rgb(pal().muted))
+                                    .hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                                    .active(|d| d.bg(rgb(pal().press)))
+                                    .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(if all { t("fewer-templates").to_string() } else { crate::ta!("all-templates", n = total) }))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.templates_all = !this.templates_all;
+                                        cx.notify();
+                                    })),
+                            )
+                        }),
                 )
             })
             .when(self.store.is_some() && self.library.is_empty(), |d| {
@@ -14090,11 +14203,13 @@ impl Workbench {
         let query_empty = query.is_empty();
         let meetings_empty = rows.is_empty();
         let has_topics = self.live.graph.nodes.iter().any(|n| n.kind == Kind::Topic);
-        // The Meetings page's column, from the width it has beside the sidebar and the side panel: how many template
-        // cards a row holds, and whether a meeting's row is compact.
-        let library_page_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if self.side_shown() { side_width(f32::from(window.viewport_size().width)) } else { 0. };
-        let library_col = library_column(library_page_w);
-        let template_cols = template_columns(library_col, templates().len() + self.form.saved.templates.len());
+        // The Meetings page's column, from the width it has beside the sidebar ([`library_page_w`]): how many template
+        // cards a row holds, and whether a meeting's row is compact. With meetings to find, the templates are made
+        // compact where their cards would leave too little of the window for them ([`template_look`]).
+        let library_col = library_column(library_page_w(f32::from(window.viewport_size().width), sidebar_shown));
+        let template_count = templates().len() + self.form.saved.templates.len();
+        let template_cols = template_columns(library_col, template_count);
+        let template_look = template_look(f32::from(window.viewport_size().height), template_cols, template_count, !self.library.is_empty());
         let compact_rows = library_compact(library_col);
         let show_asking = self.search.as_ref().is_some_and(|s| s.asking) && !query_empty;
         let show_empty = !self.library.is_empty() && meetings_empty && self.search.as_ref().is_none_or(|s| s.hits.is_empty() && !s.asking);
@@ -14117,7 +14232,7 @@ impl Workbench {
         items.extend(rows.into_iter().map(|(index, group, heading, pinned)| LibraryRow::Meeting { index, group, heading, pinned }));
         items.push(LibraryRow::Bottom);
         let library_keys: Vec<u64> = items.iter().map(|item| match item {
-            LibraryRow::Intro => row_key(&(0u8, self.store.is_some(), query_empty, self.library.is_empty(), self.form.saved.templates.len(), has_topics, template_cols)),
+            LibraryRow::Intro => row_key(&(0u8, self.store.is_some(), query_empty, self.library.is_empty(), self.form.saved.templates.len(), has_topics, template_cols, template_look, self.templates_all)),
             LibraryRow::SearchHit { index, heading, found } => row_key(&(1u8, *index, *heading, &found.meeting, &found.title, &found.text)),
             LibraryRow::Status => row_key(&(2u8, show_asking, show_empty, self.search.is_some(), self.deleted_meeting.as_ref().map(|(id, _)| id.as_str()))),
             LibraryRow::Meeting { index, group, heading, pinned } => {
@@ -14155,7 +14270,7 @@ impl Workbench {
             })
             .child(gpui_kit::list(self.library_scroll.state.clone(), move |index, _, cx| {
                 workbench.update(cx, |this, cx| match &items[index] {
-                    LibraryRow::Intro => this.library_list_intro(query_empty, template_cols, cx),
+                    LibraryRow::Intro => this.library_list_intro(query_empty, template_cols, template_look, cx),
                     LibraryRow::SearchHit { index, heading, found } => this.library_search_hit_row(*index, *heading, found, cx),
                     LibraryRow::Status => this.library_status_row(query_empty, meetings_empty, cx),
                     LibraryRow::Meeting { index, group, heading, pinned } => {
@@ -16599,6 +16714,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     listen_flip: (false, None),
                     ground: Default::default(),
                     sidebar_narrow: false,
+                    templates_all: false,
                     map_grab: Point::default(),
                     map_moved: false,
                     speaker_hovered: None,
@@ -17115,6 +17231,52 @@ mod tests {
         assert_eq!(template_lines(&topics, 4), (&topics[..4], 2));
         assert_eq!(template_lines(&topics[..3], 4), (&topics[..3], 0));
         assert_eq!(template_lines(&[], 4), (&[][..], 0));
+    }
+
+    /// Found on a PC (pc21a): the Meetings page, with the transcript left open, took the side panel's width off as
+    /// well, though the page covers it: 1366 wide held two by two, and 640 one card a row, no meeting in view.
+    #[test]
+    fn the_meetings_page_is_as_wide_as_beside_the_sidebar() {
+        use super::{library_column, library_compact, library_page_w, template_columns, LIBRARY_PAGE_W};
+        let col = library_column(library_page_w(1366.0, true));
+        assert_eq!(col, LIBRARY_PAGE_W, "1366 less the sidebar: the column at its widest, 920");
+        assert_eq!(template_columns(col, 4), 4, "the four templates in a row");
+        assert!(!library_compact(col), "who was there is shown");
+        let col = library_column(library_page_w(1024.0, true));
+        assert_eq!((col, template_columns(col, 4)), (708.0, 2));
+        let col = library_column(library_page_w(640.0, false));
+        assert_eq!((col, template_columns(col, 4)), (560.0, 2), "two by two, not one a row");
+        assert!(library_compact(col));
+        assert_eq!(library_column(library_page_w(1440.0, true)), LIBRARY_PAGE_W);
+    }
+
+    /// With meetings to find, the templates never take the window: as cards where a row of them leaves room for two
+    /// meetings (1366 × 768, 1440 × 900), compact where not (1024 × 640, 640 × 640: two meetings then in view), and cut
+    /// to their rows, the rest a click away, however many were kept or however short the window.
+    #[test]
+    fn the_templates_leave_room_for_two_meetings() {
+        use super::{template_look, templates_shown, TemplateLook, MEETINGS_ROOM, TEMPLATES_TOP, TEMPLATE_CHIP_H};
+        assert_eq!(template_look(768.0, 4, 4, true), TemplateLook::Full, "1366 × 768: one row, previews kept");
+        assert_eq!(template_look(900.0, 4, 4, true), TemplateLook::Full, "1440 × 900");
+        assert_eq!(template_look(640.0, 2, 4, false), TemplateLook::Full, "no meeting yet: the cards");
+        for (w, h, cols) in [(1024.0, 640.0, 2), (640.0, 640.0, 2)] {
+            let look = template_look(h, cols, 4, true);
+            assert_eq!(look, TemplateLook::Compact { rows: 2 }, "{w} × {h}");
+            let (shown, toggle) = templates_shown(4, cols, look, false);
+            assert_eq!((shown, toggle), (4, false), "all four, nothing to reach for");
+            let bottom = TEMPLATES_TOP + 2.0 * (TEMPLATE_CHIP_H + 8.0) + MEETINGS_ROOM;
+            assert!(bottom <= h, "{w} × {h}: two meetings in view, the last ending at {bottom}");
+        }
+        // Many kept: cut to two rows, the last place the button for all of them; all of them once asked for.
+        let look = template_look(768.0, 4, 12, true);
+        assert_eq!(look, TemplateLook::Compact { rows: 2 });
+        assert_eq!(templates_shown(12, 4, look, false), (7, true));
+        assert_eq!(templates_shown(12, 4, look, true), (12, true), "and the button to show fewer");
+        // A short or narrow window: one row, and one a row.
+        assert_eq!(template_look(480.0, 4, 4, true), TemplateLook::Compact { rows: 1 });
+        assert_eq!(templates_shown(4, 4, TemplateLook::Compact { rows: 1 }, false), (4, false));
+        assert_eq!(templates_shown(4, 1, template_look(640.0, 1, 4, true), false), (1, true), "320 wide: one, and all a click away");
+        assert_eq!(templates_shown(4, 4, TemplateLook::Full, false), (4, false));
     }
 
     /// A meeting already on disk that turns empty is written, so its file says what happened to it; one never saved
