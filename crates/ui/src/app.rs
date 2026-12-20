@@ -11719,6 +11719,24 @@ fn desk_over(ipad: bool, who: bool, menu: bool, escape: bool) -> DeskOver {
     }
 }
 
+/// An import that failed as a whole, as the Meetings page and the meeting's own empty board say it: that it failed,
+/// and why with what to do where that is known (a recording that could not be read). `why` is kept short already
+/// (`alcyo_meetings::import_failure`), maybe empty.
+fn import_failed_words(why: &str) -> String {
+    if why.is_empty() {
+        t("lib-import-failed").to_string()
+    } else {
+        ta!("lib-import-failed-why", error = import_ui::import_error_shown(why))
+    }
+}
+
+/// What the desktop's empty board says in its headline's place when the meeting's import failed as a whole
+/// (`failure`, as `import_failure` gives it): opened, it showed the new meeting's welcome, and nothing of why it was
+/// empty. None on the iPad, as it was, and for any other meeting.
+fn welcome_import_failed(ipad: bool, failure: Option<&str>) -> Option<String> {
+    failure.filter(|_| !ipad).map(import_failed_words)
+}
+
 /// The Meetings page's width: the window less the sidebar when it is out. The page is laid over the meeting, the
 /// panel beside the board with it, so that panel takes nothing from it, whether it was left open or not.
 fn library_page_w(window_w: f32, sidebar_shown: bool) -> f32 {
@@ -12301,10 +12319,10 @@ impl Workbench {
         // Unreadable first; then an import that failed as a whole, said first so a long reason or name never hides it;
         // a stretch missing from one that came in is not that.
         let failed = m.read_error.is_some() || m.import_failed.is_some();
+        let import_failed_row = m.read_error.is_none() && m.import_failed.is_some();
         let detail = match (&m.read_error, &m.import_failed) {
             (Some(error), _) => crate::ta!("could-not-be-read-and", error = format!("{error}")),
-            (None, Some(why)) if why.is_empty() => crate::i18n::t("lib-import-failed").to_string(),
-            (None, Some(why)) => ta!("lib-import-failed-why", error = import_ui::import_error_shown(why)),
+            (None, Some(why)) => import_failed_words(why),
             (None, None) if m.pages > 1 => format!("{} · {}", ta!("line-count", n = m.lines), ta!("board-count", n = m.pages)),
             // A meeting that kept only sound is its recording, not "0 lines": how long, once that is sure.
             (None, None) if m.lines == 0 && m.sound_secs > 0.0 => library_sound(m.sound_secs),
@@ -12354,8 +12372,15 @@ impl Workbench {
                             .text_small()
                             .text_color(rgb(if failed { pal().danger } else { pal().faint }))
                             // A failure is marked as well as coloured, so it reads without colour too.
-                            .when(failed, |d| d.child(div().flex_none().size(px(6.)).rounded_full().bg(rgb(pal().danger))))
-                            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(detail)),
+                            .when(failed, |d| d.child(div().flex_none().when(import_failed_row, |d| d.mt(px(5.))).size(px(6.)).rounded_full().bg(rgb(pal().danger))))
+                            // An import that failed as a whole says why and what to do on up to three lines: on one, a
+                            // small window cut it at "Import failed: could not read…". Its words are kept short
+                            // (`import_failure`); the row is measured with them.
+                            .map(|d| if import_failed_row {
+                                d.items_start().child(div().min_w_0().line_clamp(3).child(detail))
+                            } else {
+                                d.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(detail))
+                            }),
                     ),
             )
             // A pinned meeting asks first, in its own row.
@@ -14338,7 +14363,7 @@ impl Workbench {
             LibraryRow::Status => row_key(&(2u8, show_asking, show_empty, self.search.is_some(), self.deleted_meeting.as_ref().map(|(id, _)| id.as_str()))),
             LibraryRow::Meeting { index, group, heading, pinned } => {
                 let m = &self.library[*index];
-                row_key(&(3u8, &m.id, &m.title, m.updated_at.to_bits(), *group, *heading, *pinned, compact_rows))
+                row_key(&(3u8, &m.id, &m.title, m.updated_at.to_bits(), *group, *heading, *pinned, compact_rows, m.read_error.is_some(), m.import_failed.as_deref()))
             }
             LibraryRow::Bottom => row_key(&4u8),
         }).collect();
@@ -15458,7 +15483,10 @@ impl Workbench {
         // A meeting that kept only sound, opened again on the desktop: its recording, how long, and what can be done with
         // it, where a new meeting's welcome would be; the board, the field and the tools stay as they are, to go on with
         // it. The iPad has its own way to it, in its export sheet.
-        let busy = self.pipeline.listening() || self.open_import().is_some() || self.replay.is_some() || alcyo_meetings::import_failure(&self.live.import_info(), &self.live.lines).is_some();
+        let import_failure = alcyo_meetings::import_failure(&self.live.import_info(), &self.live.lines);
+        let busy = self.pipeline.listening() || self.open_import().is_some() || self.replay.is_some() || import_failure.is_some();
+        // Its import failed as a whole: in the headline's place, why and what to do, as the Meetings page says it.
+        let import_failed_says = welcome_import_failed(ipad, import_failure.as_deref());
         let sound_card = (!ipad && sound_only(blank, self.live.recorded_secs(), busy)).then(|| self.sound_only_card(cx));
         let welcome = (blank && self.open_import().is_none() && sound_card.is_none()).then(|| {
             // Written on the board, so in the board's colours.
@@ -15511,9 +15539,22 @@ impl Workbench {
                     .flex_col()
                     .items_center()
                     .text_center()
-                    .map(|d| match written {
-                        Some(line) => d.child(line),
-                        None => d.child(div().text_page().child(headline)),
+                    .map(|d| match (import_failed_says.clone(), written) {
+                        (Some(why), _) => d.child(
+                            div()
+                                .id("welcome-import-failed")
+                                .max_w(px(420.))
+                                .flex()
+                                .items_start()
+                                .gap(px(theme::space::S))
+                                .text_ui()
+                                .line_height(px(21.))
+                                .text_color(rgb(pal().danger))
+                                .child(div().flex_none().mt(px(7.)).size(px(6.)).rounded_full().bg(rgb(pal().danger)))
+                                .child(div().min_w_0().text_left().child(why)),
+                        ),
+                        (None, Some(line)) => d.child(line),
+                        (None, None) => d.child(div().text_page().child(headline)),
                     })
                     .child(div().mt(px(theme::space::M)).max_w(px(400.)).text_ui().line_height(px(21.)).text_color(rgb(pal().muted)).child(t("flows-notes-decisions-and-to")))
                     .when(keys_row, |d| d.child(
@@ -17403,6 +17444,25 @@ mod tests {
         assert_eq!(people_list_stacked_h(800.0), PEOPLE_LIST_STACKED_H, "a tall window: as before");
         assert!(people_list_stacked_h(560.0) > list && people_list_stacked_h(560.0) <= PEOPLE_LIST_STACKED_H);
         assert_eq!(people_list_stacked_h(300.0), 120.0, "never less than a person in view");
+    }
+
+    /// An import that failed as a whole (a recording that could not be read): the Meetings page and the meeting's own
+    /// empty board say that it failed and what to do, in the same words; opened, the desktop's board said only the
+    /// new meeting's welcome. The iPad, and any meeting whose import did not fail as a whole, as they were.
+    #[test]
+    fn a_failed_import_says_why_on_its_empty_board() {
+        use super::{import_failed_words, welcome_import_failed};
+        use crate::i18n::t;
+        let unreadable = "reading the recording's format: Invalid data found when processing input";
+        let said = import_failed_words(unreadable);
+        assert_eq!(said, crate::ta!("lib-import-failed-why", error = t("import-recording-unreadable")));
+        assert!(said.contains(t("import-recording-unreadable")), "what to do: {said}");
+        assert_eq!(import_failed_words(""), t("lib-import-failed"));
+        assert_eq!(import_failed_words("disk full"), crate::ta!("lib-import-failed-why", error = "disk full"), "any other kept as it was");
+        assert_eq!(welcome_import_failed(false, Some(unreadable)), Some(said));
+        assert_eq!(welcome_import_failed(false, Some("")).as_deref(), Some(t("lib-import-failed")));
+        assert_eq!(welcome_import_failed(true, Some(unreadable)), None, "the iPad as it was");
+        assert_eq!(welcome_import_failed(false, None), None, "a new meeting, one going, retried or in part: its welcome");
     }
 
     /// Found on a PC (pc21a): Escape with Import's menu open on the Meetings page left the page for the board, and with
