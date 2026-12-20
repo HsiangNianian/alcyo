@@ -20,6 +20,9 @@ use gpui_kit::{AnyElement, ElementId, FontWeight};
 
 /// The least a pack's track keeps in a download's list when its name and status take the row.
 const PACK_TRACK_MIN: f32 = 24.;
+/// The least a voice pack's name and what it is are given in Settings on the desktop, before what is beside them
+/// goes on to a line of its own: a few words of the small type a line.
+const PACK_WORDS_MIN: f32 = 200.;
 /// How long a short note over the dock stays.
 const NOTE_FOR: Duration = Duration::from_secs(6);
 /// How long "ready" stays in the sidebar row after the last pack arrived.
@@ -1490,10 +1493,15 @@ impl Workbench {
                 })))
                 .into_any_element(),
         };
+        // On the desktop the name and what it is keep room enough to read, a few words a line: where the window
+        // leaves less beside the figures and their button, those go on to a line of their own, at the right, whole.
+        // In a wide window all is on one line, as before. The iPad's as it was.
+        let desk = !crate::platform::ipad_layout();
         div()
             .flex()
             .items_center()
             .gap_4()
+            .when(desk, |d| d.flex_wrap().gap_y_2())
             .px_4()
             .py_3()
             .when(sub, |d| d.pl(px(36.)))
@@ -1501,14 +1509,14 @@ impl Workbench {
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .map(|d| if desk { d.min_w(px(PACK_WORDS_MIN)) } else { d.min_w_0() })
                     .flex()
                     .flex_col()
                     .gap(px(2.))
                     .child(div().flex().items_baseline().gap_2().child(div().text_ui().child(pack_name(pack))).when(!sub, |d| d.child(div().text_small().text_color(rgb(p.muted)).child(pack_tag(pack)))))
                     .child(div().text_small().text_color(rgb(p.muted)).child(if sub { format!("{} {}", pack_hint(pack), t("vp-with-zh")) } else { pack_hint(pack).to_string() })),
             )
-            .child(right)
+            .map(|d| if desk { d.child(div().flex_none().ml_auto().child(right)) } else { d.child(right) })
             .into_any_element()
     }
 
