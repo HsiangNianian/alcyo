@@ -52,9 +52,11 @@ Click **Start listening** (or press `Space`), or type a line in the transcript's
 | During the discussion | After the discussion |
 |---|---|
 | **Talk and draw**: flows, topics, nested items, questions, formulas and notes share one board. | **Summarize**: collect conclusions, decisions and to-dos into a summary you can edit, tick off and copy. |
-| **Circle and refer**: circle things, then say or type "connect these two" or "star this", and the model knows what you mean. On the iPad, tap a button on the card or type a line instead of speaking. | **Replay and fork**: watch the board grow, seek, change speed, or start a new board from any recorded moment. |
+| **Circle and refer**: circle things, then say or type "connect these two" or "star this", and the model knows what you mean. On a computer, the bar over a circle also makes one topic or a typed change, shown first; on the iPad, tap a button on the card or type a line instead of speaking. | **Replay and fork**: watch the board grow, seek, change speed, or start a new board from any recorded moment. |
 | **Correct the board**: select something to strike, circle, underline, star or highlight it, change its words or remove it. Undo and redo cover all of it. | **Trace who said what**: hover a speaker to see their part of the board; jump from an item to the line behind it. |
 | **Tell speakers apart** by voice and give them real names; the same voice keeps its name. | **Find a meeting** again in the sidebar, or search all of them, and carry on where it stopped. |
+
+**Who is in the meeting.** A new meeting (`Ctrl+N`) first asks who is in it. Every saved person you tick is kept with the meeting, however many, to say who is who. Voices are told apart for up to 8 people: under **Exactly**, those ticked and **Others, not saved** together count up to 8, and the dialog shows the number the meeting will keep.
 
 Light mode uses whiteboard markers; when the system is dark, the board becomes a chalkboard.
 
@@ -64,9 +66,17 @@ When a long board is shown whole and too small to read, or you have moved the vi
 
 ### On a computer
 
-Click **Circle** in the tool bar under the board, then drag around things on the board. Draw as many loops as you like; everything with its middle inside a loop is taken in, up to eight. The next line, spoken or typed, carries those targets to the model, and the circles go away. `Esc` or the same button cancels. Circles never become part of the board or its exports.
+Click **Circle** in the tool bar under the board, then drag around things on the board. Loops add up: everything with its middle inside one is taken in, and the latest eight are kept. `Esc` or the same button cancels. Circles never become part of the board or its exports.
 
-The iPad works differently: a circle brings up a card, its buttons and simple typed lines are done on the iPad with a preview first, and speech counts as a command only after you tap **Voice**. On the computer there is no card and no preview: the line goes to the board model as every line of the meeting does.
+**The next line takes the circle.** The next line, spoken or typed in the transcript's input, carries what is circled to the board model, and the circles go away. While **One topic** or **Type what to change…** is open, lines take nothing and the circle stays.
+
+**Change it here.** Over a circle, a small bar above the tools offers **One topic** (**Rename** with one thing circled) and **Type what to change…**. They open the same alerts as on the iPad (below), and show the change before it is made: **Make**, **Rename** or **Apply** makes it, closing the alert makes nothing, and one **Undo** takes it back. One topic, a rename, and the kinds of typed line listed for the iPad are done on this computer and send nothing. Any other typed request says where it would go, and is sent only when you click **Send**. Speech never goes into a request on a computer.
+
+**An example.** Circle the titles “Buy tickets” and “Pack bags”, click **One topic**, name it *Getting ready*, check the outline and click **Make**. What is under each title comes along. The new topic takes the place of the first of them on the board, and they keep the board's order, whichever you circled first.
+
+One topic needs two or more things of their own; one inside another goes with it. A diagram's boxes stay in their diagram, and a page's block or a clip cannot go under a topic: the bar says why instead. One box of a diagram, or one piece of writing in it, can be renamed. With more than eight circled, the bar offers nothing and says so: circle eight or fewer.
+
+The iPad works differently: a circle belongs to its card, **Add** adds to it, and speech counts as a command only after you tap **Voice**.
 
 ### On the iPad
 
@@ -131,6 +141,8 @@ The model takes eight things at most. With more circled, you are asked to circle
 ## Formulas
 
 Select a topic, an item or a box on the board (on the iPad, take the **Hand** on the pen rail, then tap it) and tap **Formula** in the bar that appears; on a narrow board it is on the bar's second row, with change and remove. Type the formula in the field, for example `3 \times 4 = \boxed{12}`, and press Return (on the iPad, the check) to write it under what you selected; one **Undo** takes it back. Esc, an empty field, or tapping elsewhere adds nothing. Three commands are drawn: `\times` between two numbers, `\boxed{12}` (a box round it) and `\revise{old}{new}` (the old words struck out, the new after them). To write words beside them, put the formula in `$…$`, as in `Total $\boxed{160}$ yuan`. Anything else, an unknown command included, is written exactly as typed. PNG, SVG and PDF show the formula as drawn; Markdown keeps `$…$` for numbers multiplied or boxed, and writes the rest readably, a revision with its old words struck out.
+
+A box's first formula is written inside the box, under its name. Click its words to choose the formula alone; click the name or the box's blank to choose the box. On a computer, while the bar is open, a dashed outline shows what it acts on: **Remove** takes the formula alone, or the box with everything under it, its formula too.
 
 ## Crop, inbox and mark
 
