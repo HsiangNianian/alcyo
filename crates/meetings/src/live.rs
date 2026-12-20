@@ -1504,6 +1504,17 @@ impl Live {
         true
     }
 
+    /// The meeting kept sound of its own: a file of it told finished with samples in it ([`Self::audio_kept`]), not only
+    /// entered when listening stopped. It is nothing said or drawn: [`Self::has_content`] does not count it.
+    pub fn kept_sound(&self) -> bool {
+        self.raw.get("audio").and_then(Value::as_array).is_some_and(|all| all.iter().any(|a| a["heard"].as_bool() == Some(true) && a["ms"].as_f64().is_some_and(|ms| ms > 0.0)))
+    }
+
+    /// The files of this meeting's sound entered but not yet told finished ([`Self::audio_kept`]).
+    pub fn sound_to_come(&self) -> Vec<String> {
+        self.raw.get("audio").and_then(Value::as_array).map_or_else(Vec::new, |all| all.iter().filter(|a| a["heard"].as_bool() != Some(true)).filter_map(|a| a["file"].as_str().map(str::to_string)).collect())
+    }
+
     /// Stretches of the kept sound that are not part of the meeting, from and to in milliseconds on the clock the
     /// audio's `start` is on: what was said over a circle on the iPad, a command (feedback 1204). A replay and a
     /// video with sound play silence there. Only when it was said is kept, never what.
@@ -2231,6 +2242,26 @@ mod tests {
         assert_eq!(live.audio(), [("audio-1000.opus".to_string(), 1000.0, 61_235.0), ("audio-90000.opus".to_string(), 90_000.0, 5_000.0)]);
         let saved = live.snapshot();
         assert_eq!(saved["audio"].as_array().map(Vec::len), Some(2), "it goes in the meeting's file");
+    }
+
+    /// Sound counts as kept only once its file is told finished with samples in it; entered alone, or finished empty,
+    /// it is not. Kept sound is not content: nothing said or drawn.
+    #[test]
+    fn sound_is_kept_once_its_file_is_finished_with_samples_and_is_not_content() {
+        let mut live = Live::new();
+        assert!(!live.kept_sound() && live.sound_to_come().is_empty(), "a new meeting");
+        live.add_recorded(32_000.0);
+        live.add_audio("audio-1.opus", 1000.0, 32_000.0);
+        assert!(!live.kept_sound(), "entered when listening stopped, its file not yet finished");
+        assert_eq!(live.sound_to_come(), ["audio-1.opus"]);
+        assert!(!live.audio_kept("audio-2.opus", 31_999.94, 0.0) && !live.kept_sound(), "another file");
+        assert!(live.audio_kept("audio-1.opus", 31_999.94, 0.0));
+        assert!(live.kept_sound() && live.sound_to_come().is_empty());
+        assert!(!live.has_content(), "sound alone is nothing said or drawn");
+        let mut empty = Live::new();
+        empty.add_audio("audio-3.opus", 1000.0, 500.0);
+        assert!(empty.audio_kept("audio-3.opus", 0.0, 0.0));
+        assert!(!empty.kept_sound() && empty.sound_to_come().is_empty(), "finished with no samples");
     }
 
     #[test]
