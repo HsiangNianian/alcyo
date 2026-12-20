@@ -3010,7 +3010,7 @@ pub(super) fn now_ms_ui() -> u64 {
 impl Workbench {
     /// Settings › People on the desktop (demo 2 · A, desktop): in one framed panel, the list with a search and
     /// Add at the left, the person chosen at the right, edited in place.
-    pub(super) fn desktop_people(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn desktop_people(&mut self, column: f32, cx: &mut Context<Self>) -> AnyElement {
         let p = pal();
         if self.people.all.people.is_empty() {
             return div()
@@ -3047,6 +3047,8 @@ impl Workbench {
                 let voice = q.voice.as_ref().map(|v| if voice_poor(v) { orange() } else { good() });
                 div()
                     .id(name_id("ppl-drow", &q.id))
+                    // The whole row is the person, not only as far as its words go.
+                    .w_full()
                     .flex()
                     .items_center()
                     .gap(px(12.))
@@ -3071,14 +3073,16 @@ impl Workbench {
         }).flex_1().min_h_0();
 
         let kb = self.people.voiceprint_kb();
+        let split = people_split(column);
         let list = div()
-            .w(px(290.))
             .flex_none()
-            .h_full()
             .flex()
             .flex_col()
-            .border_r_1()
             .border_color(rgb(p.line))
+            .map(|d| match split {
+                PeopleSplit::Side { list } => d.w(px(list)).h_full().border_r_1(),
+                PeopleSplit::Stacked => d.w_full().h(px(PEOPLE_LIST_STACKED_H)).border_b_1(),
+            })
             .child(
                 div()
                     .flex_none()
@@ -3097,6 +3101,7 @@ impl Workbench {
             .mt(px(16.))
             .h(px(700.))
             .flex()
+            .when(split == PeopleSplit::Stacked, |d| d.flex_col())
             .border_1()
             .border_color(rgb(p.line))
             .rounded(px(3.))
@@ -3129,7 +3134,7 @@ impl Workbench {
             .id("ppl-desk-detail")
             .flex_1()
             .min_w_0()
-            .h_full()
+            .min_h_0()
             .overflow_y_scroll()
             .px(px(22.))
             .py(px(18.))
@@ -3137,12 +3142,25 @@ impl Workbench {
             .flex_col()
             .gap(px(16.))
             .child(
+                // The name first: it takes what room there is, at least enough to read and edit it; the Latin spelling
+                // goes under it, and Delete under both, where the row is too narrow, rather than over them.
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(14.))
                     .child(avatar(&person.name, 44.))
-                    .child(div().flex_1().min_w_0().flex().items_center().gap(px(8.)).child(boxed(Some(260.), 34., 15., &self.people.name, "", cx)).child(div().text_color(rgb(p.faint)).child(boxed(Some(150.), 34., 13., &self.people.latin, t("ppl-latin"), cx))))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(PERSON_NAME_LEAST))
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(div().flex_1().min_w(px(PERSON_NAME_LEAST)).max_w(px(260.)).child(boxed(None, 34., 15., &self.people.name, "", cx)))
+                            .child(div().flex_none().w(px(150.)).text_color(rgb(p.faint)).child(boxed(None, 34., 13., &self.people.latin, t("ppl-latin"), cx))),
+                    )
                     .child(remove),
             )
             .child(div().flex().items_center().gap(px(10.)).child(div().w(px(110.)).flex_none().text_color(rgb(p.muted)).text_size(px(13.)).child(t("ppl-role-note"))).child(boxed(None, 30., 13., &self.people.note, t("ppl-note-placeholder"), cx)))
@@ -3197,6 +3215,35 @@ pub(super) fn placeheld(state: &Entity<InputState>, size: f32, placeholder: &str
         .relative()
         .when(empty, |d| d.child(div().absolute().left_0().top_0().bottom_0().flex().items_center().text_size(px(size)).text_color(rgb(pal().faint)).whitespace_nowrap().child(placeholder.to_string())))
         .child(field_input(state, size))
+}
+
+/// How Settings › People lays out on the desktop in a column so wide: the list beside the person, narrowed as far as
+/// [`PEOPLE_LIST_LEAST`] to leave the person [`PERSON_LEAST`] (1024 with the sidebar out); else, narrower (720
+/// wide, the sidebar out or away), the list over the person. Before, the list kept 290 whatever the window, and the
+/// person had 114 (720 with the sidebar out): their name's field was 20 wide, Delete over the Latin spelling.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum PeopleSplit {
+    Side { list: f32 },
+    Stacked,
+}
+
+const PEOPLE_LIST_W: f32 = 290.0;
+const PEOPLE_LIST_LEAST: f32 = 240.0;
+/// The least the person beside the list is given: room to read and edit their name beside Delete, the Latin spelling
+/// under it where it does not fit too.
+const PERSON_LEAST: f32 = 460.0;
+/// The list's height over the person, stacked: its search, three or four people and the note under them.
+const PEOPLE_LIST_STACKED_H: f32 = 240.0;
+/// The least a person's name field is given, before the Latin spelling and then Delete go under it.
+const PERSON_NAME_LEAST: f32 = 160.0;
+
+/// How Settings › People lays out in Settings' column ([`PeopleSplit`]).
+pub(super) fn people_split(column: f32) -> PeopleSplit {
+    if column - PEOPLE_LIST_LEAST >= PERSON_LEAST {
+        PeopleSplit::Side { list: (column - PERSON_LEAST).clamp(PEOPLE_LIST_LEAST, PEOPLE_LIST_W) }
+    } else {
+        PeopleSplit::Stacked
+    }
 }
 
 /// The least a person's name is given in the desktop's new meeting dialog, before their voice badge gives way.

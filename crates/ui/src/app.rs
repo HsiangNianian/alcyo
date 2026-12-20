@@ -11679,6 +11679,12 @@ fn template_columns(column: f32, cards: usize) -> usize {
     if cards > fit && fit > 2 && cards % fit == 1 { fit - 1 } else { fit }
 }
 
+/// Settings' column for the width its page is given (beside the sidebar, as the Meetings page): what is between its
+/// padding, at most [`LIBRARY_W`].
+fn settings_column(page_w: f32) -> f32 {
+    (page_w - 80.0).clamp(0.0, LIBRARY_W)
+}
+
 /// Whether the Meetings page's actions are named in full in a column this wide: Open folder in words and New meeting
 /// with its keys. Narrower than [`LIBRARY_COMPACT_W`] (720 × 480 with the sidebar out: 404), the folder is its icon
 /// and the keys go, both still in their tooltips.
@@ -15026,7 +15032,7 @@ impl Workbench {
             }
             SettingsTab::Storage => self.desktop_storage(cx),
             SettingsTab::People if crate::platform::ipad_layout() => div().into_any_element(),
-            SettingsTab::People => self.desktop_people(cx),
+            SettingsTab::People => self.desktop_people(settings_column(library_page_w(f32::from(window.viewport_size().width), sidebar_shown)), cx),
             SettingsTab::Scenes => self.desktop_scenes(cx),
             SettingsTab::About => {
                 let update: gpui_kit::AnyElement = match &self.update {
@@ -17354,6 +17360,31 @@ mod tests {
         let word = |s: &str| s.chars().count() as f32 * 8.0;
         let row = 32.0 + (24.0 + 13.0 + 8.0 + word("Importieren")) + (20.0 + 12.0 + 8.0 + word("Neue Besprechung")) + 2.0 * 8.0;
         assert!(row <= col(720.0, true), "{row}");
+    }
+
+    /// Settings › People at the desktop's real sizes. At 720 (the window's least), with the sidebar out or away, and
+    /// at 1024 with it out, the person beside a 290 list had too little room: a name's field 20 wide, Delete over
+    /// the Latin spelling. Now the list goes over the person where there is not room for both, and narrows first
+    /// where there nearly is; a laptop's window keeps them side by side as they were.
+    #[test]
+    fn settings_people_gives_the_person_room_at_every_window() {
+        use super::people_ui::{people_split, PeopleSplit};
+        use super::{library_page_w, settings_column, LIBRARY_W};
+        let col = |w: f32, sidebar: bool| settings_column(library_page_w(w, sidebar));
+        assert_eq!((col(720.0, true), col(720.0, false), col(1024.0, true)), (404.0, 640.0, 708.0));
+        assert_eq!(people_split(col(720.0, true)), PeopleSplit::Stacked, "720 x 480, the sidebar out");
+        assert_eq!(people_split(col(720.0, false)), PeopleSplit::Stacked, "720 x 480, the sidebar away");
+        assert_eq!(people_split(col(1024.0, true)), PeopleSplit::Side { list: 248.0 }, "1024, the sidebar out: a narrower list");
+        assert_eq!(people_split(col(1024.0, false)), PeopleSplit::Side { list: 290.0 });
+        assert_eq!(col(1366.0, true), LIBRARY_W);
+        assert_eq!(people_split(col(1366.0, true)), PeopleSplit::Side { list: 290.0 }, "as it was");
+        // Side by side only while the person keeps 460 beside a list of at least 240.
+        assert_eq!(people_split(700.0), PeopleSplit::Side { list: 240.0 });
+        assert_eq!(people_split(699.0), PeopleSplit::Stacked);
+        for column in [700.0, 708.0, 750.0, 840.0] {
+            let PeopleSplit::Side { list } = people_split(column) else { unreachable!() };
+            assert!(column - list >= 460.0 && (240.0..=290.0).contains(&list), "{column}: {list}");
+        }
     }
 
     /// Found on a PC (pc21a): Escape with Import's menu open on the Meetings page left the page for the board, and with
