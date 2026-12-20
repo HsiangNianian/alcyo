@@ -24,9 +24,10 @@ pub struct Keeper {
     writer: PacketWriter<'static, BufWriter<File>>,
     /// Samples heard but not yet a whole frame.
     waiting: Vec<f32>,
-    /// Samples written so far, which is where the file has got to.
+    /// Samples encoded so far, which is where the file has got to: a page's position counts these (RFC 7845).
     written: u64,
-    /// The encoder's look-ahead, which every position in the file counts as well (RFC 7845).
+    /// The encoder's look-ahead: the decoder gives the sound this much late, so the last page's position counts it
+    /// as well, and the end is only heard once this much has been encoded after it.
     pre_skip: u64,
 }
 
@@ -74,23 +75,36 @@ impl Keeper {
         Ok(())
     }
 
-    /// One frame; the last says how much of it was heard, so the file ends where the sound did.
-    fn frame(&mut self, frame: &[f32], heard: Option<u64>) -> Result<()> {
+    /// One frame, at the position of all encoded so far; the last says where the sound ends, look-ahead and all, so
+    /// the file ends where the sound did.
+    fn frame(&mut self, frame: &[f32], end: Option<u64>) -> Result<()> {
         let packet = self.encoder.encode_vec_float(frame, 4000).context("encoding the audio")?;
         self.written += frame.len() as u64;
-        let (end, at) = match heard {
-            Some(heard) => (PacketWriteEndInfo::EndStream, heard),
+        let (info, at) = match end {
+            Some(end) => (PacketWriteEndInfo::EndStream, end),
             None => (PacketWriteEndInfo::NormalPacket, self.written),
         };
-        self.writer.write_packet(packet, SERIAL, end, (at + self.pre_skip) * GRANULES_PER_SAMPLE).context("writing the audio")
+        self.writer.write_packet(packet, SERIAL, info, at * GRANULES_PER_SAMPLE).context("writing the audio")
     }
 
     /// Finish the file, and say how many seconds it holds.
+    ///
+    /// The last of the sound comes out of the decoder the look-ahead later, so silence is encoded after it until that
+    /// is reached: the padding of the last frame, and a silent frame more when the padding is shorter than the
+    /// look-ahead. With the last frame alone, an end within the look-ahead of a frame's end was lost.
     pub fn finish(mut self) -> Result<f64> {
         let mut last = std::mem::take(&mut self.waiting);
         let heard = self.written + last.len() as u64;
+        let end = heard + self.pre_skip;
         last.resize(FRAME, 0.0);
-        self.frame(&last, Some(heard))?;
+        loop {
+            let done = self.written + FRAME as u64 >= end;
+            self.frame(&last, done.then_some(end))?;
+            if done {
+                break;
+            }
+            last.fill(0.0);
+        }
         let mut file = self.writer.into_inner();
         std::io::Write::flush(&mut file).context("saving the audio")?;
         Ok(heard as f64 / f64::from(SAMPLE_RATE))
@@ -347,6 +361,63 @@ mod tests {
         if std::env::var_os("ALCYO_KEEP_TEST").is_none() {
             let _ = std::fs::remove_file(&path);
         }
+    }
+
+    /// The end of the sound is heard to its last sample however much of the last frame it fills, also when that needs
+    /// a frame more, and when that frame starts a page; a page before the last counts only the frames encoded, never
+    /// the look-ahead, or a player takes the file for a stream joined midway; in pieces or at once, the file is the same.
+    #[test]
+    fn the_end_is_heard_whole_and_a_page_counts_only_what_was_encoded() {
+        let dir = std::env::temp_dir();
+        let (path, at_once) = (dir.join(format!("alcyo-keep-end-{}.opus", std::process::id())), dir.join(format!("alcyo-keep-end-once-{}.opus", std::process::id())));
+        let (f, pre_skip) = (FRAME as u64, u64::from(encoder().unwrap().1));
+        // The most of a last frame whose end is heard without a frame more; a page holds 255 frames.
+        let fits = f - pre_skip;
+        for n in [0, 1, fits, fits + 1, f, 254 * f + fits, 254 * f + fits + 1, 256 * f - 1] {
+            let tone: Vec<f32> = (0..n).map(|i| (i as f32 * 0.1).sin() * 0.3).collect();
+            let mut keeper = Keeper::create(&path).unwrap();
+            for piece in tone.chunks(777) {
+                keeper.write(piece).unwrap();
+            }
+            keeper.finish().unwrap();
+            let mut keeper = Keeper::create(&at_once).unwrap();
+            keeper.write(&tone).unwrap();
+            keeper.finish().unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), std::fs::read(&at_once).unwrap(), "{n}");
+            // Every frame up to the end and the look-ahead after it, no more; each page but the last counts its frames.
+            let frames = (n + pre_skip).div_ceil(f);
+            let mut reader = ogg::reading::PacketReader::new(File::open(&path).unwrap());
+            let (mut packets, mut middle) = (0, 0);
+            while let Some(packet) = reader.read_packet().unwrap() {
+                packets += 1;
+                if packets <= 2 {
+                    continue;
+                }
+                let at = (packets - 2) * f * GRANULES_PER_SAMPLE;
+                if packet.last_in_stream() {
+                    assert_eq!((packets - 2, packet.absgp_page()), (frames, (n + pre_skip) * GRANULES_PER_SAMPLE), "{n}");
+                } else if packet.last_in_page() {
+                    assert_eq!(packet.absgp_page(), at, "{n}");
+                    middle += 1;
+                }
+            }
+            assert_eq!(middle, (frames - 1) / 255, "{n}: a page before the last is seen when there are more than 255 frames");
+            let mut back = vec![];
+            let given = read_each_whole(&path, |run| {
+                back.extend_from_slice(run);
+                Ok(())
+            });
+            if n == 0 {
+                assert!(given.is_err(), "nothing in it");
+                continue;
+            }
+            assert_eq!((given.unwrap(), back.len() as u64), (n, n), "{n}");
+            if n > 3 * f {
+                assert!(back[back.len() - 40..].iter().any(|s| s.abs() > 0.05), "{n}: the last of it is the sound, not silence");
+            }
+        }
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&at_once);
     }
 
     #[test]
