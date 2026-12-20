@@ -1405,6 +1405,20 @@ fn boxed_formulas(graph: &Graph, pieces: &[alcyo_board::compose::Piece]) -> Vec<
         .collect()
 }
 
+/// Where what can be chosen by `id` lies: its target, or the ink of a formula written in a flow box.
+fn chosen_area<'a>(targets: &'a [Rect], formulas: &'a [BoxedFormula], id: &str) -> Option<&'a Rect> {
+    targets.iter().find(|t| t.id == id).or_else(|| formulas.iter().map(|f| &f.words.at).find(|f| f.id == id))
+}
+
+/// The outline round what a click chose, in board units, while its toolbar is open on the desktop (`shown`: on the
+/// desktop and editable, as the toolbar is) and nothing is circled or being circled: just outside `area`, the formula
+/// in a box alone or the box whole, so what the bin removes is seen before it is. Gone with the choice.
+fn chosen_outline(shown: bool, circling: bool, circled: bool, area: Option<&Rect>) -> Option<[f32; 4]> {
+    const OUT: f64 = 3.0;
+    let t = area.filter(|_| shown && !circling && !circled)?;
+    Some([(t.x - OUT) as f32, (t.y - OUT) as f32, (t.w + 2.0 * OUT) as f32, (t.h + 2.0 * OUT) as f32])
+}
+
 fn inside_rect(r: &Rect, x: f64, y: f64) -> bool {
     x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
 }
@@ -1886,9 +1900,9 @@ impl Ink {
         self.circled_cut = 0;
     }
 
-    /// Where what can be chosen by `id` lies: its target, or the ink of a formula written in a flow box.
+    /// Where what can be chosen by `id` lies ([`chosen_area`]).
     fn target_of(&self, id: &str) -> Option<&Rect> {
-        self.targets.iter().find(|t| t.id == id).or_else(|| self.formulas.iter().map(|f| &f.words.at).find(|f| f.id == id))
+        chosen_area(&self.targets, &self.formulas, id)
     }
 
     /// Where the toolbar goes, in canvas pixels: under the selection, kept inside the canvas and above `below`, where
@@ -12652,6 +12666,8 @@ impl Workbench {
         let release = self.ink.clone();
         let listening = self.pipeline.listening();
         let on_ipad = crate::platform::ipad_layout();
+        // What a click chose is outlined while its toolbar is open: on the desktop, where the board may be edited.
+        let outlines_choice = !on_ipad && self.editable();
         let pencil_only = on_ipad && self.ipad_pencil_only();
         // On the iPad, the rail's tool decides with the setting what one touch does (ipad_rail::one_touch).
         let in_hand = if on_ipad { self.ipad.pens.tool } else { ipad_rail::Tool::Pen };
@@ -13139,6 +13155,16 @@ impl Workbench {
                                     ink.a = 0.8;
                                     window.paint_path(path, Background::from(ink));
                                 }
+                            }
+                            // What a click chose, while its toolbar is open: a formula in a box alone, a box whole, dashed in
+                            // the accent just outside it, over the writing only by a faint tint. An aid, never on the board.
+                            if let Some([x, y, w, h]) = b.selected.as_deref().and_then(|id| chosen_outline(outlines_choice, b.circling, !b.pointed.is_empty(), b.target_of(id))) {
+                                let area = Bounds::new(origin + point(px(x * v.k), px(y * v.k)), size(px(w * v.k), px(h * v.k)));
+                                let mut edge: Hsla = rgb(pal().accent).into();
+                                edge.a = 0.9;
+                                let mut tint: Hsla = rgb(pal().accent).into();
+                                tint.a = 0.06;
+                                window.paint_quad(gpui_kit::outline(area, edge, gpui_kit::BorderStyle::Dashed).border_widths(px(1.5)).corner_radii(px(6.)).background(tint));
                             }
                             // The box being cut, and where the selected clip was cut from when its page is under the board.
                             let source = b.selected.as_ref().and_then(|id| b.clips.iter().find(|(r, _)| &r.id == id)).map(|(_, c)| c).filter(|c| c.src.is_empty() || b.page_src.as_ref() == Some(&c.src)).map(|c| ([c.x as f32, c.y as f32], [(c.x + c.w) as f32, (c.y + c.h) as f32]));
@@ -17657,6 +17683,29 @@ mod tests {
         assert_eq!(circled_ids(&targets, &formulas, near([100.0, 32.0])), ["n1"], "the box's middle alone, as before");
         assert_eq!(circled_ids(&targets, &formulas, near([100.0, 152.0])), ["n2"], "a box with no formula, as before");
         assert!(circled_ids(&targets, &formulas, near([190.0, 60.0])).is_empty());
+    }
+
+    /// While a click's toolbar is open on the desktop, what it chose is outlined: the formula in a box alone, not its
+    /// box; the box whole when the box is chosen. Not on the iPad or a board that cannot be edited, not while circling
+    /// or with something circled, and not once the choice is gone.
+    #[test]
+    fn what_a_click_chose_is_outlined_while_its_toolbar_is_open() {
+        use super::{chosen_area, chosen_outline, BoxedFormula, Written};
+        use alcyo_board::board_layout::Rect;
+        let rect = |id: &str, x: f64, y: f64, w: f64, h: f64| Rect { id: id.into(), x, y, w, h };
+        let targets = [rect("n1", 0.0, 0.0, 200.0, 64.0), rect("n2", 0.0, 120.0, 200.0, 64.0)];
+        let formulas = [BoxedFormula { words: Written { at: rect("n3", 60.0, 36.0, 80.0, 22.0), lines: vec![vec![[65.0, 47.0], [135.0, 47.0]]] }, host: "n1".into(), name: None }];
+        let area = |id: &str| chosen_area(&targets, &formulas, id).map(|r| (r.id.clone(), r.x, r.y, r.w, r.h));
+        assert_eq!(area("n3"), Some(("n3".to_string(), 60.0, 36.0, 80.0, 22.0)), "the formula alone");
+        assert_eq!(area("n1"), Some(("n1".to_string(), 0.0, 0.0, 200.0, 64.0)), "the box whole");
+        assert_eq!(area("n9"), None);
+        let outline = |id: &str, shown: bool, circling: bool, circled: bool| chosen_outline(shown, circling, circled, chosen_area(&targets, &formulas, id));
+        assert_eq!(outline("n3", true, false, false), Some([57.0, 33.0, 86.0, 28.0]), "just outside the formula, inside its box");
+        assert_eq!(outline("n1", true, false, false), Some([-3.0, -3.0, 206.0, 70.0]));
+        assert_eq!(outline("n3", false, false, false), None, "the iPad, or a board that cannot be edited");
+        assert_eq!(outline("n3", true, true, false), None, "circling");
+        assert_eq!(outline("n3", true, false, true), None, "something circled");
+        assert_eq!(chosen_outline(true, false, false, None), None, "nothing chosen");
     }
 
     /// Where a name's ink and its box's formula's come close, their margins over each other (a letter's tail over a
