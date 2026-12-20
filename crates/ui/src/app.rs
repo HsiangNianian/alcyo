@@ -13648,8 +13648,8 @@ impl Workbench {
                     .tooltip(|window, cx| Tooltip::new(t("circle-desk-too-many")).build(window, cx)),
             ),
             ipad_circle_edit::DeskOffer::Edit => {
-                let rename = ipad_card::one_of_its_own(&self.live.graph, &self.ink.borrow().pointed);
-                let join_word = t(if rename { "ipad-rename" } else { "ipad-join" });
+                let naming = ipad_card::naming(&self.live.graph, &self.ink.borrow().pointed);
+                let join_word = t(if matches!(naming, ipad_card::Naming::Rename(_)) { "ipad-rename" } else { "ipad-join" });
                 let join = Quiet::new("circle-join").icon("ipad/merge", 14.).h(px(26.)).tooltip(join_word).on_click(cx.listener(|this, _, window, cx| {
                     let ids = this.ink.borrow().pointed.clone();
                     this.open_join(ids, None, window, cx);
@@ -13657,6 +13657,26 @@ impl Workbench {
                 let typed = Quiet::new("circle-type").icon("ipad/keyboard", 14.).h(px(26.)).tooltip(t("circle-edit-open")).on_click(cx.listener(|this, _, window, cx| this.open_circle_edit(window, cx)));
                 // Named where the tools are; icons alone, with their tooltips, in a narrow window.
                 let (join, typed) = if named { (join.label(join_word), typed.label(t("circle-edit-open"))) } else { (join, typed) };
+                // Neither renamed nor made one topic (several boxes of a diagram, a clip): why, in place of the offer.
+                let join = match naming {
+                    ipad_card::Naming::Refused(why) => {
+                        let why = t(ipad_join::refused_key(&why));
+                        div()
+                            .id("circle-refused")
+                            .min_w_0()
+                            .max_w(px(320.))
+                            .px(px(theme::space::S))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_ui()
+                            .text_color(rgb(pal().muted))
+                            .child(why)
+                            .tooltip(move |window, cx| Tooltip::new(why).build(window, cx))
+                            .into_any_element()
+                    }
+                    _ => join.into_any_element(),
+                };
                 Some(float().id("circle-offer").h(px(32.)).px(px(3.)).gap(px(theme::space::HAIR)).child(join).child(typed))
             }
         };

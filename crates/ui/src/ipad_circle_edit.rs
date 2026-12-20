@@ -286,15 +286,20 @@ impl Workbench {
         // Read as the "goes where" note reads it (read_here): one reading, here, with no model.
         let command = match lasso::request(&text, &pointed) {
             // One topic: its own alert, named if the request named it, its outline shown before it is made.
+            // What can be neither renamed nor made one topic says why here, rather than open an alert of none.
             Request::Typed(Typed::OneTopic(title)) => {
+                if let Some(why) = self.circle_naming_refused(&pointed) {
+                    self.circle_edit_failed(why, cx);
+                    return;
+                }
                 self.close_circle_edit(window, cx);
                 self.open_join(pointed, title, window, cx);
                 return;
             }
             // A name and a note typed as such are written as typed: no one is named from them, as from what was said.
             Request::Typed(Typed::Rename(name)) => {
-                match self.live.graph.own_roots(&pointed) {
-                    Ok(roots) if roots.len() == 1 => self.circle_edit_preview(vec![Op::Spelled(Ref::Id(roots[0].clone()), name)], cx),
+                match super::ipad_card::naming(&self.live.graph, &pointed) {
+                    super::ipad_card::Naming::Rename(id) => self.circle_edit_preview(vec![Op::Spelled(Ref::Id(id), name)], cx),
                     _ => self.circle_edit_failed("circle-edit-rename-one", cx),
                 }
                 return;
@@ -317,10 +322,13 @@ impl Workbench {
         match command {
             Some(command) if command.verb == Verb::NewBoard => self.circle_edit_failed("circle-edit-use-button", cx),
             // Merging is made one topic, its name asked and its outline shown first.
-            Some(command) if command.verb == Verb::Join => {
-                self.close_circle_edit(window, cx);
-                self.open_join(pointed, None, window, cx);
-            }
+            Some(command) if command.verb == Verb::Join => match self.circle_naming_refused(&pointed) {
+                Some(why) => self.circle_edit_failed(why, cx),
+                None => {
+                    self.close_circle_edit(window, cx);
+                    self.open_join(pointed, None, window, cx);
+                }
+            },
             // A group over plain text would show nothing: said, with what to do instead.
             Some(command) if command.verb == Verb::Group && super::ipad_card::group_is_plain(&self.live.graph, &pointed) => {
                 let why = super::ipad_card::plain_group_guide(&self.live.graph, &pointed);
@@ -364,6 +372,14 @@ impl Workbench {
                 self.session().command(seq, text, pointed);
                 cx.notify();
             }
+        }
+    }
+
+    /// Why what is circled can be neither renamed nor made one topic (`ipad_card::naming`), as the key of its words.
+    fn circle_naming_refused(&self, pointed: &[String]) -> Option<&'static str> {
+        match super::ipad_card::naming(&self.live.graph, pointed) {
+            super::ipad_card::Naming::Refused(why) => Some(super::ipad_join::refused_key(&why)),
+            _ => None,
         }
     }
 

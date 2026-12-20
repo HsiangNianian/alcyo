@@ -4,6 +4,7 @@
 
 use super::ipad_dialogs;
 use super::*;
+use super::ipad_card::Naming;
 use alcyo_board::graph::JoinRefused;
 use gpui_kit::{AnyElement, BoxShadow, FontWeight};
 
@@ -54,7 +55,10 @@ impl Workbench {
             return;
         }
         // One thing of its own circled (a title with what is under it) is renamed: its name is there to change.
-        let one = self.live.graph.own_roots(&ids).ok().filter(|r| r.len() == 1).and_then(|r| self.live.graph.nodes.iter().find(|n| n.id == r[0]).map(|n| n.label.clone()));
+        let one = match super::ipad_card::naming(&self.live.graph, &ids) {
+            Naming::Rename(id) => self.live.graph.nodes.iter().find(|n| n.id == id).map(|n| n.label.clone()),
+            _ => None,
+        };
         let typing = types_name_first(title.as_deref());
         self.join_title.update(cx, |state, cx| {
             state.set_value(title.or(one).unwrap_or_default(), window, cx);
@@ -91,9 +95,9 @@ impl Workbench {
         let ids = joining.ids.clone();
         // Checked again where the change is made, under its lock: the board the session holds may have taken a change
         // this view has not been told of yet, and nothing circled may have moved meanwhile.
-        let made = match self.live.graph.own_roots(&ids) {
+        let made = match super::ipad_card::naming(&self.live.graph, &ids) {
             // One thing of its own: renamed, by its id.
-            Ok(roots) if roots.len() == 1 && !title.is_empty() => self.session().edit_if_same(&ids, &joining.before, &[Op::Spelled(Ref::Id(roots[0].clone()), title)]),
+            Naming::Rename(id) if !title.is_empty() => self.session().edit_if_same(&ids, &joining.before, &[Op::Spelled(Ref::Id(id), title)]),
             _ => self.session().join_topic(&title, &ids, &joining.before).ok(),
         };
         let Some(graph) = made else {
@@ -117,14 +121,14 @@ impl Workbench {
         let title = self.join_title.read(cx).value().trim().to_string();
         let shown_title = if title.is_empty() { "…" } else { title.as_str() };
         // How many things of their own were circled: one is renamed, two or more made one topic.
-        let roots = self.live.graph.own_roots(&joining.ids);
-        let rename = roots.as_ref().is_ok_and(|r| r.len() == 1);
+        let naming = super::ipad_card::naming(&self.live.graph, &joining.ids);
+        let rename = matches!(naming, Naming::Rename(_));
         // The outline as it will be: with no name yet, its shape under a stand-in, the name asked for.
-        let outline = match &roots {
-            Ok(r) if r.len() == 1 => {
+        let outline = match &naming {
+            Naming::Rename(id) => {
                 let mut after = self.live.graph.clone();
-                after.apply(&[Op::Spelled(Ref::Id(r[0].clone()), shown_title.to_string())]);
-                Ok(after.outline(&r[0]))
+                after.apply(&[Op::Spelled(Ref::Id(id.clone()), shown_title.to_string())]);
+                Ok(after.outline(id))
             }
             _ => self.live.graph.join_preview(shown_title, &joining.ids),
         };
@@ -137,7 +141,6 @@ impl Workbench {
                 (Ok(_), false) => None,
             }
         };
-        let count = roots.as_ref().map_or(0, Vec::len);
         let enabled = why.is_none();
         let rows = outline.unwrap_or_default();
         let (laid, more) = outline_cut(rows.len(), joining.shown);
@@ -188,7 +191,7 @@ impl Workbench {
                     .pt(px(20.))
                     .pb(px(16.))
                     .child(div().text_center().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).child(t(if rename { "join-rename-title" } else { "join-title" })))
-                    .child(div().text_center().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(p.muted)).child(alert_message(rename, count)))
+                    .when_some(alert_message(&naming), |d, message| d.child(div().text_center().text_size(px(13.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(p.muted)).child(message)))
                     .child(div().w_full().h(px(34.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().child(crate::scribble::field(&self.join_title, Input::new(&self.join_title).appearance(false)))))
                     .child(div().flex_none().flex().flex_col().gap(px(3.)).pt(px(4.)).children(shown).when(more > 0, |d| {
                         // The rest, a page at a time, in the same scroll.
@@ -241,12 +244,13 @@ impl Workbench {
 }
 
 /// What the alert says under its title. One thing circled, a line or a title with what is under it, has only its own
-/// name changed: said as that alone. Two or more are made one topic: how many, then what that does.
-fn alert_message(rename: bool, count: usize) -> String {
-    if rename {
-        t("join-rename-message").to_string()
-    } else {
-        format!("{} {}", ta!("join-count", n = count), t("join-message"))
+/// name changed: said as that alone. Two or more are made one topic: how many, then what that does. What cannot be
+/// either says nothing here, neither a count of none nor what One topic would do: only why, under its outline.
+fn alert_message(naming: &Naming) -> Option<String> {
+    match naming {
+        Naming::Rename(_) => Some(t("join-rename-message").to_string()),
+        Naming::Join(count) => Some(format!("{} {}", ta!("join-count", n = *count), t("join-message"))),
+        Naming::Refused(_) => None,
     }
 }
 
@@ -258,7 +262,7 @@ fn shade(a: f32) -> gpui_kit::Hsla {
 
 #[cfg(test)]
 mod tests {
-    use super::{alert_message, outline_cut, refused_key, types_name_first, OUTLINE_PAGE};
+    use super::{alert_message, outline_cut, refused_key, types_name_first, Naming, OUTLINE_PAGE};
     use alcyo_board::graph::JoinRefused;
 
     /// Every reason it cannot be made is said, in words of its own.
@@ -277,12 +281,14 @@ mod tests {
     /// things under it, nor how many were circled; two or more still say how many, and that they are made one topic.
     #[test]
     fn a_rename_says_only_that_its_name_changes() {
-        let one = alert_message(true, 1);
+        let one = alert_message(&Naming::Rename("n1".into())).unwrap();
         assert_eq!(one, crate::i18n::t("join-rename-message"));
         assert!(!one.contains(&*crate::ta!("join-count", n = 1)), "{one}");
-        let two = alert_message(false, 2);
+        let two = alert_message(&Naming::Join(2)).unwrap();
         assert_eq!(two, format!("{} {}", crate::ta!("join-count", n = 2), crate::i18n::t("join-message")));
         assert!(!two.contains(&*crate::i18n::t("join-rename-message")), "{two}");
+        // Refused (several boxes of a diagram): no count of none, no word of making one topic.
+        assert_eq!(alert_message(&Naming::Refused(JoinRefused::Diagram("n1".into()))), None);
     }
 
     /// Found on an iPad mini 6 in landscape: a request that named the topic opened the alert typing, and the
