@@ -232,14 +232,26 @@ fn live(n: &Node) -> bool {
     n.ink != "draft"
 }
 
-fn walk(g: &Graph, parent: &Node, depth: usize, w: &Words, out: &mut Vec<String>) {
-    let mut kids: Vec<&Node> = g.children(&parent.id).filter(|n| live(n)).collect();
+/// How far what is under a list item is indented: as far as the item's words start (CommonMark), and at least the three
+/// spaces this always used, so a list numbered past 9 ("10. ") keeps its children under it rather than beside it.
+fn under(pad: &str, marker: &str) -> String {
+    format!("{pad}{}", " ".repeat((marker.chars().count() + 1).max(3)))
+}
+
+/// Everything under `parent` that is not a draft, each once, in a list indented by `pad`: items numbered at the first
+/// depth and lettered at the second, then what is attached to it (notes, questions, formulas), and under each what is
+/// under that in turn, an answer under a question too. `seen` keeps a node listed once, however its parents run.
+fn walk<'a>(g: &'a Graph, parent: &'a Node, depth: usize, pad: &str, w: &Words, seen: &mut HashSet<&'a str>, out: &mut Vec<String>) {
+    let mut kids: Vec<&Node> = g.children(&parent.id).filter(|n| live(n) && n.id != parent.id).collect();
     kids.sort_by_key(|n| is_attach(n));
     let mut index = 0;
     for c in kids {
-        let pad = "   ".repeat(depth.saturating_sub(1));
+        if !seen.insert(c.id.as_str()) {
+            continue;
+        }
         if is_attach(c) {
             out.push(format!("{pad}- {}", attach_line(c, w)));
+            walk(g, c, depth + 1, &under(pad, "-"), w, seen, out);
         } else {
             let check = c.icon.as_deref().filter(|i| alcyo_board::icons::is_check(i));
             let bullet = alcyo_board::board_layout::own_bullet(&c.label).map(|(b, _)| b);
@@ -254,17 +266,20 @@ fn walk(g: &Graph, parent: &Node, depth: usize, w: &Words, out: &mut Vec<String>
             if check.is_none() && bullet.is_none() {
                 index += 1;
             }
-            walk(g, c, depth + 1, w, out);
+            walk(g, c, depth + 1, &under(pad, prefix.split(' ').next().unwrap_or("-")), w, seen, out);
         }
     }
 }
 
 fn board(g: &Graph, h: &str, w: &Words, english: bool, out: &mut Vec<String>) {
+    // What has been listed, so nothing is twice, wherever the walks below start.
+    let mut seen: HashSet<&str> = HashSet::new();
     for n in g.nodes.iter().filter(|n| live(n) && is_head(g, n)) {
         out.push(format!("{h} {}", marked(n)));
         out.push(String::new());
         let before = out.len();
-        walk(g, n, 1, w, out);
+        seen.insert(n.id.as_str());
+        walk(g, n, 1, "", w, &mut seen, out);
         if out.len() > before {
             out.push(String::new());
         }
@@ -323,6 +338,9 @@ fn board(g: &Graph, h: &str, w: &Words, english: bool, out: &mut Vec<String>) {
         for n in &notes {
             let parent = n.parent.as_deref().and_then(label_of).unwrap_or_default();
             out.push(format!("- {}{}{}", text(parent), w.colon, attach_line(n, w)));
+            // And what hangs under the note in turn: an answer to a question on a box.
+            seen.insert(n.id.as_str());
+            walk(g, *n, 2, &under("", "-"), w, &mut seen, out);
         }
         if !notes.is_empty() {
             out.push(String::new());
@@ -338,17 +356,34 @@ fn board(g: &Graph, h: &str, w: &Words, english: bool, out: &mut Vec<String>) {
             for s in spans(n) {
                 out.push(format!("   - {}{}{}", mark_name(s["mark"].as_str().unwrap_or_default(), english), w.colon, text(s["text"].as_str().unwrap_or_default())));
             }
-            for c in g.children(&n.id).filter(|n| live(n)) {
+            for c in g.children(&n.id).filter(|c| live(c) && c.id != n.id) {
                 out.push(format!("   - {}", attach_line(c, w)));
+                seen.insert(c.id.as_str());
+                walk(g, c, 3, &under("   ", "-"), w, &mut seen, out);
             }
         }
         out.push(String::new());
     }
 
-    let loose: Vec<&Node> = g.nodes.iter().filter(|n| live(n) && is_attach(n) && n.parent.as_deref().filter(|p| !p.is_empty()).is_none_or(|p| label_of(p).is_none())).collect();
+    // A card on the board has no margin of its own: a note, a question or a formula on one goes with the loose ones,
+    // named by the card's name as the board shows it (board_layout), and nothing else of the card.
+    let card_of = |n: &Node| n.parent.as_deref().and_then(|p| g.nodes.iter().find(|c| c.id == p && c.kind == Kind::Clip && live(c)));
+    let loose: Vec<&Node> = g
+        .nodes
+        .iter()
+        .filter(|n| live(n) && is_attach(n) && (n.parent.as_deref().filter(|p| !p.is_empty()).is_none_or(|p| label_of(p).is_none()) || card_of(n).is_some()))
+        .collect();
     if !loose.is_empty() {
         out.extend([format!("{h} {}", w.open), String::new()]);
-        out.extend(loose.iter().map(|n| format!("- {}", attach_line(n, w))));
+        for n in &loose {
+            out.push(match card_of(n).filter(|card| !card.label.trim().is_empty()) {
+                Some(card) => format!("- {}{}{}", text(&card.label), w.colon, attach_line(n, w)),
+                None => format!("- {}", attach_line(n, w)),
+            });
+            // An open question's answers and notes under it, or a card's note's, as under any other.
+            seen.insert(n.id.as_str());
+            walk(g, *n, 2, &under("", "-"), w, &mut seen, out);
+        }
         out.push(String::new());
     }
 
@@ -412,12 +447,14 @@ mod tests {
     use crate::Said;
 
     /// The Markdown of every meeting the TypeScript engine exported (the frozen crates/board/fixtures/goldens.json),
-    /// word for word, but for four that differ from it on purpose: in rename and steps, Chinese and English, the flow
+    /// word for word, but for six that differ from it on purpose. In rename and steps, Chinese and English, the flow
     /// starts at or runs through a box with an item under it, which the engine left out of the diagram and listed its
-    /// arrows as links; it is drawn in the flow now (`board`). Their whole Markdown, reviewed, is in
+    /// arrows as links; it is drawn in the flow now (`board`). In bs-division, Chinese and English, a question has its
+    /// answer under it, a question too, which the engine never listed: under a note, a question or a formula it went
+    /// no further ([`walk`]); that answer, and nothing else, is added. Their whole Markdown, reviewed, is in
     /// fixtures/markdown, and each must still differ from the frozen one.
     #[test]
-    fn every_meeting_matches_the_typescript_engine_but_four_flows_through_a_heading() {
+    fn every_meeting_matches_the_typescript_engine_but_six_reviewed() {
         let goldens: Value = serde_json::from_str(include_str!("../../board/fixtures/goldens.json")).unwrap();
         let cases = goldens["markdown"].as_array().unwrap();
         assert!(cases.len() >= 30);
@@ -426,13 +463,22 @@ mod tests {
             ("rename.json en", include_str!("../fixtures/markdown/rename-en.md")),
             ("steps.json zh", include_str!("../fixtures/markdown/steps-zh.md")),
             ("steps.json en", include_str!("../fixtures/markdown/steps-en.md")),
+            ("bs-division.json zh", include_str!("../fixtures/markdown/bs-division-zh.md")),
+            ("bs-division.json en", include_str!("../fixtures/markdown/bs-division-en.md")),
         ];
+        // What the reviewed bs-division adds to the frozen one: the answer under its question, one line.
+        let answers = [("bs-division.json zh", "   - ？下周再说"), ("bs-division.json en", "   - ? 下周再说")];
         let mut found = 0;
         for case in cases {
             let frozen = case["output"].as_str().unwrap();
             let expected = match reviewed.iter().find(|(name, _)| case["name"] == *name) {
                 Some((name, md)) => {
                     assert_ne!(*md, frozen, "{name} differs from the engine on purpose");
+                    if let Some((_, answer)) = answers.iter().find(|(n, _)| n == name) {
+                        let kept: Vec<&str> = md.split('\n').filter(|l| l != answer).collect();
+                        assert_eq!(kept.join("\n"), frozen, "{name}: only the answer is added");
+                        assert_eq!(md.matches(answer).count(), 1, "{name}");
+                    }
                     found += 1;
                     *md
                 }
@@ -480,6 +526,110 @@ mod tests {
         assert!(!md.contains(&format!("{stock} --> {client}")) && !md.contains("库存 → 客户"), "{md}");
         assert!(!md.lines().any(|l| l.starts_with("- 订单") && !l.contains('→')), "its mark and note are under its heading only\n{md}");
         assert_eq!(["通知", "状态改为已付", "汇总"].map(|w| md.matches(w).count()), [1, 1, 1], "{md}");
+    }
+
+    /// Nothing under a note, a question or a formula is left out, wherever it hangs: under an item, under a question on
+    /// no topic (an open question), under a box of the flow, under a pinned region; each once, under what it hangs from,
+    /// as far down as it goes, and a draft and all under it not at all. A list numbered past 9 keeps its children under
+    /// the item's words, as CommonMark nests them.
+    #[test]
+    fn everything_under_a_note_question_or_formula_is_listed_once_under_it() {
+        let node = |id: &str, kind: &str, parent: Option<&str>, label: &str| {
+            serde_json::json!({"id": id, "label": label, "aliases": [], "kind": kind, "parent": parent, "marks": [], "ink": "ink"})
+        };
+        let mut nodes = vec![node("t", "topic", None, "议题")];
+        for k in 1..=10 {
+            nodes.push(node(&format!("i{k}"), "item", Some("t"), &format!("事项{k}")));
+        }
+        nodes.extend([
+            node("n1", "note", Some("i1"), "备注甲"),
+            node("q1", "question", Some("n1"), "追问乙"),
+            node("a1", "item", Some("q1"), "回答丙"),
+            node("f1", "formula", Some("a1"), "y = 2"),
+            node("c10", "item", Some("i10"), "第十项之下"),
+            node("q10", "question", Some("c10"), "第十项追问"),
+            node("open", "question", None, "根问题丁"),
+            node("oa", "question", Some("open"), "根问题回答戊"),
+            node("ob", "item", Some("oa"), "根问题细节己"),
+            node("box", "node", None, "图框"),
+            node("bn", "note", Some("box"), "图框备注庚"),
+            node("bq", "question", Some("bn"), "图框追问辛"),
+            node("r", "region", None, "圈注"),
+            node("rn", "note", Some("r"), "圈注备注壬"),
+            node("rq", "question", Some("rn"), "圈注追问癸"),
+            node("d", "note", Some("i2"), "草稿备注"),
+            node("dk", "question", Some("d"), "草稿之下"),
+        ]);
+        nodes.iter_mut().filter(|n| n["id"] == "d").for_each(|n| n["ink"] = "draft".into());
+        let g: Graph = serde_json::from_value(serde_json::json!({"nodes": nodes, "edges": [], "groups": []})).unwrap();
+        let doc = Doc { title: "t".into(), exported: String::new(), began: String::new(), summary: String::new(), boards: vec![g], lines: vec![], english: false, omits_visuals: false };
+        let md = markdown(&doc, 0);
+        for label in ["备注甲", "追问乙", "回答丙", "y = 2", "第十项之下", "第十项追问", "根问题丁", "根问题回答戊", "根问题细节己", "图框备注庚", "图框追问辛", "圈注备注壬", "圈注追问癸"] {
+            assert_eq!(md.matches(label).count(), 1, "{label}\n{md}");
+        }
+        assert!(!md.contains("草稿"), "a draft, and what is under it, is not listed\n{md}");
+        let lines: Vec<&str> = md.lines().collect();
+        let at = |label: &str| lines.iter().copied().find(|l| l.contains(label)).unwrap();
+        let indent = |label: &str| at(label).len() - at(label).trim_start().len();
+        // Each under the one above it, by its words' column.
+        assert_eq!([indent("备注甲"), indent("追问乙"), indent("回答丙"), indent("y = 2")], [3, 6, 9, 12], "{md}");
+        assert!(at("10. 事项10").starts_with("10. "), "{md}");
+        assert_eq!([indent("第十项之下"), indent("第十项追问")], [4, 7], "under \"10. \" by four, not three\n{md}");
+        assert_eq!([indent("根问题丁"), indent("根问题回答戊"), indent("根问题细节己")], [0, 3, 6], "{md}");
+        assert_eq!([indent("图框备注庚"), indent("图框追问辛")], [0, 3], "{md}");
+        assert_eq!([indent("圈注备注壬"), indent("圈注追问癸")], [3, 6], "{md}");
+        // Under what it hangs from: each right after it.
+        let pos = |label: &str| lines.iter().position(|l| l.contains(label)).unwrap();
+        for (above, below) in [("事项1", "备注甲"), ("备注甲", "追问乙"), ("根问题丁", "根问题回答戊"), ("图框备注庚", "图框追问辛"), ("圈注备注壬", "圈注追问癸")] {
+            assert!(pos(above) < pos(below), "{above} before {below}\n{md}");
+        }
+    }
+
+    /// A note on a card (a clip) is with the loose ones, named by the card's name as the board writes it, and what is
+    /// under it under it; nothing else of the card (where its picture is, its id), no draft and nothing on a draft card.
+    /// A card with no note on it adds nothing, as before.
+    #[test]
+    fn a_note_on_a_card_is_listed_by_the_cards_name_and_nothing_else_of_it() {
+        let node = |id: &str, kind: &str, parent: Option<&str>, label: &str| {
+            serde_json::json!({"id": id, "label": label, "aliases": [], "kind": kind, "parent": parent, "marks": [], "ink": "ink"})
+        };
+        let card = |id: &str, label: &str| {
+            let mut c = node(id, "clip", None, label);
+            c["src"] = "asset:p.png".into();
+            c["clip"] = serde_json::json!({"src": "asset:p.png", "pw": 800.0, "ph": 600.0, "x": 1.0, "y": 1.0, "w": 100.0, "h": 100.0});
+            c
+        };
+        let plain = vec![node("t", "topic", None, "Plan"), node("i", "item", Some("t"), "Ship it")];
+        let mut with_cards = plain.clone();
+        with_cards.extend([card("c1", "Prices for May"), card("c2", "Hidden card"), card("c3", " ")]);
+        let mut noted = with_cards.clone();
+        noted.extend([
+            node("n2", "note", Some("c1"), "Follow up on prices"),
+            node("n3", "question", Some("n2"), "By Friday?"),
+            node("n4", "note", Some("c1"), "draft thought"),
+            node("n6", "note", Some("c2"), "under a draft card"),
+            node("n8", "note", Some("c3"), "nameless"),
+        ]);
+        for n in noted.iter_mut().chain(with_cards.iter_mut()) {
+            if n["id"] == "n4" || n["id"] == "c2" {
+                n["ink"] = "draft".into();
+            }
+        }
+        let md = |nodes: &[Value]| {
+            let g: Graph = serde_json::from_value(serde_json::json!({"nodes": nodes, "edges": [], "groups": []})).unwrap();
+            markdown(&Doc { title: "t".into(), exported: String::new(), began: String::new(), summary: String::new(), boards: vec![g], lines: vec![], english: true, omits_visuals: false }, 0)
+        };
+        assert_eq!(md(&with_cards), md(&plain), "cards with nothing on them add nothing");
+        assert!(!md(&plain).contains("Open items"));
+        let out = md(&noted);
+        let lines: Vec<&str> = out.lines().collect();
+        let at = lines.iter().position(|l| *l == "- Prices for May: Note: Follow up on prices").unwrap_or_else(|| panic!("{out}"));
+        assert_eq!(lines[at + 1], "   - ? By Friday?", "{out}");
+        assert!(lines.contains(&"- Note: nameless"), "a card without a name: the note alone\n{out}");
+        assert!(lines[..at].contains(&"## Open items"), "{out}");
+        for hidden in ["asset:", "p.png", "c1", "n2", "draft thought", "Hidden card", "under a draft card"] {
+            assert!(!out.contains(hidden), "{hidden}\n{out}");
+        }
     }
 
     /// A formula the board writes by hand keeps its TeX where Markdown shows it, a revision or other words read as
