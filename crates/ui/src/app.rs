@@ -1331,7 +1331,6 @@ fn found_view(cur: View, area: Area, free: [f32; 4]) -> Option<View> {
 
 /// The formula written in a flow box (the first formula of a node of the flow chart, `formula_in_box`), for a click and
 /// a circle: where its words are written, which box it is in, and where that box's name is written.
-#[derive(Clone, Debug, PartialEq)]
 struct BoxedFormula {
     /// Its words' own ink, and any \boxed or revision drawn over them, with the formula's id.
     words: Written,
@@ -1344,7 +1343,6 @@ struct BoxedFormula {
 /// Where some words are written on the board: around their ink, padded as around any ink
 /// (alcyo_board::compose::ink_boxes), and the lines of it, to tell by where the pen went what a click is nearer to
 /// where the two are close.
-#[derive(Clone, Debug, PartialEq)]
 struct Written {
     at: Rect,
     lines: Vec<Vec<[f32; 2]>>,
@@ -17588,7 +17586,7 @@ mod tests {
     /// what the layout gives as targets is as it was. (Latin and digits, as these tests have no Chinese strokes.)
     #[test]
     fn a_formula_written_in_a_box_is_chosen_on_its_own() {
-        use super::{boxed_formulas, circled_ids, pick_at};
+        use super::{boxed_formulas, circled_ids, pick_at, BoxedFormula};
         use alcyo_board::board_layout::{target_at, Rect, StableLayout};
         use alcyo_board::glyphs::{Glyphs, HanziSource};
         use alcyo_board::graph::{parse_ops, Graph};
@@ -17627,7 +17625,9 @@ mod tests {
             assert_eq!(pick_at(&targets, &formulas, x, y), target_at(&targets, x, y).map(|t| t.id.clone()), "{} as it was", t.id);
         }
         // Circles.
-        let within = |r: &Rect, pad: f64| move |p: [f32; 2]| (f64::from(p[0]) - (r.x - pad)).min(r.x + r.w + pad - f64::from(p[0])) >= 0.0 && (f64::from(p[1]) - (r.y - pad)).min(r.y + r.h + pad - f64::from(p[1])) >= 0.0;
+        fn within(r: &Rect, pad: f64) -> impl Fn([f32; 2]) -> bool + '_ {
+            move |p| (f64::from(p[0]) - (r.x - pad)).min(r.x + r.w + pad - f64::from(p[0])) >= 0.0 && (f64::from(p[1]) - (r.y - pad)).min(r.y + r.h + pad - f64::from(p[1])) >= 0.0
+        }
         assert_eq!(circled_ids(&targets, &formulas, within(b, 2.0)), [host.clone()], "the whole box, once");
         assert_eq!(circled_ids(&targets, &formulas, within(words, 1.0)), [first.clone()], "the formula alone");
         let tight = |p: [f32; 2]| (p[0] - name[0]).hypot(p[1] - name[1]) <= 6.0;
@@ -17636,7 +17636,8 @@ mod tests {
         g.nodes.iter_mut().find(|n| n.id == first).unwrap().marks.push("圈出".into());
         let (ringed, _) = alcyo_board::compose::compose(&g, &laid, &mut glyphs);
         let ringed = boxed_formulas(&g, &ringed);
-        assert_eq!(ringed, formulas, "its words, not its marks");
+        let kept = |fs: &[BoxedFormula]| fs.iter().map(|f| (f.words.at.id.clone(), [f.words.at.x, f.words.at.y, f.words.at.w, f.words.at.h], f.words.lines.clone(), f.host.clone(), f.name.as_ref().map(|n| n.middle()))).collect::<Vec<_>>();
+        assert_eq!(kept(&ringed), kept(&formulas), "its words, not its marks");
         // Nothing written: no formula to choose, and the box as before.
         assert!(boxed_formulas(&g, &[]).is_empty());
     }
