@@ -161,6 +161,31 @@ pub fn place(strokes: &[Stroke], x: f32, y: f32, s: f32, r: &mut Rng, messy: f32
         .collect()
 }
 
+/// A font's character placed at (x, y) as [`place`] places a character, as a whole: one tilt, size, baseline and
+/// lean for all of it, so its strokes keep their weight and its counters their shape. `outlines` are closed
+/// polygons in font units, filled as they are; nothing is rounded, shaken or run past.
+pub fn place_whole(outlines: &[Stroke], x: f32, y: f32, s: f32, r: &mut Rng, messy: f32) -> Vec<Stroke> {
+    let m = messy.clamp(0.0, 1.0);
+    let rot = (r.next() - 0.5) * (0.05 + 0.16 * m);
+    let k = s * (1.0 + (r.next() - 0.5) * (0.08 + 0.22 * m));
+    let dy = (r.next() - 0.5) * s * (0.04 + 0.12 * m);
+    let slant = 0.04 + 0.2 * m;
+    let (sin, cos) = rot.sin_cos();
+    outlines
+        .iter()
+        .map(|outline| {
+            outline
+                .iter()
+                .map(|[u, v]| {
+                    let px = (u - 0.5 + (0.5 - v) * slant) * k;
+                    let py = (v - 0.5) * k;
+                    [x + s * 0.5 + px * cos - py * sin, y + s * 0.5 + dy + px * sin + py * cos]
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// Skeleton after densify and wobble. `outline` turns any prefix of it into a filled shape.
 #[derive(Clone)]
 pub struct Inked {
@@ -172,13 +197,35 @@ pub struct Inked {
     /// Drawn by a hand on the board: one width from end to end with round ends, exactly along the points it was
     /// drawn through, so it stays as it looked while being drawn.
     pub even: bool,
+    /// A font's character: `center` is not a line but its outline, filled as it is, and put down whole once it is
+    /// begun; nothing is drawn along it.
+    pub filled: bool,
+}
+
+/// A font's character placed on the board (`outline`, closed, from [`place_whole`]), to be filled as it is. Its
+/// length, for how long it takes to write, is about what its strokes would be; `width` is the pen's at its size.
+pub fn filled(outline: &[Pt], width: f32) -> Inked {
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for p in outline {
+        (x0, y0, x1, y1) = (x0.min(p[0]), y0.min(p[1]), x1.max(p[0]), y1.max(p[1]));
+    }
+    let length = if outline.is_empty() { 0.0 } else { ((x1 - x0) + (y1 - y0)) * 1.5 };
+    Inked { center: outline.to_vec(), width, length, flat: false, even: false, filled: true }
+}
+
+impl Inked {
+    /// Where the stroke is written along, for what draws it out bit by bit: nothing for a font's character, which
+    /// is put down whole.
+    pub fn along(&self) -> &[Pt] {
+        if self.filled { &[] } else { &self.center }
+    }
 }
 
 pub fn ink(points: &[Pt], width: f32, wobble_amp: f32, r: &mut Rng) -> Inked {
     let mut center = resample(&round_bends(points, width * 0.6), width * 0.3);
     wobble(&mut center, wobble_amp, r);
     let length = center.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
-    Inked { center, width, length, flat: false, even: false }
+    Inked { center, width, length, flat: false, even: false, filled: false }
 }
 
 /// A line drawn by hand on the board, with a pen (`flat` false) or a highlighter, as it is shown while it is being
@@ -192,7 +239,7 @@ pub fn hand(points: &[Pt], width: f32, flat: bool) -> Inked {
         }
     }
     let length = center.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
-    Inked { center, width, length, flat, even: !flat }
+    Inked { center, width, length, flat, even: !flat, filled: false }
 }
 
 /// A pass of a highlighter along these points.
@@ -334,6 +381,10 @@ const CAP_STEPS: usize = 8;
 /// The closed outline of a stroke drawn up to `upto` of its length (0..=1). The pressure belongs to the
 /// whole stroke, so a stroke being written has the same weight as it will have, only shorter.
 pub fn outline(s: &Inked, upto: f32) -> Vec<Pt> {
+    // A font's character is there whole as soon as it is begun: no outline traced round it, no line inside it.
+    if s.filled {
+        return if upto > 0.0 { s.center.clone() } else { vec![] };
+    }
     let target = s.length * upto;
     let mut pts: Vec<Pt> = Vec::with_capacity(s.center.len());
     let mut press: Vec<f32> = Vec::with_capacity(s.center.len());

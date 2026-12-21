@@ -196,7 +196,7 @@ fn board_data(page: &Page, glyphs: &mut Glyphs, heard: Option<&[f64]>) -> Value 
                     .iter()
                     .map(|line| {
                         let inked = line.inked(&mut r);
-                        Stroke { outline: outline(&inked, 1.0), length: inked.length, width: inked.width, centre: inked.center }
+                        Stroke { outline: outline(&inked, 1.0), length: inked.length, width: inked.width, centre: inked.along().to_vec() }
                     })
                     .collect();
                 let (shape, at) = shapes.place(strokes);
@@ -326,7 +326,7 @@ pub fn live_page(doc: &Doc, data: &Value) -> String {
 
 fn page_html(doc: &Doc, data: &Value) -> String {
     let licenses = format!(
-        "Japanese stroke data: KanjiVG, Copyright (C) 2009/2010/2011 Ulrich Apel. https://kanjivg.tagaini.net/ adapted centerlines, CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/\nKorean stroke data: centerlines derived from Xiaolai SC, Copyright 2020-2024 LXGW https://github.com/lxgw/kose-font and Copyright 2014 Nozomi Seto, under the SIL Open Font License 1.1, copied below.\nChinese stroke data, when Shouji's hand is chosen: centerlines adapted from Yozai, Copyright 2020, 2024 LXGW https://github.com/lxgw/yozai-font and Copyright (c) 2021-03-07, Y.Oz (Y.OzVox), under the same license.\n{}\n{}",
+        "Japanese stroke data: KanjiVG, Copyright (C) 2009/2010/2011 Ulrich Apel. https://kanjivg.tagaini.net/ adapted centerlines, CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/\nKorean stroke data: centerlines derived from Xiaolai SC, Copyright 2020-2024 LXGW https://github.com/lxgw/kose-font and Copyright 2014 Nozomi Seto, under the SIL Open Font License 1.1, copied below.\nChinese stroke data, when Shouji's hand is chosen: centerlines adapted from Yozai, Copyright 2020, 2024 LXGW https://github.com/lxgw/yozai-font and Copyright (c) 2021-03-07, Y.Oz (Y.OzVox), under the same license.\nHandwriting in a font, when one is chosen: only the outlines of the characters written, from Zhi Mang Xing (Copyright 2018 The Zhi Mang Xing Project Authors), Yozai (Copyright 2020, 2024 LXGW and 2021 Y.Oz), LXGW WenKai or LXGW Marker Gothic (Copyright 2021-2026 LXGW), Kalam (Copyright (c) 2014, Indian Type Foundry) or Patrick Hand (Copyright (c) 2010-2012 Patrick Wagesreiter), each under the SIL Open Font License 1.1; or from a font on the device it was written on, which is not part of this page.\n{}\n{}",
         include_str!("../../../assets/licenses/handwritten-OFL.txt"),
         include_str!("../../../assets/licenses/handwritten-cascadia.txt"),
     );
@@ -626,7 +626,7 @@ mod tests {
                         .iter()
                         .map(|line| {
                             let inked = line.inked(&mut r);
-                            json!([path_before(&outline(&inked, 1.0), true), path_before(&inked.center, false), (inked.length * 10.0).round() / 10.0, inked.width])
+                            json!([path_before(&outline(&inked, 1.0), true), path_before(inked.along(), false), (inked.length * 10.0).round() / 10.0, inked.width])
                         })
                         .collect();
                     match pictures.get(&piece.seed) {
@@ -897,7 +897,7 @@ mod tests {
             .iter()
             .map(|line| {
                 let inked = line.inked(&mut r);
-                Stroke { outline: outline(&inked, 1.0), length: inked.length, width: inked.width, centre: inked.center }
+                Stroke { outline: outline(&inked, 1.0), length: inked.length, width: inked.width, centre: inked.along().to_vec() }
             })
             .collect()
     }
@@ -975,7 +975,7 @@ mod tests {
         let mut g = glyphs();
         let colour = replay_page(&doc("t", "a"), &[p.clone_page()], &mut g, None);
         assert!(colour.contains("--paper:#fbfbf9") && colour.contains("\"#1e1e1e\"") && !colour.contains("\"#000000\""));
-        g.set_writing(alcyo_board::glyphs::Writing { shouji: false, mono: true });
+        g.set_writing(alcyo_board::glyphs::Writing { mono: true, ..alcyo_board::glyphs::Writing::default() });
         let mono = replay_page(&doc("t", "a"), &[p], &mut g, None);
         assert!(mono.contains("--paper:#ffffff") && mono.contains("\"#000000\"") && !mono.contains("\"#1e1e1e\""));
         assert!(mono.contains("\"paper\":\"#ffffff\""), "and live viewers are told");

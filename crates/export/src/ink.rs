@@ -303,7 +303,7 @@ pub(crate) mod tests {
         let source = HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs"));
         let mut glyphs = Glyphs::load(source.clone()).unwrap();
         assert_eq!(compose_board(&g, &Value::Null, None, &Sources::new(), &mut glyphs).draw().paper, alcyo_board::compose::PAPER, "as before unless chosen");
-        let mut glyphs = Glyphs::load(source.with_writing(Writing { shouji: false, mono: true })).unwrap();
+        let mut glyphs = Glyphs::load(source.with_writing(Writing { mono: true, ..Writing::default() })).unwrap();
         let drawn = compose_board(&g, &Value::Null, None, &Sources::new(), &mut glyphs).draw();
         assert_eq!(drawn.paper, 0xff_ff_ff);
         assert!(svg(&drawn, "t").contains(r##"fill="#ffffff""##));

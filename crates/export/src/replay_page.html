@@ -41,7 +41,9 @@ aside p{margin:2px 0}
 .line.now{background:#ecefe7;border-radius:4px;box-shadow:0 0 0 4px #ecefe7}
 .w{fill:none;stroke:#fff;stroke-linecap:round;stroke-linejoin:round;animation:w linear both}
 @keyframes w{from{stroke-dashoffset:var(--length)}to{stroke-dashoffset:0}}
-@media (prefers-reduced-motion:reduce){.w{animation:none;stroke-dashoffset:0}}
+@keyframes f{from{opacity:0}to{opacity:1}}
+.f{animation-name:f;animation-timing-function:step-start;animation-fill-mode:both}
+@media (prefers-reduced-motion:reduce){.w{animation:none;stroke-dashoffset:0}.f{animation:none}}
 @media (max-width:800px){#app{grid-template:48px minmax(0,3fr) minmax(0,2fr)/minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--line)}#meta{display:none}}
 @media (max-width:600px){#bar{flex-wrap:wrap;row-gap:4px}#seek{order:-1;flex:1 0 100%}#time{margin-right:auto}}
 @media (pointer:coarse){#bar button{min-height:44px;min-width:44px}#seek{height:44px}}
@@ -97,7 +99,8 @@ aside p{margin:2px 0}
 
   /* A piece: colour, opacity, under, its drawing and where it goes, and for a clip's frame the clip's picture,
      which goes under everything drawn on it. A drawing is strokes of [outline, centre line, length, width],
-     kept once in its own coordinates however many pieces put it down. */
+     kept once in its own coordinates however many pieces put it down. A font's character has no centre line: it
+     is put down whole when its turn comes, nothing traced round or along it. */
   const strokesOf = (piece) => board().shapes[piece[3]]
   function drawPiece(index, timing, masked) {
     const piece = board().pieces[index], box = board().box, x = piece[4], y = piece[5]
@@ -110,7 +113,12 @@ aside p{margin:2px 0}
     for (const [i, stroke] of strokesOf(piece).entries()) {
       const shape = el('path', { d: stroke[0] })
       const when = timing && timing[i]
-      if (when && !piece[2]) {
+      if (when && !piece[2] && !stroke[1]) {
+        shape.setAttribute('class', 'f')
+        shape.style.animationDuration = when[1] + 'ms'
+        shape.style.animationDelay = when[0] + 'ms'
+        masked.push([shape, null])
+      } else if (when && !piece[2]) {
         const id = 'm' + mask++, length = (stroke[2] + 1).toFixed(1)
         const clip = el('mask', { id, maskUnits: 'userSpaceOnUse', x: box[0] - x, y: box[1] - y, width: box[2], height: box[3] })
         const line = el('path', { class: 'w', d: stroke[1], 'stroke-width': Math.max(26, stroke[3] * 3), 'stroke-dasharray': length })
@@ -166,7 +174,7 @@ aside p{margin:2px 0}
 
   /* The ink, written: each stroke as it is, its mask and animation gone. */
   function release(masked) {
-    for (const [shape, clip] of masked) { shape.removeAttribute('mask'); clip.remove() }
+    for (const [shape, clip] of masked) { shape.removeAttribute('mask'); shape.removeAttribute('class'); shape.style.animation = ''; if (clip) clip.remove() }
   }
 
   /* Every written step's masks, gone with the board they were on: no timer is left over from it. */
