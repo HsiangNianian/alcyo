@@ -192,10 +192,10 @@ impl Stage {
     }
 }
 
-/// The panel open, wherever it is.
-/// The least height the panel is shown at over the keyboard: its grip, its tabs and its field to type in, with the bar
-/// to draw what is waiting over the field.
-pub(crate) const KEYBOARD_LEAST: f32 = 180.0;
+/// The least height the panel is shown at over the keyboard, as `ipad_transcript` lays it: its grip (20), its tabs (44)
+/// and the space under them (8), then its field to type in (44) in its padding (12 above and below), with the bar to
+/// draw what is waiting over the field (at least 40) and the gap between them (8).
+const KEYBOARD_LEAST: f32 = 20.0 + 44.0 + 8.0 + 24.0 + 44.0 + 8.0 + 40.0;
 
 /// Where the panel `r` is shown while the on-screen keyboard, `keyboard` tall, is up for its own field on a screen `h`
 /// tall: as it is when its bottom is clear of it; else moved up until it is, by [`GAP`], no higher than `top` (under
@@ -216,6 +216,7 @@ pub(crate) fn above_keyboard(r: Rect, h: f32, keyboard: f32, top: f32, highest: 
     if under_bars.h >= KEYBOARD_LEAST { under_bars } else { laid(highest.min(top)) }
 }
 
+/// The panel open, wherever it is.
 pub(crate) fn panel_rect(s: &Stage, p: &Panel) -> Rect {
     match p.mode {
         Mode::Float => p.card,
@@ -1052,6 +1053,11 @@ mod tests {
         // The keyboard higher still: over the bars, as far as the safe area.
         let shown = above_keyboard(sheet, 744.0, 744.0 - 244.0, small.top, 32.0);
         assert_eq!((shown.y, shown.bottom()), (32.0, 244.0 - GAP));
+        // 188 is the least: with exactly 184 under the bars, over them too.
+        assert_eq!(KEYBOARD_LEAST, 188.0);
+        let limit = small.top + 184.0;
+        let shown = above_keyboard(sheet, 744.0, 744.0 - limit - GAP, small.top, 32.0);
+        assert_eq!((shown.y, shown.bottom()), (32.0, limit), "184 is too little");
     }
 
     /// The 11" iPad as the round 9b demo lays it out: the dock 528 wide at the bottom, the bars along the top, the
