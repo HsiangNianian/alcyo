@@ -405,6 +405,18 @@ jobs:
                               if !hidden {
                                   XCTFail("the keyboard did not go the second time")
                               }
+                              // Nothing left taking the board's other gestures: the hand tool tapped, then the board
+                              // dragged slowly (held at both ends, so no momentum), and still no keyboard.
+                              tap(app, 40, 130)
+                              shot("mini-hand")
+                              let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 400, dy: 390))
+                              let to = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 490, dy: 332))
+                              from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.4)
+                              shot("mini-panned")
+                              say("keyboards after mini-panned: \(app.keyboards.count)")
+                              if app.keyboards.count > 0 {
+                                  XCTFail("a keyboard came back with the hand tool or the pan")
+                              }
                           } else {
                               say("no keyboard the second time: nothing typed")
                               XCTFail("no keyboard when the field was tapped again at (976, 695)")
@@ -578,7 +590,7 @@ jobs:
           shots="01-box 02-box-long-note-tapped 02b-short 02c-group 03-speakers 04-first-speaker 05-rename 05b-typed
             05c-saved 05d-reopened 06-empty 07-out 08-away 09-back 10-still"
           if test "$QA_MINI" = true; then
-            shots="07-out 08-away 09-back 10-still mini-wide mini-input mini-entered mini-dismissed mini-rested mini-reopened mini-edited mini-closed"
+            shots="07-out 08-away 09-back 10-still mini-wide mini-input mini-entered mini-dismissed mini-rested mini-reopened mini-edited mini-closed mini-hand mini-panned"
           elif test "$QA_PORTRAIT" = true; then
             shots="07-out 08-away 09-back 10-still 11-third 12-fourth 13-fresh 14-first 15-second 16-third 17-fourth 18-final"
           fi
