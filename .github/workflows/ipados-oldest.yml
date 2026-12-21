@@ -33,6 +33,10 @@ on:
         description: QA only, with mini. Alcyo tries reloadInputViews, resign then request, then a native field, ~2 s apart, when the field tapped again gets no keyboard
         type: boolean
         default: false
+      direct:
+        description: QA only (to revert), with mini, not native_only nor interaction. Alcyo adds the editable UITextInteraction, bound to GPUI's text input, to the Metal view itself
+        type: boolean
+        default: false
       interaction:
         description: QA only (to revert), with mini, not native_only. Alcyo adds UIKit's editable UITextInteraction to GPUI's text input view
         type: boolean
@@ -272,12 +276,14 @@ jobs:
           QA_RESCUE: ${{ inputs.mini && inputs.rescue }}
           QA_PROXY: ${{ inputs.proxy || 'off' }}
           QA_INTERACTION: ${{ inputs.mini && inputs.interaction }}
+          QA_DIRECT: ${{ inputs.mini && inputs.direct }}
         run: |
           out="$PWD/qa-landscape"; work="$RUNNER_TEMP/qa-ui"
           # QA only, to revert: the proxy, one of four, and only with mini and native_only.
           case "$QA_PROXY" in off|key-async|key-sync|field-async|key-sized|key-tap|key-field|key-return|key-early|key-clean|key-button|key-retap|field-tap|view-async|view-compose) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
           if test "$QA_PROXY" != off && test "$QA_NATIVE" != true; then echo "::error::proxy needs mini and native_only"; exit 1; fi
           if test "$QA_INTERACTION" = true && test "$QA_NATIVE" = true; then echo "::error::interaction is for Alcyo, not native_only"; exit 1; fi
+          if test "$QA_DIRECT" = true && { test "$QA_NATIVE" = true || test "$QA_INTERACTION" = true; }; then echo "::error::direct is for Alcyo alone, not with native_only or interaction"; exit 1; fi
           mkdir -p "$out" "$work/QAHost" "$work/QAUITests"
           # The xcodeproj gem CocoaPods uses: in the system Ruby, or in Homebrew's CocoaPods with Homebrew's Ruby.
           # Nothing is installed.
@@ -296,7 +302,7 @@ jobs:
           fi
           runtime=$(xcrun simctl list runtimes | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-26[-0-9]*' | sort -V | tail -1)
           test -n "$type" && test -n "$runtime" || { echo "::error::no such iPad (mini: $QA_MINI) with iOS 26 on this runner"; exit 1; }
-          echo "$type on $runtime (native only: $QA_NATIVE, WillHide only: $QA_WILL_HIDE, software only: $QA_SOFTWARE, rescue: $QA_RESCUE, proxy: $QA_PROXY, interaction: $QA_INTERACTION)" | tee "$out/device.txt"
+          echo "$type on $runtime (native only: $QA_NATIVE, WillHide only: $QA_WILL_HIDE, software only: $QA_SOFTWARE, rescue: $QA_RESCUE, proxy: $QA_PROXY, interaction: $QA_INTERACTION, direct: $QA_DIRECT)" | tee "$out/device.txt"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           udid=$(xcrun simctl create landscape "$type" "$runtime")
           # QA only, reverted after (software_only): this new simulator's own hardware keyboard setting, noted as it
@@ -679,6 +685,7 @@ jobs:
                   app.launchEnvironment["ALCYO_KEYBOARD_LOG"] = keyboardLog
                   if rescue { app.launchEnvironment["ALCYO_KEYBOARD_RESCUE"] = "1" }
                   if interaction { app.launchEnvironment["ALCYO_KEYBOARD_INTERACTION"] = "1" }
+                  if direct { app.launchEnvironment["ALCYO_KEYBOARD_DIRECT"] = "1" }
                   app.launch()
                   XCUIDevice.shared.orientation = turn
                   // Past the launch screen and the turn before anything is looked at (01 was the launch screen).
@@ -711,6 +718,7 @@ jobs:
               let willHideOnly = __QA_WILL_HIDE_BOOL__
               let rescue = __QA_RESCUE_BOOL__
               let interaction = __QA_INTERACTION_BOOL__
+              let direct = __QA_DIRECT_BOOL__
               let proxy = __QA_PROXY__
 
               /// Taps each of `word`'s letters on the system keyboard, by its key, small or capital as it shows.
@@ -1020,13 +1028,13 @@ jobs:
           }
           EOF
           # The run, mini or upright or not, written into the test as true or false.
-          python3 -I - "$work/QAUITests/Landscape.swift" "$QA_MINI" "$QA_PORTRAIT" "$QA_NATIVE" "$QA_WILL_HIDE" "$QA_RESCUE" "$QA_PROXY" "$QA_INTERACTION" <<'PY'
+          python3 -I - "$work/QAUITests/Landscape.swift" "$QA_MINI" "$QA_PORTRAIT" "$QA_NATIVE" "$QA_WILL_HIDE" "$QA_RESCUE" "$QA_PROXY" "$QA_INTERACTION" "$QA_DIRECT" <<'PY'
           import sys
-          path, mini, portrait, native, will_hide, rescue, proxy, interaction = sys.argv[1:9]
+          path, mini, portrait, native, will_hide, rescue, proxy, interaction, direct = sys.argv[1:10]
           text = open(path).read()
           assert proxy in ("off", "key-async", "key-sync", "field-async", "key-sized", "key-tap", "key-field", "key-return", "key-early", "key-clean", "key-button", "key-retap", "field-tap", "view-async", "view-compose") and text.count("__QA_PROXY__") == 1, proxy
           text = text.replace("__QA_PROXY__", '"' + proxy + '"')
-          for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait), ("__QA_NATIVE_BOOL__", native), ("__QA_WILL_HIDE_BOOL__", will_hide), ("__QA_RESCUE_BOOL__", rescue), ("__QA_INTERACTION_BOOL__", interaction)]:
+          for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait), ("__QA_NATIVE_BOOL__", native), ("__QA_WILL_HIDE_BOOL__", will_hide), ("__QA_RESCUE_BOOL__", rescue), ("__QA_INTERACTION_BOOL__", interaction), ("__QA_DIRECT_BOOL__", direct)]:
               assert value in ("true", "false"), (mark, value)
               assert text.count(mark) == 1, mark
               text = text.replace(mark, value)

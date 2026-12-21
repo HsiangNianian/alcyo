@@ -132,6 +132,7 @@ pub fn watch_keyboard(window: &gpui_kit::Window, cx: &gpui_kit::App) -> Option<K
                     cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
                     let looked = cx.update_window(handle, |_, window, cx| {
                         keyboard_probe::focus(window.focused(cx).is_some());
+                        keyboard_probe::interaction_said();
                         keyboard_probe::rescue(window);
                     });
                     if looked.is_err() {
@@ -311,6 +312,9 @@ mod keyboard_probe {
         /// A keyboard notification with some of the keyboard over the view, since the rescue started.
         static SHOWN: Cell<bool> = const { Cell::new(false) };
         static FIELD: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+        /// The text interaction added (interaction or direct), and its last noted state.
+        static INTERACTION: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+        static INTERACTION_LAST: RefCell<String> = const { RefCell::new(String::new()) };
         static WRITTEN: Cell<usize> = const { Cell::new(0) };
     }
 
@@ -524,10 +528,12 @@ mod keyboard_probe {
         }
     }
 
-    /// QA only (ALCYO_KEYBOARD_INTERACTION=1): UIKit's standard editable text interaction on GPUI's text input view,
-    /// the window's view's one direct subview conforming to UITextInput, and kept there; nothing on the window's view
-    /// itself. Logged: how many such subviews, the input view's frame, whether the interaction was added and bound.
-    fn interact(view: &UIView) {
+    /// QA only (ALCYO_KEYBOARD_INTERACTION=1): UIKit's standard editable text interaction bound to GPUI's text input
+    /// view, the window's view's one direct subview conforming to UITextInput, and added to that view and kept there.
+    /// With ALCYO_KEYBOARD_DIRECT=1 (`on_view`) instead, bound the same but added to the window's view itself, the
+    /// Metal view GPUI's touches come to, so its gestures see the taps. Logged: how many such subviews, the input
+    /// view's frame, where it was added, whether it was added and bound.
+    fn interact(view: &UIView, on_view: bool) {
         let Some(protocol) = objc2::runtime::AnyProtocol::get(c"UITextInput") else {
             said("interaction: no UITextInput protocol");
             return;
@@ -554,12 +560,45 @@ mod keyboard_probe {
                 return;
             }
             let _: () = msg_send![interaction, setTextInput: input];
-            // The view keeps it from here on.
-            let _: () = msg_send![input, addInteraction: interaction];
-            let interactions: *mut AnyObject = msg_send![input, interactions];
+            // The view it is added to keeps it from here on.
+            let host: *mut AnyObject = if on_view { (view as *const UIView).cast_mut().cast() } else { input };
+            let _: () = msg_send![host, addInteraction: interaction];
+            let interactions: *mut AnyObject = msg_send![host, interactions];
             let added: Bool = if interactions.is_null() { Bool::NO } else { msg_send![interactions, containsObject: interaction] };
             let bound: *mut AnyObject = msg_send![interaction, textInput];
-            said(&format!("interaction: added={} bound={} input_frame={} subviews={count}", added.as_bool(), bound == input, rect(frame)));
+            let shown_in: *mut AnyObject = msg_send![input, textInputView];
+            said(&format!(
+                "interaction: on={} added={} bound={} text_input_view_is_window_view={} input_frame={} subviews={count}",
+                if on_view { "window view" } else { "input view" },
+                added.as_bool(),
+                bound == input,
+                shown_in.cast_const() == (view as *const UIView).cast::<AnyObject>(),
+                rect(frame)
+            ));
+            INTERACTION.set(Retained::retain(interaction));
+        }
+    }
+
+    /// QA only: the added text interaction's gestures, looked at every 250 ms and logged when they change: each one's
+    /// state, whether it is enabled and whether it cancels the view's touches. Nothing of the text.
+    pub(super) fn interaction_said() {
+        let Some(interaction) = INTERACTION.with_borrow(|kept| kept.clone()) else { return };
+        let line = unsafe {
+            let gestures: *mut AnyObject = msg_send![&*interaction, gesturesForFailureRequirements];
+            let count: usize = if gestures.is_null() { 0 } else { msg_send![gestures, count] };
+            let each: Vec<String> = (0..count)
+                .map(|i| {
+                    let g: *mut AnyObject = msg_send![gestures, objectAtIndex: i];
+                    let state: isize = msg_send![g, state];
+                    let enabled: Bool = msg_send![g, isEnabled];
+                    let cancels: Bool = msg_send![g, cancelsTouchesInView];
+                    format!("{state}/{}/{}", u8::from(enabled.as_bool()), u8::from(cancels.as_bool()))
+                })
+                .collect();
+            format!("interaction gestures (state/enabled/cancels)=[{}] {}", each.join(","), responders())
+        };
+        if INTERACTION_LAST.with(|last| last.replace(line.clone()) != line) {
+            said(&line);
         }
     }
 
@@ -577,8 +616,13 @@ mod keyboard_probe {
             return;
         };
         said(&format!("launch judged on {}", if will_hide() { "WillHide" } else { "DidHide" }));
-        if std::env::var("ALCYO_KEYBOARD_INTERACTION").is_ok_and(|v| v == "1") {
-            interact(&view);
+        let interaction = std::env::var("ALCYO_KEYBOARD_INTERACTION").is_ok_and(|v| v == "1");
+        let direct = std::env::var("ALCYO_KEYBOARD_DIRECT").is_ok_and(|v| v == "1");
+        match (interaction, direct) {
+            (true, true) => said("interaction: both ALCYO_KEYBOARD_INTERACTION and ALCYO_KEYBOARD_DIRECT, none added"),
+            (true, false) => interact(&view, false),
+            (false, true) => interact(&view, true),
+            (false, false) => {}
         }
         let view = Weak::from_retained(&view);
         VIEW.with_borrow_mut(|kept| *kept = Some(view.clone()));
