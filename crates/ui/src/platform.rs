@@ -334,6 +334,11 @@ mod keyboard_probe {
         /// direct: a put-away kept rather than dismissed, and whether a leftover has been zeroed since.
         static DIRECT_HOLD: Cell<bool> = const { Cell::new(false) };
         static DIRECT_ZEROED: Cell<bool> = const { Cell::new(false) };
+        /// direct: GPUI's text input view, with the interaction on it; its frame and alpha while expanded after the
+        /// first hold, and whether it has been expanded once.
+        static INPUT_VIEW: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+        static EXPANDED: Cell<Option<(CGRect, f64)>> = const { Cell::new(None) };
+        static EXPANDED_ONCE: Cell<bool> = const { Cell::new(false) };
         /// The text interaction added (interaction or direct), and its last noted state.
         static INTERACTION: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
         static INTERACTION_LAST: RefCell<String> = const { RefCell::new(String::new()) };
@@ -455,6 +460,60 @@ mod keyboard_probe {
     pub(super) fn hold() {
         DIRECT_HOLD.set(true);
         said(&format!("direct hold: dismissal skipped {}", responders()));
+        expand();
+    }
+
+    /// QA only, direct: after the first hold, GPUI's text input view, still first responder, laid over the whole
+    /// window's view (its bounds), clear and at alpha 1, so a real tap lands on it and its text interaction; logged:
+    /// its frame, whether the centre is inside it and whether the window's view hit-tests to it there. No tap made.
+    fn expand() {
+        if EXPANDED_ONCE.replace(true) {
+            return;
+        }
+        let Some(input) = INPUT_VIEW.with_borrow(|kept| kept.clone()) else {
+            said("direct: no input view to expand");
+            return;
+        };
+        let Some(view) = VIEW.with_borrow(|view| view.as_ref().and_then(Weak::load)) else { return };
+        unsafe {
+            let frame: CGRect = msg_send![&*input, frame];
+            let alpha: f64 = msg_send![&*input, alpha];
+            EXPANDED.set(Some((frame, alpha)));
+            let clear: *mut AnyObject = msg_send![class!(UIColor), clearColor];
+            let _: () = msg_send![&*input, setBackgroundColor: clear];
+            let _: () = msg_send![&*input, setAlpha: 1.0f64];
+            let bounds = view.bounds();
+            let _: () = msg_send![&*input, setFrame: bounds];
+            let now: CGRect = msg_send![&*input, frame];
+            let centre = objc2_core_foundation::CGPoint::new(bounds.origin.x + bounds.size.width / 2.0, bounds.origin.y + bounds.size.height / 2.0);
+            let local: objc2_core_foundation::CGPoint = msg_send![&*input, convertPoint: centre, fromView: &*view];
+            let inside: Bool = msg_send![&*input, pointInside: local, withEvent: std::ptr::null_mut::<AnyObject>()];
+            let hit: *mut AnyObject = msg_send![&*view, hitTest: centre, withEvent: std::ptr::null_mut::<AnyObject>()];
+            let shown_in: *mut AnyObject = msg_send![&*input, textInputView];
+            let me = Retained::as_ptr(&input).cast_mut();
+            said(&format!(
+                "direct: input expanded frame={} (was {}) alpha 1 point_inside={} hit_is_input={} text_input_view_is_input={} {}",
+                rect(now),
+                rect(frame),
+                inside.as_bool(),
+                hit == me,
+                shown_in == me,
+                responders()
+            ));
+        }
+    }
+
+    /// QA only, direct: GPUI's text input view back to its frame and alpha once a keyboard is up again.
+    fn shrink() {
+        let Some((frame, alpha)) = EXPANDED.take() else { return };
+        let Some(input) = INPUT_VIEW.with_borrow(|kept| kept.clone()) else { return };
+        unsafe {
+            let _: () = msg_send![&*input, setFrame: frame];
+            let _: () = msg_send![&*input, setAlpha: alpha];
+            let _: () = msg_send![&*input, setBackgroundColor: std::ptr::null_mut::<AnyObject>()];
+            let now: CGRect = msg_send![&*input, frame];
+            said(&format!("direct: input back to frame={} alpha={alpha:.2} {}", rect(now), responders()));
+        }
     }
 
     pub(super) fn held(reported: f32, guide: Option<f32>, safe_bottom: f32, shown: f32) -> f32 {
@@ -472,6 +531,7 @@ mod keyboard_probe {
             DIRECT_HOLD.set(false);
             DIRECT_ZEROED.set(false);
             said(&format!("direct hold ended: a keyboard of {reported:.1} {}", responders()));
+            shrink();
         }
         shown
     }
@@ -628,6 +688,7 @@ mod keyboard_probe {
                 rect(frame)
             ));
             INTERACTION.set(Retained::retain(interaction));
+            INPUT_VIEW.set(Retained::retain(input));
         }
     }
 
@@ -673,7 +734,8 @@ mod keyboard_probe {
         match (interaction, direct) {
             (true, true) => said("interaction: both ALCYO_KEYBOARD_INTERACTION and ALCYO_KEYBOARD_DIRECT, none added"),
             (true, false) => interact(&view, false),
-            (false, true) => interact(&view, true),
+            // direct: on GPUI's text input view itself, as interaction, expanded over the window after the first hold.
+            (false, true) => interact(&view, false),
             (false, false) => {}
         }
         let view = Weak::from_retained(&view);
