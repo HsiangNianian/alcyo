@@ -93,16 +93,18 @@ jobs:
           # The app's default place, said outright as well.
           export SIMCTL_CHILD_ALCYO_DATA="$root" SIMCTL_CHILD_ALCYO_CONFIG="$root"
           mkdir -p qa-shots
-          # $1: appearance, $2: chineseHand or "" for none saved, $3: latinHand or "".
+          # $1: appearance, $2: chineseHand or "" for none saved, $3: latinHand or "", $4: interface language
+          # (zh-Hans when left out).
           seed() {
             python3 -I - "$root" "$@" <<'PY'
           import json, os, sys
           root, look, hand, latin = sys.argv[1:5]
+          language = sys.argv[5] if len(sys.argv) > 5 else "zh-Hans"
           os.makedirs(f"{root}/meetings/v2", exist_ok=True)
           os.makedirs(f"{root}/models/voice", exist_ok=True)
           open(f"{root}/first-run-done", "w").close()
           json.dump({"wanted": [], "decided": True, "restoring": [], "told": True}, open(f"{root}/models/voice/packs.json", "w"))
-          settings = {"onboarded": True, "interfaceLanguage": "zh-Hans", "reduceMotion": True, "appearance": look,
+          settings = {"onboarded": True, "interfaceLanguage": language, "reduceMotion": True, "appearance": look,
                       "boardLook": "mono", "enabled": False, "baseUrl": "", "keepAudio": False, "searchMeetings": False}
           if hand:
               settings["chineseHand"] = hand
@@ -131,7 +133,9 @@ jobs:
           # $1: the shot's name, then what the app is started with.
           shoot() {
             name=$1; shift
-            xcrun simctl launch "$udid" app.alcyo.board "$@"
+            # A local model address nothing answers on, so Settings does not open by itself for want of a model;
+            # nothing is listened to, so nothing is ever sent to it.
+            xcrun simctl launch "$udid" app.alcyo.board --llm http://127.0.0.1:1 "$@"
             sleep 10
             xcrun simctl io "$udid" screenshot "qa-shots/$name.png"
             test -s "qa-shots/$name.png"
@@ -146,6 +150,11 @@ jobs:
           shoot settings-yozai-kalam --open 20270101-140000-qard --panel settings
           seed light "" ""
           shoot empty-meeting --open 20270101-150000-qaem
+          seed dark "" "" en
+          shoot empty-en-dark --open 20270101-150000-qaem
+          # A font from the device chosen but never brought in: written in the default hand.
+          seed light liguofu ""
+          shoot hand-missing-local --open 20270101-140000-qard
           ls -l qa-shots
       - uses: actions/upload-artifact@v4
         if: always()
