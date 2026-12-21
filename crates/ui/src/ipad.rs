@@ -136,6 +136,18 @@ impl Drag {
 /// The transcript sheet's heights, upright and in a narrow window: a one-line peek, half, and nearly all.
 pub(super) const DETENTS: [f32; 3] = [96.0, 462.0, 1100.0];
 
+/// What the status pill says: its words and whether the board is busy, the tidy under way or done (and whether its
+/// details are open), the lines not drawn (how many, and the last), and how wide it is laid, about.
+struct StatusSays {
+    text: Option<String>,
+    busy: bool,
+    tidying: Option<String>,
+    tidied: Option<bool>,
+    missed: Option<(String, usize)>,
+    details_open: bool,
+    need: f32,
+}
+
 /// What the iPad's screen keeps for itself, beside the workbench's own state.
 pub(super) struct Chrome {
     /// The meetings list, floating over the board's left edge, and what was open when it came out: once
@@ -156,6 +168,8 @@ pub(super) struct Chrome {
     pub(super) lay_from: Option<super::ipad_panels::Layout>,
     pub(super) stage: Option<super::ipad_panels::Stage>,
     pub(super) shown: Option<super::ipad_panels::Layout>,
+    /// The panel settled already in this frame, and with the map out and the rail out or not ([`Workbench::ipad_settle`]).
+    pub(super) settled: Option<(bool, bool)>,
     pub(super) panel_reveal: Reveal,
     pub(super) map_reveal: Reveal,
     /// Whether the panel was folded at the last frame, to fold or unfold it when that changes.
@@ -207,6 +221,7 @@ impl Chrome {
             lay_from: None,
             stage: None,
             shown: None,
+            settled: None,
             panel_reveal: Reveal::default(),
             map_reveal: Reveal::default(),
             was_folded: None,
@@ -639,6 +654,8 @@ pub(super) struct Parts {
     pub label_card: Option<AnyElement>,
     pub ground: AnyElement,
     pub welcome: Option<AnyElement>,
+    /// Where the welcome is laid, as it was sized for.
+    pub welcome_place: Option<WelcomePlace>,
     pub tray: Option<AnyElement>,
     pub offers: AnyElement,
     pub notices: Option<AnyElement>,
@@ -943,6 +960,18 @@ impl Workbench {
         if refold {
             self.ipad_panels_save();
         }
+    }
+
+    /// Settle the panel and the map for this frame ([`Self::ipad_panels_frame`]) and fit the board between what floats
+    /// over it as now settled, once: before the empty board's welcome is sized, which is laid by the same
+    /// (render_main), else in [`Self::ipad_screen`]. Sized and fitted from the last frame's panel, the transcript put
+    /// away or brought back left the board fitted, and the welcome sized, for the other until something else drew
+    /// again: brought back, the board's fifth line under the card, the templates cut at their top (744 x 1133).
+    pub(super) fn ipad_settle(&mut self, f: &Frame, window: &Window, map_shown: bool, rail_shown: bool) {
+        self.ipad_panels_frame(f, map_shown, rail_shown);
+        let card = self.ipad_floating_panel(f);
+        self.ink.borrow_mut().set_insets(self.ipad_insets(window), card.map(|r| [r.x, r.y, r.w, r.h]));
+        self.ipad.settled = Some((map_shown, rail_shown));
     }
 
     /// This frame's screen and the panel and map settled on it.
@@ -1514,7 +1543,7 @@ impl Workbench {
         };
         // A page over the board (Meetings, Settings) keeps the meeting's card for the way back, and nothing else.
         let page_open = parts.page.is_some();
-        let Parts { board, label_card, ground, welcome, tray, offers, notices, page, dialog, preparing, replay_bar, shortcuts, transcript, summary, speakers, minimap, zoomed_in, waiting, not_drawn } = parts;
+        let Parts { board, label_card, ground, welcome, welcome_place, tray, offers, notices, page, dialog, preparing, replay_bar, shortcuts, transcript, summary, speakers, minimap, zoomed_in, waiting, not_drawn } = parts;
         // An import drawing as it goes is a replay too: no pens while it draws (round 8).
         let replaying = replay_bar.is_some() || self.open_import().is_some_and(|j| j.mode == crate::import_audio::Mode::DrawWhileImporting);
 
@@ -1605,17 +1634,10 @@ impl Workbench {
         let actions = (!page_open && !compact).then(|| self.ipad_actions(&f, cx));
         let map_shown = minimap.is_some() && !page_open;
         let rail_shown = !page_open && !replaying && !compact && self.editable();
-        // The panel and the map first: the rail keeps clear of where they are.
-        let card_was = self.ipad_floating_panel(&f);
-        self.ipad_panels_frame(&f, map_shown, rail_shown);
-        // The board fitted, in this same frame, between what floats over it as just settled. Fitted before the panel
-        // was (render_main, from the last frame's), the transcript put away or brought back left the board fitted for
-        // the other until something else drew again: out, its fifth line under the card (744 x 1133).
-        let card = self.ipad_floating_panel(&f);
-        self.ink.borrow_mut().set_insets(self.ipad_insets(window), card.map(|r| [r.x, r.y, r.w, r.h]));
-        // The welcome's cards were sized before it too (render_main): once more, for where the card is now.
-        if card != card_was {
-            window.refresh();
+        // The panel and the map first: the rail keeps clear of where they are. Settled already this frame where the
+        // empty board's welcome was sized (render_main), with the same map and rail.
+        if self.ipad.settled.take() != Some((map_shown, rail_shown)) {
+            self.ipad_settle(&f, window, map_shown, rail_shown);
         }
         let palette = rail_shown.then(|| self.ipad_rail(&f, map_shown, cx));
         // The map held to the rail follows it: when the rail has moved since the panel and map were settled, again.
@@ -1669,7 +1691,7 @@ impl Workbench {
             .child(div().absolute().inset_0().child(ground))
             // Between what floats over the board's top and its bottom, not under them; it scrolls there when it must.
             .when_some(welcome, |d, welcome| {
-                let place = self.ipad_welcome_place(window, status_bottom);
+                let place = welcome_place.unwrap_or_else(|| self.ipad_welcome_place(window, status_bottom));
                 d.child(div().absolute().top(px(place.band.top)).bottom(px(place.band.bottom)).left(px(place.left)).right(px(place.right)).child(welcome))
             })
             .when_some(tray, |d, tray| d.child(tray))
@@ -2235,11 +2257,9 @@ impl Workbench {
         (top, left, right)
     }
 
-    /// How the board stands, in a pill at the top: the model drawing, and the lines it could not draw, which
-    /// a tap shows in the transcript. Nothing while all is drawn and the model is ready. After a tidy done by rule
-    /// alone, the same pill says so, briefly, with the rest behind Details (TestFlight 0.36.1, item 1). With where
-    /// its bottom is, for what goes under it.
-    fn ipad_status(&self, f: &Frame, waiting: usize, not_drawn: &[usize], cx: &mut Context<Self>) -> Option<(gpui_kit::Div, f32)> {
+    /// What the status pill says and how wide it is laid, about (its words and its chips): `None` when it says
+    /// nothing. Apart from drawing it, so where it ends is known before it is drawn ([`Self::ipad_status_bottom`]).
+    fn ipad_status_says(&self, waiting: usize, not_drawn: &[usize]) -> Option<StatusSays> {
         if !self.editable() {
             return None;
         }
@@ -2257,11 +2277,6 @@ impl Workbench {
         if text.is_none() && missed.is_none() {
             return None;
         }
-        let needs_model = self.needs_model;
-        let lead = match tidied {
-            Some(_) => div().text_color(rgb(pal().accent)).child(icon("ipad/check").size(px(16.))),
-            None => div().text_color(rgb(if needs_model { pal().warning } else { pal().accent })).child(icon("ipad/sparkle").size(px(18.))),
-        };
         let details_open = tidied == Some(true);
         // As wide as it is laid out, about: what it says, and its chips.
         let chip_w = |label: &str| panels::label_w(label, 12.5) + 20.0 + 8.0;
@@ -2272,13 +2287,40 @@ impl Workbench {
         if tidied.is_some() {
             need += chip_w(t("tidy-details")) + 14.0 + 24.0 + 8.0;
         }
-        let details_text = self.tidy_said.details();
         if let Some((label, _)) = &missed {
             need += chip_w(label);
         }
         if details_open {
             need = need.max(360.0);
         }
+        Some(StatusSays { text, busy, tidying, tidied, missed, details_open, need })
+    }
+
+    /// Where what floats over the board's top ends this frame, the status pill or the zoom chip, as
+    /// [`Self::ipad_screen`] lays it, for the welcome to be laid under it: `None` where there is neither.
+    pub(super) fn ipad_status_bottom(&self, f: &Frame, page_open: bool, replaying: bool, waiting: usize, not_drawn: &[usize]) -> Option<f32> {
+        if page_open || replaying || matches!(f.mode, Mode::Compact { .. }) || self.open_import().is_some() {
+            return None;
+        }
+        if self.ink.borrow().zoomed_in() {
+            return Some(self.ipad_top_slot(f, ZOOM_CHIP_NEED, 32.0).0 + 32.0);
+        }
+        let says = self.ipad_status_says(waiting, not_drawn)?;
+        Some(self.ipad_top_slot(f, says.need, 32.0).0 + 32.0 + if says.details_open { 8.0 + TIDIED_DETAILS_H } else { 0.0 })
+    }
+
+    /// How the board stands, in a pill at the top: the model drawing, and the lines it could not draw, which
+    /// a tap shows in the transcript. Nothing while all is drawn and the model is ready. After a tidy done by rule
+    /// alone, the same pill says so, briefly, with the rest behind Details (TestFlight 0.36.1, item 1). With where
+    /// its bottom is, for what goes under it.
+    fn ipad_status(&self, f: &Frame, waiting: usize, not_drawn: &[usize], cx: &mut Context<Self>) -> Option<(gpui_kit::Div, f32)> {
+        let StatusSays { text, busy, tidying, tidied, missed, details_open, need } = self.ipad_status_says(waiting, not_drawn)?;
+        let needs_model = self.needs_model;
+        let lead = match tidied {
+            Some(_) => div().text_color(rgb(pal().accent)).child(icon("ipad/check").size(px(16.))),
+            None => div().text_color(rgb(if needs_model { pal().warning } else { pal().accent })).child(icon("ipad/sparkle").size(px(18.))),
+        };
+        let details_text = self.tidy_said.details();
         let (top, left, right) = self.ipad_top_slot(f, need, 32.0);
         let chip = |id: &'static str| div().id(id).h(px(24.)).flex().items_center().gap(px(4.)).px(px(10.)).rounded_full().bg(soft(1.)).text_color(rgb(pal().text)).cursor_pointer().active(|d| d.bg(soft(2.)));
         let pill = glass(div(), false)

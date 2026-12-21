@@ -2092,6 +2092,11 @@ impl Ink {
         self.graph.as_ref().is_some_and(|g| !g.nodes.is_empty() || g.has_annotations() || g.underlay().is_some()) || !self.hand_ink.is_empty()
     }
 
+    /// Zoomed in past the whole board a little: the map and the zoom chip show.
+    fn zoomed_in(&self) -> bool {
+        self.shown().k > self.fit().k * 1.08
+    }
+
     /// Fit everything: never above actual size, so a small board is not blown up.
     fn fit(&self) -> View {
         fit_view((f32::from(self.canvas.size.width), f32::from(self.canvas.size.height)), self.insets, &self.extent, self.clear_of)
@@ -12086,8 +12091,22 @@ fn welcome_height(width: f32, keys: bool, pack: bool, scene: bool, rows: usize) 
 /// for words that wrap where [`welcome_height`] does not think they do. Where they do not (600 x 956 and 508 x 744
 /// with the transcript's sheet, 844 x 638 turned, padtouch21b-split, -tiny, -land.png: half a card at the foot), a
 /// button under the headline shows them there instead.
-fn welcome_cards_fit(room: f32, width: f32, keys: bool, pack: bool, scene: bool, rows: usize) -> bool {
-    welcome_height(width, keys, pack, scene, rows) + 24.0 <= room
+fn welcome_cards_fit(room: f32, width: f32, keys: bool, pack: bool, scene: bool, rows: usize, wrapped: f32) -> bool {
+    welcome_height(width, keys, pack, scene, rows) + wrapped + 24.0 <= room
+}
+
+/// How much more than [`welcome_height`] allows the welcome's `words` take, `width` wide: each `(words, size, widest,
+/// line, doubled)`, of that size, laid at most `widest` wide in lines `line` high, by the lines it takes beyond those
+/// allowed it, one, or two where the welcome is narrow if `doubled` (as `welcome_height` has them).
+fn welcome_wrapped(width: f32, words: &[(&str, f32, f32, f32, bool)]) -> f32 {
+    words
+        .iter()
+        .map(|&(text, size, widest, line, doubled)| {
+            let allowed = if doubled && width < 420.0 { 2.0 } else { 1.0 };
+            let lines = (ipad_panels::label_w(text, size) / width.min(widest).max(1.0)).ceil().max(1.0);
+            (lines - allowed).max(0.0) * line
+        })
+        .sum()
 }
 
 /// How many template cards a row of the column holds: as many as fit at [`TEMPLATE_CARD_MIN`], one to four, and one
@@ -16061,13 +16080,24 @@ impl Workbench {
         // On the iPad, what fits the band it is laid in (ipad.rs): short, the shortcuts go first, then the drop line.
         // The iPad says how to begin by touch, not with keys, and leaves out dropping a file: neither is how it is used.
         // Its width and height are those of the band it is laid in (ipad.rs), clear of a transcript card floating
-        // over the board.
-        let (keys_row, drop_row, welcome_room, welcome_high) = if ipad {
-            let place = self.ipad_welcome_place(window, None);
+        // over the board and under what floats at its top as drawn (the status pill), where it is then laid. On an
+        // empty board the panel is settled for this frame first, and the board fitted round it (there is no map on
+        // it): sized from the last frame's panel and without the pill, putting the transcript away and bringing it
+        // back kept the line on how to begin from the other and cut the templates to their top 15 points (744 x 1133).
+        let (keys_row, drop_row, welcome_room, welcome_high, welcome_place) = if ipad {
+            let f = ipad::Frame::of(window);
+            let page_open = self.panel == Panel::Library;
+            let replaying = replay_bar.is_some() || self.open_import().is_some_and(|j| j.mode == crate::import_audio::Mode::DrawWhileImporting);
+            self.ipad.settled = None;
+            if blank {
+                let rail_shown = !page_open && !replaying && !matches!(f.mode, ipad::Mode::Compact { .. }) && self.editable();
+                self.ipad_settle(&f, window, false, rail_shown);
+            }
+            let place = self.ipad_welcome_place(window, self.ipad_status_bottom(&f, page_open, replaying, waiting, &not_drawn));
             let size = window.viewport_size();
-            (place.band.keys, false, place.width(f32::from(size.width)), Some(place.height(f32::from(size.height))))
+            (place.band.keys, false, place.width(f32::from(size.width)), Some(place.height(f32::from(size.height))), Some(place))
         } else {
-            (true, true, board_w, None)
+            (true, true, board_w, None, None)
         };
         // The welcome's own width, as it is laid (at most 92% of the board), for its template cards to fill rows.
         let welcome_w = (welcome_room * 0.92).min(WELCOME_W).max(0.);
@@ -16101,7 +16131,25 @@ impl Workbench {
             // headline instead, which shows them under it: never half a card at the foot, the rest out of sight.
             let count = starts.len();
             let offered = self.store.is_some() && count > 0;
-            let cards_fit = welcome_high.is_none_or(|room| welcome_cards_fit(room, welcome_w, keys_row, needs_pack, has_scene_row, count.div_ceil(per_row)));
+            // What the words take beyond the lines the estimate allows them, each by its own width: the headline, the
+            // line under it, how to begin, the packs, and the scenes (their chips, their line and See the pack).
+            let wrapped = welcome_high.map_or(0.0, |_| {
+                use theme::size::{PAGE, SMALL, UI};
+                let mut words: Vec<(&str, f32, f32, f32, bool)> = vec![(headline, PAGE, f32::MAX, 34.0, false), (t("flows-notes-decisions-and-to"), UI, 400.0, 21.0, true)];
+                if keys_row {
+                    words.push((t("ipad-welcome-touch"), SMALL, 400.0, 18.0, true));
+                }
+                if needs_pack {
+                    words.extend([(t("vp-listen-needs-pack"), SMALL, f32::MAX, 18.0, true), (t("vp-choose"), SMALL, f32::MAX, 18.0, false)]);
+                }
+                let scene_words = has_scene_row.then(|| self.scene_words());
+                if let Some((_, line)) = &scene_words {
+                    words.push((line.as_str(), SMALL, f32::MAX, 18.0, true));
+                }
+                let chips = scene_words.map_or(0.0, |(chips, _)| ((chips / welcome_w.max(1.0)).ceil().max(1.0) - 1.0) * (30.0 + 6.0));
+                welcome_wrapped(welcome_w, &words) + chips
+            });
+            let cards_fit = welcome_high.is_none_or(|room| welcome_cards_fit(room, welcome_w, keys_row, needs_pack, has_scene_row, count.div_ceil(per_row), wrapped));
             let open = self.welcome_templates_open;
             let cards = (offered && (cards_fit || open)).then(|| {
                 div().mt(px(theme::space::L)).w_full().flex().flex_wrap().justify_center().gap(px(8.)).children(starts.into_iter().enumerate().map(|(i, (name, topics))| {
@@ -16291,7 +16339,7 @@ impl Workbench {
             None
         };
         // On the iPad the map is out whenever the board has ink, or only while zoomed in when it is set to wait.
-        let zoomed_in = { let ink = self.ink.borrow(); ink.shown().k > ink.fit().k * 1.08 };
+        let zoomed_in = self.ink.borrow().zoomed_in();
         let map_wanted = if ipad {
             map_on && (zoomed_in || !self.ipad_map_auto_hide())
         } else {
@@ -16521,6 +16569,7 @@ impl Workbench {
                 label_card,
                 ground: div().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank && !theme::mono()), |d, v| d.opacity(v.0.clamp(0., 1.))).into_any_element(),
                 welcome: welcome.map(IntoElement::into_any_element),
+                welcome_place,
                 tray: tray.map(IntoElement::into_any_element),
                 offers: offers.into_any_element(),
                 notices: notices.map(IntoElement::into_any_element),
@@ -18131,16 +18180,37 @@ mod tests {
         assert!((welcome_height(WELCOME_W * 0.92, true, true, true, 2) - 599.0).abs() < 12.0);
         assert!((welcome_height(WELCOME_W, false, true, true, 1) - 458.0).abs() < 12.0);
         // 1376 x 1032 and 1133 x 744 turned: the three in a row, as before.
-        assert!(welcome_cards_fit(808.0, WELCOME_W, true, true, true, 1));
-        assert!(welcome_cards_fit(520.0, WELCOME_W, false, true, true, 1));
+        assert!(welcome_cards_fit(808.0, WELCOME_W, true, true, true, 1, 0.0));
+        assert!(welcome_cards_fit(520.0, WELCOME_W, false, true, true, 1, 0.0));
         // 744 x 1133 with the transcript card out: above it, still a row of three.
-        assert!(welcome_cards_fit(510.0, 548.0, false, true, true, 1));
+        assert!(welcome_cards_fit(510.0, 548.0, false, true, true, 1, 0.0));
         // 844 x 638 turned, 600 x 956 and 508 x 744 with the sheet: the button instead.
-        assert!(!welcome_cards_fit(355.0, WELCOME_W, false, true, true, 1));
-        assert!(!welcome_cards_fit(350.0, 524.0, false, true, true, 1));
-        assert!(!welcome_cards_fit(235.0, 438.0, false, true, true, 1));
+        assert!(!welcome_cards_fit(355.0, WELCOME_W, false, true, true, 1, 0.0));
+        assert!(!welcome_cards_fit(350.0, 524.0, false, true, true, 1, 0.0));
+        assert!(!welcome_cards_fit(235.0, 438.0, false, true, true, 1, 0.0));
         // A narrow welcome's words wrap: taller.
         assert!(welcome_height(380.0, false, true, true, 1) > welcome_height(WELCOME_W, false, true, true, 1));
+    }
+
+    /// Words that take more lines than the welcome's estimate allows them (a scene's line with See the pack after it,
+    /// a headline in two) count against the room, so its templates give way to the button rather than being cut; words
+    /// on their lines take nothing, so where the templates fit they stay (744 x 1133 above the transcript card).
+    #[test]
+    fn the_welcome_s_wrapped_words_count_against_its_templates() {
+        use super::{welcome_cards_fit, welcome_height, welcome_wrapped, WELCOME_W};
+        let short = [("Talk, and the board draws", 26.0, f32::MAX, 34.0, false), ("Tap the listen button", 12.0, 400.0, 18.0, true)];
+        assert_eq!(welcome_wrapped(548.0, &short), 0.0, "on their lines");
+        assert_eq!(welcome_wrapped(WELCOME_W, &short), 0.0);
+        // 60 characters of 12 points, 720 wide, in 548: two lines where one is allowed; in 380, where two are, none more.
+        let scene = "这".repeat(60);
+        assert_eq!(welcome_wrapped(548.0, &[(&scene, 12.0, f32::MAX, 18.0, true)]), 18.0);
+        assert_eq!(welcome_wrapped(380.0, &[(&scene, 12.0, f32::MAX, 18.0, true)]), 0.0);
+        // A headline in two lines, never allowed more than one.
+        assert_eq!(welcome_wrapped(380.0, &[(&"这".repeat(20), 26.0, f32::MAX, 34.0, false)]), 34.0);
+        // Laid out with room to spare for the estimate alone, but not for the wrapped line too: the button.
+        let room = welcome_height(548.0, false, true, true, 1) + 24.0 + 10.0;
+        assert!(welcome_cards_fit(room, 548.0, false, true, true, 1, 0.0));
+        assert!(!welcome_cards_fit(room, 548.0, false, true, true, 1, 18.0));
     }
 
     /// Notes of one kind in a row (five "Started a new board") show as the first, saying how many more; a line taken out
