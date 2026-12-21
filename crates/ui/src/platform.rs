@@ -82,6 +82,95 @@ pub fn keyboard_guide(window: &gpui_kit::Window) -> Option<f32> {
     }
 }
 
+/// The on-screen keyboard's showing and hiding, followed for one window from UIKit's notifications while this is
+/// kept; dropped, the window is no longer followed. Once hidden, iPadOS 26.5 still sends frames of a keyboard that is
+/// not there (the iPad mini across: twice, with no animation, 185 on the screen after it was put away, the layout
+/// guide at 71): only being shown again brings the keyboard back.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub struct KeyboardWatch {
+    #[cfg(target_os = "ios")]
+    handle: gpui_kit::AnyWindowHandle,
+    #[cfg(target_os = "ios")]
+    observers: Vec<objc2::rc::Retained<objc2::runtime::AnyObject>>,
+}
+
+#[cfg(target_os = "ios")]
+thread_local! {
+    /// Each window followed, and whether its keyboard was last shown (true) or hidden (false), until it is first
+    /// either.
+    static KEYBOARD_UP: std::cell::RefCell<Vec<(gpui_kit::AnyWindowHandle, Option<bool>)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The window's keyboard followed from now on, on the iPad; `None` elsewhere, or where it already is.
+pub fn watch_keyboard(window: &gpui_kit::Window) -> Option<KeyboardWatch> {
+    #[cfg(target_os = "ios")]
+    {
+        use objc2::rc::Retained;
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        let handle = window.window_handle();
+        if KEYBOARD_UP.with_borrow(|up| up.iter().any(|(w, _)| *w == handle)) {
+            return None;
+        }
+        KEYBOARD_UP.with_borrow_mut(|up| up.push((handle, None)));
+        let mut observers = vec![];
+        for (name, shown) in [("UIKeyboardWillShowNotification", true), ("UIKeyboardWillHideNotification", false)] {
+            let block = block2::RcBlock::new(move |_: std::ptr::NonNull<AnyObject>| {
+                KEYBOARD_UP.with_borrow_mut(|up| {
+                    if let Some((_, up)) = up.iter_mut().find(|(w, _)| *w == handle) {
+                        *up = Some(shown);
+                    }
+                });
+            });
+            let name = std::ffi::CString::new(name).unwrap_or_default();
+            // SAFETY: on the main thread, as the window is drawn; the centre keeps its own copy of the block.
+            let observer: Option<Retained<AnyObject>> = unsafe {
+                let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+                let name: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: name.as_ptr()];
+                msg_send![center, addObserverForName: name, object: std::ptr::null_mut::<AnyObject>(), queue: std::ptr::null_mut::<AnyObject>(), usingBlock: &*block]
+            };
+            observers.extend(observer);
+        }
+        Some(KeyboardWatch { handle, observers })
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = window;
+        None
+    }
+}
+
+/// Whether the window's keyboard was last shown or hidden, as followed; `None` before either, or where it is not.
+pub fn keyboard_up(window: &gpui_kit::Window) -> Option<bool> {
+    #[cfg(target_os = "ios")]
+    {
+        let handle = window.window_handle();
+        KEYBOARD_UP.with_borrow(|up| up.iter().find(|(w, _)| *w == handle).and_then(|(_, up)| *up))
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = window;
+        None
+    }
+}
+
+#[cfg(target_os = "ios")]
+impl Drop for KeyboardWatch {
+    fn drop(&mut self) {
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        // SAFETY: on the main thread, where the window that kept it goes; each observer as the centre gave it.
+        unsafe {
+            let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+            for observer in &self.observers {
+                let _: () = msg_send![center, removeObserver: &**observer];
+            }
+        }
+        let handle = self.handle;
+        let _ = KEYBOARD_UP.try_with(|up| up.borrow_mut().retain(|(w, _)| *w != handle));
+    }
+}
+
 /// Whether an export goes to the share sheet once written, rather than where the person chose: on the iPad.
 pub const SHARE_SHEET: bool = cfg!(target_os = "ios");
 
