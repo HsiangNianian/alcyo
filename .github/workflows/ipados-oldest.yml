@@ -381,7 +381,7 @@ jobs:
                           Thread.sleep(forTimeInterval: 5)
                           shot("mini-rested")
                           // A second time, the app still open: the same field tapped, the keyboard waited for, a z
-                          // typed, the keyboard put away again. Only noted: what is required above stands alone.
+                          // typed, the keyboard put away again and waited for to go. Required, as the first time.
                           say("keyboards after mini-rested: \(app.keyboards.count)")
                           tap(app, 976, 695)
                           let back = app.keyboards.element.waitForExistence(timeout: 10)
@@ -395,10 +395,19 @@ jobs:
                               let again = app.keyboards.element.frame
                               say("mini keyboard again: \(again.minX), \(again.minY), \(again.width) x \(again.height)")
                               tap(app, again.maxX - 50, again.maxY - 25)
+                              // Gone, then still for 5 s more, before the shot.
+                              let gone = NSPredicate(format: "count == 0")
+                              let hidden = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: gone, object: app.keyboards)], timeout: 10) == .completed
+                              say("keyboards after the second hide: \(app.keyboards.count)")
+                              Thread.sleep(forTimeInterval: 5)
                               shot("mini-closed")
                               say("keyboards after mini-closed: \(app.keyboards.count)")
+                              if !hidden {
+                                  XCTFail("the keyboard did not go the second time")
+                              }
                           } else {
                               say("no keyboard the second time: nothing typed")
+                              XCTFail("no keyboard when the field was tapped again at (976, 695)")
                           }
                       } else {
                           XCTFail("no keyboard in the line's field across: nothing typed")
@@ -569,7 +578,7 @@ jobs:
           shots="01-box 02-box-long-note-tapped 02b-short 02c-group 03-speakers 04-first-speaker 05-rename 05b-typed
             05c-saved 05d-reopened 06-empty 07-out 08-away 09-back 10-still"
           if test "$QA_MINI" = true; then
-            shots="07-out 08-away 09-back 10-still mini-wide mini-input mini-entered mini-dismissed mini-rested"
+            shots="07-out 08-away 09-back 10-still mini-wide mini-input mini-entered mini-dismissed mini-rested mini-reopened mini-edited mini-closed"
           elif test "$QA_PORTRAIT" = true; then
             shots="07-out 08-away 09-back 10-still 11-third 12-fourth 13-fresh 14-first 15-second 16-third 17-fourth 18-final"
           fi
