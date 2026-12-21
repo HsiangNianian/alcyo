@@ -2668,6 +2668,26 @@ impl Panel {
     }
 }
 
+/// What a replay's own key does with Settings over the replay.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum UnderSettings {
+    /// Settings put away; the replay stays at its step.
+    Close,
+    /// Nothing: the player is out of sight.
+    Held,
+}
+
+/// What a replay's own key (Escape, Space, the arrows) does while Settings covers it: plain Escape closes Settings,
+/// the others, and Escape with a modifier, do nothing. None for any other key, which goes on as with the replay in
+/// view.
+fn under_settings(key: &str, plain: bool) -> Option<UnderSettings> {
+    match key {
+        "escape" if plain => Some(UnderSettings::Close),
+        "escape" | "space" | "left" | "right" => Some(UnderSettings::Held),
+        _ => None,
+    }
+}
+
 /// The side panel as a launch and every meeting put on screen (new, opened, imported, switched to) start it: out, on
 /// the transcript. A page covering the board (the meetings, Settings) stays; the side behind it is out on the
 /// transcript when the board shows again. Put away or on the summary or the speakers for the last meeting lasts only
@@ -8989,6 +9009,18 @@ impl Workbench {
             cx.stop_propagation();
             return;
         }
+        // Settings over a replay: plain Escape puts Settings away, the replay at its step; Space and the arrows do not
+        // reach the player out of sight under it. Escape there left the replay, with Settings still up.
+        if self.replay.is_some() && self.panel == Panel::Settings {
+            match under_settings(keys.key.as_str(), plain) {
+                Some(UnderSettings::Close) => {
+                    self.toggle_panel(Panel::Settings, cx);
+                    return;
+                }
+                Some(UnderSettings::Held) => return,
+                None => {}
+            }
+        }
         // A replay keeps its own keys, which cannot be changed: Escape, Space and the arrows.
         if let Some(at) = self.replay.as_ref().map(|r| r.player.at) {
             // With no step to go to, the arrows move through the sound instead.
@@ -9565,16 +9597,32 @@ impl Workbench {
         if let Err(e) = self.form.saved.save() {
             self.form.note = Some(format!("{e:#}"));
         }
-        let mut ink = self.ink.borrow_mut();
-        ink.glyphs.set_messy(messy);
-        // A replay writes each step afresh, in whatever hand is chosen by then.
-        if self.replay.is_none() {
-            let (view, reading) = (ink.view, ink.reading);
-            ink.open(&self.live.graph, &self.live.memory);
-            (ink.view, ink.reading) = (view, reading);
-        }
-        drop(ink);
+        self.ink.borrow_mut().glyphs.set_messy(messy);
+        self.write_shown_again();
         cx.notify();
+    }
+
+    /// The board on screen written again in the hand and look now chosen, the view where it is: the meeting's board,
+    /// or in a replay the step it is at, laid from where its board keeps its things, with a stroke being drawn by hand
+    /// where it had got to. Nothing moves, plays or seeks; only a change of hand or look asks for it. Going on in a
+    /// replay alone kept the old hand on screen until it was moved to another step (`ink.update` keeps what it wrote).
+    fn write_shown_again(&mut self) {
+        let mut ink = self.ink.borrow_mut();
+        let (view, reading) = (ink.view, ink.reading);
+        match &self.replay {
+            None => ink.open(&self.live.graph, &self.live.memory),
+            Some(replay) => {
+                let (board, count) = alcyo_board::steps::board_at(&replay.timeline, replay.player.at);
+                let own: Vec<serde_json::Value> = replay.timeline.iter().filter(|(b, _)| *b == board).map(|(_, s)| s.clone()).collect();
+                let graph = replay_to(&own, count);
+                let kept = replay.kept.get(board).map_or(serde_json::Value::Null, StableLayout::snapshot);
+                ink.open(replay.hand.as_ref().map_or(&graph, |h| &h.play.settled), &kept);
+                if let Some(hand) = &replay.hand {
+                    ink.show_hand(Some(&hand.play.frame(hand.ms.max(0.0))));
+                }
+            }
+        }
+        (ink.view, ink.reading) = (view, reading);
     }
 
     /// The board on white paper in black ink, or in its colours, from now on: written again at once, the
@@ -9607,12 +9655,8 @@ impl Workbench {
         let mut ink = self.ink.borrow_mut();
         ink.glyphs.set_writing(writing);
         ink.recolor();
-        if self.replay.is_none() {
-            let (view, reading) = (ink.view, ink.reading);
-            ink.open(&self.live.graph, &self.live.memory);
-            (ink.view, ink.reading) = (view, reading);
-        }
         drop(ink);
+        self.write_shown_again();
         cx.notify();
         cx.refresh_windows();
     }
@@ -18014,6 +18058,21 @@ mod tests {
             }
             w += 0.13;
         }
+    }
+
+    /// Settings over a replay: plain Escape puts Settings away and nothing else; Space, the arrows and Escape with a
+    /// modifier reach nothing; other keys go on as with the replay in view.
+    #[test]
+    fn settings_over_a_replay_takes_escape_and_keeps_the_player_still() {
+        use super::{under_settings, UnderSettings};
+        assert_eq!(under_settings("escape", true), Some(UnderSettings::Close));
+        assert_eq!(under_settings("escape", false), Some(UnderSettings::Held));
+        for key in ["space", "left", "right"] {
+            assert_eq!(under_settings(key, true), Some(UnderSettings::Held), "{key}");
+            assert_eq!(under_settings(key, false), Some(UnderSettings::Held), "{key}");
+        }
+        assert_eq!(under_settings("k", true), None);
+        assert_eq!(under_settings("?", false), None);
     }
 
     /// The template cards show on the welcome where they fit whole on the first screen, and give way to a button under
