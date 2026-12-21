@@ -42,7 +42,7 @@ aside p{margin:2px 0}
 .w{fill:none;stroke:#fff;stroke-linecap:round;stroke-linejoin:round;animation:w linear both}
 @keyframes w{from{stroke-dashoffset:var(--length)}to{stroke-dashoffset:0}}
 @keyframes f{from{opacity:0}to{opacity:1}}
-.f{animation-name:f;animation-timing-function:step-start;animation-fill-mode:both}
+.f{animation:f 1ms step-end both}
 @media (prefers-reduced-motion:reduce){.w{animation:none;stroke-dashoffset:0}.f{animation:none}}
 @media (max-width:800px){#app{grid-template:48px minmax(0,3fr) minmax(0,2fr)/minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--line)}#meta{display:none}}
 @media (max-width:600px){#bar{flex-wrap:wrap;row-gap:4px}#seek{order:-1;flex:1 0 100%}#time{margin-right:auto}}
@@ -114,8 +114,8 @@ aside p{margin:2px 0}
       const shape = el('path', { d: stroke[0] })
       const when = timing && timing[i]
       if (when && !piece[2] && !stroke[1]) {
-        shape.setAttribute('class', 'f')
-        shape.style.animationDuration = when[1] + 'ms'
+        /* A font's character: hidden until its turn, then there whole; no mask, nothing traced. */
+        shape.classList.add('f')
         shape.style.animationDelay = when[0] + 'ms'
         masked.push([shape, null])
       } else if (when && !piece[2]) {
@@ -172,9 +172,12 @@ aside p{margin:2px 0}
     settling.add(done)
   }
 
-  /* The ink, written: each stroke as it is, its mask and animation gone. */
+  /* The ink, written: each stroke as it is, its mask and animation gone; a font's character, its wait gone. */
   function release(masked) {
-    for (const [shape, clip] of masked) { shape.removeAttribute('mask'); shape.removeAttribute('class'); shape.style.animation = ''; if (clip) clip.remove() }
+    for (const [shape, clip] of masked) {
+      if (clip) { shape.removeAttribute('mask'); clip.remove() }
+      else { shape.classList.remove('f'); shape.style.removeProperty('animation-delay') }
+    }
   }
 
   /* Every written step's masks, gone with the board they were on: no timer is left over from it. */
