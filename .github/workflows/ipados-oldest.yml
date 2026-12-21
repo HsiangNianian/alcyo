@@ -16,6 +16,18 @@ on:
         description: QA only. Instead, an iOS 26 iPad mini upright, the transcript put away and brought back (07 to 10 only), by the same XCUITest
         type: boolean
         default: false
+      native_only:
+        description: QA only, with mini. No Alcyo, nothing of Rust built; a plain SwiftUI text field, the same keyboard steps
+        type: boolean
+        default: false
+      will_hide_only:
+        description: QA only, with mini. Alcyo lets the field go on the keyboard's WillHide rather than DidHide
+        type: boolean
+        default: false
+      software_only:
+        description: QA only, with mini. The new simulator's own ConnectHardwareKeyboard set false before it boots
+        type: boolean
+        default: false
       portrait:
         description: QA only, with landscape. On the same 13-inch, only the transcript switch, turned upright and opened upright (07 to 18)
         type: boolean
@@ -38,25 +50,31 @@ jobs:
           xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           [ -z "$xcode" ] || sudo xcode-select -s "$xcode"
       - uses: dtolnay/rust-toolchain@stable
+        if: ${{ !(inputs.mini && inputs.native_only) }}
         with:
           targets: aarch64-apple-ios, aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@v2
+        if: ${{ !(inputs.mini && inputs.native_only) }}
         with:
           key: ios
       - name: Cache voice models
+        if: ${{ !(inputs.mini && inputs.native_only) }}
         uses: actions/cache@v4
         with:
           path: resources/voice
           key: voice-${{ hashFiles('crates/models/src/voice/catalogue.rs') }}
       - name: Cache the meeting search model
+        if: ${{ !(inputs.mini && inputs.native_only) }}
         uses: actions/cache@v4
         with:
           path: resources/search
           key: search-${{ hashFiles('crates/models/src/lib.rs') }}
       # The device's app, unsigned, for its Info.plist and assets; its program is swapped for the simulator's.
       - name: Build the iPad app
+        if: ${{ !(inputs.mini && inputs.native_only) }}
         run: sh packaging/ios/package.sh
       - name: Build it for the simulator
+        if: ${{ !(inputs.mini && inputs.native_only) }}
         env:
           IPHONEOS_DEPLOYMENT_TARGET: '17.0'
         run: |
@@ -235,6 +253,9 @@ jobs:
         env:
           QA_MINI: ${{ inputs.mini }}
           QA_PORTRAIT: ${{ inputs.portrait }}
+          QA_NATIVE: ${{ inputs.mini && inputs.native_only }}
+          QA_WILL_HIDE: ${{ inputs.mini && inputs.will_hide_only }}
+          QA_SOFTWARE: ${{ inputs.mini && inputs.software_only }}
         run: |
           out="$PWD/qa-landscape"; work="$RUNNER_TEMP/qa-ui"
           mkdir -p "$out" "$work/QAHost" "$work/QAUITests"
@@ -255,11 +276,28 @@ jobs:
           fi
           runtime=$(xcrun simctl list runtimes | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-26[-0-9]*' | sort -V | tail -1)
           test -n "$type" && test -n "$runtime" || { echo "::error::no such iPad (mini: $QA_MINI) with iOS 26 on this runner"; exit 1; }
-          echo "$type on $runtime" | tee "$out/device.txt"
+          echo "$type on $runtime (native only: $QA_NATIVE, WillHide only: $QA_WILL_HIDE, software only: $QA_SOFTWARE)" | tee "$out/device.txt"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           udid=$(xcrun simctl create landscape "$type" "$runtime")
+          # QA only, reverted after (software_only): this new simulator's own hardware keyboard setting, noted as it
+          # was, set false with defaults (the simulator app's other settings kept), and read back, before it boots.
+          if test "$QA_SOFTWARE" = true; then
+            hw() { defaults export com.apple.iphonesimulator - 2> /dev/null | python3 -I -c 'import plistlib, sys
+          try:
+              prefs = plistlib.loads(sys.stdin.buffer.read())
+          except Exception:
+              prefs = {}
+          value = (prefs.get("DevicePreferences") or {}).get(sys.argv[1], {}).get("ConnectHardwareKeyboard")
+          print("unset" if value is None else str(value).lower())' "$udid"; }
+            echo "ConnectHardwareKeyboard for this simulator before: $(hw)" | tee -a "$out/device.txt"
+            defaults write com.apple.iphonesimulator DevicePreferences -dict-add "$udid" '<dict><key>ConnectHardwareKeyboard</key><false/></dict>'
+            now=$(hw)
+            echo "ConnectHardwareKeyboard for this simulator set: $now" | tee -a "$out/device.txt"
+            test "$now" = false || { echo "::error::this simulator's ConnectHardwareKeyboard reads $now, not false"; exit 1; }
+          fi
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b > /dev/null
+          if test "$QA_NATIVE" != true; then
           xcrun simctl install "$udid" sim/Payload/Alcyo.app
           # Started once, so its data folder is there to be seeded.
           xcrun simctl launch "$udid" app.alcyo.board --llm http://127.0.0.1:1
@@ -275,6 +313,22 @@ jobs:
           import SwiftUI
           @main struct Host: App { var body: some Scene { WindowGroup { Text("QA") } } }
           EOF
+          else
+          # QA only, reverted after: the host is the app under test, one native single-line field near the top.
+          cat > "$work/QAHost/Host.swift" <<'EOF'
+          import SwiftUI
+          struct Field: View {
+              @State var text = ""
+              var body: some View {
+                  VStack {
+                      TextField("Field", text: $text).textFieldStyle(.roundedBorder).accessibilityIdentifier("field").padding(40)
+                      Spacer()
+                  }
+              }
+          }
+          @main struct Host: App { var body: some Scene { WindowGroup { Field() } } }
+          EOF
+          fi
           cat > "$work/QAUITests/Landscape.swift" <<'EOF'
           import XCTest
           import UIKit
@@ -284,10 +338,9 @@ jobs:
           final class Landscape: XCTestCase {
               let base = ["--llm", "http://127.0.0.1:1"]
               var lines: [String] = []
-              // QA only, reverted after: the comparison run's own shots, report and app log (testMiniWillHide).
-              var prefix = ""
-              var reportName = "report.txt"
-              var keyboardLog = "1"
+              // QA only, reverted after: the app's keyboard log, keyboard.log, or with will_hide_only
+              // keyboard-willhide.log, the app then letting the field go on WillHide.
+              var keyboardLog: String { willHideOnly ? "willhide" : "1" }
               /// The wall clock, to line the steps up with the app's keyboard log (its @ times).
               var now: String { String(format: "@%.3f", Date().timeIntervalSince1970) }
               /// The test runner's own Documents, in its container on the simulator: taken from there after the run.
@@ -310,23 +363,22 @@ jobs:
               func shot(_ name: String) {
                   still()
                   let screen = XCUIScreen.main.screenshot()
-                  try? screen.pngRepresentation.write(to: out.appendingPathComponent("\(prefix)\(name).png"))
+                  try? screen.pngRepresentation.write(to: out.appendingPathComponent("\(name).png"))
                   let kept = XCTAttachment(screenshot: screen)
-                  kept.name = prefix + name
+                  kept.name = name
                   kept.lifetime = .keepAlways
                   add(kept)
               }
 
               func say(_ line: String) {
                   lines.append(line)
-                  try? (lines.joined(separator: "\n") + "\n").write(to: out.appendingPathComponent(reportName), atomically: true, encoding: .utf8)
+                  try? (lines.joined(separator: "\n") + "\n").write(to: out.appendingPathComponent("report.txt"), atomically: true, encoding: .utf8)
               }
 
               func open(_ app: XCUIApplication, _ args: [String], _ turn: UIDeviceOrientation = .landscapeRight) {
                   app.terminate()
                   app.launchArguments = base + args
-                  // QA only, reverted after: the app logs the keyboard to its Documents (keyboard.log, or
-                  // keyboard-willhide.log for the comparison, which also lets the field go on WillHide).
+                  // QA only, reverted after: the app logs the keyboard to its Documents.
                   app.launchEnvironment["ALCYO_KEYBOARD_LOG"] = keyboardLog
                   app.launch()
                   XCUIDevice.shared.orientation = turn
@@ -356,6 +408,8 @@ jobs:
               /// Written into this file before it is built, from the workflow's inputs.
               let mini = __QA_MINI_BOOL__
               let portrait = __QA_PORTRAIT_BOOL__
+              let native = __QA_NATIVE_BOOL__
+              let willHideOnly = __QA_WILL_HIDE_BOOL__
 
               /// Taps each of `word`'s letters on the system keyboard, by its key, small or capital as it shows.
               func typeOnKeyboard(_ app: XCUIApplication, _ word: String) {
@@ -366,21 +420,88 @@ jobs:
                   }
               }
 
-              /// QA only, reverted after: after testLandscape, the same mini run again with the app letting the field
-              /// go on UIKeyboardWillHide rather than DidHide (ALCYO_KEYBOARD_LOG=willhide), its shots willhide-…, its
-              /// report report-willhide.txt and its log keyboard-willhide.log. A comparison: its failures are noted as
-              /// expected, so what decides the run is testLandscape alone.
-              func testMiniWillHide() {
-                  guard mini else { return }
-                  prefix = "willhide-"
-                  reportName = "report-willhide.txt"
-                  keyboardLog = "willhide"
-                  XCTExpectFailure("the WillHide comparison, noted only", strict: false) {
-                      testLandscape()
+              /// QA only, reverted after: the keyboards, the keyboard's frame, the z key's frame and whether it can be
+              /// tapped, and the field's frame, at a step.
+              func keys(_ app: XCUIApplication, _ field: XCUIElement, _ step: String) {
+                  let k = app.keyboards.element
+                  let kf = app.keyboards.count > 0 ? "\(k.frame.minX), \(k.frame.minY), \(k.frame.width) x \(k.frame.height)" : "none"
+                  let z = app.keyboards.keys["z"]
+                  let zf = z.exists ? "\(z.frame.minX), \(z.frame.minY), \(z.frame.width) x \(z.frame.height) hittable=\(z.isHittable)" : "none"
+                  let ff = field.exists ? "\(field.frame.minX), \(field.frame.minY), \(field.frame.width) x \(field.frame.height)" : "none"
+                  say("\(step) \(now): keyboards=\(app.keyboards.count) keyboard=\(kf) z=\(zf) field=\(ff)")
+              }
+
+              /// QA only, reverted after (native_only): the same keyboard steps as the mini's on a plain SwiftUI field,
+              /// no GPUI: tapped, qamini typed, the hide key, 5 s, the same field tapped, z typed, the hide key again.
+              func testNative() {
+                  guard native else { return }
+                  continueAfterFailure = true
+                  let app = XCUIApplication()
+                  XCUIDevice.shared.orientation = .landscapeRight
+                  app.launch()
+                  XCUIDevice.shared.orientation = .landscapeRight
+                  let field = app.textFields["field"]
+                  guard field.waitForExistence(timeout: 15) else {
+                      shot("native-wide")
+                      XCTFail("no native field")
+                      return
                   }
+                  say("native app frame: \(app.frame.width) x \(app.frame.height)")
+                  shot("native-wide")
+                  keys(app, field, "native-wide")
+                  field.tap()
+                  let first = app.keyboards.element.waitForExistence(timeout: 10)
+                  shot("native-input")
+                  keys(app, field, "native-input")
+                  guard first else {
+                      XCTFail("no keyboard when the native field was tapped")
+                      return
+                  }
+                  typeOnKeyboard(app, "qamini")
+                  shot("native-entered")
+                  keys(app, field, "native-entered")
+                  say("native text after qamini: \(field.value as? String ?? "none")")
+                  let k = app.keyboards.element.frame
+                  say("hide key tapped \(now)")
+                  tap(app, k.maxX - 50, k.maxY - 25)
+                  let gone = NSPredicate(format: "count == 0")
+                  let hidden = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: gone, object: app.keyboards)], timeout: 10) == .completed
+                  shot("native-dismissed")
+                  keys(app, field, "native-dismissed")
+                  if !hidden { XCTFail("the native keyboard did not go the first time") }
+                  Thread.sleep(forTimeInterval: 5)
+                  shot("native-rested")
+                  keys(app, field, "native-rested")
+                  say("field tapped again \(now)")
+                  field.tap()
+                  let back = app.keyboards.element.waitForExistence(timeout: 10)
+                  shot("native-reopened")
+                  keys(app, field, "native-reopened")
+                  guard back else {
+                      XCTFail("no keyboard when the native field was tapped again")
+                      return
+                  }
+                  let z = app.keyboards.keys["z"]
+                  let able = z.exists && XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: z)], timeout: 5) == .completed
+                  keys(app, field, "native-reopened after 5 s")
+                  if able { z.tap() } else { XCTFail("the native keyboard's z cannot be tapped the second time") }
+                  shot("native-edited")
+                  keys(app, field, "native-edited")
+                  let text = field.value as? String ?? "none"
+                  say("native text after z: \(text)")
+                  if text != "qaminiz" { XCTFail("the native field holds \(text), not qaminiz") }
+                  let again = app.keyboards.element.frame
+                  tap(app, again.maxX - 50, again.maxY - 25)
+                  let hiddenAgain = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: gone, object: app.keyboards)], timeout: 10) == .completed
+                  Thread.sleep(forTimeInterval: 5)
+                  shot("native-closed")
+                  keys(app, field, "native-closed")
+                  if !hiddenAgain { XCTFail("the native keyboard did not go the second time") }
+                  app.terminate()
               }
 
               func testLandscape() {
+                  guard !native else { return }
                   continueAfterFailure = true
                   let app = XCUIApplication(bundleIdentifier: "app.alcyo.board")
                   if mini {
@@ -549,11 +670,11 @@ jobs:
           }
           EOF
           # The run, mini or upright or not, written into the test as true or false.
-          python3 -I - "$work/QAUITests/Landscape.swift" "$QA_MINI" "$QA_PORTRAIT" <<'PY'
+          python3 -I - "$work/QAUITests/Landscape.swift" "$QA_MINI" "$QA_PORTRAIT" "$QA_NATIVE" "$QA_WILL_HIDE" <<'PY'
           import sys
-          path, mini, portrait = sys.argv[1:4]
+          path, mini, portrait, native, will_hide = sys.argv[1:6]
           text = open(path).read()
-          for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait)]:
+          for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait), ("__QA_NATIVE_BOOL__", native), ("__QA_WILL_HIDE_BOOL__", will_hide)]:
               assert value in ("true", "false"), (mark, value)
               assert text.count(mark) == 1, mark
               text = text.replace(mark, value)
@@ -596,14 +717,15 @@ jobs:
           # The shots and report from the runner's Documents on the simulator, then any shot still missing from the
           # result's attachments (named as the test named them).
           docs="$(xcrun simctl get_app_container "$udid" qa.landscape.uitests.xctrunner data 2> /dev/null || true)/Documents"
-          for f in "$docs"/*.png "$docs"/report*.txt; do if test -s "$f"; then cp "$f" "$out/"; fi; done
-          # QA only, reverted after: the app's keyboard logs, each followed by the steps XCUITest noted in its run.
-          appdocs="$(xcrun simctl get_app_container "$udid" app.alcyo.board data 2> /dev/null || true)/Documents"
-          for pair in "keyboard.log report.txt" "keyboard-willhide.log report-willhide.txt"; do
-            set -- $pair
-            if test -s "$appdocs/$1"; then head -c 524288 "$appdocs/$1" > "$out/$1"; else echo "no $1 from the app" > "$out/$1"; fi
-            if test -s "$out/$2"; then sed 's/^/xcuitest /' "$out/$2" >> "$out/$1"; fi
-          done
+          for f in "$docs"/*.png "$docs"/report.txt; do if test -s "$f"; then cp "$f" "$out/"; fi; done
+          # QA only, reverted after: the app's keyboard log, followed by the steps XCUITest noted. None for native.
+          if test "$QA_NATIVE" != true; then
+            log=keyboard.log
+            if test "$QA_WILL_HIDE" = true; then log=keyboard-willhide.log; fi
+            appdocs="$(xcrun simctl get_app_container "$udid" app.alcyo.board data 2> /dev/null || true)/Documents"
+            if test -s "$appdocs/$log"; then head -c 524288 "$appdocs/$log" > "$out/$log"; else echo "no $log from the app" > "$out/$log"; fi
+            if test -s "$out/report.txt"; then sed 's/^/xcuitest /' "$out/report.txt" >> "$out/$log"; fi
+          fi
           if test -d "$work/QA.xcresult"; then
             xcrun xcresulttool export attachments --path "$work/QA.xcresult" --output-path "$work/attachments" > /dev/null 2>&1 || true
             python3 -I - "$work/attachments" "$out" <<'PY'
@@ -617,7 +739,7 @@ jobs:
               for a in test.get("attachments", []):
                   name = a.get("suggestedHumanReadableName", "").split("_")[0]
                   file = os.path.join(src, a.get("exportedFileName", ""))
-                  if (name[:2].isdigit() or name.startswith(("mini-", "willhide-"))) and os.path.isfile(file) and not os.path.isfile(os.path.join(out, name + ".png")):
+                  if (name[:2].isdigit() or name.startswith(("mini-", "native-"))) and os.path.isfile(file) and not os.path.isfile(os.path.join(out, name + ".png")):
                       shutil.copyfile(file, os.path.join(out, name + ".png"))
           PY
           fi
@@ -625,7 +747,9 @@ jobs:
           missing=0
           shots="01-box 02-box-long-note-tapped 02b-short 02c-group 03-speakers 04-first-speaker 05-rename 05b-typed
             05c-saved 05d-reopened 06-empty 07-out 08-away 09-back 10-still"
-          if test "$QA_MINI" = true; then
+          if test "$QA_NATIVE" = true; then
+            shots="native-wide native-input native-entered native-dismissed native-rested native-reopened native-edited native-closed"
+          elif test "$QA_MINI" = true; then
             shots="07-out 08-away 09-back 10-still mini-wide mini-input mini-entered mini-dismissed mini-rested mini-reopened mini-edited mini-closed"
           elif test "$QA_PORTRAIT" = true; then
             shots="07-out 08-away 09-back 10-still 11-third 12-fourth 13-fresh 14-first 15-second 16-third 17-fourth 18-final"
