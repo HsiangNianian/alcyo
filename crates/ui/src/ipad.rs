@@ -319,6 +319,8 @@ pub(super) fn keyboard(window: &Window) -> f32 {
     }
     let safe_bottom = f32::from(crate::platform::safe_area(window).bottom);
     let shown = keyboard_shown(reported, guide, safe_bottom);
+    // QA only (qa/pad-handwriting-sim, reverted after): the direct run's hold; nothing changes otherwise.
+    let shown = crate::platform::keyboard_direct_hold(reported, guide, safe_bottom, shown);
     // QA only (qa/pad-handwriting-sim, reverted after): logged with ALCYO_KEYBOARD_LOG set.
     crate::platform::keyboard_layout_said(reported, guide, safe_bottom, shown);
     shown

@@ -146,6 +146,11 @@ pub fn watch_keyboard(window: &gpui_kit::Window, cx: &gpui_kit::App) -> Option<K
             let Some(view) = view.load() else { return };
             // SAFETY: posted on the main thread, as UIKit posts the keyboard's notifications.
             if unsafe { keyboard::put_away(&view, posted) } {
+                // QA only: with ALCYO_KEYBOARD_DIRECT=1 GPUI keeps the field; the layout's leftovers are held at zero.
+                if keyboard_probe::direct_on() {
+                    keyboard_probe::hold();
+                    return;
+                }
                 keyboard_probe::said("dismiss scheduled");
                 // Told after, not now: the notification can come while the app is being updated.
                 cx.spawn(async move |cx| {
@@ -262,6 +267,20 @@ mod keyboard {
 
 /// QA only (qa/pad-handwriting-sim, reverted after): what the iPad layout used for the keyboard, logged when it
 /// changes with ALCYO_KEYBOARD_LOG set. Nothing without it, and nothing off the iPad.
+/// QA only (qa/pad-handwriting-sim, reverted after): with ALCYO_KEYBOARD_DIRECT=1, after a put-away the field is kept
+/// (no dismissal) and, while so held, a leftover where what the window was told, the guide and the safe bottom all
+/// differ, told above guide above safe (185, 71, 20 on the mini), covers nothing; the told height equal to the guide
+/// and above the safe bottom, a keyboard really there, ends the hold. `shown` as it was otherwise.
+pub fn keyboard_direct_hold(reported: f32, guide: Option<f32>, safe_bottom: f32, shown: f32) -> f32 {
+    #[cfg(target_os = "ios")]
+    return keyboard_probe::held(reported, guide, safe_bottom, shown);
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (reported, guide, safe_bottom);
+        shown
+    }
+}
+
 pub fn keyboard_layout_said(reported: f32, guide: Option<f32>, safe_bottom: f32, shown: f32) {
     #[cfg(target_os = "ios")]
     keyboard_probe::layout(reported, guide, safe_bottom, shown);
@@ -312,6 +331,9 @@ mod keyboard_probe {
         /// A keyboard notification with some of the keyboard over the view, since the rescue started.
         static SHOWN: Cell<bool> = const { Cell::new(false) };
         static FIELD: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+        /// direct: a put-away kept rather than dismissed, and whether a leftover has been zeroed since.
+        static DIRECT_HOLD: Cell<bool> = const { Cell::new(false) };
+        static DIRECT_ZEROED: Cell<bool> = const { Cell::new(false) };
         /// The text interaction added (interaction or direct), and its last noted state.
         static INTERACTION: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
         static INTERACTION_LAST: RefCell<String> = const { RefCell::new(String::new()) };
@@ -422,6 +444,36 @@ mod keyboard_probe {
             ARMED.set(true);
             said("rescue armed");
         }
+    }
+
+    pub(super) fn direct_on() -> bool {
+        static ON: OnceLock<bool> = OnceLock::new();
+        file().is_some() && *ON.get_or_init(|| std::env::var("ALCYO_KEYBOARD_DIRECT").is_ok_and(|v| v == "1"))
+    }
+
+    /// The put-away kept as direct hold: GPUI not told, its field still first responder.
+    pub(super) fn hold() {
+        DIRECT_HOLD.set(true);
+        said(&format!("direct hold: dismissal skipped {}", responders()));
+    }
+
+    pub(super) fn held(reported: f32, guide: Option<f32>, safe_bottom: f32, shown: f32) -> f32 {
+        if !DIRECT_HOLD.get() {
+            return shown;
+        }
+        let Some(guide) = guide else { return shown };
+        if reported > guide && guide > safe_bottom {
+            if !DIRECT_ZEROED.replace(true) {
+                said(&format!("direct hold: leftover reported={reported:.1} guide={guide:.1} safe_bottom={safe_bottom:.1} taken as 0 (was {shown:.1})"));
+            }
+            return 0.0;
+        }
+        if reported == guide && reported > safe_bottom {
+            DIRECT_HOLD.set(false);
+            DIRECT_ZEROED.set(false);
+            said(&format!("direct hold ended: a keyboard of {reported:.1} {}", responders()));
+        }
+        shown
     }
 
     fn rescue_on() -> bool {
