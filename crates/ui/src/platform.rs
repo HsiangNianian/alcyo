@@ -110,22 +110,16 @@ pub fn watch_keyboard(window: &gpui_kit::Window) -> Option<KeyboardWatch> {
         use objc2::{class, msg_send};
         let handle = window.window_handle();
         if KEYBOARD_UP.with_borrow(|up| up.iter().any(|(w, _)| *w == handle)) {
-            keyboard_probe::said(&format!("watch already window={:?}", handle.window_id()));
             return None;
         }
-        // QA only (qa/pad-handwriting-sim, reverted after): every keyboard notification, logged.
-        keyboard_probe::install(window);
         KEYBOARD_UP.with_borrow_mut(|up| up.push((handle, None)));
         let mut observers = vec![];
         for (name, shown) in [("UIKeyboardWillShowNotification", true), ("UIKeyboardWillHideNotification", false)] {
             let block = block2::RcBlock::new(move |_: std::ptr::NonNull<AnyObject>| {
                 KEYBOARD_UP.with_borrow_mut(|up| {
-                    let found = up.iter_mut().find(|(w, _)| *w == handle);
-                    let before = found.as_ref().map(|(_, up)| *up);
-                    if let Some((_, up)) = found {
+                    if let Some((_, up)) = up.iter_mut().find(|(w, _)| *w == handle) {
                         *up = Some(shown);
                     }
-                    keyboard_probe::said(&format!("watch {} window={:?} up before={before:?} after={:?}", if shown { "WillShow" } else { "WillHide" }, handle.window_id(), before.map(|_| Some(shown))));
                 });
             });
             let name = std::ffi::CString::new(name).unwrap_or_default();
@@ -137,7 +131,6 @@ pub fn watch_keyboard(window: &gpui_kit::Window) -> Option<KeyboardWatch> {
             };
             observers.extend(observer);
         }
-        keyboard_probe::said(&format!("watch registered window={:?} observers={}", handle.window_id(), observers.len()));
         Some(KeyboardWatch { handle, observers })
     }
     #[cfg(not(target_os = "ios"))]
@@ -174,179 +167,7 @@ impl Drop for KeyboardWatch {
             }
         }
         let handle = self.handle;
-        keyboard_probe::said(&format!("watch dropped window={:?} observers={}", handle.window_id(), self.observers.len()));
         let _ = KEYBOARD_UP.try_with(|up| up.borrow_mut().retain(|(w, _)| *w != handle));
-    }
-}
-
-/// QA only (qa/pad-handwriting-sim, reverted after): what the iPad layout used for the keyboard, logged when it
-/// changes with ALCYO_KEYBOARD_LOG=1. Nothing without it, and nothing off the iPad.
-pub fn keyboard_layout_said(reported: f32, guide: Option<f32>, safe_bottom: f32, up: Option<bool>, shown: f32) {
-    #[cfg(target_os = "ios")]
-    keyboard_probe::layout(reported, guide, safe_bottom, up, shown);
-    #[cfg(not(target_os = "ios"))]
-    let _ = (reported, guide, safe_bottom, up, shown);
-}
-
-/// QA only (qa/pad-handwriting-sim, reverted after): with ALCYO_KEYBOARD_LOG=1, every keyboard notification, what the
-/// window's watch did, and what the layout used, to Documents/keyboard.log. Geometry, times and states only.
-#[cfg(target_os = "ios")]
-mod keyboard_probe {
-    use objc2::rc::{Retained, Weak};
-    use objc2::runtime::AnyObject;
-    use objc2::{class, msg_send};
-    use objc2_core_foundation::CGRect;
-    use objc2_ui_kit::UIView;
-    use std::cell::{Cell, RefCell};
-    use std::io::Write;
-    use std::ptr::NonNull;
-    use std::sync::OnceLock;
-    use std::time::Instant;
-
-    const MOST_LINES: usize = 3000;
-    const MOST_BYTES: u64 = 512 * 1024;
-    const NAMES: [&str; 6] = [
-        "UIKeyboardWillShowNotification",
-        "UIKeyboardDidShowNotification",
-        "UIKeyboardWillHideNotification",
-        "UIKeyboardDidHideNotification",
-        "UIKeyboardWillChangeFrameNotification",
-        "UIKeyboardDidChangeFrameNotification",
-    ];
-
-    thread_local! {
-        static INSTALLED: Cell<bool> = const { Cell::new(false) };
-        /// The window's view, held weakly, for whether it or one of its subviews takes the keys.
-        static VIEW: RefCell<Option<Weak<UIView>>> = const { RefCell::new(None) };
-        static LAST: RefCell<String> = const { RefCell::new(String::new()) };
-        static WRITTEN: Cell<usize> = const { Cell::new(0) };
-    }
-
-    fn on() -> bool {
-        static ON: OnceLock<bool> = OnceLock::new();
-        *ON.get_or_init(|| std::env::var("ALCYO_KEYBOARD_LOG").is_ok_and(|v| v == "1"))
-    }
-
-    pub(super) fn said(line: &str) {
-        if !on() {
-            return;
-        }
-        static START: OnceLock<Instant> = OnceLock::new();
-        let start = *START.get_or_init(Instant::now);
-        if WRITTEN.with(|n| n.replace(n.get() + 1)) >= MOST_LINES {
-            return;
-        }
-        let Some(home) = std::env::var_os("HOME") else { return };
-        let dir = std::path::Path::new(&home).join("Documents");
-        let path = dir.join("keyboard.log");
-        if std::fs::metadata(&path).is_ok_and(|m| m.len() >= MOST_BYTES) {
-            return;
-        }
-        let _ = std::fs::create_dir_all(&dir);
-        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-            let _ = writeln!(file, "{:.3} {line}", start.elapsed().as_secs_f64());
-        }
-    }
-
-    fn rect(r: CGRect) -> String {
-        format!("{:.1},{:.1} {:.1}x{:.1}", r.origin.x, r.origin.y, r.size.width, r.size.height)
-    }
-
-    /// An NSString for `s`, autoreleased, for the call it is made for.
-    unsafe fn string(s: &str) -> *mut AnyObject {
-        let c = std::ffi::CString::new(s).unwrap_or_default();
-        unsafe { msg_send![class!(NSString), stringWithUTF8String: c.as_ptr()] }
-    }
-
-    pub(super) fn layout(reported: f32, guide: Option<f32>, safe_bottom: f32, up: Option<bool>, shown: f32) {
-        if !on() {
-            return;
-        }
-        let line = format!("layout reported={reported:.1} guide={} safe_bottom={safe_bottom:.1} up={up:?} shown={shown:.1} {}", guide.map_or("none".to_string(), |g| format!("{g:.1}")), responders());
-        if LAST.with(|last| last.replace(line.clone()) != line) {
-            said(&line);
-        }
-    }
-
-    /// Whether the window's view is the first responder, and each of its direct subviews in order (GPUI's text input
-    /// view among them): booleans only.
-    fn responders() -> String {
-        use objc2::runtime::Bool;
-        let Some(view) = VIEW.with_borrow(|view| view.as_ref().and_then(Weak::load)) else { return "first=none".to_string() };
-        unsafe {
-            let first: Bool = msg_send![&*view, isFirstResponder];
-            let subviews: *mut AnyObject = msg_send![&*view, subviews];
-            let count: usize = if subviews.is_null() { 0 } else { msg_send![subviews, count] };
-            let each: Vec<String> = (0..count)
-                .map(|i| {
-                    let sub: *mut AnyObject = msg_send![subviews, objectAtIndex: i];
-                    let first: Bool = msg_send![sub, isFirstResponder];
-                    first.as_bool().to_string()
-                })
-                .collect();
-            format!("first view={} subviews=[{}]", first.as_bool(), each.join(","))
-        }
-    }
-
-    /// The six notifications observed once, for the first window's view, held weakly.
-    pub(super) fn install(window: &gpui_kit::Window) {
-        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        if !on() || INSTALLED.with(|done| done.replace(true)) {
-            return;
-        }
-        let Some(RawWindowHandle::UiKit(raw)) = HasWindowHandle::window_handle(window).ok().map(|h| h.as_raw()) else {
-            return;
-        };
-        // SAFETY: GPUI's window handle on the iPad is its UIView, alive while the window is.
-        let Some(view) = (unsafe { Retained::retain(raw.ui_view.as_ptr().cast::<UIView>()) }) else {
-            return;
-        };
-        said("launch");
-        let view = Weak::from_retained(&view);
-        VIEW.with_borrow_mut(|kept| *kept = Some(view.clone()));
-        unsafe {
-            let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
-            for name in NAMES {
-                let view = view.clone();
-                let block = block2::RcBlock::new(move |note: NonNull<AnyObject>| {
-                    if let Some(view) = view.load() {
-                        note_said(name, &view, note);
-                    }
-                });
-                let _: *mut AnyObject = msg_send![center, addObserverForName: string(name), object: std::ptr::null_mut::<AnyObject>(), queue: std::ptr::null_mut::<AnyObject>(), usingBlock: &*block];
-            }
-        }
-    }
-
-    fn note_said(name: &str, view: &UIView, note: NonNull<AnyObject>) {
-        unsafe {
-            let info: *mut AnyObject = msg_send![note.as_ptr(), userInfo];
-            if info.is_null() {
-                said(&format!("note {name} no-info"));
-                return;
-            }
-            let value: *mut AnyObject = msg_send![info, objectForKey: string("UIKeyboardFrameEndUserInfoKey")];
-            let duration: *mut AnyObject = msg_send![info, objectForKey: string("UIKeyboardAnimationDurationUserInfoKey")];
-            let duration: f64 = if duration.is_null() { -1.0 } else { msg_send![duration, doubleValue] };
-            if value.is_null() {
-                said(&format!("note {name} no-end duration={duration:.3}"));
-                return;
-            }
-            let end: CGRect = msg_send![value, CGRectValue];
-            let bounds = view.bounds();
-            let window: *mut AnyObject = msg_send![view, window];
-            let (converted, overlap) = if window.is_null() {
-                ("none".to_string(), "none".to_string())
-            } else {
-                let screen: *mut AnyObject = msg_send![window, screen];
-                let space: *mut AnyObject = msg_send![screen, coordinateSpace];
-                let c: CGRect = msg_send![view, convertRect: end, fromCoordinateSpace: space];
-                let top = c.origin.y.max(bounds.origin.y);
-                let bottom = (c.origin.y + c.size.height).min(bounds.origin.y + bounds.size.height);
-                (rect(c), format!("{:.1}", (bottom - top).max(0.0)))
-            };
-            said(&format!("note {name} end_screen={} end_view={converted} overlap={overlap} bounds={} duration={duration:.3}", rect(end), rect(bounds)));
-        }
     }
 }
 

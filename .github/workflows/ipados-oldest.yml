@@ -319,8 +319,6 @@ jobs:
               func open(_ app: XCUIApplication, _ args: [String], _ turn: UIDeviceOrientation = .landscapeRight) {
                   app.terminate()
                   app.launchArguments = base + args
-                  // QA only, reverted after: the app logs the keyboard to its Documents/keyboard.log.
-                  app.launchEnvironment["ALCYO_KEYBOARD_LOG"] = "1"
                   app.launch()
                   XCUIDevice.shared.orientation = turn
                   // Past the launch screen and the turn before anything is looked at (01 was the launch screen).
@@ -386,19 +384,10 @@ jobs:
                           // typed, the keyboard put away again. Only noted: what is required above stands alone.
                           say("keyboards after mini-rested: \(app.keyboards.count)")
                           tap(app, 976, 695)
-                          var back = app.keyboards.element.waitForExistence(timeout: 10)
+                          let back = app.keyboards.element.waitForExistence(timeout: 10)
                           say("keyboards after tapping the field again: \(app.keyboards.count)")
                           shot("mini-reopened")
                           say("keyboards after mini-reopened: \(app.keyboards.count)")
-                          // QA only, reverted after: where the panel was left raised, the field at 629 rather than
-                          // 695. A fallback, to see what follows; it does not count as the field being found.
-                          if !back {
-                              say("fallback: the field tapped where it was left raised (976, 629)")
-                              tap(app, 976, 629)
-                              back = app.keyboards.element.waitForExistence(timeout: 10)
-                              say("keyboards after the fallback tap: \(app.keyboards.count)")
-                              shot("mini-reopened-fallback")
-                          }
                           if back {
                               typeOnKeyboard(app, "z")
                               shot("mini-edited")
@@ -499,11 +488,9 @@ jobs:
                       // The keyboard put away by its key at the bottom right.
                       tap(app, 1326, 994)
                       shot("15-dismissed")
-                      say("keyboards after 15-dismissed: \(app.keyboards.count)")
                       // Still, then 5 s more: where the panel rests once the keyboard has gone.
                       Thread.sleep(forTimeInterval: 5)
                       shot("16-rested")
-                      say("keyboards after 16-rested: \(app.keyboards.count)")
                   } else {
                       XCTFail("no keyboard in the line's field: nothing typed")
                   }
@@ -560,10 +547,6 @@ jobs:
           # result's attachments (named as the test named them).
           docs="$(xcrun simctl get_app_container "$udid" qa.landscape.uitests.xctrunner data 2> /dev/null || true)/Documents"
           for f in "$docs"/*.png "$docs"/report.txt; do if test -s "$f"; then cp "$f" "$out/"; fi; done
-          # QA only, reverted after: the app's keyboard log, then the keyboards XCUITest saw at each step.
-          applog="$(xcrun simctl get_app_container "$udid" app.alcyo.board data 2> /dev/null || true)/Documents/keyboard.log"
-          if test -s "$applog"; then head -c 524288 "$applog" > "$out/keyboard.log"; else echo "no keyboard log from the app" > "$out/keyboard.log"; fi
-          grep -E '^(keyboards |fallback)' "$out/report.txt" 2> /dev/null | sed 's/^/xcuitest /' >> "$out/keyboard.log" || true
           if test -d "$work/QA.xcresult"; then
             xcrun xcresulttool export attachments --path "$work/QA.xcresult" --output-path "$work/attachments" > /dev/null 2>&1 || true
             python3 -I - "$work/attachments" "$out" <<'PY'
