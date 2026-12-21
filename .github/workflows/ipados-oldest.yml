@@ -321,7 +321,10 @@ jobs:
               @State var text = ""
               var body: some View {
                   VStack {
-                      TextField("Field", text: $text).textFieldStyle(.roundedBorder).accessibilityIdentifier("field").padding(40)
+                      TextField("Field", text: $text).textFieldStyle(.roundedBorder)
+                          // As typed: no capital first letter, no correction.
+                          .textInputAutocapitalization(.never).autocorrectionDisabled(true)
+                          .accessibilityIdentifier("field").padding(40)
                       Spacer()
                   }
               }
