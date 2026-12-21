@@ -365,7 +365,7 @@ jobs:
               let key = KeyProxy()
               let field = UITextField()
               var target: UIView { mode == "field-async" ? field : key }
-              var hidden: NSObjectProtocol?
+              var hideObserver: NSObjectProtocol?
               override init(frame: CGRect) {
                   super.init(frame: frame)
                   backgroundColor = .systemBackground
@@ -382,7 +382,7 @@ jobs:
                   target.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
                   target.alpha = 0.01
                   addSubview(target)
-                  hidden = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
+                  hideObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
                       guard let self, self.target.isFirstResponder else { return }
                       DispatchQueue.main.async { _ = self.target.resignFirstResponder() }
                   }
