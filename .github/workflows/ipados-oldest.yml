@@ -416,6 +416,23 @@ jobs:
                   XCUIDevice.shared.orientation = .portrait
                   Thread.sleep(forTimeInterval: 12)
                   outAwayBack(app)
+                  // Landscape again, the empty Education meeting: its template New lesson, then a line typed and sent,
+                  // for the meeting saved to be checked for its scene and people after the run.
+                  open(app, ["--open", "20270101-150000-qaem"])
+                  tap(app, 340, 700)
+                  shot("11-lesson")
+                  tap(app, 1203, 983)
+                  shot("12-input")
+                  if app.keyboards.count > 0 {
+                      tap(app, 830, 881)
+                      tap(app, 660, 694)
+                      shot("13-entered")
+                      tap(app, 1295, 791)
+                      shot("14-sent")
+                      Thread.sleep(forTimeInterval: 3)
+                  } else {
+                      XCTFail("no keyboard in the line's field: nothing typed")
+                  }
                   app.terminate()
               }
           }
@@ -495,9 +512,40 @@ jobs:
           elif test "$QA_PORTRAIT" = true; then
             shots="07-out 08-away 09-back 10-still 11-third 12-fourth 13-fresh 14-first 15-second 16-third 17-fourth 18-final"
           fi
+          if test "$QA_MINI" != true && test "$QA_PORTRAIT" != true; then
+            shots="$shots 11-lesson 12-input 13-entered 14-sent"
+          fi
           for n in $shots; do
             test -s "$out/$n.png" || { echo "::error::no $n.png"; missing=1; }
           done
+          # The meeting New lesson started, as saved: one with its template's three topics, in Education with four
+          # people, and a line said. Only what it is in and how many are written down; no meeting file is kept.
+          if test "$QA_MINI" != true && test "$QA_PORTRAIT" != true; then
+            saved="$(xcrun simctl get_app_container "$udid" app.alcyo.board data)/Library/Application Support/app.alcyo.board/meetings/v2"
+            python3 -I - "$saved" "$out/lesson.txt" <<'PY' || { echo "::error::the meeting from New lesson is not as it should be"; missing=1; }
+          import glob, json, os, sys
+          folder, report = sys.argv[1:3]
+          found = []
+          for path in sorted(glob.glob(os.path.join(folder, "*.json"))):
+              try:
+                  meeting = json.load(open(path, encoding="utf-8"))
+              except (OSError, ValueError):
+                  continue
+              template = (meeting.get("graph") or {}).get("template")
+              if template:
+                  found.append(meeting)
+          assert len(found) == 1, f"{len(found)} meetings with a template"
+          meeting = found[0]
+          template = meeting["graph"]["template"]
+          said = [line for line in meeting.get("lines") or [] if str(line.get("text", "")).strip()]
+          summary = f"scene={meeting.get('scene')} participants={meeting.get('participants')} template={len(template)} lines={len(said)}"
+          open(report, "w").write(summary + "\n")
+          print(summary)
+          assert isinstance(template, list) and len(template) == 3, summary
+          assert meeting.get("scene") == "edu" and meeting.get("participants") == 4, summary
+          assert len(said) >= 1, summary
+          PY
+          fi
           test "$missing" = 0 || exit 1
           exit "$status"
       - uses: actions/upload-artifact@v4
