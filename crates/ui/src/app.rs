@@ -3524,7 +3524,7 @@ struct Workbench {
     /// A few words in the board's hand for Settings: the hand they were written in, their strokes, how wide
     /// and tall they are, and when the writing began, so a new hand writes them out again.
     hand_sample: Option<((f32, Writing, &'static str), Vec<Inked>, f32, f32, Instant)>,
-    /// The on-screen keyboard's showing and hiding, followed for this window on the iPad while it is kept.
+    /// The on-screen keyboard put away by the person, followed for this window on the iPad while it is kept.
     keyboard_watch: Option<crate::platform::KeyboardWatch>,
     /// A formula being written in the selection's bar, to go under this topic, item or box: the meeting, its board
     /// and the node it was asked for under. Nothing is on the board until it is put there.
@@ -12462,9 +12462,9 @@ impl Render for Workbench {
         self.sync_people_fields(window, cx);
         // Pencil handwriting in the text fields, on the iPad.
         crate::scribble::install(window, cx);
-        // The on-screen keyboard's showing and hiding, on the iPad.
+        // The on-screen keyboard put away by the person, on the iPad.
         if self.keyboard_watch.is_none() {
-            self.keyboard_watch = crate::platform::watch_keyboard(window);
+            self.keyboard_watch = crate::platform::watch_keyboard(window, cx);
         }
         // A spoken "merge": asked now, over what is still circled.
         if let Some(ids) = self.join_asked.take().filter(|ids| *ids == self.ink.borrow().pointed) {
