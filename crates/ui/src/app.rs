@@ -16143,10 +16143,11 @@ impl Workbench {
                     words.extend([(t("vp-listen-needs-pack"), SMALL, f32::MAX, 18.0, true), (t("vp-choose"), SMALL, f32::MAX, 18.0, false)]);
                 }
                 let scene_words = has_scene_row.then(|| self.scene_words());
-                if let Some((_, line)) = &scene_words {
+                let mut chips = 0.0;
+                if let Some((chips_w, line)) = &scene_words {
                     words.push((line.as_str(), SMALL, f32::MAX, 18.0, true));
+                    chips = ((chips_w / welcome_w.max(1.0)).ceil().max(1.0) - 1.0) * (30.0 + 6.0);
                 }
-                let chips = scene_words.map_or(0.0, |(chips, _)| ((chips / welcome_w.max(1.0)).ceil().max(1.0) - 1.0) * (30.0 + 6.0));
                 welcome_wrapped(welcome_w, &words) + chips
             });
             let cards_fit = welcome_high.is_none_or(|room| welcome_cards_fit(room, welcome_w, keys_row, needs_pack, has_scene_row, count.div_ceil(per_row), wrapped));
