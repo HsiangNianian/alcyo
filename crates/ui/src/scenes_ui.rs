@@ -330,17 +330,33 @@ impl Workbench {
         None
     }
 
+    /// The line under the scenes on the empty board, saying what the `chosen` one brings.
+    fn scene_line(&self, chosen: Scene) -> String {
+        let choices = self.scene_choices();
+        match chosen.pack() {
+            None => t("scene-general-line").to_string(),
+            Some(_) => ta!("scene-line", n = choices.counts(chosen).0, draws = draws(chosen), people = choices.people(chosen).unwrap_or(0)),
+        }
+    }
+
+    /// The row of scenes as [`Self::scene_welcome`] writes it, for the welcome's height to be worked out from: how wide
+    /// its chips are side by side, and the line under them with See the pack after it where that is shown.
+    pub(super) fn scene_words(&self) -> (f32, String) {
+        let chosen = self.meeting_scene();
+        let chips: f32 = Scene::ALL.into_iter().map(|s| super::ipad_panels::label_w(short(s), theme::size::UI) + 24.0).sum();
+        let chips = chips + 6.0 * Scene::ALL.len().saturating_sub(1) as f32;
+        let line = self.scene_line(chosen);
+        let line = if chosen == Scene::General { line } else { format!("{line} {} ›", t("scene-see-pack")) };
+        (chips, line)
+    }
+
     /// The row of scenes on the empty board, over its templates (A1), and the line saying what the chosen one
     /// brings.
     pub(super) fn scene_welcome(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = pal();
         let chosen = self.meeting_scene();
-        let choices = self.scene_choices();
         let rule = || div().flex_1().h(px(1.)).bg(rgb(p.line));
-        let line = match chosen.pack() {
-            None => t("scene-general-line").to_string(),
-            Some(_) => ta!("scene-line", n = choices.counts(chosen).0, draws = draws(chosen), people = choices.people(chosen).unwrap_or(0)),
-        };
+        let line = self.scene_line(chosen);
         div()
             .w_full()
             .flex()
