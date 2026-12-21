@@ -590,6 +590,8 @@ one-html-file-for-someone-2 = Un solo file .html per chi ha perso la riunione, c
 note-board-forked = Lavagna { $to } creata dalla lavagna { $from } così com’era alle { $when }
 note-new-board = Nuova lavagna avviata
 note-moved-to-new-board = “{ $t }” spostato su una nuova lavagna
+notes-more-like-this = Altre { $n } come questa
+notes-show-less = Mostra meno
 note-imported-image = { $read ->
         [one] Importato { $name } (1 blocco di testo letto)
        *[other] Importato { $name } ({ $read } blocchi di testo letti)

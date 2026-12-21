@@ -590,6 +590,8 @@ one-html-file-for-someone-2 = Un solo archivo .html para quien se perdió la reu
 note-board-forked = Pizarra { $to } bifurcada de la pizarra { $from } tal como estaba a las { $when }
 note-new-board = Nueva pizarra iniciada
 note-moved-to-new-board = «{ $t }» movido a una nueva pizarra
+notes-more-like-this = { $n } más como esta
+notes-show-less = Mostrar menos
 note-imported-image = { $read ->
         [one] Importado { $name } (1 bloque de texto leído)
        *[other] Importado { $name } ({ $read } bloques de texto leídos)

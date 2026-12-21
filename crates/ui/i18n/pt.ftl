@@ -582,6 +582,8 @@ one-html-file-for-someone-2 = Um único arquivo .html para quem perdeu a reuniã
 note-board-forked = Quadro { $to } criado a partir do quadro { $from } como estava em { $when }
 note-new-board = Novo quadro iniciado
 note-moved-to-new-board = “{ $t }” movido para um novo quadro
+notes-more-like-this = Mais { $n } como esta
+notes-show-less = Mostrar menos
 note-imported-image =
     { $read ->
         [one] Importação de { $name } concluída (1 bloco de texto lido)

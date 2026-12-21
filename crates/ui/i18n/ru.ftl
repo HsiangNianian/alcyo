@@ -586,6 +586,8 @@ one-html-file-for-someone-2 = Один файл .html для тех, кто пр
 note-board-forked = Доска { $to } ответвлена от доски { $from } в состоянии на { $when }
 note-new-board = Начата новая доска
 note-moved-to-new-board = «{ $t }» перенесено на новую доску
+notes-more-like-this = Ещё таких: { $n }
+notes-show-less = Свернуть
 note-imported-image =
     { $read ->
         [one] Импортировано: { $name } (прочитан { $read } текстовый блок)

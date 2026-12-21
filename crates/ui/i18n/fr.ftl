@@ -590,6 +590,8 @@ one-html-file-for-someone-2 = Un seul fichier .html pour qui a manqué la réuni
 note-board-forked = Tableau { $to } créé à partir du tableau { $from } tel qu’il était à { $when }
 note-new-board = Nouveau tableau démarré
 note-moved-to-new-board = « { $t } » déplacé vers un nouveau tableau
+notes-more-like-this = { $n } de plus du même genre
+notes-show-less = Afficher moins
 note-imported-image = { $read ->
         [one] { $name } importé (1 bloc de texte lu)
        *[other] { $name } importé ({ $read } blocs de texte lus)

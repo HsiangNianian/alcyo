@@ -667,6 +667,8 @@ one-html-file-for-someone-2 = One .html file for someone who missed the meeting,
 note-board-forked = Board { $to } forked from board { $from } as it was at { $when }
 note-new-board = Started a new board
 note-moved-to-new-board = Moved “{ $t }” to a new board
+notes-more-like-this = { $n } more like this
+notes-show-less = Show less
 note-imported-image = { $read ->
         [one] Imported { $name } (1 text block read)
        *[other] Imported { $name } ({ $read } text blocks read)

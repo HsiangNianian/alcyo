@@ -586,6 +586,8 @@ one-html-file-for-someone-2 = Eine .html-Datei für alle, die die Besprechung ve
 note-board-forked = Tafel { $to } aus Tafel { $from } abgezweigt (Stand: { $when })
 note-new-board = Neue Tafel begonnen
 note-moved-to-new-board = „{ $t }“ auf eine neue Tafel verschoben
+notes-more-like-this = { $n } weitere dieser Art
+notes-show-less = Weniger anzeigen
 note-imported-image =
     { $read ->
         [one] { $name } importiert (1 Textblock gelesen)
