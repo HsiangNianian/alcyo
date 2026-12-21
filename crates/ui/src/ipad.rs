@@ -1606,7 +1606,17 @@ impl Workbench {
         let map_shown = minimap.is_some() && !page_open;
         let rail_shown = !page_open && !replaying && !compact && self.editable();
         // The panel and the map first: the rail keeps clear of where they are.
+        let card_was = self.ipad_floating_panel(&f);
         self.ipad_panels_frame(&f, map_shown, rail_shown);
+        // The board fitted, in this same frame, between what floats over it as just settled. Fitted before the panel
+        // was (render_main, from the last frame's), the transcript put away or brought back left the board fitted for
+        // the other until something else drew again: out, its fifth line under the card (744 x 1133).
+        let card = self.ipad_floating_panel(&f);
+        self.ink.borrow_mut().set_insets(self.ipad_insets(window), card.map(|r| [r.x, r.y, r.w, r.h]));
+        // The welcome's cards were sized before it too (render_main): once more, for where the card is now.
+        if card != card_was {
+            window.refresh();
+        }
         let palette = rail_shown.then(|| self.ipad_rail(&f, map_shown, cx));
         // The map held to the rail follows it: when the rail has moved since the panel and map were settled, again.
         let rail_now = self.ipad.rail.at.as_ref().filter(|_| rail_shown).map(|(p, puck, _)| if self.ipad.pens.minimised { puck.rect } else { p.rect });

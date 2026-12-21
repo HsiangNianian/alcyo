@@ -13785,11 +13785,12 @@ impl Workbench {
         let side_shown = self.side_shown();
         let sidebar_shown = self.sidebar_shown(window);
         // The tool bar floats over the lower edge and the offers over the upper corner: the board is fitted between them.
-        // On the iPad the board fills the screen, and what floats over it is set out in ipad.rs.
+        // On the iPad the board fills the screen, and what floats over it is set out in ipad.rs, which fits the board
+        // between it once the transcript panel is settled for this frame (`ipad_screen`).
         let ipad = crate::platform::ipad_layout();
-        let insets = if ipad { self.ipad_insets(window) } else { [BOARD_MARGIN, BOARD_MARGIN + 16.0, BOARD_MARGIN, BOARD_MARGIN + TOOLS_H + TOOLS_GAP] };
-        let clear_of = if ipad { self.ipad_floating_panel(&ipad::Frame::of(window)).map(|r| [r.x, r.y, r.w, r.h]) } else { None };
-        self.ink.borrow_mut().set_insets(insets, clear_of);
+        if !ipad {
+            self.ink.borrow_mut().set_insets([BOARD_MARGIN, BOARD_MARGIN + 16.0, BOARD_MARGIN, BOARD_MARGIN + TOOLS_H + TOOLS_GAP], None);
+        }
         let recording = self.pipeline.listening();
         let recorded = self.recorded();
         // Whether what was said has reached the board: the question to answer at a glance.
