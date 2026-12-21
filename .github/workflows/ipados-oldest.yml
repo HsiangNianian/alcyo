@@ -316,6 +316,23 @@ jobs:
                   try? (lines.joined(separator: "\n") + "\n").write(to: out.appendingPathComponent("report.txt"), atomically: true, encoding: .utf8)
               }
 
+              /// What the keyboard AX has is like, read only (no wait, no tap): with one keyboard, its frame and the z and
+              /// Z keys' frames and whether each can be hit, to tell a keyboard on screen from an empty one off it.
+              func seen(_ app: XCUIApplication, _ step: String) {
+                  let count = app.keyboards.count
+                  let a = app.frame
+                  var line = "seen after \(step): keyboards=\(count) app=\(a.minX), \(a.minY), \(a.width) x \(a.height)"
+                  if count == 1 {
+                      let k = app.keyboards.element.frame
+                      line += " keyboard=\(k.minX), \(k.minY), \(k.width) x \(k.height)"
+                      for name in ["z", "Z"] {
+                          let key = app.keyboards.keys[name]
+                          line += key.exists ? " \(name)=\(key.frame.minX), \(key.frame.minY), \(key.frame.width) x \(key.frame.height) hittable=\(key.isHittable)" : " \(name)=none"
+                      }
+                  }
+                  say(line)
+              }
+
               func open(_ app: XCUIApplication, _ args: [String], _ turn: UIDeviceOrientation = .landscapeRight) {
                   app.terminate()
                   app.launchArguments = base + args
@@ -383,15 +400,18 @@ jobs:
                           // A second time, the app still open: the same field tapped, the keyboard waited for, a z
                           // typed, the keyboard put away again and waited for to go. Required, as the first time.
                           say("keyboards after mini-rested: \(app.keyboards.count)")
+                          seen(app, "mini-rested")
                           tap(app, 976, 695)
                           let back = app.keyboards.element.waitForExistence(timeout: 10)
                           say("keyboards after tapping the field again: \(app.keyboards.count)")
                           shot("mini-reopened")
                           say("keyboards after mini-reopened: \(app.keyboards.count)")
+                          seen(app, "mini-reopened")
                           if back {
                               typeOnKeyboard(app, "z")
                               shot("mini-edited")
                               say("keyboards after mini-edited: \(app.keyboards.count)")
+                              seen(app, "mini-edited")
                               let again = app.keyboards.element.frame
                               say("mini keyboard again: \(again.minX), \(again.minY), \(again.width) x \(again.height)")
                               tap(app, again.maxX - 50, again.maxY - 25)
@@ -402,6 +422,7 @@ jobs:
                               Thread.sleep(forTimeInterval: 5)
                               shot("mini-closed")
                               say("keyboards after mini-closed: \(app.keyboards.count)")
+                              seen(app, "mini-closed")
                               if !hidden {
                                   XCTFail("the keyboard did not go the second time")
                               }
@@ -414,6 +435,7 @@ jobs:
                               from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.4)
                               shot("mini-panned")
                               say("keyboards after mini-panned: \(app.keyboards.count)")
+                              seen(app, "mini-panned")
                               if app.keyboards.count > 0 {
                                   XCTFail("a keyboard came back with the hand tool or the pan")
                               }
