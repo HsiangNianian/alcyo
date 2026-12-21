@@ -58,70 +58,6 @@ pub fn safe_area(window: &gpui_kit::Window) -> gpui_kit::Edges<gpui_kit::Pixels>
     }
 }
 
-/// QA only (qa/pad-handwriting-sim, reverted after): with ALCYO_KEYBOARD_LOG=1, on the iPad, a sparse log of the
-/// keyboard and its stand-in to Documents/keyboard.log: events only, never each frame, booleans, ids, relative times and
-/// geometry, never text. Nothing without it, and nothing off the iPad.
-#[allow(dead_code)]
-pub(crate) mod keyboard_log {
-    use std::cell::Cell;
-    use std::io::Write as _;
-    use std::sync::OnceLock;
-    use std::time::Instant;
-
-    const MOST_LINES: usize = 4000;
-    const MOST_BYTES: u64 = 1 << 20;
-
-    thread_local! {
-        static WRITTEN: Cell<usize> = const { Cell::new(0) };
-    }
-
-    pub(crate) fn on() -> bool {
-        static ON: OnceLock<bool> = OnceLock::new();
-        *ON.get_or_init(|| cfg!(target_os = "ios") && std::env::var("ALCYO_KEYBOARD_LOG").as_deref() == Ok("1"))
-    }
-
-    pub(crate) fn said(line: impl FnOnce() -> String) {
-        if !on() {
-            return;
-        }
-        static START: OnceLock<Instant> = OnceLock::new();
-        let start = *START.get_or_init(Instant::now);
-        if WRITTEN.with(|n| n.replace(n.get() + 1)) >= MOST_LINES {
-            return;
-        }
-        let Some(home) = std::env::var_os("HOME") else { return };
-        let dir = std::path::Path::new(&home).join("Documents");
-        let path = dir.join("keyboard.log");
-        if std::fs::metadata(&path).is_ok_and(|m| m.len() >= MOST_BYTES) {
-            return;
-        }
-        let _ = std::fs::create_dir_all(&dir);
-        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-            let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
-            let _ = writeln!(file, "{:.3} @{wall:.3} {}", start.elapsed().as_secs_f64(), line());
-        }
-    }
-
-    pub(crate) fn rect(x: f64, y: f64, w: f64, h: f64) -> String {
-        format!("{x:.1},{y:.1} {w:.1}x{h:.1}")
-    }
-
-    /// The point XCUITest taps the second time on the iPad mini across, to see whether a frame covers it.
-    pub(crate) fn covers_second_tap(x: f64, y: f64, w: f64, h: f64) -> bool {
-        (x..=x + w).contains(&976.0) && (y..=y + h).contains(&695.0)
-    }
-
-    /// The stand-in's lines, from Swift.
-    pub(crate) extern "C" fn from_swift(line: *const std::ffi::c_char) {
-        if line.is_null() {
-            return;
-        }
-        // SAFETY: a NUL-terminated string Swift keeps across the call.
-        let line = unsafe { std::ffi::CStr::from_ptr(line) }.to_string_lossy().into_owned();
-        said(|| format!("swift {line}"));
-    }
-}
-
 /// How far up from the window's bottom UIKit's keyboard layout guide reaches now: the docked keyboard where it is up,
 /// the home indicator (the safe area's bottom) where it is put away or floats. What the window is told of the keyboard
 /// is the last frame it was sent, whole, even one sent as it went away (the iPad mini across: 185 left over after the
@@ -198,11 +134,6 @@ pub fn watch_keyboard(window: &gpui_kit::Window, cx: &gpui_kit::App) -> Option<K
         // Held weakly: this outlives no window.
         let view = Weak::from_retained(&view);
         let cx = cx.to_async();
-        // QA only: the stand-in logs through the same file.
-        if keyboard_log::on() {
-            keyboard::standby::log_to_rust();
-        }
-        keyboard_log::said(|| "watch: keyboard followed".into());
         let seen = view.clone();
         // How high the keyboard reached when it last showed for GPUI's view, for the stand-in to know it again.
         let shown = block2::RcBlock::new(move |posted: std::ptr::NonNull<AnyObject>| {
@@ -217,21 +148,12 @@ pub fn watch_keyboard(window: &gpui_kit::Window, cx: &gpui_kit::App) -> Option<K
             let view = view.clone();
             // After, not now: the notification can come while the app is being updated.
             cx.spawn(async move |cx| {
-                let field = cx
-                    .update_window(handle, |_, window, cx| {
-                        keyboard_log::said(|| format!("didhide next turn: height={height:.1} gpui_focus={} {}", window.focused(cx).is_some(), crate::scribble::typing_field_said(window)));
-                        crate::scribble::typing_field(window)
-                    })
-                    .ok()
-                    .flatten();
+                let field = cx.update_window(handle, |_, window, _| crate::scribble::typing_field(window)).ok().flatten();
                 // Out of GPUI's update: the responders change in UIKit.
-                let loaded = view.load();
-                keyboard_log::said(|| format!("didhide next turn: typing_field={} view={}", field.is_some(), loaded.is_some()));
-                let waiting = match (field, loaded) {
+                let waiting = match (field, view.load()) {
                     (Some((key, frame)), Some(view)) => keyboard::standby::begin(&view, handle, cx.clone(), key, frame, height),
                     _ => false,
                 };
-                keyboard_log::said(|| format!("didhide next turn: waiting={waiting} dismissed={}", !waiting));
                 if !waiting {
                     let _ = cx.update_window(handle, |_, window, _| window.dismiss_virtual_keyboard());
                 }
@@ -262,7 +184,6 @@ impl Drop for KeyboardWatch {
     fn drop(&mut self) {
         use objc2::runtime::AnyObject;
         use objc2::{class, msg_send};
-        keyboard_log::said(|| "end: the watch dropped".into());
         keyboard::standby::end();
         // SAFETY: on the main thread, where the window that kept them goes; the observers as the centre gave them.
         unsafe {
@@ -352,24 +273,13 @@ mod keyboard {
     /// # Safety
     /// On the main thread, with `posted` a notification UIKit posted.
     pub(super) unsafe fn shown(view: &UIView, posted: NonNull<AnyObject>) {
-        let first = input_first(view);
-        if super::keyboard_log::on() {
-            let end = unsafe { frame(view, posted, "UIKeyboardFrameEndUserInfoKey") };
-            let bottom = view.bounds().origin.y + view.bounds().size.height;
-            super::keyboard_log::said(|| format!("didshow gpui_first={first} end={} bottom={bottom:.1} stand_in_active={} recorded={}", end.map_or("none".into(), rect), standby::active(), first && end.is_some()));
-        }
-        if !first {
+        if !input_first(view) {
             return;
         }
         if let Some(end) = unsafe { frame(view, posted, "UIKeyboardFrameEndUserInfoKey") } {
             let bottom = (view.bounds().origin.y + view.bounds().size.height) as f32;
             SHOWN.set((bottom - end.origin.y as f32).max(0.0));
         }
-    }
-
-    /// QA only: a frame for the log.
-    fn rect(r: CGRect) -> String {
-        super::keyboard_log::rect(r.origin.x, r.origin.y, r.size.width, r.size.height)
     }
 
     /// [`super::keyboard_put_away`] for a UIKeyboardDidHide notification `posted` and the window's `view`: when it was
@@ -387,12 +297,12 @@ mod keyboard {
                 state == 0
             };
             let first = input_first(view);
-            let end = frame(view, posted, "UIKeyboardFrameEndUserInfoKey");
+            let end = frame(view, posted, "UIKeyboardFrameEndUserInfoKey")?;
             let bottom = (view.bounds().origin.y + view.bounds().size.height) as f32;
-            let away = end.is_some_and(|end| super::keyboard_put_away(active, first, end.origin.y as f32, bottom));
-            let height = away.then(|| SHOWN.replace(0.0));
-            super::keyboard_log::said(|| format!("didhide active={active} gpui_first={first} end={} bottom={bottom:.1} put_away={away} height={height:?} stand_in_active={}", end.map_or("none".into(), rect), standby::active()));
-            height
+            if !super::keyboard_put_away(active, first, end.origin.y as f32, bottom) {
+                return None;
+            }
+            Some(SHOWN.replace(0.0))
         }
     }
 
@@ -435,22 +345,6 @@ mod keyboard {
             fn alcyo_keys_standby_place(x: f64, y: f64, width: f64, height: f64);
             fn alcyo_keys_standby_end();
             fn alcyo_keys_standby_active() -> bool;
-            /// QA only: the stand-in's log lines go to `say`.
-            fn alcyo_keys_standby_log(say: *const c_void);
-        }
-
-        use crate::platform::keyboard_log::{covers_second_tap, said};
-
-        thread_local! {
-            /// QA only: where the stand-in was last put, to log only when it moves.
-            static PLACED: std::cell::Cell<Option<(f32, f32, f32, f32)>> = const { std::cell::Cell::new(None) };
-        }
-
-        /// QA only: the stand-in's lines into the app's keyboard log.
-        pub(in crate::platform) fn log_to_rust() {
-            let say = crate::platform::keyboard_log::from_swift as extern "C" fn(*const std::ffi::c_char) as *const c_void;
-            // SAFETY: a plain call, on the main thread; the function lives as long as the program.
-            unsafe { alcyo_keys_standby_log(say) }
         }
 
         struct Standby {
@@ -466,7 +360,7 @@ mod keyboard {
             static STANDBY: RefCell<Option<Standby>> = const { RefCell::new(None) };
         }
 
-        pub(in crate::platform) fn active() -> bool {
+        fn active() -> bool {
             // SAFETY: a plain call, on the main thread.
             unsafe { alcyo_keys_standby_active() }
         }
@@ -475,14 +369,9 @@ mod keyboard {
         /// reached `put_away`; false when it was not. Call it outside GPUI's updates: the responders change, and UIKit
         /// may post of the keyboard as they do.
         pub(in crate::platform) fn begin(view: &UIView, window: AnyWindowHandle, cx: AsyncApp, key: u64, (x, y, width, height): (f32, f32, f32, f32), put_away: f32) -> bool {
-            let prior = STANDBY.with_borrow(|s| s.as_ref().map(|s| (s.key, s.handed)));
-            let prior_active = prior.is_some() && active();
-            said(|| format!("begin: key={key} frame={} covers_second_tap={} put_away={put_away:.1} prior={prior:?} prior_active={prior_active}", crate::platform::keyboard_log::rect(x.into(), y.into(), width.into(), height.into()), covers_second_tap(x.into(), y.into(), width.into(), height.into())));
-            if put_away <= 0.0 || prior_active {
-                said(|| "begin: refused in Rust".into());
+            if put_away <= 0.0 || (STANDBY.with_borrow(Option::is_some) && active()) {
                 return false;
             }
-            PLACED.set(Some((x, y, width, height)));
             // Kept before it begins: a keyboard shown for it as it becomes first responder is told then.
             STANDBY.set(Some(Standby { window, cx, key, put_away, handed: false }));
             let (shown, passes) = (shown as extern "C" fn(f64, bool) as *const c_void, passes as extern "C" fn() -> bool as *const c_void);
@@ -491,7 +380,6 @@ mod keyboard {
             if !began {
                 STANDBY.set(None);
             }
-            said(|| format!("begin: began={began} active={}", active()));
             began
         }
 
@@ -499,12 +387,9 @@ mod keyboard {
         /// keyboard, or the stand-in ended, at the next turn.
         extern "C" fn shown(covered: f64, touched: bool) {
             let Some((window, cx, key, put_away)) = STANDBY.with_borrow(|s| s.as_ref().filter(|s| !s.handed).map(|s| (s.window, s.cx.clone(), s.key, s.put_away))) else {
-                said(|| format!("shown: covered={covered:.1} touched={touched}, no stand-in or handed already"));
                 return;
             };
-            let decided = crate::platform::keyboard_standby_shown(touched, covered as f32, put_away);
-            said(|| format!("shown: key={key} covered={covered:.1} touched={touched} put_away={put_away:.1} decided={decided:?}"));
-            match decided {
+            match crate::platform::keyboard_standby_shown(touched, covered as f32, put_away) {
                 crate::platform::StandbyShown::Wait => {}
                 crate::platform::StandbyShown::HandBack => {
                     STANDBY.with_borrow_mut(|s| {
@@ -518,7 +403,6 @@ mod keyboard {
                         let same = cx
                             .update_window(window, |_, window, _| {
                                 let same = crate::scribble::typing_field(window).is_some_and(|(at, _)| at == key);
-                                said(|| format!("hand back: same={same} {}", crate::scribble::typing_field_said(window)));
                                 if same {
                                     window.request_virtual_keyboard();
                                 }
@@ -526,18 +410,12 @@ mod keyboard {
                             })
                             .unwrap_or(false);
                         if !same {
-                            said(|| "end: the field was not the one focused at the hand-back".into());
                             end();
                         }
                     })
                     .detach();
                 }
-                crate::platform::StandbyShown::End => cx
-                    .spawn(async move |_| {
-                        said(|| "end: a keyboard nobody touched for".into());
-                        end();
-                    })
-                    .detach(),
+                crate::platform::StandbyShown::End => cx.spawn(async move |_| end()).detach(),
             }
         }
 
@@ -545,10 +423,7 @@ mod keyboard {
         /// focused, as last drawn, so nothing goes to a field focused since. From UIKit, outside GPUI's updates.
         extern "C" fn passes() -> bool {
             let key = STANDBY.with_borrow(|s| s.as_ref().map(|s| s.key));
-            let focused = crate::scribble::focused_field();
-            let passes = key.is_some_and(|key| focused == Some(key));
-            said(|| format!("passes: key={key:?} focused={focused:?} passes={passes}"));
-            passes
+            key.is_some_and(|key| crate::scribble::focused_field() == Some(key))
         }
 
         /// Ends the stand-in, if one waits. Outside GPUI's updates, as `begin`.
@@ -574,21 +449,13 @@ mod keyboard {
         /// stand-in let go (GPUI's view took the keys back, the scene left the front, ...).
         fn check(window: &mut Window, cx: &mut App) {
             let Some(key) = STANDBY.with_borrow(|s| s.as_ref().map(|s| s.key)) else { return };
-            let field = crate::scribble::typing_field(window);
-            let is_active = active();
-            match field {
-                Some((at, (x, y, width, height))) if at == key && is_active => {
-                    if PLACED.replace(Some((x, y, width, height))) != Some((x, y, width, height)) {
-                        said(|| format!("place: key={key} frame={} covers_second_tap={}", crate::platform::keyboard_log::rect(x.into(), y.into(), width.into(), height.into()), covers_second_tap(x.into(), y.into(), width.into(), height.into())));
-                    }
+            match crate::scribble::typing_field(window) {
+                Some((at, (x, y, width, height))) if at == key && active() => {
                     // SAFETY: a plain call, on the main thread; it only moves the stand-in.
                     unsafe { alcyo_keys_standby_place(x.into(), y.into(), width.into(), height.into()) }
                 }
                 // At the next turn: GPUI's window is being updated.
-                _ => {
-                    said(|| format!("end: check key={key} active={is_active} typing_field={:?} {}", field.map(|(at, _)| at), crate::scribble::typing_field_said(window)));
-                    cx.spawn(async move |_| end()).detach()
-                }
+                _ => cx.spawn(async move |_| end()).detach(),
             }
         }
     }

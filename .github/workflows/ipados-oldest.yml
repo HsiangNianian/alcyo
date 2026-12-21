@@ -258,22 +258,6 @@ jobs:
           echo "$type on $runtime" | tee "$out/device.txt"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           udid=$(xcrun simctl create landscape "$type" "$runtime")
-          # QA only, reverted after: on the mini, this new simulator's own hardware keyboard setting, noted as it was,
-          # set false with defaults (the simulator app's other settings kept), and read back, before it boots.
-          if test "$QA_MINI" = true; then
-            hw() { defaults export com.apple.iphonesimulator - 2> /dev/null | python3 -I -c 'import plistlib, sys
-          try:
-              prefs = plistlib.loads(sys.stdin.buffer.read())
-          except Exception:
-              prefs = {}
-          value = (prefs.get("DevicePreferences") or {}).get(sys.argv[1], {}).get("ConnectHardwareKeyboard")
-          print("unset" if value is None else str(value).lower())' "$udid"; }
-            echo "ConnectHardwareKeyboard for this simulator before: $(hw)" | tee -a "$out/device.txt"
-            defaults write com.apple.iphonesimulator DevicePreferences -dict-add "$udid" '<dict><key>ConnectHardwareKeyboard</key><false/></dict>'
-            now=$(hw)
-            echo "ConnectHardwareKeyboard for this simulator set: $now" | tee -a "$out/device.txt"
-            test "$now" = false || { echo "::error::this simulator's ConnectHardwareKeyboard reads $now, not false"; exit 1; }
-          fi
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b > /dev/null
           xcrun simctl install "$udid" sim/Payload/Alcyo.app
@@ -352,8 +336,6 @@ jobs:
               func open(_ app: XCUIApplication, _ args: [String], _ turn: UIDeviceOrientation = .landscapeRight) {
                   app.terminate()
                   app.launchArguments = base + args
-                  // QA only, reverted after: the app's sparse keyboard log, to its Documents.
-                  app.launchEnvironment["ALCYO_KEYBOARD_LOG"] = "1"
                   app.launch()
                   XCUIDevice.shared.orientation = turn
                   // Past the launch screen and the turn before anything is looked at (01 was the launch screen).
@@ -608,10 +590,6 @@ jobs:
           # result's attachments (named as the test named them).
           docs="$(xcrun simctl get_app_container "$udid" qa.landscape.uitests.xctrunner data 2> /dev/null || true)/Documents"
           for f in "$docs"/*.png "$docs"/report.txt; do if test -s "$f"; then cp "$f" "$out/"; fi; done
-          # QA only, reverted after: the app's keyboard log, followed by the steps XCUITest noted.
-          appdocs="$(xcrun simctl get_app_container "$udid" app.alcyo.board data 2> /dev/null || true)/Documents"
-          if test -s "$appdocs/keyboard.log"; then head -c 1048576 "$appdocs/keyboard.log" > "$out/keyboard.log"; else echo "no keyboard.log from the app" > "$out/keyboard.log"; fi
-          if test -s "$out/report.txt"; then sed 's/^/xcuitest /' "$out/report.txt" >> "$out/keyboard.log"; fi
           if test -d "$work/QA.xcresult"; then
             xcrun xcresulttool export attachments --path "$work/QA.xcresult" --output-path "$work/attachments" > /dev/null 2>&1 || true
             python3 -I - "$work/attachments" "$out" <<'PY'
