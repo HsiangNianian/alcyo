@@ -19070,6 +19070,7 @@ mod tests {
     #[test]
     fn the_hand_sample_is_in_the_interface_language_in_either_hand() {
         use alcyo_board::glyphs::{Glyphs, Hand, HanziSource, Writing};
+        use crate::i18n::t;
         let words = |shouji: bool| {
             let chinese = if shouji { Hand::Shouji } else { Hand::Standard };
             let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { chinese, ..Writing::default() })).unwrap();
