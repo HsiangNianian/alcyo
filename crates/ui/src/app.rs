@@ -19724,8 +19724,9 @@ mod tests {
         assert!((big.x1 as f32 - beside.x) * beside.k <= 976.0 && beside.k > 0.8, "beside it, larger than above: {beside:?}");
 
         // Three lines, then five: the view of three, between the insets as before, keeps four edges but not the card.
-        let three = b(600.0, 240.0);
+        let three = b(600.0, 160.0);
         let was = fit_view(upright, insets, &three, card);
+        assert_eq!(was, fit_view(upright, insets, &three, None), "three lines are clear of the card, fitted as before");
         assert!(keeps(was, &three, upright, insets, card), "{was:?}");
         let grown = b(600.0, 400.0);
         assert!(keeps(was, &grown, upright, insets, None), "inside the insets, as follow had it");
