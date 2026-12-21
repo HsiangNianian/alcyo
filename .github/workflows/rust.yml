@@ -1,4 +1,4 @@
-# QA only (qa/desktop-keys, never merged): not the project's workflow. Run by hand for v1.0.0-rc.4 or v1.0.0:
+# QA only (qa/desktop-keys, never merged): not the project's workflow. Run by hand for v1.0.0-rc.4, v1.0.0 or v1.0.1:
 #   gh workflow run rust.yml --ref qa/desktop-keys -f tag=v1.0.0-rc.4
 #
 # On Windows Server 2022 alone, the released package is checked as below, and then its keys: with two made-up
@@ -29,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The released tag, v1.0.0-rc.4 or v1.0.0
+        description: The released tag, v1.0.0-rc.4, v1.0.0 or v1.0.1
         required: true
         type: string
 
@@ -67,8 +67,8 @@ jobs:
           fi
           # The keys checked here are those of 1.0.
           case "$TAG" in
-            v1.0.0-rc.4 | v1.0.0) ;;
-            *) echo "::error::this check is for v1.0.0-rc.4 or v1.0.0 only"; exit 1 ;;
+            v1.0.0-rc.4 | v1.0.0 | v1.0.1) ;;
+            *) echo "::error::this check is for v1.0.0-rc.4, v1.0.0 or v1.0.1 only"; exit 1 ;;
           esac
           version=${TAG#v}
           root="$RUNNER_TEMP/alcyo released qa"
