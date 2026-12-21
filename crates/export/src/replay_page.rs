@@ -471,7 +471,17 @@ mod tests {
     #[test]
     fn written_ink_lets_go_of_its_masks() {
         let player = TEMPLATE;
-        assert!(player.contains("shape.removeAttribute('mask'); clip.remove()"), "masks go once written");
+        assert!(player.contains("if (clip) { shape.removeAttribute('mask'); clip.remove() }"), "masks go once written");
+        // A font's character (no centre line) is put down whole at its turn: no mask is made for it, and once written
+        // nothing of its wait is left on it; with motion kept down it is there at once.
+        let (_, filled) = player.split_once("if (when && !piece[2] && !stroke[1]) {").expect("a font's character is written apart");
+        let (filled, _) = filled.split_once("} else if (when && !piece[2]) {").expect("before a stroke's mask");
+        assert!(!filled.contains("el('mask'") && !filled.contains("setAttribute('mask'") && !filled.contains("stroke[1]"), "no mask for it: {filled}");
+        assert!(filled.contains("shape.classList.add('f')") && filled.contains("masked.push([shape, null])"), "{filled}");
+        assert!(player.contains("else { shape.classList.remove('f'); shape.style.removeProperty('animation-delay') }"), "its wait goes once written");
+        assert!(player.contains(".f{animation:f 1ms step-end both}") && player.contains("@keyframes f{from{opacity:0}to{opacity:1}}"), "hidden until its turn, then whole");
+        assert!(player.contains(".f{animation:none}"), "at once with motion kept down");
+        assert!(player.contains("settling.delete(done); release(masked)"), "strokes and characters let go of together, once written");
         assert!(player.contains("const FRAME = 16") && player.contains("(natural * k) / lengths.length < FRAME"), "no mask for less than a frame");
         assert!(player.contains("pace(strokes.map((s) => s[2]), room, still.matches)"), "nor with motion kept down");
         assert!(player.contains("settleAll()\n      inkLayer.replaceChildren()"), "no timer left over");
