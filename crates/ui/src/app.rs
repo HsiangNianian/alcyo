@@ -12466,6 +12466,8 @@ impl Render for Workbench {
         if self.keyboard_watch.is_none() {
             self.keyboard_watch = crate::platform::watch_keyboard(window, cx);
         }
+        // Its stand-in, kept over the field it waits on.
+        crate::platform::keyboard_standby_follow(window);
         // A spoken "merge": asked now, over what is still circled.
         if let Some(ids) = self.join_asked.take().filter(|ids| *ids == self.ink.borrow().pointed) {
             self.open_join(ids, None, window, cx);

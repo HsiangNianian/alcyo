@@ -317,7 +317,17 @@ pub(super) fn keyboard(window: &Window) -> f32 {
             }
         });
     }
-    keyboard_shown(reported, guide, f32::from(crate::platform::safe_area(window).bottom))
+    keyboard_covers(crate::platform::keyboard_standing_by(window), reported, guide, f32::from(crate::platform::safe_area(window).bottom))
+}
+
+/// [`keyboard_shown`], or nothing while the keyboard, put away by the person, has a stand-in waiting on its field for
+/// the tap that brings it back (`standing_by`, platform.rs's KeyboardWatch): whatever UIKit has left then is not there.
+fn keyboard_covers(standing_by: bool, reported: f32, guide: Option<f32>, safe_bottom: f32) -> f32 {
+    if standing_by {
+        0.0
+    } else {
+        keyboard_shown(reported, guide, safe_bottom)
+    }
 }
 
 /// How long after the keyboard last changed the window is still drawn again: past the keyboard's own movement.
@@ -2913,7 +2923,7 @@ fn dashes(pb: &mut PathBuilder, points: &[Point<Pixels>]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{alert_room, compact_bottom, holds_words, keyboard_settling, keyboard_shown, lines_say, pages_said, says, sheet_detents, sheet_rest, welcome_band, welcome_clear_of, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, KEYBOARD_SETTLES, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
+    use super::{alert_room, compact_bottom, holds_words, keyboard_covers, keyboard_settling, keyboard_shown, lines_say, pages_said, says, sheet_detents, sheet_rest, welcome_band, welcome_clear_of, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, KEYBOARD_SETTLES, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
     use std::time::Duration;
 
     /// The iPad mini across (1133 x 744, the home indicator 20 deep): the keyboard up, as told and as guided; put away
@@ -2949,6 +2959,27 @@ mod tests {
         assert!(!keyboard_put_away(false, true, 744.0, 744.0), "hidden for another app or the background");
         assert!(!keyboard_put_away(true, true, 300.0, 744.0), "undocked to float over the view");
         assert!(keyboard_put_away(true, true, 1032.0, 1032.0) && keyboard_put_away(true, true, 1100.0, 1032.0), "the 13-inch, or a window shorter than the screen");
+    }
+
+    /// iPadOS 26.5 on the iPad mini across: put away by its hide key, the keyboard brings nothing back on a tap, so a
+    /// stand-in waits on the field. While it does, the frames UIKit leaves (185 told, the guide at 71) cover nothing and
+    /// the panel is back at its foot. The keyboard the tap asks for, most as high as the one put away and touched for,
+    /// hands the keys back to GPUI; the frame left over does not, nor does a keyboard nobody tapped for, which ends it.
+    #[test]
+    fn a_keyboard_put_away_waits_for_the_tap_that_brings_it_back() {
+        use crate::platform::{keyboard_put_away, keyboard_standby_shown, StandbyShown};
+        assert!(keyboard_put_away(true, true, 744.0, 744.0), "put away by its hide key");
+        assert_eq!(keyboard_covers(true, 185.0, Some(71.0), 20.0), 0.0, "waiting: nothing left over");
+        assert_eq!(keyboard_covers(true, 185.0, Some(20.0), 20.0), 0.0);
+        assert_eq!(744.0 - keyboard_covers(true, 185.0, Some(71.0), 20.0) - 10.0, 734.0, "the panel back at its foot");
+        assert_eq!(keyboard_standby_shown(false, 185.0, 428.0), StandbyShown::Wait, "the frame left over, untouched");
+        assert_eq!(keyboard_standby_shown(true, 185.0, 428.0), StandbyShown::Wait, "the frame left over, touched");
+        assert_eq!(keyboard_standby_shown(true, 428.0, 428.0), StandbyShown::HandBack, "the keyboard the tap asked for");
+        assert_eq!(keyboard_standby_shown(true, 360.0, 428.0), StandbyShown::HandBack, "with its bar hidden, say");
+        assert_eq!(keyboard_standby_shown(false, 428.0, 428.0), StandbyShown::End, "a keyboard nobody tapped for");
+        assert_eq!(keyboard_standby_shown(true, 428.0, 0.0), StandbyShown::Wait, "nothing known of the one put away");
+        assert_eq!(keyboard_covers(false, 428.0, Some(428.0), 20.0), 428.0, "handed back: shown again");
+        assert_eq!(keyboard_covers(false, 185.0, Some(71.0), 20.0), keyboard_shown(185.0, Some(71.0), 20.0), "not waiting: as before");
     }
 
     /// The window is drawn again while the keyboard changes and for a moment after, then no more.
