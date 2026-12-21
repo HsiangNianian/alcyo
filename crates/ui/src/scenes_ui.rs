@@ -128,6 +128,23 @@ pub(super) fn start(live: &mut Live, choices: &Choices) {
     }
 }
 
+/// A new meeting from a template takes the scene the template was offered in, `Some` on the welcome (General there being
+/// no scene), with that scene's people unless a count was said; offered where no scene is (`None`, the meetings page),
+/// the scene new meetings start in ([`start`]). Set before the template's topics are put on the board, which a scene
+/// is never started on afterwards (it has something in it), so that the model hears the scene from the first line.
+pub(super) fn start_from(live: &mut Live, choices: &Choices, offered_in: Option<Scene>) {
+    match offered_in {
+        None => start(live, choices),
+        Some(Scene::General) => {}
+        Some(scene) => {
+            live.set_scene(Some(scene.id()));
+            if live.participants().is_none() {
+                live.set_participants(choices.people(scene));
+            }
+        }
+    }
+}
+
 impl Workbench {
     pub(super) fn scene_choices(&self) -> Choices {
         Choices::read(&self.form.saved.scenes)
@@ -987,6 +1004,34 @@ mod tests {
         live.set_scene(Some("team"));
         start(&mut live, &c);
         assert_eq!(live.scene(), Some("team"));
+    }
+
+    /// A template chosen on the welcome starts its meeting in the scene it was offered in, with that scene's people, as
+    /// one from New meeting does: Education's with its four, whatever new meetings start in; General's in no scene, a
+    /// scene chosen before for new meetings notwithstanding. From the meetings page, where no scene offers it, the
+    /// scene new meetings start in. Nothing else is changed: the choices are only read.
+    #[test]
+    fn a_meeting_from_a_template_starts_in_the_scene_it_was_offered_in() {
+        let mut c = Choices::default();
+        c.default = Scene::Engineering;
+        let before = c.clone();
+        let mut live = fresh();
+        start_from(&mut live, &c, Some(Scene::Education));
+        assert_eq!((live.scene(), live.participants()), (Some("edu"), Some(4)));
+        let mut live = fresh();
+        start_from(&mut live, &c, Some(Scene::General));
+        assert_eq!((live.scene(), live.participants()), (None, None), "a General template is in no scene");
+        let mut live = fresh();
+        start_from(&mut live, &c, None);
+        assert_eq!(live.scene(), Some("eng"), "the meetings page: as New meeting");
+        assert_eq!(c, before);
+        // Its topics on the board after: still in the scene, as the model is told before the first line.
+        let mut live = fresh();
+        start_from(&mut live, &c, Some(Scene::Education));
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「概念」\nT 「例题」\nT 「作业」"));
+        live.change_board(g, serde_json::Value::Null);
+        assert_eq!((live.scene(), live.participants()), (Some("edu"), Some(4)));
     }
 
     /// At launch with no meeting to reopen (an empty one is never saved), the meeting on screen starts as New meeting's

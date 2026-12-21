@@ -14,7 +14,8 @@ use gpui_kit::{AnyElement, SharedString};
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Next {
     NewMeeting,
-    NewFrom(Vec<String>),
+    /// A template's topics, and the scene it was offered in.
+    NewFrom(Vec<String>, Option<alcyo_agent::scene::Scene>),
     Open(String),
     /// Closing the window, or quitting from the tray, the menu or the Dock: the app quits, saved.
     Quit,
@@ -103,7 +104,7 @@ impl Workbench {
     fn go_on(&mut self, next: Option<Next>, cx: &mut Context<Self>) {
         match next {
             Some(Next::NewMeeting) => self.new_meeting(cx),
-            Some(Next::NewFrom(topics)) => self.new_meeting_from(topics, cx),
+            Some(Next::NewFrom(topics, offered_in)) => self.new_meeting_from(topics, offered_in, cx),
             Some(Next::Open(id)) => self.open_meeting(&id, cx),
             Some(Next::Quit) => self.quit_app(cx),
             Some(Next::Import(choice)) => self.place_read_import(true, choice, cx),

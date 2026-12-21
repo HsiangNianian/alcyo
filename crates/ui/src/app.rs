@@ -7612,10 +7612,14 @@ impl Workbench {
         cx.notify();
     }
 
-    /// A new meeting with a template's topics already on the board, for the model to fill.
-    fn new_meeting_from(&mut self, topics: Vec<String>, cx: &mut Context<Self>) {
-        if self.leave_for(Some(tail_wait::Next::NewFrom(topics.clone()))) {
+    /// A new meeting with a template's topics already on the board, for the model to fill, in the scene the template
+    /// was offered in (`Some` on the welcome; `None` on the meetings page, where new meetings' scene is taken), set
+    /// before its topics are: on a board with something on it no scene is started (`show`), and the meeting from
+    /// Education's 新课 was in none, its people unsaid.
+    fn new_meeting_from(&mut self, topics: Vec<String>, offered_in: Option<alcyo_agent::scene::Scene>, cx: &mut Context<Self>) {
+        if self.leave_for(Some(tail_wait::Next::NewFrom(topics.clone(), offered_in))) {
             let mut live = Live::new();
+            scenes_ui::start_from(&mut live, &self.scene_choices(), offered_in);
             let ops: String = topics.iter().map(|t| format!("T 「{t}」\n")).collect();
             let mut graph = Graph::default();
             graph.apply(&parse_ops(&ops));
@@ -12563,7 +12567,7 @@ impl Workbench {
                                 .child(
                                     card
                                         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                                        .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(started.clone(), cx))),
+                                        .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(started.clone(), None, cx))),
                                 )
                                 // A template the user kept can be let go of, from its corner.
                                 .when_some(saved, |d, index| {
@@ -16159,7 +16163,7 @@ impl Workbench {
                         .max_w_full()
                         .map(welcome_button)
                         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                        .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(topics.clone(), cx)))
+                        .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(topics.clone(), Some(scene), cx)))
                 }))
             });
             let (cards_high, cards_low) = if cards_fit { (None, cards) } else { (cards, None) };
