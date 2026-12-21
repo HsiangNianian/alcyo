@@ -188,13 +188,19 @@ To switch, open **Settings › General › Board** on a computer, or **Settings 
 
 ### Handwriting
 
-Under the board's look, in the same place, a sample in the interface's language shows the board's hand as chosen. **East Asian scripts (漢 あ 한)** chooses how Alcyo writes Chinese, Japanese and Korean, and **Letters & numbers (Aa 123)** how it writes Latin letters and digits. When the interface is in Chinese, Japanese or Korean, East Asian scripts comes first. In every other language, Letters & numbers comes first. East Asian scripts offers these hands.
+Open **Settings › General** and scroll to the handwriting preview. It uses your app language. Choose **Letters & numbers (Aa 123)** for Latin letters and digits, or **East Asian scripts (漢 あ 한)** for Han characters, Japanese kana and Korean Hangul. The East Asian options appear first in Chinese, Japanese and Korean. They come in three kinds.
 
-- **Fonts** (built in): Zhi Mang Xing (志莽行书, a running hand), Yozai, LXGW WenKai and LXGW Marker Gothic, shown by these names outside Chinese. Each character is the font's own shape, with its weight and open spaces, and appears whole rather than stroke by stroke. Each card marks what the font has: Zhi Mang Xing 漢, Yozai and LXGW Marker Gothic 漢 あ, LXGW WenKai 漢 あ 한. Kana and Hangul are written in the chosen font where it has them.
+- **Fonts** (built in): Zhi Mang Xing (志莽行书, a running hand), Yozai, LXGW WenKai and LXGW Marker Gothic, shown by these names outside Chinese. Each character is the font's own shape, with its weight and open spaces, and appears whole rather than stroke by stroke. Each card marks what the font has: Zhi Mang Xing 漢, Yozai and LXGW Marker Gothic 漢 あ, LXGW WenKai 漢 あ 한. If the font has kana or Hangul, the board uses them too.
 - **Shouji** and **Standard**: pen strokes, written stroke by stroke.
 - **Fonts from this device**: 李国夫手写体, 神韵英子楷书, 青叶手写体, 华阳手写体 and 云烟体 can't be given away with Alcyo. They are named under **Import a font from this device…**, which takes one in if you have it, on a computer or the iPad; only the exact original file is accepted, and only those imported are offered as hands. It stays on this device only. A copy that was changed or damaged is shown as such and can be imported again.
 
-A new install writes in Zhi Mang Xing, and a choice made before (Standard or Shouji) is kept. Only a character the chosen hand lacks is written another way. A Chinese character the font lacks is written in Shouji's strokes, then Standard's. If neither has it, LXGW WenKai and then Yozai are tried, so a rare one such as the 𠮷 in some names can still be written. Kana the font lacks are written in the built-in kana strokes. Korean the font lacks, and all Korean with Shouji or Standard, is written in the built-in Korean strokes from Xiaolai. They cover 11,171 syllables, every one but 썏, which is written in LXGW WenKai. A character none of these has may still be left blank. Under **Letters & numbers**, Kalam and Patrick Hand change the Latin letters and digits they have. Russian and any other letters they lack keep the board's own strokes, which are also the default. Exports and sharing follow the board, and meetings are not changed. Sources and licenses are in [Fonts and credits](fonts-and-credits.md#handwriting-fonts).
+New installs start with Zhi Mang Xing. If you chose Standard or Shouji before, Alcyo keeps that choice.
+
+If the font doesn't have a character, Alcyo writes just that character another way. Chinese characters fall back to Shouji, then Standard, then LXGW WenKai and Yozai, so rare ones such as 𠮷 still appear. Kana and Korean fall back to the built-in strokes. A character none of these has may be left blank.
+
+**Letters & numbers** uses the board's own letters by default. Kalam and Patrick Hand restyle the Latin letters and digits they include. Cyrillic stays the same.
+
+Exports and sharing follow the board, and saved meetings don't change. Sources and licenses are in [Fonts and credits](fonts-and-credits.md#handwriting-fonts).
 
 If commands were spoken over a circle on the iPad in a meeting with kept audio, the export panel says so: an older recording may still contain those commands, so listen to a file with sound before you share it. The recording itself is left as it is.
 
@@ -213,7 +219,7 @@ In **Settings › Speech › Listen to**, choose where the sound comes from: the
 ## Languages
 
 - **Hearing:** Chinese, English and Japanese, each with its own voice pack; the Chinese pack also hears Cantonese, and English mixed in. On a Mac or an iPad, Apple's own recognizer covers the languages the device supports.
-- **The pen:** boards are written in Chinese, Japanese and English, and the pen also writes Korean, Russian and the accented letters of the other European languages. Chinese, Japanese and Korean follow **East Asian scripts** ([Handwriting](#handwriting)). By default Chinese characters are in a handwriting font, each appearing whole, and kana and Korean are written stroke by stroke. Shouji and Standard write Chinese stroke by stroke too. Latin letters and digits follow **Letters & numbers**, where Kalam or Patrick Hand changes the ones they have. Russian stays in the board's own strokes.
+- **The pen:** boards are written in Chinese, Japanese and English, and the pen also writes Korean, Russian and the accented letters of the other European languages. **East Asian scripts** sets the style for Chinese, Japanese and Korean, and **Letters & numbers** for Latin letters and digits ([Handwriting](#handwriting)). Cyrillic always uses the board's own strokes.
 - **The interface:** English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch, Português, Русский and Italiano. English unless you choose another in Settings, where it can also follow the system. Board labels and summaries follow the meeting's language. Translations live in [`crates/ui/i18n`](../crates/ui/i18n), one Fluent file per language.
 
 ## Shortcuts
