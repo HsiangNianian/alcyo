@@ -184,7 +184,7 @@ Exports always use marker on paper, whatever the window's theme, and follow the 
 
 A new install writes the board on plain white paper, everything Alcyo writes in black, and marks it with lines rather than colours: an underline where a highlight was, boxes and strikethrough as before. What you draw by hand (pen, highlighter, their colours), and pictures and pages, stay exactly as drawn. PNG, SVG, PDF, the GIF and videos, the replay page and sharing all follow it. Settings from before keep the colours.
 
-To switch, open **Settings › General › Board** on a computer, or **Settings › General** on the iPad, just under the appearance, and choose **White paper, black ink** or **Colours**. The board changes at once; your meetings, handwriting and preferences are not changed. In the dark theme the screen keeps a dark board with light ink either way, so it doesn't glare; exports, the replay page and sharing are still white paper and black ink. What you drew keeps the colours you chose.
+To switch, open **Settings › General › Board** on a computer, or **Settings › General** on the iPad, just under the appearance, and choose **White paper, black ink** or **Colours**. The board changes at once. Only this setting changes: your meetings, and the colours of what you drew by hand, are kept as they are. On screen in the dark theme the board stays dark with light writing, so it doesn't glare, and black ink (a black pen included) shows light there. Exports, the replay page and sharing follow your choice: white paper and black ink, or the board in its colours.
 
 ### Handwriting
 
