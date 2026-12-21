@@ -124,8 +124,25 @@ jobs:
           # An outline: the items under their topic by parent, with no edges.
           nodes = [{"id": "n1", "label": "周末读书会", "kind": "topic"}]
           nodes += [{"id": f"n{i}", "label": label, "kind": "item", "parent": "n1"} for i, label in [(2, "周六 14:00"), (3, "Reading Club 书架"), (4, "议程笔记")]]
+          # Rare characters, a boxed amount and a revision, all under one title; a short transcript beside it in which
+          # speaker B says the words of a note, then five such notes in a row and one long "moved" note.
+          box_nodes = [{"id": "n1", "label": "活动经费", "kind": "topic"},
+                       {"id": "n2", "label": "䶮龘𠮷", "kind": "item", "parent": "n1"},
+                       {"id": "n3", "label": "合计 $\\boxed{160}$ 元", "kind": "formula", "parent": "n1"},
+                       {"id": "n4", "label": "$\\revise{Gate A}{Gate B}$", "kind": "formula", "parent": "n1"}]
+          box_said = [("A", "活动经费先按茶点和场地两项算。"), ("B", "Started a new board"), ("A", "合计一百六十元，入口改到 Gate B。")]
+          box_lines = [{"id": f"L{i + 1}", "text": text, "page": 0, "at": t0 + i * 60000, "speaker": who, "ms": 900}
+                       for i, (who, text) in enumerate(box_said)]
+          def box_note(id, **args):
+              box_lines.append({"id": f"L{len(box_lines) + 1}", "text": id, "manual": True, "ms": 0, "page": 0, "note": {"id": id, "args": args}})
+          for _ in range(5):
+              box_note("note-new-board")
+          long = ("社区读书角活动经费核对：茶点、场地布置、打印讲义、小奖品与志愿者交通补贴，逐项记下金额和经手人；" * 8)[:320]
+          assert len(long) > 300
+          box_note("note-moved-to-new-board", t=long)
           for id, title, lines_, graph, more in [("20270101-140000-qard", "周末读书会", lines, {"nodes": nodes, "edges": [], "groups": [], "nextNode": 5, "nextGroup": 1}, {}),
-                                                  ("20270101-150000-qaem", "空白会议", [], {"nodes": [], "edges": [], "groups": [], "nextNode": 1, "nextGroup": 1}, {"scene": "edu"})]:
+                                                  ("20270101-150000-qaem", "空白会议", [], {"nodes": [], "edges": [], "groups": [], "nextNode": 1, "nextGroup": 1}, {"scene": "edu"}),
+                                                  ("20270101-160000-qabx", "活动经费", box_lines, {"nodes": box_nodes, "edges": [], "groups": [], "nextNode": 5, "nextGroup": 1}, {})]:
               meeting = {"version": 2, "id": id, "title": title, "createdAt": t0, "updatedAt": t0 + 600000, "lines": lines_, "graph": graph, "layout": None, "steps": [], **more}
               json.dump(meeting, open(f"{root}/meetings/v2/{id}.json", "w"), ensure_ascii=False)
           PY
@@ -155,6 +172,11 @@ jobs:
           # A font from the device chosen but never brought in: written in the default hand.
           seed light liguofu ""
           shoot hand-missing-local --open 20270101-140000-qard
+          # Rare characters, a boxed amount and notes folded: the default hand, light, in Chinese; Shouji, dark, in English.
+          seed light "" ""
+          shoot hand-box --open 20270101-160000-qabx
+          seed dark shouji "" en
+          shoot hand-box-shouji --open 20270101-160000-qabx
           ls -l qa-shots
       - uses: actions/upload-artifact@v4
         if: always()
