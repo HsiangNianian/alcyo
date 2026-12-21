@@ -81,6 +81,16 @@ struct Job {
     events: Receiver<voice::Event>,
     cancel: Arc<AtomicBool>,
     got: Got,
+    /// What it was started for: what was still to come then.
+    asked: Vec<Pack>,
+}
+
+/// Whether a download that ended left behind what it was for: a pack it was asked for (`asked`) or fetched that is
+/// still missing (`still`). Then it stops with Retry, rather than starting again every pump; even a download that
+/// planned nothing for what it was asked (24 s, 188 starts, no request). What was asked for while it went
+/// is not its own, and the next one fetches it.
+fn ended_short(asked: &[Pack], fetched: &[Pack], still: &[Pack]) -> bool {
+    still.iter().any(|p| asked.contains(p) || fetched.contains(p))
 }
 
 pub(super) struct Packs {
@@ -533,6 +543,7 @@ impl Workbench {
         let (places, prefer, stop) = (self.packs.places.clone(), self.packs.prefer.take(), cancel.clone());
         // What is on disk already counts from the first frame: a resumed download goes on from its bytes.
         let start = voice::on_disk(&todo, &places);
+        let asked = todo.clone();
         std::thread::spawn(move || {
             voice::fetch(&todo, &places, prefer, &stop, &mut |event| {
                 let _ = tx.send(event);
@@ -541,7 +552,7 @@ impl Workbench {
         alcyo_diag::event("voice_packs.download", serde_json::json!({ "packs": self.packs.to_fetch().iter().map(|p| p.id()).collect::<Vec<_>>() }));
         self.packs.failed = None;
         self.packs.paused = false;
-        self.packs.job = Some(Job { events, cancel, got: Got { checking: true, ..start } });
+        self.packs.job = Some(Job { events, cancel, got: Got { checking: true, ..start }, asked });
         self.packs.got = None;
     }
 
@@ -844,13 +855,14 @@ impl Workbench {
                     self.packs.got = self.packs.job.take().map(|j| j.got);
                 }
                 voice::Event::Done => {
+                    let asked = self.packs.job.as_ref().map(|j| j.asked.clone()).unwrap_or_default();
                     self.packs.got = self.packs.job.take().map(|j| j.got);
                     self.packs.refresh();
                     // Done, and still not all here (a file that is not what the catalogue says): stopped, with
                     // Retry, rather than starting again at once, and again, every pump.
                     // Packs asked for while it went are fetched by the next one, as ever.
                     let fetched: Vec<Pack> = self.packs.got.as_ref().map(|g| g.packs.iter().map(|(p, ..)| *p).collect()).unwrap_or_default();
-                    if self.packs.to_fetch().iter().any(|p| fetched.contains(p)) {
+                    if ended_short(&asked, &fetched, &self.packs.to_fetch()) {
                         self.packs.failed = Some("the download ended with packs still missing".into());
                     }
                     self.packs.ready_at = Some(Instant::now());
@@ -1999,6 +2011,18 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A download that ended with what it was for still missing stops, with Retry: one asked for live captions
+    /// that planned nothing (Chinese here, 24 s and 188 starts), or one that fetched a pack and left it short.
+    /// What was asked for while it went is the next one's, and a download that brought everything is done.
+    #[test]
+    fn a_download_that_ended_short_stops_and_one_asked_for_meanwhile_still_comes() {
+        assert!(ended_short(&[Pack::Live], &[], &[Pack::Live]), "planned nothing: stopped, not started every frame");
+        assert!(ended_short(&[Pack::Zh], &[Pack::Zh], &[Pack::Zh]), "fetched and still short");
+        assert!(!ended_short(&[Pack::Zh], &[Pack::Zh], &[Pack::En]), "English, asked for meanwhile, comes next");
+        assert!(!ended_short(&[Pack::Live], &[Pack::Live], &[]), "all here: done");
+        assert!(!ended_short(&[], &[], &[]));
+    }
 
     /// The iPad with no pack chosen (a cold start, the model page done, a new meeting, the red listen button): the note
     /// says none is chosen, and tapping it, Not now or Choose never says "Voice packs ready" of nothing. Tapped itself

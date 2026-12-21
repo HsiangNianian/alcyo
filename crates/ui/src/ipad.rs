@@ -400,6 +400,54 @@ pub(super) fn welcome_band(h: f32, insets_top: f32, insets_bottom: f32, status_b
     WelcomeBand { top, bottom, keys: room >= WELCOME_KEYS_FROM, drop: room >= WELCOME_DROP_FROM }
 }
 
+/// The welcome kept above a floating transcript panel while at least this much height is left there; under it, beside
+/// the panel if that leaves [`WELCOME_BESIDE_LEAST`]; else above it all the same, to scroll.
+pub(super) const WELCOME_ABOVE_LEAST: f32 = 320.0;
+pub(super) const WELCOME_BESIDE_LEAST: f32 = 320.0;
+
+/// Where the welcome is laid on the iPad: its room from each side, `[left, top, right, bottom]` in a `w` x `h` window,
+/// kept clear of `panel`, a transcript card floating low on the board that the board's own insets leave to it (it may
+/// be moved off). Its tops and sides as they were when the panel is elsewhere; above it when that leaves enough
+/// height (744 x 1133 with the panel out, padtouch21b-portraitwait.png, laid the templates under it), else beside it.
+pub(super) fn welcome_clear_of(w: f32, h: f32, place: [f32; 4], panel: Option<rail::Rect>) -> [f32; 4] {
+    let [left, top, right, bottom] = place;
+    let Some(panel) = panel else { return place };
+    let band = rail::Rect::new(left, top, (w - left - right).max(0.0), (h - top - bottom).max(0.0));
+    if !band.overlaps(&panel) {
+        return place;
+    }
+    let above = [left, top, right, bottom.max(h - panel.y + BOARD_MARGIN)];
+    let beside = if panel.centre().0 >= w / 2.0 {
+        [left, top, right.max(w - panel.x + BOARD_MARGIN), bottom]
+    } else {
+        [left.max(panel.right() + BOARD_MARGIN), top, right, bottom]
+    };
+    if h - above[1] - above[3] >= WELCOME_ABOVE_LEAST || w - beside[0] - beside[2] < WELCOME_BESIDE_LEAST {
+        above
+    } else {
+        beside
+    }
+}
+
+/// Where the empty board's welcome is on the iPad, as it is laid and as its width is worked out (one, so the cards
+/// sized for it fit in it: three sized for the room inside the insets ran two and one in the narrower band they were
+/// laid in, 744 x 1133, padtouch21b-pwide.png).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct WelcomePlace {
+    pub(super) left: f32,
+    pub(super) right: f32,
+    pub(super) band: WelcomeBand,
+}
+
+impl WelcomePlace {
+    pub(super) fn width(&self, w: f32) -> f32 {
+        (w - self.left - self.right).max(0.0)
+    }
+    pub(super) fn height(&self, h: f32) -> f32 {
+        (h - self.band.top - self.band.bottom).max(0.0)
+    }
+}
+
 /// The room an alert has, its card centred in it: the veil under it still dims the whole screen, but the card keeps
 /// out of the keyboard and the safe area, as narrow and as short as it must, its words scrolling in it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -678,6 +726,31 @@ impl Workbench {
             }
             _ => (0.0, 0.0, 0.0),
         }
+    }
+
+    /// A transcript card floating low on a wide or upright board: what the board's insets leave to it
+    /// (`ipad_panel_room`), and the welcome keeps clear of.
+    fn ipad_floating_panel(&self, f: &Frame) -> Option<rail::Rect> {
+        if matches!(f.mode, Mode::Compact { .. }) {
+            return None;
+        }
+        let (s, l) = self.ipad_panels_now()?;
+        if s.folded {
+            return None;
+        }
+        let r = panels::panel_rect(s, &l.panel);
+        (l.panel.mode == panels::Mode::Float && r.y >= f.h / 2.0).then_some(r)
+    }
+
+    /// Where the empty board's welcome is laid: between what floats over the board's top and bottom, centred on the
+    /// board as seen, and clear of a floating transcript card.
+    pub(super) fn ipad_welcome_place(&self, window: &Window, status_bottom: Option<f32>) -> WelcomePlace {
+        let f = Frame::of(window);
+        let [_, top, _, bottom] = self.ipad_insets(window);
+        let (left, right) = self.ipad_centred_band(&f);
+        let first = welcome_band(f.h, top, bottom, status_bottom);
+        let [left, top, right, bottom] = welcome_clear_of(f.w, f.h, [left, first.top, right, first.bottom], self.ipad_floating_panel(&f));
+        WelcomePlace { left, right, band: welcome_band(f.h, top, bottom, status_bottom) }
     }
 
     /// What floats over each side of the board on the iPad, for the board to fit between.
@@ -1586,9 +1659,8 @@ impl Workbench {
             .child(div().absolute().inset_0().child(ground))
             // Between what floats over the board's top and its bottom, not under them; it scrolls there when it must.
             .when_some(welcome, |d, welcome| {
-                let [_, top, _, bottom] = self.ipad_insets(window);
-                let band = welcome_band(f.h, top, bottom, status_bottom);
-                d.child(div().absolute().top(px(band.top)).bottom(px(band.bottom)).left(px(left_room)).right(px(right_room)).child(welcome))
+                let place = self.ipad_welcome_place(window, status_bottom);
+                d.child(div().absolute().top(px(place.band.top)).bottom(px(place.band.bottom)).left(px(place.left)).right(px(place.right)).child(welcome))
             })
             .when_some(tray, |d, tray| d.child(tray))
             .when_some(minimap.filter(|_| map_shown).and_then(|map| self.ipad_map(map, cx)), |d, map| d.child(map))
@@ -2739,8 +2811,32 @@ fn dashes(pb: &mut PathBuilder, points: &[Point<Pixels>]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{alert_room, compact_bottom, holds_words, lines_say, pages_said, says, sheet_detents, sheet_rest, welcome_band, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
+    use super::{alert_room, compact_bottom, holds_words, lines_say, pages_said, says, sheet_detents, sheet_rest, welcome_band, welcome_clear_of, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
     use std::time::Duration;
+
+    /// A transcript card floating low on the board is kept clear of: above it while that leaves room, else beside it.
+    #[test]
+    fn the_welcome_keeps_clear_of_a_transcript_card_floating_low_on_the_board() {
+        use super::rail::Rect;
+        let place = [80.0, 114.0, 80.0, 110.0];
+        // 744 x 1133 upright, the transcript card out at the bottom right (padtouch21b-portraitwait.png): above it.
+        let card = Rect::new(427.0, 632.0, 298.0, 396.0);
+        let [l, t, r, b] = welcome_clear_of(744.0, 1133.0, place, Some(card));
+        assert_eq!((l, t, r), (80.0, 114.0, 80.0));
+        assert!(1133.0 - b <= card.y, "its foot is over the card's top: {b}");
+        assert!(1133.0 - t - b >= super::WELCOME_ABOVE_LEAST);
+        // Moved off the band, or none: as it was.
+        assert_eq!(welcome_clear_of(744.0, 1133.0, place, Some(Rect::new(700.0, 900.0, 40.0, 40.0))), place);
+        assert_eq!(welcome_clear_of(744.0, 1133.0, place, None), place);
+        // Tall on a short board: too little above, so beside it, on the side away from it.
+        let tall = Rect::new(560.0, 300.0, 420.0, 400.0);
+        let [l, _, r, b] = welcome_clear_of(1000.0, 744.0, place, Some(tall));
+        assert_eq!((l, b), (80.0, 110.0));
+        assert!(1000.0 - r <= tall.x, "its right edge is left of the card: {r}");
+        let on_left = Rect::new(20.0, 300.0, 420.0, 400.0);
+        let [l, ..] = welcome_clear_of(1000.0, 744.0, place, Some(on_left));
+        assert!(l >= on_left.right());
+    }
 
     /// The empty board's welcome keeps below the bars and the status pill and above the dock or the transcript's sheet,
     /// never with less than no room; it leaves out the shortcuts first, then the line about dropping a file.
