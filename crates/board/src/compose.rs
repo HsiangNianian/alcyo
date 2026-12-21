@@ -501,13 +501,20 @@ impl Canvas<'_> {
                 hand: false,
             })
             .collect();
-        // The position is in the key: ink that has to move is redrawn in its new place.
+        // The position is in the key: ink that has to move is redrawn in its new place. So is how far its strokes'
+        // ends reach, read from each stroke's ends alone: a flow box drawn wider or narrower from the same corner (its
+        // words written longer, or that undone), or an arrow from the same start to another end, is new ink, not the
+        // old kept under the old key. The seed stays: the same wobble, and what the ink belongs to.
         let at = lines
             .first()
             .and_then(|l| l.points.first())
             .copied()
             .unwrap_or([0.0, 0.0]);
-        let full = format!("{key}@{:.0},{:.0}", at[0], at[1]);
+        let mut reach = [at[0], at[1], at[0], at[1]];
+        for p in lines.iter().flat_map(|l| [l.points.first(), l.points.last()]).flatten() {
+            reach = [reach[0].min(p[0]), reach[1].min(p[1]), reach[2].max(p[0]), reach[3].max(p[1])];
+        }
+        let full = format!("{key}@{:.0},{:.0}~{:.0},{:.0},{:.0},{:.0}", at[0], at[1], reach[0], reach[1], reach[2], reach[3]);
         self.pieces.push(Piece {
             key: full,
             seed: key,
@@ -1690,6 +1697,38 @@ mod tests {
         assert_eq!(hand(&mono).iter().map(|l| l.0).collect::<Vec<_>>(), [0xe0_31_31, 0xff_e0_66, 0x2f_9e_44], "the red pen, the yellow highlighter and a green, as drawn");
         // Nothing is lost: the highlight is still a piece of its own, now a line under the words.
         assert_eq!(mono.len(), colour.len());
+    }
+
+    /// A flow box drawn again from the same corner, wider (its step rewritten longer by hand, 224 to 326) or narrower
+    /// again (that undone), and an arrow from the same start to another end, are new pieces with new keys: under the
+    /// old key the board kept the old ink, too narrow for the words. The same shape keeps its key, and every one its
+    /// seed, which gives its wobble and ties it to what it is drawn for.
+    #[test]
+    fn a_shape_from_the_same_start_that_reaches_elsewhere_is_new_ink() {
+        let plain = |v: Vec<Vec<Pt>>| v.into_iter().map(|s| (s, WEIGHT)).collect::<Vec<_>>();
+        let mut glyphs = Glyphs::load(crate::glyphs::HanziSource::Directory(Default::default())).unwrap();
+        let mut c = Canvas { glyphs: &mut glyphs, pieces: vec![] };
+        let mut drawn = |seed: &str, shapes: Vec<Vec<Pt>>| {
+            c.add(seed.to_string(), INK, 1.0, false, plain(shapes), 2.0);
+            let p = c.pieces.pop().unwrap();
+            (p.key, p.seed, p.lines[0].points[0])
+        };
+        let boxed = |w: f32| rough_box(24.0, 108.0, w - 8.0, 56.0, &mut Rng::new("n12"));
+        let (narrow, wide, undone) = (drawn("n12|box", boxed(224.0)), drawn("n12|box", boxed(326.0)), drawn("n12|box", boxed(224.0)));
+        assert_eq!(narrow.2, wide.2, "the same corner");
+        assert_ne!(narrow.0, wide.0, "wider is new ink");
+        assert_eq!(narrow, undone, "back as it was: the key it had");
+        assert_eq!((narrow.1.as_str(), wide.1.as_str()), ("n12|box", "n12|box"));
+        let taller = drawn("n12|box", rough_box(24.0, 108.0, 216.0, 90.0, &mut Rng::new("n12")));
+        assert_ne!(narrow.0, taller.0, "taller is new ink");
+        let arrowed = |to: Pt| arrow(&[[20.0, 40.0], [60.0, 40.0], to], &mut Rng::new("n3>n12"));
+        let (one, other, again) = (drawn("n3>n12", arrowed([120.0, 40.0])), drawn("n3>n12", arrowed([90.0, 130.0])), drawn("n3>n12", arrowed([120.0, 40.0])));
+        assert_eq!(one.2, other.2, "the same start");
+        assert_ne!(one.0, other.0, "to another end is new ink");
+        assert_eq!(one, again);
+        assert_eq!(other.1, "n3>n12");
+        // What the UI slides by, its seed, is still what comes before the last '@'.
+        assert_eq!(wide.0.rsplit_once('@').map(|(seed, _)| seed), Some("n12|box"));
     }
 
     fn checkout_glyphs() -> Glyphs {
