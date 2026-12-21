@@ -380,6 +380,26 @@ jobs:
                           // Still, then 5 s more: where the panel rests once the keyboard has gone.
                           Thread.sleep(forTimeInterval: 5)
                           shot("mini-rested")
+                          // A second time, the app still open: the same field tapped, the keyboard waited for, a z
+                          // typed, the keyboard put away again. Only noted: what is required above stands alone.
+                          say("keyboards after mini-rested: \(app.keyboards.count)")
+                          tap(app, 976, 695)
+                          let back = app.keyboards.element.waitForExistence(timeout: 10)
+                          say("keyboards after tapping the field again: \(app.keyboards.count)")
+                          shot("mini-reopened")
+                          say("keyboards after mini-reopened: \(app.keyboards.count)")
+                          if back {
+                              typeOnKeyboard(app, "z")
+                              shot("mini-edited")
+                              say("keyboards after mini-edited: \(app.keyboards.count)")
+                              let again = app.keyboards.element.frame
+                              say("mini keyboard again: \(again.minX), \(again.minY), \(again.width) x \(again.height)")
+                              tap(app, again.maxX - 50, again.maxY - 25)
+                              shot("mini-closed")
+                              say("keyboards after mini-closed: \(app.keyboards.count)")
+                          } else {
+                              say("no keyboard the second time: nothing typed")
+                          }
                       } else {
                           XCTFail("no keyboard in the line's field across: nothing typed")
                       }
