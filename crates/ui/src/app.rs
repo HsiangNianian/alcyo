@@ -3462,6 +3462,8 @@ struct Workbench {
     /// The empty board's headline in the board's pen, for the words it was written for: its strokes, size and
     /// when the pen began.
     welcome_line: Option<(String, Vec<Inked>, f32, f32, Instant)>,
+    /// On an iPad whose welcome has no room for its template cards whole, whether its button has them shown.
+    welcome_templates_open: bool,
     /// A few words in the board's hand for Settings: the hand they were written in, their strokes, how wide
     /// and tall they are, and when the writing began, so a new hand writes them out again.
     hand_sample: Option<((f32, Writing, &'static str), Vec<Inked>, f32, f32, Instant)>,
@@ -11956,6 +11958,47 @@ fn welcome_columns(width: f32, cards: usize) -> usize {
     per_row
 }
 
+/// How wide each of `per_row` template cards is in a welcome `width` wide: whole points, with one to spare, so a row
+/// never overruns the width it was worked out for and wraps (two and one at 548.3, 744 x 1133).
+fn welcome_card_w(width: f32, per_row: usize) -> f32 {
+    let per = per_row.max(1) as f32;
+    ((width - 1.0 - (per - 1.0) * 8.0) / per).floor().max(0.0)
+}
+
+/// How tall a template card on the welcome is laid.
+const WELCOME_CARD_H: f32 = 94.0;
+
+/// Roughly how tall the empty board's welcome is laid, `width` wide, with the line on how to begin (`keys`), the voice
+/// packs, the scenes and `rows` of template cards: as drawn on the iPad, 599 with all and two rows at 744 x 1133
+/// (padtouch21b-pwide.png), 458 at 1133 x 744 without the line on how to begin (padtouch21b-short.png). Its lines of
+/// words are taken to wrap in two where it is narrow.
+fn welcome_height(width: f32, keys: bool, pack: bool, scene: bool, rows: usize) -> f32 {
+    use theme::space::{L, M, S, XL, XXL};
+    let line = |h: f32| if width < 420.0 { 2.0 * h } else { h };
+    let mut high = 2.0 * L + 44.0 + M + line(21.0);
+    if keys {
+        high += XL + line(18.0);
+    }
+    if pack {
+        high += M + 12.0 + S + line(18.0) + S + 20.0;
+    }
+    if scene {
+        high += XXL + 16.0 + M + 30.0 + S + line(18.0);
+    }
+    if rows > 0 {
+        high += XL + 16.0 + L + rows as f32 * WELCOME_CARD_H + (rows - 1) as f32 * 8.0;
+    }
+    high
+}
+
+/// Whether the welcome's template cards fit whole on the first screen of a welcome `room` tall, with some to spare
+/// for words that wrap where [`welcome_height`] does not think they do. Where they do not (600 x 956 and 508 x 744
+/// with the transcript's sheet, 844 x 638 turned, padtouch21b-split, -tiny, -land.png: half a card at the foot), a
+/// button under the headline shows them there instead.
+fn welcome_cards_fit(room: f32, width: f32, keys: bool, pack: bool, scene: bool, rows: usize) -> bool {
+    welcome_height(width, keys, pack, scene, rows) + 24.0 <= room
+}
+
 /// How many template cards a row of the column holds: as many as fit at [`TEMPLATE_CARD_MIN`], one to four, and one
 /// fewer when that would leave a card alone on the last row (five in fours), so the rows look even.
 fn template_columns(column: f32, cards: usize) -> usize {
@@ -15914,6 +15957,7 @@ impl Workbench {
         // The scene this meeting is in, chosen above the templates, which are then the scene's own (#389).
         // Only before the meeting starts: once listening, its scene is kept (TestFlight 0.36.0, item 5).
         let scene_row = (blank && self.open_import().is_none() && self.store.is_some() && !self.pipeline.listening()).then(|| self.scene_welcome(cx));
+        let has_scene_row = scene_row.is_some();
         let scene = self.meeting_scene();
         // Said before the listen button is pressed rather than after, when listening would only be refused.
         let needs_pack = self.packs_missing();
@@ -15923,12 +15967,14 @@ impl Workbench {
         let pack_words = ipad || (board_w * 0.92).min(WELCOME_W) >= 220.;
         // On the iPad, what fits the band it is laid in (ipad.rs): short, the shortcuts go first, then the drop line.
         // The iPad says how to begin by touch, not with keys, and leaves out dropping a file: neither is how it is used.
-        let (keys_row, drop_row, welcome_room) = if ipad {
-            let [left, top, right, bottom] = self.ipad_insets(window);
-            let band = ipad::welcome_band(f32::from(window.viewport_size().height), top, bottom, None);
-            (band.keys, band.drop && !ipad, f32::from(window.viewport_size().width) - left - right)
+        // Its width and height are those of the band it is laid in (ipad.rs), clear of a transcript card floating
+        // over the board.
+        let (keys_row, drop_row, welcome_room, welcome_high) = if ipad {
+            let place = self.ipad_welcome_place(window, None);
+            let size = window.viewport_size();
+            (place.band.keys, false, place.width(f32::from(size.width)), Some(place.height(f32::from(size.height))))
         } else {
-            (true, true, board_w)
+            (true, true, board_w, None)
         };
         // The welcome's own width, as it is laid (at most 92% of the board), for its template cards to fill rows.
         let welcome_w = (welcome_room * 0.92).min(WELCOME_W).max(0.);
@@ -15956,8 +16002,50 @@ impl Workbench {
             };
             let dot = || div().size(px(3.)).rounded_full().bg(rgb(pal().line));
             // Rows of three, or two when that leaves no card alone on its row; fewer where the welcome is narrower.
-            let per_row = welcome_columns(welcome_w, starts.len()) as f32;
-            let card_w = ((welcome_w - (per_row - 1.0) * 8.0) / per_row).floor();
+            let per_row = welcome_columns(welcome_w, starts.len());
+            let card_w = welcome_card_w(welcome_w, per_row);
+            // The cards where they fit whole on the first screen. On an iPad too short for them, a button under the
+            // headline instead, which shows them under it: never half a card at the foot, the rest out of sight.
+            let count = starts.len();
+            let offered = self.store.is_some() && count > 0;
+            let cards_fit = welcome_high.is_none_or(|room| welcome_cards_fit(room, welcome_w, keys_row, needs_pack, has_scene_row, count.div_ceil(per_row)));
+            let open = self.welcome_templates_open;
+            let cards = (offered && (cards_fit || open)).then(|| {
+                div().mt(px(theme::space::L)).w_full().flex().flex_wrap().justify_center().gap(px(8.)).children(starts.into_iter().enumerate().map(|(i, (name, topics))| {
+                    let tip = topics.join(" · ");
+                    template_card(("start-from", i), name, &topics, card_w)
+                        .max_w_full()
+                        .map(|d| welcome_button(d, ipad))
+                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                        .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(topics.clone(), cx)))
+                }))
+            });
+            let (cards_high, cards_low) = if cards_fit { (None, cards) } else { (cards, None) };
+            let templates_button = (offered && !cards_fit).then(|| {
+                div()
+                    .id("welcome-templates")
+                    .map(|d| welcome_button(d, ipad))
+                    .mt(px(theme::space::L))
+                    .min_h(px(44.))
+                    .px(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(theme::space::S))
+                    .rounded(px(3.))
+                    .border_1()
+                    .border_color(rgb(pal().line))
+                    .bg(rgb(pal().raised))
+                    .cursor_pointer()
+                    .text_ui()
+                    .text_color(rgb(pal().text))
+                    .child(if open { t("fewer-templates") } else { t("start-from-a-template") })
+                    .when(!open, |d| d.child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(count.to_string())))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.welcome_templates_open = !this.welcome_templates_open;
+                        cx.notify();
+                    }))
+            });
             let rule = || div().flex_1().h(px(1.)).bg(rgb(pal().line));
             // On the desktop it keeps above the tools along the bottom: on a short board (1024 x 700, small.png) the
             // templates ran under them and the headline off the top. It is centred while it fits (the auto margins)
@@ -16016,6 +16104,8 @@ impl Workbench {
                         (None, None) => d.child(div().text_page().child(headline)),
                     })
                     .child(div().mt(px(theme::space::M)).max_w(px(400.)).text_ui().line_height(px(21.)).text_color(rgb(pal().muted)).child(t("flows-notes-decisions-and-to")))
+                    .when_some(templates_button, |d, button| d.child(button))
+                    .when_some(cards_high, |d, cards| d.child(cards))
                     .when(keys_row && ipad, |d| d.child(div().mt(px(theme::space::XL)).max_w(px(400.)).text_small().text_color(rgb(pal().muted)).child(t("ipad-welcome-touch"))))
                     .when(keys_row && !ipad, |d| d.child(
                         div()
@@ -16063,7 +16153,7 @@ impl Workbench {
                         )
                     })
                     .when_some(scene_row, |d, row| d.child(row))
-                    .when(self.store.is_some() && !starts.is_empty(), |d| {
+                    .when_some(cards_low, |d, cards| {
                         d.child(
                             div()
                                 .mt(px(theme::space::XL))
@@ -16075,16 +16165,7 @@ impl Workbench {
                                 .child(div().min_w_0().text_center().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(t("or-start-from-a-template")))
                                 .child(rule()),
                         )
-                        .child(
-                            div().mt(px(theme::space::L)).w_full().flex().flex_wrap().justify_center().gap(px(8.)).children(starts.into_iter().enumerate().map(|(i, (name, topics))| {
-                                let tip = topics.join(" · ");
-                                template_card(("start-from", i), name, &topics, card_w)
-                                    .max_w_full()
-                                    .map(|d| welcome_button(d, ipad))
-                                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                                    .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(topics.clone(), cx)))
-                            })),
-                        )
+                        .child(cards)
                     })
                     .when(drop_row, |d| d.child(
                         div()
@@ -17275,6 +17356,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     trail: None,
                     keeping: None,
                     welcome_line: None,
+                    welcome_templates_open: false,
                     hand_sample: None,
                     formula_under: None,
                     note_under: None,
@@ -17916,6 +17998,39 @@ mod tests {
             let per = welcome_columns(w, n) as f32;
             assert!(per == 1.0 || (w - (per - 1.0) * 8.0) / per >= 150.0, "{w} {n}");
         }
+        // 744 x 1133 upright: the band it is laid in, 596.0 wide, makes it 548.32; its cards were sized for 550 and
+        // ran two and one (padtouch21b-pwide.png). Cards sized for the width laid always fit a row of them in it.
+        assert_eq!(welcome_columns(548.32, 3), 3);
+        let mut w = 120.0_f32;
+        while w <= WELCOME_W {
+            for n in 1..=6 {
+                let per = welcome_columns(w, n);
+                let card = super::welcome_card_w(w, per);
+                assert!(per as f32 * card + (per as f32 - 1.0) * 8.0 <= w - 0.5, "{w} {n}: {per} of {card}");
+            }
+            w += 0.13;
+        }
+    }
+
+    /// The template cards show on the welcome where they fit whole on the first screen, and give way to a button under
+    /// the headline where they would be cut: as measured on the iPad (padtouch21b-*.png), the band's room each time.
+    #[test]
+    fn the_welcome_s_templates_are_never_half_a_card_at_its_foot() {
+        use super::{welcome_cards_fit, welcome_height, WELCOME_W};
+        // As drawn: 599 and 458 tall.
+        assert!((welcome_height(WELCOME_W * 0.92, true, true, true, 2) - 599.0).abs() < 12.0);
+        assert!((welcome_height(WELCOME_W, false, true, true, 1) - 458.0).abs() < 12.0);
+        // 1376 x 1032 and 1133 x 744 turned: the three in a row, as before.
+        assert!(welcome_cards_fit(808.0, WELCOME_W, true, true, true, 1));
+        assert!(welcome_cards_fit(520.0, WELCOME_W, false, true, true, 1));
+        // 744 x 1133 with the transcript card out: above it, still a row of three.
+        assert!(welcome_cards_fit(510.0, 548.0, false, true, true, 1));
+        // 844 x 638 turned, 600 x 956 and 508 x 744 with the sheet: the button instead.
+        assert!(!welcome_cards_fit(355.0, WELCOME_W, false, true, true, 1));
+        assert!(!welcome_cards_fit(350.0, 524.0, false, true, true, 1));
+        assert!(!welcome_cards_fit(235.0, 438.0, false, true, true, 1));
+        // A narrow welcome's words wrap: taller.
+        assert!(welcome_height(380.0, false, true, true, 1) > welcome_height(WELCOME_W, false, true, true, 1));
     }
 
     /// Notes of one kind in a row (five "Started a new board") show as the first, saying how many more; a line taken out
