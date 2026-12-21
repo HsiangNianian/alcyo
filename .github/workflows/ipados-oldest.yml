@@ -284,6 +284,12 @@ jobs:
           final class Landscape: XCTestCase {
               let base = ["--llm", "http://127.0.0.1:1"]
               var lines: [String] = []
+              // QA only, reverted after: the comparison run's own shots, report and app log (testMiniWillHide).
+              var prefix = ""
+              var reportName = "report.txt"
+              var keyboardLog = "1"
+              /// The wall clock, to line the steps up with the app's keyboard log (its @ times).
+              var now: String { String(format: "@%.3f", Date().timeIntervalSince1970) }
               /// The test runner's own Documents, in its container on the simulator: taken from there after the run.
               var out: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
 
@@ -304,21 +310,24 @@ jobs:
               func shot(_ name: String) {
                   still()
                   let screen = XCUIScreen.main.screenshot()
-                  try? screen.pngRepresentation.write(to: out.appendingPathComponent("\(name).png"))
+                  try? screen.pngRepresentation.write(to: out.appendingPathComponent("\(prefix)\(name).png"))
                   let kept = XCTAttachment(screenshot: screen)
-                  kept.name = name
+                  kept.name = prefix + name
                   kept.lifetime = .keepAlways
                   add(kept)
               }
 
               func say(_ line: String) {
                   lines.append(line)
-                  try? (lines.joined(separator: "\n") + "\n").write(to: out.appendingPathComponent("report.txt"), atomically: true, encoding: .utf8)
+                  try? (lines.joined(separator: "\n") + "\n").write(to: out.appendingPathComponent(reportName), atomically: true, encoding: .utf8)
               }
 
               func open(_ app: XCUIApplication, _ args: [String], _ turn: UIDeviceOrientation = .landscapeRight) {
                   app.terminate()
                   app.launchArguments = base + args
+                  // QA only, reverted after: the app logs the keyboard to its Documents (keyboard.log, or
+                  // keyboard-willhide.log for the comparison, which also lets the field go on WillHide).
+                  app.launchEnvironment["ALCYO_KEYBOARD_LOG"] = keyboardLog
                   app.launch()
                   XCUIDevice.shared.orientation = turn
                   // Past the launch screen and the turn before anything is looked at (01 was the launch screen).
@@ -357,6 +366,20 @@ jobs:
                   }
               }
 
+              /// QA only, reverted after: after testLandscape, the same mini run again with the app letting the field
+              /// go on UIKeyboardWillHide rather than DidHide (ALCYO_KEYBOARD_LOG=willhide), its shots willhide-…, its
+              /// report report-willhide.txt and its log keyboard-willhide.log. A comparison: its failures are noted as
+              /// expected, so what decides the run is testLandscape alone.
+              func testMiniWillHide() {
+                  guard mini else { return }
+                  prefix = "willhide-"
+                  reportName = "report-willhide.txt"
+                  keyboardLog = "willhide"
+                  XCTExpectFailure("the WillHide comparison, noted only", strict: false) {
+                      testLandscape()
+                  }
+              }
+
               func testLandscape() {
                   continueAfterFailure = true
                   let app = XCUIApplication(bundleIdentifier: "app.alcyo.board")
@@ -375,6 +398,7 @@ jobs:
                           shot("mini-entered")
                           let keys = app.keyboards.element.frame
                           say("mini keyboard: \(keys.minX), \(keys.minY), \(keys.width) x \(keys.height)")
+                          say("first hide key tapped \(now)")
                           tap(app, keys.maxX - 50, keys.maxY - 25)
                           shot("mini-dismissed")
                           // Still, then 5 s more: where the panel rests once the keyboard has gone.
@@ -383,11 +407,28 @@ jobs:
                           // A second time, the app still open: the same field tapped, the keyboard waited for, a z
                           // typed, the keyboard put away again and waited for to go. Required, as the first time.
                           say("keyboards after mini-rested: \(app.keyboards.count)")
+                          say("field tapped again \(now)")
                           tap(app, 976, 695)
                           let back = app.keyboards.element.waitForExistence(timeout: 10)
                           say("keyboards after tapping the field again: \(app.keyboards.count)")
                           shot("mini-reopened")
                           say("keyboards after mini-reopened: \(app.keyboards.count)")
+                          // QA only, reverted after: where the keyboard XCUITest found is, and whether its z can be
+                          // tapped, given up to 5 s more; then the z below as before, failing as before.
+                          if app.keyboards.count > 0 {
+                              let seen = app.keyboards.element.frame
+                              let z = app.keyboards.keys["z"]
+                              say("AX keyboard \(now): \(seen.minX), \(seen.minY), \(seen.width) x \(seen.height) in \(app.frame.width) x \(app.frame.height)")
+                              if z.exists {
+                                  let f = z.frame
+                                  say("AX z \(now): \(f.minX), \(f.minY), \(f.width) x \(f.height) hittable=\(z.isHittable)")
+                                  let able = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: z)], timeout: 5) == .completed
+                                  let g = z.frame
+                                  say("AX z after 5 s \(now): \(g.minX), \(g.minY), \(g.width) x \(g.height) hittable=\(able)")
+                              } else {
+                                  say("AX z \(now): none")
+                              }
+                          }
                           if back {
                               typeOnKeyboard(app, "z")
                               shot("mini-edited")
@@ -555,7 +596,14 @@ jobs:
           # The shots and report from the runner's Documents on the simulator, then any shot still missing from the
           # result's attachments (named as the test named them).
           docs="$(xcrun simctl get_app_container "$udid" qa.landscape.uitests.xctrunner data 2> /dev/null || true)/Documents"
-          for f in "$docs"/*.png "$docs"/report.txt; do if test -s "$f"; then cp "$f" "$out/"; fi; done
+          for f in "$docs"/*.png "$docs"/report*.txt; do if test -s "$f"; then cp "$f" "$out/"; fi; done
+          # QA only, reverted after: the app's keyboard logs, each followed by the steps XCUITest noted in its run.
+          appdocs="$(xcrun simctl get_app_container "$udid" app.alcyo.board data 2> /dev/null || true)/Documents"
+          for pair in "keyboard.log report.txt" "keyboard-willhide.log report-willhide.txt"; do
+            set -- $pair
+            if test -s "$appdocs/$1"; then head -c 524288 "$appdocs/$1" > "$out/$1"; else echo "no $1 from the app" > "$out/$1"; fi
+            if test -s "$out/$2"; then sed 's/^/xcuitest /' "$out/$2" >> "$out/$1"; fi
+          done
           if test -d "$work/QA.xcresult"; then
             xcrun xcresulttool export attachments --path "$work/QA.xcresult" --output-path "$work/attachments" > /dev/null 2>&1 || true
             python3 -I - "$work/attachments" "$out" <<'PY'
@@ -569,7 +617,7 @@ jobs:
               for a in test.get("attachments", []):
                   name = a.get("suggestedHumanReadableName", "").split("_")[0]
                   file = os.path.join(src, a.get("exportedFileName", ""))
-                  if (name[:2].isdigit() or name.startswith("mini-")) and os.path.isfile(file) and not os.path.isfile(os.path.join(out, name + ".png")):
+                  if (name[:2].isdigit() or name.startswith(("mini-", "willhide-"))) and os.path.isfile(file) and not os.path.isfile(os.path.join(out, name + ".png")):
                       shutil.copyfile(file, os.path.join(out, name + ".png"))
           PY
           fi

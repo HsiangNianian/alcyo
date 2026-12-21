@@ -122,19 +122,44 @@ pub fn watch_keyboard(window: &gpui_kit::Window, cx: &gpui_kit::App) -> Option<K
         let view = unsafe { Retained::retain(raw.ui_view.as_ptr().cast::<objc2_ui_kit::UIView>()) }?;
         // Held weakly: this outlives no window.
         let view = Weak::from_retained(&view);
+        // QA only (qa/pad-handwriting-sim, reverted after): every keyboard notification, logged.
+        keyboard_probe::install(window);
         let cx = cx.to_async();
+        // QA only: whether GPUI has an element focused, looked at every 250 ms and logged when it changes.
+        if keyboard_probe::on() {
+            cx.spawn(async move |cx| {
+                loop {
+                    cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
+                    if cx.update_window(handle, |_, window, cx| keyboard_probe::focus(window.focused(cx).is_some())).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
         let block = block2::RcBlock::new(move |posted: std::ptr::NonNull<AnyObject>| {
             let Some(view) = view.load() else { return };
             // SAFETY: posted on the main thread, as UIKit posts the keyboard's notifications.
             if unsafe { keyboard::put_away(&view, posted) } {
+                keyboard_probe::said("dismiss scheduled");
                 // Told after, not now: the notification can come while the app is being updated.
                 cx.spawn(async move |cx| {
-                    let _ = cx.update_window(handle, |_, window, _| window.dismiss_virtual_keyboard());
+                    let told = cx.update_window(handle, |_, window, cx| {
+                        keyboard_probe::said(&format!("dismiss run focus_before={} {}", window.focused(cx).is_some(), keyboard_probe::responders()));
+                        window.dismiss_virtual_keyboard();
+                        keyboard_probe::said(&format!("dismiss done focus_after={} {}", window.focused(cx).is_some(), keyboard_probe::responders()));
+                    });
+                    if told.is_err() {
+                        keyboard_probe::said("dismiss window gone");
+                    }
                 })
                 .detach();
             }
         });
-        let name = std::ffi::CString::new("UIKeyboardDidHideNotification").unwrap_or_default();
+        // QA only: ALCYO_KEYBOARD_LOG=willhide judges on WillHide instead, to compare.
+        let observed = if keyboard_probe::will_hide() { "UIKeyboardWillHideNotification" } else { "UIKeyboardDidHideNotification" };
+        keyboard_probe::said(&format!("watch registered window={:?} on={observed}", handle.window_id()));
+        let name = std::ffi::CString::new(observed).unwrap_or_default();
         // SAFETY: on the main thread, as the window is drawn; the centre keeps its own copy of the block.
         let observer: Option<Retained<AnyObject>> = unsafe {
             let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
@@ -155,6 +180,7 @@ impl Drop for KeyboardWatch {
     fn drop(&mut self) {
         use objc2::runtime::AnyObject;
         use objc2::{class, msg_send};
+        keyboard_probe::said("watch dropped");
         let Some(observer) = self.observer.take() else { return };
         // SAFETY: on the main thread, where the window that kept it goes; the observer as the centre gave it.
         unsafe {
@@ -192,9 +218,14 @@ mod keyboard {
                 let first: Bool = msg_send![sub, isFirstResponder];
                 first.as_bool()
             });
-            let Some(end) = end_frame(view, posted) else { return false };
+            let Some(end) = end_frame(view, posted) else {
+                super::keyboard_probe::said(&format!("put_away active={active} first={first} no end frame -> false"));
+                return false;
+            };
             let bounds = view.bounds();
-            super::keyboard_put_away(active, first, end.origin.y as f32, (bounds.origin.y + bounds.size.height) as f32)
+            let put_away = super::keyboard_put_away(active, first, end.origin.y as f32, (bounds.origin.y + bounds.size.height) as f32);
+            super::keyboard_probe::said(&format!("put_away active={active} first={first} end_top={:.1} view_bottom={:.1} -> {put_away}", end.origin.y, bounds.origin.y + bounds.size.height));
+            put_away
         }
     }
 
@@ -219,6 +250,200 @@ mod keyboard {
             let screen: *mut AnyObject = msg_send![window, screen];
             let space: *mut AnyObject = msg_send![screen, coordinateSpace];
             Some(msg_send![view, convertRect: end, fromCoordinateSpace: space])
+        }
+    }
+}
+
+/// QA only (qa/pad-handwriting-sim, reverted after): what the iPad layout used for the keyboard, logged when it
+/// changes with ALCYO_KEYBOARD_LOG set. Nothing without it, and nothing off the iPad.
+pub fn keyboard_layout_said(reported: f32, guide: Option<f32>, safe_bottom: f32, shown: f32) {
+    #[cfg(target_os = "ios")]
+    keyboard_probe::layout(reported, guide, safe_bottom, shown);
+    #[cfg(not(target_os = "ios"))]
+    let _ = (reported, guide, safe_bottom, shown);
+}
+
+/// QA only (qa/pad-handwriting-sim, reverted after): with ALCYO_KEYBOARD_LOG=1, every keyboard notification, the
+/// first responders, GPUI's focus, what the watch judged and when it told GPUI, and what the layout used, to
+/// Documents/keyboard.log. With ALCYO_KEYBOARD_LOG=willhide, the same to Documents/keyboard-willhide.log, and the watch
+/// judges on UIKeyboardWillHide rather than UIKeyboardDidHide, to compare. Geometry, times and booleans only.
+#[cfg(target_os = "ios")]
+mod keyboard_probe {
+    use objc2::rc::{Retained, Weak};
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2::{class, msg_send};
+    use objc2_core_foundation::CGRect;
+    use objc2_ui_kit::UIView;
+    use std::cell::{Cell, RefCell};
+    use std::io::Write;
+    use std::ptr::NonNull;
+    use std::sync::OnceLock;
+    use std::time::Instant;
+
+    const MOST_LINES: usize = 3000;
+    const MOST_BYTES: u64 = 512 * 1024;
+    const NAMES: [&str; 6] = [
+        "UIKeyboardWillShowNotification",
+        "UIKeyboardDidShowNotification",
+        "UIKeyboardWillHideNotification",
+        "UIKeyboardDidHideNotification",
+        "UIKeyboardWillChangeFrameNotification",
+        "UIKeyboardDidChangeFrameNotification",
+    ];
+
+    thread_local! {
+        static INSTALLED: Cell<bool> = const { Cell::new(false) };
+        /// The window's view, held weakly, for whether it or one of its subviews takes the keys.
+        static VIEW: RefCell<Option<Weak<UIView>>> = const { RefCell::new(None) };
+        static LAST: RefCell<String> = const { RefCell::new(String::new()) };
+        static FOCUSED: Cell<Option<bool>> = const { Cell::new(None) };
+        static WRITTEN: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// The log's file, and so whether this is on: ALCYO_KEYBOARD_LOG=1 or willhide.
+    fn file() -> Option<&'static str> {
+        static FILE: OnceLock<Option<&'static str>> = OnceLock::new();
+        *FILE.get_or_init(|| match std::env::var("ALCYO_KEYBOARD_LOG").as_deref() {
+            Ok("1") => Some("keyboard.log"),
+            Ok("willhide") => Some("keyboard-willhide.log"),
+            _ => None,
+        })
+    }
+
+    pub(super) fn on() -> bool {
+        file().is_some()
+    }
+
+    /// The comparison: the watch judges on UIKeyboardWillHide.
+    pub(super) fn will_hide() -> bool {
+        file() == Some("keyboard-willhide.log")
+    }
+
+    pub(super) fn said(line: &str) {
+        let Some(name) = file() else { return };
+        static START: OnceLock<Instant> = OnceLock::new();
+        let start = *START.get_or_init(Instant::now);
+        if WRITTEN.with(|n| n.replace(n.get() + 1)) >= MOST_LINES {
+            return;
+        }
+        let Some(home) = std::env::var_os("HOME") else { return };
+        let dir = std::path::Path::new(&home).join("Documents");
+        let path = dir.join(name);
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() >= MOST_BYTES) {
+            return;
+        }
+        let _ = std::fs::create_dir_all(&dir);
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+            // The wall clock too, to line it up with XCUITest's steps (their @ times).
+            let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+            let _ = writeln!(file, "{:.3} @{wall:.3} {line}", start.elapsed().as_secs_f64());
+        }
+    }
+
+    fn rect(r: CGRect) -> String {
+        format!("{:.1},{:.1} {:.1}x{:.1}", r.origin.x, r.origin.y, r.size.width, r.size.height)
+    }
+
+    /// An NSString for `s`, autoreleased, for the call it is made for.
+    unsafe fn string(s: &str) -> *mut AnyObject {
+        let c = std::ffi::CString::new(s).unwrap_or_default();
+        unsafe { msg_send![class!(NSString), stringWithUTF8String: c.as_ptr()] }
+    }
+
+    /// Whether the window's view is the first responder, and each of its direct subviews in order (GPUI's text input
+    /// view among them): booleans only.
+    pub(super) fn responders() -> String {
+        let Some(view) = VIEW.with_borrow(|view| view.as_ref().and_then(Weak::load)) else { return "first=none".to_string() };
+        unsafe {
+            let first: Bool = msg_send![&*view, isFirstResponder];
+            let subviews: *mut AnyObject = msg_send![&*view, subviews];
+            let count: usize = if subviews.is_null() { 0 } else { msg_send![subviews, count] };
+            let each: Vec<String> = (0..count)
+                .map(|i| {
+                    let sub: *mut AnyObject = msg_send![subviews, objectAtIndex: i];
+                    let first: Bool = msg_send![sub, isFirstResponder];
+                    first.as_bool().to_string()
+                })
+                .collect();
+            format!("first view={} subviews=[{}]", first.as_bool(), each.join(","))
+        }
+    }
+
+    pub(super) fn layout(reported: f32, guide: Option<f32>, safe_bottom: f32, shown: f32) {
+        if file().is_none() {
+            return;
+        }
+        let line = format!("layout reported={reported:.1} guide={} safe_bottom={safe_bottom:.1} shown={shown:.1} {}", guide.map_or("none".to_string(), |g| format!("{g:.1}")), responders());
+        if LAST.with(|last| last.replace(line.clone()) != line) {
+            said(&line);
+        }
+    }
+
+    pub(super) fn focus(focused: bool) {
+        if file().is_some() && FOCUSED.with(|last| last.replace(Some(focused))) != Some(focused) {
+            said(&format!("focus gpui={focused} {}", responders()));
+        }
+    }
+
+    /// The six notifications observed once, for the first window's view, held weakly.
+    pub(super) fn install(window: &gpui_kit::Window) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if file().is_none() || INSTALLED.with(|done| done.replace(true)) {
+            return;
+        }
+        let Some(RawWindowHandle::UiKit(raw)) = HasWindowHandle::window_handle(window).ok().map(|h| h.as_raw()) else {
+            return;
+        };
+        // SAFETY: GPUI's window handle on the iPad is its UIView, alive while the window is.
+        let Some(view) = (unsafe { Retained::retain(raw.ui_view.as_ptr().cast::<UIView>()) }) else {
+            return;
+        };
+        said(&format!("launch judged on {}", if will_hide() { "WillHide" } else { "DidHide" }));
+        let view = Weak::from_retained(&view);
+        VIEW.with_borrow_mut(|kept| *kept = Some(view.clone()));
+        unsafe {
+            let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+            for name in NAMES {
+                let view = view.clone();
+                let block = block2::RcBlock::new(move |note: NonNull<AnyObject>| {
+                    if let Some(view) = view.load() {
+                        note_said(name, &view, note);
+                    }
+                });
+                let _: *mut AnyObject = msg_send![center, addObserverForName: string(name), object: std::ptr::null_mut::<AnyObject>(), queue: std::ptr::null_mut::<AnyObject>(), usingBlock: &*block];
+            }
+        }
+    }
+
+    fn note_said(name: &str, view: &UIView, note: NonNull<AnyObject>) {
+        let name = name.trim_start_matches("UIKeyboard").trim_end_matches("Notification");
+        unsafe {
+            let info: *mut AnyObject = msg_send![note.as_ptr(), userInfo];
+            if info.is_null() {
+                said(&format!("note {name} no-info {}", responders()));
+                return;
+            }
+            let value: *mut AnyObject = msg_send![info, objectForKey: string("UIKeyboardFrameEndUserInfoKey")];
+            let duration: *mut AnyObject = msg_send![info, objectForKey: string("UIKeyboardAnimationDurationUserInfoKey")];
+            let duration: f64 = if duration.is_null() { -1.0 } else { msg_send![duration, doubleValue] };
+            if value.is_null() {
+                said(&format!("note {name} no-end duration={duration:.3} {}", responders()));
+                return;
+            }
+            let end: CGRect = msg_send![value, CGRectValue];
+            let bounds = view.bounds();
+            let window: *mut AnyObject = msg_send![view, window];
+            let (converted, overlap) = if window.is_null() {
+                ("none".to_string(), "none".to_string())
+            } else {
+                let screen: *mut AnyObject = msg_send![window, screen];
+                let space: *mut AnyObject = msg_send![screen, coordinateSpace];
+                let c: CGRect = msg_send![view, convertRect: end, fromCoordinateSpace: space];
+                let top = c.origin.y.max(bounds.origin.y);
+                let bottom = (c.origin.y + c.size.height).min(bounds.origin.y + bounds.size.height);
+                (rect(c), format!("{:.1}", (bottom - top).max(0.0)))
+            };
+            said(&format!("note {name} end_screen={} end_view={converted} overlap={overlap} bounds={} duration={duration:.3} {}", rect(end), rect(bounds), responders()));
         }
     }
 }
