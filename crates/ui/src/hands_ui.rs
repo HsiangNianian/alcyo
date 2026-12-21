@@ -1,0 +1,258 @@
+//! The board's hands in Settings, on the computer and the iPad alike: the Chinese hands and the Latin fonts offered,
+//! what a choice saves, how it is written, and bringing in a font from the device's own files.
+
+use super::*;
+use alcyo_board::glyphs::Hand;
+use alcyo_board::hands::{Face, NotBroughtIn};
+
+/// A hand as Settings offers it.
+pub(super) struct HandChoice {
+    /// What Settings saves for it.
+    pub(super) slug: &'static str,
+    /// Its name.
+    pub(super) title: String,
+    /// What kind of hand it is, in a few words.
+    pub(super) about: String,
+    /// Whether it can be written in on this device now (a local font brought in); looked at, not read.
+    pub(super) here: bool,
+}
+
+/// The Chinese hands, in the order offered: the fonts built in (the default first), Shouji's and the standard
+/// strokes, then the fonts that can only be brought in.
+pub(super) fn chinese_choices() -> Vec<HandChoice> {
+    let font = |face: Face, about: &str| HandChoice {
+        slug: face.slug(),
+        title: if face == Face::ZhiMang { ta!("hand-default", name = face.name()) } else { face.name().to_string() },
+        about: about.to_string(),
+        here: face.available(),
+    };
+    let mut out = vec![
+        font(Face::ZhiMang, t("hand-about-zhimang")),
+        font(Face::Yozai, t("hand-about-yozai")),
+        font(Face::WenKai, t("hand-about-wenkai")),
+        font(Face::MarkerGothic, t("hand-about-marker")),
+        HandChoice { slug: "shouji", title: t("chinese-hand-shouji").to_string(), about: t("hand-about-shouji").to_string(), here: true },
+        HandChoice { slug: "standard", title: t("chinese-hand-standard").to_string(), about: t("hand-about-standard").to_string(), here: true },
+    ];
+    out.extend(Face::chinese().filter(|f| f.local().is_some()).map(|f| font(f, t("hand-about-local"))));
+    out
+}
+
+/// The Latin hands: the board's own letters, as until one is chosen, then the fonts.
+pub(super) fn latin_choices() -> Vec<HandChoice> {
+    let font = |face: Face| HandChoice { slug: face.slug(), title: face.name().to_string(), about: String::new(), here: true };
+    vec![
+        HandChoice { slug: "strokes", title: t("latin-hand-strokes").to_string(), about: String::new(), here: true },
+        font(Face::Kalam),
+        font(Face::PatrickHand),
+    ]
+}
+
+/// How the board is written, as `saved` has it. A hand not known (from a later version) writes as the default; a
+/// Latin font not known, as the board's own letters.
+pub(super) fn writing_of(saved: &Settings) -> Writing {
+    let chinese = match saved.chinese_hand.as_str() {
+        "standard" => Hand::Standard,
+        "shouji" => Hand::Shouji,
+        slug => Hand::Font(Face::from_slug(slug).filter(|f| !f.latin()).unwrap_or(Face::ZhiMang)),
+    };
+    let latin = Face::from_slug(&saved.latin_hand).filter(|f| f.latin());
+    Writing { chinese, latin, mono: saved.board_mono }
+}
+
+/// The license of the hand saved as `slug`, with the font's name, for those that come with the app: none for the
+/// standard strokes, which need none shown, nor for a font from the device, whose license is its own.
+pub(super) fn hand_license(slug: &str) -> Option<(&'static str, &'static str)> {
+    let text = match Face::from_slug(slug) {
+        Some(Face::ZhiMang) => include_str!("../../../assets/licenses/hand-zhimangxing-OFL.txt"),
+        Some(Face::Yozai) => include_str!("../../../assets/licenses/hand-yozai-OFL.txt"),
+        Some(Face::WenKai) => include_str!("../../../assets/licenses/hand-lxgw-wenkai-OFL.txt"),
+        Some(Face::MarkerGothic) => include_str!("../../../assets/licenses/hand-lxgw-marker-gothic-OFL.txt"),
+        Some(Face::Kalam) => include_str!("../../../assets/licenses/hand-kalam-OFL.txt"),
+        Some(Face::PatrickHand) => include_str!("../../../assets/licenses/hand-patrick-hand-OFL.txt"),
+        Some(_) => return None,
+        None if slug == "shouji" => return Some((t("chinese-hand-shouji"), SHOUJI_LICENSE)),
+        None => return None,
+    };
+    Some((Face::from_slug(slug).map_or("", Face::name), text))
+}
+
+impl Workbench {
+    /// Write Chinese in this hand from now on (`slug` as [`chinese_choices`] has it). A font from the device not
+    /// brought in yet is not chosen: the picker opens to bring it in, and it is chosen once it is. What is on the
+    /// board is written again at once; the meetings' pictures, exports and sharing take their strokes from `hanzi`,
+    /// so they follow. No meeting's file changes.
+    pub(super) fn choose_hand(&mut self, slug: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if Face::from_slug(slug).is_some_and(|f| f.local().is_some() && !f.available()) {
+            self.import_hand(window, cx);
+            return;
+        }
+        if self.form.saved.chinese_hand != slug {
+            self.form.saved.chinese_hand = slug.to_string();
+            self.form.hand_license = false;
+            self.write_again(cx);
+        }
+    }
+
+    /// Write English and other Latin letters in this font from now on, or the board's own ("strokes").
+    pub(super) fn choose_latin(&mut self, slug: &'static str, cx: &mut Context<Self>) {
+        if self.form.saved.latin_hand != slug {
+            self.form.saved.latin_hand = slug.to_string();
+            self.write_again(cx);
+        }
+    }
+
+    /// Bring in one of the fonts that can only come from the device's own files: the file chosen is known by its
+    /// length and digest, copied into the app's own folder, and the font it is chosen. Asked again while one is being
+    /// brought in, nothing more happens.
+    pub(super) fn import_hand(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if self.form.hand_importing {
+            return;
+        }
+        self.form.hand_importing = true;
+        self.form.hand_note = None;
+        let answer = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+        cx.spawn(async move |this, cx| {
+            let picked = match answer.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                _ => None,
+            };
+            let Some(picked) = picked else {
+                let _ = this.update(cx, |this, cx| {
+                    this.form.hand_importing = false;
+                    cx.notify();
+                });
+                return;
+            };
+            // On the iPad the picker's copy is brought into the app first, then let go of once read.
+            let Ok(Some(path)) = this.update(cx, |this, _| this.take_in(&[picked]).into_iter().next()) else {
+                let _ = this.update(cx, |this, cx| {
+                    this.form.hand_importing = false;
+                    cx.notify();
+                });
+                return;
+            };
+            let kept = path.clone();
+            let brought = cx.background_executor().spawn(async move { alcyo_board::hands::bring_in(&kept) }).await;
+            crate::incoming::release(&path);
+            let _ = this.update(cx, |this, cx| {
+                this.form.hand_importing = false;
+                match brought {
+                    Ok(face) => {
+                        this.form.hand_note = Some(ta!("hand-imported", name = face.name()));
+                        this.form.saved.chinese_hand = face.slug().to_string();
+                        this.form.hand_license = false;
+                        this.write_again(cx);
+                    }
+                    Err(NotBroughtIn::Unknown) => this.form.hand_note = Some(t("hand-import-unknown").to_string()),
+                    Err(NotBroughtIn::Failed(error)) => this.form.hand_note = Some(ta!("hand-import-failed", error = error)),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// A line to open the chosen hand's license, and the license under it while it is open, in Settings on the
+    /// computer and the iPad, each its own `id`; nothing for a hand that has none to show.
+    pub(super) fn hand_license_view(&self, id: &'static str, cx: &mut Context<Self>) -> Option<gpui_kit::Div> {
+        let (name, text) = hand_license(&self.form.saved.chinese_hand)?;
+        let open = self.form.hand_license;
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .id(id)
+                        .min_h(px(44.))
+                        .flex()
+                        .items_center()
+                        .cursor_pointer()
+                        .text_size(px(12.5))
+                        .text_color(rgb(pal().muted))
+                        .hover(|d| d.underline())
+                        .child(if open { t("hand-license-hide").to_string() } else { ta!("hand-license-show", name = name) })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.form.hand_license = !this.form.hand_license;
+                            cx.notify();
+                        })),
+                )
+                .when(open, |d| d.child(div().text_size(px(11.5)).line_height(gpui_kit::relative(1.4)).text_color(rgb(pal().muted)).child(text))),
+        )
+    }
+
+    /// Bringing in a font from the device: the line that does it, what it is for, and how the last one went.
+    pub(super) fn hand_import_view(&self, id: &'static str, cx: &mut Context<Self>) -> gpui_kit::Div {
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .id(id)
+                    .min_h(px(44.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .text_color(rgb(pal().accent))
+                    .hover(|d| d.underline())
+                    .child(icon("import").size(px(13.)))
+                    .child(if self.form.hand_importing { t("hand-importing") } else { t("hand-import") }.to_string())
+                    .on_click(cx.listener(|this, _, window, cx| this.import_hand(window, cx))),
+            )
+            .child(div().text_size(px(12.)).line_height(gpui_kit::relative(1.4)).text_color(rgb(pal().faint)).child(t("hand-import-hint")))
+            .when_some(self.form.hand_note.clone(), |d, note| d.child(div().text_size(px(12.)).text_color(rgb(pal().muted)).child(note)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn saved(chinese: &str, latin: &str) -> Settings {
+        Settings { chinese_hand: chinese.into(), latin_hand: latin.into(), ..Settings::default() }
+    }
+
+    /// Each choice offered writes as it says, a hand chosen before fonts (Standard, Shouji) is kept, and one this
+    /// version does not know writes in the default rather than failing; English stays the board's own unless a Latin
+    /// font is chosen, and a Chinese font never writes English.
+    #[test]
+    fn a_saved_hand_writes_as_chosen_and_an_unknown_one_as_the_default() {
+        assert_eq!(writing_of(&Settings::default()).chinese, Hand::Font(Face::ZhiMang));
+        assert_eq!(writing_of(&Settings::default()).latin, None);
+        assert_eq!(writing_of(&saved("standard", "strokes")).chinese, Hand::Standard);
+        assert_eq!(writing_of(&saved("shouji", "strokes")).chinese, Hand::Shouji);
+        assert_eq!(writing_of(&saved("from-a-later-version", "strokes")).chinese, Hand::Font(Face::ZhiMang));
+        assert_eq!(writing_of(&saved("kalam", "strokes")).chinese, Hand::Font(Face::ZhiMang));
+        assert_eq!(writing_of(&saved("zhimang", "patrick")).latin, Some(Face::PatrickHand));
+        assert_eq!(writing_of(&saved("zhimang", "wenkai")).latin, None);
+        for choice in chinese_choices() {
+            let w = writing_of(&saved(choice.slug, "strokes"));
+            match choice.slug {
+                "standard" => assert_eq!(w.chinese, Hand::Standard),
+                "shouji" => assert_eq!(w.chinese, Hand::Shouji),
+                slug => assert_eq!(w.chinese, Hand::Font(Face::from_slug(slug).unwrap())),
+            }
+            assert!(!choice.title.is_empty() && !choice.about.is_empty(), "{}", choice.slug);
+        }
+        for choice in latin_choices() {
+            assert_eq!(writing_of(&saved("zhimang", choice.slug)).latin, Face::from_slug(choice.slug));
+        }
+    }
+
+    /// Every hand built in shows its license; the standard strokes and a font from the device show none.
+    #[test]
+    fn a_hand_that_comes_with_the_app_shows_its_license() {
+        for slug in ["zhimang", "yozai", "wenkai", "marker", "shouji"] {
+            let (_, text) = hand_license(slug).unwrap_or_else(|| panic!("{slug}"));
+            assert!(text.contains("SIL Open Font License"), "{slug}");
+        }
+        for slug in ["standard", "liguofu", "yunyan"] {
+            assert!(hand_license(slug).is_none(), "{slug}");
+        }
+    }
+}

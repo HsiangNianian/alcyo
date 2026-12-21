@@ -226,6 +226,7 @@ dependencies = [
  "icu_segmenter",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "ttf-parser",
  "unicode-normalization",
  "unicode-script",

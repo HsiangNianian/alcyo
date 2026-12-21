@@ -20,5 +20,5 @@ carries each as its upstream release, byte for byte. The digests above were chec
 
 Five more fonts in Panache (李国夫手写体, 神韵英子楷书, 青叶手写体, 华阳手写体, 云烟体) are not under a license that
 lets them be given away with the app. None of them, and nothing made from them, is in this repository. Someone who
-has one can bring it into the app on their own device (Settings › Board › Chinese handwriting), where it is known only
+has one can bring it into the app on their own device (in Settings, under Chinese handwriting), where it is known only
 by its file's digest and length and kept with that device's own data.

@@ -139,7 +139,8 @@ impl Face {
         Some(dir.join(format!("{}.ttf", self.slug())))
     }
 
-    /// Whether the font can be written in on this device: built into this program, or brought in here.
+    /// Whether the font can be written in on this device: built into this program, or brought in here. Only looked
+    /// at, not read: Settings asks it of every font as it is shown.
     pub fn available(self) -> bool {
         match self.local() {
             Some(local) => self.local_file().and_then(|f| std::fs::metadata(f).ok()).is_some_and(|m| m.len() == local.size),
@@ -286,41 +287,18 @@ pub(crate) fn fit(mut points: Vec<Pt>, width: f32) -> Vec<Pt> {
     points
 }
 
-/// Whether the font can be written in here: built in, or brought in and whole. It is read the first time.
-#[cfg(feature = "hands")]
-pub(crate) fn readable(face: Face) -> bool {
-    font(face).is_some()
-}
-
-/// The font's character as one polygon in ems (see `Font::outline`), or `None` where it has none or the font is
-/// not here.
-#[cfg(feature = "hands")]
-pub(crate) fn outline(face: Face, ch: char, latin: Option<f32>) -> Option<Vec<Pt>> {
-    font(face)?.outline(ch, latin)
-}
-
-/// Built without the fonts, none is here.
-#[cfg(not(feature = "hands"))]
-pub(crate) fn readable(_: Face) -> bool {
-    false
-}
-
-#[cfg(not(feature = "hands"))]
-pub(crate) fn outline(_: Face, _: char, _: Option<f32>) -> Option<Vec<Pt>> {
-    None
-}
-
-/// A font, read.
-#[cfg(feature = "hands")]
-pub(crate) struct Font {
+/// A font, read: kept for the rest of the run once it is, so a character is looked up in it with no lock taken and
+/// no file read.
+pub struct Font {
+    #[cfg(feature = "hands")]
     face: ttf_parser::Face<'static>,
 }
 
-#[cfg(feature = "hands")]
 impl Font {
     /// The font's character as one polygon in ems (y down, its square 0..1), or `None` where it has none.
     /// A Chinese character sits on [`BASELINE`] in a square one wide. A Latin letter takes `latin`'s advance, the
     /// board's own letter's (so lines are as long as they were laid out), at the board's height for capitals.
+    #[cfg(feature = "hands")]
     pub(crate) fn outline(&self, ch: char, latin: Option<f32>) -> Option<Vec<Pt>> {
         let id = self.face.glyph_index(ch)?;
         let em = f32::from(self.face.units_per_em().max(1));
@@ -335,50 +313,151 @@ impl Font {
             return Some(fit(polygon.into_iter().map(|[x, y]| [x / em, BASELINE - y / em]).collect(), 1.0));
         };
         let capitals = self.face.capital_height().filter(|h| *h > 0).map_or(0.7 * em, f32::from);
+        let own = f32::from(self.face.glyph_hor_advance(id).unwrap_or(0));
         let mut k = LATIN_CAPITALS / capitals;
-        let own = f32::from(self.face.glyph_hor_advance(id).unwrap_or(0)) * k;
         // Wider than the board's letter: as much smaller as it takes to fit its room.
-        if own > advance && own > 0.0 {
-            k *= advance / own;
+        if own * k > advance && own > 0.0 {
+            k = advance / own;
         }
-        let dx = (advance - f32::from(self.face.glyph_hor_advance(id).unwrap_or(0)) * k) / 2.0;
+        let dx = (advance - own * k) / 2.0;
         Some(fit(polygon.into_iter().map(|[x, y]| [dx + x * k, LATIN_BASELINE - y * k]).collect(), advance))
+    }
+
+    #[cfg(not(feature = "hands"))]
+    pub(crate) fn outline(&self, _: char, _: Option<f32>) -> Option<Vec<Pt>> {
+        None
     }
 }
 
-/// The font, read the first time it is wanted and kept; `None` where it is not on this device or is damaged.
+/// The font, read the first time it is wanted and then kept, one of each at most however many ask at once; `None`
+/// where it is not on this device or is not the file it should be. A built-in font is read where it lies. A local one
+/// is read only from the app's own folder, only at its known length, and only kept once its digest is the known one
+/// and it reads as a font: otherwise nothing of it is kept, and it is tried again when next asked (after it is
+/// brought in). Called as the hand is chosen, never for each character.
 #[cfg(feature = "hands")]
-pub(crate) fn font(face: Face) -> Option<&'static Font> {
-    use std::collections::HashMap;
+pub fn font(face: Face) -> Option<&'static Font> {
     use std::sync::{Mutex, OnceLock};
-    static READ: OnceLock<Mutex<HashMap<Face, &'static Font>>> = OnceLock::new();
-    let read = READ.get_or_init(Default::default);
-    if let Some(font) = read.lock().ok()?.get(&face) {
-        return Some(*font);
+    static BUILT_IN: [OnceLock<Option<&'static Font>>; Face::ALL.len()] = [const { OnceLock::new() }; Face::ALL.len()];
+    static LOCAL: [Mutex<Option<&'static Font>>; Face::ALL.len()] = [const { Mutex::new(None) }; Face::ALL.len()];
+    let slot = face as usize;
+    if face.local().is_none() {
+        return *BUILT_IN[slot].get_or_init(|| {
+            let bytes: &'static [u8] = match face {
+                Face::ZhiMang => include_bytes!("../../../assets/fonts/hands/zhimangxing.ttf"),
+                Face::Yozai => include_bytes!("../../../assets/fonts/hands/yozai.ttf"),
+                Face::WenKai => include_bytes!("../../../assets/fonts/hands/lxgw-wenkai.ttf"),
+                Face::MarkerGothic => include_bytes!("../../../assets/fonts/hands/lxgw-marker-gothic.ttf"),
+                Face::Kalam => include_bytes!("../../../assets/fonts/hands/kalam.ttf"),
+                Face::PatrickHand => include_bytes!("../../../assets/fonts/hands/patrick-hand.ttf"),
+                _ => return None,
+            };
+            match ttf_parser::Face::parse(bytes, 0) {
+                Ok(face) => Some(&*Box::leak(Box::new(Font { face }))),
+                Err(e) => {
+                    eprintln!("the {} font is damaged, so it is not used: {e}", face.slug());
+                    None
+                }
+            }
+        });
     }
-    let bytes: &'static [u8] = match face {
-        Face::ZhiMang => include_bytes!("../../../assets/fonts/hands/zhimangxing.ttf"),
-        Face::Yozai => include_bytes!("../../../assets/fonts/hands/yozai.ttf"),
-        Face::WenKai => include_bytes!("../../../assets/fonts/hands/lxgw-wenkai.ttf"),
-        Face::MarkerGothic => include_bytes!("../../../assets/fonts/hands/lxgw-marker-gothic.ttf"),
-        Face::Kalam => include_bytes!("../../../assets/fonts/hands/kalam.ttf"),
-        Face::PatrickHand => include_bytes!("../../../assets/fonts/hands/patrick-hand.ttf"),
-        // Only the file brought in, and only at its length: kept for the rest of the run, as the others are.
-        local => {
-            let size = local.local()?.size;
-            let bytes = std::fs::read(local.local_file()?).ok().filter(|b| b.len() as u64 == size)?;
-            Box::leak(bytes.into_boxed_slice())
+    // Held while it is read, so two asking at once read it once.
+    let mut kept = LOCAL[slot].lock().ok()?;
+    if let Some(font) = *kept {
+        return Some(font);
+    }
+    let local = face.local()?;
+    let file = face.local_file()?;
+    // Not brought in yet: nothing to say.
+    std::fs::symlink_metadata(&file).ok()?;
+    match read_known(&file, local.size).and_then(|bytes| {
+        anyhow::ensure!(sha256(&bytes).eq_ignore_ascii_case(local.sha256), "it is not the file it was brought in from");
+        anyhow::ensure!(ttf_parser::Face::parse(&bytes, 0).is_ok(), "it does not read as a font");
+        Ok(bytes)
+    }) {
+        Ok(bytes) => {
+            // Checked: now, and only now, kept for the run.
+            let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
+            let font: &'static Font = Box::leak(Box::new(Font { face: ttf_parser::Face::parse(bytes, 0).ok()? }));
+            *kept = Some(font);
+            Some(font)
         }
-    };
-    let font = match ttf_parser::Face::parse(bytes, 0) {
-        Ok(face) => &*Box::leak(Box::new(Font { face })),
         Err(e) => {
-            eprintln!("the {} font could not be read, so it is not used: {e}", face.slug());
-            return None;
+            eprintln!("the {} font on this device is not used: {e:#}", face.slug());
+            None
         }
+    }
+}
+
+#[cfg(not(feature = "hands"))]
+pub fn font(_: Face) -> Option<&'static Font> {
+    None
+}
+
+/// A file read only if it is a plain file (not a link) of exactly `size` bytes, and never more than that read.
+#[cfg(feature = "hands")]
+fn read_known(path: &std::path::Path, size: u64) -> anyhow::Result<Vec<u8>> {
+    use std::io::Read;
+    let meta = std::fs::symlink_metadata(path)?;
+    anyhow::ensure!(meta.is_file(), "it is not a plain file");
+    anyhow::ensure!(meta.len() == size, "it is {} bytes, not {size}", meta.len());
+    let mut bytes = Vec::with_capacity(size as usize);
+    std::fs::File::open(path)?.take(size + 1).read_to_end(&mut bytes)?;
+    anyhow::ensure!(bytes.len() as u64 == size, "it changed as it was read");
+    Ok(bytes)
+}
+
+#[cfg(feature = "hands")]
+fn sha256(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// Why a file was not brought in as one of the local fonts.
+#[derive(Debug, PartialEq, Eq)]
+pub enum NotBroughtIn {
+    /// It is not one of the five files known ([`Face::local`]): nothing of it was kept.
+    Unknown,
+    /// It could not be read, or kept in the app's folder.
+    Failed(String),
+}
+
+/// Bring a file chosen on this device in as the local font it is, if it is one: its length looked at before anything
+/// is read, then read only that far and known by its digest, and copied whole into the app's own folder (written
+/// beside and then moved in place, so a half-written one is never there). Nothing of it is kept in memory; the font
+/// is read from the copy when it is chosen. Doing it again with the same file only writes the same copy again.
+#[cfg(feature = "hands")]
+pub fn bring_in(from: &std::path::Path) -> Result<Face, NotBroughtIn> {
+    let failed = |e: &dyn std::fmt::Display| NotBroughtIn::Failed(e.to_string());
+    let len = std::fs::metadata(from).map_err(|e| failed(&e))?.len();
+    let Some(size) = Face::ALL.into_iter().filter_map(|f| f.local()).map(|l| l.size).find(|s| *s == len) else {
+        return Err(NotBroughtIn::Unknown);
     };
-    read.lock().ok()?.insert(face, font);
-    Some(font)
+    let bytes = {
+        use std::io::Read;
+        let mut bytes = Vec::with_capacity(size as usize);
+        std::fs::File::open(from).and_then(|f| f.take(size + 1).read_to_end(&mut bytes)).map_err(|e| failed(&e))?;
+        bytes
+    };
+    let face = Face::local_of(bytes.len() as u64, &sha256(&bytes)).ok_or(NotBroughtIn::Unknown)?;
+    let file = face.local_file().ok_or_else(|| failed(&"there is no folder for fonts"))?;
+    let part = file.with_extension("ttf.part");
+    let write = || -> std::io::Result<()> {
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&part, &bytes)?;
+        std::fs::rename(&part, &file)
+    };
+    write().map_err(|e| {
+        let _ = std::fs::remove_file(&part);
+        failed(&e)
+    })?;
+    Ok(face)
+}
+
+#[cfg(not(feature = "hands"))]
+pub fn bring_in(_: &std::path::Path) -> Result<Face, NotBroughtIn> {
+    Err(NotBroughtIn::Failed("this build has no fonts".into()))
 }
 
 #[cfg(test)]
@@ -462,6 +541,9 @@ mod tests {
             assert_eq!(Face::from_slug(face.slug()), Some(face));
         }
         assert_eq!(Face::from_slug("standard"), None);
+        for (i, face) in Face::ALL.into_iter().enumerate() {
+            assert_eq!(face as usize, i, "each font has its own slot");
+        }
         assert_eq!(Face::chinese().count(), 9);
         let locals: Vec<Face> = Face::ALL.into_iter().filter(|f| f.local().is_some()).collect();
         assert_eq!(locals.len(), 5);
@@ -496,5 +578,35 @@ mod tests {
             }
         }
         assert!(font(Face::Kalam).unwrap().outline('会', None).is_none(), "an English font has no Chinese");
+    }
+
+    /// Only one of the five known files is brought in, judged by its length before anything is read and then by its
+    /// digest; a file of the right length that is not it is turned away and leaves nothing in the folder. A copy in
+    /// the folder that is not the file (changed since, or put there) is never used, however often it is asked for.
+    #[cfg(feature = "hands")]
+    #[test]
+    fn only_a_known_file_is_brought_in_or_read() {
+        let dir = std::env::temp_dir().join(format!("alcyo-hands-{}", std::process::id()));
+        let fonts = dir.join("fonts");
+        std::fs::create_dir_all(&dir).unwrap();
+        set_local_dir(fonts.clone());
+        let small = dir.join("small.ttf");
+        std::fs::write(&small, b"not a font").unwrap();
+        assert_eq!(bring_in(&small), Err(NotBroughtIn::Unknown));
+        let size = Face::LiGuofu.local().unwrap().size;
+        let lookalike = dir.join("lookalike.ttf");
+        std::fs::write(&lookalike, vec![0u8; size as usize]).unwrap();
+        assert_eq!(bring_in(&lookalike), Err(NotBroughtIn::Unknown), "the right length is not enough");
+        assert!(!fonts.exists() || std::fs::read_dir(&fonts).unwrap().next().is_none(), "nothing kept");
+        assert!(matches!(bring_in(&dir.join("missing.ttf")), Err(NotBroughtIn::Failed(_))));
+        // Put in the folder by hand: as long as the font, and not it.
+        std::fs::create_dir_all(&fonts).unwrap();
+        std::fs::rename(&lookalike, Face::LiGuofu.local_file().unwrap()).unwrap();
+        assert!(Face::LiGuofu.available(), "looked at, it seems to be there");
+        for _ in 0..3 {
+            assert!(font(Face::LiGuofu).is_none(), "but it is never read as the font");
+        }
+        assert!(!Face::Qingye.available() && font(Face::Qingye).is_none(), "one not brought in");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

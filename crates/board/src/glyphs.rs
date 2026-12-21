@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::hands::Face;
+use crate::hands::{Face, Font};
 
 pub type Pt = [f32; 2];
 pub type Stroke = Vec<Pt>;
@@ -69,8 +69,9 @@ pub enum Hand {
     Standard,
     /// Shouji's (手记) strokes, where it has the character.
     Shouji,
-    /// A font's characters, filled (crate::hands). Where it has no such character, Yozai's; where Yozai has none
-    /// either, the standard strokes. A font not on this device writes as the default one, 志莽行书.
+    /// A font's characters, filled (crate::hands). Only a character it lacks is written otherwise: in Shouji's
+    /// strokes, and where Shouji has none either, the standard ones. A font not on this device writes as the default
+    /// one, 志莽行书.
     Font(Face),
 }
 
@@ -152,10 +153,10 @@ pub struct Glyphs {
     /// Shouji's strokes, written in place of the standard ones where it has the character.
     shouji: Option<&'static Pack>,
     /// The font Chinese is written in, as it is on this device: the one chosen, or the default where that one is
-    /// not here.
-    face: Option<Face>,
+    /// not here. Read when chosen: a character is then looked up in it with no lock and no file.
+    face: Option<(Face, &'static Font)>,
     /// The font Latin letters are written in, when one is chosen and here.
-    latin_face: Option<Face>,
+    latin_face: Option<(Face, &'static Font)>,
     hanzi: HashMap<char, Option<Arc<Glyph>>>,
     /// Latin letters in `latin_face`, looked up so far (`None` where it has no such letter).
     lettered: HashMap<char, Option<Arc<Glyph>>>,
@@ -198,20 +199,22 @@ impl Glyphs {
     /// the messiness, stay as they are. Without the built-in strokes or fonts the standard strokes are used.
     /// A font is read only when it is chosen, and only once.
     pub fn set_writing(&mut self, writing: Writing) {
-        let shouji = writing.chinese == Hand::Shouji;
-        if shouji != (self.writing.chinese == Hand::Shouji) || (shouji && self.shouji.is_none()) {
+        // Shouji's strokes, for its own hand and for what a font lacks: built in, read where they lie.
+        let shouji = writing.chinese != Hand::Standard;
+        let had = self.writing.chinese != Hand::Standard;
+        if shouji != had || (shouji && self.shouji.is_none()) {
             self.use_shouji(if shouji { self::shouji() } else { None });
         }
         let face = match writing.chinese {
-            Hand::Font(face) => [face, Face::ZhiMang].into_iter().find(|f| !f.latin() && crate::hands::readable(*f)),
+            Hand::Font(face) => [face, Face::ZhiMang].into_iter().filter(|f| !f.latin()).find_map(|f| Some((f, crate::hands::font(f)?))),
             _ => None,
         };
-        if face != self.face {
+        if face.map(|f| f.0) != self.face.map(|f| f.0) {
             self.face = face;
             self.hanzi.clear();
         }
-        let latin_face = writing.latin.filter(|f| f.latin() && crate::hands::readable(*f));
-        if latin_face != self.latin_face {
+        let latin_face = writing.latin.filter(|f| f.latin()).and_then(|f| Some((f, crate::hands::font(f)?)));
+        if latin_face.map(|f| f.0) != self.latin_face.map(|f| f.0) {
             self.latin_face = latin_face;
             self.lettered.clear();
         }
@@ -220,12 +223,12 @@ impl Glyphs {
 
     /// The font Chinese is being written in, if any: the one chosen, or the default where that one is not here.
     pub fn face(&self) -> Option<Face> {
-        self.face
+        self.face.map(|f| f.0)
     }
 
     /// The font Latin letters are being written in, if any.
     pub fn latin_face(&self) -> Option<Face> {
-        self.latin_face
+        self.latin_face.map(|f| f.0)
     }
 
     /// How the board is written, as asked.
@@ -233,7 +236,7 @@ impl Glyphs {
         self.writing
     }
 
-    /// Whether Chinese is being written in Shouji's hand.
+    /// Whether Shouji's strokes are at hand: for its own hand, or for a character a font lacks.
     pub fn shouji(&self) -> bool {
         self.shouji.is_some()
     }
@@ -303,10 +306,8 @@ impl Glyphs {
         if let Some(g) = self.hanzi.get(&ch) {
             return g.clone();
         }
-        // In the font where it has the character, else in Yozai, which has the most of those built in.
-        let filled = self.face.filter(|_| is_han(ch)).and_then(|face| {
-            [face, Face::Yozai].into_iter().find_map(|f| crate::hands::outline(f, ch, None)).map(|outline| Arc::new(Glyph { strokes: vec![outline], advance: 1.0, latin: false, filled: true }))
-        });
+        // In the font where it has the character; only one it lacks in Shouji's strokes, or the standard ones.
+        let filled = self.face.filter(|_| is_han(ch)).and_then(|(_, font)| font.outline(ch, None)).map(|outline| Arc::new(Glyph { strokes: vec![outline], advance: 1.0, latin: false, filled: true }));
         let g = filled.or_else(|| {
             let medians = self.shouji.and_then(|pack| pack.get(ch)).or_else(|| match &self.source {
                 Hanzi::Pack(pack) => pack.get(ch),
@@ -321,10 +322,10 @@ impl Glyphs {
     /// A Latin letter in the chosen font, as wide as the board's own `g` so lines keep the length they were laid
     /// out at; `None` with no such font, or where it has no such letter.
     fn lettered(&mut self, ch: char, g: &Glyph) -> Option<Arc<Glyph>> {
-        let face = self.latin_face?;
+        let (_, font) = self.latin_face?;
         self.lettered
             .entry(ch)
-            .or_insert_with(|| crate::hands::outline(face, ch, Some(g.advance)).map(|outline| Arc::new(Glyph { strokes: vec![outline], advance: g.advance, latin: true, filled: true })))
+            .or_insert_with(|| font.outline(ch, Some(g.advance)).map(|outline| Arc::new(Glyph { strokes: vec![outline], advance: g.advance, latin: true, filled: true })))
             .clone()
     }
 }
@@ -530,6 +531,36 @@ mod tests {
         assert_eq!(glyphs.messy(), 0.4, "the messiness stays");
         glyphs.use_shouji(None);
         assert_eq!(glyphs.get('甲').unwrap().strokes, standard.strokes);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// In a font, every character it has is its outline, filled; only one it lacks is written otherwise (Shouji's
+    /// strokes, then the standard ones), and the rest of the line stays in the font. A local font not brought in
+    /// writes as the default one; English stays the board's own unless a Latin font is chosen.
+    #[cfg(feature = "hands")]
+    #[test]
+    fn a_font_writes_what_it_has_and_only_what_it_lacks_falls_back() {
+        let dir = std::env::temp_dir().join(format!("alcyo-hand-fallback-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // U+4DB5, in Extension A: in no font built in, so it stands for a character the font lacks.
+        std::fs::write(dir.join("䶵.json"), "[[[100,800],[900,800]]]").unwrap();
+        let writing = Writing { chinese: Hand::Font(Face::ZhiMang), ..Writing::default() };
+        let mut glyphs = Glyphs::load(HanziSource::Directory(dir.clone()).with_writing(writing)).unwrap();
+        assert_eq!(glyphs.face(), Some(Face::ZhiMang));
+        for ch in "会议记录".chars() {
+            assert!(glyphs.get(ch).unwrap().filled, "{ch}");
+        }
+        let lacked = glyphs.get('䶵').unwrap();
+        assert!(!lacked.filled && lacked.strokes.len() == 1 && lacked.advance == 1.0, "in strokes, as wide");
+        assert!(glyphs.get('会').unwrap().filled, "and the next is in the font again");
+        assert!(!glyphs.get('A').unwrap().filled, "English in the board's own letters");
+        glyphs.set_writing(Writing { latin: Some(Face::Kalam), ..writing });
+        let a = glyphs.get('A').unwrap();
+        assert!(a.filled && a.latin);
+        glyphs.set_writing(Writing { chinese: Hand::Font(Face::Huayang), ..Writing::default() });
+        assert_eq!(glyphs.face(), Some(Face::ZhiMang), "a font not on this device writes as the default");
+        glyphs.set_writing(Writing::default());
+        assert!(glyphs.face().is_none() && !glyphs.get('䶵').unwrap().filled && !glyphs.get('A').unwrap().filled);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

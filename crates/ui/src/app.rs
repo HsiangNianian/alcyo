@@ -1,6 +1,6 @@
 //! The window: the board, the transcript, and an input that accepts Chinese through the IME.
 
-use alcyo_board::glyphs::{Glyphs, Hand, HanziSource, Pt, Writing};
+use alcyo_board::glyphs::{Glyphs, HanziSource, Pt, Writing};
 use alcyo_board::board_layout::{target_at, Bounds as BoardBounds, Rect, StableLayout};
 use alcyo_board::check::check;
 use alcyo_board::compose::{annotation_look, compose, ink_boxes, InkBox, Owner, Style};
@@ -133,6 +133,9 @@ mod scenes_ui;
 // A new meeting from a recording (round 8).
 #[path = "import_ui.rs"]
 mod import_ui;
+
+#[path = "hands_ui.rs"]
+mod hands_ui;
 // What fingers do on the iPad's board: a tap that undoes, or a pinch.
 #[path = "fingers.rs"]
 mod fingers;
@@ -3225,8 +3228,12 @@ struct SettingsForm {
     glossary_as_text: bool,
     /// What the last import or export did.
     glossary_note: Option<String>,
-    /// Shouji's license is open under the Chinese handwriting.
-    shouji_license: bool,
+    /// The chosen hand's license is open in Settings.
+    hand_license: bool,
+    /// How bringing in a font from the device went, said under its line.
+    hand_note: Option<String>,
+    /// A font is being brought in: asking again does nothing until it is.
+    hand_importing: bool,
     base_url: Entity<InputState>,
     model: Entity<InputState>,
     key: Entity<InputState>,
@@ -9481,7 +9488,6 @@ impl Workbench {
             computer: self.form.saved.computer.clone(),
             meeting_search: self.form.saved.meeting_search,
             messy: self.form.saved.messy,
-            shouji: self.form.saved.shouji,
             board_mono: self.form.saved.board_mono,
             sidebar_hidden: self.form.saved.sidebar_hidden,
             minimap_hidden: self.form.saved.minimap_hidden,
@@ -9569,16 +9575,6 @@ impl Workbench {
         cx.notify();
     }
 
-    /// Write Chinese in Shouji's hand (手记) from now on, or in the standard strokes. What is on the board is
-    /// written again at once, as with the messiness; the meetings' pictures, the scenes' examples, exports and
-    /// sharing take their strokes from `hanzi`, so they follow. No meeting's file changes.
-    fn choose_shouji(&mut self, on: bool, cx: &mut Context<Self>) {
-        if self.form.saved.shouji != on {
-            self.form.saved.shouji = on;
-            self.write_again(cx);
-        }
-    }
-
     /// The board on white paper in black ink, or in its colours, from now on: written again at once, the
     /// meetings' pictures, exports and sharing with it. What a hand drew, and the meetings' files, stay as they are.
     fn choose_mono(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -9588,36 +9584,9 @@ impl Workbench {
         }
     }
 
-    /// A line to open Shouji's license, and the license under it while it is open: in Settings on the computer
-    /// and the iPad, each its own `id`.
-    fn shouji_license_view(&self, id: &'static str, cx: &mut Context<Self>) -> gpui_kit::Div {
-        let open = self.form.shouji_license;
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .child(
-                div()
-                    .id(id)
-                    .min_h(px(44.))
-                    .flex()
-                    .items_center()
-                    .cursor_pointer()
-                    .text_size(px(12.5))
-                    .text_color(rgb(pal().muted))
-                    .hover(|d| d.underline())
-                    .child(if open { t("shouji-license-hide") } else { t("shouji-license-show") }.to_string())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.form.shouji_license = !this.form.shouji_license;
-                        cx.notify();
-                    })),
-            )
-            .when(open, |d| d.child(div().text_size(px(11.5)).line_height(gpui_kit::relative(1.4)).text_color(rgb(pal().muted)).child(SHOUJI_LICENSE)))
-    }
-
     /// How the board is written, as Settings has it.
     fn writing(&self) -> Writing {
-        Writing { chinese: if self.form.saved.shouji { Hand::Shouji } else { Hand::Standard }, mono: self.form.saved.board_mono, ..Writing::default() }
+        hands_ui::writing_of(&self.form.saved)
     }
 
     /// The choice in Settings saved, and the board written again in it where it is, as with the messiness.
@@ -15400,11 +15369,46 @@ impl Workbench {
                                         .collect(),
                                 ))
                                 .into_any_element(),
-                            row(t("chinese-handwriting"), Some(t("chinese-handwriting-hint")))
+                            row(t("chinese-handwriting"), Some(t("chinese-handwriting-hint"))).into_any_element(),
+                            // Every Chinese hand as a card with what kind of hand it is, the chosen one outlined; they
+                            // wrap to the width there is. One from the device not brought in yet says so, and choosing
+                            // it brings it in.
+                            div()
+                                .px_4()
+                                .pb_3()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(6.))
+                                .children(hands_ui::chinese_choices().into_iter().map(|c| {
+                                    let (slug, on) = (c.slug, self.form.saved.chinese_hand == c.slug);
+                                    div()
+                                        .id(gpui_kit::ElementId::Name(format!("chinese-hand-{slug}").into()))
+                                        .w(px(176.))
+                                        .max_w_full()
+                                        .min_h(px(48.))
+                                        .px_3()
+                                        .py_2()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(2.))
+                                        .rounded(px(6.))
+                                        .border_1()
+                                        .border_color(rgb(if on { pal().accent } else { pal().line }))
+                                        .cursor_pointer()
+                                        .hover(|d| d.bg(rgb(pal().chrome)))
+                                        .child(div().text_ui().text_color(rgb(if c.here { pal().text } else { pal().muted })).child(c.title))
+                                        .child(div().text_small().text_color(rgb(pal().faint)).child(if c.here { c.about } else { t("hand-not-here").to_string() }))
+                                        .on_click(cx.listener(move |this, _, window, cx| this.choose_hand(slug, window, cx)))
+                                }))
+                                .into_any_element(),
+                            row(t("latin-handwriting"), Some(t("latin-handwriting-hint")))
                                 .child(segmented(
-                                    [(false, "chinese-hand-standard", t("chinese-hand-standard")), (true, "chinese-hand-shouji", t("chinese-hand-shouji"))]
+                                    hands_ui::latin_choices()
                                         .into_iter()
-                                        .map(|(on, id, label)| choice(gpui_kit::ElementId::Name(id.into()), label, self.form.saved.shouji == on).on_click(cx.listener(move |this, _, _, cx| this.choose_shouji(on, cx))))
+                                        .map(|c| {
+                                            let slug = c.slug;
+                                            Quiet::new(gpui_kit::ElementId::Name(format!("latin-hand-{slug}").into())).label(c.title).choice(self.form.saved.latin_hand == slug).on_click(cx.listener(move |this, _, _, cx| this.choose_latin(slug, cx)))
+                                        })
                                         .collect(),
                                 ))
                                 .into_any_element(),
@@ -15415,7 +15419,7 @@ impl Workbench {
                                 .bg(rgb(theme::board().paper))
                                 .child(crate::splash::written(sample_strokes, sample_w, sample_h, sample_started, HAND_SAMPLE_WRITING, window))
                                 .into_any_element(),
-                            div().px_4().child(self.shouji_license_view("shouji-license", cx)).into_any_element(),
+                            div().px_4().child(self.hand_import_view("hand-import", cx)).when_some(self.hand_license_view("hand-license", cx), |d, license| d.child(license)).into_any_element(),
                         ],
                     ))
                     .child(section(
@@ -16687,6 +16691,11 @@ fn app_menu(cx: &mut App) {
 }
 
 pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
+    // Where fonts brought in from this device's files are kept: a folder of the app's own, apart from the settings
+    // files a diagnostic report takes, so none is ever in one.
+    if let Ok(dir) = alcyo_agent::settings::config_dir() {
+        alcyo_board::hands::set_local_dir(dir.join("hands"));
+    }
     // Before any text is made, so even the first words are in the chosen language.
     let chosen = Settings::load();
     crate::i18n::choose(&chosen.interface_language);
@@ -16789,7 +16798,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     };
     let guidance = skill.then_some(Guidance { rules: true, hint: true, ..Default::default() });
     // How the board is written (Shouji's hand, white paper and black ink) goes with the strokes' source.
-    let writing = Writing { chinese: if settings.shouji { Hand::Shouji } else { Hand::Standard }, mono: settings.board_mono, ..Writing::default() };
+    let writing = hands_ui::writing_of(&settings);
     let hanzi = resources.hanzi.clone().with_writing(writing);
     let pdfium = resources.pdfium.clone();
     let search_dir = resources.search.clone();
@@ -17290,7 +17299,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     outputs: vec![],
                     library_query,
                     label_input,
-                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_scroll: VirtualList::new(), glossary_as_text: false, glossary_note: None, shouji_license: false, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None },
+                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_scroll: VirtualList::new(), glossary_as_text: false, glossary_note: None, hand_license: false, hand_note: None, hand_importing: false, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None },
                     summary: SummaryPanel { editor, reading: ParsedSummary::default(), proposed: ParsedSummary::default(), editing: false, job: None, draft: None, draft_written: None, cleared: None, edits: 0, note: None, current: None },
                     replay: None,
                     import: ImportState::Idle,

@@ -10,7 +10,7 @@ publish.workspace = true
 shouji = []
 # The handwriting fonts built into the program (assets/fonts/hands), and reading those brought in on a device
 # (src/hands.rs). Only the app turns it on: the fonts are about 50 MB.
-hands = ["dep:ttf-parser"]
+hands = ["dep:ttf-parser", "dep:sha2"]
 
 [dependencies]
 icu_segmenter = "2"
@@ -19,4 +19,5 @@ unicode-script = "0.5"
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2 = { version = "0.10", optional = true }
 ttf-parser = { version = "0.25", optional = true }
