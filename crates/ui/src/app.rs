@@ -9586,9 +9586,10 @@ impl Workbench {
         }
     }
 
-    /// How the board is written, as Settings has it.
+    /// How the board is written now: as Settings has it, a font from the device that is not here in the default
+    /// (`hands_ui::effective`), as last applied. Read as the window draws, so it never looks at a file.
     fn writing(&self) -> Writing {
-        hands_ui::writing_of(&self.form.saved)
+        self.hanzi.writing()
     }
 
     /// The choice in Settings saved, and the board written again in it where it is, as with the messiness.
@@ -9596,7 +9597,9 @@ impl Workbench {
         if let Err(e) = self.form.saved.save() {
             self.form.note = Some(format!("{e:#}"));
         }
-        let writing = self.writing();
+        // The font looked at here, once: brought in again, it is written from now on, and everything keyed on how
+        // the board is written is made again.
+        let writing = hands_ui::effective(hands_ui::writing_of(&self.form.saved));
         theme::set_mono(writing.mono);
         // Everything else drawn from the board takes its strokes from here, so it follows.
         self.hanzi = self.hanzi.clone().with_writing(writing);
@@ -16886,7 +16889,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     };
     let guidance = skill.then_some(Guidance { rules: true, hint: true, ..Default::default() });
     // How the board is written (Shouji's hand, white paper and black ink) goes with the strokes' source.
-    let writing = hands_ui::writing_of(&settings);
+    // As it can be written here: a font from the device that is not here writes in the default, still chosen.
+    let writing = hands_ui::effective(hands_ui::writing_of(&settings));
     let hanzi = resources.hanzi.clone().with_writing(writing);
     let pdfium = resources.pdfium.clone();
     let search_dir = resources.search.clone();
