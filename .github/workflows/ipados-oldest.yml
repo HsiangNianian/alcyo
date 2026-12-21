@@ -27,7 +27,7 @@ on:
       proxy:
         description: QA only (to revert), with mini and native_only. A button over a hidden 1 x 1 input proxy instead of the field
         type: choice
-        options: ['off', key-async, key-sync, field-async, key-sized, key-tap, key-field, key-return, key-early, key-clean, key-button, key-retap, field-tap, view-async, view-compose]
+        options: ['off', key-async, key-sync, field-async, key-sized, key-tap, key-field, key-return, key-early, key-clean, key-button, key-retap, field-tap, view-async, view-compose, field-reveal]
         default: 'off'
       rescue:
         description: QA only, with mini. Alcyo tries reloadInputViews, resign then request, then a native field, ~2 s apart, when the field tapped again gets no keyboard
@@ -280,7 +280,7 @@ jobs:
         run: |
           out="$PWD/qa-landscape"; work="$RUNNER_TEMP/qa-ui"
           # QA only, to revert: the proxy, one of four, and only with mini and native_only.
-          case "$QA_PROXY" in off|key-async|key-sync|field-async|key-sized|key-tap|key-field|key-return|key-early|key-clean|key-button|key-retap|field-tap|view-async|view-compose) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
+          case "$QA_PROXY" in off|key-async|key-sync|field-async|key-sized|key-tap|key-field|key-return|key-early|key-clean|key-button|key-retap|field-tap|view-async|view-compose|field-reveal) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
           if test "$QA_PROXY" != off && test "$QA_NATIVE" != true; then echo "::error::proxy needs mini and native_only"; exit 1; fi
           if test "$QA_INTERACTION" = true && test "$QA_NATIVE" = true; then echo "::error::interaction is for Alcyo, not native_only"; exit 1; fi
           if test "$QA_DIRECT" = true && { test "$QA_NATIVE" = true || test "$QA_INTERACTION" = true; }; then echo "::error::direct is for Alcyo alone, not with native_only or interaction"; exit 1; fi
@@ -382,7 +382,9 @@ jobs:
           // responder at the next main turn by the button, nothing done on WillHide or DidHide. view-compose: the same,
           // and once its first keyboard is over the window, a lone check of public UITextInput composition (text,
           // selection, marked text, UTF-16 offsets) before it is emptied again; only counts go into the state. Not a
-          // real Chinese input method.
+          // real Chinese input method. field-reveal: field-async at first; after the first DidHide nothing is resigned,
+          // and at the next main turn the same UITextField, still first responder, is shown in the button's place
+          // (alpha 1, rounded border, AX id field), the button hidden, for XCUITest to tap and read the second time.
           final class StateView: UIView {
               var describe: () -> String = { "" }
               override var accessibilityValue: String? { get { describe() } set {} }
@@ -407,9 +409,10 @@ jobs:
               var viewing: Bool { mode == "view-async" || mode == "view-compose" }
               var target: UIView {
                   if viewing { return textView }
-                  if mode == "field-async" || mode == "field-tap" { return field }
+                  if mode == "field-async" || mode == "field-tap" || mode == "field-reveal" { return field }
                   return key
               }
+              var revealed = false
               var composeStarted = false
               var composeChecks = 0
               var composeFailed = 0
@@ -513,6 +516,19 @@ jobs:
                   }
                   hideObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
                       guard let self, !["key-early", "key-retap", "field-tap", "view-async", "view-compose"].contains(self.mode) else { return }
+                      if self.mode == "field-reveal" {
+                          if !self.revealed {
+                              self.revealed = true
+                              DispatchQueue.main.async {
+                                  self.field.alpha = 1
+                                  self.field.borderStyle = .roundedRect
+                                  self.field.accessibilityIdentifier = "field"
+                                  self.button.isHidden = true
+                                  self.setNeedsLayout()
+                              }
+                          }
+                          return
+                      }
                       if self.swapping && !self.swapped {
                           self.swapped = true
                           DispatchQueue.main.async {
@@ -561,7 +577,7 @@ jobs:
                   button.frame = CGRect(x: 40, y: safeAreaInsets.top + 40, width: bounds.width - 80, height: 44)
                   if mode == "key-sized" || mode == "key-tap" { key.frame = button.frame }
                   field2.frame = button.frame
-                  if mode == "field-tap" { field.frame = button.frame }
+                  if mode == "field-tap" || revealed { field.frame = button.frame }
                   state.frame = CGRect(x: 0, y: bounds.maxY - 20, width: 20, height: 20)
               }
               @objc func edited() { button.accessibilityValue = field.text ?? "" }
@@ -808,7 +824,10 @@ jobs:
                   // place; key-field's text is then field2's, key-return's the button's once the key has the keys back.
                   let swap = proxy == "key-field" || proxy == "key-return"
                   let field2 = app.textFields["field2"]
-                  let holder = proxy == "key-field" ? field2 : field
+                  // field-reveal: the same UITextField, shown where the button was.
+                  let reveal = proxy == "field-reveal"
+                  let revealed = app.textFields["field"]
+                  let holder = proxy == "key-field" ? field2 : reveal ? revealed : field
                   if swap {
                       let there = field2.waitForExistence(timeout: 5)
                       keys(app, field2, "field2 before the tap")
@@ -818,12 +837,21 @@ jobs:
                           return
                       }
                       field2.tap()
+                  } else if reveal {
+                      let there = revealed.waitForExistence(timeout: 5)
+                      keys(app, revealed, "revealed field before the tap")
+                      guard there else {
+                          shot("native-reopened")
+                          XCTFail("the field was not shown after the first hide")
+                          return
+                      }
+                      revealed.tap()
                   } else {
                       press(field)
                   }
                   let back = app.keyboards.element.waitForExistence(timeout: 10)
                   shot("native-reopened")
-                  keys(app, swap ? field2 : field, "native-reopened")
+                  keys(app, swap ? field2 : reveal ? revealed : field, "native-reopened")
                   guard back else {
                       XCTFail("no keyboard when the native field was tapped again")
                       return
@@ -1032,7 +1060,7 @@ jobs:
           import sys
           path, mini, portrait, native, will_hide, rescue, proxy, interaction, direct = sys.argv[1:10]
           text = open(path).read()
-          assert proxy in ("off", "key-async", "key-sync", "field-async", "key-sized", "key-tap", "key-field", "key-return", "key-early", "key-clean", "key-button", "key-retap", "field-tap", "view-async", "view-compose") and text.count("__QA_PROXY__") == 1, proxy
+          assert proxy in ("off", "key-async", "key-sync", "field-async", "key-sized", "key-tap", "key-field", "key-return", "key-early", "key-clean", "key-button", "key-retap", "field-tap", "view-async", "view-compose", "field-reveal") and text.count("__QA_PROXY__") == 1, proxy
           text = text.replace("__QA_PROXY__", '"' + proxy + '"')
           for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait), ("__QA_NATIVE_BOOL__", native), ("__QA_WILL_HIDE_BOOL__", will_hide), ("__QA_RESCUE_BOOL__", rescue), ("__QA_INTERACTION_BOOL__", interaction), ("__QA_DIRECT_BOOL__", direct)]:
               assert value in ("true", "false"), (mark, value)
