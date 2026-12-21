@@ -27,7 +27,7 @@ on:
       proxy:
         description: QA only (to revert), with mini and native_only. A button over a hidden 1 x 1 input proxy instead of the field
         type: choice
-        options: ['off', key-async, key-sync, field-async, key-sized, key-tap, key-field, key-return, key-early, key-clean, key-button, key-retap, field-tap, view-async, view-compose, field-reveal, key-relay, key-touch, key-will, key-observe]
+        options: ['off', key-async, key-sync, field-async, key-sized, key-tap, key-field, key-return, key-early, key-clean, key-button, key-retap, field-tap, view-async, view-compose, field-reveal, key-relay, key-touch, key-will, key-observe, key-standby, key-hold]
         default: 'off'
       rescue:
         description: QA only, with mini. Alcyo tries reloadInputViews, resign then request, then a native field, ~2 s apart, when the field tapped again gets no keyboard
@@ -280,7 +280,7 @@ jobs:
         run: |
           out="$PWD/qa-landscape"; work="$RUNNER_TEMP/qa-ui"
           # QA only, to revert: the proxy, one of four, and only with mini and native_only.
-          case "$QA_PROXY" in off|key-async|key-sync|field-async|key-sized|key-tap|key-field|key-return|key-early|key-clean|key-button|key-retap|field-tap|view-async|view-compose|field-reveal|key-relay|key-touch|key-will|key-observe) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
+          case "$QA_PROXY" in off|key-async|key-sync|field-async|key-sized|key-tap|key-field|key-return|key-early|key-clean|key-button|key-retap|field-tap|view-async|view-compose|field-reveal|key-relay|key-touch|key-will|key-observe|key-standby|key-hold) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
           if test "$QA_PROXY" != off && test "$QA_NATIVE" != true; then echo "::error::proxy needs mini and native_only"; exit 1; fi
           if test "$QA_INTERACTION" = true && test "$QA_NATIVE" = true; then echo "::error::interaction is for Alcyo, not native_only"; exit 1; fi
           if test "$QA_DIRECT" = true && { test "$QA_NATIVE" = true || test "$QA_INTERACTION" = true; }; then echo "::error::direct is for Alcyo alone, not with native_only or interaction"; exit 1; fi
@@ -396,6 +396,11 @@ jobs:
           // key-observe: key-will, but field2 stays 1 x 1 at the top left at alpha 0.01, the button stays, and the
           // never-recognizing tap recognizer is on this view: a real direct touch within the button makes field2 first
           // responder there and then; the button's own action then does nothing more, and the WillShow hands back.
+          // key-standby: key-relay, but field2 takes over earlier: at the first WillHide whose end frame is at or below
+          // the window's bottom, with the app active, a real keyboard shown before and the key first responder, at
+          // the next main turn (the key still first responder) the empty field2 is shown and made first responder, the
+          // key not resigned; that first DidHide does nothing. key-hold: the same, but in the first DidHide itself, at
+          // once. Then as key-relay: field2 tapped, the WillShow of a keyboard 80% as high hands back to the key.
           final class StateView: UIView {
               var describe: () -> String = { "" }
               override var accessibilityValue: String? { get { describe() } set {} }
@@ -438,12 +443,16 @@ jobs:
               var windowBottom: CGFloat?
               var hideObserver: NSObjectProtocol?
               let field2 = UITextField()
-              var swapping: Bool { mode == "key-field" || mode == "key-return" || mode == "key-relay" || touching || mode == "key-observe" }
+              var swapping: Bool { mode == "key-field" || mode == "key-return" || mode == "key-relay" || touching || mode == "key-observe" || standing }
               var touching: Bool { mode == "key-touch" || mode == "key-will" }
               let watch = UITapGestureRecognizer()
               var touchSeen = 0
               var touchBecame: Bool?
               var willObserver: NSObjectProtocol?
+              var standing: Bool { mode == "key-standby" || mode == "key-hold" }
+              var standbyObserver: NSObjectProtocol?
+              var firstHideSeen = false
+              var handed = false
               var firstHeight: CGFloat?
               var relayed = false
               var swapped = false
@@ -465,7 +474,7 @@ jobs:
                   state.accessibilityTraits = .staticText
                   state.describe = { [weak self] in
                       guard let self else { return "" }
-                      return "show=\(self.showCount) early=\(self.earlyCount) taps=\(self.taps) first_at_tap=\(self.tapFirst.map { String($0) } ?? "none") compose_checks=\(self.composeChecks) compose_failed=\(self.composeFailed) relay=\(self.relayed) field2_first=\(self.field2.isFirstResponder) touches=\(self.touchSeen) became=\(self.touchBecame.map { String($0) } ?? "none") first=\(self.target.isFirstResponder) show_y=\(self.showY.map { "\($0)" } ?? "none") window_bottom=\(self.windowBottom.map { "\($0)" } ?? "none")"
+                      return "show=\(self.showCount) early=\(self.earlyCount) taps=\(self.taps) first_at_tap=\(self.tapFirst.map { String($0) } ?? "none") compose_checks=\(self.composeChecks) compose_failed=\(self.composeFailed) relay=\(self.relayed) handed=\(self.handed) field2_first=\(self.field2.isFirstResponder) touches=\(self.touchSeen) became=\(self.touchBecame.map { String($0) } ?? "none") first=\(self.target.isFirstResponder) show_y=\(self.showY.map { "\($0)" } ?? "none") window_bottom=\(self.windowBottom.map { "\($0)" } ?? "none")"
                   }
                   addSubview(state)
                   key.changed = { [weak self] text in
@@ -548,7 +557,7 @@ jobs:
                           self.resigning = false
                       }
                   }
-                  hideObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
+                  hideObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] note in
                       guard let self, !["key-early", "key-retap", "field-tap", "view-async", "view-compose"].contains(self.mode) else { return }
                       if self.mode == "field-reveal" {
                           if !self.revealed {
@@ -561,6 +570,11 @@ jobs:
                                   self.setNeedsLayout()
                               }
                           }
+                          return
+                      }
+                      if self.standing && !self.firstHideSeen {
+                          self.firstHideSeen = true
+                          if self.mode == "key-hold" && self.mayStandBy(note) { self.standBy() }
                           return
                       }
                       if self.swapping && !self.swapped {
@@ -603,7 +617,13 @@ jobs:
                           DispatchQueue.main.async { self.compose() }
                       }
                   }
-                  if mode == "key-will" || mode == "key-observe" {
+                  if mode == "key-standby" {
+                      standbyObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] note in
+                          guard let self, !self.swapped, !self.firstHideSeen, self.mayStandBy(note) else { return }
+                          DispatchQueue.main.async { self.standBy() }
+                      }
+                  }
+                  if mode == "key-will" || mode == "key-observe" || standing {
                       willObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] note in
                           guard let self,
                                 let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
@@ -646,6 +666,23 @@ jobs:
                       self.field2.isHidden = true
                       self.button.isHidden = false
                   }
+              }
+              /// key-standby, key-hold: whether the keys may go to field2 as the keyboard is put away: the app active, a real
+              /// keyboard shown before, the key first responder, the keyboard's end frame at or below the window's bottom.
+              func mayStandBy(_ note: Notification) -> Bool {
+                  guard UIApplication.shared.applicationState == .active, showCount > 0, key.isFirstResponder,
+                        let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
+                        let window = window else { return false }
+                  return window.convert(end, from: window.screen.coordinateSpace).minY >= window.bounds.maxY
+              }
+              /// The empty field2 shown in the button's place and made first responder, the key still first responder.
+              func standBy() {
+                  guard !swapped, key.isFirstResponder else { return }
+                  swapped = true
+                  button.isHidden = true
+                  field2.isHidden = false
+                  touchBecame = field2.becomeFirstResponder()
+                  handed = field2.isFirstResponder
               }
               /// key-touch, key-will: never recognizes; it only looks at touches as they begin.
               @objc func watched() {}
@@ -900,7 +937,7 @@ jobs:
                   say("field tapped again \(now)")
                   // QA only, to revert: key-field and key-return tap the visible native field2 that took the button's
                   // place; key-field's text is then field2's, key-return's the button's once the key has the keys back.
-                  let swap = ["key-field", "key-return", "key-relay", "key-touch", "key-will"].contains(proxy)
+                  let swap = ["key-field", "key-return", "key-relay", "key-touch", "key-will", "key-standby", "key-hold"].contains(proxy)
                   let field2 = app.textFields["field2"]
                   // field-reveal: the same UITextField, shown where the button was.
                   let reveal = proxy == "field-reveal"
@@ -934,7 +971,7 @@ jobs:
                       XCTFail("no keyboard when the native field was tapped again")
                       return
                   }
-                  if ["key-return", "key-relay", "key-touch", "key-will"].contains(proxy) {
+                  if ["key-return", "key-relay", "key-touch", "key-will", "key-standby", "key-hold"].contains(proxy) {
                       let handed = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true"), object: field)], timeout: 5) == .completed
                       say("\(proxy): button back=\(handed) field2 shown=\(field2.exists) \(now)")
                       keys(app, field, "key-return handed back")
@@ -1145,7 +1182,7 @@ jobs:
           import sys
           path, mini, portrait, native, will_hide, rescue, proxy, interaction, direct = sys.argv[1:10]
           text = open(path).read()
-          assert proxy in ("off", "key-async", "key-sync", "field-async", "key-sized", "key-tap", "key-field", "key-return", "key-early", "key-clean", "key-button", "key-retap", "field-tap", "view-async", "view-compose", "field-reveal", "key-relay", "key-touch", "key-will", "key-observe") and text.count("__QA_PROXY__") == 1, proxy
+          assert proxy in ("off", "key-async", "key-sync", "field-async", "key-sized", "key-tap", "key-field", "key-return", "key-early", "key-clean", "key-button", "key-retap", "field-tap", "view-async", "view-compose", "field-reveal", "key-relay", "key-touch", "key-will", "key-observe", "key-standby", "key-hold") and text.count("__QA_PROXY__") == 1, proxy
           text = text.replace("__QA_PROXY__", '"' + proxy + '"')
           for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait), ("__QA_NATIVE_BOOL__", native), ("__QA_WILL_HIDE_BOOL__", will_hide), ("__QA_RESCUE_BOOL__", rescue), ("__QA_INTERACTION_BOOL__", interaction), ("__QA_DIRECT_BOOL__", direct)]:
               assert value in ("true", "false"), (mark, value)
