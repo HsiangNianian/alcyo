@@ -24,6 +24,11 @@ on:
         description: QA only, with mini. Alcyo lets the field go on the keyboard's WillHide rather than DidHide
         type: boolean
         default: false
+      proxy:
+        description: QA only (to revert), with mini and native_only. A button over a hidden 1 x 1 input proxy instead of the field
+        type: choice
+        options: ['off', key-async, key-sync, field-async]
+        default: 'off'
       rescue:
         description: QA only, with mini. Alcyo tries reloadInputViews, resign then request, then a native field, ~2 s apart, when the field tapped again gets no keyboard
         type: boolean
@@ -261,8 +266,12 @@ jobs:
           QA_WILL_HIDE: ${{ inputs.mini && inputs.will_hide_only }}
           QA_SOFTWARE: ${{ inputs.mini && inputs.software_only }}
           QA_RESCUE: ${{ inputs.mini && inputs.rescue }}
+          QA_PROXY: ${{ inputs.proxy || 'off' }}
         run: |
           out="$PWD/qa-landscape"; work="$RUNNER_TEMP/qa-ui"
+          # QA only, to revert: the proxy, one of four, and only with mini and native_only.
+          case "$QA_PROXY" in off|key-async|key-sync|field-async) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
+          if test "$QA_PROXY" != off && test "$QA_NATIVE" != true; then echo "::error::proxy needs mini and native_only"; exit 1; fi
           mkdir -p "$out" "$work/QAHost" "$work/QAUITests"
           # The xcodeproj gem CocoaPods uses: in the system Ruby, or in Homebrew's CocoaPods with Homebrew's Ruby.
           # Nothing is installed.
@@ -281,7 +290,7 @@ jobs:
           fi
           runtime=$(xcrun simctl list runtimes | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-26[-0-9]*' | sort -V | tail -1)
           test -n "$type" && test -n "$runtime" || { echo "::error::no such iPad (mini: $QA_MINI) with iOS 26 on this runner"; exit 1; }
-          echo "$type on $runtime (native only: $QA_NATIVE, WillHide only: $QA_WILL_HIDE, software only: $QA_SOFTWARE, rescue: $QA_RESCUE)" | tee "$out/device.txt"
+          echo "$type on $runtime (native only: $QA_NATIVE, WillHide only: $QA_WILL_HIDE, software only: $QA_SOFTWARE, rescue: $QA_RESCUE, proxy: $QA_PROXY)" | tee "$out/device.txt"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           udid=$(xcrun simctl create landscape "$type" "$runtime")
           # QA only, reverted after (software_only): this new simulator's own hardware keyboard setting, noted as it
@@ -322,6 +331,7 @@ jobs:
           # QA only, reverted after: the host is the app under test, one native single-line field near the top.
           cat > "$work/QAHost/Host.swift" <<'EOF'
           import SwiftUI
+          import UIKit
           struct Field: View {
               @State var text = ""
               var body: some View {
@@ -334,7 +344,74 @@ jobs:
                   }
               }
           }
-          @main struct Host: App { var body: some Scene { WindowGroup { Field() } } }
+          // QA only, to revert (proxy): a button at the top, its value the text received, and behind it, as GPUI's,
+          // a 1 x 1 input proxy at the top left at alpha 0.01, made first responder by the button: a plain UIKeyInput
+          // view (key-async, key-sync) or a UITextField (field-async). After the keyboard's DidHide, if the proxy is
+          // still first responder, it alone is resigned at the next main turn.
+          final class KeyProxy: UIView, UIKeyInput {
+              var text = ""
+              var changed: (String) -> Void = { _ in }
+              override var canBecomeFirstResponder: Bool { true }
+              var hasText: Bool { !text.isEmpty }
+              func insertText(_ more: String) { text += more; changed(text) }
+              func deleteBackward() { if !text.isEmpty { text.removeLast(); changed(text) } }
+              var autocapitalizationType: UITextAutocapitalizationType = .none
+              var autocorrectionType: UITextAutocorrectionType = .no
+              var spellCheckingType: UITextSpellCheckingType = .no
+          }
+          final class ProxyView: UIView {
+              let mode = ProcessInfo.processInfo.environment["QA_PROXY"] ?? "off"
+              let button = UIButton(type: .system)
+              let key = KeyProxy()
+              let field = UITextField()
+              var target: UIView { mode == "field-async" ? field : key }
+              var hidden: NSObjectProtocol?
+              override init(frame: CGRect) {
+                  super.init(frame: frame)
+                  backgroundColor = .systemBackground
+                  button.setTitle("Field", for: .normal)
+                  button.accessibilityIdentifier = "field"
+                  button.accessibilityValue = ""
+                  button.addTarget(self, action: #selector(tapped), for: .touchUpInside)
+                  addSubview(button)
+                  key.changed = { [weak self] text in self?.button.accessibilityValue = text }
+                  field.autocapitalizationType = .none
+                  field.autocorrectionType = .no
+                  field.spellCheckingType = .no
+                  field.addTarget(self, action: #selector(edited), for: .editingChanged)
+                  target.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+                  target.alpha = 0.01
+                  addSubview(target)
+                  hidden = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
+                      guard let self, self.target.isFirstResponder else { return }
+                      DispatchQueue.main.async { _ = self.target.resignFirstResponder() }
+                  }
+              }
+              required init?(coder: NSCoder) { fatalError() }
+              override func layoutSubviews() {
+                  super.layoutSubviews()
+                  button.frame = CGRect(x: 40, y: safeAreaInsets.top + 40, width: bounds.width - 80, height: 44)
+              }
+              @objc func edited() { button.accessibilityValue = field.text ?? "" }
+              @objc func tapped() {
+                  if mode == "key-sync" {
+                      _ = target.becomeFirstResponder()
+                  } else {
+                      DispatchQueue.main.async { _ = self.target.becomeFirstResponder() }
+                  }
+              }
+          }
+          struct Proxy: UIViewRepresentable {
+              func makeUIView(context: Context) -> ProxyView { ProxyView(frame: .zero) }
+              func updateUIView(_ view: ProxyView, context: Context) {}
+          }
+          @main struct Host: App {
+              var body: some Scene {
+                  WindowGroup {
+                      if (ProcessInfo.processInfo.environment["QA_PROXY"] ?? "off") == "off" { Field() } else { Proxy() }
+                  }
+              }
+          }
           EOF
           fi
           cat > "$work/QAUITests/Landscape.swift" <<'EOF'
@@ -420,6 +497,7 @@ jobs:
               let native = __QA_NATIVE_BOOL__
               let willHideOnly = __QA_WILL_HIDE_BOOL__
               let rescue = __QA_RESCUE_BOOL__
+              let proxy = __QA_PROXY__
 
               /// Taps each of `word`'s letters on the system keyboard, by its key, small or capital as it shows.
               func typeOnKeyboard(_ app: XCUIApplication, _ word: String) {
@@ -448,9 +526,11 @@ jobs:
                   continueAfterFailure = true
                   let app = XCUIApplication()
                   XCUIDevice.shared.orientation = .landscapeRight
+                  // QA only, to revert: with a proxy, the button stands for the field, its value the text received.
+                  app.launchEnvironment["QA_PROXY"] = proxy
                   app.launch()
                   XCUIDevice.shared.orientation = .landscapeRight
-                  let field = app.textFields["field"]
+                  let field = proxy == "off" ? app.textFields["field"] : app.buttons["field"]
                   guard field.waitForExistence(timeout: 15) else {
                       shot("native-wide")
                       XCTFail("no native field")
@@ -682,10 +762,12 @@ jobs:
           }
           EOF
           # The run, mini or upright or not, written into the test as true or false.
-          python3 -I - "$work/QAUITests/Landscape.swift" "$QA_MINI" "$QA_PORTRAIT" "$QA_NATIVE" "$QA_WILL_HIDE" "$QA_RESCUE" <<'PY'
+          python3 -I - "$work/QAUITests/Landscape.swift" "$QA_MINI" "$QA_PORTRAIT" "$QA_NATIVE" "$QA_WILL_HIDE" "$QA_RESCUE" "$QA_PROXY" <<'PY'
           import sys
-          path, mini, portrait, native, will_hide, rescue = sys.argv[1:7]
+          path, mini, portrait, native, will_hide, rescue, proxy = sys.argv[1:8]
           text = open(path).read()
+          assert proxy in ("off", "key-async", "key-sync", "field-async") and text.count("__QA_PROXY__") == 1, proxy
+          text = text.replace("__QA_PROXY__", '"' + proxy + '"')
           for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait), ("__QA_NATIVE_BOOL__", native), ("__QA_WILL_HIDE_BOOL__", will_hide), ("__QA_RESCUE_BOOL__", rescue)]:
               assert value in ("true", "false"), (mark, value)
               assert text.count(mark) == 1, mark
