@@ -367,7 +367,8 @@ jobs:
           // (XCUITest presses it the first time instead of the hide key). key-early only after a DidShow over the view.
           // key-retap: nothing on Will/DidHide; the button, with the key still first responder, resigns it at once and
           // makes it first responder at the next main turn. field-tap: field-async's UITextField, visible in the
-          // button's place, tapped itself, nothing on Will/DidHide. Every proxy has a "state" element whose value
+          // button's place, tapped itself, nothing on Will/DidHide. Keyboard frames are judged in the window, not
+          // this view, which SwiftUI may shorten above the keyboard. Every proxy has a "state" element whose value
           // is only counts and booleans: DidShows over the view, early resigns, button taps, whether the input was
           // first responder at the last tap, and whether it is now.
           final class StateView: UIView {
@@ -397,6 +398,9 @@ jobs:
               var taps = 0
               var tapFirst: Bool?
               var countObserver: NSObjectProtocol?
+              // The last DidShow's end frame top and the window's bottom, in the window (SwiftUI may shorten this view).
+              var showY: CGFloat?
+              var windowBottom: CGFloat?
               var hideObserver: NSObjectProtocol?
               let field2 = UITextField()
               var swapping: Bool { mode == "key-field" || mode == "key-return" }
@@ -419,7 +423,7 @@ jobs:
                   state.accessibilityTraits = .staticText
                   state.describe = { [weak self] in
                       guard let self else { return "" }
-                      return "show=\(self.showCount) early=\(self.earlyCount) taps=\(self.taps) first_at_tap=\(self.tapFirst.map { String($0) } ?? "none") first=\(self.target.isFirstResponder)"
+                      return "show=\(self.showCount) early=\(self.earlyCount) taps=\(self.taps) first_at_tap=\(self.tapFirst.map { String($0) } ?? "none") first=\(self.target.isFirstResponder) show_y=\(self.showY.map { "\($0)" } ?? "none") window_bottom=\(self.windowBottom.map { "\($0)" } ?? "none")"
                   }
                   addSubview(state)
                   key.changed = { [weak self] text in
@@ -473,8 +477,8 @@ jobs:
                       frameObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
                           guard let self, self.showCount > 0, !self.resigning, self.key.isFirstResponder,
                                 let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
-                                let screen = self.window?.screen,
-                                self.convert(end, from: screen.coordinateSpace).minY >= self.bounds.maxY else { return }
+                                let window = self.window,
+                                window.convert(end, from: window.screen.coordinateSpace).minY >= window.bounds.maxY else { return }
                           self.resigning = true
                           self.earlyCount += 1
                           _ = self.key.resignFirstResponder()
@@ -499,16 +503,19 @@ jobs:
                   countObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { [weak self] note in
                       guard let self,
                             let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
-                            let screen = self.window?.screen,
-                            self.bounds.intersection(self.convert(end, from: screen.coordinateSpace)).height > 0 else { return }
+                            let window = self.window else { return }
+                      let shown = window.convert(end, from: window.screen.coordinateSpace)
+                      self.showY = shown.minY
+                      self.windowBottom = window.bounds.maxY
+                      guard window.bounds.intersection(shown).height > 0 else { return }
                       self.showCount += 1
                   }
                   if mode == "key-return" {
                       showObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { [weak self] note in
                           guard let self, self.field2.isFirstResponder, !self.returned,
                                 let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
-                                let screen = self.window?.screen else { return }
-                          guard self.bounds.intersection(self.convert(end, from: screen.coordinateSpace)).height > 0 else { return }
+                                let window = self.window else { return }
+                          guard window.bounds.intersection(window.convert(end, from: window.screen.coordinateSpace)).height > 0 else { return }
                           self.returned = true
                           DispatchQueue.main.async {
                               _ = self.key.becomeFirstResponder()
