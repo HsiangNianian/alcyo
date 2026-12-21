@@ -216,6 +216,13 @@ jobs:
           # Five lines on the upright board with the transcript out: the end of the fifth not under it.
           seed dark wenkai kalam en
           shoot hand-upright-five --open 20270101-170000-qafv --panel transcript
+          # Settings in English, Japanese and Korean, each with other hands chosen: the hands' titles and their order.
+          seed light wenkai kalam en
+          shoot settings-en-wenkai-kalam --open 20270101-140000-qard --panel settings
+          seed light yozai patrick ja
+          shoot settings-ja-yozai-patrick --open 20270101-140000-qard --panel settings
+          seed dark marker "" ko
+          shoot settings-ko-marker --open 20270101-140000-qard --panel settings
           ls -l qa-shots
       # QA only: the same app on an iOS 26 iPad Pro 13-inch (1376 x 1032 pt) turned landscape, with the system keyboard
       # (no hardware one), driven by a throwaway XCUITest made here with the xcodeproj gem CocoaPods brings. The test
@@ -370,6 +377,9 @@ jobs:
                           say("mini keyboard: \(keys.minX), \(keys.minY), \(keys.width) x \(keys.height)")
                           tap(app, keys.maxX - 50, keys.maxY - 25)
                           shot("mini-dismissed")
+                          // Still, then 5 s more: where the panel rests once the keyboard has gone.
+                          Thread.sleep(forTimeInterval: 5)
+                          shot("mini-rested")
                       } else {
                           XCTFail("no keyboard in the line's field across: nothing typed")
                       }
@@ -458,6 +468,9 @@ jobs:
                       // The keyboard put away by its key at the bottom right.
                       tap(app, 1326, 994)
                       shot("15-dismissed")
+                      // Still, then 5 s more: where the panel rests once the keyboard has gone.
+                      Thread.sleep(forTimeInterval: 5)
+                      shot("16-rested")
                   } else {
                       XCTFail("no keyboard in the line's field: nothing typed")
                   }
@@ -527,7 +540,7 @@ jobs:
               for a in test.get("attachments", []):
                   name = a.get("suggestedHumanReadableName", "").split("_")[0]
                   file = os.path.join(src, a.get("exportedFileName", ""))
-                  if name[:2].isdigit() and os.path.isfile(file) and not os.path.isfile(os.path.join(out, name + ".png")):
+                  if (name[:2].isdigit() or name.startswith("mini-")) and os.path.isfile(file) and not os.path.isfile(os.path.join(out, name + ".png")):
                       shutil.copyfile(file, os.path.join(out, name + ".png"))
           PY
           fi
@@ -536,12 +549,12 @@ jobs:
           shots="01-box 02-box-long-note-tapped 02b-short 02c-group 03-speakers 04-first-speaker 05-rename 05b-typed
             05c-saved 05d-reopened 06-empty 07-out 08-away 09-back 10-still"
           if test "$QA_MINI" = true; then
-            shots="07-out 08-away 09-back 10-still mini-wide mini-input mini-entered mini-dismissed"
+            shots="07-out 08-away 09-back 10-still mini-wide mini-input mini-entered mini-dismissed mini-rested"
           elif test "$QA_PORTRAIT" = true; then
             shots="07-out 08-away 09-back 10-still 11-third 12-fourth 13-fresh 14-first 15-second 16-third 17-fourth 18-final"
           fi
           if test "$QA_MINI" != true && test "$QA_PORTRAIT" != true; then
-            shots="$shots 11-lesson 12-input 13-entered 14-sent 15-dismissed"
+            shots="$shots 11-lesson 12-input 13-entered 14-sent 15-dismissed 16-rested"
           fi
           for n in $shots; do
             test -s "$out/$n.png" || { echo "::error::no $n.png"; missing=1; }
