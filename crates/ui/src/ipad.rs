@@ -318,7 +318,11 @@ pub(super) fn keyboard(window: &Window) -> f32 {
             }
         });
     }
-    keyboard_now(crate::platform::keyboard_up(window), reported, guide, f32::from(crate::platform::safe_area(window).bottom))
+    let (up, safe_bottom) = (crate::platform::keyboard_up(window), f32::from(crate::platform::safe_area(window).bottom));
+    let shown = keyboard_now(up, reported, guide, safe_bottom);
+    // QA only (qa/pad-handwriting-sim, reverted after): logged with ALCYO_KEYBOARD_LOG=1.
+    crate::platform::keyboard_layout_said(reported, guide, safe_bottom, up, shown);
+    shown
 }
 
 /// What the keyboard covers, shown or hidden as `up` was last told by UIKit: hidden, nothing, whatever frames still
