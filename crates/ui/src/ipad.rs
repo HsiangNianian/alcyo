@@ -298,9 +298,59 @@ pub(super) struct Frame {
     pub(super) top_left: f32,
 }
 
-/// What the on-screen keyboard covers at the bottom of the window, nothing where there is none.
+/// What the on-screen keyboard covers at the bottom of the window, nothing where there is none: what the window was
+/// told, as far as the keyboard layout guide has the keyboard there ([`keyboard_shown`]). While either changes, and
+/// for a moment after, the window is drawn again each frame, so it is laid out as the keyboard ends up.
 pub(super) fn keyboard(window: &Window) -> f32 {
-    if cfg!(target_os = "ios") { f32::from(window.insets().ime.bottom) } else { 0.0 }
+    if !cfg!(target_os = "ios") {
+        return 0.0;
+    }
+    let reported = f32::from(window.insets().ime.bottom);
+    let guide = crate::platform::keyboard_guide(window);
+    if keyboard_settling(reported, guide, std::time::Instant::now()) {
+        KEYBOARD_ASKED.with(|asked| {
+            if !asked.replace(true) {
+                window.on_next_frame(|window, _| {
+                    KEYBOARD_ASKED.with(|asked| asked.set(false));
+                    window.refresh();
+                });
+            }
+        });
+    }
+    keyboard_shown(reported, guide, f32::from(crate::platform::safe_area(window).bottom))
+}
+
+/// How long after the keyboard last changed the window is still drawn again: past the keyboard's own movement.
+const KEYBOARD_SETTLES: std::time::Duration = std::time::Duration::from_millis(800);
+
+thread_local! {
+    /// What the keyboard was last seen as, told and guided, and since when.
+    static KEYBOARD_SEEN: std::cell::Cell<Option<(f32, Option<f32>, std::time::Instant)>> = const { std::cell::Cell::new(None) };
+    /// A frame is asked for already.
+    static KEYBOARD_ASKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the keyboard, told as `reported` and guided as `guide`, changed less than [`KEYBOARD_SETTLES`] before `now`.
+fn keyboard_settling(reported: f32, guide: Option<f32>, now: std::time::Instant) -> bool {
+    KEYBOARD_SEEN.with(|seen| {
+        let since = match seen.get() {
+            Some((r, g, since)) if r == reported && g == guide => since,
+            _ => now,
+        };
+        seen.set(Some((reported, guide, since)));
+        now.duration_since(since) < KEYBOARD_SETTLES
+    })
+}
+
+/// What the keyboard covers, told `reported` and reaching `guide` up from the bottom by the keyboard layout guide,
+/// over a safe area `safe_bottom` deep: nothing where the guide is no higher than the safe area (the keyboard put
+/// away, or floating), else no more than the guide has. Without the guide, as told.
+pub(super) fn keyboard_shown(reported: f32, guide: Option<f32>, safe_bottom: f32) -> f32 {
+    match guide {
+        None => reported,
+        Some(guide) if guide <= safe_bottom + 0.5 => 0.0,
+        Some(guide) => reported.min(guide).max(0.0),
+    }
 }
 
 impl Frame {
@@ -2863,8 +2913,38 @@ fn dashes(pb: &mut PathBuilder, points: &[Point<Pixels>]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{alert_room, compact_bottom, holds_words, lines_say, pages_said, says, sheet_detents, sheet_rest, welcome_band, welcome_clear_of, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
+    use super::{alert_room, compact_bottom, holds_words, keyboard_settling, keyboard_shown, lines_say, pages_said, says, sheet_detents, sheet_rest, welcome_band, welcome_clear_of, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, KEYBOARD_SETTLES, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
     use std::time::Duration;
+
+    /// The iPad mini across (1133 x 744, the home indicator 20 deep): the keyboard up, as told and as guided; put away
+    /// with 185 still told (the panel's foot was left at 549 rather than 734), none; going away, the guide already
+    /// down, none; floating, none; a window shorter than the keyboard told, what the guide has. Without the guide, as
+    /// told, as before.
+    #[test]
+    fn the_keyboard_is_what_the_guide_has_of_it() {
+        assert_eq!(keyboard_shown(428.0, Some(428.0), 20.0), 428.0, "up");
+        assert_eq!(keyboard_shown(185.0, Some(20.0), 20.0), 0.0, "put away, a frame left over");
+        assert_eq!(keyboard_shown(0.0, Some(428.0), 20.0), 0.0, "told it went, the guide still moving");
+        assert_eq!(keyboard_shown(260.0, Some(20.0), 20.0), 0.0, "floating");
+        assert_eq!(keyboard_shown(428.0, Some(300.0), 20.0), 300.0, "only so much of the window under it");
+        assert_eq!(keyboard_shown(185.0, Some(0.0), 0.0), 0.0, "no home indicator");
+        assert_eq!(keyboard_shown(185.0, None, 20.0), 185.0);
+        assert_eq!(744.0 - keyboard_shown(185.0, Some(20.0), 20.0) - 10.0, 734.0, "the panel back at its foot");
+    }
+
+    /// The window is drawn again while the keyboard changes and for a moment after, then no more.
+    #[test]
+    fn the_keyboard_is_watched_until_it_settles() {
+        let start = std::time::Instant::now();
+        assert!(keyboard_settling(428.0, Some(428.0), start));
+        assert!(keyboard_settling(428.0, Some(428.0), start + KEYBOARD_SETTLES / 2));
+        assert!(!keyboard_settling(428.0, Some(428.0), start + KEYBOARD_SETTLES), "settled");
+        let later = start + KEYBOARD_SETTLES * 3;
+        assert!(keyboard_settling(185.0, Some(428.0), later), "told");
+        assert!(keyboard_settling(185.0, Some(20.0), later + Duration::from_millis(16)), "guided");
+        assert!(keyboard_settling(185.0, Some(20.0), later + Duration::from_millis(16) + KEYBOARD_SETTLES / 2));
+        assert!(!keyboard_settling(185.0, Some(20.0), later + Duration::from_millis(16) + KEYBOARD_SETTLES));
+    }
 
     /// A transcript card floating low on the board is kept clear of: above it while that leaves room, else beside it.
     #[test]

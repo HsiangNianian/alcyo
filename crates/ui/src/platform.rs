@@ -58,6 +58,30 @@ pub fn safe_area(window: &gpui_kit::Window) -> gpui_kit::Edges<gpui_kit::Pixels>
     }
 }
 
+/// How far up from the window's bottom UIKit's keyboard layout guide reaches now: the docked keyboard where it is up,
+/// the home indicator (the safe area's bottom) where it is put away or floats. What the window is told of the keyboard
+/// is the last frame it was sent, whole, even one sent as it went away (the iPad mini across: 185 left over after the
+/// keyboard was put away); this is what is there. `None` off the iPad, or where the view cannot be had.
+pub fn keyboard_guide(window: &gpui_kit::Window) -> Option<f32> {
+    #[cfg(target_os = "ios")]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        // Spelled out: Window's own `window_handle` is GPUI's handle, not the raw one.
+        let RawWindowHandle::UiKit(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw() else {
+            return None;
+        };
+        // SAFETY: GPUI's window handle on the iPad is its UIView, alive while the window is.
+        let view = unsafe { objc2::rc::Retained::retain(handle.ui_view.as_ptr().cast::<objc2_ui_kit::UIView>()) }?;
+        let guide = view.keyboardLayoutGuide().layoutFrame();
+        Some((view.bounds().size.height - guide.origin.y) as f32)
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = window;
+        None
+    }
+}
+
 /// Whether an export goes to the share sheet once written, rather than where the person chose: on the iPad.
 pub const SHARE_SHEET: bool = cfg!(target_os = "ios");
 
