@@ -10,7 +10,9 @@
 //!   first face of a font given from memory.
 //!
 //! The fonts the handwriting strokes were made from (Excalifont, Cascadia Code, Xiaolai, Yozai, KanjiVG, Hanzi
-//! Writer) are not here: only the strokes derived from them ship, in the glyph pack.
+//! Writer) are not here: the strokes derived from them ship, in the glyph packs (Shouji's, from Yozai, a pack of its
+//! own). Yozai itself ships too, unmodified, with the board's handwriting fonts (`assets/fonts/hands`, alcyo-board's
+//! `hands` feature), to write whole characters in.
 
 /// A font built into the program.
 pub struct Embedded {
