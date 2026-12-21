@@ -524,6 +524,45 @@ mod keyboard_probe {
         }
     }
 
+    /// QA only (ALCYO_KEYBOARD_INTERACTION=1): UIKit's standard editable text interaction on GPUI's text input view,
+    /// the window's view's one direct subview conforming to UITextInput, and kept there; nothing on the window's view
+    /// itself. Logged: how many such subviews, the input view's frame, whether the interaction was added and bound.
+    fn interact(view: &UIView) {
+        let Some(protocol) = objc2::runtime::AnyProtocol::get(c"UITextInput") else {
+            said("interaction: no UITextInput protocol");
+            return;
+        };
+        unsafe {
+            let subviews: *mut AnyObject = msg_send![view, subviews];
+            let count: usize = if subviews.is_null() { 0 } else { msg_send![subviews, count] };
+            let inputs: Vec<*mut AnyObject> = (0..count)
+                .filter_map(|i| {
+                    let sub: *mut AnyObject = msg_send![subviews, objectAtIndex: i];
+                    let conforms: Bool = msg_send![sub, conformsToProtocol: protocol];
+                    conforms.as_bool().then_some(sub)
+                })
+                .collect();
+            let &[input] = inputs.as_slice() else {
+                said(&format!("interaction: {} UITextInput subviews of {count}, none added", inputs.len()));
+                return;
+            };
+            let frame: CGRect = msg_send![input, frame];
+            // UITextInteractionModeEditable.
+            let interaction: *mut AnyObject = msg_send![class!(UITextInteraction), textInteractionForMode: 0isize];
+            if interaction.is_null() {
+                said("interaction: none made");
+                return;
+            }
+            let _: () = msg_send![interaction, setTextInput: input];
+            // The view keeps it from here on.
+            let _: () = msg_send![input, addInteraction: interaction];
+            let interactions: *mut AnyObject = msg_send![input, interactions];
+            let added: Bool = if interactions.is_null() { Bool::NO } else { msg_send![interactions, containsObject: interaction] };
+            let bound: *mut AnyObject = msg_send![interaction, textInput];
+            said(&format!("interaction: added={} bound={} input_frame={} subviews={count}", added.as_bool(), bound == input, rect(frame)));
+        }
+    }
+
     /// The six notifications observed once, for the first window's view, held weakly.
     pub(super) fn install(window: &gpui_kit::Window) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -538,6 +577,9 @@ mod keyboard_probe {
             return;
         };
         said(&format!("launch judged on {}", if will_hide() { "WillHide" } else { "DidHide" }));
+        if std::env::var("ALCYO_KEYBOARD_INTERACTION").is_ok_and(|v| v == "1") {
+            interact(&view);
+        }
         let view = Weak::from_retained(&view);
         VIEW.with_borrow_mut(|kept| *kept = Some(view.clone()));
         unsafe {
