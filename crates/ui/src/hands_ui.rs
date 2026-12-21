@@ -1,5 +1,5 @@
-//! The board's hands in Settings, on the computer and the iPad alike: the Chinese hands and the Latin fonts offered,
-//! what a choice saves, how it is written, and bringing in a font from the device's own files.
+//! The board's hands in Settings, on the computer and the iPad alike: the hands for Chinese, Japanese and Korean and
+//! the Latin fonts offered, what a choice saves, how it is written, and bringing in a font from the device's own files.
 
 use super::*;
 use alcyo_board::glyphs::Hand;
@@ -17,16 +17,49 @@ pub(super) struct HandChoice {
     pub(super) here: bool,
     /// One of the fonts that can only come from the device, offered apart from the rest.
     pub(super) local: bool,
+    /// One of those not brought in: not offered as a hand, only named where a font is brought in.
+    pub(super) tucked: bool,
 }
 
-/// The Chinese hands, in the order offered: the fonts built in (the default first), Shouji's and the standard
-/// strokes, then the fonts that can only be brought in.
+/// Whether the hands for Chinese, Japanese and Korean come before the Latin ones: in those languages; in the others,
+/// letters and numbers first.
+pub(super) fn east_asian_first() -> bool {
+    east_asian_first_in(crate::i18n::code())
+}
+
+fn east_asian_first_in(code: &str) -> bool {
+    matches!(code, "zh-Hans" | "zh-Hant" | "ja" | "ko")
+}
+
+/// A font's name as Settings shows it: a font built in by the name its makers give it in the interface's script, in
+/// Chinese, else in Latin letters, which everyone can read; any other by its own.
+pub(super) fn face_title(face: Face) -> &'static str {
+    face_title_in(face, crate::i18n::code())
+}
+
+fn face_title_in(face: Face, code: &str) -> &'static str {
+    match (face, code) {
+        (Face::ZhiMang | Face::Yozai | Face::WenKai | Face::MarkerGothic, "zh-Hans") => face.name(),
+        (Face::ZhiMang, "zh-Hant") => "志莽行書",
+        (Face::Yozai, "zh-Hant") => "悠哉手寫體",
+        (Face::WenKai, "zh-Hant") => "霞鶩文楷",
+        (Face::MarkerGothic, "zh-Hant") => "霞鶩漫黑",
+        (Face::ZhiMang, _) => "Zhi Mang Xing",
+        (Face::Yozai, _) => "Yozai",
+        (Face::WenKai, _) => "LXGW WenKai",
+        (Face::MarkerGothic, _) => "LXGW Marker Gothic",
+        _ => face.name(),
+    }
+}
+
+/// The hands for Chinese, Japanese and Korean, in the order offered: the fonts built in (the default first), Shouji's
+/// and the standard strokes, then the fonts that can only be brought in.
 pub(super) fn chinese_choices() -> Vec<HandChoice> {
     let font = |face: Face, about: &str| {
         let here = face.here();
         HandChoice {
             slug: face.slug(),
-            title: if face == Face::ZhiMang { ta!("hand-default", name = face.name()) } else { face.name().to_string() },
+            title: if face == Face::ZhiMang { ta!("hand-default", name = face_title(face)) } else { face_title(face).to_string() },
             about: match here {
                 Here::Yes => about,
                 Here::NotBroughtIn => t("hand-not-here"),
@@ -35,6 +68,7 @@ pub(super) fn chinese_choices() -> Vec<HandChoice> {
             .to_string(),
             here: here == Here::Yes,
             local: face.local().is_some(),
+            tucked: face.local().is_some() && here == Here::NotBroughtIn,
         }
     };
     let mut out = vec![
@@ -42,8 +76,8 @@ pub(super) fn chinese_choices() -> Vec<HandChoice> {
         font(Face::Yozai, t("hand-about-yozai")),
         font(Face::WenKai, t("hand-about-wenkai")),
         font(Face::MarkerGothic, t("hand-about-marker")),
-        HandChoice { slug: "shouji", title: t("chinese-hand-shouji").to_string(), about: t("hand-about-shouji").to_string(), here: true, local: false },
-        HandChoice { slug: "standard", title: t("chinese-hand-standard").to_string(), about: t("hand-about-standard").to_string(), here: true, local: false },
+        HandChoice { slug: "shouji", title: t("chinese-hand-shouji").to_string(), about: t("hand-about-shouji").to_string(), here: true, local: false, tucked: false },
+        HandChoice { slug: "standard", title: t("chinese-hand-standard").to_string(), about: t("hand-about-standard").to_string(), here: true, local: false, tucked: false },
     ];
     out.extend(Face::chinese().filter(|f| f.local().is_some()).map(|f| font(f, t("hand-about-local"))));
     out
@@ -51,9 +85,9 @@ pub(super) fn chinese_choices() -> Vec<HandChoice> {
 
 /// The Latin hands: the board's own letters, as until one is chosen, then the fonts.
 pub(super) fn latin_choices() -> Vec<HandChoice> {
-    let font = |face: Face| HandChoice { slug: face.slug(), title: face.name().to_string(), about: String::new(), here: true, local: false };
+    let font = |face: Face| HandChoice { slug: face.slug(), title: face.name().to_string(), about: String::new(), here: true, local: false, tucked: false };
     vec![
-        HandChoice { slug: "strokes", title: t("latin-hand-strokes").to_string(), about: String::new(), here: true, local: false },
+        HandChoice { slug: "strokes", title: t("latin-hand-strokes").to_string(), about: String::new(), here: true, local: false, tucked: false },
         font(Face::Kalam),
         font(Face::PatrickHand),
     ]
@@ -97,7 +131,7 @@ pub(super) fn hand_license(slug: &str) -> Option<(&'static str, &'static str)> {
         None if slug == "shouji" => return Some((t("chinese-hand-shouji"), SHOUJI_LICENSE)),
         None => return None,
     };
-    Some((Face::from_slug(slug).map_or("", Face::name), text))
+    Some((Face::from_slug(slug).map_or("", face_title), text))
 }
 
 impl Workbench {
@@ -285,6 +319,31 @@ mod tests {
         }
         for choice in latin_choices() {
             assert_eq!(writing_of(&saved("zhimang", choice.slug)).latin, Face::from_slug(choice.slug));
+        }
+    }
+
+    /// A font built in is named in Chinese in Chinese, and in Latin letters in every other language; the saved choice
+    /// is the same slug whatever it is called. Chinese, Japanese and Korean put their scripts first, the rest letters
+    /// and numbers. A font from the device not brought in is tucked away, with its name kept for where it is
+    /// brought in.
+    #[test]
+    fn the_hands_are_named_and_ordered_for_the_interface_language() {
+        let built_in = |code: &str| [Face::ZhiMang, Face::Yozai, Face::WenKai, Face::MarkerGothic].map(|f| face_title_in(f, code));
+        assert_eq!(built_in("zh-Hans"), ["志莽行书", "悠哉手写体", "霞鹜文楷", "霞鹜漫黑"]);
+        assert_eq!(built_in("zh-Hant"), ["志莽行書", "悠哉手寫體", "霞鶩文楷", "霞鶩漫黑"]);
+        for &(code, _) in crate::i18n::LANGUAGES.iter().filter(|(c, _)| !c.starts_with("zh")) {
+            assert_eq!(built_in(code), ["Zhi Mang Xing", "Yozai", "LXGW WenKai", "LXGW Marker Gothic"], "{code}");
+            assert_eq!(east_asian_first_in(code), code == "ja" || code == "ko", "{code}");
+        }
+        assert!(east_asian_first_in("zh-Hans") && east_asian_first_in("zh-Hant"));
+        for code in ["zh-Hans", "en", "ja"] {
+            assert_eq!(face_title_in(Face::LiGuofu, code), "李国夫手写体", "a font from the device by its own name");
+            assert_eq!(face_title_in(Face::Kalam, code), "Kalam");
+        }
+        for c in chinese_choices() {
+            let face = Face::from_slug(c.slug);
+            assert_eq!(c.tucked, face.is_some_and(|f| f.local().is_some() && f.here() == Here::NotBroughtIn), "{}", c.slug);
+            assert!(!c.tucked || (c.local && !c.here), "{}", c.slug);
         }
     }
 

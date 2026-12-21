@@ -3012,18 +3012,12 @@ const HAND_SAMPLE_WRITING: Duration = Duration::from_millis(1400);
 /// choice: the packages carry it as a file too, but an iPad's user cannot open those.
 const SHOUJI_LICENSE: &str = include_str!("../../../assets/licenses/handwritten-shouji-OFL.txt");
 
-/// The sample's topic and two points, in the interface's language; the board's own marks around them stay as they
-/// are. The pen does not write every script yet; then the hand is shown in English. The choice it shows is of the
-/// Chinese hand, standard or Shouji, so there is always some Chinese to see it in: in English, the first point, which
-/// shows first where the sample is cut short.
+/// The sample's topic and two points, in the interface's language and nothing else; the board's own marks around
+/// them stay as they are. The pen does not write every script yet; then the hand is shown in English.
 fn sample_words(glyphs: &mut Glyphs) -> [&'static str; 3] {
-    let mut words = [t("sample-title"), t("sample-first-point"), t("sample-second-point")];
+    let words = [t("sample-title"), t("sample-first-point"), t("sample-second-point")];
     if words.iter().flat_map(|s| s.chars()).any(|c| !c.is_whitespace() && glyphs.get(c).is_none()) {
-        words = ["Weekly sync", "ship the beta on Friday", "ask Mia about the docs"];
-    }
-    let han = |s: &str| s.chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c));
-    if !words.iter().any(|s| han(s)) {
-        words[1] = "周五前把会议板书发给大家";
+        return ["Weekly sync", "ship the beta on Friday", "ask Mia about the docs"];
     }
     words
 }
@@ -15489,9 +15483,8 @@ impl Workbench {
                 div()
                     .flex()
                     .flex_col()
-                    .child(section(
-                        Some(t("look")),
-                        vec![
+                    .child(section(Some(t("look")), {
+                        let mut rows = vec![
                             row(t("language"), Some(t("the-board-and-summary-follow"))).child(language_menu).into_any_element(),
                             row(t("appearance"), None)
                                 .child(segmented(
@@ -15528,14 +15521,25 @@ impl Workbench {
                                         .collect(),
                                 ))
                                 .into_any_element(),
+                            // The hand itself first, on a strip of the board's paper, in the interface's language, written
+                            // out again as it changes.
+                            div()
+                                .px_4()
+                                .py_3()
+                                .bg(rgb(theme::board().paper))
+                                .child(crate::splash::written(sample_strokes, sample_w, sample_h, sample_started, HAND_SAMPLE_WRITING, window))
+                                .into_any_element(),
+                        ];
+                        let east: [gpui_kit::AnyElement; 2] = [
                             row(t("chinese-handwriting"), Some(t("chinese-handwriting-hint"))).into_any_element(),
-                            // Every Chinese hand as a card with what kind of hand it is, the chosen one outlined; they
-                            // wrap to the width there is. The fonts from the device come apart after the rest. One not
-                            // brought in, or damaged, says so, and choosing it brings it in.
+                            // Every hand for Chinese, Japanese and Korean as a card with what kind of hand it is, the
+                            // chosen one outlined; they wrap to the width there is. The fonts from the device come apart
+                            // after the rest, only those brought in: one damaged says so, and choosing it brings it in
+                            // again; the others are named where a font is brought in.
                             {
                                 let (mut here, mut local) = (vec![], vec![]);
                                 for c in hands_ui::chinese_choices() {
-                                    let (slug, on, is_local) = (c.slug, self.form.saved.chinese_hand == c.slug && c.here, c.local);
+                                    let (slug, on, is_local, tucked) = (c.slug, self.form.saved.chinese_hand == c.slug && c.here, c.local, c.tucked);
                                     let card = div()
                                         .id(gpui_kit::ElementId::Name(format!("chinese-hand-{slug}").into()))
                                         .w(px(176.))
@@ -15554,7 +15558,11 @@ impl Workbench {
                                         .child(div().text_ui().text_color(rgb(if c.here { pal().text } else { pal().muted })).child(c.title))
                                         .child(div().text_small().text_color(rgb(pal().faint)).child(c.about))
                                         .on_click(cx.listener(move |this, _, window, cx| this.choose_hand(slug, window, cx)));
-                                    if is_local { local.push(card) } else { here.push(card) }
+                                    match (is_local, tucked) {
+                                        (_, true) => {}
+                                        (true, false) => local.push(card),
+                                        (false, false) => here.push(card),
+                                    }
                                 }
                                 div()
                                     .px_4()
@@ -15563,31 +15571,33 @@ impl Workbench {
                                     .flex_col()
                                     .gap(px(8.))
                                     .child(div().flex().flex_wrap().gap(px(6.)).children(here))
-                                    .child(div().text_small().text_color(rgb(pal().muted)).child(t("hand-from-device")))
-                                    .child(div().flex().flex_wrap().gap(px(6.)).children(local))
+                                    .when(!local.is_empty(), |d| d.child(div().text_small().text_color(rgb(pal().muted)).child(t("hand-from-device"))).child(div().flex().flex_wrap().gap(px(6.)).children(local)))
                                     .into_any_element()
                             },
-                            row(t("latin-handwriting"), Some(t("latin-handwriting-hint")))
-                                .child(segmented(
-                                    hands_ui::latin_choices()
-                                        .into_iter()
-                                        .map(|c| {
-                                            let slug = c.slug;
-                                            Quiet::new(gpui_kit::ElementId::Name(format!("latin-hand-{slug}").into())).label(c.title).choice(self.form.saved.latin_hand == slug).on_click(cx.listener(move |this, _, _, cx| this.choose_latin(slug, cx)))
-                                        })
-                                        .collect(),
-                                ))
-                                .into_any_element(),
-                            // The hand itself, on a strip of the board's paper, written out again as it changes.
-                            div()
-                                .px_4()
-                                .py_3()
-                                .bg(rgb(theme::board().paper))
-                                .child(crate::splash::written(sample_strokes, sample_w, sample_h, sample_started, HAND_SAMPLE_WRITING, window))
-                                .into_any_element(),
-                            div().px_4().child(self.hand_import_view("hand-import", cx)).when_some(self.hand_license_view("hand-license", cx), |d, license| d.child(license)).into_any_element(),
-                        ],
-                    ))
+                        ];
+                        let latin = row(t("latin-handwriting"), Some(t("latin-handwriting-hint")))
+                            .child(segmented(
+                                hands_ui::latin_choices()
+                                    .into_iter()
+                                    .map(|c| {
+                                        let slug = c.slug;
+                                        Quiet::new(gpui_kit::ElementId::Name(format!("latin-hand-{slug}").into())).label(c.title).choice(self.form.saved.latin_hand == slug).on_click(cx.listener(move |this, _, _, cx| this.choose_latin(slug, cx)))
+                                    })
+                                    .collect(),
+                            ))
+                            .into_any_element();
+                        // Chinese, Japanese and Korean put their own scripts first; the other languages letters and
+                        // numbers.
+                        if hands_ui::east_asian_first() {
+                            rows.extend(east);
+                            rows.push(latin);
+                        } else {
+                            rows.push(latin);
+                            rows.extend(east);
+                        }
+                        rows.push(div().px_4().child(self.hand_import_view("hand-import", cx)).when_some(self.hand_license_view("hand-license", cx), |d, license| d.child(license)).into_any_element());
+                        rows
+                    }))
                     .child(section(
                         Some(t("meetings-2")),
                         vec![
@@ -19055,10 +19065,10 @@ mod tests {
         assert_eq!(&after.nodes[..before], &g.nodes[..]);
     }
 
-    /// Settings' sample of the hand has Chinese in its first point in either Chinese hand, and the same words in
-    /// both, so choosing between them shows the difference in any interface language (seen in English with 1be77a5).
+    /// Settings' sample of the hand is in the interface's own words, the same in either hand, with no Chinese put
+    /// into another language's: in English it is all English.
     #[test]
-    fn the_hand_sample_shows_chinese_in_either_hand() {
+    fn the_hand_sample_is_in_the_interface_language_in_either_hand() {
         use alcyo_board::glyphs::{Glyphs, Hand, HanziSource, Writing};
         let words = |shouji: bool| {
             let chinese = if shouji { Hand::Shouji } else { Hand::Standard };
@@ -19067,7 +19077,9 @@ mod tests {
         };
         let (standard, shouji) = (words(false), words(true));
         assert_eq!(standard, shouji);
-        assert!(standard[1].chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c)), "{standard:?}");
+        let english = ["Weekly sync", "ship the beta on Friday", "ask Mia about the docs"];
+        assert!(standard == english || standard == [t("sample-title"), t("sample-first-point"), t("sample-second-point")], "{standard:?}");
+        assert!(!standard.iter().any(|w| w.contains("周五前把会议板书发给大家")), "{standard:?}");
     }
 
     /// A scripted run whose recording could not be read or was not heard to its end is not summed up from part of it,
