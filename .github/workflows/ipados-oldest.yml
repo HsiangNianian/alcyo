@@ -319,7 +319,7 @@ jobs:
                   // "A" becomes "Amy" on this simulator's keyboard (the caret at its end), is confirmed, and is still
                   // there when the meeting is opened again.
                   if app.keyboards.count > 0 {
-                      tap(app, 940, 883)
+                      tap(app, 830, 881)
                       tap(app, 660, 694)
                       shot("05b-typed")
                       tap(app, 760, 359)
