@@ -22,6 +22,24 @@ private typealias Shown = @convention(c) (Double, Bool) -> Void
 /// Asked before text is passed on to GPUI's view: whether the field the stand-in waits on is still the one focused.
 private typealias Passes = @convention(c) () -> Bool
 
+/// QA only (qa/pad-handwriting-sim, reverted after): a line for the app's keyboard log, given only when Rust turned
+/// it on (ALCYO_KEYBOARD_LOG=1): booleans and geometry, never text.
+private typealias Say = @convention(c) (UnsafePointer<CChar>) -> Void
+private var saying: Say?
+
+private func said(_ line: @autoclosure () -> String) {
+    guard let saying else { return }
+    line().withCString { saying($0) }
+}
+
+private func r(_ rect: CGRect) -> String {
+    String(format: "%.1f,%.1f %.1fx%.1f", rect.minX, rect.minY, rect.width, rect.height)
+}
+
+private func gpuiFirst(_ view: UIView?) -> Bool {
+    view?.subviews.contains(where: { NSStringFromClass(type(of: $0)) == "GPUITextInputView" && $0.isFirstResponder }) == true
+}
+
 /// The stand-in's delegates, apart from it: a UITextField is its own recognizers' delegate.
 @MainActor
 private final class Watch: NSObject, UIGestureRecognizerDelegate, UIScribbleInteractionDelegate, UITextFieldDelegate {
@@ -94,10 +112,16 @@ private final class StandIn: UITextField {
     /// Puts one over `frame` in `view`, GPUI's view, and makes it first responder; false when GPUI's text input view is
     /// not first responder there any more, the scene is not in front, a hardware keyboard is there, or UIKit would not.
     static func begin(in view: UIView, frame: CGRect, shown: UnsafeRawPointer, passes: UnsafeRawPointer) -> Bool {
+        // QA only: each guard, read before it is judged.
+        let inputs = view.subviews.filter { NSStringFromClass(type(of: $0)) == "GPUITextInputView" }
+        said("begin: current_nil=\(current == nil) frame=\(r(frame)) empty=\(frame.isEmpty) hardware_keyboard=\(GCKeyboard.coalesced != nil) app_active=\(UIApplication.shared.applicationState == .active) scene=\(view.window?.windowScene.map { String($0.activationState.rawValue) } ?? "none") foreground_active=\(view.window?.windowScene?.activationState == .foregroundActive) gpui_inputs=\(inputs.count) gpui_first=\(inputs.contains(where: { $0.isFirstResponder })) view_bounds=\(r(view.bounds))")
         guard current == nil, !frame.isEmpty, GCKeyboard.coalesced == nil, UIApplication.shared.applicationState == .active,
               let scene = view.window?.windowScene, scene.activationState == .foregroundActive,
               let input = view.subviews.first(where: { NSStringFromClass(type(of: $0)) == "GPUITextInputView" && $0.isFirstResponder })
-        else { return false }
+        else {
+            said("begin: refused by a guard")
+            return false
+        }
         let field = StandIn(frame: frame)
         field.keys = input
         field.shown = unsafeBitCast(shown, to: Shown.self)
@@ -106,7 +130,10 @@ private final class StandIn: UITextField {
         // Watching before it becomes first responder: a keyboard shown for it then, untouched, ends it.
         current = field
         field.observe(scene, in: view)
-        guard field.becomeFirstResponder() else {
+        let became = field.becomeFirstResponder()
+        said("begin: become=\(became) stand_in_first=\(field.isFirstResponder) gpui_first=\(input.isFirstResponder) frame=\(r(field.frame))")
+        guard became else {
+            said("end: become failed")
             end()
             return false
         }
@@ -116,6 +143,7 @@ private final class StandIn: UITextField {
     /// Ends `field`, or the one waiting, whichever it is: it lets go and leaves its view.
     static func end(_ field: StandIn? = nil) {
         guard let standing = current, field == nil || field === standing else { return }
+        said("end: stand_in_first=\(standing.isFirstResponder) gpui_first=\(gpuiFirst(standing.superview))")
         current = nil
         for observer in standing.observers {
             NotificationCenter.default.removeObserver(observer)
@@ -135,6 +163,11 @@ private final class StandIn: UITextField {
         observers = [
             center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self, weak view] note in
                 MainActor.assumeIsolated {
+                    if let self, let view, let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
+                       let screen = view.window?.windowScene?.screen {
+                        let top = view.convert(end, from: screen.coordinateSpace).minY
+                        said("willshow: stand_in_first=\(self.isFirstResponder) touched=\(self.touchedSince) covered=\(String(format: "%.1f", view.bounds.maxY - top)) gpui_first=\(gpuiFirst(view))")
+                    }
                     guard let self, let view, self.isFirstResponder, let shown = self.shown,
                           let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
                           let screen = view.window?.windowScene?.screen
@@ -145,11 +178,13 @@ private final class StandIn: UITextField {
             },
             center.addObserver(forName: UIScene.willDeactivateNotification, object: scene, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    said("end reason: the scene leaves the foreground")
                     if let self { StandIn.end(self) }
                 }
             },
             center.addObserver(forName: .GCKeyboardDidConnect, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    said("end reason: a hardware keyboard connected")
                     if let self { StandIn.end(self) }
                 }
             },
@@ -157,7 +192,9 @@ private final class StandIn: UITextField {
     }
 
     func touched(by touch: UITouch) {
+        said("touch: type=\(touch.type.rawValue) at=\(touch.location(in: superview)) stand_in_first=\(isFirstResponder)")
         if touch.type == .pencil {
+            said("end reason: the Pencil")
             // The Pencil is the board's and Scribble's: one UIKit did not say of as it looked for the view touched ends
             // this, and the next stroke reaches them.
             DispatchQueue.main.async { StandIn.end(self) }
@@ -175,11 +212,13 @@ private final class StandIn: UITextField {
     }
 
     override func insertText(_ text: String) {
+        said("insert: stand_in_first=\(isFirstResponder)")
         guard passes?() == true else { return }
         (keys as? UIKeyInput)?.insertText(text)
     }
 
     override func deleteBackward() {
+        said("delete: stand_in_first=\(isFirstResponder)")
         guard passes?() == true else { return }
         (keys as? UIKeyInput)?.deleteBackward()
     }
@@ -187,16 +226,25 @@ private final class StandIn: UITextField {
     /// Not where a Pencil touch is, when UIKit says so as it looks for the view touched: the touch goes to the board.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         if event?.allTouches?.contains(where: { $0.type == .pencil }) == true {
+            said("point_inside: false (Pencil) at=\(convert(point, to: superview))")
             return false
         }
-        return super.point(inside: point, with: event)
+        let inside = super.point(inside: point, with: event)
+        if inside {
+            said("point_inside: true at=\(convert(point, to: superview)) frame=\(r(frame)) stand_in_first=\(isFirstResponder)")
+        }
+        return inside
     }
 
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
+        said("resign: resigned=\(resigned) current=\(StandIn.current === self)")
         if resigned {
             // GPUI's view took the keys back, or something else did: nothing to wait for.
-            DispatchQueue.main.async { StandIn.end(self) }
+            DispatchQueue.main.async {
+                said("end reason: the stand-in resigned; gpui_first=\(gpuiFirst(self.superview))")
+                StandIn.end(self)
+            }
         }
         return resigned
     }
@@ -228,6 +276,7 @@ public func alcyo_keys_standby_place(_ x: Double, _ y: Double, _ width: Double, 
     MainActor.assumeIsolated {
         let frame = CGRect(x: x, y: y, width: width, height: height)
         if let standing = StandIn.current, !frame.isEmpty, standing.frame != frame {
+            said("place: \(r(standing.frame)) to \(r(frame)) stand_in_first=\(standing.isFirstResponder) in_window=\(standing.window != nil)")
             standing.frame = frame
         }
     }
@@ -247,4 +296,10 @@ public func alcyo_keys_standby_active() -> Bool {
     MainActor.assumeIsolated {
         StandIn.current?.isFirstResponder == true
     }
+}
+
+/// QA only: the app's keyboard log takes the stand-in's lines through `say` (a C function taking a C string).
+@_cdecl("alcyo_keys_standby_log")
+public func alcyo_keys_standby_log(_ say: UnsafeRawPointer) {
+    saying = unsafeBitCast(say, to: Say.self)
 }

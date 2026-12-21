@@ -49,6 +49,8 @@ impl Field {
 
 thread_local! {
     static FIELDS: RefCell<Registry<Field>> = RefCell::new(Registry::default());
+    /// QA only: the fields last logged as focused, to log only as that changes.
+    static FOCUS_SAID: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
 }
 
 fn point((x, y): (f32, f32)) -> Point<Pixels> {
@@ -126,6 +128,14 @@ fn tracked<M: InputModeKind>(state: &Entity<InputBaseState<M>>, open: Option<Rc<
                         Some(input) => focus_at(&input, open.as_deref(), at, window, cx),
                         None => false,
                     });
+                    if crate::platform::keyboard_log::on() {
+                        // QA only: a field's focus as it changes, never each frame.
+                        let was = FOCUS_SAID.with_borrow(|said| said.contains(&key));
+                        if was != focused {
+                            FOCUS_SAID.with_borrow_mut(|said| if focused { said.push(key) } else { said.retain(|k| *k != key) });
+                            crate::platform::keyboard_log::said(|| format!("field: key={key} focused={focused} typing={typing} delay_focus={delay_focus} frame={}", crate::platform::keyboard_log::rect(frame.x.into(), frame.y.into(), frame.w.into(), frame.h.into())));
+                        }
+                    }
                     let field = Field { window: window.window_handle(), hitbox, focus, typing };
                     FIELDS.with_borrow_mut(|fields| fields.register(key, frame, focused, delay_focus, field));
                 },
@@ -159,6 +169,28 @@ pub(crate) fn typing_field(window: &Window) -> Option<(u64, (f32, f32, f32, f32)
         let field = fields.get(key)?;
         let Rect { x, y, w, h } = field.frame;
         (field.data.typing && field.data.visible(field.frame.center(), window)).then_some((key, (x, y, w, h)))
+    })
+}
+
+/// QA only: what `typing_field` sees, for the keyboard log: the focused field's number, frame, whether it can be typed
+/// into, delays its focus, and is the one on top at its centre in the frame drawn last.
+#[allow(dead_code)]
+pub(crate) fn typing_field_said(window: &Window) -> String {
+    FIELDS.with_borrow(|fields| {
+        let Some(key) = fields.focused() else { return format!("focused=none fields={}", fields.len()) };
+        let Some(field) = fields.get(key) else { return format!("focused={key} gone") };
+        let (cx, cy) = field.frame.center();
+        let r = field.frame;
+        format!(
+            "focused={key} frame={} typing={} delay_focus={} center={cx:.1},{cy:.1} visible={} same_window={} covers_second_tap={} fields={}",
+            crate::platform::keyboard_log::rect(r.x.into(), r.y.into(), r.w.into(), r.h.into()),
+            field.data.typing,
+            field.delay_focus,
+            field.data.visible((cx, cy), window),
+            field.data.window == window.window_handle(),
+            crate::platform::keyboard_log::covers_second_tap(r.x.into(), r.y.into(), r.w.into(), r.h.into()),
+            fields.len()
+        )
     })
 }
 
