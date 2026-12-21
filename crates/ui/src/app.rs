@@ -11978,7 +11978,7 @@ const WELCOME_CARD_MIN: f32 = 150.0;
 /// rather than one alone under two.
 fn welcome_columns(width: f32, cards: usize) -> usize {
     let mut per_row: usize = if cards % 3 != 1 || cards < 3 { 3 } else { 2 };
-    while per_row > 1 && (width - (per_row - 1) as f32 * 8.0) / per_row as f32 < WELCOME_CARD_MIN {
+    while per_row > 1 && (width - (per_row - 1) as f32 * 8.0) / (per_row as f32) < WELCOME_CARD_MIN {
         per_row -= 1;
     }
     if per_row == 2 && cards > 2 && cards % 2 == 1 {
