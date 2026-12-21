@@ -27,7 +27,7 @@ on:
       proxy:
         description: QA only (to revert), with mini and native_only. A button over a hidden 1 x 1 input proxy instead of the field
         type: choice
-        options: ['off', key-async, key-sync, field-async]
+        options: ['off', key-async, key-sync, field-async, key-sized, key-tap]
         default: 'off'
       rescue:
         description: QA only, with mini. Alcyo tries reloadInputViews, resign then request, then a native field, ~2 s apart, when the field tapped again gets no keyboard
@@ -270,7 +270,7 @@ jobs:
         run: |
           out="$PWD/qa-landscape"; work="$RUNNER_TEMP/qa-ui"
           # QA only, to revert: the proxy, one of four, and only with mini and native_only.
-          case "$QA_PROXY" in off|key-async|key-sync|field-async) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
+          case "$QA_PROXY" in off|key-async|key-sync|field-async|key-sized|key-tap) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
           if test "$QA_PROXY" != off && test "$QA_NATIVE" != true; then echo "::error::proxy needs mini and native_only"; exit 1; fi
           mkdir -p "$out" "$work/QAHost" "$work/QAUITests"
           # The xcodeproj gem CocoaPods uses: in the system Ruby, or in Homebrew's CocoaPods with Homebrew's Ruby.
@@ -347,7 +347,9 @@ jobs:
           // QA only, to revert (proxy): a button at the top, its value the text received, and behind it, as GPUI's,
           // a 1 x 1 input proxy at the top left at alpha 0.01, made first responder by the button: a plain UIKeyInput
           // view (key-async, key-sync) or a UITextField (field-async). After the keyboard's DidHide, if the proxy is
-          // still first responder, it alone is resigned at the next main turn.
+          // still first responder, it alone is resigned at the next main turn. key-sized: the UIKeyInput view the
+          // button's own size, just behind it, clear, the button taking the tap. key-tap: the same view over the
+          // button, a tap on it calling the button's action; it stands for the field in accessibility.
           final class KeyProxy: UIView, UIKeyInput {
               var text = ""
               var changed: (String) -> Void = { _ in }
@@ -374,14 +376,33 @@ jobs:
                   button.accessibilityValue = ""
                   button.addTarget(self, action: #selector(tapped), for: .touchUpInside)
                   addSubview(button)
-                  key.changed = { [weak self] text in self?.button.accessibilityValue = text }
+                  key.changed = { [weak self] text in
+                      self?.button.accessibilityValue = text
+                      self?.key.accessibilityValue = text
+                  }
                   field.autocapitalizationType = .none
                   field.autocorrectionType = .no
                   field.spellCheckingType = .no
                   field.addTarget(self, action: #selector(edited), for: .editingChanged)
-                  target.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
-                  target.alpha = 0.01
-                  addSubview(target)
+                  if mode == "key-sized" {
+                      key.backgroundColor = .clear
+                      insertSubview(key, belowSubview: button)
+                  } else if mode == "key-tap" {
+                      key.backgroundColor = .clear
+                      key.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+                      button.isAccessibilityElement = false
+                      button.accessibilityElementsHidden = true
+                      key.isAccessibilityElement = true
+                      key.accessibilityIdentifier = "field"
+                      key.accessibilityLabel = "Field"
+                      key.accessibilityTraits = .button
+                      key.accessibilityValue = ""
+                      addSubview(key)
+                  } else {
+                      target.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+                      target.alpha = 0.01
+                      addSubview(target)
+                  }
                   hideObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
                       guard let self, self.target.isFirstResponder else { return }
                       DispatchQueue.main.async { _ = self.target.resignFirstResponder() }
@@ -391,6 +412,7 @@ jobs:
               override func layoutSubviews() {
                   super.layoutSubviews()
                   button.frame = CGRect(x: 40, y: safeAreaInsets.top + 40, width: bounds.width - 80, height: 44)
+                  if mode == "key-sized" || mode == "key-tap" { key.frame = button.frame }
               }
               @objc func edited() { button.accessibilityValue = field.text ?? "" }
               @objc func tapped() {
@@ -519,6 +541,15 @@ jobs:
                   say("\(step) \(now): keyboards=\(app.keyboards.count) keyboard=\(kf) z=\(zf) field=\(ff)")
               }
 
+              /// QA only, to revert: the field pressed; with key-tap at the centre of its frame, by coordinate.
+              func press(_ field: XCUIElement) {
+                  if proxy == "key-tap" {
+                      field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+                  } else {
+                      field.tap()
+                  }
+              }
+
               /// QA only, reverted after (native_only): the same keyboard steps as the mini's on a plain SwiftUI field,
               /// no GPUI: tapped, qamini typed, the hide key, 5 s, the same field tapped, z typed, the hide key again.
               func testNative() {
@@ -539,7 +570,7 @@ jobs:
                   say("native app frame: \(app.frame.width) x \(app.frame.height)")
                   shot("native-wide")
                   keys(app, field, "native-wide")
-                  field.tap()
+                  press(field)
                   let first = app.keyboards.element.waitForExistence(timeout: 10)
                   shot("native-input")
                   keys(app, field, "native-input")
@@ -563,7 +594,7 @@ jobs:
                   shot("native-rested")
                   keys(app, field, "native-rested")
                   say("field tapped again \(now)")
-                  field.tap()
+                  press(field)
                   let back = app.keyboards.element.waitForExistence(timeout: 10)
                   shot("native-reopened")
                   keys(app, field, "native-reopened")
@@ -766,7 +797,7 @@ jobs:
           import sys
           path, mini, portrait, native, will_hide, rescue, proxy = sys.argv[1:8]
           text = open(path).read()
-          assert proxy in ("off", "key-async", "key-sync", "field-async") and text.count("__QA_PROXY__") == 1, proxy
+          assert proxy in ("off", "key-async", "key-sync", "field-async", "key-sized", "key-tap") and text.count("__QA_PROXY__") == 1, proxy
           text = text.replace("__QA_PROXY__", '"' + proxy + '"')
           for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait), ("__QA_NATIVE_BOOL__", native), ("__QA_WILL_HIDE_BOOL__", will_hide), ("__QA_RESCUE_BOOL__", rescue)]:
               assert value in ("true", "false"), (mark, value)
