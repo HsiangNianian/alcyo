@@ -27,7 +27,7 @@ on:
       proxy:
         description: QA only (to revert), with mini and native_only. A button over a hidden 1 x 1 input proxy instead of the field
         type: choice
-        options: ['off', key-async, key-sync, field-async, key-sized, key-tap, key-field, key-return]
+        options: ['off', key-async, key-sync, field-async, key-sized, key-tap, key-field, key-return, key-early, key-clean, key-button]
         default: 'off'
       rescue:
         description: QA only, with mini. Alcyo tries reloadInputViews, resign then request, then a native field, ~2 s apart, when the field tapped again gets no keyboard
@@ -270,7 +270,7 @@ jobs:
         run: |
           out="$PWD/qa-landscape"; work="$RUNNER_TEMP/qa-ui"
           # QA only, to revert: the proxy, one of four, and only with mini and native_only.
-          case "$QA_PROXY" in off|key-async|key-sync|field-async|key-sized|key-tap|key-field|key-return) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
+          case "$QA_PROXY" in off|key-async|key-sync|field-async|key-sized|key-tap|key-field|key-return|key-early|key-clean|key-button) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
           if test "$QA_PROXY" != off && test "$QA_NATIVE" != true; then echo "::error::proxy needs mini and native_only"; exit 1; fi
           mkdir -p "$out" "$work/QAHost" "$work/QAUITests"
           # The xcodeproj gem CocoaPods uses: in the system Ruby, or in Homebrew's CocoaPods with Homebrew's Ruby.
@@ -355,6 +355,10 @@ jobs:
           // starts it with the key's text, the caret at the end. key-return starts it empty, and once its keyboard is
           // shown over the view (DidShow) gives the keys back to the key at the next main turn, field2 hidden again and
           // the button back.
+          // As key-async otherwise: key-early resigns the key at once, once, when a WillChangeFrame's end frame is at the
+          // view's bottom with the key first responder, and not after DidHide; key-clean empties the key's input
+          // assistant item's bar button groups; key-button's button, pressed with the key first responder, resigns it
+          // (XCUITest presses it the first time instead of the hide key).
           final class KeyProxy: UIView, UIKeyInput {
               var text = ""
               var changed: (String) -> Void = { _ in }
@@ -378,6 +382,8 @@ jobs:
               var swapped = false
               var returned = false
               var showObserver: NSObjectProtocol?
+              var frameObserver: NSObjectProtocol?
+              var resigning = false
               override init(frame: CGRect) {
                   super.init(frame: frame)
                   backgroundColor = .systemBackground
@@ -424,8 +430,23 @@ jobs:
                       field2.addTarget(self, action: #selector(began), for: .editingDidBegin)
                       addSubview(field2)
                   }
+                  if mode == "key-clean" {
+                      key.inputAssistantItem.leadingBarButtonGroups = []
+                      key.inputAssistantItem.trailingBarButtonGroups = []
+                  }
+                  if mode == "key-early" {
+                      frameObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
+                          guard let self, !self.resigning, self.key.isFirstResponder,
+                                let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
+                                let screen = self.window?.screen,
+                                self.convert(end, from: screen.coordinateSpace).minY >= self.bounds.maxY else { return }
+                          self.resigning = true
+                          _ = self.key.resignFirstResponder()
+                          self.resigning = false
+                      }
+                  }
                   hideObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
-                      guard let self else { return }
+                      guard let self, self.mode != "key-early" else { return }
                       if self.swapping && !self.swapped {
                           self.swapped = true
                           DispatchQueue.main.async {
@@ -470,6 +491,10 @@ jobs:
                   }
               }
               @objc func tapped() {
+                  if mode == "key-button" && key.isFirstResponder {
+                      _ = key.resignFirstResponder()
+                      return
+                  }
                   if mode == "key-sync" {
                       _ = target.becomeFirstResponder()
                   } else {
@@ -637,8 +662,14 @@ jobs:
                   keys(app, field, "native-entered")
                   say("native text after qamini: \(field.value as? String ?? "none")")
                   let k = app.keyboards.element.frame
-                  say("hide key tapped \(now)")
-                  tap(app, k.maxX - 50, k.maxY - 25)
+                  // QA only, to revert: key-button puts the keyboard away the first time by the button at the top.
+                  if proxy == "key-button" {
+                      say("first put-away by the button at the top (proxy key-button) \(now)")
+                      press(field)
+                  } else {
+                      say("hide key tapped (proxy \(proxy)) \(now)")
+                      tap(app, k.maxX - 50, k.maxY - 25)
+                  }
                   let gone = NSPredicate(format: "count == 0")
                   let hidden = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: gone, object: app.keyboards)], timeout: 10) == .completed
                   shot("native-dismissed")
@@ -876,7 +907,7 @@ jobs:
           import sys
           path, mini, portrait, native, will_hide, rescue, proxy = sys.argv[1:8]
           text = open(path).read()
-          assert proxy in ("off", "key-async", "key-sync", "field-async", "key-sized", "key-tap", "key-field", "key-return") and text.count("__QA_PROXY__") == 1, proxy
+          assert proxy in ("off", "key-async", "key-sync", "field-async", "key-sized", "key-tap", "key-field", "key-return", "key-early", "key-clean", "key-button") and text.count("__QA_PROXY__") == 1, proxy
           text = text.replace("__QA_PROXY__", '"' + proxy + '"')
           for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait), ("__QA_NATIVE_BOOL__", native), ("__QA_WILL_HIDE_BOOL__", will_hide), ("__QA_RESCUE_BOOL__", rescue)]:
               assert value in ("true", "false"), (mark, value)
