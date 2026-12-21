@@ -394,7 +394,8 @@ impl Font {
 /// where it is not on this device or is not the file it should be. A built-in font is read where it lies. A local one
 /// is read only from the app's own folder, only at its known length, and only kept once its digest is the known one
 /// and it reads as a font: otherwise nothing of it is kept, and it is tried again when next asked (after it is
-/// brought in). Called as the hand is chosen, never for each character.
+/// brought in). Called as the hand is chosen, and for a Chinese character no hand has (a built-in font, no lock, each
+/// character once: the glyphs keep it), never as a board is drawn.
 #[cfg(feature = "hands")]
 pub fn font(face: Face) -> Option<&'static Font> {
     use std::sync::OnceLock;
