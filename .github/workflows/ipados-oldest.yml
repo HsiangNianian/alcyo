@@ -258,6 +258,22 @@ jobs:
           echo "$type on $runtime" | tee "$out/device.txt"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           udid=$(xcrun simctl create landscape "$type" "$runtime")
+          # QA only, reverted after: on the mini, this new simulator's own hardware keyboard setting, noted as it was,
+          # set false with defaults (the simulator app's other settings kept), and read back, before it boots.
+          if test "$QA_MINI" = true; then
+            hw() { defaults export com.apple.iphonesimulator - 2> /dev/null | python3 -I -c 'import plistlib, sys
+          try:
+              prefs = plistlib.loads(sys.stdin.buffer.read())
+          except Exception:
+              prefs = {}
+          value = (prefs.get("DevicePreferences") or {}).get(sys.argv[1], {}).get("ConnectHardwareKeyboard")
+          print("unset" if value is None else str(value).lower())' "$udid"; }
+            echo "ConnectHardwareKeyboard for this simulator before: $(hw)" | tee -a "$out/device.txt"
+            defaults write com.apple.iphonesimulator DevicePreferences -dict-add "$udid" '<dict><key>ConnectHardwareKeyboard</key><false/></dict>'
+            now=$(hw)
+            echo "ConnectHardwareKeyboard for this simulator set: $now" | tee -a "$out/device.txt"
+            test "$now" = false || { echo "::error::this simulator's ConnectHardwareKeyboard reads $now, not false"; exit 1; }
+          fi
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b > /dev/null
           xcrun simctl install "$udid" sim/Payload/Alcyo.app

@@ -115,8 +115,7 @@ private final class StandIn: UITextField {
         // QA only: each guard, read before it is judged.
         let inputs = view.subviews.filter { NSStringFromClass(type(of: $0)) == "GPUITextInputView" }
         said("begin: current_nil=\(current == nil) frame=\(r(frame)) empty=\(frame.isEmpty) hardware_keyboard=\(GCKeyboard.coalesced != nil) app_active=\(UIApplication.shared.applicationState == .active) scene=\(view.window?.windowScene.map { String($0.activationState.rawValue) } ?? "none") foreground_active=\(view.window?.windowScene?.activationState == .foregroundActive) gpui_inputs=\(inputs.count) gpui_first=\(inputs.contains(where: { $0.isFirstResponder })) view_bounds=\(r(view.bounds))")
-        // QA only, a control (to revert): a hardware keyboard said by GCKeyboard.coalesced is logged above, not refused.
-        guard current == nil, !frame.isEmpty, UIApplication.shared.applicationState == .active,
+        guard current == nil, !frame.isEmpty, GCKeyboard.coalesced == nil, UIApplication.shared.applicationState == .active,
               let scene = view.window?.windowScene, scene.activationState == .foregroundActive,
               let input = view.subviews.first(where: { NSStringFromClass(type(of: $0)) == "GPUITextInputView" && $0.isFirstResponder })
         else {
@@ -185,8 +184,8 @@ private final class StandIn: UITextField {
             },
             center.addObserver(forName: .GCKeyboardDidConnect, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    // QA only, a control (to revert): logged, the stand-in kept.
-                    said("hardware keyboard connected: coalesced=\(GCKeyboard.coalesced != nil) stand_in=\(self != nil) stand_in_first=\(self?.isFirstResponder == true) ignored")
+                    said("end reason: a hardware keyboard connected")
+                    if let self { StandIn.end(self) }
                 }
             },
         ]
