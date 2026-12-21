@@ -16,35 +16,6 @@ on:
         description: QA only. Instead, an iOS 26 iPad mini upright, the transcript put away and brought back (07 to 10 only), by the same XCUITest
         type: boolean
         default: false
-      native_only:
-        description: QA only, with mini. No Alcyo, nothing of Rust built; a plain SwiftUI text field, the same keyboard steps
-        type: boolean
-        default: false
-      will_hide_only:
-        description: QA only, with mini. Alcyo lets the field go on the keyboard's WillHide rather than DidHide
-        type: boolean
-        default: false
-      proxy:
-        description: QA only (to revert), with mini and native_only. A button over a hidden 1 x 1 input proxy instead of the field
-        type: choice
-        options: ['off', key-async, key-sync, field-async, key-sized, key-tap, key-field, key-return, key-early, key-clean, key-button, key-retap, field-tap, view-async, view-compose, field-reveal, key-relay, key-touch, key-will, key-observe, key-standby, key-hold]
-        default: 'off'
-      rescue:
-        description: QA only, with mini. Alcyo tries reloadInputViews, resign then request, then a native field, ~2 s apart, when the field tapped again gets no keyboard
-        type: boolean
-        default: false
-      direct:
-        description: QA only (to revert), with mini, not native_only nor interaction. Alcyo adds the editable UITextInteraction, bound to GPUI's text input, to the Metal view itself
-        type: boolean
-        default: false
-      interaction:
-        description: QA only (to revert), with mini, not native_only. Alcyo adds UIKit's editable UITextInteraction to GPUI's text input view
-        type: boolean
-        default: false
-      software_only:
-        description: QA only, with mini. The new simulator's own ConnectHardwareKeyboard set false before it boots
-        type: boolean
-        default: false
       portrait:
         description: QA only, with landscape. On the same 13-inch, only the transcript switch, turned upright and opened upright (07 to 18)
         type: boolean
@@ -67,31 +38,25 @@ jobs:
           xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
           [ -z "$xcode" ] || sudo xcode-select -s "$xcode"
       - uses: dtolnay/rust-toolchain@stable
-        if: ${{ !(inputs.mini && inputs.native_only) }}
         with:
           targets: aarch64-apple-ios, aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@v2
-        if: ${{ !(inputs.mini && inputs.native_only) }}
         with:
           key: ios
       - name: Cache voice models
-        if: ${{ !(inputs.mini && inputs.native_only) }}
         uses: actions/cache@v4
         with:
           path: resources/voice
           key: voice-${{ hashFiles('crates/models/src/voice/catalogue.rs') }}
       - name: Cache the meeting search model
-        if: ${{ !(inputs.mini && inputs.native_only) }}
         uses: actions/cache@v4
         with:
           path: resources/search
           key: search-${{ hashFiles('crates/models/src/lib.rs') }}
       # The device's app, unsigned, for its Info.plist and assets; its program is swapped for the simulator's.
       - name: Build the iPad app
-        if: ${{ !(inputs.mini && inputs.native_only) }}
         run: sh packaging/ios/package.sh
       - name: Build it for the simulator
-        if: ${{ !(inputs.mini && inputs.native_only) }}
         env:
           IPHONEOS_DEPLOYMENT_TARGET: '17.0'
         run: |
@@ -270,20 +235,8 @@ jobs:
         env:
           QA_MINI: ${{ inputs.mini }}
           QA_PORTRAIT: ${{ inputs.portrait }}
-          QA_NATIVE: ${{ inputs.mini && inputs.native_only }}
-          QA_WILL_HIDE: ${{ inputs.mini && inputs.will_hide_only }}
-          QA_SOFTWARE: ${{ inputs.mini && inputs.software_only }}
-          QA_RESCUE: ${{ inputs.mini && inputs.rescue }}
-          QA_PROXY: ${{ inputs.proxy || 'off' }}
-          QA_INTERACTION: ${{ inputs.mini && inputs.interaction }}
-          QA_DIRECT: ${{ inputs.mini && inputs.direct }}
         run: |
           out="$PWD/qa-landscape"; work="$RUNNER_TEMP/qa-ui"
-          # QA only, to revert: the proxy, one of four, and only with mini and native_only.
-          case "$QA_PROXY" in off|key-async|key-sync|field-async|key-sized|key-tap|key-field|key-return|key-early|key-clean|key-button|key-retap|field-tap|view-async|view-compose|field-reveal|key-relay|key-touch|key-will|key-observe|key-standby|key-hold) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
-          if test "$QA_PROXY" != off && test "$QA_NATIVE" != true; then echo "::error::proxy needs mini and native_only"; exit 1; fi
-          if test "$QA_INTERACTION" = true && test "$QA_NATIVE" = true; then echo "::error::interaction is for Alcyo, not native_only"; exit 1; fi
-          if test "$QA_DIRECT" = true && { test "$QA_NATIVE" = true || test "$QA_INTERACTION" = true; }; then echo "::error::direct is for Alcyo alone, not with native_only or interaction"; exit 1; fi
           mkdir -p "$out" "$work/QAHost" "$work/QAUITests"
           # The xcodeproj gem CocoaPods uses: in the system Ruby, or in Homebrew's CocoaPods with Homebrew's Ruby.
           # Nothing is installed.
@@ -302,28 +255,11 @@ jobs:
           fi
           runtime=$(xcrun simctl list runtimes | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-26[-0-9]*' | sort -V | tail -1)
           test -n "$type" && test -n "$runtime" || { echo "::error::no such iPad (mini: $QA_MINI) with iOS 26 on this runner"; exit 1; }
-          echo "$type on $runtime (native only: $QA_NATIVE, WillHide only: $QA_WILL_HIDE, software only: $QA_SOFTWARE, rescue: $QA_RESCUE, proxy: $QA_PROXY, interaction: $QA_INTERACTION, direct: $QA_DIRECT)" | tee "$out/device.txt"
+          echo "$type on $runtime" | tee "$out/device.txt"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           udid=$(xcrun simctl create landscape "$type" "$runtime")
-          # QA only, reverted after (software_only): this new simulator's own hardware keyboard setting, noted as it
-          # was, set false with defaults (the simulator app's other settings kept), and read back, before it boots.
-          if test "$QA_SOFTWARE" = true; then
-            hw() { defaults export com.apple.iphonesimulator - 2> /dev/null | python3 -I -c 'import plistlib, sys
-          try:
-              prefs = plistlib.loads(sys.stdin.buffer.read())
-          except Exception:
-              prefs = {}
-          value = (prefs.get("DevicePreferences") or {}).get(sys.argv[1], {}).get("ConnectHardwareKeyboard")
-          print("unset" if value is None else str(value).lower())' "$udid"; }
-            echo "ConnectHardwareKeyboard for this simulator before: $(hw)" | tee -a "$out/device.txt"
-            defaults write com.apple.iphonesimulator DevicePreferences -dict-add "$udid" '<dict><key>ConnectHardwareKeyboard</key><false/></dict>'
-            now=$(hw)
-            echo "ConnectHardwareKeyboard for this simulator set: $now" | tee -a "$out/device.txt"
-            test "$now" = false || { echo "::error::this simulator's ConnectHardwareKeyboard reads $now, not false"; exit 1; }
-          fi
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b > /dev/null
-          if test "$QA_NATIVE" != true; then
           xcrun simctl install "$udid" sim/Payload/Alcyo.app
           # Started once, so its data folder is there to be seeded.
           xcrun simctl launch "$udid" app.alcyo.board --llm http://127.0.0.1:1
@@ -339,430 +275,6 @@ jobs:
           import SwiftUI
           @main struct Host: App { var body: some Scene { WindowGroup { Text("QA") } } }
           EOF
-          else
-          # QA only, reverted after: the host is the app under test, one native single-line field near the top.
-          cat > "$work/QAHost/Host.swift" <<'EOF'
-          import SwiftUI
-          import UIKit
-          struct Field: View {
-              @State var text = ""
-              var body: some View {
-                  VStack {
-                      TextField("Field", text: $text).textFieldStyle(.roundedBorder)
-                          // As typed: no capital first letter, no correction.
-                          .textInputAutocapitalization(.never).autocorrectionDisabled(true)
-                          .accessibilityIdentifier("field").padding(40)
-                      Spacer()
-                  }
-              }
-          }
-          // QA only, to revert (proxy): a button at the top, its value the text received, and behind it, as GPUI's,
-          // a 1 x 1 input proxy at the top left at alpha 0.01, made first responder by the button: a plain UIKeyInput
-          // view (key-async, key-sync) or a UITextField (field-async). After the keyboard's DidHide, if the proxy is
-          // still first responder, it alone is resigned at the next main turn. key-sized: the UIKeyInput view the
-          // button's own size, just behind it, clear, the button taking the tap. key-tap: the same view over the
-          // button, a tap on it calling the button's action; it stands for the field in accessibility.
-          // key-field and key-return: as key-async until the first DidHide; at the next main turn the key resigned if
-          // still first responder, and a visible UITextField (field2) takes the button's place, for a real tap. key-field
-          // starts it with the key's text, the caret at the end. key-return starts it empty, and once its keyboard is
-          // shown over the view (DidShow) gives the keys back to the key at the next main turn, field2 hidden again and
-          // the button back.
-          // As key-async otherwise: key-early resigns the key at once, once, when a WillChangeFrame's end frame is at the
-          // view's bottom with the key first responder, and not after DidHide; key-clean empties the key's input
-          // assistant item's bar button groups; key-button's button, pressed with the key first responder, resigns it
-          // (XCUITest presses it the first time instead of the hide key). key-early only after a DidShow over the view.
-          // key-retap: nothing on Will/DidHide; the button, with the key still first responder, resigns it at once and
-          // makes it first responder at the next main turn. field-tap: field-async's UITextField, visible in the
-          // button's place, tapped itself, nothing on Will/DidHide. Keyboard frames are judged in the window, not
-          // this view, which SwiftUI may shorten above the keyboard. Every proxy has a "state" element whose value
-          // is only counts and booleans: DidShows over the view, early resigns, button taps, whether the input was
-          // first responder at the last tap, and whether it is now.
-          // view-async: a system UITextView (its delegate this view, the button's value what textViewDidChange
-          // receives), 1 x 1 at the top left, alpha 0.01, not scrolling, no capitals or correction, made first
-          // responder at the next main turn by the button, nothing done on WillHide or DidHide. view-compose: the same,
-          // and once its first keyboard is over the window, a lone check of public UITextInput composition (text,
-          // selection, marked text, UTF-16 offsets) before it is emptied again; only counts go into the state. Not a
-          // real Chinese input method. field-reveal: field-async at first; after the first DidHide nothing is resigned,
-          // and at the next main turn the same UITextField, still first responder, is shown in the button's place
-          // (alpha 1, rounded border, AX id field), the button hidden, for XCUITest to tap and read the second time.
-          // key-relay: key-async at first; after the first DidHide the key is not resigned, but at the next main turn
-          // the empty field2 is shown as key-return's and made first responder at once. Tapped, at a DidShow covering
-          // at least 80% of the first real keyboard's height, the key is first responder again at the next main turn,
-          // field2 hidden and the button back; the state says whether the relay was done.
-          // key-touch: key-relay, but after the first DidHide the key is resigned and field2 shown, clear, not made first
-          // responder; a tap recognizer on field2 that never recognizes makes it first responder as a real direct touch
-          // in its scene begins (shouldReceive returns false, the field's own tap untouched), and the key gets the keys
-          // back at a DidShow as key-relay's. key-will: the same, the key getting them back at the WillShow instead.
-          // key-observe: key-will, but field2 stays 1 x 1 at the top left at alpha 0.01, the button stays, and the
-          // never-recognizing tap recognizer is on this view: a real direct touch within the button makes field2 first
-          // responder there and then; the button's own action then does nothing more, and the WillShow hands back.
-          // key-standby: key-relay, but field2 takes over earlier: at the first WillHide whose end frame is at or below
-          // the window's bottom, with the app active, a real keyboard shown before and the key first responder, at
-          // the next main turn (the key still first responder) the empty field2 is shown and made first responder, the
-          // key not resigned; that first DidHide does nothing. key-hold: the same, but in the first DidHide itself, at
-          // once. Then as key-relay: field2 tapped, the WillShow of a keyboard 80% as high hands back to the key.
-          final class StateView: UIView {
-              var describe: () -> String = { "" }
-              override var accessibilityValue: String? { get { describe() } set {} }
-          }
-          final class KeyProxy: UIView, UIKeyInput {
-              var text = ""
-              var changed: (String) -> Void = { _ in }
-              override var canBecomeFirstResponder: Bool { true }
-              var hasText: Bool { !text.isEmpty }
-              func insertText(_ more: String) { text += more; changed(text) }
-              func deleteBackward() { if !text.isEmpty { text.removeLast(); changed(text) } }
-              var autocapitalizationType: UITextAutocapitalizationType = .none
-              var autocorrectionType: UITextAutocorrectionType = .no
-              var spellCheckingType: UITextSpellCheckingType = .no
-          }
-          final class ProxyView: UIView, UITextViewDelegate, UIGestureRecognizerDelegate {
-              let mode = ProcessInfo.processInfo.environment["QA_PROXY"] ?? "off"
-              let button = UIButton(type: .system)
-              let key = KeyProxy()
-              let field = UITextField()
-              let textView = UITextView(frame: .zero, textContainer: nil)
-              var viewing: Bool { mode == "view-async" || mode == "view-compose" }
-              var target: UIView {
-                  if viewing { return textView }
-                  if mode == "field-async" || mode == "field-tap" || mode == "field-reveal" { return field }
-                  return key
-              }
-              var revealed = false
-              var composeStarted = false
-              var composeChecks = 0
-              var composeFailed = 0
-              let state = StateView()
-              var showCount = 0
-              var earlyCount = 0
-              var taps = 0
-              var tapFirst: Bool?
-              var countObserver: NSObjectProtocol?
-              // The last DidShow's end frame top and the window's bottom, in the window (SwiftUI may shorten this view).
-              var showY: CGFloat?
-              var windowBottom: CGFloat?
-              var hideObserver: NSObjectProtocol?
-              let field2 = UITextField()
-              var swapping: Bool { mode == "key-field" || mode == "key-return" || mode == "key-relay" || touching || mode == "key-observe" || standing }
-              var touching: Bool { mode == "key-touch" || mode == "key-will" }
-              let watch = UITapGestureRecognizer()
-              var touchSeen = 0
-              var touchBecame: Bool?
-              var willObserver: NSObjectProtocol?
-              var standing: Bool { mode == "key-standby" || mode == "key-hold" }
-              var standbyObserver: NSObjectProtocol?
-              var firstHideSeen = false
-              var handed = false
-              var firstHeight: CGFloat?
-              var relayed = false
-              var swapped = false
-              var returned = false
-              var showObserver: NSObjectProtocol?
-              var frameObserver: NSObjectProtocol?
-              var resigning = false
-              override init(frame: CGRect) {
-                  super.init(frame: frame)
-                  backgroundColor = .systemBackground
-                  button.setTitle("Field", for: .normal)
-                  button.accessibilityIdentifier = "field"
-                  button.accessibilityValue = ""
-                  button.addTarget(self, action: #selector(tapped), for: .touchUpInside)
-                  addSubview(button)
-                  state.isAccessibilityElement = true
-                  state.accessibilityIdentifier = "state"
-                  state.accessibilityLabel = "state"
-                  state.accessibilityTraits = .staticText
-                  state.describe = { [weak self] in
-                      guard let self else { return "" }
-                      return "show=\(self.showCount) early=\(self.earlyCount) taps=\(self.taps) first_at_tap=\(self.tapFirst.map { String($0) } ?? "none") compose_checks=\(self.composeChecks) compose_failed=\(self.composeFailed) relay=\(self.relayed) handed=\(self.handed) field2_first=\(self.field2.isFirstResponder) touches=\(self.touchSeen) became=\(self.touchBecame.map { String($0) } ?? "none") first=\(self.target.isFirstResponder) show_y=\(self.showY.map { "\($0)" } ?? "none") window_bottom=\(self.windowBottom.map { "\($0)" } ?? "none")"
-                  }
-                  addSubview(state)
-                  key.changed = { [weak self] text in
-                      self?.button.accessibilityValue = text
-                      self?.key.accessibilityValue = text
-                  }
-                  field.autocapitalizationType = .none
-                  field.autocorrectionType = .no
-                  field.spellCheckingType = .no
-                  field.addTarget(self, action: #selector(edited), for: .editingChanged)
-                  textView.delegate = self
-                  textView.isScrollEnabled = false
-                  textView.autocapitalizationType = .none
-                  textView.autocorrectionType = .no
-                  textView.spellCheckingType = .no
-                  if mode == "key-sized" {
-                      key.backgroundColor = .clear
-                      insertSubview(key, belowSubview: button)
-                  } else if mode == "key-tap" {
-                      key.backgroundColor = .clear
-                      key.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
-                      button.isAccessibilityElement = false
-                      button.accessibilityElementsHidden = true
-                      key.isAccessibilityElement = true
-                      key.accessibilityIdentifier = "field"
-                      key.accessibilityLabel = "Field"
-                      key.accessibilityTraits = .button
-                      key.accessibilityValue = ""
-                      addSubview(key)
-                  } else if mode == "field-tap" {
-                      field.borderStyle = .roundedRect
-                      field.accessibilityIdentifier = "field"
-                      button.isHidden = true
-                      addSubview(field)
-                  } else {
-                      target.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
-                      target.alpha = 0.01
-                      addSubview(target)
-                  }
-                  if swapping {
-                      field2.borderStyle = .roundedRect
-                      field2.backgroundColor = .secondarySystemBackground
-                      field2.accessibilityIdentifier = "field2"
-                      field2.autocapitalizationType = .none
-                      field2.autocorrectionType = .no
-                      field2.spellCheckingType = .no
-                      field2.isHidden = true
-                      field2.addTarget(self, action: #selector(began), for: .editingDidBegin)
-                      addSubview(field2)
-                      if touching {
-                          watch.addTarget(self, action: #selector(watched))
-                          watch.cancelsTouchesInView = false
-                          watch.delaysTouchesBegan = false
-                          watch.delaysTouchesEnded = false
-                          watch.delegate = self
-                          field2.addGestureRecognizer(watch)
-                      }
-                      if mode == "key-observe" {
-                          watch.addTarget(self, action: #selector(watched))
-                          watch.cancelsTouchesInView = false
-                          watch.delaysTouchesBegan = false
-                          watch.delaysTouchesEnded = false
-                          watch.delegate = self
-                          addGestureRecognizer(watch)
-                      }
-                  }
-                  if mode == "key-clean" {
-                      key.inputAssistantItem.leadingBarButtonGroups = []
-                      key.inputAssistantItem.trailingBarButtonGroups = []
-                  }
-                  if mode == "key-early" {
-                      frameObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
-                          guard let self, self.showCount > 0, !self.resigning, self.key.isFirstResponder,
-                                let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
-                                let window = self.window,
-                                window.convert(end, from: window.screen.coordinateSpace).minY >= window.bounds.maxY else { return }
-                          self.resigning = true
-                          self.earlyCount += 1
-                          _ = self.key.resignFirstResponder()
-                          self.resigning = false
-                      }
-                  }
-                  hideObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] note in
-                      guard let self, !["key-early", "key-retap", "field-tap", "view-async", "view-compose"].contains(self.mode) else { return }
-                      if self.mode == "field-reveal" {
-                          if !self.revealed {
-                              self.revealed = true
-                              DispatchQueue.main.async {
-                                  self.field.alpha = 1
-                                  self.field.borderStyle = .roundedRect
-                                  self.field.accessibilityIdentifier = "field"
-                                  self.button.isHidden = true
-                                  self.setNeedsLayout()
-                              }
-                          }
-                          return
-                      }
-                      if self.standing && !self.firstHideSeen {
-                          self.firstHideSeen = true
-                          if self.mode == "key-hold" && self.mayStandBy(note) { self.standBy() }
-                          return
-                      }
-                      if self.swapping && !self.swapped {
-                          self.swapped = true
-                          DispatchQueue.main.async {
-                              if self.mode != "key-relay" && self.key.isFirstResponder { _ = self.key.resignFirstResponder() }
-                              if self.mode == "key-field" { self.field2.text = self.key.text }
-                              if self.touching {
-                                  self.field2.backgroundColor = .clear
-                                  self.field2.tintColor = .clear
-                              }
-                              if self.mode == "key-observe" {
-                                  self.field2.alpha = 0.01
-                                  self.setNeedsLayout()
-                              } else {
-                                  self.button.isHidden = true
-                              }
-                              self.field2.isHidden = false
-                              if self.mode == "key-relay" { _ = self.field2.becomeFirstResponder() }
-                          }
-                          return
-                      }
-                      guard self.target.isFirstResponder else { return }
-                      DispatchQueue.main.async { _ = self.target.resignFirstResponder() }
-                  }
-                  countObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { [weak self] note in
-                      guard let self,
-                            let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
-                            let window = self.window else { return }
-                      let shown = window.convert(end, from: window.screen.coordinateSpace)
-                      self.showY = shown.minY
-                      self.windowBottom = window.bounds.maxY
-                      let covered = window.bounds.intersection(shown).height
-                      guard covered > 0 else { return }
-                      self.showCount += 1
-                      if self.firstHeight == nil { self.firstHeight = covered }
-                      if self.mode == "key-relay" || self.mode == "key-touch" { self.relay(covered) }
-                      if self.mode == "view-compose" && !self.composeStarted && self.textView.isFirstResponder {
-                          self.composeStarted = true
-                          DispatchQueue.main.async { self.compose() }
-                      }
-                  }
-                  if mode == "key-standby" {
-                      standbyObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] note in
-                          guard let self, !self.swapped, !self.firstHideSeen, self.mayStandBy(note) else { return }
-                          DispatchQueue.main.async { self.standBy() }
-                      }
-                  }
-                  if mode == "key-will" || mode == "key-observe" || standing {
-                      willObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] note in
-                          guard let self,
-                                let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
-                                let window = self.window else { return }
-                          self.relay(window.bounds.intersection(window.convert(end, from: window.screen.coordinateSpace)).height)
-                      }
-                  }
-                  if mode == "key-return" {
-                      showObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { [weak self] note in
-                          guard let self, self.field2.isFirstResponder, !self.returned,
-                                let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
-                                let window = self.window else { return }
-                          guard window.bounds.intersection(window.convert(end, from: window.screen.coordinateSpace)).height > 0 else { return }
-                          self.returned = true
-                          DispatchQueue.main.async {
-                              _ = self.key.becomeFirstResponder()
-                              self.field2.isHidden = true
-                              self.button.isHidden = false
-                          }
-                      }
-                  }
-              }
-              required init?(coder: NSCoder) { fatalError() }
-              override func layoutSubviews() {
-                  super.layoutSubviews()
-                  button.frame = CGRect(x: 40, y: safeAreaInsets.top + 40, width: bounds.width - 80, height: 44)
-                  if mode == "key-sized" || mode == "key-tap" { key.frame = button.frame }
-                  field2.frame = mode == "key-observe" ? CGRect(x: 0, y: 0, width: 1, height: 1) : button.frame
-                  if mode == "field-tap" || revealed { field.frame = button.frame }
-                  state.frame = CGRect(x: 0, y: bounds.maxY - 20, width: 20, height: 20)
-              }
-              @objc func edited() { button.accessibilityValue = field.text ?? "" }
-              /// key-relay, key-touch, key-will: with field2 first responder after the first put-away, a keyboard at least
-              /// 80% as high as the first real one gives the keys back to the key at the next main turn.
-              func relay(_ covered: CGFloat) {
-                  guard swapped, !relayed, field2.isFirstResponder, let first = firstHeight, covered >= first * 0.8 else { return }
-                  relayed = true
-                  DispatchQueue.main.async {
-                      _ = self.key.becomeFirstResponder()
-                      self.field2.isHidden = true
-                      self.button.isHidden = false
-                  }
-              }
-              /// key-standby, key-hold: whether the keys may go to field2 as the keyboard is put away: the app active, a real
-              /// keyboard shown before, the key first responder, the keyboard's end frame at or below the window's bottom.
-              func mayStandBy(_ note: Notification) -> Bool {
-                  guard UIApplication.shared.applicationState == .active, showCount > 0, key.isFirstResponder,
-                        let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
-                        let window = window else { return false }
-                  return window.convert(end, from: window.screen.coordinateSpace).minY >= window.bounds.maxY
-              }
-              /// The empty field2 shown in the button's place and made first responder, the key still first responder.
-              func standBy() {
-                  guard !swapped, key.isFirstResponder else { return }
-                  swapped = true
-                  button.isHidden = true
-                  field2.isHidden = false
-                  touchBecame = field2.becomeFirstResponder()
-                  handed = field2.isFirstResponder
-              }
-              /// key-touch, key-will: never recognizes; it only looks at touches as they begin.
-              @objc func watched() {}
-              func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-                  guard gestureRecognizer === watch, touch.type == .direct, swapped, !relayed, !field2.isHidden,
-                        let scene = field2.window?.windowScene, touch.window?.windowScene === scene,
-                        mode != "key-observe" || button.frame.contains(touch.location(in: self)) else { return false }
-                  touchSeen += 1
-                  if !field2.isFirstResponder { touchBecame = field2.becomeFirstResponder() }
-                  return false
-              }
-              func textViewDidChange(_ textView: UITextView) { button.accessibilityValue = textView.text }
-              /// view-compose's lone check: "A🍵" (3 UTF-16 units), the caret at its end, 中 marked, then 中文, unmarked,
-              /// then emptied; each step's text, marked range, selection and offsets checked, only counted.
-              func compose() {
-                  let tv = textView
-                  var checks = 0
-                  var failed = 0
-                  func check(_ ok: Bool) {
-                      checks += 1
-                      if !ok { failed += 1 }
-                  }
-                  func at(_ p: UITextPosition?) -> Int { p.map { tv.offset(from: tv.beginningOfDocument, to: $0) } ?? -1 }
-                  tv.text = "A🍵"
-                  check(tv.text.utf16.count == 3)
-                  tv.selectedTextRange = tv.textRange(from: tv.endOfDocument, to: tv.endOfDocument)
-                  check(at(tv.selectedTextRange?.start) == 3 && at(tv.selectedTextRange?.end) == 3)
-                  tv.setMarkedText("中", selectedRange: NSRange(location: 1, length: 0))
-                  check(tv.text == "A🍵中" && at(tv.markedTextRange?.start) == 3 && at(tv.markedTextRange?.end) == 4 && at(tv.selectedTextRange?.start) == 4)
-                  tv.setMarkedText("中文", selectedRange: NSRange(location: 2, length: 0))
-                  check(tv.text == "A🍵中文" && at(tv.markedTextRange?.start) == 3 && at(tv.markedTextRange?.end) == 5 && at(tv.selectedTextRange?.start) == 5)
-                  tv.unmarkText()
-                  check(tv.markedTextRange == nil && tv.text == "A🍵中文" && at(tv.selectedTextRange?.start) == 5 && at(tv.selectedTextRange?.end) == 5)
-                  tv.text = ""
-                  check(tv.text.isEmpty && tv.markedTextRange == nil && at(tv.selectedTextRange?.start) == 0)
-                  button.accessibilityValue = ""
-                  composeChecks = checks
-                  composeFailed = failed
-              }
-              /// The caret at the end of field2's text once it is being edited.
-              @objc func began() {
-                  DispatchQueue.main.async {
-                      let end = self.field2.endOfDocument
-                      self.field2.selectedTextRange = self.field2.textRange(from: end, to: end)
-                  }
-              }
-              @objc func tapped() {
-                  taps += 1
-                  tapFirst = target.isFirstResponder
-                  // key-observe: after the first put-away the touch has already made field2 first responder.
-                  if mode == "key-observe" && swapped { return }
-                  if mode == "key-retap" {
-                      if key.isFirstResponder { _ = key.resignFirstResponder() }
-                      DispatchQueue.main.async { _ = self.key.becomeFirstResponder() }
-                      return
-                  }
-                  if mode == "key-button" && key.isFirstResponder {
-                      _ = key.resignFirstResponder()
-                      return
-                  }
-                  if mode == "key-sync" {
-                      _ = target.becomeFirstResponder()
-                  } else {
-                      DispatchQueue.main.async { _ = self.target.becomeFirstResponder() }
-                  }
-              }
-          }
-          struct Proxy: UIViewRepresentable {
-              func makeUIView(context: Context) -> ProxyView { ProxyView(frame: .zero) }
-              func updateUIView(_ view: ProxyView, context: Context) {}
-          }
-          @main struct Host: App {
-              var body: some Scene {
-                  WindowGroup {
-                      if (ProcessInfo.processInfo.environment["QA_PROXY"] ?? "off") == "off" { Field() } else { Proxy() }
-                  }
-              }
-          }
-          EOF
-          fi
           cat > "$work/QAUITests/Landscape.swift" <<'EOF'
           import XCTest
           import UIKit
@@ -772,11 +284,6 @@ jobs:
           final class Landscape: XCTestCase {
               let base = ["--llm", "http://127.0.0.1:1"]
               var lines: [String] = []
-              // QA only, reverted after: the app's keyboard log, keyboard.log, or with will_hide_only
-              // keyboard-willhide.log, the app then letting the field go on WillHide.
-              var keyboardLog: String { willHideOnly ? "willhide" : "1" }
-              /// The wall clock, to line the steps up with the app's keyboard log (its @ times).
-              var now: String { String(format: "@%.3f", Date().timeIntervalSince1970) }
               /// The test runner's own Documents, in its container on the simulator: taken from there after the run.
               var out: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
 
@@ -812,11 +319,6 @@ jobs:
               func open(_ app: XCUIApplication, _ args: [String], _ turn: UIDeviceOrientation = .landscapeRight) {
                   app.terminate()
                   app.launchArguments = base + args
-                  // QA only, reverted after: the app logs the keyboard to its Documents.
-                  app.launchEnvironment["ALCYO_KEYBOARD_LOG"] = keyboardLog
-                  if rescue { app.launchEnvironment["ALCYO_KEYBOARD_RESCUE"] = "1" }
-                  if interaction { app.launchEnvironment["ALCYO_KEYBOARD_INTERACTION"] = "1" }
-                  if direct { app.launchEnvironment["ALCYO_KEYBOARD_DIRECT"] = "1" }
                   app.launch()
                   XCUIDevice.shared.orientation = turn
                   // Past the launch screen and the turn before anything is looked at (01 was the launch screen).
@@ -845,12 +347,6 @@ jobs:
               /// Written into this file before it is built, from the workflow's inputs.
               let mini = __QA_MINI_BOOL__
               let portrait = __QA_PORTRAIT_BOOL__
-              let native = __QA_NATIVE_BOOL__
-              let willHideOnly = __QA_WILL_HIDE_BOOL__
-              let rescue = __QA_RESCUE_BOOL__
-              let interaction = __QA_INTERACTION_BOOL__
-              let direct = __QA_DIRECT_BOOL__
-              let proxy = __QA_PROXY__
 
               /// Taps each of `word`'s letters on the system keyboard, by its key, small or capital as it shows.
               func typeOnKeyboard(_ app: XCUIApplication, _ word: String) {
@@ -861,153 +357,7 @@ jobs:
                   }
               }
 
-              /// QA only, reverted after: the keyboards, the keyboard's frame, the z key's frame and whether it can be
-              /// tapped, and the field's frame, at a step.
-              func keys(_ app: XCUIApplication, _ field: XCUIElement, _ step: String) {
-                  let k = app.keyboards.element
-                  let kf = app.keyboards.count > 0 ? "\(k.frame.minX), \(k.frame.minY), \(k.frame.width) x \(k.frame.height)" : "none"
-                  let z = app.keyboards.keys["z"]
-                  let zf = z.exists ? "\(z.frame.minX), \(z.frame.minY), \(z.frame.width) x \(z.frame.height) hittable=\(z.isHittable)" : "none"
-                  let ff = field.exists ? "\(field.frame.minX), \(field.frame.minY), \(field.frame.width) x \(field.frame.height)" : "none"
-                  // QA only, to revert: with a proxy, its state (counts and booleans only).
-                  let st = app.descendants(matching: .any)["state"]
-                  let sv = proxy != "off" && st.exists ? " state=\(st.value as? String ?? "none")" : ""
-                  say("\(step) \(now): keyboards=\(app.keyboards.count) keyboard=\(kf) z=\(zf) field=\(ff)\(sv)")
-              }
-
-              /// QA only, to revert: the field pressed; with key-tap at the centre of its frame, by coordinate.
-              func press(_ field: XCUIElement) {
-                  if proxy == "key-tap" {
-                      field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-                  } else {
-                      field.tap()
-                  }
-              }
-
-              /// QA only, reverted after (native_only): the same keyboard steps as the mini's on a plain SwiftUI field,
-              /// no GPUI: tapped, qamini typed, the hide key, 5 s, the same field tapped, z typed, the hide key again.
-              func testNative() {
-                  guard native else { return }
-                  continueAfterFailure = true
-                  let app = XCUIApplication()
-                  XCUIDevice.shared.orientation = .landscapeRight
-                  // QA only, to revert: with a proxy, the button stands for the field, its value the text received.
-                  app.launchEnvironment["QA_PROXY"] = proxy
-                  app.launch()
-                  XCUIDevice.shared.orientation = .landscapeRight
-                  let field = proxy == "off" || proxy == "field-tap" ? app.textFields["field"] : app.buttons["field"]
-                  guard field.waitForExistence(timeout: 15) else {
-                      shot("native-wide")
-                      XCTFail("no native field")
-                      return
-                  }
-                  say("native app frame: \(app.frame.width) x \(app.frame.height)")
-                  shot("native-wide")
-                  keys(app, field, "native-wide")
-                  press(field)
-                  // A simulator just started can be very slow with its first keyboard.
-                  let first = app.keyboards.element.waitForExistence(timeout: 35)
-                  shot("native-input")
-                  keys(app, field, "native-input")
-                  guard first else {
-                      XCTFail("no keyboard when the native field was tapped")
-                      return
-                  }
-                  typeOnKeyboard(app, "qamini")
-                  shot("native-entered")
-                  keys(app, field, "native-entered")
-                  say("native text after qamini: \(field.value as? String ?? "none")")
-                  let k = app.keyboards.element.frame
-                  // QA only, to revert: key-button puts the keyboard away the first time by the button at the top.
-                  if proxy == "key-button" {
-                      say("first put-away by the button at the top (proxy key-button) \(now)")
-                      press(field)
-                  } else {
-                      say("hide key tapped (proxy \(proxy)) \(now)")
-                      tap(app, k.maxX - 50, k.maxY - 25)
-                  }
-                  let gone = NSPredicate(format: "count == 0")
-                  let hidden = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: gone, object: app.keyboards)], timeout: 10) == .completed
-                  shot("native-dismissed")
-                  keys(app, field, "native-dismissed")
-                  if !hidden { XCTFail("the native keyboard did not go the first time") }
-                  Thread.sleep(forTimeInterval: 5)
-                  shot("native-rested")
-                  keys(app, field, "native-rested")
-                  say("field tapped again \(now)")
-                  // QA only, to revert: key-field and key-return tap the visible native field2 that took the button's
-                  // place; key-field's text is then field2's, key-return's the button's once the key has the keys back.
-                  let swap = ["key-field", "key-return", "key-relay", "key-touch", "key-will", "key-standby", "key-hold"].contains(proxy)
-                  let field2 = app.textFields["field2"]
-                  // field-reveal: the same UITextField, shown where the button was.
-                  let reveal = proxy == "field-reveal"
-                  let revealed = app.textFields["field"]
-                  let holder = proxy == "key-field" ? field2 : reveal ? revealed : field
-                  if swap {
-                      let there = field2.waitForExistence(timeout: 5)
-                      keys(app, field2, "field2 before the tap")
-                      guard there else {
-                          shot("native-reopened")
-                          XCTFail("no field2 after the first hide")
-                          return
-                      }
-                      field2.tap()
-                  } else if reveal {
-                      let there = revealed.waitForExistence(timeout: 5)
-                      keys(app, revealed, "revealed field before the tap")
-                      guard there else {
-                          shot("native-reopened")
-                          XCTFail("the field was not shown after the first hide")
-                          return
-                      }
-                      revealed.tap()
-                  } else {
-                      press(field)
-                  }
-                  let back = app.keyboards.element.waitForExistence(timeout: 10)
-                  shot("native-reopened")
-                  keys(app, swap ? field2 : reveal ? revealed : field, "native-reopened")
-                  guard back else {
-                      XCTFail("no keyboard when the native field was tapped again")
-                      return
-                  }
-                  if ["key-return", "key-relay", "key-touch", "key-will", "key-standby", "key-hold"].contains(proxy) {
-                      let handed = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true"), object: field)], timeout: 5) == .completed
-                      say("\(proxy): button back=\(handed) field2 shown=\(field2.exists) \(now)")
-                      keys(app, field, "key-return handed back")
-                      guard handed else {
-                          XCTFail("field2 did not hand the keys back to the key")
-                          return
-                      }
-                  }
-                  if proxy == "key-observe" {
-                      // QA only, to revert: the keys handed back to the key, as the state says.
-                      let state = app.descendants(matching: .any)["state"]
-                      let relayed = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS 'relay=true'"), object: state)], timeout: 5) == .completed
-                      say("key-observe: relay=\(relayed) \(now)")
-                      if !relayed { XCTFail("key-observe: the keys were not handed back to the key") }
-                  }
-                  let z = app.keyboards.keys["z"]
-                  let able = z.exists && XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: z)], timeout: 5) == .completed
-                  keys(app, holder, "native-reopened after 5 s")
-                  if able { z.tap() } else { XCTFail("the native keyboard's z cannot be tapped the second time") }
-                  shot("native-edited")
-                  keys(app, holder, "native-edited")
-                  let text = holder.value as? String ?? "none"
-                  say("native text after z: \(text)")
-                  if text != "qaminiz" { XCTFail("the native field holds \(text), not qaminiz") }
-                  let again = app.keyboards.element.frame
-                  tap(app, again.maxX - 50, again.maxY - 25)
-                  let hiddenAgain = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: gone, object: app.keyboards)], timeout: 10) == .completed
-                  Thread.sleep(forTimeInterval: 5)
-                  shot("native-closed")
-                  keys(app, holder, "native-closed")
-                  if !hiddenAgain { XCTFail("the native keyboard did not go the second time") }
-                  app.terminate()
-              }
-
               func testLandscape() {
-                  guard !native else { return }
                   continueAfterFailure = true
                   let app = XCUIApplication(bundleIdentifier: "app.alcyo.board")
                   if mini {
@@ -1025,7 +375,6 @@ jobs:
                           shot("mini-entered")
                           let keys = app.keyboards.element.frame
                           say("mini keyboard: \(keys.minX), \(keys.minY), \(keys.width) x \(keys.height)")
-                          say("first hide key tapped \(now)")
                           tap(app, keys.maxX - 50, keys.maxY - 25)
                           shot("mini-dismissed")
                           // Still, then 5 s more: where the panel rests once the keyboard has gone.
@@ -1034,30 +383,11 @@ jobs:
                           // A second time, the app still open: the same field tapped, the keyboard waited for, a z
                           // typed, the keyboard put away again and waited for to go. Required, as the first time.
                           say("keyboards after mini-rested: \(app.keyboards.count)")
-                          say("field tapped again \(now)")
                           tap(app, 976, 695)
                           let back = app.keyboards.element.waitForExistence(timeout: 10)
                           say("keyboards after tapping the field again: \(app.keyboards.count)")
                           shot("mini-reopened")
                           say("keyboards after mini-reopened: \(app.keyboards.count)")
-                          // QA only, reverted after: where the keyboard XCUITest found is, and whether its z can be
-                          // tapped, given up to 5 s more; then the z below as before, failing as before.
-                          if app.keyboards.count > 0 {
-                              let seen = app.keyboards.element.frame
-                              let z = app.keyboards.keys["z"]
-                              say("AX keyboard \(now): \(seen.minX), \(seen.minY), \(seen.width) x \(seen.height) in \(app.frame.width) x \(app.frame.height)")
-                              if z.exists {
-                                  let f = z.frame
-                                  say("AX z \(now): \(f.minX), \(f.minY), \(f.width) x \(f.height) hittable=\(z.isHittable)")
-                                  // With rescue, long enough for its three steps (about 11 s) and the keyboard's rise.
-                                  let wait: TimeInterval = rescue ? 25 : 5
-                                  let able = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: z)], timeout: wait) == .completed
-                                  let g = z.frame
-                                  say("AX z after up to \(Int(wait)) s \(now): \(g.minX), \(g.minY), \(g.width) x \(g.height) hittable=\(able)")
-                              } else {
-                                  say("AX z \(now): none")
-                              }
-                          }
                           if back {
                               typeOnKeyboard(app, "z")
                               shot("mini-edited")
@@ -1178,13 +508,11 @@ jobs:
           }
           EOF
           # The run, mini or upright or not, written into the test as true or false.
-          python3 -I - "$work/QAUITests/Landscape.swift" "$QA_MINI" "$QA_PORTRAIT" "$QA_NATIVE" "$QA_WILL_HIDE" "$QA_RESCUE" "$QA_PROXY" "$QA_INTERACTION" "$QA_DIRECT" <<'PY'
+          python3 -I - "$work/QAUITests/Landscape.swift" "$QA_MINI" "$QA_PORTRAIT" <<'PY'
           import sys
-          path, mini, portrait, native, will_hide, rescue, proxy, interaction, direct = sys.argv[1:10]
+          path, mini, portrait = sys.argv[1:4]
           text = open(path).read()
-          assert proxy in ("off", "key-async", "key-sync", "field-async", "key-sized", "key-tap", "key-field", "key-return", "key-early", "key-clean", "key-button", "key-retap", "field-tap", "view-async", "view-compose", "field-reveal", "key-relay", "key-touch", "key-will", "key-observe", "key-standby", "key-hold") and text.count("__QA_PROXY__") == 1, proxy
-          text = text.replace("__QA_PROXY__", '"' + proxy + '"')
-          for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait), ("__QA_NATIVE_BOOL__", native), ("__QA_WILL_HIDE_BOOL__", will_hide), ("__QA_RESCUE_BOOL__", rescue), ("__QA_INTERACTION_BOOL__", interaction), ("__QA_DIRECT_BOOL__", direct)]:
+          for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait)]:
               assert value in ("true", "false"), (mark, value)
               assert text.count(mark) == 1, mark
               text = text.replace(mark, value)
@@ -1228,14 +556,6 @@ jobs:
           # result's attachments (named as the test named them).
           docs="$(xcrun simctl get_app_container "$udid" qa.landscape.uitests.xctrunner data 2> /dev/null || true)/Documents"
           for f in "$docs"/*.png "$docs"/report.txt; do if test -s "$f"; then cp "$f" "$out/"; fi; done
-          # QA only, reverted after: the app's keyboard log, followed by the steps XCUITest noted. None for native.
-          if test "$QA_NATIVE" != true; then
-            log=keyboard.log
-            if test "$QA_WILL_HIDE" = true; then log=keyboard-willhide.log; fi
-            appdocs="$(xcrun simctl get_app_container "$udid" app.alcyo.board data 2> /dev/null || true)/Documents"
-            if test -s "$appdocs/$log"; then head -c 524288 "$appdocs/$log" > "$out/$log"; else echo "no $log from the app" > "$out/$log"; fi
-            if test -s "$out/report.txt"; then sed 's/^/xcuitest /' "$out/report.txt" >> "$out/$log"; fi
-          fi
           if test -d "$work/QA.xcresult"; then
             xcrun xcresulttool export attachments --path "$work/QA.xcresult" --output-path "$work/attachments" > /dev/null 2>&1 || true
             python3 -I - "$work/attachments" "$out" <<'PY'
@@ -1249,7 +569,7 @@ jobs:
               for a in test.get("attachments", []):
                   name = a.get("suggestedHumanReadableName", "").split("_")[0]
                   file = os.path.join(src, a.get("exportedFileName", ""))
-                  if (name[:2].isdigit() or name.startswith(("mini-", "native-"))) and os.path.isfile(file) and not os.path.isfile(os.path.join(out, name + ".png")):
+                  if (name[:2].isdigit() or name.startswith("mini-")) and os.path.isfile(file) and not os.path.isfile(os.path.join(out, name + ".png")):
                       shutil.copyfile(file, os.path.join(out, name + ".png"))
           PY
           fi
@@ -1257,9 +577,7 @@ jobs:
           missing=0
           shots="01-box 02-box-long-note-tapped 02b-short 02c-group 03-speakers 04-first-speaker 05-rename 05b-typed
             05c-saved 05d-reopened 06-empty 07-out 08-away 09-back 10-still"
-          if test "$QA_NATIVE" = true; then
-            shots="native-wide native-input native-entered native-dismissed native-rested native-reopened native-edited native-closed"
-          elif test "$QA_MINI" = true; then
+          if test "$QA_MINI" = true; then
             shots="07-out 08-away 09-back 10-still mini-wide mini-input mini-entered mini-dismissed mini-rested mini-reopened mini-edited mini-closed"
           elif test "$QA_PORTRAIT" = true; then
             shots="07-out 08-away 09-back 10-still 11-third 12-fourth 13-fresh 14-first 15-second 16-third 17-fourth 18-final"
