@@ -387,7 +387,7 @@ neat = Soignée
 how-messy-the-handwriting-is = Degré de brouillon de l’écriture
 messy = Brouillonne
 board-look = Tableau
-board-look-hint = Ce qu’Alcyo écrit est en noir, avec des traits pour marquer l’essentiel. Vos dessins, images et pages importées gardent leurs couleurs. Exports et partage suivent le tableau, les réunions ne changent pas.
+board-look-hint = Ce qu’Alcyo écrit est en noir, avec des traits pour marquer l’essentiel. Vos dessins, images et pages importées gardent leurs couleurs. Exports et partage suivent le tableau, les réunions ne changent pas. En thème sombre, l’écran garde un tableau sombre à l’encre claire ; les exports restent sur papier blanc.
 board-look-mono = Noir sur blanc
 board-look-colour = En couleurs
 chinese-handwriting = Écriture chinoise
@@ -449,6 +449,7 @@ type-a-line = saisir une phrase
 all-shortcuts = tous les raccourcis
 or-start-from-a-template = ou partir d’un modèle
 drop-a-pdf-or-an = Déposez un PDF ou une image n’importe où pour en discuter.
+ipad-welcome-touch = Touchez le bouton d’écoute en bas pour commencer.
 drag-to-move-the-map = Faites glisser pour déplacer la carte
 close-the-map = Fermer la carte
 take-out-of-the-inbox = Retirer de la boîte de réception
@@ -590,6 +591,10 @@ one-html-file-for-someone-2 = Un seul fichier .html pour qui a manqué la réuni
 note-board-forked = Tableau { $to } créé à partir du tableau { $from } tel qu’il était à { $when }
 note-new-board = Nouveau tableau démarré
 note-moved-to-new-board = « { $t } » déplacé vers un nouveau tableau
+notes-more-like-this = { $n } de plus du même genre
+notes-show-less = Afficher moins
+transcript-listening-empty = Écoute en cours. Ce qui est dit s’affiche ici.
+transcript-listening-hint = Si rien ne s’affiche au bout d’un moment, vérifiez le micro choisi dans les Réglages.
 note-imported-image = { $read ->
         [one] { $name } importé (1 bloc de texte lu)
        *[other] { $name } importé ({ $read } blocs de texte lus)
@@ -917,6 +922,7 @@ ipad-float-failed = Le tableau flottant n’a pas pu s’ouvrir : { $error }
 board-waits-for-return = Le tableau se mettra à jour à votre retour
 background-draw-title = Alcyo dessine le tableau
 background-draw-caught-up = Le tableau est à jour
+background-draw-listening = Alcyo écoute
 background-draw-waiting = { $n ->
         [one] { $n } phrase à dessiner
        *[other] { $n } phrases à dessiner

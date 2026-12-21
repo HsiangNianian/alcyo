@@ -628,6 +628,8 @@ fn sidebar_toggled(window_w: f32, side_open: bool, hidden: bool, asked: bool) ->
 }
 /// The room either side of a line of the transcript, and of what is beside the board, on the desktop.
 const LINE_PAD: f32 = 16.0;
+/// The same on the iPad, whose panel is wider.
+const IPAD_LINE_PAD: f32 = 18.0;
 const JUMP_SHOWN: Duration = Duration::from_millis(2500);
 const JUMP_SCROLLING: Duration = Duration::from_millis(300);
 /// A heard line is typed in a few characters at a time, as the web demo does.
@@ -3640,6 +3642,8 @@ struct Workbench {
     transcript_unseen: bool,
     /// The line just jumped to, shown for a moment.
     jumped_line: Option<(usize, Instant)>,
+    /// Notes of one kind in a row opened to show each in full ([`note_folds`]), by meeting and first line.
+    notes_open: HashSet<String>,
     /// The Tidy button's model pass, while it runs.
     tidying: Option<Tidying>,
     /// A tidy done by rule alone while the local model was busy listening: said where "Tidying…" is said, as a
@@ -4384,6 +4388,44 @@ fn fingerprint_of(live: &Live) -> String {
 }
 
 /// What is still to happen to a line, said under it; a line on the board needs nothing.
+/// How many characters of the words quoted in a note (what was moved, what was marked) it shows until opened.
+const NOTE_BRIEF: usize = 30;
+
+/// How a transcript line shows among notes of one kind in a row, as five "Started a new board" one after another:
+/// the first stands for them all and says how many more there are, the rest folded under it until it is opened.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum NoteFold {
+    Alone,
+    Head { more: usize },
+    Under { head: usize },
+}
+
+/// Each line's [`NoteFold`], from each line's note kind (`i18n::note_kind`): `None` for a line taken out, which
+/// neither shows nor breaks a row, `Some(None)` for what was said or a note of no known kind, never put with
+/// others and ending a row.
+fn note_folds(kinds: &[Option<Option<String>>]) -> Vec<NoteFold> {
+    let mut out = vec![NoteFold::Alone; kinds.len()];
+    let mut run: Option<(usize, &str)> = None;
+    for (i, kind) in kinds.iter().enumerate() {
+        match kind {
+            None => {}
+            Some(None) => run = None,
+            Some(Some(kind)) => match run {
+                Some((head, same)) if same == kind.as_str() => {
+                    out[i] = NoteFold::Under { head };
+                    if let NoteFold::Head { more } = &mut out[head] {
+                        *more += 1;
+                    } else {
+                        out[head] = NoteFold::Head { more: 1 };
+                    }
+                }
+                _ => run = Some((i, kind.as_str())),
+            },
+        }
+    }
+    out
+}
+
 /// "Also speaking: …" for a line others were heard under, or nothing.
 fn also_note(line: &serde_json::Value) -> Option<String> {
     let names: Vec<String> = line["also"]
@@ -9989,6 +10031,18 @@ impl Workbench {
         self.speaker_hovered.as_ref().or(self.speaker_chosen.as_ref().filter(|_| self.panel == Panel::Speakers))
     }
 
+    /// Open or fold again the notes of one kind in a row from `head` ([`note_folds`]); the rows from there are measured
+    /// again, as their heights change.
+    fn toggle_notes(&mut self, key: String, head: usize, shown: usize, cx: &mut Context<Self>) {
+        if !self.notes_open.remove(&key) {
+            self.notes_open.insert(key);
+        }
+        if head < shown {
+            self.transcript_scroll.splice(head..shown, shown - head);
+        }
+        cx.notify();
+    }
+
     fn hover_speaker(&mut self, name: &str, hovered: bool, cx: &mut Context<Self>) {
         if hovered {
             self.speaker_hovered = Some(name.to_string());
@@ -11914,6 +11968,23 @@ fn templates() -> Vec<(&'static str, Vec<String>)> {
 /// [`LIBRARY_PAGE_W`].
 fn library_column(page_w: f32) -> f32 {
     (page_w - 2.0 * LIBRARY_PAD).clamp(0.0, LIBRARY_PAGE_W)
+}
+
+/// The narrowest a template card of the empty board's welcome is made: its name and three topics still whole.
+const WELCOME_CARD_MIN: f32 = 150.0;
+
+/// How many template cards a row of the empty board's welcome holds in `width`: three, or two when that leaves no
+/// card alone on its row; fewer where cards would be narrower than [`WELCOME_CARD_MIN`], and then one to a row
+/// rather than one alone under two.
+fn welcome_columns(width: f32, cards: usize) -> usize {
+    let mut per_row: usize = if cards % 3 != 1 || cards < 3 { 3 } else { 2 };
+    while per_row > 1 && (width - (per_row - 1) as f32 * 8.0) / per_row as f32 < WELCOME_CARD_MIN {
+        per_row -= 1;
+    }
+    if per_row == 2 && cards > 2 && cards % 2 == 1 {
+        per_row = 1;
+    }
+    per_row
 }
 
 /// How many template cards a row of the column holds: as many as fit at [`TEMPLATE_CARD_MIN`], one to four, and one
@@ -14374,6 +14445,16 @@ impl Workbench {
             self.transcript_focus_row = focused_index;
         }
         let imported_from = if self.live.import_info().is_null() { None } else { self.live.audio().first().map(|(_, start, _)| *start) };
+        // Notes about changes made by hand, of one kind in a row, show as one; what was said is never folded.
+        let kinds: Vec<Option<Option<String>>> = self.live.lines[..shown_lines].iter().map(|l| (!alcyo_meetings::is_gone(l)).then(|| crate::i18n::note_kind(l))).collect();
+        let folds = note_folds(&kinds);
+        let notes_meeting = self.live.id().to_string();
+        // A line jumped to (from search, the board or a replay) is never left folded away.
+        if let Some(NoteFold::Under { head }) = self.jumped_line.and_then(|(line, _)| folds.get(line).copied()) {
+            if self.notes_open.insert(format!("{notes_meeting}#{head}")) {
+                self.transcript_scroll.splice(head..shown_lines, shown_lines - head);
+            }
+        }
         let workbench = cx.entity().downgrade();
         let transcript_speakers = speakers.clone();
         let rows = gpui_kit::list(self.transcript_scroll.clone(), move |i, _, cx| {
@@ -14387,7 +14468,7 @@ impl Workbench {
                         .gap_4()
                         // The list lays its rows out edge to edge, whatever padding it has at the sides: each row keeps
                         // its own, so no badge touches the border and no word the edge.
-                        .when(!ipad, |d| d.px(px(LINE_PAD)))
+                        .px(px(if ipad { IPAD_LINE_PAD } else { LINE_PAD }))
                         .when(shown_lines > 0 && (lasso.is_some() || draft.is_some()), |d| d.pt_4())
                         .when_some(lasso, |d, row| d.child(row))
                         .when_some(draft, |d, draft| {
@@ -14403,10 +14484,30 @@ impl Workbench {
                 // Kept with the line since lines carried their time; before that, read off the board's steps.
                 let said_at = l["at"].as_f64().or_else(|| said_times.get(i).copied().flatten());
                 let manual = l["manual"].as_bool().unwrap_or(false);
+                // A note folded under the first of its kind in a row, until that is opened.
+                let fold = folds.get(i).copied().unwrap_or(NoteFold::Alone);
+                let head = match fold {
+                    NoteFold::Under { head } => head,
+                    _ => i,
+                };
+                let open_key = format!("{notes_meeting}#{head}");
+                let open = this.notes_open.contains(&open_key);
+                if matches!(fold, NoteFold::Under { .. }) && !open {
+                    return div().into_any_element();
+                }
                 // The badge is drawn in outline until the model has put the line on the board.
                 let drawn = !l["ms"].is_null() && !l["failed"].as_bool().unwrap_or(false);
-                // A note about a change made by hand is shown in the language shown now.
+                // A note about a change made by hand is shown in the language shown now: in brief, its quoted words cut,
+                // until opened.
                 let text = crate::i18n::line_text(l);
+                let folded = match fold {
+                    NoteFold::Head { more } => more,
+                    _ => 0,
+                };
+                let brief = if manual { crate::i18n::line_text_brief(l, NOTE_BRIEF) } else { text.clone() };
+                // A note opens and closes when it has more to show: notes folded under it, or words cut.
+                let opens = manual && head == i && (folded > 0 || brief != text);
+                let text = if manual && !open { brief } else { text };
                 let typing = this.typing.iter().find(|t| t.line == i && t.animate).map(Typing::chars).filter(|&n| n < text.chars().count());
                 let writing = typing.is_some();
                 let text = match typing {
@@ -14478,7 +14579,13 @@ impl Workbench {
                     })
                     // Grey while it is being written out, then settling to ink once it is all there.
                     .child({
-                        let line = div().id(("line-text", i)).text_body().when(ipad, |d| d.text_size(px(15.))).line_height(gpui_kit::relative(1.5)).when(speaker.is_some() || imported_from.is_some() || !manual, |d| d.pl(column)).when(manual, |d| d.text_color(rgb(pal().faint))).child(Self::names_marked(l, text)).when_some(line_timing(l), |d, tip| d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)));
+                        // A note is smaller than what was said and set apart from it, in the words' column, still clear to
+                        // read; opened by a tap or a click when there is more of it.
+                        let line = div().id(("line-text", i)).text_body().when(ipad, |d| d.text_size(px(15.))).line_height(gpui_kit::relative(1.5)).pl(column).when(manual, |d| d.text_small().text_color(rgb(pal().muted))).child(Self::names_marked(l, text)).when_some(line_timing(l), |d, tip| d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)));
+                        let line = line.when(opens, |d| {
+                            let key = open_key.clone();
+                            d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.toggle_notes(key.clone(), head, shown_lines, cx)))
+                        });
                         // On the desktop, a way in that shows: a small menu button in the empty column left of the words, seen
                         // while the pointer is over the line; laid over that column, so no word is covered or moved and the
                         // list keeps its heights. Its tip says right-click works too.
@@ -14541,6 +14648,22 @@ impl Workbench {
                     .when_some(edits.then(|| this.line_status(i, cx)).flatten(), |d, status| d.child(status))
                     .when_some(edits.then(|| this.line_menu(i, cx)).flatten(), |d, menu| d.child(menu))
                     .when(more, |d| d.group("line-row"))
+                    // How many more notes like it are folded under it, or the way to fold them again.
+                    .when(opens && (folded > 0 || open), |d| {
+                        let label = if open { t("notes-show-less").to_string() } else { ta!("notes-more-like-this", n = folded) };
+                        let key = open_key.clone();
+                        d.child(
+                            div()
+                                .id(("notes-fold", i))
+                                .pl(column)
+                                .pt(px(2.))
+                                .text_small()
+                                .text_color(rgb(pal().accent))
+                                .cursor_pointer()
+                                .child(label)
+                                .on_click(cx.listener(move |this, _, _, cx| this.toggle_notes(key.clone(), head, shown_lines, cx))),
+                        )
+                    })
                     // Someone heard under this line: their words are lost, but not that they spoke (#295).
                     .when_some(also_note(l).filter(|_| !manual), |d, also| d.child(div().pl(px(28.)).text_small().text_color(rgb(pal().faint)).child(also)))
                     .when(!note.is_empty() && !manual, |d| {
@@ -14560,12 +14683,13 @@ impl Workbench {
                 } else {
                     row.into_any_element()
                 };
-                div().pt(px(if same_as_before { 6. } else if before.is_some() { 16. } else { 0. })).when(!ipad, |d| d.px(px(LINE_PAD))).child(row).into_any_element()
+                // The list lays its rows out edge to edge, so each row keeps its own room at the sides, on the iPad too.
+                div().pt(px(if same_as_before { 6. } else if before.is_some() { 16. } else { 0. })).px(px(if ipad { IPAD_LINE_PAD } else { LINE_PAD })).child(row).into_any_element()
             }).unwrap_or_else(|_| div().into_any_element())
         })
         .min_h_0()
         .flex_1()
-        .map(|d| if ipad { d.px(px(18.)).pt(px(6.)).pb(px(12.)) } else { d.py(px(LINE_PAD)) });
+        .map(|d| if ipad { d.pt(px(6.)).pb(px(12.)) } else { d.py(px(LINE_PAD)) });
         // On the desktop, what the iPad's card bar and select bar show while a line is edited or lines are picked.
         let edit_header = if ipad { None } else { self.ipad_edit_header(cx) };
         let select_bar = if ipad { None } else { self.ipad_select_bar(cx) };
@@ -14603,8 +14727,12 @@ impl Workbench {
                         .justify_center()
                         .gap_1()
                         .text_center()
-                        .child(div().text_ui().child(t("nothing-said-yet")))
-                        .child(div().max_w(px(220.)).text_small().text_color(rgb(pal().muted)).child(t("what-is-heard-or-typed"))),
+                        // Listening with nothing heard yet: that it is listening, and what to check if nothing comes.
+                        .map(|d| if self.pipeline.listening() {
+                            d.px_4().child(div().text_ui().child(t("transcript-listening-empty"))).child(div().max_w(px(240.)).text_small().text_color(rgb(pal().muted)).child(t("transcript-listening-hint")))
+                        } else {
+                            d.child(div().text_ui().child(t("nothing-said-yet"))).child(div().max_w(px(220.)).text_small().text_color(rgb(pal().muted)).child(t("what-is-heard-or-typed")))
+                        }),
                 )
             });
         // Building every meeting's search index takes a while, so the board and the library say so until it is done.
@@ -15783,13 +15911,16 @@ impl Workbench {
         let board_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if side_shown { side_width(f32::from(window.viewport_size().width)) } else { 0. };
         let pack_words = ipad || (board_w * 0.92).min(WELCOME_W) >= 220.;
         // On the iPad, what fits the band it is laid in (ipad.rs): short, the shortcuts go first, then the drop line.
-        let (keys_row, drop_row) = if ipad {
-            let [_, top, _, bottom] = self.ipad_insets(window);
+        // The iPad says how to begin by touch, not with keys, and leaves out dropping a file: neither is how it is used.
+        let (keys_row, drop_row, welcome_room) = if ipad {
+            let [left, top, right, bottom] = self.ipad_insets(window);
             let band = ipad::welcome_band(f32::from(window.viewport_size().height), top, bottom, None);
-            (band.keys, band.drop)
+            (band.keys, band.drop && !ipad, f32::from(window.viewport_size().width) - left - right)
         } else {
-            (true, true)
+            (true, true, board_w)
         };
+        // The welcome's own width, as it is laid (at most 92% of the board), for its template cards to fill rows.
+        let welcome_w = (welcome_room * 0.92).min(WELCOME_W).max(0.);
         // A meeting that kept only sound, opened again on the desktop: its recording, how long, and what can be done with
         // it, where a new meeting's welcome would be; the board, the field and the tools stay as they are, to go on with
         // it. The iPad has its own way to it, in its export sheet.
@@ -15798,7 +15929,9 @@ impl Workbench {
         // Its import failed as a whole: in the headline's place, why and what to do, as the Meetings page says it.
         let import_failed_says = welcome_import_failed(ipad, import_failure.as_deref());
         let sound_card = (!ipad && sound_only(blank, self.live.recorded_secs(), busy)).then(|| self.sound_only_card(cx));
-        let welcome = (blank && self.open_import().is_none() && sound_card.is_none()).then(|| {
+        // Not while listening: the meeting has begun, though nothing is on the board yet; the transcript says it is
+        // listening.
+        let welcome = (blank && !self.pipeline.listening() && self.open_import().is_none() && sound_card.is_none()).then(|| {
             // Written on the board, so in the board's colours.
             let pal = theme::board;
             let starts: Vec<(String, Vec<String>)> = if scene == alcyo_agent::scene::Scene::General {
@@ -15811,9 +15944,9 @@ impl Workbench {
                 keys.map(|keys| div().flex().items_center().gap(px(theme::space::S)).child(hint_key(keys)).child(div().text_small().text_color(rgb(pal().muted)).child(label)))
             };
             let dot = || div().size(px(3.)).rounded_full().bg(rgb(pal().line));
-            // Rows of three, or two when that leaves no card alone on its row.
-            let per_row = if starts.len() % 3 != 1 || starts.len() < 3 { 3.0 } else { 2.0 };
-            let card_w = (WELCOME_W - (per_row - 1.0) * 8.0) / per_row;
+            // Rows of three, or two when that leaves no card alone on its row; fewer where the welcome is narrower.
+            let per_row = welcome_columns(welcome_w, starts.len()) as f32;
+            let card_w = ((welcome_w - (per_row - 1.0) * 8.0) / per_row).floor();
             let rule = || div().flex_1().h(px(1.)).bg(rgb(pal().line));
             // On the desktop it keeps above the tools along the bottom: on a short board (1024 x 700, small.png) the
             // templates ran under them and the headline off the top. It is centred while it fits (the auto margins)
@@ -15872,7 +16005,8 @@ impl Workbench {
                         (None, None) => d.child(div().text_page().child(headline)),
                     })
                     .child(div().mt(px(theme::space::M)).max_w(px(400.)).text_ui().line_height(px(21.)).text_color(rgb(pal().muted)).child(t("flows-notes-decisions-and-to")))
-                    .when(keys_row, |d| d.child(
+                    .when(keys_row && ipad, |d| d.child(div().mt(px(theme::space::XL)).max_w(px(400.)).text_small().text_color(rgb(pal().muted)).child(t("ipad-welcome-touch"))))
+                    .when(keys_row && !ipad, |d| d.child(
                         div()
                             .mt(px(theme::space::XL))
                             .flex()
@@ -16025,7 +16159,7 @@ impl Workbench {
                         for around in [rect(left, top, left + w, t), rect(left, u, left + w, top + h), rect(left, t, l, u), rect(r, t, left + w, u)] {
                             window.paint_quad(gpui_kit::fill(around, veil));
                         }
-                        window.paint_quad(gpui_kit::outline(rect(l, t, r, u), rgb(if theme::is_dark() && !theme::mono() { pal().muted } else { pal().text }), gpui_kit::BorderStyle::default()));
+                        window.paint_quad(gpui_kit::outline(rect(l, t, r, u), rgb(if theme::is_dark() { pal().muted } else { pal().text }), gpui_kit::BorderStyle::default()));
                     });
                 },
             )
@@ -17223,6 +17357,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     transcript_follow: true,
                     transcript_unseen: false,
                     jumped_line: None,
+                    notes_open: HashSet::new(),
                     tidying: None,
                     tidied_by_rule: None,
                     tidy_said: TidySaid::ByRule,
@@ -17745,6 +17880,63 @@ mod tests {
         assert_eq!(template_lines(&topics, 4), (&topics[..4], 2));
         assert_eq!(template_lines(&topics[..3], 4), (&topics[..3], 0));
         assert_eq!(template_lines(&[], 4), (&[][..], 0));
+    }
+
+    /// The empty board's template cards fill rows in the welcome's own width: three across at its widest and at 92% of
+    /// it (they were two and one on an iPad), fewer where narrower, never one left alone under two, none narrower
+    /// than they can be read at.
+    #[test]
+    fn the_welcome_s_templates_fill_even_rows_in_the_width_it_has() {
+        use super::{welcome_columns, WELCOME_W};
+        assert_eq!(welcome_columns(WELCOME_W, 3), 3, "three in a row at its widest");
+        assert_eq!(welcome_columns(WELCOME_W * 0.92, 3), 3, "and at 92% of it");
+        assert_eq!(welcome_columns(WELCOME_W, 4), 2, "four as two and two");
+        assert_eq!(welcome_columns(WELCOME_W, 6), 3);
+        assert_eq!(welcome_columns(WELCOME_W, 2), 3, "two, centred, at a third each");
+        assert_eq!(welcome_columns(400.0, 3), 1, "narrow: one to a row, never two and one");
+        assert_eq!(welcome_columns(400.0, 4), 2);
+        assert_eq!(welcome_columns(120.0, 3), 1);
+        for (w, n) in [(WELCOME_W, 3), (WELCOME_W * 0.92, 3), (400.0, 4), (330.0, 2)] {
+            let per = welcome_columns(w, n) as f32;
+            assert!(per == 1.0 || (w - (per - 1.0) * 8.0) / per >= 150.0, "{w} {n}");
+        }
+    }
+
+    /// Notes of one kind in a row (five "Started a new board") show as the first, saying how many more; a line taken out
+    /// between them does not break the row, while what was said, a note of another kind or one of no known kind does,
+    /// and is never folded.
+    #[test]
+    fn notes_of_one_kind_in_a_row_show_as_one_and_what_was_said_never_folds() {
+        use super::{note_folds, NoteFold};
+        let note = |k: &str| Some(Some(k.to_string()));
+        let kinds = vec![
+            note("note-new-board"),
+            note("note-new-board"),
+            None,
+            note("note-new-board"),
+            note("note-moved-to-new-board"),
+            note("note-moved-to-new-board"),
+            Some(None),
+            note("note-moved-to-new-board"),
+            Some(None),
+            Some(None),
+        ];
+        assert_eq!(
+            note_folds(&kinds),
+            [
+                NoteFold::Head { more: 2 },
+                NoteFold::Under { head: 0 },
+                NoteFold::Alone,
+                NoteFold::Under { head: 0 },
+                NoteFold::Head { more: 1 },
+                NoteFold::Under { head: 4 },
+                NoteFold::Alone,
+                NoteFold::Alone,
+                NoteFold::Alone,
+                NoteFold::Alone,
+            ]
+        );
+        assert!(note_folds(&[]).is_empty());
     }
 
     /// Found on a PC (pc22g): at 720 × 480 with the sidebar out, in German, New meeting's keys went past the window.

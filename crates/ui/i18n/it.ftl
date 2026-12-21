@@ -387,7 +387,7 @@ neat = Ordinata
 how-messy-the-handwriting-is = Quanto è disordinata la scrittura a mano
 messy = Disordinata
 board-look = Lavagna
-board-look-hint = Ciò che scrive Alcyo è in nero, con linee per evidenziare l’essenziale. I tuoi disegni, le immagini e le pagine importate mantengono i colori. Esportazioni e condivisione seguono la lavagna, le riunioni non cambiano.
+board-look-hint = Ciò che scrive Alcyo è in nero, con linee per evidenziare l’essenziale. I tuoi disegni, le immagini e le pagine importate mantengono i colori. Esportazioni e condivisione seguono la lavagna, le riunioni non cambiano. Con il tema scuro lo schermo mostra una lavagna scura con inchiostro chiaro; le esportazioni restano su carta bianca.
 board-look-mono = Nero su bianco
 board-look-colour = A colori
 chinese-handwriting = Scrittura cinese
@@ -449,6 +449,7 @@ type-a-line = scrivi una riga
 all-shortcuts = tutte le scorciatoie
 or-start-from-a-template = oppure parti da un modello
 drop-a-pdf-or-an = Trascina un PDF o un'immagine in qualsiasi punto per discuterne.
+ipad-welcome-touch = Tocca il pulsante di ascolto in basso per iniziare.
 drag-to-move-the-map = Trascina per spostare la mappa
 close-the-map = Chiudi la mappa
 take-out-of-the-inbox = Togli dalla casella
@@ -590,6 +591,10 @@ one-html-file-for-someone-2 = Un solo file .html per chi ha perso la riunione, c
 note-board-forked = Lavagna { $to } creata dalla lavagna { $from } così com’era alle { $when }
 note-new-board = Nuova lavagna avviata
 note-moved-to-new-board = “{ $t }” spostato su una nuova lavagna
+notes-more-like-this = Altre { $n } come questa
+notes-show-less = Mostra meno
+transcript-listening-empty = In ascolto. Ciò che viene detto appare qui.
+transcript-listening-hint = Se dopo un po’ non appare nulla, controlla quale microfono è scelto nelle Impostazioni.
 note-imported-image = { $read ->
         [one] Importato { $name } (1 blocco di testo letto)
        *[other] Importato { $name } ({ $read } blocchi di testo letti)
@@ -917,6 +922,7 @@ ipad-float-failed = Impossibile aprire la lavagna fluttuante: { $error }
 board-waits-for-return = La lavagna si aggiornerà quando tornerai
 background-draw-title = Alcyo sta disegnando la lavagna
 background-draw-caught-up = La lavagna è aggiornata
+background-draw-listening = Alcyo sta ascoltando
 background-draw-waiting = { $n ->
         [one] { $n } frase da disegnare
        *[other] { $n } frasi da disegnare

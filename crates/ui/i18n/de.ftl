@@ -387,7 +387,7 @@ neat = Ordentlich
 how-messy-the-handwriting-is = Wie unordentlich die Handschrift ist
 messy = Unordentlich
 board-look = Tafel
-board-look-hint = Was Alcyo schreibt, ist schwarz, Wichtiges wird mit Linien markiert. Ihre Zeichnungen, Bilder und importierten Seiten behalten ihre Farben. Exporte und Teilen folgen der Tafel, die Besprechungen bleiben unverändert.
+board-look-hint = Was Alcyo schreibt, ist schwarz, Wichtiges wird mit Linien markiert. Ihre Zeichnungen, Bilder und importierten Seiten behalten ihre Farben. Exporte und Teilen folgen der Tafel, die Besprechungen bleiben unverändert. Im dunklen Design bleibt die Tafel auf dem Bildschirm dunkel mit heller Schrift; Exporte sind weiterhin weißes Papier.
 board-look-mono = Schwarz auf Weiß
 board-look-colour = Farbig
 chinese-handwriting = Chinesische Handschrift
@@ -449,6 +449,7 @@ type-a-line = Zeile tippen
 all-shortcuts = alle Kürzel
 or-start-from-a-template = oder mit einer Vorlage beginnen
 drop-a-pdf-or-an = PDF oder Bild irgendwo ablegen, um es zu besprechen.
+ipad-welcome-touch = Tippen Sie unten auf die Zuhören-Taste, um zu beginnen.
 drag-to-move-the-map = Ziehen, um die Übersicht zu verschieben
 close-the-map = Übersicht schließen
 take-out-of-the-inbox = Aus dem Eingang nehmen
@@ -586,6 +587,10 @@ one-html-file-for-someone-2 = Eine .html-Datei für alle, die die Besprechung ve
 note-board-forked = Tafel { $to } aus Tafel { $from } abgezweigt (Stand: { $when })
 note-new-board = Neue Tafel begonnen
 note-moved-to-new-board = „{ $t }“ auf eine neue Tafel verschoben
+notes-more-like-this = { $n } weitere dieser Art
+notes-show-less = Weniger anzeigen
+transcript-listening-empty = Hört zu. Was gesagt wird, erscheint hier.
+transcript-listening-hint = Erscheint nach einer Weile nichts, prüfen Sie in den Einstellungen, welches Mikrofon gewählt ist.
 note-imported-image =
     { $read ->
         [one] { $name } importiert (1 Textblock gelesen)
@@ -920,6 +925,7 @@ ipad-float-failed = Die schwebende Tafel ließ sich nicht öffnen: { $error }
 board-waits-for-return = Die Tafel wird bei deiner Rückkehr aktualisiert
 background-draw-title = Alcyo zeichnet die Tafel
 background-draw-caught-up = Die Tafel ist auf dem neuesten Stand
+background-draw-listening = Alcyo hört zu
 background-draw-waiting = { $n ->
         [one] { $n } Zeile zu zeichnen
        *[other] { $n } Zeilen zu zeichnen

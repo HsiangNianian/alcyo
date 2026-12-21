@@ -110,6 +110,32 @@ impl Work {
     }
 }
 
+/// What the system's progress view of the task says under its title.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Under {
+    /// Every line heard is on the board.
+    CaughtUp,
+    /// This many lines are still to draw.
+    Waiting(u64),
+    /// The work goes on while the app is away.
+    GoingOn,
+}
+
+/// The progress view's title, by message, and what it says under it: the two never at odds. Listening with every
+/// line drawn, it is listening and the board is up to date, not "drawing" over "up to date".
+pub fn said(doing: Option<Doing>, listening: bool, waiting: u64) -> (&'static str, Under) {
+    let lines = if waiting == 0 { Under::CaughtUp } else { Under::Waiting(waiting) };
+    match doing {
+        Some(Doing::Summary) => ("background-work-summary", if waiting == 0 { Under::GoingOn } else { lines }),
+        Some(Doing::Tidy) => ("background-work-tidy", Under::GoingOn),
+        Some(Doing::Finishing) => ("background-work-finishing", Under::GoingOn),
+        Some(Doing::Drawing) | None if waiting == 0 && listening => ("background-draw-listening", Under::CaughtUp),
+        // An import being drawn has no lines to count: it goes on.
+        Some(Doing::Drawing) | None if waiting == 0 => ("background-draw-title", Under::GoingOn),
+        Some(Doing::Drawing) | None => ("background-draw-title", lines),
+    }
+}
+
 /// Should the continued processing task be held: the board drawn by the model inside the app (`local`), and work
 /// for it under way or queued. Not for a remote model, which goes on in the background without it.
 pub fn hold_task(local: bool, work: Work) -> bool {
@@ -419,6 +445,22 @@ mod tests {
         assert_eq!(p.step(Wanted::default(), true, Task::Running, RETRY + secs(103)), Step::Nothing);
         assert_eq!(p.step(Wanted::default(), true, Task::Running, RETRY + secs(103) + GRACE), Step::End);
         assert_eq!(p.step(Wanted::default(), true, Task::Ended, RETRY + secs(110)), Step::Nothing, "nothing left to end");
+    }
+
+    #[test]
+    fn the_progress_view_never_says_drawing_over_up_to_date() {
+        assert_eq!(said(Some(Doing::Drawing), true, 0), ("background-draw-listening", Under::CaughtUp));
+        assert_eq!(said(Some(Doing::Drawing), true, 3), ("background-draw-title", Under::Waiting(3)));
+        assert_eq!(said(Some(Doing::Drawing), false, 2), ("background-draw-title", Under::Waiting(2)));
+        assert_eq!(said(Some(Doing::Drawing), false, 0), ("background-draw-title", Under::GoingOn), "an import: no lines to count");
+        assert_eq!(said(Some(Doing::Summary), false, 0), ("background-work-summary", Under::GoingOn));
+        assert_eq!(said(Some(Doing::Tidy), true, 4), ("background-work-tidy", Under::GoingOn));
+        for doing in [None, Some(Doing::Drawing), Some(Doing::Summary), Some(Doing::Tidy), Some(Doing::Finishing)] {
+            for (listening, waiting) in [(true, 0), (false, 0), (true, 5), (false, 5)] {
+                let (title, under) = said(doing, listening, waiting);
+                assert!(!(title == "background-draw-title" && under == Under::CaughtUp), "{doing:?} {listening} {waiting}");
+            }
+        }
     }
 
     #[test]

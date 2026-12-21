@@ -209,17 +209,44 @@ pub fn line_text(line: &serde_json::Value) -> String {
 }
 
 fn line_text_in(language: usize, line: &serde_json::Value) -> String {
-    let text = line["text"].as_str().unwrap_or_default();
+    line_text_cut(language, line, None)
+}
+
+/// A note about a change made by hand, which one it is and its values: kept as a message, or written as plain text
+/// by an earlier version and recognised. None for what was said, and for a note this does not know.
+fn note_of(line: &serde_json::Value) -> Option<(String, serde_json::Map<String, serde_json::Value>)> {
     if !line["manual"].as_bool().unwrap_or(false) {
-        return text.to_string();
+        return None;
     }
-    let (id, args) = match line["note"]["id"].as_str() {
-        Some(id) => (id.to_string(), line["note"]["args"].as_object().cloned().unwrap_or_default()),
-        None => match recognize(text) {
-            Some(found) => found,
-            None => return text.to_string(),
-        },
-    };
+    match line["note"]["id"].as_str() {
+        Some(id) => Some((id.to_string(), line["note"]["args"].as_object().cloned().unwrap_or_default())),
+        None => recognize(line["text"].as_str().unwrap_or_default()),
+    }
+}
+
+/// Which note a transcript line is ("note-new-board"…), so notes of one kind in a row can be shown as one; None for
+/// what was said and for a note this does not know, which are never put together.
+pub fn note_kind(line: &serde_json::Value) -> Option<String> {
+    note_of(line).map(|(id, _)| id)
+}
+
+/// A transcript line as [`line_text`] shows it, but a note's words quoted in it (what was moved, what was marked)
+/// cut to `most` characters and "…": the note in brief, its whole text kept for whoever asks for it. What was said
+/// is never cut.
+pub fn line_text_brief(line: &serde_json::Value, most: usize) -> String {
+    line_text_cut(current(), line, Some(most))
+}
+
+fn line_text_cut(language: usize, line: &serde_json::Value, most: Option<usize>) -> String {
+    let text = line["text"].as_str().unwrap_or_default();
+    let Some((id, mut args)) = note_of(line) else { return text.to_string() };
+    if let Some(most) = most {
+        for value in args.values_mut() {
+            if let Some(words) = value.as_str().filter(|w| w.chars().count() > most) {
+                *value = format!("{}…", words.chars().take(most).collect::<String>().trim_end()).into();
+            }
+        }
+    }
     format(language, &id, Some(&fluent_args(&args))).or_else(|| format(ENGLISH, &id, Some(&fluent_args(&args)))).unwrap_or_else(|| text.to_string())
 }
 
@@ -614,6 +641,30 @@ mod tests {
         assert_eq!(line_text_in(ENGLISH, &serde_json::json!({ "text": "Removed Highlight on \"a word\"", "manual": true })), "Removed the highlight from “a word”");
         assert_eq!(line_text_in(ENGLISH, &serde_json::json!({ "text": "said as it was", "manual": false })), "said as it was");
         assert_eq!(line_text_in(ENGLISH, &serde_json::json!({ "text": "a note nobody knows", "manual": true })), "a note nobody knows");
+    }
+
+    /// A note in brief cuts the words quoted in it, however long, and says which note it is; what was said, and a note
+    /// nobody knows, is never cut or put with others.
+    #[test]
+    fn a_note_in_brief_cuts_only_its_quoted_words() {
+        let long = "整段数百字".repeat(80);
+        let moved = crate::note!("note-moved-to-new-board", t = long.clone());
+        let line = serde_json::json!({ "text": moved.text, "manual": true, "note": moved.message });
+        let brief = line_text_cut(ENGLISH, &line, Some(24));
+        assert_eq!(brief, format!("Moved “{}…” to a new board", long.chars().take(24).collect::<String>()));
+        assert_eq!(line_text_cut(ENGLISH, &line, None), format!("Moved “{long}” to a new board"), "the whole note kept");
+        assert_eq!(note_kind(&line).as_deref(), Some("note-moved-to-new-board"));
+        // Written as plain text by an earlier version: recognised, and cut the same way.
+        let old = serde_json::json!({ "text": format!("Moved “{long}” to a new board"), "manual": true });
+        assert_eq!((note_kind(&old).as_deref(), line_text_cut(ENGLISH, &old, Some(24))), (Some("note-moved-to-new-board"), brief));
+        let said = serde_json::json!({ "text": long.clone() });
+        assert_eq!((note_kind(&said), line_text_cut(ENGLISH, &said, Some(24))), (None, long.clone()));
+        let unknown = serde_json::json!({ "text": long.clone(), "manual": true });
+        assert_eq!((note_kind(&unknown), line_text_cut(ENGLISH, &unknown, Some(24))), (None, long));
+        // A mark's key is short, and stays the key its message chooses by.
+        let marked = crate::note!("note-mark-added", mark = "underline", what = "word");
+        let marked = serde_json::json!({ "text": marked.text, "manual": true, "note": marked.message });
+        assert_eq!(line_text_cut(ENGLISH, &marked, Some(24)), "Underlined “word”");
     }
 
     #[test]

@@ -333,9 +333,10 @@ pub(super) fn picture_of(drawn: &alcyo_export::ink::Drawn, most: (f32, f32), pad
     let (x, y, w, h) = drawn.frame(pad);
     let scale = (f64::from(most.0) / w).min(f64::from(most.1) / h).min(1.5) as f32;
     let mut canvas = Pixmap::new((w as f32 * scale).round().max(1.) as u32, (h as f32 * scale).round().max(1.) as u32)?;
-    // White paper and black ink is drawn on its white paper, so the picture reads on a dark card too; a board in
-    // colour stays clear, on the card's own colour.
-    if drawn.paper != alcyo_board::compose::PAPER {
+    // White paper and black ink is drawn on its white paper where the board on screen is white paper; in the dark
+    // its black is shown light (`inks`), on the card's own dark colour, as a board in colour is.
+    let shown_black = inks.iter().find(|(from, _)| *from == alcyo_board::compose::MONO_INK).map_or(alcyo_board::compose::MONO_INK, |(_, to)| *to);
+    if drawn.paper != alcyo_board::compose::PAPER && shown_black == alcyo_board::compose::MONO_INK {
         let [_, r, g, b] = drawn.paper.to_be_bytes();
         canvas.fill(tiny_skia::Color::from_rgba8(r, g, b, 255));
     }

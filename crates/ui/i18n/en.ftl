@@ -386,7 +386,7 @@ neat = Neat
 how-messy-the-handwriting-is = How messy the handwriting is
 messy = Messy
 board-look = Board
-board-look-hint = What Alcyo writes is black, with lines to mark what matters. Your drawing, pictures and imported pages keep their colours. Exports and sharing follow the board, and meetings stay unchanged.
+board-look-hint = What Alcyo writes is black, with lines to mark what matters. Your drawing, pictures and imported pages keep their colours. Exports and sharing follow the board, and meetings stay unchanged. In the dark theme the screen keeps a dark board with light ink; exports are still white paper.
 board-look-mono = White paper, black ink
 board-look-colour = Colours
 chinese-handwriting = Chinese handwriting
@@ -550,6 +550,7 @@ type-a-line = type a line
 all-shortcuts = all shortcuts
 or-start-from-a-template = or start from a template
 drop-a-pdf-or-an = Drop a PDF or an image anywhere to discuss it.
+ipad-welcome-touch = Tap the listen button at the bottom to start.
 drag-to-move-the-map = Drag to move the map
 close-the-map = Close the map
 take-out-of-the-inbox = Take out of the inbox
@@ -667,6 +668,10 @@ one-html-file-for-someone-2 = One .html file for someone who missed the meeting,
 note-board-forked = Board { $to } forked from board { $from } as it was at { $when }
 note-new-board = Started a new board
 note-moved-to-new-board = Moved “{ $t }” to a new board
+notes-more-like-this = { $n } more like this
+notes-show-less = Show less
+transcript-listening-empty = Listening. What is said shows here.
+transcript-listening-hint = If nothing shows after a while, check which microphone is chosen in Settings.
 note-imported-image = { $read ->
         [one] Imported { $name } (1 text block read)
        *[other] Imported { $name } ({ $read } text blocks read)
@@ -1772,6 +1777,7 @@ ipad-float-failed = The floating board couldn't open: { $error }
 board-waits-for-return = Board updates when you're back
 background-draw-title = Alcyo is drawing the board
 background-draw-caught-up = The board is up to date
+background-draw-listening = Alcyo is listening
 background-draw-waiting = { $n ->
         [one] { $n } line to draw
        *[other] { $n } lines to draw

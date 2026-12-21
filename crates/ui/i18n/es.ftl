@@ -387,7 +387,7 @@ neat = Pulcra
 how-messy-the-handwriting-is = Cuán descuidada es la letra
 messy = Descuidada
 board-look = Pizarra
-board-look-hint = Lo que escribe Alcyo va en negro, con líneas para marcar lo importante. Tus dibujos, imágenes y páginas importadas conservan sus colores. Lo exportado y compartido sigue la pizarra, y las reuniones no cambian.
+board-look-hint = Lo que escribe Alcyo va en negro, con líneas para marcar lo importante. Tus dibujos, imágenes y páginas importadas conservan sus colores. Lo exportado y compartido sigue la pizarra, y las reuniones no cambian. Con el tema oscuro, la pantalla muestra una pizarra oscura con tinta clara; lo exportado sigue en papel blanco.
 board-look-mono = Blanco y negro
 board-look-colour = En color
 chinese-handwriting = Escritura china
@@ -449,6 +449,7 @@ type-a-line = escribir una frase
 all-shortcuts = todos los atajos
 or-start-from-a-template = o empezar desde una plantilla
 drop-a-pdf-or-an = Suelta un PDF o una imagen en cualquier parte para comentarlo.
+ipad-welcome-touch = Toca el botón de escuchar abajo para empezar.
 drag-to-move-the-map = Arrastra para mover el mapa
 close-the-map = Cerrar el mapa
 take-out-of-the-inbox = Sacar de la bandeja
@@ -590,6 +591,10 @@ one-html-file-for-someone-2 = Un solo archivo .html para quien se perdió la reu
 note-board-forked = Pizarra { $to } bifurcada de la pizarra { $from } tal como estaba a las { $when }
 note-new-board = Nueva pizarra iniciada
 note-moved-to-new-board = «{ $t }» movido a una nueva pizarra
+notes-more-like-this = { $n } más como esta
+notes-show-less = Mostrar menos
+transcript-listening-empty = Escuchando. Lo que se dice aparece aquí.
+transcript-listening-hint = Si al rato no aparece nada, revisa qué micrófono está elegido en Ajustes.
 note-imported-image = { $read ->
         [one] Importado { $name } (1 bloque de texto leído)
        *[other] Importado { $name } ({ $read } bloques de texto leídos)
@@ -917,6 +922,7 @@ ipad-float-failed = No se pudo abrir la pizarra flotante: { $error }
 board-waits-for-return = La pizarra se actualizará al volver
 background-draw-title = Alcyo está dibujando la pizarra
 background-draw-caught-up = La pizarra está al día
+background-draw-listening = Alcyo está escuchando
 background-draw-waiting = { $n ->
         [one] Falta { $n } frase por dibujar
        *[other] Faltan { $n } frases por dibujar
