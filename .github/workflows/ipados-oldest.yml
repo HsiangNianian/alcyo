@@ -27,7 +27,7 @@ on:
       proxy:
         description: QA only (to revert), with mini and native_only. A button over a hidden 1 x 1 input proxy instead of the field
         type: choice
-        options: ['off', key-async, key-sync, field-async, key-sized, key-tap, key-field, key-return, key-early, key-clean, key-button, key-retap, field-tap, view-async, view-compose, field-reveal, key-relay]
+        options: ['off', key-async, key-sync, field-async, key-sized, key-tap, key-field, key-return, key-early, key-clean, key-button, key-retap, field-tap, view-async, view-compose, field-reveal, key-relay, key-touch, key-will]
         default: 'off'
       rescue:
         description: QA only, with mini. Alcyo tries reloadInputViews, resign then request, then a native field, ~2 s apart, when the field tapped again gets no keyboard
@@ -280,7 +280,7 @@ jobs:
         run: |
           out="$PWD/qa-landscape"; work="$RUNNER_TEMP/qa-ui"
           # QA only, to revert: the proxy, one of four, and only with mini and native_only.
-          case "$QA_PROXY" in off|key-async|key-sync|field-async|key-sized|key-tap|key-field|key-return|key-early|key-clean|key-button|key-retap|field-tap|view-async|view-compose|field-reveal|key-relay) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
+          case "$QA_PROXY" in off|key-async|key-sync|field-async|key-sized|key-tap|key-field|key-return|key-early|key-clean|key-button|key-retap|field-tap|view-async|view-compose|field-reveal|key-relay|key-touch|key-will) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
           if test "$QA_PROXY" != off && test "$QA_NATIVE" != true; then echo "::error::proxy needs mini and native_only"; exit 1; fi
           if test "$QA_INTERACTION" = true && test "$QA_NATIVE" = true; then echo "::error::interaction is for Alcyo, not native_only"; exit 1; fi
           if test "$QA_DIRECT" = true && { test "$QA_NATIVE" = true || test "$QA_INTERACTION" = true; }; then echo "::error::direct is for Alcyo alone, not with native_only or interaction"; exit 1; fi
@@ -389,6 +389,10 @@ jobs:
           // the empty field2 is shown as key-return's and made first responder at once. Tapped, at a DidShow covering
           // at least 80% of the first real keyboard's height, the key is first responder again at the next main turn,
           // field2 hidden and the button back; the state says whether the relay was done.
+          // key-touch: key-relay, but after the first DidHide the key is resigned and field2 shown, clear, not made first
+          // responder; a tap recognizer on field2 that never recognizes makes it first responder as a real direct touch
+          // in its scene begins (shouldReceive returns false, the field's own tap untouched), and the key gets the keys
+          // back at a DidShow as key-relay's. key-will: the same, the key getting them back at the WillShow instead.
           final class StateView: UIView {
               var describe: () -> String = { "" }
               override var accessibilityValue: String? { get { describe() } set {} }
@@ -404,7 +408,7 @@ jobs:
               var autocorrectionType: UITextAutocorrectionType = .no
               var spellCheckingType: UITextSpellCheckingType = .no
           }
-          final class ProxyView: UIView, UITextViewDelegate {
+          final class ProxyView: UIView, UITextViewDelegate, UIGestureRecognizerDelegate {
               let mode = ProcessInfo.processInfo.environment["QA_PROXY"] ?? "off"
               let button = UIButton(type: .system)
               let key = KeyProxy()
@@ -431,7 +435,12 @@ jobs:
               var windowBottom: CGFloat?
               var hideObserver: NSObjectProtocol?
               let field2 = UITextField()
-              var swapping: Bool { mode == "key-field" || mode == "key-return" || mode == "key-relay" }
+              var swapping: Bool { mode == "key-field" || mode == "key-return" || mode == "key-relay" || touching }
+              var touching: Bool { mode == "key-touch" || mode == "key-will" }
+              let watch = UITapGestureRecognizer()
+              var touchSeen = 0
+              var touchBecame: Bool?
+              var willObserver: NSObjectProtocol?
               var firstHeight: CGFloat?
               var relayed = false
               var swapped = false
@@ -453,7 +462,7 @@ jobs:
                   state.accessibilityTraits = .staticText
                   state.describe = { [weak self] in
                       guard let self else { return "" }
-                      return "show=\(self.showCount) early=\(self.earlyCount) taps=\(self.taps) first_at_tap=\(self.tapFirst.map { String($0) } ?? "none") compose_checks=\(self.composeChecks) compose_failed=\(self.composeFailed) relay=\(self.relayed) first=\(self.target.isFirstResponder) show_y=\(self.showY.map { "\($0)" } ?? "none") window_bottom=\(self.windowBottom.map { "\($0)" } ?? "none")"
+                      return "show=\(self.showCount) early=\(self.earlyCount) taps=\(self.taps) first_at_tap=\(self.tapFirst.map { String($0) } ?? "none") compose_checks=\(self.composeChecks) compose_failed=\(self.composeFailed) relay=\(self.relayed) field2_first=\(self.field2.isFirstResponder) touches=\(self.touchSeen) became=\(self.touchBecame.map { String($0) } ?? "none") first=\(self.target.isFirstResponder) show_y=\(self.showY.map { "\($0)" } ?? "none") window_bottom=\(self.windowBottom.map { "\($0)" } ?? "none")"
                   }
                   addSubview(state)
                   key.changed = { [weak self] text in
@@ -503,6 +512,14 @@ jobs:
                       field2.isHidden = true
                       field2.addTarget(self, action: #selector(began), for: .editingDidBegin)
                       addSubview(field2)
+                      if touching {
+                          watch.addTarget(self, action: #selector(watched))
+                          watch.cancelsTouchesInView = false
+                          watch.delaysTouchesBegan = false
+                          watch.delaysTouchesEnded = false
+                          watch.delegate = self
+                          field2.addGestureRecognizer(watch)
+                      }
                   }
                   if mode == "key-clean" {
                       key.inputAssistantItem.leadingBarButtonGroups = []
@@ -540,6 +557,10 @@ jobs:
                           DispatchQueue.main.async {
                               if self.mode != "key-relay" && self.key.isFirstResponder { _ = self.key.resignFirstResponder() }
                               if self.mode == "key-field" { self.field2.text = self.key.text }
+                              if self.touching {
+                                  self.field2.backgroundColor = .clear
+                                  self.field2.tintColor = .clear
+                              }
                               self.button.isHidden = true
                               self.field2.isHidden = false
                               if self.mode == "key-relay" { _ = self.field2.becomeFirstResponder() }
@@ -560,18 +581,18 @@ jobs:
                       guard covered > 0 else { return }
                       self.showCount += 1
                       if self.firstHeight == nil { self.firstHeight = covered }
-                      if self.mode == "key-relay", self.swapped, !self.relayed, self.field2.isFirstResponder,
-                         let first = self.firstHeight, covered >= first * 0.8 {
-                          self.relayed = true
-                          DispatchQueue.main.async {
-                              _ = self.key.becomeFirstResponder()
-                              self.field2.isHidden = true
-                              self.button.isHidden = false
-                          }
-                      }
+                      if self.mode == "key-relay" || self.mode == "key-touch" { self.relay(covered) }
                       if self.mode == "view-compose" && !self.composeStarted && self.textView.isFirstResponder {
                           self.composeStarted = true
                           DispatchQueue.main.async { self.compose() }
+                      }
+                  }
+                  if mode == "key-will" {
+                      willObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] note in
+                          guard let self,
+                                let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
+                                let window = self.window else { return }
+                          self.relay(window.bounds.intersection(window.convert(end, from: window.screen.coordinateSpace)).height)
                       }
                   }
                   if mode == "key-return" {
@@ -599,6 +620,26 @@ jobs:
                   state.frame = CGRect(x: 0, y: bounds.maxY - 20, width: 20, height: 20)
               }
               @objc func edited() { button.accessibilityValue = field.text ?? "" }
+              /// key-relay, key-touch, key-will: with field2 first responder after the first put-away, a keyboard at least
+              /// 80% as high as the first real one gives the keys back to the key at the next main turn.
+              func relay(_ covered: CGFloat) {
+                  guard swapped, !relayed, field2.isFirstResponder, let first = firstHeight, covered >= first * 0.8 else { return }
+                  relayed = true
+                  DispatchQueue.main.async {
+                      _ = self.key.becomeFirstResponder()
+                      self.field2.isHidden = true
+                      self.button.isHidden = false
+                  }
+              }
+              /// key-touch, key-will: never recognizes; it only looks at touches as they begin.
+              @objc func watched() {}
+              func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+                  guard gestureRecognizer === watch, touch.type == .direct, swapped, !relayed, !field2.isHidden,
+                        let scene = field2.window?.windowScene, touch.window?.windowScene === scene else { return false }
+                  touchSeen += 1
+                  if !field2.isFirstResponder { touchBecame = field2.becomeFirstResponder() }
+                  return false
+              }
               func textViewDidChange(_ textView: UITextView) { button.accessibilityValue = textView.text }
               /// view-compose's lone check: "A🍵" (3 UTF-16 units), the caret at its end, 中 marked, then 中文, unmarked,
               /// then emptied; each step's text, marked range, selection and offsets checked, only counted.
@@ -840,7 +881,7 @@ jobs:
                   say("field tapped again \(now)")
                   // QA only, to revert: key-field and key-return tap the visible native field2 that took the button's
                   // place; key-field's text is then field2's, key-return's the button's once the key has the keys back.
-                  let swap = proxy == "key-field" || proxy == "key-return" || proxy == "key-relay"
+                  let swap = ["key-field", "key-return", "key-relay", "key-touch", "key-will"].contains(proxy)
                   let field2 = app.textFields["field2"]
                   // field-reveal: the same UITextField, shown where the button was.
                   let reveal = proxy == "field-reveal"
@@ -874,7 +915,7 @@ jobs:
                       XCTFail("no keyboard when the native field was tapped again")
                       return
                   }
-                  if proxy == "key-return" || proxy == "key-relay" {
+                  if ["key-return", "key-relay", "key-touch", "key-will"].contains(proxy) {
                       let handed = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true"), object: field)], timeout: 5) == .completed
                       say("\(proxy): button back=\(handed) field2 shown=\(field2.exists) \(now)")
                       keys(app, field, "key-return handed back")
@@ -1078,7 +1119,7 @@ jobs:
           import sys
           path, mini, portrait, native, will_hide, rescue, proxy, interaction, direct = sys.argv[1:10]
           text = open(path).read()
-          assert proxy in ("off", "key-async", "key-sync", "field-async", "key-sized", "key-tap", "key-field", "key-return", "key-early", "key-clean", "key-button", "key-retap", "field-tap", "view-async", "view-compose", "field-reveal", "key-relay") and text.count("__QA_PROXY__") == 1, proxy
+          assert proxy in ("off", "key-async", "key-sync", "field-async", "key-sized", "key-tap", "key-field", "key-return", "key-early", "key-clean", "key-button", "key-retap", "field-tap", "view-async", "view-compose", "field-reveal", "key-relay", "key-touch", "key-will") and text.count("__QA_PROXY__") == 1, proxy
           text = text.replace("__QA_PROXY__", '"' + proxy + '"')
           for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait), ("__QA_NATIVE_BOOL__", native), ("__QA_WILL_HIDE_BOOL__", will_hide), ("__QA_RESCUE_BOOL__", rescue), ("__QA_INTERACTION_BOOL__", interaction), ("__QA_DIRECT_BOOL__", direct)]:
               assert value in ("true", "false"), (mark, value)
