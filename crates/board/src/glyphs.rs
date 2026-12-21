@@ -153,7 +153,8 @@ pub struct Glyphs {
     /// Shouji's strokes, written in place of the standard ones where it has the character.
     shouji: Option<&'static Pack>,
     /// The font Chinese is written in, as it is on this device: the one chosen, or the default where that one is
-    /// not here. Read when chosen: a character is then looked up in it with no lock and no file.
+    /// not here. Read when chosen: a character is then looked up in it with no lock and no file. Kana and Hangul
+    /// are written in it too, where it has them.
     face: Option<(Face, &'static Font)>,
     /// The font Latin letters are written in, when one is chosen and here.
     latin_face: Option<(Face, &'static Font)>,
@@ -292,8 +293,13 @@ impl Glyphs {
     }
 
     pub fn get(&mut self, ch: char) -> Option<Arc<Glyph>> {
-        if let Some(g) = self.punct.get(&ch).or_else(|| self.kana.get(&ch)) {
+        if let Some(g) = self.punct.get(&ch) {
             return Some(g.clone());
+        }
+        // Kana in the font where it has them, as Chinese is; else in their own strokes, whatever the hand.
+        let kana = self.kana.get(&ch).cloned();
+        if kana.is_some() && self.face.is_none() {
+            return kana;
         }
         // Full-width letters and digits reuse the English strokes.
         let plain = match ch {
@@ -306,10 +312,11 @@ impl Glyphs {
         if let Some(g) = self.hanzi.get(&ch) {
             return g.clone();
         }
-        // In the font where it has the character; only one it lacks in Shouji's strokes, or the standard ones; and one
-        // none of them has in a font built in, rather than left out.
-        let filled = self.face.filter(|_| is_han(ch)).and_then(|(_, font)| font.outline(ch, None)).map(whole);
+        // In the font where it has the character; only one it lacks in Shouji's strokes, or the standard ones (kana in
+        // their own); and one none of them has in a font built in, rather than left out.
+        let filled = self.face.filter(|_| kana.is_some() || is_han(ch) || is_hangul(ch)).and_then(|(_, font)| font.outline(ch, None)).map(whole);
         let g = filled
+            .or(kana)
             .or_else(|| {
                 let medians = self.shouji.and_then(|pack| pack.get(ch)).or_else(|| match &self.source {
                     Hanzi::Pack(pack) => pack.get(ch),
@@ -339,6 +346,11 @@ fn is_han(ch: char) -> bool {
     matches!(ch as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3FFFD)
 }
 
+/// Korean: the syllables, and the letters they are made of.
+fn is_hangul(ch: char) -> bool {
+    matches!(ch as u32, 0x1100..=0x11FF | 0x3130..=0x318F | 0xAC00..=0xD7A3)
+}
+
 /// A font's character as a glyph: one filled outline, a square wide.
 fn whole(outline: Vec<Pt>) -> Arc<Glyph> {
     Arc::new(Glyph { strokes: vec![outline], advance: 1.0, latin: false, filled: true })
@@ -346,10 +358,10 @@ fn whole(outline: Vec<Pt>) -> Arc<Glyph> {
 
 /// A Chinese character that neither the chosen font nor any strokes have, in whatever hand: whole, in LXGW WenKai,
 /// else Yozai, which between them have every character the fonts built in have (𠮷 is in WenKai, 𠅘 only in Yozai).
-/// It was left out of the line, a gap where it should be. Each is read once, the first time it is wanted; nothing
-/// without the fonts built in.
+/// It was left out of the line, a gap where it should be. Korean, which has no strokes, likewise: WenKai has all of
+/// it. Each is read once, the first time it is wanted; nothing without the fonts built in.
 fn spare(ch: char) -> Option<Arc<Glyph>> {
-    if !is_han(ch) {
+    if !is_han(ch) && !is_hangul(ch) {
         return None;
     }
     [Face::WenKai, Face::Yozai].into_iter().find_map(|face| crate::hands::font(face)?.outline(ch, None)).map(whole)
@@ -605,6 +617,41 @@ mod tests {
             }
             assert!(!glyphs.get(' ').unwrap().filled && !glyphs.get('A').unwrap().filled, "the board's own");
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Kana and Hangul follow the text, not the country: in a font that has them, its own outline, as wide as the
+    /// strokes were; in one that lacks them (志莽行书), in Shouji or Standard, kana in their own strokes and Hangul
+    /// in WenKai, the last to have it. Punctuation stays the board's own. Changing the font writes them again in the
+    /// new one, nothing kept from the old.
+    #[cfg(feature = "hands")]
+    #[test]
+    fn kana_and_hangul_are_written_in_the_font_that_has_them() {
+        let dir = std::env::temp_dir().join(format!("alcyo-hand-kana-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let load = |chinese| Glyphs::load(HanziSource::Directory(dir.clone()).with_writing(Writing { chinese, ..Writing::default() })).unwrap();
+        let kana = |g: &Glyphs| g.kana.get(&'あ').cloned().unwrap();
+        for chinese in [Hand::Standard, Hand::Shouji, Hand::Font(Face::ZhiMang)] {
+            let mut glyphs = load(chinese);
+            assert!(Arc::ptr_eq(&glyphs.get('あ').unwrap(), &kana(&glyphs)), "kana in their strokes in {chinese:?}");
+            assert!(!glyphs.get('ア').unwrap().filled);
+            let ko = glyphs.get('썏').unwrap_or_else(|| panic!("Hangul in {chinese:?}"));
+            assert!(ko.filled && ko.advance == 1.0 && !ko.latin, "in WenKai");
+        }
+        let mut glyphs = load(Hand::Font(Face::WenKai));
+        for ch in "あアー한글썏".chars() {
+            let g = glyphs.get(ch).unwrap();
+            assert!(g.filled && g.advance == 1.0 && !g.latin && g.strokes.len() == 1, "{ch} in WenKai");
+        }
+        assert!(!glyphs.get('。').unwrap().filled && !glyphs.get('、').unwrap().filled, "punctuation the board's own");
+        let wenkai = glyphs.get('あ').unwrap();
+        glyphs.set_writing(Writing { chinese: Hand::Font(Face::Yozai), ..Writing::default() });
+        let yozai = glyphs.get('あ').unwrap();
+        assert!(yozai.filled && !Arc::ptr_eq(&yozai, &wenkai) && yozai.strokes != wenkai.strokes, "Yozai's own");
+        let ko = glyphs.get('한').unwrap();
+        assert!(ko.filled && ko.strokes == spare('한').unwrap().strokes, "Yozai has no Hangul: WenKai's");
+        glyphs.set_writing(Writing::default());
+        assert!(Arc::ptr_eq(&glyphs.get('あ').unwrap(), &kana(&glyphs)), "back to the strokes");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
