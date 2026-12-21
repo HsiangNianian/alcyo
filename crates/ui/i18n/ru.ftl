@@ -455,6 +455,7 @@ type-a-line = набрать реплику
 all-shortcuts = все сочетания
 or-start-from-a-template = или начните с шаблона
 drop-a-pdf-or-an = Перетащите PDF или изображение в любое место, чтобы обсудить его.
+ipad-welcome-touch = Нажмите кнопку прослушивания внизу, чтобы начать.
 drag-to-move-the-map = Перетащите, чтобы переместить карту
 close-the-map = Закрыть карту
 take-out-of-the-inbox = Убрать из входящих
@@ -588,6 +589,8 @@ note-new-board = Начата новая доска
 note-moved-to-new-board = «{ $t }» перенесено на новую доску
 notes-more-like-this = Ещё таких: { $n }
 notes-show-less = Свернуть
+transcript-listening-empty = Идёт прослушивание. Сказанное появится здесь.
+transcript-listening-hint = Если через некоторое время ничего не появится, проверьте выбранный микрофон в настройках.
 note-imported-image =
     { $read ->
         [one] Импортировано: { $name } (прочитан { $read } текстовый блок)
@@ -915,6 +918,7 @@ ipad-float-failed = Не удалось открыть плавающую дос
 board-waits-for-return = Доска обновится, когда вы вернётесь
 background-draw-title = Alcyo рисует доску
 background-draw-caught-up = Доска в актуальном состоянии
+background-draw-listening = Alcyo слушает
 background-draw-waiting = { $n ->
         [one] Осталось нарисовать { $n } строку
         [few] Осталось нарисовать { $n } строки

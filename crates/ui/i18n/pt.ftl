@@ -449,6 +449,7 @@ type-a-line = digitar uma linha
 all-shortcuts = todos os atalhos
 or-start-from-a-template = ou comece de um modelo
 drop-a-pdf-or-an = Solte um PDF ou uma imagem em qualquer lugar para discuti-lo.
+ipad-welcome-touch = Toque no botão de ouvir embaixo para começar.
 drag-to-move-the-map = Arraste para mover o mapa
 close-the-map = Fechar o mapa
 take-out-of-the-inbox = Tirar da caixa de entrada
@@ -584,6 +585,8 @@ note-new-board = Novo quadro iniciado
 note-moved-to-new-board = “{ $t }” movido para um novo quadro
 notes-more-like-this = Mais { $n } como esta
 notes-show-less = Mostrar menos
+transcript-listening-empty = Ouvindo. O que é dito aparece aqui.
+transcript-listening-hint = Se nada aparecer depois de um tempo, verifique o microfone escolhido nos Ajustes.
 note-imported-image =
     { $read ->
         [one] Importação de { $name } concluída (1 bloco de texto lido)
@@ -918,6 +921,7 @@ ipad-float-failed = Não foi possível abrir o quadro flutuante: { $error }
 board-waits-for-return = O quadro será atualizado quando você voltar
 background-draw-title = O Alcyo está desenhando o quadro
 background-draw-caught-up = O quadro está em dia
+background-draw-listening = Alcyo está ouvindo
 background-draw-waiting = { $n ->
         [one] { $n } linha para desenhar
        *[other] { $n } linhas para desenhar
