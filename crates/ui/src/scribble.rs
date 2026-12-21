@@ -36,6 +36,8 @@ struct Field {
     /// Its hitbox in the frame it was drawn in, to tell whether something covers it.
     hitbox: Hitbox,
     focus: Focus,
+    /// The person can type into it: neither disabled, read-only nor masked.
+    typing: bool,
 }
 
 impl Field {
@@ -116,11 +118,15 @@ fn tracked<M: InputModeKind>(state: &Entity<InputBaseState<M>>, open: Option<Rc<
                     // What can be seen of it: a list scrolled part of the way past it hides the rest.
                     let frame = rect(bounds).intersect(&rect(window.content_mask().bounds));
                     let focused = input.upgrade().is_some_and(|input| gpui_kit::Focusable::focus_handle(input.read(cx), cx).is_focused(window));
+                    let typing = input.upgrade().is_some_and(|input| {
+                        let shown = input.read(cx).presentation();
+                        shown.is_editable() && !shown.is_masked()
+                    });
                     let focus: Focus = Rc::new(move |at, window, cx| match input.upgrade() {
                         Some(input) => focus_at(&input, open.as_deref(), at, window, cx),
                         None => false,
                     });
-                    let field = Field { window: window.window_handle(), hitbox, focus };
+                    let field = Field { window: window.window_handle(), hitbox, focus, typing };
                     FIELDS.with_borrow_mut(|fields| fields.register(key, frame, focused, delay_focus, field));
                 },
                 |_, _, _, _| {},
@@ -141,6 +147,25 @@ pub fn claims(at: Point<Pixels>, window: &Window) -> bool {
     }
     let at = (f32::from(at.x), f32::from(at.y));
     FIELDS.with_borrow(|fields| fields.at(at, |e: &Element<Field>, probe| e.data.visible(probe, window)).is_some())
+}
+
+/// The focused field, where nothing covers its middle in the frame drawn last and the person can type into it: its
+/// number and where it is (x, y, width, height, as far as it is visible), for the keyboard's stand-in
+/// (platform.rs's KeyboardWatch). A field not drawn in that frame is covered: its hitbox is not there.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub(crate) fn typing_field(window: &Window) -> Option<(u64, (f32, f32, f32, f32))> {
+    FIELDS.with_borrow(|fields| {
+        let key = fields.focused()?;
+        let field = fields.get(key)?;
+        let Rect { x, y, w, h } = field.frame;
+        (field.data.typing && field.data.visible(field.frame.center(), window)).then_some((key, (x, y, w, h)))
+    })
+}
+
+/// The focused field's number, as last drawn.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub(crate) fn focused_field() -> Option<u64> {
+    FIELDS.with_borrow(|fields| fields.focused())
 }
 
 /// The fields UIKit may write into when the Pencil is in `area`.
