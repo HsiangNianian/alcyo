@@ -2947,7 +2947,6 @@ mod tests {
         assert_eq!(keyboard_now(Some(true), 428.0, Some(428.0), 20.0), 428.0);
         assert_eq!(keyboard_now(Some(false), 0.0, Some(20.0), 20.0), 0.0, "hidden");
         assert_eq!(keyboard_now(Some(false), 185.0, Some(71.0), 20.0), 0.0, "the frames after it was hidden");
-        assert_eq!(744.0 - keyboard_now(Some(false), 185.0, Some(71.0), 20.0) - 10.0, 734.0, "the panel back at its foot");
         assert_eq!(keyboard_now(Some(true), 428.0, Some(428.0), 20.0), 428.0, "shown again");
         assert_eq!(keyboard_now(Some(true), 55.0, Some(55.0), 20.0), 55.0, "a hardware keyboard's bar");
         assert_eq!(keyboard_now(Some(true), 260.0, Some(20.0), 20.0), 0.0, "floating");
