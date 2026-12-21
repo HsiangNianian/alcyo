@@ -1690,6 +1690,7 @@ mod tests {
         // 160 in pen strokes; 合计 and 元, where written, each a filled outline.
         let b = span(boxed);
         let digits = span_of(&mut words.lines.iter().filter(|l| !l.filled));
+        assert!(digits.0 < digits.1, "160 is written, with a width: {digits:?}");
         assert!(b.0 < digits.0 && b.1 > digits.1, "the box round 160: {b:?} round {digits:?}");
         for l in words.lines.iter().filter(|l| l.filled) {
             let c = span_of(&mut std::iter::once(l));
