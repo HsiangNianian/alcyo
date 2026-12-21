@@ -130,7 +130,11 @@ pub fn watch_keyboard(window: &gpui_kit::Window, cx: &gpui_kit::App) -> Option<K
             cx.spawn(async move |cx| {
                 loop {
                     cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
-                    if cx.update_window(handle, |_, window, cx| keyboard_probe::focus(window.focused(cx).is_some())).is_err() {
+                    let looked = cx.update_window(handle, |_, window, cx| {
+                        keyboard_probe::focus(window.focused(cx).is_some());
+                        keyboard_probe::rescue(window);
+                    });
+                    if looked.is_err() {
                         break;
                     }
                 }
@@ -148,6 +152,7 @@ pub fn watch_keyboard(window: &gpui_kit::Window, cx: &gpui_kit::App) -> Option<K
                         keyboard_probe::said(&format!("dismiss run focus_before={} {}", window.focused(cx).is_some(), keyboard_probe::responders()));
                         window.dismiss_virtual_keyboard();
                         keyboard_probe::said(&format!("dismiss done focus_after={} {}", window.focused(cx).is_some(), keyboard_probe::responders()));
+                        keyboard_probe::arm();
                     });
                     if told.is_err() {
                         keyboard_probe::said("dismiss window gone");
@@ -297,6 +302,15 @@ mod keyboard_probe {
         static VIEW: RefCell<Option<Weak<UIView>>> = const { RefCell::new(None) };
         static LAST: RefCell<String> = const { RefCell::new(String::new()) };
         static FOCUSED: Cell<Option<bool>> = const { Cell::new(None) };
+        // The rescue (ALCYO_KEYBOARD_RESCUE=1): armed by a put-away dismissal, started when the field is first
+        // responder again, a step every ~2 s until a keyboard is on the screen.
+        static ARMED: Cell<bool> = const { Cell::new(false) };
+        static WAS_FIRST: Cell<bool> = const { Cell::new(false) };
+        static STARTED: Cell<Option<Instant>> = const { Cell::new(None) };
+        static STEP: Cell<u8> = const { Cell::new(0) };
+        /// A keyboard notification with some of the keyboard over the view, since the rescue started.
+        static SHOWN: Cell<bool> = const { Cell::new(false) };
+        static FIELD: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
         static WRITTEN: Cell<usize> = const { Cell::new(0) };
     }
 
@@ -385,6 +399,131 @@ mod keyboard_probe {
         }
     }
 
+    /// The window's view's direct subview that is first responder (GPUI's text input view), if one is.
+    fn first_subview() -> Option<Retained<AnyObject>> {
+        let view = VIEW.with_borrow(|view| view.as_ref().and_then(Weak::load))?;
+        unsafe {
+            let subviews: *mut AnyObject = msg_send![&*view, subviews];
+            let count: usize = if subviews.is_null() { 0 } else { msg_send![subviews, count] };
+            (0..count).find_map(|i| {
+                let sub: *mut AnyObject = msg_send![subviews, objectAtIndex: i];
+                let first: Bool = msg_send![sub, isFirstResponder];
+                if first.as_bool() { Retained::retain(sub) } else { None }
+            })
+        }
+    }
+
+    pub(super) fn arm() {
+        if rescue_on() {
+            ARMED.set(true);
+            said("rescue armed");
+        }
+    }
+
+    fn rescue_on() -> bool {
+        static ON: OnceLock<bool> = OnceLock::new();
+        file().is_some() && *ON.get_or_init(|| std::env::var("ALCYO_KEYBOARD_RESCUE").is_ok_and(|v| v == "1"))
+    }
+
+    fn rescue_over(how: &str) {
+        said(&format!("rescue over: {how} {}", responders()));
+        if let Some(field) = FIELD.take() {
+            unsafe {
+                let _: () = msg_send![&*field, removeFromSuperview];
+            }
+        }
+        STARTED.set(None);
+        STEP.set(0);
+        ARMED.set(false);
+    }
+
+    /// QA only, looked at every 250 ms on the main thread: once the field is first responder again after a put-away,
+    /// and no keyboard has come 2 s later, reloadInputViews; 2 s later, resign, then at the next look GPUI's request
+    /// for the keyboard; 2 s later, a native UITextField made first responder, then 2 s later taken away and the
+    /// keyboard asked for again. Before each step, a keyboard over the view since the start ends it, as noted.
+    pub(super) fn rescue(window: &gpui_kit::Window) {
+        if !rescue_on() {
+            return;
+        }
+        let first = first_subview();
+        let was = WAS_FIRST.replace(first.is_some());
+        if ARMED.get() && first.is_some() && !was && STARTED.get().is_none() {
+            STARTED.set(Some(Instant::now()));
+            STEP.set(0);
+            SHOWN.set(false);
+            said(&format!("rescue start: the field first responder again {}", responders()));
+        }
+        let Some(started) = STARTED.get() else { return };
+        let at = started.elapsed().as_secs_f32();
+        let step = STEP.get();
+        let due = [2.0, 4.0, 4.25, 6.25, 8.25, 8.5, 10.5];
+        if at < due[usize::from(step).min(due.len() - 1)] {
+            return;
+        }
+        let shown = SHOWN.get();
+        unsafe {
+            match step {
+                0 if shown => rescue_over("a keyboard came, nothing done"),
+                0 => {
+                    match &first {
+                        Some(sub) => {
+                            let _: () = msg_send![&**sub, reloadInputViews];
+                            said(&format!("rescue 1: reloadInputViews {}", responders()));
+                        }
+                        None => said(&format!("rescue 1: no first responder to reload {}", responders())),
+                    }
+                    STEP.set(1);
+                }
+                1 if shown => rescue_over("recovered after reloadInputViews"),
+                1 => {
+                    let resigned = first.as_ref().is_some_and(|sub| {
+                        let done: Bool = msg_send![&**sub, resignFirstResponder];
+                        done.as_bool()
+                    });
+                    said(&format!("rescue 2: resignFirstResponder resigned={resigned} {}", responders()));
+                    STEP.set(2);
+                }
+                2 => {
+                    window.request_virtual_keyboard();
+                    said(&format!("rescue 2: request_virtual_keyboard {}", responders()));
+                    STEP.set(3);
+                }
+                3 if shown => rescue_over("recovered after resign then request"),
+                3 => {
+                    let field: Option<Retained<AnyObject>> = msg_send![class!(UITextField), new];
+                    let view = VIEW.with_borrow(|view| view.as_ref().and_then(Weak::load));
+                    if let (Some(field), Some(view)) = (field, view) {
+                        let frame = CGRect::new(objc2_core_foundation::CGPoint::new(0.0, 0.0), objc2_core_foundation::CGSize::new(1.0, 1.0));
+                        let _: () = msg_send![&*field, setFrame: frame];
+                        let _: () = msg_send![&*view, addSubview: &*field];
+                        let became: Bool = msg_send![&*field, becomeFirstResponder];
+                        said(&format!("rescue 3: native UITextField became={} {}", became.as_bool(), responders()));
+                        FIELD.set(Some(field));
+                    } else {
+                        said("rescue 3: no native field");
+                    }
+                    STEP.set(4);
+                }
+                4 => {
+                    said(&format!("rescue 3: native field had a keyboard={shown}"));
+                    if let Some(field) = FIELD.take() {
+                        let _: () = msg_send![&*field, removeFromSuperview];
+                    }
+                    said(&format!("rescue 3: native field taken away {}", responders()));
+                    STEP.set(5);
+                }
+                5 => {
+                    SHOWN.set(false);
+                    window.request_virtual_keyboard();
+                    said(&format!("rescue 3: request_virtual_keyboard {}", responders()));
+                    STEP.set(6);
+                }
+                6 if shown => rescue_over("recovered after the native field"),
+                _ => rescue_over("not recovered"),
+            }
+        }
+    }
+
     /// The six notifications observed once, for the first window's view, held weakly.
     pub(super) fn install(window: &gpui_kit::Window) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -443,6 +582,9 @@ mod keyboard_probe {
                 let bottom = (c.origin.y + c.size.height).min(bounds.origin.y + bounds.size.height);
                 (rect(c), format!("{:.1}", (bottom - top).max(0.0)))
             };
+            if overlap != "none" && overlap != "0.0" {
+                SHOWN.set(true);
+            }
             said(&format!("note {name} end_screen={} end_view={converted} overlap={overlap} bounds={} duration={duration:.3} {}", rect(end), rect(bounds), responders()));
         }
     }

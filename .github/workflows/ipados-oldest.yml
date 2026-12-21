@@ -24,6 +24,10 @@ on:
         description: QA only, with mini. Alcyo lets the field go on the keyboard's WillHide rather than DidHide
         type: boolean
         default: false
+      rescue:
+        description: QA only, with mini. Alcyo tries reloadInputViews, resign then request, then a native field, ~2 s apart, when the field tapped again gets no keyboard
+        type: boolean
+        default: false
       software_only:
         description: QA only, with mini. The new simulator's own ConnectHardwareKeyboard set false before it boots
         type: boolean
@@ -256,6 +260,7 @@ jobs:
           QA_NATIVE: ${{ inputs.mini && inputs.native_only }}
           QA_WILL_HIDE: ${{ inputs.mini && inputs.will_hide_only }}
           QA_SOFTWARE: ${{ inputs.mini && inputs.software_only }}
+          QA_RESCUE: ${{ inputs.mini && inputs.rescue }}
         run: |
           out="$PWD/qa-landscape"; work="$RUNNER_TEMP/qa-ui"
           mkdir -p "$out" "$work/QAHost" "$work/QAUITests"
@@ -276,7 +281,7 @@ jobs:
           fi
           runtime=$(xcrun simctl list runtimes | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-26[-0-9]*' | sort -V | tail -1)
           test -n "$type" && test -n "$runtime" || { echo "::error::no such iPad (mini: $QA_MINI) with iOS 26 on this runner"; exit 1; }
-          echo "$type on $runtime (native only: $QA_NATIVE, WillHide only: $QA_WILL_HIDE, software only: $QA_SOFTWARE)" | tee "$out/device.txt"
+          echo "$type on $runtime (native only: $QA_NATIVE, WillHide only: $QA_WILL_HIDE, software only: $QA_SOFTWARE, rescue: $QA_RESCUE)" | tee "$out/device.txt"
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           udid=$(xcrun simctl create landscape "$type" "$runtime")
           # QA only, reverted after (software_only): this new simulator's own hardware keyboard setting, noted as it
@@ -383,6 +388,7 @@ jobs:
                   app.launchArguments = base + args
                   // QA only, reverted after: the app logs the keyboard to its Documents.
                   app.launchEnvironment["ALCYO_KEYBOARD_LOG"] = keyboardLog
+                  if rescue { app.launchEnvironment["ALCYO_KEYBOARD_RESCUE"] = "1" }
                   app.launch()
                   XCUIDevice.shared.orientation = turn
                   // Past the launch screen and the turn before anything is looked at (01 was the launch screen).
@@ -413,6 +419,7 @@ jobs:
               let portrait = __QA_PORTRAIT_BOOL__
               let native = __QA_NATIVE_BOOL__
               let willHideOnly = __QA_WILL_HIDE_BOOL__
+              let rescue = __QA_RESCUE_BOOL__
 
               /// Taps each of `word`'s letters on the system keyboard, by its key, small or capital as it shows.
               func typeOnKeyboard(_ app: XCUIApplication, _ word: String) {
@@ -546,9 +553,11 @@ jobs:
                               if z.exists {
                                   let f = z.frame
                                   say("AX z \(now): \(f.minX), \(f.minY), \(f.width) x \(f.height) hittable=\(z.isHittable)")
-                                  let able = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: z)], timeout: 5) == .completed
+                                  // With rescue, long enough for its three steps (about 11 s) and the keyboard's rise.
+                                  let wait: TimeInterval = rescue ? 25 : 5
+                                  let able = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: z)], timeout: wait) == .completed
                                   let g = z.frame
-                                  say("AX z after 5 s \(now): \(g.minX), \(g.minY), \(g.width) x \(g.height) hittable=\(able)")
+                                  say("AX z after up to \(Int(wait)) s \(now): \(g.minX), \(g.minY), \(g.width) x \(g.height) hittable=\(able)")
                               } else {
                                   say("AX z \(now): none")
                               }
@@ -673,11 +682,11 @@ jobs:
           }
           EOF
           # The run, mini or upright or not, written into the test as true or false.
-          python3 -I - "$work/QAUITests/Landscape.swift" "$QA_MINI" "$QA_PORTRAIT" "$QA_NATIVE" "$QA_WILL_HIDE" <<'PY'
+          python3 -I - "$work/QAUITests/Landscape.swift" "$QA_MINI" "$QA_PORTRAIT" "$QA_NATIVE" "$QA_WILL_HIDE" "$QA_RESCUE" <<'PY'
           import sys
-          path, mini, portrait, native, will_hide = sys.argv[1:6]
+          path, mini, portrait, native, will_hide, rescue = sys.argv[1:7]
           text = open(path).read()
-          for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait), ("__QA_NATIVE_BOOL__", native), ("__QA_WILL_HIDE_BOOL__", will_hide)]:
+          for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait), ("__QA_NATIVE_BOOL__", native), ("__QA_WILL_HIDE_BOOL__", will_hide), ("__QA_RESCUE_BOOL__", rescue)]:
               assert value in ("true", "false"), (mark, value)
               assert text.count(mark) == 1, mark
               text = text.replace(mark, value)
