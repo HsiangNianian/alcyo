@@ -12998,10 +12998,10 @@ impl Workbench {
             self.play_hand();
         }
         // Only animate while there is ink to write, the view is moving or a line is being typed; an idle board
-        // costs no frames.
+        // costs no frames. The view's glide is asked for as the board is painted, below.
         {
             let ink = self.ink.borrow();
-            if hand_moving || !ink.queue.is_empty() || !ink.sliding.is_empty() || ink.zoom_test.is_some() || ink.gliding() || self.typing.iter().any(|t| t.animate) {
+            if hand_moving || !ink.queue.is_empty() || !ink.sliding.is_empty() || ink.zoom_test.is_some() || self.typing.iter().any(|t| t.animate) {
                 window.request_animation_frame();
             }
         }
@@ -13335,6 +13335,12 @@ impl Workbench {
                         }
                         b.sweep();
                         b.advance();
+                        // Gliding, drawn again: asked here, once everything that starts a glide this frame has (the
+                        // iPad's panel settled after render_main, the canvas resized, new ink followed). Asked before,
+                        // a glide begun by a turn of the iPad was drawn once at its start and left there.
+                        if b.gliding() {
+                            window.request_animation_frame();
+                        }
                         let v = b.shown();
                         let view = b.visible();
                         let origin = bounds.origin + point(px(-v.x * v.k), px(-v.y * v.k));
