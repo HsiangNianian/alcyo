@@ -632,6 +632,10 @@ impl Workbench {
             Some(drag) => self.ipad_panel_dragged(drag),
             None => panels::panel_rect(s, &p),
         };
+        // Typing in it, it is shown above the keyboard, its field with it; only for its own field, so a rename or
+        // another alert's does not move it.
+        let typing_here = gpui_kit::Focusable::focus_handle(self.input.read(cx), cx).is_focused(window);
+        let r = if typing_here && moving.is_none() && !resizing { panels::above_keyboard(r, f.h, f.keyboard, s.top, f.top() + 8.0) } else { r };
         // The tabs fill the panel less the same space each side; it is put away from the toolbar's transcript
         // button only, so there is no chevron here.
         let tabs = div().flex_none().flex().px(px(panels::TABS_SIDE)).pb(px(8.)).child(self.ipad_tabs(r.w - 2.0 * panels::TABS_SIDE, cx));
