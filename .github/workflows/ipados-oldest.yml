@@ -265,6 +265,7 @@ jobs:
           EOF
           cat > "$work/QAUITests/Landscape.swift" <<'EOF'
           import XCTest
+          import UIKit
 
           // XCUIApplication is main-actor in Xcode 26.
           @MainActor
@@ -331,10 +332,13 @@ jobs:
                   shot("10-still")
               }
 
+              /// Written into this file before it is built, from the workflow's input.
+              let mini = __QA_MINI_BOOL__
+
               func testLandscape() {
                   continueAfterFailure = true
                   let app = XCUIApplication(bundleIdentifier: "app.alcyo.board")
-                  if ProcessInfo.processInfo.environment["QA_MINI"] == "true" {
+                  if mini {
                       XCUIDevice.shared.orientation = .portrait
                       open(app, ["--open", "20270101-170000-qafv", "--panel", "transcript"], .portrait)
                       outAwayBack(app)
@@ -385,6 +389,15 @@ jobs:
               }
           }
           EOF
+          # The run, mini or not, written into the test as true or false.
+          python3 -I - "$work/QAUITests/Landscape.swift" "$QA_MINI" <<'PY'
+          import sys
+          path, mini = sys.argv[1:3]
+          assert mini in ("true", "false"), mini
+          text = open(path).read()
+          assert text.count("__QA_MINI_BOOL__") == 1
+          open(path, "w").write(text.replace("__QA_MINI_BOOL__", mini))
+          PY
           cat > "$work/make.rb" <<'EOF'
           require 'xcodeproj'
           dir = ARGV[0]
@@ -415,7 +428,7 @@ jobs:
           "${rb[@]}" "$work/make.rb" "$work"
           # One destination, one test at a time.
           status=0
-          TEST_RUNNER_QA_MINI="$QA_MINI" xcodebuild test -project "$work/QA.xcodeproj" -scheme QA \
+          xcodebuild test -project "$work/QA.xcodeproj" -scheme QA \
             -destination "id=$udid" -derivedDataPath "$work/dd" -resultBundlePath "$work/QA.xcresult" \
             -parallel-testing-enabled NO -disable-concurrent-destination-testing > "$work/xcodebuild.log" 2>&1 || status=$?
           tail -n 120 "$work/xcodebuild.log" > "$out/xcodebuild-tail.log"
