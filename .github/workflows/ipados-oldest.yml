@@ -274,6 +274,8 @@ jobs:
                   app.launchArguments = base + args
                   app.launch()
                   XCUIDevice.shared.orientation = .landscapeRight
+                  // Past the launch screen and the turn before anything is looked at (01 was the launch screen).
+                  Thread.sleep(forTimeInterval: 12)
               }
 
               /// A tap `x`, `y` points from the app's top left.
@@ -287,8 +289,15 @@ jobs:
                   let app = XCUIApplication(bundleIdentifier: "app.alcyo.board")
                   open(app, ["--open", "20270101-160000-qabx"])
                   shot("01-box")
-                  tap(app, 1223, 474)
+                  // The long note opened, then closed again; the five folded notes opened, then closed again.
+                  tap(app, 1220, 505)
                   shot("02-box-long-note-tapped")
+                  tap(app, 1220, 505)
+                  shot("02b-short")
+                  tap(app, 1154, 451)
+                  shot("02c-group")
+                  tap(app, 1154, 451)
+                  still()
                   open(app, ["--open", "20270101-140000-qard", "--panel", "speakers"])
                   shot("03-speakers")
                   tap(app, 1314, 241)
@@ -297,6 +306,20 @@ jobs:
                   shot("05-rename")
                   say("keyboard after Rename: \(app.keyboards.count > 0 ? "shown" : "not shown")")
                   say("alerts after Rename: \(app.alerts.count)")
+                  // "A" becomes "Amy" on this simulator's keyboard (the caret at its end), is confirmed, and is still
+                  // there when the meeting is opened again.
+                  if app.keyboards.count > 0 {
+                      tap(app, 940, 883)
+                      tap(app, 660, 694)
+                      shot("05b-typed")
+                      tap(app, 760, 359)
+                      shot("05c-saved")
+                      Thread.sleep(forTimeInterval: 3)
+                      open(app, ["--open", "20270101-140000-qard", "--panel", "speakers"])
+                      shot("05d-reopened")
+                  } else {
+                      XCTFail("no keyboard after Rename: nothing typed")
+                  }
                   open(app, ["--open", "20270101-150000-qaem"])
                   shot("06-empty")
                   app.terminate()
@@ -360,7 +383,8 @@ jobs:
           fi
           ls -l "$out"
           missing=0
-          for n in 01-box 02-box-long-note-tapped 03-speakers 04-first-speaker 05-rename 06-empty; do
+          for n in 01-box 02-box-long-note-tapped 02b-short 02c-group 03-speakers 04-first-speaker 05-rename 05b-typed \
+            05c-saved 05d-reopened 06-empty; do
             test -s "$out/$n.png" || { echo "::error::no $n.png"; missing=1; }
           done
           test "$missing" = 0 || exit 1
