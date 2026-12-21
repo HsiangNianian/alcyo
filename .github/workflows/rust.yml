@@ -46,7 +46,7 @@ on:
         description: A published release of HsiangNianian/alcyo
         required: true
         type: choice
-        options: [v1.0.0-rc.2, v1.0.0-rc.3, v1.0.0-rc.4, v1.0.0]
+        options: [v1.0.0-rc.2, v1.0.0-rc.3, v1.0.0-rc.4, v1.0.0, v1.0.1]
 
 permissions:
   contents: read
@@ -68,10 +68,10 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: The tag, one of the four, and room for the model
+      - name: The tag, one of the five, and room for the model
         run: |
           set -euo pipefail
-          case "$TAG" in v1.0.0-rc.2 | v1.0.0-rc.3 | v1.0.0-rc.4 | v1.0.0) ;; *) echo "::error::not one of the four released tags"; exit 1 ;; esac
+          case "$TAG" in v1.0.0-rc.2 | v1.0.0-rc.3 | v1.0.0-rc.4 | v1.0.0 | v1.0.1) ;; *) echo "::error::not one of the five released tags"; exit 1 ;; esac
           version=${TAG#v}
           root="$RUNNER_TEMP/alcyo released board"
           mkdir -p "$root/download" "$root/unpacked" "$root/model" "$root/run" "$root/result"
