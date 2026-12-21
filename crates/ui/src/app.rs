@@ -1,6 +1,6 @@
 //! The window: the board, the transcript, and an input that accepts Chinese through the IME.
 
-use alcyo_board::glyphs::{Glyphs, HanziSource, Pt, Writing};
+use alcyo_board::glyphs::{Glyphs, Hand, HanziSource, Pt, Writing};
 use alcyo_board::board_layout::{target_at, Bounds as BoardBounds, Rect, StableLayout};
 use alcyo_board::check::check;
 use alcyo_board::compose::{annotation_look, compose, ink_boxes, InkBox, Owner, Style};
@@ -9617,7 +9617,7 @@ impl Workbench {
 
     /// How the board is written, as Settings has it.
     fn writing(&self) -> Writing {
-        Writing { shouji: self.form.saved.shouji, mono: self.form.saved.board_mono }
+        Writing { chinese: if self.form.saved.shouji { Hand::Shouji } else { Hand::Standard }, mono: self.form.saved.board_mono, ..Writing::default() }
     }
 
     /// The choice in Settings saved, and the board written again in it where it is, as with the messiness.
@@ -16789,7 +16789,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     };
     let guidance = skill.then_some(Guidance { rules: true, hint: true, ..Default::default() });
     // How the board is written (Shouji's hand, white paper and black ink) goes with the strokes' source.
-    let writing = Writing { shouji: settings.shouji, mono: settings.board_mono };
+    let writing = Writing { chinese: if settings.shouji { Hand::Shouji } else { Hand::Standard }, mono: settings.board_mono, ..Writing::default() };
     let hanzi = resources.hanzi.clone().with_writing(writing);
     let pdfium = resources.pdfium.clone();
     let search_dir = resources.search.clone();
@@ -18743,9 +18743,10 @@ mod tests {
     /// both, so choosing between them shows the difference in any interface language (seen in English with 1be77a5).
     #[test]
     fn the_hand_sample_shows_chinese_in_either_hand() {
-        use alcyo_board::glyphs::{Glyphs, HanziSource, Writing};
+        use alcyo_board::glyphs::{Glyphs, Hand, HanziSource, Writing};
         let words = |shouji: bool| {
-            let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { shouji, mono: false })).unwrap();
+            let chinese = if shouji { Hand::Shouji } else { Hand::Standard };
+            let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { chinese, ..Writing::default() })).unwrap();
             super::sample_words(&mut glyphs)
         };
         let (standard, shouji) = (words(false), words(true));

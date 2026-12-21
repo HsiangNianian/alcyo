@@ -6,7 +6,7 @@ use crate::glyphs::{Glyphs, Pt, Stroke};
 use crate::graph::{Annotation, Graph, Kind, Node};
 use crate::icons;
 use crate::pen::{
-    around, arrow, circle_mark, hand, ink, line, marker, place, rough_box, star, strike, Inked, Rng,
+    around, arrow, circle_mark, filled, hand, ink, line, marker, place, place_whole, rough_box, star, strike, Inked, Rng,
 };
 use crate::spans::{rotate_point, SpanBox};
 
@@ -80,11 +80,23 @@ pub struct Line {
     /// Drawn by a hand on the board rather than written by the app's pen: kept exactly as it was drawn
     /// (`crate::pen::hand`), and put down at once rather than written out again.
     pub hand: bool,
+    /// A font's character (crate::hands): `points` is its outline, closed, filled as it is (`crate::pen::filled`).
+    pub filled: bool,
+}
+
+/// What the writer puts down: a line for the pen at a weight (times the pen's width), or a font's character, its
+/// outline filled.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Nib {
+    Pen(f32),
+    Fill,
 }
 
 impl Line {
     pub fn inked(&self, r: &mut Rng) -> Inked {
-        if self.hand {
+        if self.filled {
+            filled(&self.points, self.width)
+        } else if self.hand {
             hand(&self.points, self.width, self.flat)
         } else if self.flat {
             marker(&self.points, self.width, self.wobble, r)
@@ -113,7 +125,7 @@ fn length(s: &Stroke) -> f32 {
 pub fn handwriting(glyphs: &mut Glyphs, text: &str, x: f32, y: f32, size: f32, seed: &str) -> Vec<Line> {
     let mut canvas = Canvas { glyphs, pieces: vec![] };
     let shapes = canvas.write(text, x, y, size, seed);
-    canvas.add(seed.to_string(), INK, 1.0, false, shapes, pen_for(size));
+    canvas.add_written(seed.to_string(), INK, 1.0, false, shapes, pen_for(size));
     canvas.pieces.pop().map(|p| p.lines).unwrap_or_default()
 }
 
@@ -481,6 +493,11 @@ impl Canvas<'_> {
         shapes: Vec<(Vec<Pt>, f32)>,
         size: f32,
     ) {
+        self.add_written(key, rgb, opacity, under, shapes.into_iter().map(|(points, weight)| (points, Nib::Pen(weight))).collect(), size);
+    }
+
+    /// [`add`](Self::add) for what the writer put down, a font's characters among it.
+    fn add_written(&mut self, key: String, rgb: u32, opacity: f32, under: bool, shapes: Vec<(Vec<Pt>, Nib)>, size: f32) {
         // White paper and black ink: whatever the board writes by itself is black. Its shapes (rings,
         // underlines, strikes, stars, arrows, boxes) say what the colours said; struck words stay faded.
         let (rgb, opacity) = if self.glyphs.mono() { (MONO_INK, if opacity < 0.6 { opacity } else { 1.0 }) } else { (rgb, opacity) };
@@ -492,13 +509,9 @@ impl Canvas<'_> {
         let messy = self.glyphs.messy();
         let lines: Vec<Line> = shapes
             .into_iter()
-            .map(|(points, weight)| Line {
-                points,
-                width: size * weight,
-                wobble: size * (0.12 + 0.5 * messy),
-                style,
-                flat: false,
-                hand: false,
+            .map(|(points, nib)| match nib {
+                Nib::Pen(weight) => Line { points, width: size * weight, wobble: size * (0.12 + 0.5 * messy), style, flat: false, hand: false, filled: false },
+                Nib::Fill => Line { points, width: size * WEIGHT, wobble: 0.0, style, flat: false, hand: false, filled: true },
             })
             .collect();
         // The position is in the key: ink that has to move is redrawn in its new place.
@@ -556,7 +569,7 @@ impl Canvas<'_> {
             self.pieces.push(Piece {
                 key: format!("{key}@{:.0},{:.0}", at[0], at[1]),
                 seed: key,
-                lines: vec![Line { points, width, wobble: width * 0.25, style, flat: false, hand: false }],
+                lines: vec![Line { points, width, wobble: width * 0.25, style, flat: false, hand: false, filled: false }],
             });
             return;
         }
@@ -579,6 +592,7 @@ impl Canvas<'_> {
             style,
             flat: true,
             hand: false,
+            filled: false,
         }];
         self.pieces.push(Piece {
             key: format!("{key}@{:.0},{:.0}", at[0], at[1]),
@@ -587,14 +601,14 @@ impl Canvas<'_> {
         });
     }
 
-    /// A line of text in the hand's strokes, each with its weight.
-    fn write(&mut self, text: &str, x: f32, y: f32, size: f32, seed: &str) -> Vec<(Vec<Pt>, f32)> {
+    /// A line of text in the hand's strokes, each with its weight, or a font's characters to fill.
+    fn write(&mut self, text: &str, x: f32, y: f32, size: f32, seed: &str) -> Vec<(Vec<Pt>, Nib)> {
         self.write_noting(text, x, y, size, seed, None)
     }
 
     /// As `write`, and when asked, noting where the pen is before each character and after the last, as it really
     /// went (a character it has no strokes for still moves it on), so what is drawn over a stretch is there.
-    fn write_noting(&mut self, text: &str, x: f32, y: f32, size: f32, seed: &str, mut at: Option<&mut Vec<f32>>) -> Vec<(Vec<Pt>, f32)> {
+    fn write_noting(&mut self, text: &str, x: f32, y: f32, size: f32, seed: &str, mut at: Option<&mut Vec<f32>>) -> Vec<(Vec<Pt>, Nib)> {
         let messy = self.glyphs.messy();
         let mut r = Rng::new(seed);
         let mut out = vec![];
@@ -606,8 +620,8 @@ impl Canvas<'_> {
                 at.push(cx);
             }
             // A hurried hand joins small letters up; capitals stay printed, as in most hands, and are read
-            // more easily on a board.
-            let script = messy >= CURSIVE_AT && ch.is_ascii_lowercase();
+            // more easily on a board. Not in a font chosen for them: it is written as it is.
+            let script = messy >= CURSIVE_AT && ch.is_ascii_lowercase() && self.glyphs.latin_face().is_none();
             let glyph = if script { self.glyphs.cursive(ch) } else { self.glyphs.get(ch) };
             let Some(g) = glyph else {
                 cx += size * 0.6;
@@ -620,15 +634,22 @@ impl Canvas<'_> {
             // shaken as hard as a Chinese character, 니 stops being read.
             let korean = matches!(ch as u32, 0x3131..=0x318E | 0xAC00..=0xD7A3);
             let shaken = if script || korean { messy * 0.5 } else if g.latin { messy * 0.2 } else { messy };
+            // A font's character is placed whole, and is nothing a thread or a joined-up letter runs to or from.
+            if g.filled {
+                out.extend(place_whole(&g.strokes, cx, y, size, &mut r, shaken).into_iter().map(|outline| (outline, Nib::Fill)));
+                joins = None;
+                cx += g.advance * size * (0.96 - 0.1 * messy + r.next() * (0.08 + 0.22 * messy)) + size * 0.04;
+                continue;
+            }
             let placed = place(&g.strokes, cx, y, size, &mut r, shaken);
             if let (Some(end), Some(start)) = (joins, placed.first().and_then(|s| s.first())) {
                 if dist(end, *start) < size * 0.7 {
-                    out.push((vec![end, *start], CURSIVE_WEIGHT));
+                    out.push((vec![end, *start], Nib::Pen(CURSIVE_WEIGHT)));
                 }
             }
             let han = matches!(ch as u32, 0x3400..=0x9FFF);
             for (i, s) in placed.iter().enumerate() {
-                out.push((s.clone(), if script { CURSIVE_WEIGHT } else if g.latin { ENGLISH_WEIGHT } else { WEIGHT }));
+                out.push((s.clone(), Nib::Pen(if script { CURSIVE_WEIGHT } else if g.latin { ENGLISH_WEIGHT } else { WEIGHT })));
                 // A quick hand carries the pen from one stroke's end to the next stroke's start with a
                 // fine thread, more often the messier it is.
                 let Some(next) = placed.get(i + 1) else { continue };
@@ -636,7 +657,7 @@ impl Canvas<'_> {
                     let (a, b) = (s[s.len() - 1], next[0]);
                     if dist(a, b) < size * 0.4 {
                         let mid = [(a[0] + b[0]) / 2.0 + (r.next() - 0.5) * size * 0.1, (a[1] + b[1]) / 2.0];
-                        out.push((vec![a, mid, b], THREAD_WEIGHT));
+                        out.push((vec![a, mid, b], Nib::Pen(THREAD_WEIGHT)));
                     }
                 }
             }
@@ -679,7 +700,7 @@ impl Canvas<'_> {
         let drawn_over = n.filter(|n| n.kind == Kind::Formula).and_then(|n| crate::formula::parse(&n.label)).filter(|m| !m.spans.is_empty());
         let mut pen_at = drawn_over.as_ref().map(|_| Vec::with_capacity(s.chars().count() + 1));
         let shapes = self.write_noting(s, x, y, size, &key, pen_at.as_mut());
-        self.add(key.clone(), rgb, opacity, false, shapes, pen_for(size));
+        self.add_written(key.clone(), rgb, opacity, false, shapes, pen_for(size));
         let Some(n) = n else { return };
         if let (Some(m), Some(pen_at)) = (drawn_over, pen_at) {
             let at = s.find(&m.text).unwrap_or(s.len());
@@ -1032,7 +1053,7 @@ impl Canvas<'_> {
             self.icon(format!("{}|icon|{icon}", row.id), icon, x - 2.0, y + (size - s) / 2.0 + 1.0, s, rgb, alpha(n));
         } else if !row.prefix.is_empty() {
             let shapes = self.write(&row.prefix, x, y, size, &format!("{}pre", row.id));
-            self.add(
+            self.add_written(
                 format!("{}|pre|{}", row.id, row.prefix),
                 rgb,
                 alpha(n),
@@ -1350,7 +1371,7 @@ pub fn compose(g: &Graph, l: &Layout, glyphs: &mut Glyphs) -> (Vec<Piece>, Vec<S
             // piece as before, though it starts where it did.
             key: format!("{key}@{:.0},{:.0}-{:.0},{:.0}#{}", at[0], at[1], end[0], end[1], points.len()),
             seed: key,
-            lines: vec![Line { points, width, wobble: 0.0, style: Style { rgb, alpha, under: flat }, flat, hand: true }],
+            lines: vec![Line { points, width, wobble: 0.0, style: Style { rgb, alpha, under: flat }, flat, hand: true, filled: false }],
         });
     }
 
@@ -1691,7 +1712,7 @@ mod tests {
         let laid = crate::board_layout::StableLayout::default().layout(&g, &mut crate::sugiyama::first_diagram);
         let mut glyphs = Glyphs::load(crate::glyphs::HanziSource::Directory(Default::default())).unwrap();
         let (colour, _) = compose(&g, &laid, &mut glyphs);
-        glyphs.set_writing(crate::glyphs::Writing { shouji: false, mono: true });
+        glyphs.set_writing(crate::glyphs::Writing { mono: true, ..crate::glyphs::Writing::default() });
         let (mono, _) = compose(&g, &laid, &mut glyphs);
         let hand = |pieces: &[Piece]| pieces.iter().flat_map(|p| &p.lines).filter(|l| l.hand).map(|l| (l.style.rgb, l.style.alpha, l.style.under, l.flat, l.points.clone())).collect::<Vec<_>>();
         assert_eq!(hand(&mono).len(), 3);
@@ -1776,6 +1797,53 @@ mod tests {
         assert!(thin(&handwriting(&mut glyphs, "之之之", 0.0, 0.0, 40.0, "z")) > 0);
     }
 
+    /// A font's character is put down as one filled outline, whole: its counter kept (口 is a ring inside a ring), all
+    /// of it tilted and moved together however messy the hand, and no thread or joined-up letter run to or from any
+    /// point of it; the letters beside it are written as before. Written out, it is there whole once begun.
+    #[test]
+    fn a_font_s_character_is_one_filled_outline_placed_whole_and_never_threaded() {
+        let mut glyphs = checkout_glyphs();
+        let kou: Stroke = crate::hands::joined(&[
+            vec![[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]],
+            vec![[0.3, 0.3], [0.3, 0.7], [0.7, 0.7], [0.7, 0.3]],
+        ]);
+        glyphs.add_filled('口', kou.clone());
+        let plain = handwriting(&mut glyphs, "ab", 0.0, 0.0, 40.0, "w").len();
+        for messy in [0.0, 1.0] {
+            glyphs.set_messy(messy);
+            let lines = handwriting(&mut glyphs, "口口口", 0.0, 0.0, 40.0, "w");
+            assert_eq!(lines.len(), 3, "one outline a character, no threads, at {messy}");
+            for l in &lines {
+                assert!(l.filled && !l.hand && !l.flat);
+                assert_eq!(l.points.len(), kou.len(), "every point of the outline, none added");
+                assert_eq!(l.points.first(), l.points.last());
+                // Moved, turned, leant and sized as one: the outer ring's sides along x, and the counter's (half as
+                // long), are still the same, and still half, wherever in it they are.
+                let d = |i: usize, j: usize| [l.points[j][0] - l.points[i][0], l.points[j][1] - l.points[i][1]];
+                let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3;
+                assert!(near(d(0, 1), d(3, 2)), "at {messy}");
+                assert!(near(d(6, 7), d(5, 8)), "at {messy}");
+                assert!(near(d(0, 1), [d(6, 7)[0] * 2.0, d(6, 7)[1] * 2.0]), "at {messy}");
+                let inked = l.inked(&mut Rng::new("x"));
+                assert!(inked.filled && inked.along().is_empty());
+                assert_eq!(crate::pen::outline(&inked, 1.0), l.points);
+                assert_eq!(crate::pen::outline(&inked, 0.2), l.points, "whole once begun");
+                assert!(crate::pen::outline(&inked, 0.0).is_empty(), "and nothing before");
+            }
+            // English beside it is written as before, and joined up only within its own words.
+            glyphs.set_messy(if messy > 0.0 { 0.8 } else { 0.0 });
+            let mixed = handwriting(&mut glyphs, "ab口ab", 0.0, 0.0, 40.0, "w");
+            assert_eq!(mixed.iter().filter(|l| l.filled).count(), 1);
+            for l in mixed.iter().filter(|l| !l.filled) {
+                for p in &l.points {
+                    assert!(!mixed.iter().filter(|f| f.filled).any(|f| f.points.contains(p)), "nothing runs to the outline");
+                }
+            }
+            glyphs.set_messy(0.0);
+            assert!(handwriting(&mut glyphs, "ab", 0.0, 0.0, 40.0, "w").len() == plain);
+        }
+    }
+
     #[test]
     fn a_label_finds_room_beside_a_slanting_line() {
         let route = [[0.0, 0.0], [300.0, 200.0]];
@@ -1801,6 +1869,7 @@ mod tests {
                 },
                 flat: false,
                 hand: false,
+                filled: false,
             }],
         };
         let boxes = ink_boxes(&[
