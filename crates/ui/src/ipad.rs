@@ -729,8 +729,8 @@ impl Workbench {
     }
 
     /// A transcript card floating low on a wide or upright board: what the board's insets leave to it
-    /// (`ipad_panel_room`), and the welcome keeps clear of.
-    fn ipad_floating_panel(&self, f: &Frame) -> Option<rail::Rect> {
+    /// (`ipad_panel_room`), and the welcome and the board fitted keep clear of.
+    pub(super) fn ipad_floating_panel(&self, f: &Frame) -> Option<rail::Rect> {
         if matches!(f.mode, Mode::Compact { .. }) {
             return None;
         }

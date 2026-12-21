@@ -845,6 +845,51 @@ struct Rebuilt {
     ms: u128,
 }
 
+/// The board `e` fitted whole between `insets` on a canvas `size` wide and high, with 60 points round it, never above
+/// actual size. When it would run under `card`, a card floating low over the board (x, y, width, height: the iPad's
+/// transcript, out), it is fitted above the card or beside it, whichever shows it larger, above when the same: moved
+/// rather than made smaller where that is room enough. 744 x 1133 upright with the transcript out at the bottom right
+/// had the ends of a board's lines under it.
+fn fit_view(size: (f32, f32), insets: [f32; 4], e: &BoardBounds, card: Option<[f32; 4]>) -> View {
+    let between = |[left, top, right, bottom]: [f32; 4]| {
+        let (free_w, free_h) = ((size.0 - left - right).max(1.0), (size.1 - top - bottom).max(1.0));
+        let bw = (e.x1 - e.x0) as f32 + 120.0;
+        let bh = (e.y1 - e.y0) as f32 + 120.0;
+        let k = (free_w / bw).min(free_h / bh).min(1.0);
+        View { k, x: (e.x0 + e.x1) as f32 / 2.0 - (left + free_w / 2.0) / k, y: (e.y0 + e.y1) as f32 / 2.0 - (top + free_h / 2.0) / k }
+    };
+    let whole = between(insets);
+    let Some([cx, cy, cw, _]) = card.filter(|_| under_card(whole, e, card)) else { return whole };
+    let [left, top, right, bottom] = insets;
+    let above = between([left, top, right, bottom.max(size.1 - cy + BOARD_MARGIN)]);
+    let beside = if cx + cw / 2.0 >= size.0 / 2.0 {
+        between([left, top, right.max(size.0 - cx + BOARD_MARGIN), bottom])
+    } else {
+        between([left.max(cx + cw + BOARD_MARGIN), top, right, bottom])
+    };
+    if beside.k > above.k { beside } else { above }
+}
+
+/// Whether the board's ink `e`, seen at `view`, runs under `card` (x, y, width and height on the canvas).
+fn under_card(view: View, e: &BoardBounds, card: Option<[f32; 4]>) -> bool {
+    let Some([cx, cy, cw, ch]) = card else { return false };
+    let (x0, y0) = ((e.x0 as f32 - view.x) * view.k, (e.y0 as f32 - view.y) * view.k);
+    let (x1, y1) = ((e.x1 as f32 - view.x) * view.k, (e.y1 as f32 - view.y) * view.k);
+    x1 > cx && x0 < cx + cw && y1 > cy && y0 < cy + ch
+}
+
+/// Whether the board `next` still shows whole at `view` on a canvas `size` wide and high: between `insets`, and clear
+/// of `card` as the board fitted is ([`fit_view`]). A board grown from three lines to five at 744 x 1133, the
+/// transcript out at the bottom right, kept its view with the new lines under the card.
+fn keeps(view: View, next: &BoardBounds, size: (f32, f32), insets: [f32; 4], card: Option<[f32; 4]>) -> bool {
+    let [left, top, right, bottom] = insets;
+    next.x0 as f32 >= view.x + left / view.k
+        && next.y0 as f32 >= view.y + top / view.k
+        && next.x1 as f32 <= view.x + (size.0 - right) / view.k
+        && next.y1 as f32 <= view.y + (size.1 - bottom) / view.k
+        && !under_card(view, next, card)
+}
+
 /// Everything the canvas needs while painting. Finished strokes live in textures.
 /// What a board was laid out for besides the board itself: the canvas, the controls over it, and whether the user
 /// was reading somewhere or drawing by hand (both keep it from being packed or tidied).
@@ -936,6 +981,9 @@ struct Ink {
     /// What floats over each side of the canvas, as left, top, right and bottom. The whole board fits
     /// between them, while the board still runs on underneath.
     insets: [f32; 4],
+    /// A card floating low over the board between them (the iPad's transcript, out), as x, y, width and height: the
+    /// board fitted is kept clear of it ([`fit_view`]).
+    clear_of: Option<[f32; 4]>,
     dpr: f32,
     zoomed_at: Instant,
     /// When the user last moved or zoomed the view by hand. Reading holds the view only for a while after.
@@ -2046,20 +2094,15 @@ impl Ink {
 
     /// Fit everything: never above actual size, so a small board is not blown up.
     fn fit(&self) -> View {
-        let [left, top, right, bottom] = self.insets;
-        let (w, h) = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
-        let (free_w, free_h) = ((w - left - right).max(1.0), (h - top - bottom).max(1.0));
-        let e = &self.extent;
-        let bw = (e.x1 - e.x0) as f32 + 120.0;
-        let bh = (e.y1 - e.y0) as f32 + 120.0;
-        let k = (free_w / bw).min(free_h / bh).min(1.0);
-        View { k, x: (e.x0 + e.x1) as f32 / 2.0 - (left + free_w / 2.0) / k, y: (e.y0 + e.y1) as f32 / 2.0 - (top + free_h / 2.0) / k }
+        fit_view((f32::from(self.canvas.size.width), f32::from(self.canvas.size.height)), self.insets, &self.extent, self.clear_of)
     }
 
-    /// The controls float somewhere new: unless the user chose the view, fit the board between them.
-    fn set_insets(&mut self, insets: [f32; 4]) {
-        if self.insets != insets {
+    /// The controls float somewhere new: unless the user chose the view, fit the board between them (and clear of
+    /// `clear_of`, a card floating low over it).
+    fn set_insets(&mut self, insets: [f32; 4], clear_of: Option<[f32; 4]>) {
+        if self.insets != insets || self.clear_of != clear_of {
             self.insets = insets;
+            self.clear_of = clear_of;
             // A long board read where the talk is stays there; otherwise the board is fitted between the controls again.
             let reading_long = self.view.is_some_and(|v| v.k >= READABLE_ZOOM) && self.auto_reads() && self.fit().k < READABLE_ZOOM;
             if !self.reading && !reading_long {
@@ -2112,13 +2155,8 @@ impl Ink {
             self.view = Some(cur);
             return;
         }
-        let (w, h) = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
-        let [left, top, right, bottom] = self.insets;
-        let inside = self.extent.x1 > self.extent.x0
-            && next.x0 as f32 >= cur.x + left / cur.k
-            && next.y0 as f32 >= cur.y + top / cur.k
-            && next.x1 as f32 <= cur.x + (w - right) / cur.k
-            && next.y1 as f32 <= cur.y + (h - bottom) / cur.k;
+        let size = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
+        let inside = self.extent.x1 > self.extent.x0 && keeps(cur, next, size, self.insets, self.clear_of);
         // Someone looking around keeps their view while what is new shows in it, or while they are still
         // moving about; after that, new ink out of sight brings the view back to follow the talk.
         if self.reading {
@@ -13750,7 +13788,8 @@ impl Workbench {
         // On the iPad the board fills the screen, and what floats over it is set out in ipad.rs.
         let ipad = crate::platform::ipad_layout();
         let insets = if ipad { self.ipad_insets(window) } else { [BOARD_MARGIN, BOARD_MARGIN + 16.0, BOARD_MARGIN, BOARD_MARGIN + TOOLS_H + TOOLS_GAP] };
-        self.ink.borrow_mut().set_insets(insets);
+        let clear_of = if ipad { self.ipad_floating_panel(&ipad::Frame::of(window)).map(|r| [r.x, r.y, r.w, r.h]) } else { None };
+        self.ink.borrow_mut().set_insets(insets, clear_of);
         let recording = self.pipeline.listening();
         let recorded = self.recorded();
         // Whether what was said has reached the board: the question to answer at a glance.
@@ -17022,6 +17061,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 formulas: vec![],
                 ink_boxes: vec![],
                 insets: [0.0; 4],
+                clear_of: None,
                 trace: None,
                 glow: None,
                 selected: None,
@@ -19653,6 +19693,44 @@ mod tests {
         let v = latest_view(true, 0.19, newest_area(&g, &targets).as_ref(), free).unwrap();
         assert_eq!(v.k, READING_ZOOM);
         assert!(shows(v, free, [0.0, 4040.0, 200.0, 4064.0]), "{v:?}");
+    }
+
+    /// 744 x 1133 upright, the transcript out as a card at the bottom right, over the board's lower right. A board that
+    /// would run under it is fitted above it, at the same size where that is room enough (moved, not made smaller),
+    /// beside it where that shows it larger (1376 x 1032), and as before where it is clear of it or there is no card.
+    /// Grown from three lines to five, it is not kept where it was with the new lines under the card.
+    #[test]
+    fn the_board_is_fitted_and_followed_clear_of_a_card_floating_low_over_it() {
+        use super::{fit_view, keeps, under_card, BoardBounds};
+        let b = |x1: f64, y1: f64| BoardBounds { x0: 0.0, y0: 0.0, x1, y1 };
+        let (upright, insets) = ((744.0, 1133.0), [44.0, 120.0, 44.0, 140.0]);
+        let card = Some([384.0, 640.0, 344.0, 420.0]);
+
+        let five = b(600.0, 400.0);
+        let whole = fit_view(upright, insets, &five, None);
+        assert!(under_card(whole, &five, card), "fitted as before, its lines run under the card: {whole:?}");
+        let clear = fit_view(upright, insets, &five, card);
+        assert_eq!(clear.k, whole.k, "moved up, not made smaller");
+        assert!(!under_card(clear, &five, card) && keeps(clear, &five, upright, insets, card), "{clear:?}");
+        assert!((five.x1 as f32 - clear.x) * clear.k <= 744.0 - 44.0, "the ends of its lines still on the screen");
+
+        let small = b(200.0, 100.0);
+        assert_eq!(fit_view(upright, insets, &small, card), fit_view(upright, insets, &small, None), "clear of it already");
+        assert_eq!(fit_view(upright, insets, &five, Some([384.0, 1000.0, 344.0, 100.0])), whole, "a card below the board");
+
+        let (wide, wide_insets, side_card) = ((1376.0, 1032.0), [40.0, 110.0, 40.0, 130.0], Some([976.0, 560.0, 380.0, 440.0]));
+        let big = b(1000.0, 800.0);
+        let beside = fit_view(wide, wide_insets, &big, side_card);
+        assert!((big.x1 as f32 - beside.x) * beside.k <= 976.0 && beside.k > 0.8, "beside it, larger than above: {beside:?}");
+
+        // Three lines, then five: the view of three, between the insets as before, keeps four edges but not the card.
+        let three = b(600.0, 160.0);
+        let was = fit_view(upright, insets, &three, card);
+        assert_eq!(was, fit_view(upright, insets, &three, None), "three lines are clear of the card, fitted as before");
+        assert!(keeps(was, &three, upright, insets, card), "{was:?}");
+        let grown = b(600.0, 400.0);
+        assert!(keeps(was, &grown, upright, insets, None), "inside the insets, as follow had it");
+        assert!(!keeps(was, &grown, upright, insets, card), "but under the card: fitted again, clear of it");
     }
 
     /// The tester's 12-minute meeting (79 nodes): opened whole, then a middle node reworded and, separately, the first
