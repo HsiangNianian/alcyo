@@ -9613,12 +9613,17 @@ impl Workbench {
             None => ink.open(&self.live.graph, &self.live.memory),
             Some(replay) => {
                 let (board, count) = alcyo_board::steps::board_at(&replay.timeline, replay.player.at);
-                let own: Vec<serde_json::Value> = replay.timeline.iter().filter(|(b, _)| *b == board).map(|(_, s)| s.clone()).collect();
-                let graph = replay_to(&own, count);
                 let kept = replay.kept.get(board).map_or(serde_json::Value::Null, StableLayout::snapshot);
-                ink.open(replay.hand.as_ref().map_or(&graph, |h| &h.play.settled), &kept);
-                if let Some(hand) = &replay.hand {
-                    ink.show_hand(Some(&hand.play.frame(hand.ms.max(0.0))));
+                match &replay.hand {
+                    Some(hand) => {
+                        ink.open(&hand.play.settled, &kept);
+                        ink.show_hand(Some(&hand.play.frame(hand.ms.max(0.0))));
+                    }
+                    None => {
+                        // As `replay_to` over the board's own steps, read where they lie rather than copied out.
+                        let graph = replay.timeline.iter().filter(|(b, _)| *b == board).take(count).fold(Graph::default(), |g, (_, step)| alcyo_board::steps::apply_step(&g, step));
+                        ink.open(&graph, &kept);
+                    }
                 }
             }
         }
