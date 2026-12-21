@@ -1669,7 +1669,8 @@ mod tests {
     /// White paper and black ink: everything the board writes by itself is black, a highlight is a line under
     /// the words rather than colour over them, and what a hand drew keeps its own colour and highlighter.
     /// A box and a revision are drawn where the shown words are written, by the board's hand; a formula it does not
-    /// read is written as typed with nothing over it. (Latin and digits, as these tests have no Chinese strokes.)
+    /// read is written as typed with nothing over it. (These tests have no Chinese strokes: with the fonts built in,
+    /// 合计 and 元 are written in one of them, filled, beside the box; without, they are not written.)
     #[test]
     fn a_handwritten_formula_is_written_with_its_box_and_its_revision() {
         let mut g = Graph::default();
@@ -1682,11 +1683,18 @@ mod tests {
         // A piece's key ends with where it is ("@x,y", so moved ink is drawn again); its seed is the key as made.
         // Each must have real strokes: the digits and Latin letters these tests can write.
         let piece = |seed: String| pieces.iter().find(|p| p.seed == seed && p.lines.iter().any(|l| l.points.len() >= 2)).unwrap_or_else(|| panic!("{seed}"));
-        let span = |p: &Piece| p.lines.iter().flat_map(|l| &l.points).fold((f32::MAX, f32::MIN), |(lo, hi), q| (lo.min(q[0]), hi.max(q[0])));
+        let span_of = |lines: &mut dyn Iterator<Item = &Line>| lines.flat_map(|l| &l.points).fold((f32::MAX, f32::MIN), |(lo, hi), q| (lo.min(q[0]), hi.max(q[0])));
+        let span = |p: &Piece| span_of(&mut p.lines.iter());
         let (words, boxed) = (piece(format!("{sum}|合计  160  元")), piece(format!("{sum}|合计  160  元|f7")));
         assert_eq!(boxed.lines.len(), 4, "the box's four sides");
-        let (w, b) = (span(words), span(boxed));
-        assert!(b.0 < w.0 && b.1 > w.1, "the box round 160: {b:?} round {w:?}");
+        // 160 in pen strokes; 合计 and 元, where written, each a filled outline.
+        let b = span(boxed);
+        let digits = span_of(&mut words.lines.iter().filter(|l| !l.filled));
+        assert!(b.0 < digits.0 && b.1 > digits.1, "the box round 160: {b:?} round {digits:?}");
+        for l in words.lines.iter().filter(|l| l.filled) {
+            let c = span_of(&mut std::iter::once(l));
+            assert!(c.1 <= b.0 || c.0 >= b.1, "and round nothing else: {c:?} beside {b:?}");
+        }
         let (words, struck) = (piece(format!("{moved}|Gate A Gate B")), piece(format!("{moved}|Gate A Gate B|f0")));
         let (w, x) = (span(words), span(struck));
         assert!(x.0 <= w.0 + 4.0 && x.1 < w.0 + (w.1 - w.0) * 0.6, "the old words struck, not the new: {x:?} over {w:?}");
