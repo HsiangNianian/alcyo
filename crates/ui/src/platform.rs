@@ -82,74 +82,70 @@ pub fn keyboard_guide(window: &gpui_kit::Window) -> Option<f32> {
     }
 }
 
-/// The on-screen keyboard's showing and hiding, followed for one window from UIKit's notifications while this is
-/// kept; dropped, the window is no longer followed. Once hidden, iPadOS 26.5 still sends frames of a keyboard that is
-/// not there (the iPad mini across: twice, with no animation, 185 on the screen after it was put away, the layout
-/// guide at 71): only being shown again brings the keyboard back.
+/// Whether the docked keyboard, just hidden (UIKeyboardDidHide), was put away by the person with the field still
+/// taking the keys, so GPUI should be told as if it had dismissed it itself: the app active (not leaving for another
+/// app or the background, which hide the keyboard to bring it back), the window's text input still first responder
+/// (not one the app resigned, or a field that let go), and the keyboard's end frame at or below the view's bottom (gone
+/// down, not undocked to float over it).
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub fn keyboard_put_away(active: bool, input_first_responder: bool, end_top: f32, view_bottom: f32) -> bool {
+    active && input_first_responder && end_top >= view_bottom
+}
+
+/// The keyboard put away by the person, followed for one window from UIKit's notifications while this is kept;
+/// dropped, the window is no longer followed. On iPadOS 26.5 the keyboard's hide key hides the docked keyboard but
+/// leaves GPUI's text input view first responder: 32 ms later UIKit shows a keyboard of 185 points, with no animation,
+/// that is not there, the panel stays raised over it, and a tap on the field asks a first responder to become one
+/// again, which does nothing. Told that the keyboard was dismissed, GPUI lets the field's input go without moving its
+/// focus or text, and the next tap on the field brings the keyboard back ([`keyboard_put_away`]).
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 pub struct KeyboardWatch {
     #[cfg(target_os = "ios")]
-    handle: gpui_kit::AnyWindowHandle,
-    #[cfg(target_os = "ios")]
-    observers: Vec<objc2::rc::Retained<objc2::runtime::AnyObject>>,
+    observer: Option<objc2::rc::Retained<objc2::runtime::AnyObject>>,
 }
 
-#[cfg(target_os = "ios")]
-thread_local! {
-    /// Each window followed, and whether its keyboard was last shown (true) or hidden (false), until it is first
-    /// either.
-    static KEYBOARD_UP: std::cell::RefCell<Vec<(gpui_kit::AnyWindowHandle, Option<bool>)>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// The window's keyboard followed from now on, on the iPad; `None` elsewhere, or where it already is.
-pub fn watch_keyboard(window: &gpui_kit::Window) -> Option<KeyboardWatch> {
+/// The window's keyboard followed from now on, on the iPad; `None` elsewhere.
+pub fn watch_keyboard(window: &gpui_kit::Window, cx: &gpui_kit::App) -> Option<KeyboardWatch> {
     #[cfg(target_os = "ios")]
     {
-        use objc2::rc::Retained;
+        use gpui_kit::AppContext as _;
+        use objc2::rc::{Retained, Weak};
         use objc2::runtime::AnyObject;
         use objc2::{class, msg_send};
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
         let handle = window.window_handle();
-        if KEYBOARD_UP.with_borrow(|up| up.iter().any(|(w, _)| *w == handle)) {
+        // Spelled out: Window's own `window_handle` is GPUI's handle, not the raw one.
+        let Some(RawWindowHandle::UiKit(raw)) = HasWindowHandle::window_handle(window).ok().map(|h| h.as_raw()) else {
             return None;
-        }
-        KEYBOARD_UP.with_borrow_mut(|up| up.push((handle, None)));
-        let mut observers = vec![];
-        for (name, shown) in [("UIKeyboardWillShowNotification", true), ("UIKeyboardWillHideNotification", false)] {
-            let block = block2::RcBlock::new(move |_: std::ptr::NonNull<AnyObject>| {
-                KEYBOARD_UP.with_borrow_mut(|up| {
-                    if let Some((_, up)) = up.iter_mut().find(|(w, _)| *w == handle) {
-                        *up = Some(shown);
-                    }
-                });
-            });
-            let name = std::ffi::CString::new(name).unwrap_or_default();
-            // SAFETY: on the main thread, as the window is drawn; the centre keeps its own copy of the block.
-            let observer: Option<Retained<AnyObject>> = unsafe {
-                let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
-                let name: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: name.as_ptr()];
-                msg_send![center, addObserverForName: name, object: std::ptr::null_mut::<AnyObject>(), queue: std::ptr::null_mut::<AnyObject>(), usingBlock: &*block]
-            };
-            observers.extend(observer);
-        }
-        Some(KeyboardWatch { handle, observers })
+        };
+        // SAFETY: GPUI's window handle on the iPad is its UIView, alive while the window is.
+        let view = unsafe { Retained::retain(raw.ui_view.as_ptr().cast::<objc2_ui_kit::UIView>()) }?;
+        // Held weakly: this outlives no window.
+        let view = Weak::from_retained(&view);
+        let cx = cx.to_async();
+        let block = block2::RcBlock::new(move |posted: std::ptr::NonNull<AnyObject>| {
+            let Some(view) = view.load() else { return };
+            // SAFETY: posted on the main thread, as UIKit posts the keyboard's notifications.
+            if unsafe { keyboard::put_away(&view, posted) } {
+                // Told after, not now: the notification can come while the app is being updated.
+                cx.spawn(async move |cx| {
+                    let _ = cx.update_window(handle, |_, window, _| window.dismiss_virtual_keyboard());
+                })
+                .detach();
+            }
+        });
+        let name = std::ffi::CString::new("UIKeyboardDidHideNotification").unwrap_or_default();
+        // SAFETY: on the main thread, as the window is drawn; the centre keeps its own copy of the block.
+        let observer: Option<Retained<AnyObject>> = unsafe {
+            let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+            let name: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: name.as_ptr()];
+            msg_send![center, addObserverForName: name, object: std::ptr::null_mut::<AnyObject>(), queue: std::ptr::null_mut::<AnyObject>(), usingBlock: &*block]
+        };
+        Some(KeyboardWatch { observer })
     }
     #[cfg(not(target_os = "ios"))]
     {
-        let _ = window;
-        None
-    }
-}
-
-/// Whether the window's keyboard was last shown or hidden, as followed; `None` before either, or where it is not.
-pub fn keyboard_up(window: &gpui_kit::Window) -> Option<bool> {
-    #[cfg(target_os = "ios")]
-    {
-        let handle = window.window_handle();
-        KEYBOARD_UP.with_borrow(|up| up.iter().find(|(w, _)| *w == handle).and_then(|(_, up)| *up))
-    }
-    #[cfg(not(target_os = "ios"))]
-    {
-        let _ = window;
+        let _ = (window, cx);
         None
     }
 }
@@ -159,15 +155,71 @@ impl Drop for KeyboardWatch {
     fn drop(&mut self) {
         use objc2::runtime::AnyObject;
         use objc2::{class, msg_send};
-        // SAFETY: on the main thread, where the window that kept it goes; each observer as the centre gave it.
+        let Some(observer) = self.observer.take() else { return };
+        // SAFETY: on the main thread, where the window that kept it goes; the observer as the centre gave it.
         unsafe {
             let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
-            for observer in &self.observers {
-                let _: () = msg_send![center, removeObserver: &**observer];
-            }
+            let _: () = msg_send![center, removeObserver: &*observer];
         }
-        let handle = self.handle;
-        let _ = KEYBOARD_UP.try_with(|up| up.borrow_mut().retain(|(w, _)| *w != handle));
+    }
+}
+
+#[cfg(target_os = "ios")]
+mod keyboard {
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2::{class, msg_send};
+    use objc2_core_foundation::CGRect;
+    use objc2_ui_kit::UIView;
+    use std::ptr::NonNull;
+
+    /// [`super::keyboard_put_away`] for a UIKeyboardDidHide notification `posted` and the window's `view`.
+    ///
+    /// # Safety
+    /// On the main thread, with `posted` a notification UIKit posted.
+    pub(super) unsafe fn put_away(view: &UIView, posted: NonNull<AnyObject>) -> bool {
+        unsafe {
+            let app: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
+            // UIApplicationStateActive.
+            let active = !app.is_null() && {
+                let state: isize = msg_send![app, applicationState];
+                state == 0
+            };
+            // GPUI's text input view is one of the window's view's own subviews.
+            let subviews: *mut AnyObject = msg_send![view, subviews];
+            let count: usize = if subviews.is_null() { 0 } else { msg_send![subviews, count] };
+            let first = (0..count).any(|i| {
+                let sub: *mut AnyObject = msg_send![subviews, objectAtIndex: i];
+                let first: Bool = msg_send![sub, isFirstResponder];
+                first.as_bool()
+            });
+            let Some(end) = end_frame(view, posted) else { return false };
+            let bounds = view.bounds();
+            super::keyboard_put_away(active, first, end.origin.y as f32, (bounds.origin.y + bounds.size.height) as f32)
+        }
+    }
+
+    /// The keyboard's end frame in `view`.
+    unsafe fn end_frame(view: &UIView, posted: NonNull<AnyObject>) -> Option<CGRect> {
+        unsafe {
+            let info: *mut AnyObject = msg_send![posted.as_ptr(), userInfo];
+            if info.is_null() {
+                return None;
+            }
+            let key = std::ffi::CString::new("UIKeyboardFrameEndUserInfoKey").unwrap_or_default();
+            let key: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: key.as_ptr()];
+            let value: *mut AnyObject = msg_send![info, objectForKey: key];
+            if value.is_null() {
+                return None;
+            }
+            let end: CGRect = msg_send![value, CGRectValue];
+            let window: *mut AnyObject = msg_send![view, window];
+            if window.is_null() {
+                return None;
+            }
+            let screen: *mut AnyObject = msg_send![window, screen];
+            let space: *mut AnyObject = msg_send![screen, coordinateSpace];
+            Some(msg_send![view, convertRect: end, fromCoordinateSpace: space])
+        }
     }
 }
 

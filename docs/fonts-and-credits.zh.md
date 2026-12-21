@@ -24,10 +24,10 @@ Noto Sans CJK SC 能显示所有汉字、假名和韩文，字形是简体中文
 
 ## 手写字体
 
-白板写中文时，可以用字体本身的字形，而不只是笔画：在电脑和 iPad 上都在**设置**的**中日韩文字**里选；所选字体收录的假名和韩文也用它书写。新安装默认用志莽行书（行书）；以前选过的「标准」或「手记」保持不变。**字母与数字**可选 Kalam 或 Patrick Hand，没选时用白板自带的字母。
+白板写中文、日文和韩文时，可以用字体本身的字形，而不只是笔画。在电脑或 iPad 上的**设置**里，到**中日韩文字**选字体。字体收录的假名和韩文也用它书写。新安装默认用志莽行书（行书），以前选过的「标准」或「手记」保持不变。在**字母与数字**里，Kalam 或 Patrick Hand 会改写它们收录的拉丁字母和数字，西里尔字母不变。默认用白板自带的字母。
 
 - **怎么书写**：每个字都填充字体原有的轮廓，所以保留笔画粗细，「中」「口」「回」的内部空白也都保留。字逐个整字出现，没有逐笔动画，也不会出现描边或穿过字的辅助线。潦草程度只让整个字一起倾斜、移动。排版不变：中文占一个方格，西文字母和白板自带的字母一样宽。
-- **字体缺字时**：只有缺的那个字改用手记笔画，手记也没有就用标准笔画。手记和标准笔画都缺的汉字，无论选哪种笔迹，都再用霞鹜文楷、再用悠哉整字写出；以上字库都缺的字仍可能留空。
+- **字体缺字时**：只有缺的那个字换写法。汉字依次改用手记笔画、标准笔画，再用霞鹜文楷和悠哉整字写出，无论选哪种笔迹。假名改用内置假名笔画，韩文改用内置的 Xiaolai 韩文笔画。以上都没有的字仍可能留空。
 - **哪里跟随**：屏幕、会议缩略图、PNG、PDF、SVG、网页回放、GIF 和视频都跟随白板。共享只发送白板上写出的字形，不会发送字体文件、它在本机的名称或存放位置。
 - **体积**：六款字体合计约 50 MB，通过 alcyo-board 的 `hands` 特性编入，只有应用开启这个特性。只读取选中的字体，并且只在选中时读一次；霞鹜文楷和悠哉只在第一次遇到各笔迹都缺的字时各读一次。
 - **本机字体**：李国夫手写体、神韵英子楷书、青叶手写体、华阳手写体、云烟体不能随 Alcyo 分发，所以没有内置。如果你有这些字体文件，可以在电脑或 iPad 上用**从本机导入字体…**（或直接选这款字体）导入。只接受这五个确定的文件：先核对文件长度，再读取并核对 SHA-256。字体只保存在 Alcyo 设置文件夹里的 `hands` 文件夹中，仅限本机，诊断报告不会带上它。副本被改动或损坏时会如实显示，并且不再使用，可以重新导入。
@@ -38,10 +38,10 @@ Noto Sans CJK SC 能显示所有汉字、假名和韩文，字形是简体中文
 - 中文笔画数据来自 [hanzi-writer-data](https://github.com/chanind/hanzi-writer-data)，源自 Make Me a Hanzi 和文鼎字体，采用 Arphic Public License，许可证随生成的数据一起分发。
 - 日文假名和补充汉字来自 Ulrich Apel 的 [KanjiVG](https://kanjivg.tagaini.net/)，改为中心线后以 [CC BY-SA 3.0](../assets/licenses/kanjivg-CC-BY-SA-3.0.txt) 分发。
 - 默认的英文、带调拉丁字母、希腊字母、西里尔字母和数学符号笔画源自 Excalifont，采用 [SIL OFL](../assets/licenses/handwritten-OFL.txt)；另有部分数学符号来自内置的 Cascadia Code 字体，见其[附带许可](../assets/licenses/handwritten-cascadia.txt)。
-- 「手记」（Shouji）是在 设置 › 通用 › 中日韩文字 中可选的中文手写，笔画由霞鹜（LXGW，与 Y.Oz）的[悠哉字体](https://github.com/lxgw/yozai-font)改编为中心线，采用 [SIL OFL](../assets/licenses/handwritten-shouji-OFL.txt)，并按许可证对保留字体名的要求另起新名。[scripts/shouji-strokes.py](../scripts/shouji-strokes.py) 曾从字体一次性生成 `assets/glyphs/shouji.pack`；手记仍是这份逐笔书写的独立笔画字库，构建时不会重新生成。悠哉字体本身（同一个文件）也已原样提交（`assets/fonts/hands/yozai.ttf`），作为笔迹之一随应用分发，用于整字书写。它只改它收录的汉字；没收录的字和其他文字都照旧用标准笔画。
+- 「手记」（Shouji）是在 设置 › 通用 › 中日韩文字 中可选的中文手写，笔画由霞鹜（LXGW，与 Y.Oz）的[悠哉字体](https://github.com/lxgw/yozai-font)改编为中心线，采用 [SIL OFL](../assets/licenses/handwritten-shouji-OFL.txt)，并按许可证对保留字体名的要求另起新名。[scripts/shouji-strokes.py](../scripts/shouji-strokes.py) 曾从字体一次性生成 `assets/glyphs/shouji.pack`；手记仍是这份逐笔书写的独立笔画字库，构建时不会重新生成。悠哉字体本身（同一个文件）也已原样提交（`assets/fonts/hands/yozai.ttf`），作为笔迹之一随应用分发，用于整字书写。作为字体，悠哉也能写假名。由它衍生的手记笔画只覆盖汉字。
 - **仓库中「手记」字库的生成方法与核对**：`uv run scripts/shouji-strokes.py <悠哉 Regular.ttf> --all --reference <glyphs.pack> --jobs 1`，字体为悠哉 Regular（SHA-256 `25071998a0fe6a72f54c235e714986d259633e5ff670b1a2b5e264387f3316ac`，脚本只认这一份），参照为已发布安装包中的标准字库（`lib/alcyo/glyphs.pack`，SHA-256 `022a552ff1ad7c7856a66ad96438576bbef215ce40f4044f9ff6a6b84514d977`）。产物 `assets/glyphs/shouji.pack` 收录字体在 U+3400..U+9FFF 中 21,577 字里的 21,572 字（其余 5 字由标准笔画兜底），9,204,608 字节，SHA-256 `a1796176b04a0ac3535e9bbc1a43dafb114f311915cee2b24ab6f21f30173441`。`assets/fonts/hands/yozai.ttf` 就是这份字体文件（SHA-256 相同）。重新生成字库只需 Python 和脚本里写明的包，构建不需要。
 - **「手记」许可在哪里**：[assets/licenses/handwritten-shouji-OFL.txt](../assets/licenses/handwritten-shouji-OFL.txt) 和其他许可一起放进每个安装包：Linux 在 `share/licenses/alcyo/`（安装到 `/usr/share/licenses/alcyo` 或所选前缀下），Mac 应用（Apple 芯片和 Intel 都一样）在 `Alcyo.app/Contents/Resources/alcyo/licenses`，Windows 在安装目录的 `licenses` 文件夹（与 `bin` 并列），iPad 在应用包内。应用包里的文件不好找，iPad 上更是打不开，所以应用里也能看到完整许可：电脑和 iPad 上的**设置 › 通用**，选中手记时笔迹选项下方的**手记 的许可**。
-- 韩文笔画源自霞鹜（LXGW）的 [Xiaolai](https://github.com/lxgw/kose-font)，它又源自 Nozomi Seto 的 SetoFont，采用 [SIL OFL](../assets/licenses/handwritten-xiaolai-OFL.txt)。
+- 韩文笔画源自霞鹜（LXGW）的 [Xiaolai](https://github.com/lxgw/kose-font)，它又源自 Nozomi Seto 的 SetoFont，采用 [SIL OFL](../assets/licenses/handwritten-xiaolai-OFL.txt)。这套笔画有 11171 个音节，只缺「썏」，白板用霞鹜文楷书写它。
 - 潦草时的英文连写来自 [hersheytext](https://github.com/techninja/hersheytextjs) 里的 Hershey 连写体，采用 [MIT](../assets/licenses/hersheytext-MIT.txt)。
 - 桌面版内置 DM Sans、JetBrains Mono 和 Noto Sans CJK SC，均采用 SIL OFL（见 [crates/fonts/files](../crates/fonts/files)）。
 - 官网使用 DM Sans、JetBrains Mono 和未修改的 Excalifont 拉丁子集，均采用 SIL OFL，见 [landing/public/licenses](../landing/public/licenses)。
