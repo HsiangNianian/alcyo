@@ -299,7 +299,8 @@ pub(super) struct Frame {
 }
 
 /// What the on-screen keyboard covers at the bottom of the window, nothing where there is none: what the window was
-/// told, as far as the keyboard layout guide has the keyboard there ([`keyboard_shown`]). While either changes, and
+/// told, as far as the keyboard layout guide has the keyboard there ([`keyboard_shown`]), and nothing once it was
+/// hidden until it is shown again ([`keyboard_now`]). While either changes, and
 /// for a moment after, the window is drawn again each frame, so it is laid out as the keyboard ends up.
 pub(super) fn keyboard(window: &Window) -> f32 {
     if !cfg!(target_os = "ios") {
@@ -317,7 +318,13 @@ pub(super) fn keyboard(window: &Window) -> f32 {
             }
         });
     }
-    keyboard_shown(reported, guide, f32::from(crate::platform::safe_area(window).bottom))
+    keyboard_now(crate::platform::keyboard_up(window), reported, guide, f32::from(crate::platform::safe_area(window).bottom))
+}
+
+/// What the keyboard covers, shown or hidden as `up` was last told by UIKit: hidden, nothing, whatever frames still
+/// come; shown, or before it was either, as [`keyboard_shown`] has it.
+pub(super) fn keyboard_now(up: Option<bool>, reported: f32, guide: Option<f32>, safe_bottom: f32) -> f32 {
+    if up == Some(false) { 0.0 } else { keyboard_shown(reported, guide, safe_bottom) }
 }
 
 /// How long after the keyboard last changed the window is still drawn again: past the keyboard's own movement.
@@ -2913,7 +2920,7 @@ fn dashes(pb: &mut PathBuilder, points: &[Point<Pixels>]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{alert_room, compact_bottom, holds_words, keyboard_settling, keyboard_shown, lines_say, pages_said, says, sheet_detents, sheet_rest, welcome_band, welcome_clear_of, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, KEYBOARD_SETTLES, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
+    use super::{alert_room, compact_bottom, holds_words, keyboard_now, keyboard_settling, keyboard_shown, lines_say, pages_said, says, sheet_detents, sheet_rest, welcome_band, welcome_clear_of, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, KEYBOARD_SETTLES, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
     use std::time::Duration;
 
     /// The iPad mini across (1133 x 744, the home indicator 20 deep): the keyboard up, as told and as guided; put away
@@ -2930,6 +2937,21 @@ mod tests {
         assert_eq!(keyboard_shown(185.0, Some(0.0), 0.0), 0.0, "no home indicator");
         assert_eq!(keyboard_shown(185.0, None, 20.0), 185.0);
         assert_eq!(744.0 - keyboard_shown(185.0, Some(20.0), 20.0) - 10.0, 734.0, "the panel back at its foot");
+    }
+
+    /// The iPad mini across as iPadOS 26.5 tells it, then shown again: up, 428; hidden, then two frames of 185 with
+    /// the guide at 71, nothing; shown again, at once. A hardware keyboard's bar, shown, covers what it is; a floating
+    /// keyboard, nothing. Before UIKit has said either, as before.
+    #[test]
+    fn a_keyboard_hidden_covers_nothing_until_shown_again() {
+        assert_eq!(keyboard_now(Some(true), 428.0, Some(428.0), 20.0), 428.0);
+        assert_eq!(keyboard_now(Some(false), 0.0, Some(20.0), 20.0), 0.0, "hidden");
+        assert_eq!(keyboard_now(Some(false), 185.0, Some(71.0), 20.0), 0.0, "the frames after it was hidden");
+        assert_eq!(keyboard_now(Some(true), 428.0, Some(428.0), 20.0), 428.0, "shown again");
+        assert_eq!(keyboard_now(Some(true), 55.0, Some(55.0), 20.0), 55.0, "a hardware keyboard's bar");
+        assert_eq!(keyboard_now(Some(true), 260.0, Some(20.0), 20.0), 0.0, "floating");
+        assert_eq!(keyboard_now(Some(true), 428.0, Some(300.0), 20.0), 300.0, "a window shorter than it");
+        assert_eq!(keyboard_now(None, 185.0, Some(71.0), 20.0), keyboard_shown(185.0, Some(71.0), 20.0), "not yet told");
     }
 
     /// The window is drawn again while the keyboard changes and for a moment after, then no more.
