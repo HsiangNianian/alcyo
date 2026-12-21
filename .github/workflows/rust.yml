@@ -45,7 +45,7 @@
 # of its lines over most of its height, as clearly, on undimmed paper, with no dialog over it and not much other
 # writing; at least three lines of it to compare, else it fails too. Throughout: resident memory and CPU time of all of
 # it, read once a second, under their limits; the run within its time. One meeting imported and no other with lines, its
-# recording there and read to its end by ffmpeg, 30 to 33 seconds (for v1.0.0-rc.3, v1.0.0-rc.4 and v1.0.0 also: the clip cut to
+# recording there and read to its end by ffmpeg, 30 to 33 seconds (for v1.0.0-rc.3, v1.0.0-rc.4, v1.0.0 and v1.0.1 also: the clip cut to
 # exactly 511999 samples, a last frame of 319, where a kept file could lose its last 103, and the kept file decoded by
 # ffmpeg's own Opus decoder to mono 48 kHz s16, which must give exactly three times as many, no fewer, no more, and no
 # decoding error; only the two counts are reported); the WAV given unchanged; the pack and the choice
@@ -69,7 +69,7 @@ on:
         description: A published release of HsiangNianian/alcyo
         required: true
         type: choice
-        options: [v1.0.0-rc.2, v1.0.0-rc.3, v1.0.0-rc.4, v1.0.0]
+        options: [v1.0.0-rc.2, v1.0.0-rc.3, v1.0.0-rc.4, v1.0.0, v1.0.1]
 
 permissions:
   contents: read
@@ -90,10 +90,10 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: The tag, one of the four, and room for the model
+      - name: The tag, one of the five, and room for the model
         run: |
           set -euo pipefail
-          case "$TAG" in v1.0.0-rc.2 | v1.0.0-rc.3 | v1.0.0-rc.4 | v1.0.0) ;; *) echo "::error::not one of the four released tags"; exit 1 ;; esac
+          case "$TAG" in v1.0.0-rc.2 | v1.0.0-rc.3 | v1.0.0-rc.4 | v1.0.0 | v1.0.1) ;; *) echo "::error::not one of the five released tags"; exit 1 ;; esac
           version=${TAG#v}
           # A folder of this run's own, new and unique: nothing outside it is written or removed.
           root=$(mktemp -d "$RUNNER_TEMP/alcyo-import.XXXXXX")
@@ -321,7 +321,7 @@ jobs:
           sys.exit(0 if good else 1)
           PY
           wav=$ROOT/tmp/clip.wav
-          # For v1.0.0-rc.3, v1.0.0-rc.4 and v1.0.0, the clip cut to exactly 511999 samples (1599 frames of 320 and 319 more, the most a
+          # For v1.0.0-rc.3, v1.0.0-rc.4, v1.0.0 and v1.0.1, the clip cut to exactly 511999 samples (1599 frames of 320 and 319 more, the most a
           # last frame holds before Opus's look-ahead of 104 overruns it), in a file of its own; v1.0.0-rc.2 as before.
           if [ "$TAG" != v1.0.0-rc.2 ]; then
             python3 -I - "$ROOT/tmp/clip.wav" "$ROOT/tmp/clip-511999.wav" "$RESULT" <<'PY'
@@ -1417,9 +1417,9 @@ jobs:
               result["recording_kept"] = {"files": len(kept), "decoded_secs": secs}
               if secs is None or not 30.0 <= secs <= 33.0:
                   result["why"].append("recording-not-kept-whole")
-              # v1.0.0-rc.3, v1.0.0-rc.4 and v1.0.0: every sample given is in the kept file. ffmpeg's own Opus decoder, its look-ahead
+              # v1.0.0-rc.3, v1.0.0-rc.4, v1.0.0 and v1.0.1: every sample given is in the kept file. ffmpeg's own Opus decoder, its look-ahead
               # and end as the file's pages say, mono 48 kHz s16: exactly three times the 16 kHz samples given.
-              if len(sys.argv) > 9 and sys.argv[9] in ("v1.0.0-rc.3", "v1.0.0-rc.4", "v1.0.0"):
+              if len(sys.argv) > 9 and sys.argv[9] in ("v1.0.0-rc.3", "v1.0.0-rc.4", "v1.0.0", "v1.0.1"):
                   with wave.open(given_wav) as w:
                       given_samples = w.getnframes() if (w.getnchannels(), w.getframerate(), w.getsampwidth()) == (1, 16000, 2) else None
                   decoded = None
