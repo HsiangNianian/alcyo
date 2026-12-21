@@ -2668,6 +2668,26 @@ impl Panel {
     }
 }
 
+/// What a replay's own key does with Settings over the replay.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum UnderSettings {
+    /// Settings put away; the replay stays at its step.
+    Close,
+    /// Nothing: the player is out of sight.
+    Held,
+}
+
+/// What a replay's own key (Escape, Space, the arrows) does while Settings covers it: plain Escape closes Settings,
+/// the others, and Escape with a modifier, do nothing. None for any other key, which goes on as with the replay in
+/// view.
+fn under_settings(key: &str, plain: bool) -> Option<UnderSettings> {
+    match key {
+        "escape" if plain => Some(UnderSettings::Close),
+        "escape" | "space" | "left" | "right" => Some(UnderSettings::Held),
+        _ => None,
+    }
+}
+
 /// The side panel as a launch and every meeting put on screen (new, opened, imported, switched to) start it: out, on
 /// the transcript. A page covering the board (the meetings, Settings) stays; the side behind it is out on the
 /// transcript when the board shows again. Put away or on the summary or the speakers for the last meeting lasts only
@@ -8989,6 +9009,18 @@ impl Workbench {
             cx.stop_propagation();
             return;
         }
+        // Settings over a replay: plain Escape puts Settings away, the replay at its step; Space and the arrows do not
+        // reach the player out of sight under it. Escape there left the replay, with Settings still up.
+        if self.replay.is_some() && self.panel == Panel::Settings {
+            match under_settings(keys.key.as_str(), plain) {
+                Some(UnderSettings::Close) => {
+                    self.toggle_panel(Panel::Settings, cx);
+                    return;
+                }
+                Some(UnderSettings::Held) => return,
+                None => {}
+            }
+        }
         // A replay keeps its own keys, which cannot be changed: Escape, Space and the arrows.
         if let Some(at) = self.replay.as_ref().map(|r| r.player.at) {
             // With no step to go to, the arrows move through the sound instead.
@@ -9565,16 +9597,37 @@ impl Workbench {
         if let Err(e) = self.form.saved.save() {
             self.form.note = Some(format!("{e:#}"));
         }
-        let mut ink = self.ink.borrow_mut();
-        ink.glyphs.set_messy(messy);
-        // A replay writes each step afresh, in whatever hand is chosen by then.
-        if self.replay.is_none() {
-            let (view, reading) = (ink.view, ink.reading);
-            ink.open(&self.live.graph, &self.live.memory);
-            (ink.view, ink.reading) = (view, reading);
-        }
-        drop(ink);
+        self.ink.borrow_mut().glyphs.set_messy(messy);
+        self.write_shown_again();
         cx.notify();
+    }
+
+    /// The board on screen written again in the hand and look now chosen, the view where it is: the meeting's board,
+    /// or in a replay the step it is at, laid from where its board keeps its things, with a stroke being drawn by hand
+    /// where it had got to. Nothing moves, plays or seeks; only a change of hand or look asks for it. Going on in a
+    /// replay alone kept the old hand on screen until it was moved to another step (`ink.update` keeps what it wrote).
+    fn write_shown_again(&mut self) {
+        let mut ink = self.ink.borrow_mut();
+        let (view, reading) = (ink.view, ink.reading);
+        match &self.replay {
+            None => ink.open(&self.live.graph, &self.live.memory),
+            Some(replay) => {
+                let (board, count) = alcyo_board::steps::board_at(&replay.timeline, replay.player.at);
+                let kept = replay.kept.get(board).map_or(serde_json::Value::Null, StableLayout::snapshot);
+                match &replay.hand {
+                    Some(hand) => {
+                        ink.open(&hand.play.settled, &kept);
+                        ink.show_hand(Some(&hand.play.frame(hand.ms.max(0.0))));
+                    }
+                    None => {
+                        // As `replay_to` over the board's own steps, read where they lie rather than copied out.
+                        let graph = replay.timeline.iter().filter(|(b, _)| *b == board).take(count).fold(Graph::default(), |g, (_, step)| alcyo_board::steps::apply_step(&g, step));
+                        ink.open(&graph, &kept);
+                    }
+                }
+            }
+        }
+        (ink.view, ink.reading) = (view, reading);
     }
 
     /// The board on white paper in black ink, or in its colours, from now on: written again at once, the
@@ -9586,9 +9639,10 @@ impl Workbench {
         }
     }
 
-    /// How the board is written, as Settings has it.
+    /// How the board is written now: as Settings has it, a font from the device that is not here in the default
+    /// (`hands_ui::effective`), as last applied. Read as the window draws, so it never looks at a file.
     fn writing(&self) -> Writing {
-        hands_ui::writing_of(&self.form.saved)
+        self.hanzi.writing()
     }
 
     /// The choice in Settings saved, and the board written again in it where it is, as with the messiness.
@@ -9596,7 +9650,9 @@ impl Workbench {
         if let Err(e) = self.form.saved.save() {
             self.form.note = Some(format!("{e:#}"));
         }
-        let writing = self.writing();
+        // The font looked at here, once: brought in again, it is written from now on, and everything keyed on how
+        // the board is written is made again.
+        let writing = hands_ui::effective(hands_ui::writing_of(&self.form.saved));
         theme::set_mono(writing.mono);
         // Everything else drawn from the board takes its strokes from here, so it follows.
         self.hanzi = self.hanzi.clone().with_writing(writing);
@@ -9604,12 +9660,8 @@ impl Workbench {
         let mut ink = self.ink.borrow_mut();
         ink.glyphs.set_writing(writing);
         ink.recolor();
-        if self.replay.is_none() {
-            let (view, reading) = (ink.view, ink.reading);
-            ink.open(&self.live.graph, &self.live.memory);
-            (ink.view, ink.reading) = (view, reading);
-        }
         drop(ink);
+        self.write_shown_again();
         cx.notify();
         cx.refresh_windows();
     }
@@ -11869,11 +11921,12 @@ fn local_time(ms: f64) -> String {
     chrono::Local.timestamp_millis_opt(ms as i64).single().map_or(String::new(), |t| t.format("%Y-%m-%d %H:%M").to_string())
 }
 
-/// A button on the empty board's welcome keeps a press from the board under it. On the desktop the wheel over it goes
-/// on to the welcome, to scroll it: occluded, it went nowhere, and the templates under the fold could not be reached
-/// with the pointer on one (720 x 480). On the iPad, as it was.
-fn welcome_button(button: gpui_kit::Stateful<gpui_kit::Div>, ipad: bool) -> gpui_kit::Stateful<gpui_kit::Div> {
-    if ipad { button.occlude() } else { button.block_mouse_except_scroll() }
+/// A button on the empty board's welcome keeps a press (a tap, the Pencil's too) from the board under it, while
+/// scrolling over it goes on to the welcome, to scroll it: occluded, it went nowhere, and the templates under the fold
+/// could not be reached with the pointer or a finger on one (720 x 480; the iPad's 508 x 744 with the transcript out,
+/// where a finger's slide is a scroll as well).
+fn welcome_button(button: gpui_kit::Stateful<gpui_kit::Div>) -> gpui_kit::Stateful<gpui_kit::Div> {
+    button.block_mouse_except_scroll()
 }
 
 /// A template as a card: its name and how many topics, over a small sketch of the board it starts, each topic
@@ -16015,7 +16068,7 @@ impl Workbench {
                     let tip = topics.join(" · ");
                     template_card(("start-from", i), name, &topics, card_w)
                         .max_w_full()
-                        .map(|d| welcome_button(d, ipad))
+                        .map(welcome_button)
                         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
                         .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(topics.clone(), cx)))
                 }))
@@ -16024,7 +16077,7 @@ impl Workbench {
             let templates_button = (offered && !cards_fit).then(|| {
                 div()
                     .id("welcome-templates")
-                    .map(|d| welcome_button(d, ipad))
+                    .map(welcome_button)
                     .mt(px(theme::space::L))
                     .min_h(px(44.))
                     .px(px(16.))
@@ -16062,11 +16115,11 @@ impl Workbench {
                 .items_center()
                 .map(|d| if ipad { d.bottom_0() } else { d.bottom(px(TOOLS_H + TOOLS_GAP)) })
                 .overflow_y_scroll()
-                // On the desktop the wheel over it scrolls it and goes no further, at its end too: the empty board
-                // under it zoomed as it scrolled (720 x 480). Its own scrolling comes first: GPUI runs
-                // an element's offset before its `on_scroll`, and the board's after both. A press still reaches the
-                // board, to start a stroke on its words.
-                .when(!ipad, |d| d.on_scroll(|_, _, cx| cx.stop_propagation()))
+                // Scrolling over it scrolls it and goes no further, at its end too: the empty board under it zoomed as
+                // it scrolled (720 x 480; on the iPad a finger's slide, 508 x 744, left it at 400%). Its own scrolling
+                // comes first: GPUI runs an element's offset before its `on_scroll`, and the board's after both. A
+                // press still reaches the board, to start a stroke on its words.
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .child(
                 // Its words are written over the board, and a stroke may start on them; only its buttons, tapped with
                 // the Pencil too, keep the touch from the board under them.
@@ -16141,7 +16194,7 @@ impl Workbench {
                                 .child(
                                     div()
                                         .id("welcome-choose-packs")
-                                        .map(|d| welcome_button(d, ipad))
+                                        .map(welcome_button)
                                         .max_w_full()
                                         .text_center()
                                         .cursor_pointer()
@@ -16886,7 +16939,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     };
     let guidance = skill.then_some(Guidance { rules: true, hint: true, ..Default::default() });
     // How the board is written (Shouji's hand, white paper and black ink) goes with the strokes' source.
-    let writing = hands_ui::writing_of(&settings);
+    // As it can be written here: a font from the device that is not here writes in the default, still chosen.
+    let writing = hands_ui::effective(hands_ui::writing_of(&settings));
     let hanzi = resources.hanzi.clone().with_writing(writing);
     let pdfium = resources.pdfium.clone();
     let search_dir = resources.search.clone();
@@ -18010,6 +18064,21 @@ mod tests {
             }
             w += 0.13;
         }
+    }
+
+    /// Settings over a replay: plain Escape puts Settings away and nothing else; Space, the arrows and Escape with a
+    /// modifier reach nothing; other keys go on as with the replay in view.
+    #[test]
+    fn settings_over_a_replay_takes_escape_and_keeps_the_player_still() {
+        use super::{under_settings, UnderSettings};
+        assert_eq!(under_settings("escape", true), Some(UnderSettings::Close));
+        assert_eq!(under_settings("escape", false), Some(UnderSettings::Held));
+        for key in ["space", "left", "right"] {
+            assert_eq!(under_settings(key, true), Some(UnderSettings::Held), "{key}");
+            assert_eq!(under_settings(key, false), Some(UnderSettings::Held), "{key}");
+        }
+        assert_eq!(under_settings("k", true), None);
+        assert_eq!(under_settings("?", false), None);
     }
 
     /// The template cards show on the welcome where they fit whole on the first screen, and give way to a button under

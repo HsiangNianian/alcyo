@@ -71,6 +71,18 @@ pub(super) fn writing_of(saved: &Settings) -> Writing {
     Writing { chinese, latin, mono: saved.board_mono }
 }
 
+/// `writing` as it can be written on this device: a font from the device that cannot be read here (not brought in,
+/// or its copy damaged) writes in the default, 志莽行书, its choice kept as saved. Asked only at startup and when a
+/// choice is applied (`write_again`), never as the window draws: the font is read once then, and what is drawn from
+/// `hanzi` (the Settings sample, sharing, the presenter, the meetings' pictures, the scenes) knows it by this, so a
+/// font brought in again is written everywhere.
+pub(super) fn effective(writing: Writing) -> Writing {
+    match writing.chinese {
+        Hand::Font(face) if face.local().is_some() && alcyo_board::hands::font(face).is_none() => Writing { chinese: Hand::Font(Face::ZhiMang), ..writing },
+        _ => writing,
+    }
+}
+
 /// The license of the hand saved as `slug`, with the font's name, for those that come with the app: none for the
 /// standard strokes, which need none shown, nor for a font from the device, whose license is its own.
 pub(super) fn hand_license(slug: &str) -> Option<(&'static str, &'static str)> {
@@ -102,6 +114,8 @@ impl Workbench {
         if self.form.saved.chinese_hand != slug {
             self.form.saved.chinese_hand = slug.to_string();
             self.form.hand_license = false;
+            // What the last import said is about another hand now.
+            self.form.hand_note = None;
             self.write_again(cx);
         }
     }
@@ -227,6 +241,21 @@ mod tests {
 
     fn saved(chinese: &str, latin: &str) -> Settings {
         Settings { chinese_hand: chinese.into(), latin_hand: latin.into(), ..Settings::default() }
+    }
+
+    /// A font from the device that is not here writes in the default, the rest of the writing as chosen, while the
+    /// choice itself stays saved; every other hand is written as chosen.
+    #[test]
+    fn a_device_font_not_here_writes_in_the_default_and_stays_chosen() {
+        let chosen = saved("liguofu", "kalam");
+        let asked = writing_of(&chosen);
+        assert_eq!(asked.chinese, Hand::Font(Face::LiGuofu));
+        assert_eq!(effective(asked), Writing { chinese: Hand::Font(Face::ZhiMang), ..asked });
+        assert_eq!((chosen.chinese_hand.as_str(), effective(asked).latin), ("liguofu", Some(Face::Kalam)));
+        for slug in ["zhimang", "yozai", "shouji", "standard"] {
+            let w = writing_of(&saved(slug, "strokes"));
+            assert_eq!(effective(w), w, "{slug}");
+        }
     }
 
     /// Each choice offered writes as it says, a hand chosen before fonts (Standard, Shouji) is kept, and one this

@@ -341,7 +341,6 @@ impl Workbench {
             None => t("scene-general-line").to_string(),
             Some(_) => ta!("scene-line", n = choices.counts(chosen).0, draws = draws(chosen), people = choices.people(chosen).unwrap_or(0)),
         };
-        let ipad = crate::platform::ipad_layout();
         div()
             .w_full()
             .flex()
@@ -352,7 +351,7 @@ impl Workbench {
                 let on = s == chosen;
                 div()
                     .id(name_id("scene-chip", s.id()))
-                    .map(|d| super::welcome_button(d, ipad))
+                    .map(super::welcome_button)
                     .h(px(30.))
                     .px(px(12.))
                     .flex()
@@ -387,7 +386,7 @@ impl Workbench {
                         d.child(
                             div()
                                 .id("scene-see-pack")
-                                .map(|d| super::welcome_button(d, ipad))
+                                .map(super::welcome_button)
                                 .text_color(rgb(p.accent))
                                 .cursor_pointer()
                                 .hover(|d| d.underline())

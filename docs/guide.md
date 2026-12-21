@@ -184,7 +184,17 @@ Exports always use marker on paper, whatever the window's theme, and follow the 
 
 A new install writes the board on plain white paper, everything Alcyo writes in black, and marks it with lines rather than colours: an underline where a highlight was, boxes and strikethrough as before. What you draw by hand (pen, highlighter, their colours), and pictures and pages, stay exactly as drawn. PNG, SVG, PDF, the GIF and videos, the replay page and sharing all follow it. Settings from before keep the colours.
 
-To switch, open **Settings › General › Board** on a computer, or **Settings › General** on the iPad, just under the appearance, and choose **White paper, black ink** or **Colours**. **Chinese handwriting** next to it chooses Standard or Shouji, a looser hand, with a sample of both. The board changes at once; your meetings, handwriting and preferences are not changed. The board is its own paper, apart from the theme: with white paper and black ink it is white with black writing in the dark theme too, while the bars, panels and floating windows around it stay dark; its selection, handles, welcome, map, thumbnails and the presenter are drawn for the white paper, and what you drew keeps the colours you chose. With colours, the dark theme keeps its dark board as before. Exports are the same either way.
+To switch, open **Settings › General › Board** on a computer, or **Settings › General** on the iPad, just under the appearance, and choose **White paper, black ink** or **Colours**. The board changes at once. Only this setting changes: your meetings, and the colours of what you drew by hand, are kept as they are. On screen in the dark theme the board stays dark with light writing, so it doesn't glare, and black ink (a black pen included) shows light there. Exports, the replay page and sharing follow your choice: white paper and black ink, or the board in its colours.
+
+### Handwriting
+
+Under the board's look, in the same place, **Chinese handwriting** chooses how Alcyo writes Chinese, with a sample under the choices:
+
+- **Fonts** (built in): 志莽行书 (Zhi Mang Xing, a running hand), Yozai, LXGW WenKai and LXGW Marker Gothic. Each character is the font's own shape, with its weight and open spaces, and appears whole rather than stroke by stroke.
+- **Shouji** and **Standard**: pen strokes, written stroke by stroke.
+- **Fonts from this device**: 李国夫手写体, 神韵英子楷书, 青叶手写体, 华阳手写体 and 云烟体 can't be given away with Alcyo. If you have one, **Import a font from this device…** (or choosing it) takes it in, on a computer or the iPad; only the exact original file is accepted. It stays on this device only. A copy that was changed or damaged is shown as such and can be imported again.
+
+A new install writes in 志莽行书; a choice made before (Standard or Shouji) is kept. A character a font lacks is written in Shouji's strokes, then Standard's; only that character changes. A Chinese character missing from both Shouji's and Standard's strokes is then looked for in LXGW WenKai and Yozai, so a rare one such as the 𠮷 in some names can still be written. A character none of these has may still be left blank. **English handwriting** below it can be Kalam or Patrick Hand, or the board's own letters (the default). Exports and sharing follow the board, and meetings are not changed. Sources and licenses: [Fonts and credits](fonts-and-credits.md#handwriting-fonts).
 
 If commands were spoken over a circle on the iPad in a meeting with kept audio, the export panel says so: an older recording may still contain those commands, so listen to a file with sound before you share it. The recording itself is left as it is.
 
@@ -203,7 +213,7 @@ In **Settings › Speech › Listen to**, choose where the sound comes from: the
 ## Languages
 
 - **Hearing:** Chinese, English and Japanese, each with its own voice pack; the Chinese pack also hears Cantonese, and English mixed in. On a Mac or an iPad, Apple's own recognizer covers the languages the device supports.
-- **The pen:** boards are drawn stroke by stroke in Chinese (in the standard hand or Shouji), Japanese and English, and the pen also writes Korean, Russian and the accented letters of the other European languages.
+- **The pen:** boards are written in Chinese, Japanese and English, and the pen also writes Korean, Russian and the accented letters of the other European languages. Chinese is in a handwriting font by default, each character appearing whole, or stroke by stroke in Shouji or Standard ([Handwriting](#handwriting)); the rest is written stroke by stroke unless an English font is chosen.
 - **The interface:** English, 简体中文, 繁體中文, 日本語, 한국어, Español, Français, Deutsch, Português, Русский and Italiano. English unless you choose another in Settings, where it can also follow the system. Board labels and summaries follow the meeting's language. Translations live in [`crates/ui/i18n`](../crates/ui/i18n), one Fluent file per language.
 
 ## Shortcuts
