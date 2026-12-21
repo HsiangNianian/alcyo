@@ -306,15 +306,18 @@ impl Glyphs {
         if let Some(g) = self.hanzi.get(&ch) {
             return g.clone();
         }
-        // In the font where it has the character; only one it lacks in Shouji's strokes, or the standard ones.
-        let filled = self.face.filter(|_| is_han(ch)).and_then(|(_, font)| font.outline(ch, None)).map(|outline| Arc::new(Glyph { strokes: vec![outline], advance: 1.0, latin: false, filled: true }));
-        let g = filled.or_else(|| {
-            let medians = self.shouji.and_then(|pack| pack.get(ch)).or_else(|| match &self.source {
-                Hanzi::Pack(pack) => pack.get(ch),
-                Hanzi::Directory(dir) => read_medians(dir, ch),
-            });
-            medians.map(|strokes| Arc::new(glyph_from(strokes)))
-        });
+        // In the font where it has the character; only one it lacks in Shouji's strokes, or the standard ones; and one
+        // none of them has in a font built in, rather than left out.
+        let filled = self.face.filter(|_| is_han(ch)).and_then(|(_, font)| font.outline(ch, None)).map(whole);
+        let g = filled
+            .or_else(|| {
+                let medians = self.shouji.and_then(|pack| pack.get(ch)).or_else(|| match &self.source {
+                    Hanzi::Pack(pack) => pack.get(ch),
+                    Hanzi::Directory(dir) => read_medians(dir, ch),
+                });
+                medians.map(|strokes| Arc::new(glyph_from(strokes)))
+            })
+            .or_else(|| spare(ch));
         self.hanzi.insert(ch, g.clone());
         g
     }
@@ -330,9 +333,26 @@ impl Glyphs {
     }
 }
 
-/// A Chinese character, of those a Chinese font is used for.
+/// A Chinese character, of those a Chinese font is used for: the unified ideographs and their extensions, the
+/// compatibility ones, and all of the two planes given to ideographs (extensions H and J and later ones among them).
 fn is_han(ch: char) -> bool {
-    matches!(ch as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3134F)
+    matches!(ch as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3FFFD)
+}
+
+/// A font's character as a glyph: one filled outline, a square wide.
+fn whole(outline: Vec<Pt>) -> Arc<Glyph> {
+    Arc::new(Glyph { strokes: vec![outline], advance: 1.0, latin: false, filled: true })
+}
+
+/// A Chinese character that neither the chosen font nor any strokes have, in whatever hand: whole, in LXGW WenKai,
+/// else Yozai, which between them have every character the fonts built in have (𠮷 is in WenKai, 𠅘 only in Yozai).
+/// It was left out of the line, a gap where it should be. Each is read once, the first time it is wanted; nothing
+/// without the fonts built in.
+fn spare(ch: char) -> Option<Arc<Glyph>> {
+    if !is_han(ch) {
+        return None;
+    }
+    [Face::WenKai, Face::Yozai].into_iter().find_map(|face| crate::hands::font(face)?.outline(ch, None)).map(whole)
 }
 
 /// Medians from hanzi-writer: a 1024 square with y up and the baseline at 900.
@@ -542,7 +562,7 @@ mod tests {
     fn a_font_writes_what_it_has_and_only_what_it_lacks_falls_back() {
         let dir = std::env::temp_dir().join(format!("alcyo-hand-fallback-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        // U+4DB5, in Extension A: in no font built in, so it stands for a character the font lacks.
+        // U+4DB5, in Extension A: not in 志莽行书, so it stands for a character the font lacks.
         std::fs::write(dir.join("䶵.json"), "[[[100,800],[900,800]]]").unwrap();
         let writing = Writing { chinese: Hand::Font(Face::ZhiMang), ..Writing::default() };
         let mut glyphs = Glyphs::load(HanziSource::Directory(dir.clone()).with_writing(writing)).unwrap();
@@ -561,6 +581,30 @@ mod tests {
         assert_eq!(glyphs.face(), Some(Face::ZhiMang), "a font not on this device writes as the default");
         glyphs.set_writing(Writing::default());
         assert!(glyphs.face().is_none() && !glyphs.get('䶵').unwrap().filled && !glyphs.get('A').unwrap().filled);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A Chinese character no hand has, in no strokes either, is written whole in a font built in, as wide as any
+    /// other, whatever the hand: 𠮷 in LXGW WenKai, 𠅘 in Yozai, one beyond extension G too. Strokes it has are kept,
+    /// and nothing that is not Chinese is looked for there.
+    #[cfg(feature = "hands")]
+    #[test]
+    fn a_character_no_hand_has_is_written_in_a_font_built_in_rather_than_left_out() {
+        let dir = std::env::temp_dir().join(format!("alcyo-hand-spare-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("䶵.json"), "[[[100,800],[900,800]]]").unwrap();
+        for chinese in [Hand::Standard, Hand::Shouji, Hand::Font(Face::ZhiMang)] {
+            let mut glyphs = Glyphs::load(HanziSource::Directory(dir.clone()).with_writing(Writing { chinese, ..Writing::default() })).unwrap();
+            for ch in ['𠮷', '𠅘', '\u{3340A}'] {
+                let g = glyphs.get(ch).unwrap_or_else(|| panic!("{ch} in {chinese:?}"));
+                assert!(g.filled && g.advance == 1.0 && !g.latin && g.strokes.len() == 1, "{ch} in {chinese:?}");
+            }
+            assert!(!glyphs.get('䶵').unwrap().filled, "its strokes are kept");
+            for ch in ['\u{1D300}', '\u{E000}'] {
+                assert!(glyphs.get(ch).is_none(), "{ch:?} is not Chinese");
+            }
+            assert!(!glyphs.get(' ').unwrap().filled && !glyphs.get('A').unwrap().filled, "the board's own");
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 
