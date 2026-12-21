@@ -16,6 +16,10 @@ on:
         description: QA only. Instead, an iOS 26 iPad mini upright, the transcript put away and brought back (07 to 10 only), by the same XCUITest
         type: boolean
         default: false
+      portrait:
+        description: QA only, with landscape. On the same 13-inch, only the transcript switch, turned upright and opened upright (07 to 18)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -223,6 +227,7 @@ jobs:
         if: ${{ inputs.landscape || inputs.mini }}
         env:
           QA_MINI: ${{ inputs.mini }}
+          QA_PORTRAIT: ${{ inputs.portrait }}
         run: |
           out="$PWD/qa-landscape"; work="$RUNNER_TEMP/qa-ui"
           mkdir -p "$out" "$work/QAHost" "$work/QAUITests"
@@ -332,8 +337,9 @@ jobs:
                   shot("10-still")
               }
 
-              /// Written into this file before it is built, from the workflow's input.
+              /// Written into this file before it is built, from the workflow's inputs.
               let mini = __QA_MINI_BOOL__
+              let portrait = __QA_PORTRAIT_BOOL__
 
               func testLandscape() {
                   continueAfterFailure = true
@@ -342,6 +348,31 @@ jobs:
                       XCUIDevice.shared.orientation = .portrait
                       open(app, ["--open", "20270101-170000-qafv", "--panel", "transcript"], .portrait)
                       outAwayBack(app)
+                      app.terminate()
+                      return
+                  }
+                  if portrait {
+                      // Turned upright from landscape, as before, and two more taps on the same place.
+                      open(app, ["--open", "20270101-180000-qaei", "--panel", "transcript"])
+                      XCUIDevice.shared.orientation = .portrait
+                      Thread.sleep(forTimeInterval: 12)
+                      outAwayBack(app)
+                      let switchX = app.frame.width - 48
+                      tap(app, switchX, 62)
+                      shot("11-third")
+                      tap(app, switchX, 62)
+                      shot("12-fourth")
+                      // Opened upright from the start: four taps, then left a while.
+                      open(app, ["--open", "20270101-180000-qaei", "--panel", "transcript"], .portrait)
+                      shot("13-fresh")
+                      let freshX = app.frame.width - 48
+                      say("opened upright: \(app.frame.width) x \(app.frame.height); switch at \(freshX), 62")
+                      for name in ["14-first", "15-second", "16-third", "17-fourth"] {
+                          tap(app, freshX, 62)
+                          shot(name)
+                      }
+                      Thread.sleep(forTimeInterval: 10)
+                      shot("18-final")
                       app.terminate()
                       return
                   }
@@ -389,14 +420,16 @@ jobs:
               }
           }
           EOF
-          # The run, mini or not, written into the test as true or false.
-          python3 -I - "$work/QAUITests/Landscape.swift" "$QA_MINI" <<'PY'
+          # The run, mini or upright or not, written into the test as true or false.
+          python3 -I - "$work/QAUITests/Landscape.swift" "$QA_MINI" "$QA_PORTRAIT" <<'PY'
           import sys
-          path, mini = sys.argv[1:3]
-          assert mini in ("true", "false"), mini
+          path, mini, portrait = sys.argv[1:4]
           text = open(path).read()
-          assert text.count("__QA_MINI_BOOL__") == 1
-          open(path, "w").write(text.replace("__QA_MINI_BOOL__", mini))
+          for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait)]:
+              assert value in ("true", "false"), (mark, value)
+              assert text.count(mark) == 1, mark
+              text = text.replace(mark, value)
+          open(path, "w").write(text)
           PY
           cat > "$work/make.rb" <<'EOF'
           require 'xcodeproj'
@@ -457,7 +490,11 @@ jobs:
           missing=0
           shots="01-box 02-box-long-note-tapped 02b-short 02c-group 03-speakers 04-first-speaker 05-rename 05b-typed
             05c-saved 05d-reopened 06-empty 07-out 08-away 09-back 10-still"
-          if test "$QA_MINI" = true; then shots="07-out 08-away 09-back 10-still"; fi
+          if test "$QA_MINI" = true; then
+            shots="07-out 08-away 09-back 10-still"
+          elif test "$QA_PORTRAIT" = true; then
+            shots="07-out 08-away 09-back 10-still 11-third 12-fourth 13-fresh 14-first 15-second 16-third 17-fourth 18-final"
+          fi
           for n in $shots; do
             test -s "$out/$n.png" || { echo "::error::no $n.png"; missing=1; }
           done
