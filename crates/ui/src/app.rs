@@ -15371,17 +15371,13 @@ impl Workbench {
                                 .into_any_element(),
                             row(t("chinese-handwriting"), Some(t("chinese-handwriting-hint"))).into_any_element(),
                             // Every Chinese hand as a card with what kind of hand it is, the chosen one outlined; they
-                            // wrap to the width there is. One from the device not brought in yet says so, and choosing
-                            // it brings it in.
-                            div()
-                                .px_4()
-                                .pb_3()
-                                .flex()
-                                .flex_wrap()
-                                .gap(px(6.))
-                                .children(hands_ui::chinese_choices().into_iter().map(|c| {
-                                    let (slug, on) = (c.slug, self.form.saved.chinese_hand == c.slug);
-                                    div()
+                            // wrap to the width there is. The fonts from the device come apart after the rest. One not
+                            // brought in, or damaged, says so, and choosing it brings it in.
+                            {
+                                let (mut here, mut local) = (vec![], vec![]);
+                                for c in hands_ui::chinese_choices() {
+                                    let (slug, on, is_local) = (c.slug, self.form.saved.chinese_hand == c.slug && c.here, c.local);
+                                    let card = div()
                                         .id(gpui_kit::ElementId::Name(format!("chinese-hand-{slug}").into()))
                                         .w(px(176.))
                                         .max_w_full()
@@ -15397,10 +15393,21 @@ impl Workbench {
                                         .cursor_pointer()
                                         .hover(|d| d.bg(rgb(pal().chrome)))
                                         .child(div().text_ui().text_color(rgb(if c.here { pal().text } else { pal().muted })).child(c.title))
-                                        .child(div().text_small().text_color(rgb(pal().faint)).child(if c.here { c.about } else { t("hand-not-here").to_string() }))
-                                        .on_click(cx.listener(move |this, _, window, cx| this.choose_hand(slug, window, cx)))
-                                }))
-                                .into_any_element(),
+                                        .child(div().text_small().text_color(rgb(pal().faint)).child(c.about))
+                                        .on_click(cx.listener(move |this, _, window, cx| this.choose_hand(slug, window, cx)));
+                                    if is_local { local.push(card) } else { here.push(card) }
+                                }
+                                div()
+                                    .px_4()
+                                    .pb_3()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(8.))
+                                    .child(div().flex().flex_wrap().gap(px(6.)).children(here))
+                                    .child(div().text_small().text_color(rgb(pal().muted)).child(t("hand-from-device")))
+                                    .child(div().flex().flex_wrap().gap(px(6.)).children(local))
+                                    .into_any_element()
+                            },
                             row(t("latin-handwriting"), Some(t("latin-handwriting-hint")))
                                 .child(segmented(
                                     hands_ui::latin_choices()

@@ -139,13 +139,74 @@ impl Face {
         Some(dir.join(format!("{}.ttf", self.slug())))
     }
 
-    /// Whether the font can be written in on this device: built into this program, or brought in here. Only looked
-    /// at, not read: Settings asks it of every font as it is shown.
+    /// Whether the font can be written in on this device: built into this program, or brought in here and not
+    /// turned away. Only looked at, never read: Settings asks it of every font as it is shown.
     pub fn available(self) -> bool {
-        match self.local() {
-            Some(local) => self.local_file().and_then(|f| std::fs::metadata(f).ok()).is_some_and(|m| m.len() == local.size),
-            None => cfg!(feature = "hands"),
+        self.here() == Here::Yes
+    }
+
+    /// How the font is on this device, as far as can be told without reading it: a local one brought in and read
+    /// (or not yet asked for) is here; one whose copy was read and turned away, and has not changed since, is
+    /// damaged, as is one of the wrong length; one with no copy is not brought in.
+    pub fn here(self) -> Here {
+        let Some(local) = self.local() else {
+            return if cfg!(feature = "hands") { Here::Yes } else { Here::NotBroughtIn };
+        };
+        let Some(stamp) = self.local_file().and_then(|f| Stamp::of(&f)) else { return Here::NotBroughtIn };
+        if !cfg!(feature = "hands") {
+            return Here::NotBroughtIn;
         }
+        if stamp.len != local.size || refused(self) == Some(stamp) {
+            Here::Damaged
+        } else {
+            Here::Yes
+        }
+    }
+}
+
+/// How a font is on this device (`Face::here`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Here {
+    Yes,
+    /// One of the local fonts, with no copy brought in.
+    NotBroughtIn,
+    /// A local font whose copy is not the file it should be (changed, cut short, or put there by something else):
+    /// it is not used, and can be brought in again.
+    Damaged,
+}
+
+/// A copy of a font as last looked at: its length and when it was last changed. One turned away is not read again
+/// until this changes or it is brought in again, so it is never hashed over and over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+impl Stamp {
+    fn of(file: &std::path::Path) -> Option<Stamp> {
+        let meta = std::fs::symlink_metadata(file).ok()?;
+        Some(Stamp { len: meta.len(), modified: meta.modified().ok() })
+    }
+}
+
+/// A local font as read in this run.
+#[derive(Clone, Copy)]
+enum Slot {
+    Unread,
+    Read(&'static Font),
+    /// Read and turned away, its copy as it was then.
+    Refused(Stamp),
+}
+
+/// Each local font's slot, by its place in `Face::ALL`.
+static LOCAL: [std::sync::Mutex<Slot>; Face::ALL.len()] = [const { std::sync::Mutex::new(Slot::Unread) }; Face::ALL.len()];
+
+/// The copy last turned away, if that is still how the font stands.
+fn refused(face: Face) -> Option<Stamp> {
+    match *LOCAL[face as usize].lock().ok()? {
+        Slot::Refused(stamp) => Some(stamp),
+        _ => None,
     }
 }
 
@@ -336,9 +397,8 @@ impl Font {
 /// brought in). Called as the hand is chosen, never for each character.
 #[cfg(feature = "hands")]
 pub fn font(face: Face) -> Option<&'static Font> {
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::OnceLock;
     static BUILT_IN: [OnceLock<Option<&'static Font>>; Face::ALL.len()] = [const { OnceLock::new() }; Face::ALL.len()];
-    static LOCAL: [Mutex<Option<&'static Font>>; Face::ALL.len()] = [const { Mutex::new(None) }; Face::ALL.len()];
     let slot = face as usize;
     if face.local().is_none() {
         return *BUILT_IN[slot].get_or_init(|| {
@@ -362,13 +422,17 @@ pub fn font(face: Face) -> Option<&'static Font> {
     }
     // Held while it is read, so two asking at once read it once.
     let mut kept = LOCAL[slot].lock().ok()?;
-    if let Some(font) = *kept {
+    if let Slot::Read(font) = *kept {
         return Some(font);
     }
     let local = face.local()?;
     let file = face.local_file()?;
     // Not brought in yet: nothing to say.
-    std::fs::symlink_metadata(&file).ok()?;
+    let stamp = Stamp::of(&file)?;
+    // Turned away, and the same copy still: not read again.
+    if matches!(*kept, Slot::Refused(was) if was == stamp) {
+        return None;
+    }
     match read_known(&file, local.size).and_then(|bytes| {
         anyhow::ensure!(sha256(&bytes).eq_ignore_ascii_case(local.sha256), "it is not the file it was brought in from");
         anyhow::ensure!(ttf_parser::Face::parse(&bytes, 0).is_ok(), "it does not read as a font");
@@ -378,11 +442,12 @@ pub fn font(face: Face) -> Option<&'static Font> {
             // Checked: now, and only now, kept for the run.
             let bytes: &'static [u8] = Box::leak(bytes.into_boxed_slice());
             let font: &'static Font = Box::leak(Box::new(Font { face: ttf_parser::Face::parse(bytes, 0).ok()? }));
-            *kept = Some(font);
+            *kept = Slot::Read(font);
             Some(font)
         }
         Err(e) => {
             eprintln!("the {} font on this device is not used: {e:#}", face.slug());
+            *kept = Slot::Refused(stamp);
             None
         }
     }
@@ -452,6 +517,12 @@ pub fn bring_in(from: &std::path::Path) -> Result<Face, NotBroughtIn> {
         let _ = std::fs::remove_file(&part);
         failed(&e)
     })?;
+    // A copy turned away before is replaced: the new one is read when it is chosen.
+    if let Ok(mut kept) = LOCAL[face as usize].lock() {
+        if matches!(*kept, Slot::Refused(_)) {
+            *kept = Slot::Unread;
+        }
+    }
     Ok(face)
 }
 
@@ -602,11 +673,17 @@ mod tests {
         // Put in the folder by hand: as long as the font, and not it.
         std::fs::create_dir_all(&fonts).unwrap();
         std::fs::rename(&lookalike, Face::LiGuofu.local_file().unwrap()).unwrap();
-        assert!(Face::LiGuofu.available(), "looked at, it seems to be there");
+        assert_eq!(Face::LiGuofu.here(), Here::Yes, "looked at, before it is read, it seems to be there");
         for _ in 0..3 {
             assert!(font(Face::LiGuofu).is_none(), "but it is never read as the font");
         }
-        assert!(!Face::Qingye.available() && font(Face::Qingye).is_none(), "one not brought in");
+        assert_eq!(Face::LiGuofu.here(), Here::Damaged, "and once turned away, says so, so it can be brought in again");
+        assert!(!Face::LiGuofu.available());
+        assert_eq!(Face::Qingye.here(), Here::NotBroughtIn);
+        assert!(font(Face::Qingye).is_none(), "one not brought in");
+        // Cut short: damaged without being read.
+        std::fs::write(Face::Qingye.local_file().unwrap(), b"short").unwrap();
+        assert_eq!(Face::Qingye.here(), Here::Damaged);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

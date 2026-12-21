@@ -3,7 +3,7 @@
 
 use super::*;
 use alcyo_board::glyphs::Hand;
-use alcyo_board::hands::{Face, NotBroughtIn};
+use alcyo_board::hands::{Face, Here, NotBroughtIn};
 
 /// A hand as Settings offers it.
 pub(super) struct HandChoice {
@@ -11,28 +11,39 @@ pub(super) struct HandChoice {
     pub(super) slug: &'static str,
     /// Its name.
     pub(super) title: String,
-    /// What kind of hand it is, in a few words.
+    /// What kind of hand it is, in a few words; for a font from the device that cannot be used, why, and how to.
     pub(super) about: String,
-    /// Whether it can be written in on this device now (a local font brought in); looked at, not read.
+    /// Whether it can be written in on this device now; looked at, not read.
     pub(super) here: bool,
+    /// One of the fonts that can only come from the device, offered apart from the rest.
+    pub(super) local: bool,
 }
 
 /// The Chinese hands, in the order offered: the fonts built in (the default first), Shouji's and the standard
 /// strokes, then the fonts that can only be brought in.
 pub(super) fn chinese_choices() -> Vec<HandChoice> {
-    let font = |face: Face, about: &str| HandChoice {
-        slug: face.slug(),
-        title: if face == Face::ZhiMang { ta!("hand-default", name = face.name()) } else { face.name().to_string() },
-        about: about.to_string(),
-        here: face.available(),
+    let font = |face: Face, about: &str| {
+        let here = face.here();
+        HandChoice {
+            slug: face.slug(),
+            title: if face == Face::ZhiMang { ta!("hand-default", name = face.name()) } else { face.name().to_string() },
+            about: match here {
+                Here::Yes => about,
+                Here::NotBroughtIn => t("hand-not-here"),
+                Here::Damaged => t("hand-damaged"),
+            }
+            .to_string(),
+            here: here == Here::Yes,
+            local: face.local().is_some(),
+        }
     };
     let mut out = vec![
         font(Face::ZhiMang, t("hand-about-zhimang")),
         font(Face::Yozai, t("hand-about-yozai")),
         font(Face::WenKai, t("hand-about-wenkai")),
         font(Face::MarkerGothic, t("hand-about-marker")),
-        HandChoice { slug: "shouji", title: t("chinese-hand-shouji").to_string(), about: t("hand-about-shouji").to_string(), here: true },
-        HandChoice { slug: "standard", title: t("chinese-hand-standard").to_string(), about: t("hand-about-standard").to_string(), here: true },
+        HandChoice { slug: "shouji", title: t("chinese-hand-shouji").to_string(), about: t("hand-about-shouji").to_string(), here: true, local: false },
+        HandChoice { slug: "standard", title: t("chinese-hand-standard").to_string(), about: t("hand-about-standard").to_string(), here: true, local: false },
     ];
     out.extend(Face::chinese().filter(|f| f.local().is_some()).map(|f| font(f, t("hand-about-local"))));
     out
@@ -40,9 +51,9 @@ pub(super) fn chinese_choices() -> Vec<HandChoice> {
 
 /// The Latin hands: the board's own letters, as until one is chosen, then the fonts.
 pub(super) fn latin_choices() -> Vec<HandChoice> {
-    let font = |face: Face| HandChoice { slug: face.slug(), title: face.name().to_string(), about: String::new(), here: true };
+    let font = |face: Face| HandChoice { slug: face.slug(), title: face.name().to_string(), about: String::new(), here: true, local: false };
     vec![
-        HandChoice { slug: "strokes", title: t("latin-hand-strokes").to_string(), about: String::new(), here: true },
+        HandChoice { slug: "strokes", title: t("latin-hand-strokes").to_string(), about: String::new(), here: true, local: false },
         font(Face::Kalam),
         font(Face::PatrickHand),
     ]
@@ -79,7 +90,8 @@ pub(super) fn hand_license(slug: &str) -> Option<(&'static str, &'static str)> {
 
 impl Workbench {
     /// Write Chinese in this hand from now on (`slug` as [`chinese_choices`] has it). A font from the device not
-    /// brought in yet is not chosen: the picker opens to bring it in, and it is chosen once it is. What is on the
+    /// brought in yet, or whose copy is damaged, is not chosen: the picker opens to bring it in, and it is chosen once
+    /// it is. What is on the
     /// board is written again at once; the meetings' pictures, exports and sharing take their strokes from `hanzi`,
     /// so they follow. No meeting's file changes.
     pub(super) fn choose_hand(&mut self, slug: &'static str, window: &mut Window, cx: &mut Context<Self>) {
@@ -222,6 +234,9 @@ mod tests {
     /// font is chosen, and a Chinese font never writes English.
     #[test]
     fn a_saved_hand_writes_as_chosen_and_an_unknown_one_as_the_default() {
+        let choices = chinese_choices();
+        assert_eq!(choices.iter().filter(|c| c.local).count(), 5);
+        assert!(choices.iter().take(6).all(|c| !c.local && c.here), "the six that are always here come first, the sample under them");
         assert_eq!(writing_of(&Settings::default()).chinese, Hand::Font(Face::ZhiMang));
         assert_eq!(writing_of(&Settings::default()).latin, None);
         assert_eq!(writing_of(&saved("standard", "strokes")).chinese, Hand::Standard);
