@@ -27,7 +27,7 @@ on:
       proxy:
         description: QA only (to revert), with mini and native_only. A button over a hidden 1 x 1 input proxy instead of the field
         type: choice
-        options: ['off', key-async, key-sync, field-async, key-sized, key-tap, key-field, key-return, key-early, key-clean, key-button, key-retap, field-tap]
+        options: ['off', key-async, key-sync, field-async, key-sized, key-tap, key-field, key-return, key-early, key-clean, key-button, key-retap, field-tap, view-async, view-compose]
         default: 'off'
       rescue:
         description: QA only, with mini. Alcyo tries reloadInputViews, resign then request, then a native field, ~2 s apart, when the field tapped again gets no keyboard
@@ -275,7 +275,7 @@ jobs:
         run: |
           out="$PWD/qa-landscape"; work="$RUNNER_TEMP/qa-ui"
           # QA only, to revert: the proxy, one of four, and only with mini and native_only.
-          case "$QA_PROXY" in off|key-async|key-sync|field-async|key-sized|key-tap|key-field|key-return|key-early|key-clean|key-button|key-retap|field-tap) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
+          case "$QA_PROXY" in off|key-async|key-sync|field-async|key-sized|key-tap|key-field|key-return|key-early|key-clean|key-button|key-retap|field-tap|view-async|view-compose) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
           if test "$QA_PROXY" != off && test "$QA_NATIVE" != true; then echo "::error::proxy needs mini and native_only"; exit 1; fi
           if test "$QA_INTERACTION" = true && test "$QA_NATIVE" = true; then echo "::error::interaction is for Alcyo, not native_only"; exit 1; fi
           mkdir -p "$out" "$work/QAHost" "$work/QAUITests"
@@ -371,6 +371,12 @@ jobs:
           // this view, which SwiftUI may shorten above the keyboard. Every proxy has a "state" element whose value
           // is only counts and booleans: DidShows over the view, early resigns, button taps, whether the input was
           // first responder at the last tap, and whether it is now.
+          // view-async: a system UITextView (its delegate this view, the button's value what textViewDidChange
+          // receives), 1 x 1 at the top left, alpha 0.01, not scrolling, no capitals or correction, made first
+          // responder at the next main turn by the button, nothing done on WillHide or DidHide. view-compose: the same,
+          // and once its first keyboard is over the window, a lone check of public UITextInput composition (text,
+          // selection, marked text, UTF-16 offsets) before it is emptied again; only counts go into the state. Not a
+          // real Chinese input method.
           final class StateView: UIView {
               var describe: () -> String = { "" }
               override var accessibilityValue: String? { get { describe() } set {} }
@@ -386,12 +392,21 @@ jobs:
               var autocorrectionType: UITextAutocorrectionType = .no
               var spellCheckingType: UITextSpellCheckingType = .no
           }
-          final class ProxyView: UIView {
+          final class ProxyView: UIView, UITextViewDelegate {
               let mode = ProcessInfo.processInfo.environment["QA_PROXY"] ?? "off"
               let button = UIButton(type: .system)
               let key = KeyProxy()
               let field = UITextField()
-              var target: UIView { mode == "field-async" || mode == "field-tap" ? field : key }
+              let textView = UITextView(frame: .zero, textContainer: nil)
+              var viewing: Bool { mode == "view-async" || mode == "view-compose" }
+              var target: UIView {
+                  if viewing { return textView }
+                  if mode == "field-async" || mode == "field-tap" { return field }
+                  return key
+              }
+              var composeStarted = false
+              var composeChecks = 0
+              var composeFailed = 0
               let state = StateView()
               var showCount = 0
               var earlyCount = 0
@@ -423,7 +438,7 @@ jobs:
                   state.accessibilityTraits = .staticText
                   state.describe = { [weak self] in
                       guard let self else { return "" }
-                      return "show=\(self.showCount) early=\(self.earlyCount) taps=\(self.taps) first_at_tap=\(self.tapFirst.map { String($0) } ?? "none") first=\(self.target.isFirstResponder) show_y=\(self.showY.map { "\($0)" } ?? "none") window_bottom=\(self.windowBottom.map { "\($0)" } ?? "none")"
+                      return "show=\(self.showCount) early=\(self.earlyCount) taps=\(self.taps) first_at_tap=\(self.tapFirst.map { String($0) } ?? "none") compose_checks=\(self.composeChecks) compose_failed=\(self.composeFailed) first=\(self.target.isFirstResponder) show_y=\(self.showY.map { "\($0)" } ?? "none") window_bottom=\(self.windowBottom.map { "\($0)" } ?? "none")"
                   }
                   addSubview(state)
                   key.changed = { [weak self] text in
@@ -434,6 +449,11 @@ jobs:
                   field.autocorrectionType = .no
                   field.spellCheckingType = .no
                   field.addTarget(self, action: #selector(edited), for: .editingChanged)
+                  textView.delegate = self
+                  textView.isScrollEnabled = false
+                  textView.autocapitalizationType = .none
+                  textView.autocorrectionType = .no
+                  textView.spellCheckingType = .no
                   if mode == "key-sized" {
                       key.backgroundColor = .clear
                       insertSubview(key, belowSubview: button)
@@ -486,7 +506,7 @@ jobs:
                       }
                   }
                   hideObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
-                      guard let self, !["key-early", "key-retap", "field-tap"].contains(self.mode) else { return }
+                      guard let self, !["key-early", "key-retap", "field-tap", "view-async", "view-compose"].contains(self.mode) else { return }
                       if self.swapping && !self.swapped {
                           self.swapped = true
                           DispatchQueue.main.async {
@@ -509,6 +529,10 @@ jobs:
                       self.windowBottom = window.bounds.maxY
                       guard window.bounds.intersection(shown).height > 0 else { return }
                       self.showCount += 1
+                      if self.mode == "view-compose" && !self.composeStarted && self.textView.isFirstResponder {
+                          self.composeStarted = true
+                          DispatchQueue.main.async { self.compose() }
+                      }
                   }
                   if mode == "key-return" {
                       showObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { [weak self] note in
@@ -535,6 +559,34 @@ jobs:
                   state.frame = CGRect(x: 0, y: bounds.maxY - 20, width: 20, height: 20)
               }
               @objc func edited() { button.accessibilityValue = field.text ?? "" }
+              func textViewDidChange(_ textView: UITextView) { button.accessibilityValue = textView.text }
+              /// view-compose's lone check: "A🍵" (3 UTF-16 units), the caret at its end, 中 marked, then 中文, unmarked,
+              /// then emptied; each step's text, marked range, selection and offsets checked, only counted.
+              func compose() {
+                  let tv = textView
+                  var checks = 0
+                  var failed = 0
+                  func check(_ ok: Bool) {
+                      checks += 1
+                      if !ok { failed += 1 }
+                  }
+                  func at(_ p: UITextPosition?) -> Int { p.map { tv.offset(from: tv.beginningOfDocument, to: $0) } ?? -1 }
+                  tv.text = "A🍵"
+                  check(tv.text.utf16.count == 3)
+                  tv.selectedTextRange = tv.textRange(from: tv.endOfDocument, to: tv.endOfDocument)
+                  check(at(tv.selectedTextRange?.start) == 3 && at(tv.selectedTextRange?.end) == 3)
+                  tv.setMarkedText("中", selectedRange: NSRange(location: 1, length: 0))
+                  check(tv.text == "A🍵中" && at(tv.markedTextRange?.start) == 3 && at(tv.markedTextRange?.end) == 4 && at(tv.selectedTextRange?.start) == 4)
+                  tv.setMarkedText("中文", selectedRange: NSRange(location: 2, length: 0))
+                  check(tv.text == "A🍵中文" && at(tv.markedTextRange?.start) == 3 && at(tv.markedTextRange?.end) == 5 && at(tv.selectedTextRange?.start) == 5)
+                  tv.unmarkText()
+                  check(tv.markedTextRange == nil && tv.text == "A🍵中文" && at(tv.selectedTextRange?.start) == 5 && at(tv.selectedTextRange?.end) == 5)
+                  tv.text = ""
+                  check(tv.text.isEmpty && tv.markedTextRange == nil && at(tv.selectedTextRange?.start) == 0)
+                  button.accessibilityValue = ""
+                  composeChecks = checks
+                  composeFailed = failed
+              }
               /// The caret at the end of field2's text once it is being edited.
               @objc func began() {
                   DispatchQueue.main.async {
@@ -972,7 +1024,7 @@ jobs:
           import sys
           path, mini, portrait, native, will_hide, rescue, proxy, interaction = sys.argv[1:9]
           text = open(path).read()
-          assert proxy in ("off", "key-async", "key-sync", "field-async", "key-sized", "key-tap", "key-field", "key-return", "key-early", "key-clean", "key-button", "key-retap", "field-tap") and text.count("__QA_PROXY__") == 1, proxy
+          assert proxy in ("off", "key-async", "key-sync", "field-async", "key-sized", "key-tap", "key-field", "key-return", "key-early", "key-clean", "key-button", "key-retap", "field-tap", "view-async", "view-compose") and text.count("__QA_PROXY__") == 1, proxy
           text = text.replace("__QA_PROXY__", '"' + proxy + '"')
           for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait), ("__QA_NATIVE_BOOL__", native), ("__QA_WILL_HIDE_BOOL__", will_hide), ("__QA_RESCUE_BOOL__", rescue), ("__QA_INTERACTION_BOOL__", interaction)]:
               assert value in ("true", "false"), (mark, value)
