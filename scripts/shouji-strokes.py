@@ -9,7 +9,8 @@ the font, not the font itself, and carry their own name, as the license's Reserv
 
 Getting the font: the regular weight from LXGW's releases at https://github.com/lxgw/yozai-font, or the
 same file as SXP-Simon/Panache carries it at commit bcc34514ca119da023256c17ac75479182af6bda. Only that
-one font file is read; the script refuses any other by its SHA-256. The font is never committed.
+one font file is read; the script refuses any other by its SHA-256. The same file is committed, unmodified, as
+assets/fonts/hands/yozai.ttf, which the app ships to write whole characters in; Shouji stays this pack of strokes.
 
 The output is a glyph pack in the same form as glyphs.pack (BCGLYPH1: hanzi-writer coordinates, a 1024
 square with y up and the baseline at 900), by default assets/glyphs/shouji.pack. It is generated once and
