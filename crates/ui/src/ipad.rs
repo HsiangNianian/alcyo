@@ -317,11 +317,7 @@ pub(super) fn keyboard(window: &Window) -> f32 {
             }
         });
     }
-    let safe_bottom = f32::from(crate::platform::safe_area(window).bottom);
-    let shown = keyboard_shown(reported, guide, safe_bottom);
-    // QA only (qa/pad-handwriting-sim, reverted after): logged with ALCYO_KEYBOARD_LOG=1.
-    crate::platform::keyboard_log(window, reported, guide, safe_bottom, shown);
-    shown
+    keyboard_shown(reported, guide, f32::from(crate::platform::safe_area(window).bottom))
 }
 
 /// How long after the keyboard last changed the window is still drawn again: past the keyboard's own movement.
