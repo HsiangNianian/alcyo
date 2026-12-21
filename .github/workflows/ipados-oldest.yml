@@ -118,10 +118,18 @@ jobs:
                          enumerate(["周六 14:00 在公园东门集合", "每人分享一篇读书笔记", "小林负责图书借阅登记", "Reading Club 共读小组", "下周三前归还借来的书"])]
           five_lines = [{"id": f"L{i + 1}", "text": text, "page": 0, "at": t0 + i * 60000, "speaker": who, "ms": 900}
                         for i, (who, text) in enumerate(said)]
+          # Eight items, the last a long sentence reaching under the transcript card at the bottom right.
+          last = "下周三晚上八点前把借来的书全部还到社区图书角"
+          assert 22 <= len(last) <= 25, len(last)
+          eight_nodes = [{"id": "n1", "label": "读书角整理", "kind": "topic"}]
+          eight_nodes += [{"id": f"n{i + 2}", "label": label, "kind": "item", "parent": "n1"} for i, label in
+                          enumerate(["书架按主题重新排", "借阅登记放门口", "新书先贴标签", "旧杂志集中回收", "周六上午轮流值班",
+                                     "Reading Club 选书", "茶水角每周清洁", last])]
           for id, title, lines_, graph, more in [("20270101-140000-qard", "周末读书会", lines, {"nodes": nodes, "edges": [], "groups": [], "nextNode": 5, "nextGroup": 1}, {}),
                                                   ("20270101-150000-qaem", "空白会议", [], {"nodes": [], "edges": [], "groups": [], "nextNode": 1, "nextGroup": 1}, {"scene": "edu"}),
                                                   ("20270101-160000-qabx", "活动经费", box_lines, {"nodes": box_nodes, "edges": [], "groups": [], "nextNode": 5, "nextGroup": 1}, {}),
-                                                  ("20270101-170000-qafv", "周末读书会", five_lines, {"nodes": five_nodes, "edges": [], "groups": [], "nextNode": 7, "nextGroup": 1}, {})]:
+                                                  ("20270101-170000-qafv", "周末读书会", five_lines, {"nodes": five_nodes, "edges": [], "groups": [], "nextNode": 7, "nextGroup": 1}, {}),
+                                                  ("20270101-180000-qaei", "读书角整理", five_lines, {"nodes": eight_nodes, "edges": [], "groups": [], "nextNode": 10, "nextGroup": 1}, {})]:
               meeting = {"version": 2, "id": id, "title": title, "createdAt": t0, "updatedAt": t0 + 600000, "lines": lines_, "graph": graph, "layout": None, "steps": [], **more}
               json.dump(meeting, open(f"{root}/meetings/v2/{id}.json", "w"), ensure_ascii=False)
           PY
@@ -332,6 +340,20 @@ jobs:
                   }
                   open(app, ["--open", "20270101-150000-qaem"])
                   shot("06-empty")
+                  // Upright, the transcript out, then put away and brought back by its switch at the top right
+                  // (48 points from the right): the board fitted for each in the same frame, and still so after a while.
+                  open(app, ["--open", "20270101-180000-qaei", "--panel", "transcript"])
+                  XCUIDevice.shared.orientation = .portrait
+                  Thread.sleep(forTimeInterval: 12)
+                  shot("07-out")
+                  let switchX = app.frame.width - 48
+                  say("upright app frame: \(app.frame.width) x \(app.frame.height); switch at \(switchX), 62")
+                  tap(app, switchX, 62)
+                  shot("08-away")
+                  tap(app, switchX, 62)
+                  shot("09-back")
+                  Thread.sleep(forTimeInterval: 10)
+                  shot("10-still")
                   app.terminate()
               }
           }
@@ -394,7 +416,7 @@ jobs:
           ls -l "$out"
           missing=0
           for n in 01-box 02-box-long-note-tapped 02b-short 02c-group 03-speakers 04-first-speaker 05-rename 05b-typed \
-            05c-saved 05d-reopened 06-empty; do
+            05c-saved 05d-reopened 06-empty 07-out 08-away 09-back 10-still; do
             test -s "$out/$n.png" || { echo "::error::no $n.png"; missing=1; }
           done
           test "$missing" = 0 || exit 1
