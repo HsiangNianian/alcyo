@@ -501,25 +501,37 @@ impl Canvas<'_> {
                 hand: false,
             })
             .collect();
-        // The position is in the key: ink that has to move is redrawn in its new place. So is how far its strokes'
-        // ends reach, read from each stroke's ends alone: a flow box drawn wider or narrower from the same corner (its
-        // words written longer, or that undone), or an arrow from the same start to another end, is new ink, not the
-        // old kept under the old key. The seed stays: the same wobble, and what the ink belongs to.
+        // The position is in the key: ink that has to move is redrawn in its new place.
         let at = lines
             .first()
             .and_then(|l| l.points.first())
             .copied()
             .unwrap_or([0.0, 0.0]);
-        let mut reach = [at[0], at[1], at[0], at[1]];
-        for p in lines.iter().flat_map(|l| [l.points.first(), l.points.last()]).flatten() {
-            reach = [reach[0].min(p[0]), reach[1].min(p[1]), reach[2].max(p[0]), reach[3].max(p[1])];
-        }
-        let full = format!("{key}@{:.0},{:.0}~{:.0},{:.0},{:.0},{:.0}", at[0], at[1], reach[0], reach[1], reach[2], reach[3]);
+        let full = format!("{key}@{:.0},{:.0}", at[0], at[1]);
         self.pieces.push(Piece {
             key: full,
             seed: key,
             lines,
         });
+    }
+
+    /// [`add`](Self::add) for a shape laid out from a box or a route (a flow box, a group's box, an arrow): its key
+    /// also holds a digest of all its points, so a box drawn wider, taller or narrower again from the same corner, or
+    /// an arrow whose route bends elsewhere between the same ends, is new ink rather than the old kept under the old
+    /// key. These have a few dozen points; writing is keyed as before. The seed is the same as from `add`.
+    fn add_shaped(&mut self, key: String, rgb: u32, opacity: f32, under: bool, shapes: Vec<(Vec<Pt>, f32)>, size: f32) {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for (points, _) in &shapes {
+            points.len().hash(&mut h);
+            for p in points {
+                ((p[0] * 2.0).round() as i32, (p[1] * 2.0).round() as i32).hash(&mut h);
+            }
+        }
+        self.add(key, rgb, opacity, under, shapes, size);
+        if let Some(piece) = self.pieces.last_mut() {
+            piece.key.push_str(&format!("#{:016x}", h.finish()));
+        }
     }
 
     /// One pass of a highlighter along a line of text, as tall as the letters and running a little past them.
@@ -1348,7 +1360,7 @@ pub fn compose(g: &Graph, l: &Layout, glyphs: &mut Glyphs) -> (Vec<Piece>, Vec<S
         for (b, label) in &d.groups {
             let mut r = Rng::new(&b.id);
             let a = area(b);
-            c.add(
+            c.add_shaped(
                 format!("{}|{label}", b.id),
                 BLUE,
                 0.8,
@@ -1381,7 +1393,7 @@ pub fn compose(g: &Graph, l: &Layout, glyphs: &mut Glyphs) -> (Vec<Piece>, Vec<S
             } else {
                 rough_box(a.x + 4.0, a.y + 4.0, a.w - 8.0, a.h - 8.0, &mut r)
             };
-            c.add(format!("{}|box", n.id), color_of(Some(n), INK), alpha(Some(n)), false, plain(outline), pen_for(font));
+            c.add_shaped(format!("{}|box", n.id), color_of(Some(n), INK), alpha(Some(n)), false, plain(outline), pen_for(font));
             let beside = icon.filter(|i| *i != "数据库");
             if let Some(icon) = beside {
                 c.icon(format!("{}|icon|{icon}", n.id), icon, a.x + 12.0, a.y + (a.h - 30.0) / 2.0, 30.0, color_of(Some(n), INK), alpha(Some(n)));
@@ -1415,7 +1427,7 @@ pub fn compose(g: &Graph, l: &Layout, glyphs: &mut Glyphs) -> (Vec<Piece>, Vec<S
                 .collect();
             let key = format!("{}>{}", e.from, e.to);
             let mut r = Rng::new(&key);
-            c.add(
+            c.add_shaped(
                 key.clone(),
                 INK,
                 1.0,
@@ -1452,7 +1464,7 @@ pub fn compose(g: &Graph, l: &Layout, glyphs: &mut Glyphs) -> (Vec<Piece>, Vec<S
                 .iter()
                 .map(|p| [p[0] as f32, p[1] as f32])
                 .collect();
-            c.add(
+            c.add_shaped(
                 key.clone(),
                 INK,
                 1.0,
@@ -1478,7 +1490,7 @@ pub fn compose(g: &Graph, l: &Layout, glyphs: &mut Glyphs) -> (Vec<Piece>, Vec<S
             .any(|(f, t, r)| f == to && t == from && r.is_none());
         let Bow { curve, mid, p0, p1 } = clear_bow(a, b, from, to, two_way, &text_areas, &lines);
         let len = (p1[0] - p0[0]).hypot(p1[1] - p0[1]).max(1.0);
-        c.add(
+        c.add_shaped(
             key.clone(),
             INK,
             1.0,
@@ -1700,16 +1712,17 @@ mod tests {
     }
 
     /// A flow box drawn again from the same corner, wider (its step rewritten longer by hand, 224 to 326) or narrower
-    /// again (that undone), and an arrow from the same start to another end, are new pieces with new keys: under the
-    /// old key the board kept the old ink, too narrow for the words. The same shape keeps its key, and every one its
-    /// seed, which gives its wobble and ties it to what it is drawn for.
+    /// again (that undone), and an arrow from the same start to another end, or bent elsewhere between the same ends
+    /// (around a box beside it), are new pieces with new keys: under the old key the board kept the old ink, too narrow
+    /// for the words. The same shape keeps its key, and every one its seed, which gives its wobble and ties it to what
+    /// it is drawn for. Writing is keyed as it was: where it starts.
     #[test]
     fn a_shape_from_the_same_start_that_reaches_elsewhere_is_new_ink() {
         let plain = |v: Vec<Vec<Pt>>| v.into_iter().map(|s| (s, WEIGHT)).collect::<Vec<_>>();
         let mut glyphs = Glyphs::load(crate::glyphs::HanziSource::Directory(Default::default())).unwrap();
         let mut c = Canvas { glyphs: &mut glyphs, pieces: vec![] };
         let mut drawn = |seed: &str, shapes: Vec<Vec<Pt>>| {
-            c.add(seed.to_string(), INK, 1.0, false, plain(shapes), 2.0);
+            c.add_shaped(seed.to_string(), INK, 1.0, false, plain(shapes), 2.0);
             let p = c.pieces.pop().unwrap();
             (p.key, p.seed, p.lines[0].points[0])
         };
@@ -1727,8 +1740,17 @@ mod tests {
         assert_ne!(one.0, other.0, "to another end is new ink");
         assert_eq!(one, again);
         assert_eq!(other.1, "n3>n12");
+        // The same two ends, and the same last turn into the end (so the same head), but bent elsewhere between.
+        let routed = |mid: Pt| arrow(&[[20.0, 40.0], mid, [200.0, 90.0], [260.0, 90.0]], &mut Rng::new("n3>n12"));
+        let (around, below) = (drawn("n3>n12", routed([110.0, -20.0])), drawn("n3>n12", routed([110.0, 160.0])));
+        assert_eq!(around.2, below.2, "the same start");
+        assert_ne!(around.0, below.0, "a route bent elsewhere is new ink");
+        assert_eq!(around, drawn("n3>n12", routed([110.0, -20.0])));
         // What the UI slides by, its seed, is still what comes before the last '@'.
         assert_eq!(wide.0.rsplit_once('@').map(|(seed, _)| seed), Some("n12|box"));
+        // Anything else, writing too, keeps the key it had: its seed and where it starts.
+        c.add("n12".into(), INK, 1.0, false, plain(vec![vec![[24.4, 108.6], [30.0, 120.0]]]), 2.0);
+        assert_eq!(c.pieces.pop().unwrap().key, "n12@24,109");
     }
 
     fn checkout_glyphs() -> Glyphs {
