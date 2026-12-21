@@ -48,28 +48,6 @@ jobs:
           key: search-${{ hashFiles('crates/models/src/lib.rs') }}
       # The script ends by running the packaged app's self-check.
       - run: sh packaging/linux/package.sh
-      # QA only: the app just packaged, alone, and the digest of every file the package holds, to use with the rest of a
-      # package already checked where nothing else has changed. The digests are written outside the package.
-      - name: The packaged app and its package's digests
-        run: |
-          set -o pipefail
-          dirs=$(find target/package -mindepth 1 -maxdepth 1 -type d)
-          test "$(printf '%s\n' "$dirs" | grep -c .)" = 1 || { echo "::error::not one package folder: $dirs"; exit 1; }
-          thin="$RUNNER_TEMP/alcyo-linux-ui"
-          mkdir -p "$thin/bin"
-          install -m755 "$dirs/bin/alcyo" "$thin/bin/alcyo"
-          (cd "$dirs" && LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$thin/SHA256SUMS"
-          grep -q '  \./bin/alcyo$' "$thin/SHA256SUMS"
-          (cd "$thin" && sha256sum -c --ignore-missing SHA256SUMS)
-          wc -l "$thin/SHA256SUMS"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: alcyo-linux-ui
-          path: |
-            ${{ runner.temp }}/alcyo-linux-ui/bin/alcyo
-            ${{ runner.temp }}/alcyo-linux-ui/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 2
       # The app's own tests, with what the script just built and fetched: no window, voice pack or pdfium is needed.
       - name: The app's tests
         run: cargo test --release --locked -p alcyo-ui --bins
@@ -138,9 +116,29 @@ jobs:
         run: |
           mkdir unpacked
           tar -xzf target/package/alcyo-*-linux.tar.gz -C unpacked
+          # QA only: the packaged app alone, and the digest of every file in the package (the script packs its folder
+          # and removes it, so they are taken from the tarball as unpacked here), written outside it, to use with the
+          # rest of a package already checked where nothing else has changed.
+          dirs=$(find unpacked -mindepth 1 -maxdepth 1 -type d)
+          test "$(printf '%s\n' "$dirs" | grep -c .)" = 1 || { echo "::error::not one package folder in the tarball: $dirs"; exit 1; }
+          thin="$RUNNER_TEMP/alcyo-linux-ui"
+          mkdir -p "$thin/bin"
+          install -m755 "$dirs/bin/alcyo" "$thin/bin/alcyo"
+          (set -o pipefail; cd "$dirs" && LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$thin/SHA256SUMS"
+          grep -q '  \./bin/alcyo$' "$thin/SHA256SUMS"
+          (cd "$thin" && sha256sum -c --ignore-missing SHA256SUMS)
+          wc -l "$thin/SHA256SUMS"
           PREFIX="$PWD/prefix" sh unpacked/*/install.sh
           rm -rf unpacked
           prefix/bin/alcyo --self-check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alcyo-linux-ui
+          path: |
+            ${{ runner.temp }}/alcyo-linux-ui/bin/alcyo
+            ${{ runner.temp }}/alcyo-linux-ui/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 2
       - uses: actions/upload-artifact@v4
         with:
           name: alcyo-linux
