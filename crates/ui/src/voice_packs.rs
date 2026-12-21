@@ -324,6 +324,12 @@ pub(super) fn before(got: &Got, pack: Pack) -> Before {
     }
 }
 
+/// Whether the `i`th of a list of packs is Live captions with Chinese, whose captions they are, just above it: set in
+/// under it then. Alone in its list (Chinese on this iPad, the captions still to get) it stands at the list's edge.
+pub(super) fn under_chinese(list: &[Pack], i: usize) -> bool {
+    list.get(i) == Some(&Pack::Live) && i > 0 && list.get(i - 1) == Some(&Pack::Zh)
+}
+
 /// What a pack waiting its turn says: after which pack, or starting.
 pub(super) fn waiting_said(after: Option<Pack>) -> String {
     match after {
@@ -622,8 +628,10 @@ impl Workbench {
         Some(match self.packs.state(pack) {
             PackState::Here | PackState::Missing => return None,
             PackState::Downloading { here, total } => row().child(figures(here, total, p.faint, p.accent, None)).child(stop("stop").on_click(cx.listener(|this, _, _, cx| this.packs_pause(cx)))).into_any_element(),
+            // Its turn not come yet, or starting: said over an empty bar where its progress will show, so it reads as
+            // under way, and stopped as a download is.
             PackState::Waiting { after } => row()
-                .child(div().font_family(theme::MONO).text_size(px(11.)).text_color(rgb(p.faint)).child(waiting_said(after)))
+                .child(div().w(px(130.)).flex().flex_col().gap_1().child(div().font_family(theme::MONO).text_size(px(11.)).text_color(rgb(p.faint)).whitespace_nowrap().child(waiting_said(after))).child(bar(0., 3., p.accent)))
                 .child(stop("forget").on_click(cx.listener(move |this, _, _, cx| this.packs_forget(pack, cx))))
                 .into_any_element(),
             PackState::Paused { here, total } => row().child(figures(here, total, p.faint, p.faint, Some(t("vp-paused")))).child(sheet::pill_button(id("resume"), t("vp-resume"), true, None).on_click(cx.listener(|this, _, _, cx| this.packs_retry(None, cx)))).into_any_element(),
@@ -1925,7 +1933,8 @@ impl Workbench {
         let p = pal();
         // Where the page is narrow, the size and the download go under the pack's words rather than beside them.
         let stacked = self.sheet.stacks_rows();
-        let row = |pack: Pack, cx: &mut Context<Self>| {
+        // Live captions are Chinese's: set in under it when it is the row just above, else said to be Chinese.
+        let row = |pack: Pack, under: bool, cx: &mut Context<Self>| {
             let status = self.packs.status(pack);
             let id = |what: &str| ElementId::Name(format!("vp-ipad-set-{what}-{}", pack.id()).into());
             // The same state every other place that offers the pack reads.
@@ -1954,8 +1963,8 @@ impl Workbench {
             };
             let line = div().min_h(px(60.)).flex().items_center().gap(px(12.)).px(px(16.));
             sheet::stack_if(line, stacked)
-                .when(pack == Pack::Live, |d| d.pl(px(32.)))
-                .child(sheet::words_beside(div(), stacked).flex().flex_col().gap(px(2.)).py(px(8.)).child(div().flex().items_baseline().gap_2().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(pack_name(pack)).when(pack != Pack::Live, |d| d.child(div().text_size(px(13.)).font_weight(FontWeight::NORMAL).text_color(rgb(p.muted)).child(pack_tag(pack))))).child(div().text_size(px(12.5)).text_color(rgb(p.faint)).child(pack_hint(pack))))
+                .when(under, |d| d.pl(px(32.)))
+                .child(sheet::words_beside(div(), stacked).flex().flex_col().gap(px(2.)).py(px(8.)).child(div().flex().items_baseline().gap_2().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(pack_name(pack)).when(!under, |d| d.child(div().text_size(px(13.)).font_weight(FontWeight::NORMAL).text_color(rgb(p.muted)).child(pack_tag(pack))))).child(div().text_size(px(12.5)).text_color(rgb(p.faint)).child(pack_hint(pack))))
                 .child(right)
                 .into_any_element()
         };
@@ -1963,11 +1972,11 @@ impl Workbench {
         let here: u64 = Pack::ALL.iter().map(|pack| self.packs.places.on_disk(*pack)).sum();
         let mut out = vec![];
         if !have.is_empty() {
-            let rows: Vec<AnyElement> = have.into_iter().map(|pack| row(pack, cx)).collect();
+            let rows: Vec<AnyElement> = have.iter().enumerate().map(|(i, pack)| row(*pack, under_chinese(&have, i), cx)).collect();
             out.push(div().flex().flex_col().gap(px(8.)).child(sheet::label(t("vp-on-this-ipad"), (here > 0).then(|| div().child(ta!("vp-on-ipad", size = mb(here))).into_any_element()))).child(sheet::group(rows)).child(div().px(px(4.)).text_size(px(12.5)).text_color(rgb(p.faint)).child(t("vp-delete-zh-note"))).into_any_element());
         }
         if !rest.is_empty() {
-            let rows: Vec<AnyElement> = rest.into_iter().map(|pack| row(pack, cx)).collect();
+            let rows: Vec<AnyElement> = rest.iter().enumerate().map(|(i, pack)| row(*pack, under_chinese(&rest, i), cx)).collect();
             out.push(div().flex().flex_col().gap(px(8.)).child(sheet::label(t("vp-available"), None)).child(sheet::group(rows)).into_any_element());
         }
         let failed = self.packs.failed.is_some();
@@ -1995,6 +2004,17 @@ mod tests {
     /// says none is chosen, and tapping it, Not now or Choose never says "Voice packs ready" of nothing. Tapped itself
     /// it goes where packs are chosen; its buttons keep their taps (`cx.stop_propagation`). A download, stopped or
     /// arrived, still opens the sheet as before.
+    /// Live captions are set in under Chinese only when Chinese is the row just above them: with Chinese on this iPad
+    /// and the captions still to get, they head the list they are in, not indented under nothing.
+    #[test]
+    fn live_captions_are_set_in_only_under_chinese() {
+        assert!(under_chinese(&[Pack::Zh, Pack::Live, Pack::Spk], 1));
+        assert!(!under_chinese(&[Pack::Live, Pack::Spk, Pack::En, Pack::Ja], 0), "Chinese elsewhere: at the edge");
+        assert!(!under_chinese(&[Pack::Spk, Pack::Live], 1));
+        assert!(!under_chinese(&[Pack::Zh, Pack::Spk], 1));
+        assert!(!under_chinese(&[], 0));
+    }
+
     #[test]
     fn a_note_of_no_pack_never_opens_a_sheet_saying_ready() {
         assert_eq!(note_tap(Note::NoneYet, false), NoteTap::Speech);
