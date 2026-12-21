@@ -27,7 +27,7 @@ on:
       proxy:
         description: QA only (to revert), with mini and native_only. A button over a hidden 1 x 1 input proxy instead of the field
         type: choice
-        options: ['off', key-async, key-sync, field-async, key-sized, key-tap]
+        options: ['off', key-async, key-sync, field-async, key-sized, key-tap, key-field, key-return]
         default: 'off'
       rescue:
         description: QA only, with mini. Alcyo tries reloadInputViews, resign then request, then a native field, ~2 s apart, when the field tapped again gets no keyboard
@@ -270,7 +270,7 @@ jobs:
         run: |
           out="$PWD/qa-landscape"; work="$RUNNER_TEMP/qa-ui"
           # QA only, to revert: the proxy, one of four, and only with mini and native_only.
-          case "$QA_PROXY" in off|key-async|key-sync|field-async|key-sized|key-tap) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
+          case "$QA_PROXY" in off|key-async|key-sync|field-async|key-sized|key-tap|key-field|key-return) ;; *) echo "::error::no such proxy"; exit 1 ;; esac
           if test "$QA_PROXY" != off && test "$QA_NATIVE" != true; then echo "::error::proxy needs mini and native_only"; exit 1; fi
           mkdir -p "$out" "$work/QAHost" "$work/QAUITests"
           # The xcodeproj gem CocoaPods uses: in the system Ruby, or in Homebrew's CocoaPods with Homebrew's Ruby.
@@ -350,6 +350,11 @@ jobs:
           // still first responder, it alone is resigned at the next main turn. key-sized: the UIKeyInput view the
           // button's own size, just behind it, clear, the button taking the tap. key-tap: the same view over the
           // button, a tap on it calling the button's action; it stands for the field in accessibility.
+          // key-field and key-return: as key-async until the first DidHide; at the next main turn the key resigned if
+          // still first responder, and a visible UITextField (field2) takes the button's place, for a real tap. key-field
+          // starts it with the key's text, the caret at the end. key-return starts it empty, and once its keyboard is
+          // shown over the view (DidShow) gives the keys back to the key at the next main turn, field2 hidden again and
+          // the button back.
           final class KeyProxy: UIView, UIKeyInput {
               var text = ""
               var changed: (String) -> Void = { _ in }
@@ -368,6 +373,11 @@ jobs:
               let field = UITextField()
               var target: UIView { mode == "field-async" ? field : key }
               var hideObserver: NSObjectProtocol?
+              let field2 = UITextField()
+              var swapping: Bool { mode == "key-field" || mode == "key-return" }
+              var swapped = false
+              var returned = false
+              var showObserver: NSObjectProtocol?
               override init(frame: CGRect) {
                   super.init(frame: frame)
                   backgroundColor = .systemBackground
@@ -403,9 +413,45 @@ jobs:
                       target.alpha = 0.01
                       addSubview(target)
                   }
+                  if swapping {
+                      field2.borderStyle = .roundedRect
+                      field2.backgroundColor = .secondarySystemBackground
+                      field2.accessibilityIdentifier = "field2"
+                      field2.autocapitalizationType = .none
+                      field2.autocorrectionType = .no
+                      field2.spellCheckingType = .no
+                      field2.isHidden = true
+                      field2.addTarget(self, action: #selector(began), for: .editingDidBegin)
+                      addSubview(field2)
+                  }
                   hideObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
-                      guard let self, self.target.isFirstResponder else { return }
+                      guard let self else { return }
+                      if self.swapping && !self.swapped {
+                          self.swapped = true
+                          DispatchQueue.main.async {
+                              if self.key.isFirstResponder { _ = self.key.resignFirstResponder() }
+                              if self.mode == "key-field" { self.field2.text = self.key.text }
+                              self.button.isHidden = true
+                              self.field2.isHidden = false
+                          }
+                          return
+                      }
+                      guard self.target.isFirstResponder else { return }
                       DispatchQueue.main.async { _ = self.target.resignFirstResponder() }
+                  }
+                  if mode == "key-return" {
+                      showObserver = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { [weak self] note in
+                          guard let self, self.field2.isFirstResponder, !self.returned,
+                                let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
+                                let screen = self.window?.screen else { return }
+                          guard self.bounds.intersection(self.convert(end, from: screen.coordinateSpace)).height > 0 else { return }
+                          self.returned = true
+                          DispatchQueue.main.async {
+                              _ = self.key.becomeFirstResponder()
+                              self.field2.isHidden = true
+                              self.button.isHidden = false
+                          }
+                      }
                   }
               }
               required init?(coder: NSCoder) { fatalError() }
@@ -413,8 +459,16 @@ jobs:
                   super.layoutSubviews()
                   button.frame = CGRect(x: 40, y: safeAreaInsets.top + 40, width: bounds.width - 80, height: 44)
                   if mode == "key-sized" || mode == "key-tap" { key.frame = button.frame }
+                  field2.frame = button.frame
               }
               @objc func edited() { button.accessibilityValue = field.text ?? "" }
+              /// The caret at the end of field2's text once it is being edited.
+              @objc func began() {
+                  DispatchQueue.main.async {
+                      let end = self.field2.endOfDocument
+                      self.field2.selectedTextRange = self.field2.textRange(from: end, to: end)
+                  }
+              }
               @objc func tapped() {
                   if mode == "key-sync" {
                       _ = target.becomeFirstResponder()
@@ -594,21 +648,46 @@ jobs:
                   shot("native-rested")
                   keys(app, field, "native-rested")
                   say("field tapped again \(now)")
-                  press(field)
+                  // QA only, to revert: key-field and key-return tap the visible native field2 that took the button's
+                  // place; key-field's text is then field2's, key-return's the button's once the key has the keys back.
+                  let swap = proxy == "key-field" || proxy == "key-return"
+                  let field2 = app.textFields["field2"]
+                  let holder = proxy == "key-field" ? field2 : field
+                  if swap {
+                      let there = field2.waitForExistence(timeout: 5)
+                      keys(app, field2, "field2 before the tap")
+                      guard there else {
+                          shot("native-reopened")
+                          XCTFail("no field2 after the first hide")
+                          return
+                      }
+                      field2.tap()
+                  } else {
+                      press(field)
+                  }
                   let back = app.keyboards.element.waitForExistence(timeout: 10)
                   shot("native-reopened")
-                  keys(app, field, "native-reopened")
+                  keys(app, swap ? field2 : field, "native-reopened")
                   guard back else {
                       XCTFail("no keyboard when the native field was tapped again")
                       return
                   }
+                  if proxy == "key-return" {
+                      let handed = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true"), object: field)], timeout: 5) == .completed
+                      say("key-return: button back=\(handed) field2 shown=\(field2.exists) \(now)")
+                      keys(app, field, "key-return handed back")
+                      guard handed else {
+                          XCTFail("field2 did not hand the keys back to the key")
+                          return
+                      }
+                  }
                   let z = app.keyboards.keys["z"]
                   let able = z.exists && XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: z)], timeout: 5) == .completed
-                  keys(app, field, "native-reopened after 5 s")
+                  keys(app, holder, "native-reopened after 5 s")
                   if able { z.tap() } else { XCTFail("the native keyboard's z cannot be tapped the second time") }
                   shot("native-edited")
-                  keys(app, field, "native-edited")
-                  let text = field.value as? String ?? "none"
+                  keys(app, holder, "native-edited")
+                  let text = holder.value as? String ?? "none"
                   say("native text after z: \(text)")
                   if text != "qaminiz" { XCTFail("the native field holds \(text), not qaminiz") }
                   let again = app.keyboards.element.frame
@@ -616,7 +695,7 @@ jobs:
                   let hiddenAgain = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: gone, object: app.keyboards)], timeout: 10) == .completed
                   Thread.sleep(forTimeInterval: 5)
                   shot("native-closed")
-                  keys(app, field, "native-closed")
+                  keys(app, holder, "native-closed")
                   if !hiddenAgain { XCTFail("the native keyboard did not go the second time") }
                   app.terminate()
               }
@@ -797,7 +876,7 @@ jobs:
           import sys
           path, mini, portrait, native, will_hide, rescue, proxy = sys.argv[1:8]
           text = open(path).read()
-          assert proxy in ("off", "key-async", "key-sync", "field-async", "key-sized", "key-tap") and text.count("__QA_PROXY__") == 1, proxy
+          assert proxy in ("off", "key-async", "key-sync", "field-async", "key-sized", "key-tap", "key-field", "key-return") and text.count("__QA_PROXY__") == 1, proxy
           text = text.replace("__QA_PROXY__", '"' + proxy + '"')
           for mark, value in [("__QA_MINI_BOOL__", mini), ("__QA_PORTRAIT_BOOL__", portrait), ("__QA_NATIVE_BOOL__", native), ("__QA_WILL_HIDE_BOOL__", will_hide), ("__QA_RESCUE_BOOL__", rescue)]:
               assert value in ("true", "false"), (mark, value)
