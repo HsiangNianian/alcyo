@@ -55,6 +55,7 @@ jobs:
       # recorded boards are (assets/demos), with no layout yet.
       - name: A long board is read where it was just written
         run: |
+          set -o pipefail
           python3 -I - "$RUNNER_TEMP/long-meeting.json" <<'PY'
           import json, sys
           items = ["东门集合", "每人带水", "检查头盔和车灯", "沿河慢行十公里", "返程要清点人数", "遇雨提前通知", "清点押金和人数",
@@ -69,7 +70,7 @@ jobs:
           graph = {"nodes": nodes, "edges": [], "groups": [], "nextNode": 274, "nextGroup": 1}
           json.dump({"graph": graph, "layout": None}, open(sys.argv[1], "w"), ensure_ascii=False)
           PY
-          cargo test --release --locked -p alcyo-ui --bins -- --ignored --nocapture a_real_long_board_is_read_where_it_was_just_written 2>&1 | tee "$RUNNER_TEMP/long.log"
+          cargo test --release --locked -p alcyo-ui --bins -- --ignored --show-output a_real_long_board_is_read_where_it_was_just_written 2>&1 | tee "$RUNNER_TEMP/long.log"
           grep -q '^test .*a_real_long_board_is_read_where_it_was_just_written \.\.\. ok$' "$RUNNER_TEMP/long.log"
         env:
           ALCYO_LONG_MEETING: ${{ runner.temp }}/long-meeting.json
@@ -86,8 +87,9 @@ jobs:
       # checked for its format, its length against the recording's and some sound; nothing of it is uploaded.
       - name: A recording stretched at six speeds
         run: |
+          set -o pipefail
           export ALCYO_STRETCH_OUT="$(mktemp -d "$RUNNER_TEMP/stretch.XXXXXX")"
-          cargo test -p alcyo-audio --lib -- --ignored --nocapture write_stretched_recordings 2>&1 | tee "$RUNNER_TEMP/stretch.log"
+          cargo test -p alcyo-audio --lib -- --ignored --show-output write_stretched_recordings 2>&1 | tee "$RUNNER_TEMP/stretch.log"
           grep -q '^test .*write_stretched_recordings \.\.\. ok$' "$RUNNER_TEMP/stretch.log"
           python3 -I - "$ALCYO_STRETCH_OUT" "$RUNNER_TEMP/stretch.log" <<'PY'
           import array, re, sys, wave
