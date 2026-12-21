@@ -51,6 +51,28 @@ jobs:
       # The app's own tests, with what the script just built and fetched: no window, voice pack or pdfium is needed.
       - name: The app's tests
         run: cargo test --release --locked -p alcyo-ui --bins
+      # QA only: the test kept for a long meeting's file, given a made-up one of 21 groups (273 nodes) shaped as the
+      # recorded boards are (assets/demos), with no layout yet.
+      - name: A long board is read where it was just written
+        run: |
+          python3 -I - "$RUNNER_TEMP/long-meeting.json" <<'PY'
+          import json, sys
+          items = ["东门集合", "每人带水", "检查头盔和车灯", "沿河慢行十公里", "返程要清点人数", "遇雨提前通知", "清点押金和人数",
+                   "全队分组，三人一组", "小周负责换电池", "返回东门并检查物品", "本周五 18:30 前确认", "小林带好备用雨衣"]
+          nodes = []
+          for n in range(1, 22):
+              topic = f"n{len(nodes) + 1}"
+              nodes.append({"id": topic, "label": f"出发准备第{n}组", "aliases": [], "kind": "topic", "marks": [], "ink": "ink"})
+              nodes += [{"id": f"n{len(nodes) + 1 + i}", "label": f"{item} · {n}", "aliases": [], "kind": "item", "parent": topic,
+                         "marks": [], "ink": "ink"} for i, item in enumerate(items)]
+          assert [x["id"] for x in nodes] == [f"n{i}" for i in range(1, 274)]
+          graph = {"nodes": nodes, "edges": [], "groups": [], "nextNode": 274, "nextGroup": 1}
+          json.dump({"graph": graph, "layout": None}, open(sys.argv[1], "w"), ensure_ascii=False)
+          PY
+          cargo test --release --locked -p alcyo-ui --bins -- --ignored --nocapture a_real_long_board_is_read_where_it_was_just_written 2>&1 | tee "$RUNNER_TEMP/long.log"
+          grep -q '^test .*a_real_long_board_is_read_where_it_was_just_written \.\.\. ok$' "$RUNNER_TEMP/long.log"
+        env:
+          ALCYO_LONG_MEETING: ${{ runner.temp }}/long-meeting.json
       # The package carries only the voice detector; the tests below hear with every model.
       - run: target/release/alcyo-tools fetch voice
       # Its own target folder: the cache keeps compiled crates but not the speech library they were
@@ -59,6 +81,34 @@ jobs:
         run: cargo test -p alcyo-audio
         env:
           ALCYO_VOICE_DIR: ${{ github.workspace }}/resources/voice
+          CARGO_TARGET_DIR: ${{ runner.temp }}/audio-tests
+      # QA only: the site's office recording stretched at six speeds into a folder of the runner's own, each file
+      # checked for its format, its length against the recording's and some sound; nothing of it is uploaded.
+      - name: A recording stretched at six speeds
+        run: |
+          export ALCYO_STRETCH_OUT="$(mktemp -d "$RUNNER_TEMP/stretch.XXXXXX")"
+          cargo test -p alcyo-audio --lib -- --ignored --nocapture write_stretched_recordings 2>&1 | tee "$RUNNER_TEMP/stretch.log"
+          grep -q '^test .*write_stretched_recordings \.\.\. ok$' "$RUNNER_TEMP/stretch.log"
+          python3 -I - "$ALCYO_STRETCH_OUT" "$RUNNER_TEMP/stretch.log" <<'PY'
+          import array, re, sys, wave
+          folder, log = sys.argv[1:3]
+          src = float(re.search(r"^1x: [0-9.]+ s from ([0-9.]+) s", open(log).read(), re.M).group(1))
+          assert src > 5, src
+          for rate in ["0.5", "1", "2", "4", "8", "16"]:
+              with wave.open(f"{folder}/stretch-{rate}x.wav") as w:
+                  assert (w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getcomptype()) == (1, 2, 16000, "NONE"), rate
+                  frames = w.readframes(w.getnframes())
+                  seconds = w.getnframes() / 16000
+              want = src / float(rate)
+              assert abs(seconds - want) <= 0.05 * want + 0.1, f"{rate}x: {seconds:.2f} s, not about {want:.2f} s"
+              pcm = array.array("h", frames)
+              peak = max(map(abs, pcm))
+              rms = (sum(v * v for v in pcm) / len(pcm)) ** 0.5
+              assert peak > 1000 and rms > 50, f"{rate}x: peak {peak}, rms {rms:.0f}: silent"
+              print(f"{rate}x: {seconds:.2f} s (about {want:.2f}), peak {peak}, rms {rms:.0f}")
+          PY
+        env:
+          ALCYO_STRETCH_IN: ${{ github.workspace }}/landing/public/media/en-office-plan.mp3
           CARGO_TARGET_DIR: ${{ runner.temp }}/audio-tests
       - name: Install from the package and check again
         run: |
