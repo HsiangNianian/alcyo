@@ -114,6 +114,8 @@ impl Workbench {
         if self.form.saved.chinese_hand != slug {
             self.form.saved.chinese_hand = slug.to_string();
             self.form.hand_license = false;
+            // What the last import said is about another hand now.
+            self.form.hand_note = None;
             self.write_again(cx);
         }
     }
