@@ -14,11 +14,11 @@ that font is chosen. Nothing made from them is stored.
 | kalam.ttf | Kalam Regular, Copyright (c) 2014 Indian Type Foundry | hand-kalam-OFL.txt | 57cecb63d4608019371954274ae1d8c397764debd5b19d4a33c1efa4dc923c0b | 427360 |
 | patrick-hand.ttf | Patrick Hand Regular, Copyright (c) 2010-2012 Patrick Wagesreiter | hand-patrick-hand-OFL.txt | 0f173b3e6cb6d1af25babf7f0057c5ac4ee11f9992b0469bb817e967ef4ad0fc | 214772 |
 
-Where they were taken from: the font assets of Panache (https://github.com/SXP-Simon/Panache, commit
-bcc34514ca119da023256c17ac75479182af6bda, `assets/.../handwriting_assets/font_assets/` and `latin_fonts/`), which
-carries each as its upstream release, byte for byte. The digests above were checked on copying.
+These files match the fonts in Panache’s [East Asian](https://github.com/SXP-Simon/Panache/tree/bcc34514ca119da023256c17ac75479182af6bda/assets/font_assets) and
+[Latin](https://github.com/SXP-Simon/Panache/tree/bcc34514ca119da023256c17ac75479182af6bda/assets/latin_fonts) directories byte for byte. Panache carries each as its
+upstream release, and the digests above were checked on copying.
 
 Five more fonts in Panache (李国夫手写体, 神韵英子楷书, 青叶手写体, 华阳手写体, 云烟体) are not under a license that
 lets them be given away with the app. None of them, and nothing made from them, is in this repository. Someone who
-has one can bring it into the app on their own device (in Settings, under Chinese handwriting), where it is known only
-by its file's digest and length and kept with that device's own data.
+has one can bring it into the app on their own device (Settings › General › East Asian scripts › Import a font from
+this device…), where it is known only by its file's digest and length and kept with that device's own data.
