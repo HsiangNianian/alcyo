@@ -107,7 +107,7 @@ fn live_library() {
     let resources = output(Command::new("xcrun").args(["--sdk", sdk, "clang", "-print-resource-dir"]));
     println!("cargo:rustc-link-search=native={resources}/lib/darwin");
     println!("cargo:rustc-link-lib=static:-bundle={}", if simulator { "clang_rt.iossim" } else { "clang_rt.ios" });
-    for framework in ["ActivityKit", "AppIntents", "BackgroundTasks", "GameController", "WidgetKit", "SwiftUI", "UIKit", "Foundation"] {
+    for framework in ["ActivityKit", "AppIntents", "BackgroundTasks", "WidgetKit", "SwiftUI", "UIKit", "Foundation"] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
 }

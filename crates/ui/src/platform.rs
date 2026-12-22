@@ -99,16 +99,18 @@ pub fn keyboard_put_away(active: bool, input_first_responder: bool, end_top: f32
 /// back, for GPUI's view or any view made first responder after the tap; a system text field that is first responder
 /// before the tap does.
 ///
-/// So, on iPadOS 26 and later, at the next turn after the keyboard went, while GPUI's view is still first responder
-/// and the focused field is one the person can type into (not masked, disabled or read-only) and can be seen, an
+/// So, on iPadOS 26 and later, at the next turn after the on-screen keyboard went, spread out as it was
+/// ([`keyboard_spread_out`]: not the frames left over, a hardware keyboard's bar or a floating keyboard), while GPUI's
+/// view is still first responder and the focused field is one the person can type into (not masked, disabled or
+/// read-only) and can be seen, an
 /// empty, invisible system text field (apple/keyboard_standby.swift) is put over that field alone and made first
 /// responder, GPUI's view letting go as if dismissed, its focus and text as they were. There is no keyboard while it
 /// waits ([`keyboard_standing_by`]), and it follows the field as the window is drawn ([`keyboard_standby_follow`]). The
 /// person's tap on the field lands on it and the keyboard comes; as it comes, GPUI asks for the keyboard again, at the
 /// next turn, and its view takes the keys back ([`keyboard_standby_shown`]). It goes once the field goes, is covered,
-/// or loses the focus, when the scene leaves the foreground, a hardware keyboard comes or the Pencil touches it, and
-/// with this. Where it cannot be put (before iPadOS 26, a hardware keyboard, no such field), GPUI is told the keyboard
-/// was dismissed instead, as before.
+/// or loses the focus, when the scene leaves the foreground or the Pencil touches it, and with this; a hardware
+/// keyboard's key pressed on it gives GPUI's view the keys back there and then, the key going on to it. Where it cannot
+/// be put (before iPadOS 26, no such field), GPUI is told the keyboard was dismissed instead, as before.
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 pub struct KeyboardWatch {
     #[cfg(target_os = "ios")]
@@ -195,6 +197,18 @@ impl Drop for KeyboardWatch {
     }
 }
 
+/// How tall, at least, the on-screen keyboard is spread out along the screen's foot ([`keyboard_spread_out`]): above
+/// the frames UIKit leaves over once it is put away (185, 71 points) and a hardware keyboard's bar, below any keyboard.
+const KEYBOARD_SPREAD: f32 = 240.0;
+
+/// Whether a keyboard shown `width` by `height` points, on a screen `screen_width` points wide, is the on-screen
+/// keyboard spread out along the screen's foot, the one the stand-in brings back once put away ([`KeyboardWatch`]):
+/// as wide as the screen (not floating) and [`KEYBOARD_SPREAD`] tall.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub fn keyboard_spread_out(width: f32, height: f32, screen_width: f32) -> bool {
+    screen_width > 0.0 && width >= screen_width - 1.0 && height >= KEYBOARD_SPREAD
+}
+
 /// How much of a keyboard about to show, while the stand-in waits ([`KeyboardWatch`]), must reach up the view, as part
 /// of the keyboard that was put away, for it to be the keyboard rather than a frame UIKit leaves over (185 points).
 const STANDBY_KEYBOARD: f32 = 0.8;
@@ -257,7 +271,8 @@ mod keyboard {
     use std::ptr::NonNull;
 
     thread_local! {
-        /// How far up the view the keyboard reached when it last showed for GPUI's view, until it is put away.
+        /// How far up the view the keyboard reached when it last showed for GPUI's view, spread out, until it is put away;
+        /// 0 after any other.
         static SHOWN: Cell<f32> = const { Cell::new(0.0) };
     }
 
@@ -267,8 +282,9 @@ mod keyboard {
         view.subviews().iter().any(|sub| sub.class().name().to_bytes() == b"GPUITextInputView" && sub.isFirstResponder())
     }
 
-    /// Notes how far up `view` the keyboard reaches as it shows (UIKeyboardDidShow, `posted`), when it shows for GPUI's
-    /// view: the frames that follow a put-away (185, 71) come with the stand-in first responder, or after it is noted.
+    /// Notes how far up `view` the keyboard reaches as it shows (UIKeyboardDidShow, `posted`) for GPUI's view, spread
+    /// out ([`super::keyboard_spread_out`]); any other keyboard shown for it (the frames left over, a hardware
+    /// keyboard's bar, a floating one) leaves nothing to bring back.
     ///
     /// # Safety
     /// On the main thread, with `posted` a notification UIKit posted.
@@ -278,7 +294,24 @@ mod keyboard {
         }
         if let Some(end) = unsafe { frame(view, posted, "UIKeyboardFrameEndUserInfoKey") } {
             let bottom = (view.bounds().origin.y + view.bounds().size.height) as f32;
-            SHOWN.set((bottom - end.origin.y as f32).max(0.0));
+            let spread = super::keyboard_spread_out(end.size.width as f32, end.size.height as f32, unsafe { screen_width(view) });
+            SHOWN.set(if spread { (bottom - end.origin.y as f32).max(0.0) } else { 0.0 });
+        }
+    }
+
+    /// How wide `view`'s screen is, in points; 0 where it is not on one.
+    unsafe fn screen_width(view: &UIView) -> f32 {
+        unsafe {
+            let window: *mut AnyObject = msg_send![view, window];
+            if window.is_null() {
+                return 0.0;
+            }
+            let screen: *mut AnyObject = msg_send![window, screen];
+            if screen.is_null() {
+                return 0.0;
+            }
+            let bounds: CGRect = msg_send![screen, bounds];
+            bounds.size.width as f32
         }
     }
 
@@ -341,7 +374,7 @@ mod keyboard {
         use objc2_ui_kit::UIView;
 
         extern "C" {
-            fn alcyo_keys_standby_begin(view: *mut c_void, x: f64, y: f64, width: f64, height: f64, shown: *const c_void, passes: *const c_void) -> bool;
+            fn alcyo_keys_standby_begin(view: *mut c_void, x: f64, y: f64, width: f64, height: f64, shown: *const c_void, passes: *const c_void, keyed: *const c_void) -> bool;
             fn alcyo_keys_standby_place(x: f64, y: f64, width: f64, height: f64);
             fn alcyo_keys_standby_end();
             fn alcyo_keys_standby_active() -> bool;
@@ -374,9 +407,9 @@ mod keyboard {
             }
             // Kept before it begins: a keyboard shown for it as it becomes first responder is told then.
             STANDBY.set(Some(Standby { window, cx, key, put_away, handed: false }));
-            let (shown, passes) = (shown as extern "C" fn(f64, bool) as *const c_void, passes as extern "C" fn() -> bool as *const c_void);
+            let (shown, passes, keyed) = (shown as extern "C" fn(f64, bool) as *const c_void, passes as extern "C" fn() -> bool as *const c_void, keyed as extern "C" fn() -> bool as *const c_void);
             // SAFETY: on the main thread, `view` alive across the call; the functions live as long as the program.
-            let began = unsafe { alcyo_keys_standby_begin(view as *const UIView as *mut c_void, x.into(), y.into(), width.into(), height.into(), shown, passes) };
+            let began = unsafe { alcyo_keys_standby_begin(view as *const UIView as *mut c_void, x.into(), y.into(), width.into(), height.into(), shown, passes, keyed) };
             if !began {
                 STANDBY.set(None);
             }
@@ -392,24 +425,10 @@ mod keyboard {
             match crate::platform::keyboard_standby_shown(touched, covered as f32, put_away) {
                 crate::platform::StandbyShown::Wait => {}
                 crate::platform::StandbyShown::HandBack => {
-                    STANDBY.with_borrow_mut(|s| {
-                        if let Some(s) = s {
-                            s.handed = true;
-                        }
-                    });
-                    // GPUI's view becomes first responder as the keyboard comes, and the stand-in lets go; only for the
-                    // field it waited on, still focused.
+                    handed();
+                    // GPUI's view becomes first responder as the keyboard comes, and the stand-in lets go.
                     cx.spawn(async move |cx| {
-                        let same = cx
-                            .update_window(window, |_, window, _| {
-                                let same = crate::scribble::typing_field(window).is_some_and(|(at, _)| at == key);
-                                if same {
-                                    window.request_virtual_keyboard();
-                                }
-                                same
-                            })
-                            .unwrap_or(false);
-                        if !same {
+                        if !hand_back(window, cx, key) {
                             end();
                         }
                     })
@@ -417,6 +436,42 @@ mod keyboard {
                 }
                 crate::platform::StandbyShown::End => cx.spawn(async move |_| end()).detach(),
             }
+        }
+
+        /// Asked by the stand-in as a hardware keyboard's key is pressed on it, from UIKit, outside GPUI's updates: GPUI
+        /// asks for the keyboard back there and then, so that key goes on to GPUI's view; whether it did. Nothing of the
+        /// key is known here.
+        extern "C" fn keyed() -> bool {
+            let Some((window, mut cx, key)) = STANDBY.with_borrow(|s| s.as_ref().filter(|s| !s.handed).map(|s| (s.window, s.cx.clone(), s.key))) else {
+                return false;
+            };
+            let back = hand_back(window, &mut cx, key);
+            if back {
+                handed();
+            }
+            back
+        }
+
+        /// GPUI asks for the keyboard in `window` again, only for field `key`, the one the stand-in waited on, still
+        /// focused; whether it did.
+        fn hand_back(window: AnyWindowHandle, cx: &mut AsyncApp, key: u64) -> bool {
+            cx.update_window(window, |_, window, _| {
+                let same = crate::scribble::typing_field(window).is_some_and(|(at, _)| at == key);
+                if same {
+                    window.request_virtual_keyboard();
+                }
+                same
+            })
+            .unwrap_or(false)
+        }
+
+        /// GPUI was asked for the keyboard back: the stand-in no longer waits for it.
+        fn handed() {
+            STANDBY.with_borrow_mut(|s| {
+                if let Some(s) = s {
+                    s.handed = true;
+                }
+            });
         }
 
         /// Asked by the stand-in before it passes text on to GPUI's view: only while the field it waits on is the one
