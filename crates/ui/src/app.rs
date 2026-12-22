@@ -718,6 +718,13 @@ fn inside(a: Area, b: Area) -> bool {
     a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3]
 }
 
+/// Whether tracing a speaker has anything to bring out in `view` (left, top, right, bottom): one of the patches of
+/// their ink or the places marked for them (`shown`, `marked`: x, y, width, height) meets it. Without one, the board is
+/// not veiled for them.
+fn traced_in_view(view: Area, shown: &[[f32; 4]], marked: &[[f32; 4]]) -> bool {
+    shown.iter().chain(marked).any(|&[x, y, w, h]| meets(view, [x, y, x + w, y + h]))
+}
+
 /// Highlights under the ink, and the ink, at one sharpness.
 struct Tier {
     under: Layer,
@@ -13349,10 +13356,16 @@ impl Workbench {
                         }
                         window.with_content_mask(Some(gpui_kit::ContentMask { bounds }), |window| {
                             let state = &mut *b;
-                            let trace = state.trace.clone().map(|(who, marker)| {
-                                let (shown, marked) = state.traced_areas(&who);
-                                (marker, shown, marked)
-                            });
+                            // Veiled only while some of what the speaker wrote is in view: nothing of theirs on the
+                            // board, or none of it on screen, leaves the board as it is.
+                            let trace = state
+                                .trace
+                                .clone()
+                                .map(|(who, marker)| {
+                                    let (shown, marked) = state.traced_areas(&who);
+                                    (marker, shown, marked)
+                                })
+                                .filter(|(_, shown, marked)| traced_in_view(view, shown, marked));
                             // The detail tier replaces the base rather than overlaying it, or
                             // the two copies of each stroke would thicken and blur together.
                             let tier = match &mut state.detail {
@@ -18126,6 +18139,21 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// A speaker traced veils the board only while something of theirs is in view: not for a meeting whose board says
+    /// nothing of who wrote what, nor with all of theirs off screen; a box, a label or a line of theirs in view does.
+    #[test]
+    fn tracing_a_speaker_veils_the_board_only_for_what_is_in_view() {
+        use super::traced_in_view;
+        let view = [100.0, 50.0, 1100.0, 750.0];
+        assert!(!traced_in_view(view, &[], &[]), "no node or line of theirs");
+        assert!(!traced_in_view(view, &[[1200.0, 60.0, 80.0, 30.0]], &[[1200.0, 60.0, 80.0, 30.0]]), "theirs right of the view");
+        assert!(!traced_in_view(view, &[[0.0, 0.0, 100.0, 50.0]], &[]), "ending where the view begins");
+        assert!(!traced_in_view(view, &[[300.0, 760.0, 80.0, 30.0]], &[]), "below it");
+        assert!(traced_in_view(view, &[], &[[1050.0, 700.0, 120.0, 90.0]]), "a box of theirs half in view");
+        assert!(traced_in_view(view, &[[400.0, 300.0, 200.0, 4.0]], &[]), "a line of theirs in view");
+        assert!(traced_in_view(view, &[[1200.0, 60.0, 80.0, 30.0], [500.0, 400.0, 60.0, 20.0]], &[]), "one in, one out");
+    }
+
     /// The Meetings page fits the width it is given: its column never wider than the page allows, template cards in
     /// even rows of one to four (never five as four and one), rows compact in a narrow column, a row's time as its
     /// group says it, and a template's topics cut at four with how many more.
