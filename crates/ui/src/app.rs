@@ -718,6 +718,18 @@ fn inside(a: Area, b: Area) -> bool {
     a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3]
 }
 
+/// Whether tracing a speaker has anything to bring out in `view` (left, top, right, bottom): one of the patches of
+/// their ink or the places marked for them (`shown`, `marked`: x, y, width, height) meets it, and what of it is in view
+/// is not all under the open panel (`under`, on the board, left, top, right, bottom). Without one, the board is not
+/// veiled for them.
+fn traced_in_view(view: Area, under: Option<Area>, shown: &[[f32; 4]], marked: &[[f32; 4]]) -> bool {
+    shown.iter().chain(marked).any(|&[x, y, w, h]| {
+        let area = [x, y, x + w, y + h];
+        let seen = [area[0].max(view[0]), area[1].max(view[1]), area[2].min(view[2]), area[3].min(view[3])];
+        meets(view, area) && !under.is_some_and(|under| inside(seen, under))
+    })
+}
+
 /// Highlights under the ink, and the ink, at one sharpness.
 struct Tier {
     under: Layer,
@@ -984,6 +996,10 @@ struct Ink {
     /// A card floating low over the board between them (the iPad's transcript, out), as x, y, width and height: the
     /// board fitted is kept clear of it ([`fit_view`]).
     clear_of: Option<[f32; 4]>,
+    /// Where an open panel covers the canvas now, on the iPad (the transcript, the speakers or the summary, docked,
+    /// floating or a narrow window's sheet), as left, top, right and bottom in the window's points: a speaker traced
+    /// only under it is not traced ([`traced_in_view`]). `None` elsewhere, or with the panel folded away.
+    panel_over: Option<Area>,
     dpr: f32,
     zoomed_at: Instant,
     /// When the user last moved or zoomed the view by hand. Reading holds the view only for a while after.
@@ -13349,10 +13365,18 @@ impl Workbench {
                         }
                         window.with_content_mask(Some(gpui_kit::ContentMask { bounds }), |window| {
                             let state = &mut *b;
-                            let trace = state.trace.clone().map(|(who, marker)| {
-                                let (shown, marked) = state.traced_areas(&who);
-                                (marker, shown, marked)
-                            });
+                            // Veiled only while some of what the speaker wrote is in view: nothing of theirs on the
+                            // board, none of it on screen or all of that under the open panel leaves the board as it is.
+                            let (ox, oy) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
+                            let under = state.panel_over.map(|[l, t, r, b]| [v.x + (l - ox) / v.k, v.y + (t - oy) / v.k, v.x + (r - ox) / v.k, v.y + (b - oy) / v.k]);
+                            let trace = state
+                                .trace
+                                .clone()
+                                .map(|(who, marker)| {
+                                    let (shown, marked) = state.traced_areas(&who);
+                                    (marker, shown, marked)
+                                })
+                                .filter(|(_, shown, marked)| traced_in_view(view, under, shown, marked));
                             // The detail tier replaces the base rather than overlaying it, or
                             // the two copies of each stroke would thicken and blur together.
                             let tier = match &mut state.detail {
@@ -17141,6 +17165,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 ink_boxes: vec![],
                 insets: [0.0; 4],
                 clear_of: None,
+                panel_over: None,
                 trace: None,
                 glow: None,
                 selected: None,
@@ -18126,6 +18151,30 @@ mod switch_tests {
 
 #[cfg(test)]
 mod tests {
+    /// A speaker traced veils the board only while something of theirs is in view: not for a meeting whose board says
+    /// nothing of who wrote what, nor with all of theirs off screen or under the open panel; a box, a label or a line
+    /// of theirs in view, even partly out from under the panel, does.
+    #[test]
+    fn tracing_a_speaker_veils_the_board_only_for_what_is_in_view() {
+        use super::traced_in_view;
+        let view = [100.0, 50.0, 1100.0, 750.0];
+        assert!(!traced_in_view(view, None, &[], &[]), "no node or line of theirs");
+        assert!(!traced_in_view(view, None, &[[1200.0, 60.0, 80.0, 30.0]], &[[1200.0, 60.0, 80.0, 30.0]]), "theirs right of the view");
+        assert!(!traced_in_view(view, None, &[[0.0, 0.0, 100.0, 50.0]], &[]), "ending where the view begins");
+        assert!(!traced_in_view(view, None, &[[300.0, 760.0, 80.0, 30.0]], &[]), "below it");
+        assert!(traced_in_view(view, None, &[], &[[1050.0, 700.0, 120.0, 90.0]]), "a box of theirs half in view");
+        assert!(traced_in_view(view, None, &[[400.0, 300.0, 200.0, 4.0]], &[]), "a line of theirs in view");
+        assert!(traced_in_view(view, None, &[[1200.0, 60.0, 80.0, 30.0], [500.0, 400.0, 60.0, 20.0]], &[]), "one in, one out");
+        // The speakers' panel open on the right, over the board from 760 across: a title wholly under it is not
+        // traced, one reaching out from under it is, and one in the open is whatever the panel.
+        let panel = Some([760.0, 50.0, 1100.0, 750.0]);
+        assert!(!traced_in_view(view, panel, &[[800.0, 200.0, 120.0, 40.0]], &[[800.0, 200.0, 120.0, 40.0]]), "wholly under the panel");
+        assert!(!traced_in_view(view, panel, &[[1000.0, 200.0, 200.0, 40.0]], &[]), "under it and off the view's edge");
+        assert!(traced_in_view(view, panel, &[[700.0, 200.0, 120.0, 40.0]], &[]), "reaching out from under it");
+        assert!(traced_in_view(view, panel, &[[300.0, 200.0, 120.0, 40.0]], &[]), "in the open");
+        assert!(traced_in_view(view, None, &[[800.0, 200.0, 120.0, 40.0]], &[]), "the panel folded away");
+    }
+
     /// The Meetings page fits the width it is given: its column never wider than the page allows, template cards in
     /// even rows of one to four (never five as four and one), rows compact in a narrow column, a row's time as its
     /// group says it, and a template's topics cut at four with how many more.

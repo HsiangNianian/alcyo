@@ -805,6 +805,21 @@ impl Workbench {
         }
     }
 
+    /// Where the open panel covers the screen now: the side sheet, card or bottom sheet as settled for this frame, or a
+    /// narrow window's sheet where it is drawn (over the bar, its height now and the keyboard's); `None` folded away.
+    pub(super) fn ipad_panel_over(&self, f: &Frame) -> Option<rail::Rect> {
+        if !self.side_shown() {
+            return None;
+        }
+        if matches!(f.mode, Mode::Compact { .. }) {
+            let above = 68.0 + (f.dock_bottom() - 16.0).max(0.0);
+            let h = self.ipad_sheet_height(f) + f.keyboard;
+            return Some(rail::Rect::new(0.0, f.h - above - h, f.w, h));
+        }
+        let (s, l) = self.ipad_panels_now()?;
+        (!s.folded).then(|| panels::panel_rect(s, &l.panel))
+    }
+
     /// A transcript card floating low on a wide or upright board: what the board's insets leave to it
     /// (`ipad_panel_room`), and the welcome and the board fitted keep clear of.
     pub(super) fn ipad_floating_panel(&self, f: &Frame) -> Option<rail::Rect> {
@@ -1031,6 +1046,7 @@ impl Workbench {
         self.ipad_panels_frame(f, map_shown, rail_shown);
         let card = self.ipad_floating_panel(f);
         self.ink.borrow_mut().set_insets(self.ipad_insets(window), card.map(|r| [r.x, r.y, r.w, r.h]));
+        self.ink.borrow_mut().panel_over = self.ipad_panel_over(f).map(|r| [r.x, r.y, r.x + r.w, r.y + r.h]);
         self.ipad.settled = Some((map_shown, rail_shown));
     }
 
