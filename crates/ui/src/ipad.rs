@@ -2965,10 +2965,19 @@ mod tests {
     /// stand-in waits on the field. While it does, the frames UIKit leaves (185 told, the guide at 71) cover nothing and
     /// the panel is back at its foot. The keyboard the tap asks for, most as high as the one put away and touched for,
     /// hands the keys back to GPUI; the frame left over does not, nor does a keyboard nobody tapped for, which ends it.
+    /// Only the keyboard spread out along the screen's foot is waited for once put away: not the frames left over, a
+    /// hardware keyboard's bar or a floating keyboard.
     #[test]
     fn a_keyboard_put_away_waits_for_the_tap_that_brings_it_back() {
-        use crate::platform::{keyboard_put_away, keyboard_standby_shown, StandbyShown};
+        use crate::platform::{keyboard_put_away, keyboard_spread_out, keyboard_standby_shown, StandbyShown};
         assert!(keyboard_put_away(true, true, 744.0, 744.0), "put away by its hide key");
+        assert!(keyboard_spread_out(1133.0, 428.0, 1133.0), "the keyboard put away, across");
+        assert!(keyboard_spread_out(744.0, 264.0, 744.0), "a shorter one, upright");
+        assert!(keyboard_spread_out(1376.0, 470.0, 1376.0), "the 13-inch");
+        assert!(!keyboard_spread_out(1133.0, 185.0, 1133.0), "the frame left over");
+        assert!(!keyboard_spread_out(1133.0, 71.0, 1133.0), "the guide's, or a hardware keyboard's bar");
+        assert!(!keyboard_spread_out(320.0, 260.0, 1133.0), "floating");
+        assert!(!keyboard_spread_out(0.0, 0.0, 0.0), "no screen");
         assert_eq!(keyboard_covers(true, 185.0, Some(71.0), 20.0), 0.0, "waiting: nothing left over");
         assert_eq!(keyboard_covers(true, 185.0, Some(20.0), 20.0), 0.0);
         assert_eq!(744.0 - keyboard_covers(true, 185.0, Some(71.0), 20.0) - 10.0, 734.0, "the panel back at its foot");
