@@ -1670,8 +1670,8 @@ impl Workbench {
                 }, cx))
                 .into_any_element(),
         ]);
-        // How the board is written, together and near the top: white paper or colours, then the Chinese hand,
-        // each choice a whole row to tap, the chosen one checked, and the sample, written as chosen, under them.
+        // How the board is written, together and near the top: white paper or colours, the sample, written as chosen,
+        // then the hands, each choice a whole row to tap, the chosen one checked.
         let hand_choice = |checked: bool, id: &'static str, title: &str, choose: fn(&mut Workbench, &mut Context<Workbench>), cx: &mut Context<Workbench>| {
             row()
                 .id(name(id, "row"))
@@ -1692,14 +1692,73 @@ impl Workbench {
                 hand_choice(!saved.board_mono, "ipad-board-look-colour", t("board-look-colour"), |this, cx| this.choose_mono(false, cx), cx).into_any_element(),
             ]))
             .child(hint(t("board-look-hint")))
-            .child(label(t("chinese-handwriting"), None))
-            .child(group(vec![
-                hand_choice(!saved.shouji, "ipad-chinese-hand-standard", t("chinese-hand-standard"), |this, cx| this.choose_shouji(false, cx), cx).into_any_element(),
-                hand_choice(saved.shouji, "ipad-chinese-hand-shouji", t("chinese-hand-shouji"), |this, cx| this.choose_shouji(true, cx), cx).into_any_element(),
-                div().px(px(16.)).py(px(12.)).bg(rgb(crate::theme::board().paper)).child(crate::splash::written(sample, sample_w, sample_h, sample_started, super::HAND_SAMPLE_WRITING, window)).into_any_element(),
-            ]))
-            .child(hint(t("chinese-handwriting-hint")))
-            .child(div().px(px(4.)).child(self.shouji_license_view("ipad-shouji-license", cx)));
+            // The hand itself first, in the interface's language, so choosing one below shows it here.
+            .child(group(vec![div().px(px(16.)).py(px(12.)).bg(rgb(crate::theme::board().paper)).child(crate::splash::written(sample, sample_w, sample_h, sample_started, super::HAND_SAMPLE_WRITING, window)).into_any_element()]));
+        // Each hand for Chinese, Japanese and Korean a whole row to tap: its name, what kind of hand it is under it, the
+        // chosen one checked. The fonts from the device apart below, only those brought in: one damaged says so, and
+        // tapping it brings it in again; the others are named where a font is brought in.
+        let east = {
+            let (mut here, mut local): (Vec<gpui_kit::AnyElement>, Vec<gpui_kit::AnyElement>) = (vec![], vec![]);
+            for c in super::hands_ui::chinese_choices() {
+                let (slug, is_local, tucked) = (c.slug, c.local, c.tucked);
+                if tucked {
+                    continue;
+                }
+                let item = row()
+                    .id(gpui_kit::ElementId::Name(format!("ipad-chinese-hand-{slug}").into()))
+                    .min_h(px(56.))
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(div().text_color(rgb(if c.here { pal().text } else { pal().muted })).child(c.title))
+                            .child(div().text_size(px(12.5)).text_color(rgb(pal().faint)).child(c.about)),
+                    )
+                    .child(radio(saved.chinese_hand == slug && c.here, 22.))
+                    .on_click(cx.listener(move |this, _, window, cx| this.choose_hand(slug, window, cx)))
+                    .into_any_element();
+                if is_local { local.push(item) } else { here.push(item) }
+            }
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(label(t("chinese-handwriting"), None))
+                .child(group(here))
+                .child(hint(t("chinese-handwriting-hint")))
+                .when(!local.is_empty(), |d| d.child(label(t("hand-from-device"), None)).child(group(local)))
+        };
+        let latin = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(label(t("latin-handwriting"), None))
+            .child(group(
+                super::hands_ui::latin_choices()
+                    .into_iter()
+                    .map(|c| {
+                        let slug = c.slug;
+                        row()
+                            .id(gpui_kit::ElementId::Name(format!("ipad-latin-hand-{slug}").into()))
+                            .min_h(px(52.))
+                            .cursor_pointer()
+                            .child(div().flex_1().min_w_0().text_color(rgb(pal().text)).child(c.title))
+                            .child(radio(saved.latin_hand == slug, 22.))
+                            .on_click(cx.listener(move |this, _, _, cx| this.choose_latin(slug, cx)))
+                            .into_any_element()
+                    })
+                    .collect(),
+            ))
+            .child(hint(t("latin-handwriting-hint")));
+        // Chinese, Japanese and Korean put their own scripts first; the other languages letters and numbers.
+        let hand = hand
+            .children(if super::hands_ui::east_asian_first() { [east, latin] } else { [latin, east] })
+            .child(div().px(px(4.)).child(self.hand_import_view("ipad-hand-import", cx)))
+            .when_some(self.hand_license_view("ipad-hand-license", cx), |d, license| d.child(div().px(px(4.)).child(license)));
         let (search_said, search_failed) = self.search_status().unwrap_or_else(|| (t("ipad-search-off").to_string(), false));
         vec![
             look_group.into_any_element(),

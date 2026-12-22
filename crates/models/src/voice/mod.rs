@@ -262,7 +262,15 @@ impl Places {
 
     /// How much is left to download for `packs`, counting what earlier attempts left.
     pub fn missing_bytes(&self, packs: &[Pack]) -> u64 {
-        closed(packs).into_iter().flat_map(|p| self.to_fetch(p)).map(|(f, part)| f.size - part).sum()
+        self.planned(packs).into_iter().flat_map(|p| self.to_fetch(p)).map(|(f, part)| f.size - part).sum()
+    }
+
+    /// What a download of `packs` fetches, each once, in [`Pack::ALL`]'s order: unlike [`closed`], which reads a whole
+    /// choice, `packs` may be only what is still to come of one, so a pack that needs another (live captions) is
+    /// kept when that one is asked for too or is here already. Live captions alone, Chinese here, are fetched; they
+    /// were dropped, and a download of nothing ended and started again every frame. Without Chinese, nothing.
+    pub fn planned(&self, packs: &[Pack]) -> Vec<Pack> {
+        Pack::ALL.into_iter().filter(|p| packs.contains(p) && p.needs().is_none_or(|n| packs.contains(&n) || self.status(n).usable())).collect()
     }
 
     /// The bytes a downloaded pack takes, finished or not.
@@ -436,7 +444,8 @@ impl PackJob {
 }
 
 fn pack_jobs(packs: &[Pack], places: &Places, prefer: Option<&str>) -> Vec<PackJob> {
-    closed(packs)
+    places
+        .planned(packs)
         .into_iter()
         .map(|pack| {
             let files: Vec<(Model, VoiceFile, u64)> = places.to_fetch(pack).into_iter().map(|(f, part)| (as_model(&f, prefer), f, part)).collect();
@@ -628,6 +637,32 @@ mod tests {
         assert_eq!(places.status(Pack::Ja), Status::BuiltIn);
         assert_eq!(places.delete(Pack::Ja).unwrap(), 0);
         assert!(places.bundled.join(Pack::Ja.files()[0].path()).is_file());
+    }
+
+    /// What is still to come of a choice is planned as asked: live captions alone are fetched when Chinese is here
+    /// (or asked for with them), counted and shown from the start; without Chinese, nothing comes of them.
+    #[test]
+    fn live_captions_still_to_come_are_fetched_when_chinese_is_here() {
+        let (_s, places) = Scratch::new();
+        // No Chinese: nothing from nothing.
+        assert!(places.planned(&[Pack::Live]).is_empty());
+        assert_eq!(places.missing_bytes(&[Pack::Live]), 0);
+        assert!(pack_jobs(&[Pack::Live], &places, None).is_empty());
+        assert_eq!(places.planned(&[Pack::Live, Pack::Zh, Pack::Live]), [Pack::Zh, Pack::Live], "asked for together");
+        // Chinese here: live captions alone, as the window asks once Chinese is in.
+        put(&places, Pack::Zh);
+        assert_eq!(places.planned(&[Pack::Live]), [Pack::Live]);
+        assert_eq!(places.missing_bytes(&[Pack::Live]), Pack::Live.size());
+        let jobs = pack_jobs(&[Pack::Live], &places, None);
+        assert_eq!(jobs.iter().map(|j| j.pack).collect::<Vec<_>>(), [Pack::Live]);
+        assert_eq!(jobs[0].files.len(), Pack::Live.files().len(), "every file of it");
+        assert_eq!(on_disk(&[Pack::Live], &places).packs, [(Pack::Live, 0, Pack::Live.size())]);
+        // A whole choice still reads as before.
+        assert_eq!(closed(&[Pack::Live]), [] as [Pack; 0]);
+        // Here already: nothing left to fetch of it.
+        put(&places, Pack::Live);
+        assert_eq!(places.missing_bytes(&[Pack::Live]), 0);
+        assert!(pack_jobs(&[Pack::Live], &places, None)[0].files.is_empty());
     }
 
     #[test]

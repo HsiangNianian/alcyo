@@ -44,6 +44,9 @@ pub struct Palette {
     pub jumped: u32,
     /// Marker ink and its chalk: black, red and blue, then the iPad's yellow and pencil grey.
     ink: [u32; 5],
+    /// True black on this board, as white paper and black ink writes and a black pen draws: itself on a light board,
+    /// light on the dark one, so it is never black on black.
+    black: u32,
 }
 
 const LIGHT: Palette = Palette {
@@ -73,6 +76,7 @@ const LIGHT: Palette = Palette {
     on_strong: 0xff_ff_ff,
     jumped: 0xff_f3_bf,
     ink: [0x1e_1e_1e, 0xe0_31_31, 0x19_71_c2, 0xf5_9f_00, 0x55_55_55],
+    black: 0x00_00_00,
 };
 
 const DARK: Palette = Palette {
@@ -102,6 +106,7 @@ const DARK: Palette = Palette {
     on_strong: 0x00_00_00,
     jumped: 0x2a_24_10,
     ink: [0xec_ec_e6, 0xff_5a_36, 0x9f_b4_ff, 0xff_d4_3b, 0xc4_c4_c4],
+    black: 0xf2_f2_f2,
 };
 
 /// The interface face and the one for labels, numbers and keys, bundled so every platform looks alike.
@@ -212,8 +217,9 @@ pub fn shadow(lift: Lift) -> Vec<gpui_kit::BoxShadow> {
 }
 
 static DARK_MODE: AtomicBool = AtomicBool::new(false);
-/// White paper and black ink, chosen in Settings: the board is white paper in either theme ([`board`]), while
-/// everything around it follows the theme.
+/// White paper and black ink, chosen in Settings: in the light theme the board on screen is white paper; in the dark
+/// it is the dark sheet with that ink in light, as easy on the eyes as the rest ([`board`]). Exports, pictures and
+/// replays made from it are white paper and black ink either way (`Glyphs::paper`).
 static WHITE_PAPER: AtomicBool = AtomicBool::new(false);
 
 /// The light palette on white paper.
@@ -247,13 +253,15 @@ pub fn pal() -> &'static Palette {
 }
 
 /// The palette of the board itself and what is drawn on it (its strokes, selection, handles, welcome, minimap,
-/// thumbnails and the presenter): white paper whatever the theme when chosen, else the theme's.
+/// thumbnails and the presenter): white paper when chosen in the light theme, else the theme's. On screen a dark
+/// theme keeps a dark board, white paper chosen or not: a white sheet glares in a dark room.
 pub fn board() -> &'static Palette {
     board_of(mono(), pal())
 }
 
 fn board_of(white: bool, theme: &'static Palette) -> &'static Palette {
-    if white { &LIGHT_WHITE } else { theme }
+    // By its paper, not its address: a constant's address is not one place.
+    if white && theme.paper != DARK.paper { &LIGHT_WHITE } else { theme }
 }
 
 impl Palette {
@@ -261,6 +269,7 @@ impl Palette {
     pub fn ink(&self, rgb: u32) -> u32 {
         match LIGHT.ink.iter().position(|&c| c == rgb) {
             Some(i) => self.ink[i],
+            None if rgb == alcyo_board::compose::MONO_INK => self.black,
             None => rgb,
         }
     }
@@ -270,6 +279,7 @@ impl Palette {
     pub fn kept(&self, rgb: u32) -> u32 {
         match self.ink.iter().position(|&c| c == rgb) {
             Some(i) => LIGHT.ink[i],
+            None if rgb == self.black => alcyo_board::compose::MONO_INK,
             None => rgb,
         }
     }
@@ -597,11 +607,14 @@ pub fn apply(cx: &mut App) {
 mod tests {
     use super::*;
 
-    /// White paper and black ink on screen: the board is white with true black and a hand's colours as drawn, in
-    /// the light theme and the dark; with it off, the board is the theme's, dark sheet and chalk included.
+    /// White paper and black ink on screen: in the light theme the board is white with true black and a hand's
+    /// colours as drawn; in the dark it is the dark sheet, true black shown light and every colour as on it. With it
+    /// off, the board is the theme's, dark sheet and chalk included. (Exports are white paper either way: the board
+    /// crate's `Glyphs::paper`.)
     #[test]
-    fn white_paper_is_the_board_in_either_theme() {
-        for theme in [&LIGHT, &DARK] {
+    fn white_paper_is_the_light_board_and_the_dark_one_stays_dark() {
+        {
+            let theme = &LIGHT;
             let white = board_of(true, theme);
             assert_eq!(white.paper, 0xff_ff_ff);
             // What is drawn over it, as the minimap's frame round the view, is dark, whatever the theme.
@@ -613,6 +626,16 @@ mod tests {
             }
             assert!(std::ptr::eq(board_of(false, theme), theme));
         }
+        // In the dark, the dark sheet: true black (what white paper writes, a black pen) light on it, clear against
+        // the paper, and taken back to true black where a colour is kept.
+        assert_eq!((board_of(true, &DARK).paper, board_of(true, &DARK).black, board_of(false, &DARK).paper), (DARK.paper, DARK.black, DARK.paper));
+        let light = |c: u32| [16, 8, 0].iter().map(|s| (c >> s) & 0xff).sum::<u32>();
+        assert!(light(DARK.ink(0x00_00_00)) > light(DARK.paper) + 600, "{:06x} on {:06x}", DARK.ink(0), DARK.paper);
+        assert_eq!(DARK.kept(DARK.ink(0x00_00_00)), 0x00_00_00);
+        for rgb in [0x1e_1e_1e, 0xe0_31_31, 0x19_71_c2, 0xf5_9f_00, 0x55_55_55] {
+            assert_eq!(DARK.kept(DARK.ink(rgb)), rgb, "{rgb:06x} round trip");
+        }
+        assert_eq!((LIGHT.ink(0x00_00_00), LIGHT_WHITE.ink(0x00_00_00)), (0x00_00_00, 0x00_00_00), "black on a light board");
         assert_eq!((DARK.paper, DARK.ink(0x1e_1e_1e), DARK.ink(0xe0_31_31)), (DARK.paper, 0xec_ec_e6, 0xff_5a_36), "colour on the dark sheet as before");
         assert_eq!(LIGHT.paper, 0xfb_fb_f9);
     }

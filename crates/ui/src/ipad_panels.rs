@@ -192,6 +192,30 @@ impl Stage {
     }
 }
 
+/// The least height the panel is shown at over the keyboard, as `ipad_transcript` lays it: its grip (20), its tabs (44)
+/// and the space under them (8), then its field to type in (44) in its padding (12 above and below), with the bar to
+/// draw what is waiting over the field (at least 40) and the gap between them (8).
+const KEYBOARD_LEAST: f32 = 20.0 + 44.0 + 8.0 + 24.0 + 44.0 + 8.0 + 40.0;
+
+/// Where the panel `r` is shown while the on-screen keyboard, `keyboard` tall, is up for its own field on a screen `h`
+/// tall: as it is when its bottom is clear of it; else moved up until it is, by [`GAP`], no higher than `top` (under
+/// the bars along the top) and as tall as it then has room for, so its field, at its bottom, is never under the
+/// keyboard. Left less than [`KEYBOARD_LEAST`] there (1133 x 744 across, the keyboard from y = 316), it goes up to
+/// `highest`, over the bars. Only as shown: the layout kept is not changed, and the keyboard put away, it is as before.
+/// The side sheet at 1376 x 1032 across had its field under the keyboard, from y = 535, and was typed in blind.
+pub(crate) fn above_keyboard(r: Rect, h: f32, keyboard: f32, top: f32, highest: f32) -> Rect {
+    let limit = h - keyboard - GAP;
+    if keyboard <= 0.0 || r.bottom() <= limit {
+        return r;
+    }
+    let laid = |top: f32| {
+        let y = r.y.min(limit - r.h).max(top);
+        Rect { y, h: r.h.min(limit - y).max(0.0), ..r }
+    };
+    let under_bars = laid(top);
+    if under_bars.h >= KEYBOARD_LEAST { under_bars } else { laid(highest.min(top)) }
+}
+
 /// The panel open, wherever it is.
 pub(crate) fn panel_rect(s: &Stage, p: &Panel) -> Rect {
     match p.mode {
@@ -1003,6 +1027,38 @@ pub(crate) fn lines_in(text: &str, font: f32, w: f32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Typing in the panel, its field is above the keyboard whatever the panel is: the side sheet at 1376 x 1032
+    /// across, the keyboard from y = 535, made shorter; a card low down moved up, its size kept; at 1133 x 744 with the
+    /// keyboard from y = 316, the sheet still tall enough for its field and the bar over it; with less, over the bars.
+    /// Clear of the keyboard, or with none, as it is.
+    #[test]
+    fn typing_in_the_panel_keeps_its_field_above_the_keyboard() {
+        let (big, kb) = (stage(1376.0, 1032.0), 1032.0 - 535.0);
+        let sheet = Rect::new(1376.0 - M - SHEET_W, big.top, SHEET_W, big.floor() - big.top);
+        let shown = above_keyboard(sheet, 1032.0, kb, big.top, 32.0);
+        assert_eq!(shown, Rect { h: 535.0 - GAP - big.top, ..sheet }, "shorter, its top where it was");
+        assert!(shown.bottom() <= 535.0 - GAP);
+        let card = Rect::new(900.0, 600.0, 380.0, 300.0);
+        assert_eq!(above_keyboard(card, 1032.0, kb, big.top, 32.0), Rect { y: 535.0 - GAP - 300.0, ..card }, "moved up, as big");
+        let high = Rect::new(900.0, 100.0, 380.0, 300.0);
+        assert_eq!(above_keyboard(high, 1032.0, kb, big.top, 32.0), high, "clear of it already");
+        assert_eq!(above_keyboard(sheet, 1032.0, 0.0, big.top, 32.0), sheet, "no keyboard");
+
+        let small = stage(1133.0, 744.0);
+        let sheet = Rect::new(1133.0 - M - SHEET_W, small.top, SHEET_W, small.floor() - small.top);
+        let shown = above_keyboard(sheet, 744.0, 744.0 - 316.0, small.top, 32.0);
+        assert_eq!((shown.y, shown.bottom()), (small.top, 316.0 - GAP));
+        assert!(shown.h >= KEYBOARD_LEAST, "the field and the bar over it: {shown:?}");
+        // The keyboard higher still: over the bars, as far as the safe area.
+        let shown = above_keyboard(sheet, 744.0, 744.0 - 244.0, small.top, 32.0);
+        assert_eq!((shown.y, shown.bottom()), (32.0, 244.0 - GAP));
+        // 188 is the least: with exactly 184 under the bars, over them too.
+        assert_eq!(KEYBOARD_LEAST, 188.0);
+        let limit = small.top + 184.0;
+        let shown = above_keyboard(sheet, 744.0, 744.0 - limit - GAP, small.top, 32.0);
+        assert_eq!((shown.y, shown.bottom()), (32.0, limit), "184 is too little");
+    }
 
     /// The 11" iPad as the round 9b demo lays it out: the dock 528 wide at the bottom, the bars along the top, the
     /// pen rail docked left.

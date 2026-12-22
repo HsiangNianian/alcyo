@@ -81,6 +81,16 @@ struct Job {
     events: Receiver<voice::Event>,
     cancel: Arc<AtomicBool>,
     got: Got,
+    /// What it was started for: what was still to come then.
+    asked: Vec<Pack>,
+}
+
+/// Whether a download that ended left behind what it was for: a pack it was asked for (`asked`) or fetched that is
+/// still missing (`still`). Then it stops with Retry, rather than starting again every pump; even a download that
+/// planned nothing for what it was asked (24 s, 188 starts, no request). What was asked for while it went
+/// is not its own, and the next one fetches it.
+fn ended_short(asked: &[Pack], fetched: &[Pack], still: &[Pack]) -> bool {
+    still.iter().any(|p| asked.contains(p) || fetched.contains(p))
 }
 
 pub(super) struct Packs {
@@ -324,6 +334,12 @@ pub(super) fn before(got: &Got, pack: Pack) -> Before {
     }
 }
 
+/// Whether the `i`th of a list of packs is Live captions with Chinese, whose captions they are, just above it: set in
+/// under it then. Alone in its list (Chinese on this iPad, the captions still to get) it stands at the list's edge.
+pub(super) fn under_chinese(list: &[Pack], i: usize) -> bool {
+    list.get(i) == Some(&Pack::Live) && i > 0 && list.get(i - 1) == Some(&Pack::Zh)
+}
+
 /// What a pack waiting its turn says: after which pack, or starting.
 pub(super) fn waiting_said(after: Option<Pack>) -> String {
     match after {
@@ -527,6 +543,7 @@ impl Workbench {
         let (places, prefer, stop) = (self.packs.places.clone(), self.packs.prefer.take(), cancel.clone());
         // What is on disk already counts from the first frame: a resumed download goes on from its bytes.
         let start = voice::on_disk(&todo, &places);
+        let asked = todo.clone();
         std::thread::spawn(move || {
             voice::fetch(&todo, &places, prefer, &stop, &mut |event| {
                 let _ = tx.send(event);
@@ -535,7 +552,7 @@ impl Workbench {
         alcyo_diag::event("voice_packs.download", serde_json::json!({ "packs": self.packs.to_fetch().iter().map(|p| p.id()).collect::<Vec<_>>() }));
         self.packs.failed = None;
         self.packs.paused = false;
-        self.packs.job = Some(Job { events, cancel, got: Got { checking: true, ..start } });
+        self.packs.job = Some(Job { events, cancel, got: Got { checking: true, ..start }, asked });
         self.packs.got = None;
     }
 
@@ -622,8 +639,10 @@ impl Workbench {
         Some(match self.packs.state(pack) {
             PackState::Here | PackState::Missing => return None,
             PackState::Downloading { here, total } => row().child(figures(here, total, p.faint, p.accent, None)).child(stop("stop").on_click(cx.listener(|this, _, _, cx| this.packs_pause(cx)))).into_any_element(),
+            // Its turn not come yet, or starting: said over an empty bar where its progress will show, so it reads as
+            // under way, and stopped as a download is.
             PackState::Waiting { after } => row()
-                .child(div().font_family(theme::MONO).text_size(px(11.)).text_color(rgb(p.faint)).child(waiting_said(after)))
+                .child(div().w(px(130.)).flex().flex_col().gap_1().child(div().font_family(theme::MONO).text_size(px(11.)).text_color(rgb(p.faint)).whitespace_nowrap().child(waiting_said(after))).child(bar(0., 3., p.accent)))
                 .child(stop("forget").on_click(cx.listener(move |this, _, _, cx| this.packs_forget(pack, cx))))
                 .into_any_element(),
             PackState::Paused { here, total } => row().child(figures(here, total, p.faint, p.faint, Some(t("vp-paused")))).child(sheet::pill_button(id("resume"), t("vp-resume"), true, None).on_click(cx.listener(|this, _, _, cx| this.packs_retry(None, cx)))).into_any_element(),
@@ -836,13 +855,14 @@ impl Workbench {
                     self.packs.got = self.packs.job.take().map(|j| j.got);
                 }
                 voice::Event::Done => {
+                    let asked = self.packs.job.as_ref().map(|j| j.asked.clone()).unwrap_or_default();
                     self.packs.got = self.packs.job.take().map(|j| j.got);
                     self.packs.refresh();
                     // Done, and still not all here (a file that is not what the catalogue says): stopped, with
                     // Retry, rather than starting again at once, and again, every pump.
                     // Packs asked for while it went are fetched by the next one, as ever.
                     let fetched: Vec<Pack> = self.packs.got.as_ref().map(|g| g.packs.iter().map(|(p, ..)| *p).collect()).unwrap_or_default();
-                    if self.packs.to_fetch().iter().any(|p| fetched.contains(p)) {
+                    if ended_short(&asked, &fetched, &self.packs.to_fetch()) {
                         self.packs.failed = Some("the download ended with packs still missing".into());
                     }
                     self.packs.ready_at = Some(Instant::now());
@@ -1925,7 +1945,8 @@ impl Workbench {
         let p = pal();
         // Where the page is narrow, the size and the download go under the pack's words rather than beside them.
         let stacked = self.sheet.stacks_rows();
-        let row = |pack: Pack, cx: &mut Context<Self>| {
+        // Live captions are Chinese's: set in under it when it is the row just above, else said to be Chinese.
+        let row = |pack: Pack, under: bool, cx: &mut Context<Self>| {
             let status = self.packs.status(pack);
             let id = |what: &str| ElementId::Name(format!("vp-ipad-set-{what}-{}", pack.id()).into());
             // The same state every other place that offers the pack reads.
@@ -1954,8 +1975,8 @@ impl Workbench {
             };
             let line = div().min_h(px(60.)).flex().items_center().gap(px(12.)).px(px(16.));
             sheet::stack_if(line, stacked)
-                .when(pack == Pack::Live, |d| d.pl(px(32.)))
-                .child(sheet::words_beside(div(), stacked).flex().flex_col().gap(px(2.)).py(px(8.)).child(div().flex().items_baseline().gap_2().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(pack_name(pack)).when(pack != Pack::Live, |d| d.child(div().text_size(px(13.)).font_weight(FontWeight::NORMAL).text_color(rgb(p.muted)).child(pack_tag(pack))))).child(div().text_size(px(12.5)).text_color(rgb(p.faint)).child(pack_hint(pack))))
+                .when(under, |d| d.pl(px(32.)))
+                .child(sheet::words_beside(div(), stacked).flex().flex_col().gap(px(2.)).py(px(8.)).child(div().flex().items_baseline().gap_2().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(pack_name(pack)).when(!under, |d| d.child(div().text_size(px(13.)).font_weight(FontWeight::NORMAL).text_color(rgb(p.muted)).child(pack_tag(pack))))).child(div().text_size(px(12.5)).text_color(rgb(p.faint)).child(pack_hint(pack))))
                 .child(right)
                 .into_any_element()
         };
@@ -1963,11 +1984,11 @@ impl Workbench {
         let here: u64 = Pack::ALL.iter().map(|pack| self.packs.places.on_disk(*pack)).sum();
         let mut out = vec![];
         if !have.is_empty() {
-            let rows: Vec<AnyElement> = have.into_iter().map(|pack| row(pack, cx)).collect();
+            let rows: Vec<AnyElement> = have.iter().enumerate().map(|(i, pack)| row(*pack, under_chinese(&have, i), cx)).collect();
             out.push(div().flex().flex_col().gap(px(8.)).child(sheet::label(t("vp-on-this-ipad"), (here > 0).then(|| div().child(ta!("vp-on-ipad", size = mb(here))).into_any_element()))).child(sheet::group(rows)).child(div().px(px(4.)).text_size(px(12.5)).text_color(rgb(p.faint)).child(t("vp-delete-zh-note"))).into_any_element());
         }
         if !rest.is_empty() {
-            let rows: Vec<AnyElement> = rest.into_iter().map(|pack| row(pack, cx)).collect();
+            let rows: Vec<AnyElement> = rest.iter().enumerate().map(|(i, pack)| row(*pack, under_chinese(&rest, i), cx)).collect();
             out.push(div().flex().flex_col().gap(px(8.)).child(sheet::label(t("vp-available"), None)).child(sheet::group(rows)).into_any_element());
         }
         let failed = self.packs.failed.is_some();
@@ -1991,10 +2012,33 @@ impl Workbench {
 mod tests {
     use super::*;
 
+    /// A download that ended with what it was for still missing stops, with Retry: one asked for live captions
+    /// that planned nothing (Chinese here, 24 s and 188 starts), or one that fetched a pack and left it short.
+    /// What was asked for while it went is the next one's, and a download that brought everything is done.
+    #[test]
+    fn a_download_that_ended_short_stops_and_one_asked_for_meanwhile_still_comes() {
+        assert!(ended_short(&[Pack::Live], &[], &[Pack::Live]), "planned nothing: stopped, not started every frame");
+        assert!(ended_short(&[Pack::Zh], &[Pack::Zh], &[Pack::Zh]), "fetched and still short");
+        assert!(!ended_short(&[Pack::Zh], &[Pack::Zh], &[Pack::En]), "English, asked for meanwhile, comes next");
+        assert!(!ended_short(&[Pack::Live], &[Pack::Live], &[]), "all here: done");
+        assert!(!ended_short(&[], &[], &[]));
+    }
+
     /// The iPad with no pack chosen (a cold start, the model page done, a new meeting, the red listen button): the note
     /// says none is chosen, and tapping it, Not now or Choose never says "Voice packs ready" of nothing. Tapped itself
     /// it goes where packs are chosen; its buttons keep their taps (`cx.stop_propagation`). A download, stopped or
     /// arrived, still opens the sheet as before.
+    /// Live captions are set in under Chinese only when Chinese is the row just above them: with Chinese on this iPad
+    /// and the captions still to get, they head the list they are in, not indented under nothing.
+    #[test]
+    fn live_captions_are_set_in_only_under_chinese() {
+        assert!(under_chinese(&[Pack::Zh, Pack::Live, Pack::Spk], 1));
+        assert!(!under_chinese(&[Pack::Live, Pack::Spk, Pack::En, Pack::Ja], 0), "Chinese elsewhere: at the edge");
+        assert!(!under_chinese(&[Pack::Spk, Pack::Live], 1));
+        assert!(!under_chinese(&[Pack::Zh, Pack::Spk], 1));
+        assert!(!under_chinese(&[], 0));
+    }
+
     #[test]
     fn a_note_of_no_pack_never_opens_a_sheet_saying_ready() {
         assert_eq!(note_tap(Note::NoneYet, false), NoteTap::Speech);

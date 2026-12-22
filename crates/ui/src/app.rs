@@ -133,6 +133,9 @@ mod scenes_ui;
 // A new meeting from a recording (round 8).
 #[path = "import_ui.rs"]
 mod import_ui;
+
+#[path = "hands_ui.rs"]
+mod hands_ui;
 // What fingers do on the iPad's board: a tap that undoes, or a pinch.
 #[path = "fingers.rs"]
 mod fingers;
@@ -628,6 +631,8 @@ fn sidebar_toggled(window_w: f32, side_open: bool, hidden: bool, asked: bool) ->
 }
 /// The room either side of a line of the transcript, and of what is beside the board, on the desktop.
 const LINE_PAD: f32 = 16.0;
+/// The same on the iPad, whose panel is wider.
+const IPAD_LINE_PAD: f32 = 18.0;
 const JUMP_SHOWN: Duration = Duration::from_millis(2500);
 const JUMP_SCROLLING: Duration = Duration::from_millis(300);
 /// A heard line is typed in a few characters at a time, as the web demo does.
@@ -840,6 +845,51 @@ struct Rebuilt {
     ms: u128,
 }
 
+/// The board `e` fitted whole between `insets` on a canvas `size` wide and high, with 60 points round it, never above
+/// actual size. When it would run under `card`, a card floating low over the board (x, y, width, height: the iPad's
+/// transcript, out), it is fitted above the card or beside it, whichever shows it larger, above when the same: moved
+/// rather than made smaller where that is room enough. 744 x 1133 upright with the transcript out at the bottom right
+/// had the ends of a board's lines under it.
+fn fit_view(size: (f32, f32), insets: [f32; 4], e: &BoardBounds, card: Option<[f32; 4]>) -> View {
+    let between = |[left, top, right, bottom]: [f32; 4]| {
+        let (free_w, free_h) = ((size.0 - left - right).max(1.0), (size.1 - top - bottom).max(1.0));
+        let bw = (e.x1 - e.x0) as f32 + 120.0;
+        let bh = (e.y1 - e.y0) as f32 + 120.0;
+        let k = (free_w / bw).min(free_h / bh).min(1.0);
+        View { k, x: (e.x0 + e.x1) as f32 / 2.0 - (left + free_w / 2.0) / k, y: (e.y0 + e.y1) as f32 / 2.0 - (top + free_h / 2.0) / k }
+    };
+    let whole = between(insets);
+    let Some([cx, cy, cw, _]) = card.filter(|_| under_card(whole, e, card)) else { return whole };
+    let [left, top, right, bottom] = insets;
+    let above = between([left, top, right, bottom.max(size.1 - cy + BOARD_MARGIN)]);
+    let beside = if cx + cw / 2.0 >= size.0 / 2.0 {
+        between([left, top, right.max(size.0 - cx + BOARD_MARGIN), bottom])
+    } else {
+        between([left.max(cx + cw + BOARD_MARGIN), top, right, bottom])
+    };
+    if beside.k > above.k { beside } else { above }
+}
+
+/// Whether the board's ink `e`, seen at `view`, runs under `card` (x, y, width and height on the canvas).
+fn under_card(view: View, e: &BoardBounds, card: Option<[f32; 4]>) -> bool {
+    let Some([cx, cy, cw, ch]) = card else { return false };
+    let (x0, y0) = ((e.x0 as f32 - view.x) * view.k, (e.y0 as f32 - view.y) * view.k);
+    let (x1, y1) = ((e.x1 as f32 - view.x) * view.k, (e.y1 as f32 - view.y) * view.k);
+    x1 > cx && x0 < cx + cw && y1 > cy && y0 < cy + ch
+}
+
+/// Whether the board `next` still shows whole at `view` on a canvas `size` wide and high: between `insets`, and clear
+/// of `card` as the board fitted is ([`fit_view`]). A board grown from three lines to five at 744 x 1133, the
+/// transcript out at the bottom right, kept its view with the new lines under the card.
+fn keeps(view: View, next: &BoardBounds, size: (f32, f32), insets: [f32; 4], card: Option<[f32; 4]>) -> bool {
+    let [left, top, right, bottom] = insets;
+    next.x0 as f32 >= view.x + left / view.k
+        && next.y0 as f32 >= view.y + top / view.k
+        && next.x1 as f32 <= view.x + (size.0 - right) / view.k
+        && next.y1 as f32 <= view.y + (size.1 - bottom) / view.k
+        && !under_card(view, next, card)
+}
+
 /// Everything the canvas needs while painting. Finished strokes live in textures.
 /// What a board was laid out for besides the board itself: the canvas, the controls over it, and whether the user
 /// was reading somewhere or drawing by hand (both keep it from being packed or tidied).
@@ -931,6 +981,9 @@ struct Ink {
     /// What floats over each side of the canvas, as left, top, right and bottom. The whole board fits
     /// between them, while the board still runs on underneath.
     insets: [f32; 4],
+    /// A card floating low over the board between them (the iPad's transcript, out), as x, y, width and height: the
+    /// board fitted is kept clear of it ([`fit_view`]).
+    clear_of: Option<[f32; 4]>,
     dpr: f32,
     zoomed_at: Instant,
     /// When the user last moved or zoomed the view by hand. Reading holds the view only for a while after.
@@ -2039,22 +2092,22 @@ impl Ink {
         self.graph.as_ref().is_some_and(|g| !g.nodes.is_empty() || g.has_annotations() || g.underlay().is_some()) || !self.hand_ink.is_empty()
     }
 
-    /// Fit everything: never above actual size, so a small board is not blown up.
-    fn fit(&self) -> View {
-        let [left, top, right, bottom] = self.insets;
-        let (w, h) = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
-        let (free_w, free_h) = ((w - left - right).max(1.0), (h - top - bottom).max(1.0));
-        let e = &self.extent;
-        let bw = (e.x1 - e.x0) as f32 + 120.0;
-        let bh = (e.y1 - e.y0) as f32 + 120.0;
-        let k = (free_w / bw).min(free_h / bh).min(1.0);
-        View { k, x: (e.x0 + e.x1) as f32 / 2.0 - (left + free_w / 2.0) / k, y: (e.y0 + e.y1) as f32 / 2.0 - (top + free_h / 2.0) / k }
+    /// Zoomed in past the whole board a little: the map and the zoom chip show.
+    fn zoomed_in(&self) -> bool {
+        self.shown().k > self.fit().k * 1.08
     }
 
-    /// The controls float somewhere new: unless the user chose the view, fit the board between them.
-    fn set_insets(&mut self, insets: [f32; 4]) {
-        if self.insets != insets {
+    /// Fit everything: never above actual size, so a small board is not blown up.
+    fn fit(&self) -> View {
+        fit_view((f32::from(self.canvas.size.width), f32::from(self.canvas.size.height)), self.insets, &self.extent, self.clear_of)
+    }
+
+    /// The controls float somewhere new: unless the user chose the view, fit the board between them (and clear of
+    /// `clear_of`, a card floating low over it).
+    fn set_insets(&mut self, insets: [f32; 4], clear_of: Option<[f32; 4]>) {
+        if self.insets != insets || self.clear_of != clear_of {
             self.insets = insets;
+            self.clear_of = clear_of;
             // A long board read where the talk is stays there; otherwise the board is fitted between the controls again.
             let reading_long = self.view.is_some_and(|v| v.k >= READABLE_ZOOM) && self.auto_reads() && self.fit().k < READABLE_ZOOM;
             if !self.reading && !reading_long {
@@ -2107,13 +2160,8 @@ impl Ink {
             self.view = Some(cur);
             return;
         }
-        let (w, h) = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
-        let [left, top, right, bottom] = self.insets;
-        let inside = self.extent.x1 > self.extent.x0
-            && next.x0 as f32 >= cur.x + left / cur.k
-            && next.y0 as f32 >= cur.y + top / cur.k
-            && next.x1 as f32 <= cur.x + (w - right) / cur.k
-            && next.y1 as f32 <= cur.y + (h - bottom) / cur.k;
+        let size = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
+        let inside = self.extent.x1 > self.extent.x0 && keeps(cur, next, size, self.insets, self.clear_of);
         // Someone looking around keeps their view while what is new shows in it, or while they are still
         // moving about; after that, new ink out of sight brings the view back to follow the talk.
         if self.reading {
@@ -2663,6 +2711,26 @@ impl Panel {
     }
 }
 
+/// What a replay's own key does with Settings over the replay.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum UnderSettings {
+    /// Settings put away; the replay stays at its step.
+    Close,
+    /// Nothing: the player is out of sight.
+    Held,
+}
+
+/// What a replay's own key (Escape, Space, the arrows) does while Settings covers it: plain Escape closes Settings,
+/// the others, and Escape with a modifier, do nothing. None for any other key, which goes on as with the replay in
+/// view.
+fn under_settings(key: &str, plain: bool) -> Option<UnderSettings> {
+    match key {
+        "escape" if plain => Some(UnderSettings::Close),
+        "escape" | "space" | "left" | "right" => Some(UnderSettings::Held),
+        _ => None,
+    }
+}
+
 /// The side panel as a launch and every meeting put on screen (new, opened, imported, switched to) start it: out, on
 /// the transcript. A page covering the board (the meetings, Settings) stays; the side behind it is out on the
 /// transcript when the board shows again. Put away or on the summary or the speakers for the last meeting lasts only
@@ -2944,18 +3012,12 @@ const HAND_SAMPLE_WRITING: Duration = Duration::from_millis(1400);
 /// choice: the packages carry it as a file too, but an iPad's user cannot open those.
 const SHOUJI_LICENSE: &str = include_str!("../../../assets/licenses/handwritten-shouji-OFL.txt");
 
-/// The sample's topic and two points, in the interface's language; the board's own marks around them stay as they
-/// are. The pen does not write every script yet; then the hand is shown in English. The choice it shows is of the
-/// Chinese hand, standard or Shouji, so there is always some Chinese to see it in: in English, the first point, which
-/// shows first where the sample is cut short.
+/// The sample's topic and two points, in the interface's language and nothing else; the board's own marks around
+/// them stay as they are. The pen does not write every script yet; then the hand is shown in English.
 fn sample_words(glyphs: &mut Glyphs) -> [&'static str; 3] {
-    let mut words = [t("sample-title"), t("sample-first-point"), t("sample-second-point")];
+    let words = [t("sample-title"), t("sample-first-point"), t("sample-second-point")];
     if words.iter().flat_map(|s| s.chars()).any(|c| !c.is_whitespace() && glyphs.get(c).is_none()) {
-        words = ["Weekly sync", "ship the beta on Friday", "ask Mia about the docs"];
-    }
-    let han = |s: &str| s.chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c));
-    if !words.iter().any(|s| han(s)) {
-        words[1] = "周五前把会议板书发给大家";
+        return ["Weekly sync", "ship the beta on Friday", "ask Mia about the docs"];
     }
     words
 }
@@ -3223,8 +3285,12 @@ struct SettingsForm {
     glossary_as_text: bool,
     /// What the last import or export did.
     glossary_note: Option<String>,
-    /// Shouji's license is open under the Chinese handwriting.
-    shouji_license: bool,
+    /// The chosen hand's license is open in Settings.
+    hand_license: bool,
+    /// How bringing in a font from the device went, said under its line.
+    hand_note: Option<String>,
+    /// A font is being brought in: asking again does nothing until it is.
+    hand_importing: bool,
     base_url: Entity<InputState>,
     model: Entity<InputState>,
     key: Entity<InputState>,
@@ -3453,9 +3519,13 @@ struct Workbench {
     /// The empty board's headline in the board's pen, for the words it was written for: its strokes, size and
     /// when the pen began.
     welcome_line: Option<(String, Vec<Inked>, f32, f32, Instant)>,
+    /// On an iPad whose welcome has no room for its template cards whole, whether its button has them shown.
+    welcome_templates_open: bool,
     /// A few words in the board's hand for Settings: the hand they were written in, their strokes, how wide
     /// and tall they are, and when the writing began, so a new hand writes them out again.
     hand_sample: Option<((f32, Writing, &'static str), Vec<Inked>, f32, f32, Instant)>,
+    /// The on-screen keyboard put away by the person, followed for this window on the iPad while it is kept.
+    keyboard_watch: Option<crate::platform::KeyboardWatch>,
     /// A formula being written in the selection's bar, to go under this topic, item or box: the meeting, its board
     /// and the node it was asked for under. Nothing is on the board until it is put there.
     formula_under: Option<(String, usize, String)>,
@@ -3640,6 +3710,8 @@ struct Workbench {
     transcript_unseen: bool,
     /// The line just jumped to, shown for a moment.
     jumped_line: Option<(usize, Instant)>,
+    /// Notes of one kind in a row opened to show each in full ([`note_folds`]), by meeting and first line.
+    notes_open: HashSet<String>,
     /// The Tidy button's model pass, while it runs.
     tidying: Option<Tidying>,
     /// A tidy done by rule alone while the local model was busy listening: said where "Tidying…" is said, as a
@@ -4384,6 +4456,44 @@ fn fingerprint_of(live: &Live) -> String {
 }
 
 /// What is still to happen to a line, said under it; a line on the board needs nothing.
+/// How many characters of the words quoted in a note (what was moved, what was marked) it shows until opened.
+const NOTE_BRIEF: usize = 30;
+
+/// How a transcript line shows among notes of one kind in a row, as five "Started a new board" one after another:
+/// the first stands for them all and says how many more there are, the rest folded under it until it is opened.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum NoteFold {
+    Alone,
+    Head { more: usize },
+    Under { head: usize },
+}
+
+/// Each line's [`NoteFold`], from each line's note kind (`i18n::note_kind`): `None` for a line taken out, which
+/// neither shows nor breaks a row, `Some(None)` for what was said or a note of no known kind, never put with
+/// others and ending a row.
+fn note_folds(kinds: &[Option<Option<String>>]) -> Vec<NoteFold> {
+    let mut out = vec![NoteFold::Alone; kinds.len()];
+    let mut run: Option<(usize, &str)> = None;
+    for (i, kind) in kinds.iter().enumerate() {
+        match kind {
+            None => {}
+            Some(None) => run = None,
+            Some(Some(kind)) => match run {
+                Some((head, same)) if same == kind.as_str() => {
+                    out[i] = NoteFold::Under { head };
+                    if let NoteFold::Head { more } = &mut out[head] {
+                        *more += 1;
+                    } else {
+                        out[head] = NoteFold::Head { more: 1 };
+                    }
+                }
+                _ => run = Some((i, kind.as_str())),
+            },
+        }
+    }
+    out
+}
+
 /// "Also speaking: …" for a line others were heard under, or nothing.
 fn also_note(line: &serde_json::Value) -> Option<String> {
     let names: Vec<String> = line["also"]
@@ -7498,10 +7608,14 @@ impl Workbench {
         cx.notify();
     }
 
-    /// A new meeting with a template's topics already on the board, for the model to fill.
-    fn new_meeting_from(&mut self, topics: Vec<String>, cx: &mut Context<Self>) {
-        if self.leave_for(Some(tail_wait::Next::NewFrom(topics.clone()))) {
+    /// A new meeting with a template's topics already on the board, for the model to fill, in the scene the template
+    /// was offered in (`Some` on the welcome; `None` on the meetings page, where new meetings' scene is taken), set
+    /// before its topics are: on a board with something on it no scene is started (`show`), and the meeting from
+    /// Education's 新课 was in none, its people unsaid.
+    fn new_meeting_from(&mut self, topics: Vec<String>, offered_in: Option<alcyo_agent::scene::Scene>, cx: &mut Context<Self>) {
+        if self.leave_for(Some(tail_wait::Next::NewFrom(topics.clone(), offered_in))) {
             let mut live = Live::new();
+            scenes_ui::start_from(&mut live, &self.scene_choices(), offered_in);
             let ops: String = topics.iter().map(|t| format!("T 「{t}」\n")).collect();
             let mut graph = Graph::default();
             graph.apply(&parse_ops(&ops));
@@ -8938,6 +9052,18 @@ impl Workbench {
             cx.stop_propagation();
             return;
         }
+        // Settings over a replay: plain Escape puts Settings away, the replay at its step; Space and the arrows do not
+        // reach the player out of sight under it. Escape there left the replay, with Settings still up.
+        if self.replay.is_some() && self.panel == Panel::Settings {
+            match under_settings(keys.key.as_str(), plain) {
+                Some(UnderSettings::Close) => {
+                    self.toggle_panel(Panel::Settings, cx);
+                    return;
+                }
+                Some(UnderSettings::Held) => return,
+                None => {}
+            }
+        }
         // A replay keeps its own keys, which cannot be changed: Escape, Space and the arrows.
         if let Some(at) = self.replay.as_ref().map(|r| r.player.at) {
             // With no step to go to, the arrows move through the sound instead.
@@ -9439,7 +9565,6 @@ impl Workbench {
             computer: self.form.saved.computer.clone(),
             meeting_search: self.form.saved.meeting_search,
             messy: self.form.saved.messy,
-            shouji: self.form.saved.shouji,
             board_mono: self.form.saved.board_mono,
             sidebar_hidden: self.form.saved.sidebar_hidden,
             minimap_hidden: self.form.saved.minimap_hidden,
@@ -9515,26 +9640,37 @@ impl Workbench {
         if let Err(e) = self.form.saved.save() {
             self.form.note = Some(format!("{e:#}"));
         }
-        let mut ink = self.ink.borrow_mut();
-        ink.glyphs.set_messy(messy);
-        // A replay writes each step afresh, in whatever hand is chosen by then.
-        if self.replay.is_none() {
-            let (view, reading) = (ink.view, ink.reading);
-            ink.open(&self.live.graph, &self.live.memory);
-            (ink.view, ink.reading) = (view, reading);
-        }
-        drop(ink);
+        self.ink.borrow_mut().glyphs.set_messy(messy);
+        self.write_shown_again();
         cx.notify();
     }
 
-    /// Write Chinese in Shouji's hand (手记) from now on, or in the standard strokes. What is on the board is
-    /// written again at once, as with the messiness; the meetings' pictures, the scenes' examples, exports and
-    /// sharing take their strokes from `hanzi`, so they follow. No meeting's file changes.
-    fn choose_shouji(&mut self, on: bool, cx: &mut Context<Self>) {
-        if self.form.saved.shouji != on {
-            self.form.saved.shouji = on;
-            self.write_again(cx);
+    /// The board on screen written again in the hand and look now chosen, the view where it is: the meeting's board,
+    /// or in a replay the step it is at, laid from where its board keeps its things, with a stroke being drawn by hand
+    /// where it had got to. Nothing moves, plays or seeks; only a change of hand or look asks for it. Going on in a
+    /// replay alone kept the old hand on screen until it was moved to another step (`ink.update` keeps what it wrote).
+    fn write_shown_again(&mut self) {
+        let mut ink = self.ink.borrow_mut();
+        let (view, reading) = (ink.view, ink.reading);
+        match &self.replay {
+            None => ink.open(&self.live.graph, &self.live.memory),
+            Some(replay) => {
+                let (board, count) = alcyo_board::steps::board_at(&replay.timeline, replay.player.at);
+                let kept = replay.kept.get(board).map_or(serde_json::Value::Null, StableLayout::snapshot);
+                match &replay.hand {
+                    Some(hand) => {
+                        ink.open(&hand.play.settled, &kept);
+                        ink.show_hand(Some(&hand.play.frame(hand.ms.max(0.0))));
+                    }
+                    None => {
+                        // As `replay_to` over the board's own steps, read where they lie rather than copied out.
+                        let graph = replay.timeline.iter().filter(|(b, _)| *b == board).take(count).fold(Graph::default(), |g, (_, step)| alcyo_board::steps::apply_step(&g, step));
+                        ink.open(&graph, &kept);
+                    }
+                }
+            }
         }
+        (ink.view, ink.reading) = (view, reading);
     }
 
     /// The board on white paper in black ink, or in its colours, from now on: written again at once, the
@@ -9546,36 +9682,10 @@ impl Workbench {
         }
     }
 
-    /// A line to open Shouji's license, and the license under it while it is open: in Settings on the computer
-    /// and the iPad, each its own `id`.
-    fn shouji_license_view(&self, id: &'static str, cx: &mut Context<Self>) -> gpui_kit::Div {
-        let open = self.form.shouji_license;
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .child(
-                div()
-                    .id(id)
-                    .min_h(px(44.))
-                    .flex()
-                    .items_center()
-                    .cursor_pointer()
-                    .text_size(px(12.5))
-                    .text_color(rgb(pal().muted))
-                    .hover(|d| d.underline())
-                    .child(if open { t("shouji-license-hide") } else { t("shouji-license-show") }.to_string())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.form.shouji_license = !this.form.shouji_license;
-                        cx.notify();
-                    })),
-            )
-            .when(open, |d| d.child(div().text_size(px(11.5)).line_height(gpui_kit::relative(1.4)).text_color(rgb(pal().muted)).child(SHOUJI_LICENSE)))
-    }
-
-    /// How the board is written, as Settings has it.
+    /// How the board is written now: as Settings has it, a font from the device that is not here in the default
+    /// (`hands_ui::effective`), as last applied. Read as the window draws, so it never looks at a file.
     fn writing(&self) -> Writing {
-        Writing { shouji: self.form.saved.shouji, mono: self.form.saved.board_mono }
+        self.hanzi.writing()
     }
 
     /// The choice in Settings saved, and the board written again in it where it is, as with the messiness.
@@ -9583,7 +9693,9 @@ impl Workbench {
         if let Err(e) = self.form.saved.save() {
             self.form.note = Some(format!("{e:#}"));
         }
-        let writing = self.writing();
+        // The font looked at here, once: brought in again, it is written from now on, and everything keyed on how
+        // the board is written is made again.
+        let writing = hands_ui::effective(hands_ui::writing_of(&self.form.saved));
         theme::set_mono(writing.mono);
         // Everything else drawn from the board takes its strokes from here, so it follows.
         self.hanzi = self.hanzi.clone().with_writing(writing);
@@ -9591,12 +9703,8 @@ impl Workbench {
         let mut ink = self.ink.borrow_mut();
         ink.glyphs.set_writing(writing);
         ink.recolor();
-        if self.replay.is_none() {
-            let (view, reading) = (ink.view, ink.reading);
-            ink.open(&self.live.graph, &self.live.memory);
-            (ink.view, ink.reading) = (view, reading);
-        }
         drop(ink);
+        self.write_shown_again();
         cx.notify();
         cx.refresh_windows();
     }
@@ -9987,6 +10095,18 @@ impl Workbench {
     /// they are chosen in the speakers panel.
     fn traced_speaker(&self) -> Option<&String> {
         self.speaker_hovered.as_ref().or(self.speaker_chosen.as_ref().filter(|_| self.panel == Panel::Speakers))
+    }
+
+    /// Open or fold again the notes of one kind in a row from `head` ([`note_folds`]); the rows from there are measured
+    /// again, as their heights change.
+    fn toggle_notes(&mut self, key: String, head: usize, shown: usize, cx: &mut Context<Self>) {
+        if !self.notes_open.remove(&key) {
+            self.notes_open.insert(key);
+        }
+        if head < shown {
+            self.transcript_scroll.splice(head..shown, shown - head);
+        }
+        cx.notify();
     }
 
     fn hover_speaker(&mut self, name: &str, hovered: bool, cx: &mut Context<Self>) {
@@ -11844,11 +11964,12 @@ fn local_time(ms: f64) -> String {
     chrono::Local.timestamp_millis_opt(ms as i64).single().map_or(String::new(), |t| t.format("%Y-%m-%d %H:%M").to_string())
 }
 
-/// A button on the empty board's welcome keeps a press from the board under it. On the desktop the wheel over it goes
-/// on to the welcome, to scroll it: occluded, it went nowhere, and the templates under the fold could not be reached
-/// with the pointer on one (720 x 480). On the iPad, as it was.
-fn welcome_button(button: gpui_kit::Stateful<gpui_kit::Div>, ipad: bool) -> gpui_kit::Stateful<gpui_kit::Div> {
-    if ipad { button.occlude() } else { button.block_mouse_except_scroll() }
+/// A button on the empty board's welcome keeps a press (a tap, the Pencil's too) from the board under it, while
+/// scrolling over it goes on to the welcome, to scroll it: occluded, it went nowhere, and the templates under the fold
+/// could not be reached with the pointer or a finger on one (720 x 480; the iPad's 508 x 744 with the transcript out,
+/// where a finger's slide is a scroll as well).
+fn welcome_button(button: gpui_kit::Stateful<gpui_kit::Div>) -> gpui_kit::Stateful<gpui_kit::Div> {
+    button.block_mouse_except_scroll()
 }
 
 /// A template as a card: its name and how many topics, over a small sketch of the board it starts, each topic
@@ -11914,6 +12035,78 @@ fn templates() -> Vec<(&'static str, Vec<String>)> {
 /// [`LIBRARY_PAGE_W`].
 fn library_column(page_w: f32) -> f32 {
     (page_w - 2.0 * LIBRARY_PAD).clamp(0.0, LIBRARY_PAGE_W)
+}
+
+/// The narrowest a template card of the empty board's welcome is made: its name and three topics still whole.
+const WELCOME_CARD_MIN: f32 = 150.0;
+
+/// How many template cards a row of the empty board's welcome holds in `width`: three, or two when that leaves no
+/// card alone on its row; fewer where cards would be narrower than [`WELCOME_CARD_MIN`], and then one to a row
+/// rather than one alone under two.
+fn welcome_columns(width: f32, cards: usize) -> usize {
+    let mut per_row: usize = if cards % 3 != 1 || cards < 3 { 3 } else { 2 };
+    while per_row > 1 && (width - (per_row - 1) as f32 * 8.0) / (per_row as f32) < WELCOME_CARD_MIN {
+        per_row -= 1;
+    }
+    if per_row == 2 && cards > 2 && cards % 2 == 1 {
+        per_row = 1;
+    }
+    per_row
+}
+
+/// How wide each of `per_row` template cards is in a welcome `width` wide: whole points, with one to spare, so a row
+/// never overruns the width it was worked out for and wraps (two and one at 548.3, 744 x 1133).
+fn welcome_card_w(width: f32, per_row: usize) -> f32 {
+    let per = per_row.max(1) as f32;
+    ((width - 1.0 - (per - 1.0) * 8.0) / per).floor().max(0.0)
+}
+
+/// How tall a template card on the welcome is laid.
+const WELCOME_CARD_H: f32 = 94.0;
+
+/// Roughly how tall the empty board's welcome is laid, `width` wide, with the line on how to begin (`keys`), the voice
+/// packs, the scenes and `rows` of template cards: as drawn on the iPad, 599 with all and two rows at 744 x 1133
+/// (padtouch21b-pwide.png), 458 at 1133 x 744 without the line on how to begin (padtouch21b-short.png). Its lines of
+/// words are taken to wrap in two where it is narrow.
+fn welcome_height(width: f32, keys: bool, pack: bool, scene: bool, rows: usize) -> f32 {
+    use theme::space::{L, M, S, XL, XXL};
+    let line = |h: f32| if width < 420.0 { 2.0 * h } else { h };
+    let mut high = 2.0 * L + 44.0 + M + line(21.0);
+    if keys {
+        high += XL + line(18.0);
+    }
+    if pack {
+        high += M + 12.0 + S + line(18.0) + S + 20.0;
+    }
+    if scene {
+        high += XXL + 16.0 + M + 30.0 + S + line(18.0);
+    }
+    if rows > 0 {
+        high += XL + 16.0 + L + rows as f32 * WELCOME_CARD_H + (rows - 1) as f32 * 8.0;
+    }
+    high
+}
+
+/// Whether the welcome's template cards fit whole on the first screen of a welcome `room` tall, with some to spare
+/// for words that wrap where [`welcome_height`] does not think they do. Where they do not (600 x 956 and 508 x 744
+/// with the transcript's sheet, 844 x 638 turned, padtouch21b-split, -tiny, -land.png: half a card at the foot), a
+/// button under the headline shows them there instead.
+fn welcome_cards_fit(room: f32, width: f32, keys: bool, pack: bool, scene: bool, rows: usize, wrapped: f32) -> bool {
+    welcome_height(width, keys, pack, scene, rows) + wrapped + 24.0 <= room
+}
+
+/// How much more than [`welcome_height`] allows the welcome's `words` take, `width` wide: each `(words, size, widest,
+/// line, doubled)`, of that size, laid at most `widest` wide in lines `line` high, by the lines it takes beyond those
+/// allowed it, one, or two where the welcome is narrow if `doubled` (as `welcome_height` has them).
+fn welcome_wrapped(width: f32, words: &[(&str, f32, f32, f32, bool)]) -> f32 {
+    words
+        .iter()
+        .map(|&(text, size, widest, line, doubled)| {
+            let allowed = if doubled && width < 420.0 { 2.0 } else { 1.0 };
+            let lines = (ipad_panels::label_w(text, size) / width.min(widest).max(1.0)).ceil().max(1.0);
+            (lines - allowed).max(0.0) * line
+        })
+        .sum()
 }
 
 /// How many template cards a row of the column holds: as many as fit at [`TEMPLATE_CARD_MIN`], one to four, and one
@@ -12269,6 +12462,12 @@ impl Render for Workbench {
         self.sync_people_fields(window, cx);
         // Pencil handwriting in the text fields, on the iPad.
         crate::scribble::install(window, cx);
+        // The on-screen keyboard put away by the person, on the iPad.
+        if self.keyboard_watch.is_none() {
+            self.keyboard_watch = crate::platform::watch_keyboard(window, cx);
+        }
+        // Its stand-in, kept over the field it waits on.
+        crate::platform::keyboard_standby_follow(window);
         // A spoken "merge": asked now, over what is still circled.
         if let Some(ids) = self.join_asked.take().filter(|ids| *ids == self.ink.borrow().pointed) {
             self.open_join(ids, None, window, cx);
@@ -12370,7 +12569,7 @@ impl Workbench {
                                 .child(
                                     card
                                         .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                                        .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(started.clone(), cx))),
+                                        .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(started.clone(), None, cx))),
                                 )
                                 // A template the user kept can be let go of, from its corner.
                                 .when_some(saved, |d, index| {
@@ -12799,10 +12998,10 @@ impl Workbench {
             self.play_hand();
         }
         // Only animate while there is ink to write, the view is moving or a line is being typed; an idle board
-        // costs no frames.
+        // costs no frames. The view's glide is asked for as the board is painted, below.
         {
             let ink = self.ink.borrow();
-            if hand_moving || !ink.queue.is_empty() || !ink.sliding.is_empty() || ink.zoom_test.is_some() || ink.gliding() || self.typing.iter().any(|t| t.animate) {
+            if hand_moving || !ink.queue.is_empty() || !ink.sliding.is_empty() || ink.zoom_test.is_some() || self.typing.iter().any(|t| t.animate) {
                 window.request_animation_frame();
             }
         }
@@ -13136,6 +13335,12 @@ impl Workbench {
                         }
                         b.sweep();
                         b.advance();
+                        // Gliding, drawn again: asked here, once everything that starts a glide this frame has (the
+                        // iPad's panel settled after render_main, the canvas resized, new ink followed). Asked before,
+                        // a glide begun by a turn of the iPad was drawn once at its start and left there.
+                        if b.gliding() {
+                            window.request_animation_frame();
+                        }
                         let v = b.shown();
                         let view = b.visible();
                         let origin = bounds.origin + point(px(-v.x * v.k), px(-v.y * v.k));
@@ -13611,10 +13816,12 @@ impl Workbench {
         let side_shown = self.side_shown();
         let sidebar_shown = self.sidebar_shown(window);
         // The tool bar floats over the lower edge and the offers over the upper corner: the board is fitted between them.
-        // On the iPad the board fills the screen, and what floats over it is set out in ipad.rs.
+        // On the iPad the board fills the screen, and what floats over it is set out in ipad.rs, which fits the board
+        // between it once the transcript panel is settled for this frame (`ipad_screen`).
         let ipad = crate::platform::ipad_layout();
-        let insets = if ipad { self.ipad_insets(window) } else { [BOARD_MARGIN, BOARD_MARGIN + 16.0, BOARD_MARGIN, BOARD_MARGIN + TOOLS_H + TOOLS_GAP] };
-        self.ink.borrow_mut().set_insets(insets);
+        if !ipad {
+            self.ink.borrow_mut().set_insets([BOARD_MARGIN, BOARD_MARGIN + 16.0, BOARD_MARGIN, BOARD_MARGIN + TOOLS_H + TOOLS_GAP], None);
+        }
         let recording = self.pipeline.listening();
         let recorded = self.recorded();
         // Whether what was said has reached the board: the question to answer at a glance.
@@ -14374,6 +14581,16 @@ impl Workbench {
             self.transcript_focus_row = focused_index;
         }
         let imported_from = if self.live.import_info().is_null() { None } else { self.live.audio().first().map(|(_, start, _)| *start) };
+        // Notes about changes made by hand, of one kind in a row, show as one; what was said is never folded.
+        let kinds: Vec<Option<Option<String>>> = self.live.lines[..shown_lines].iter().map(|l| (!alcyo_meetings::is_gone(l)).then(|| crate::i18n::note_kind(l))).collect();
+        let folds = note_folds(&kinds);
+        let notes_meeting = self.live.id().to_string();
+        // A line jumped to (from search, the board or a replay) is never left folded away.
+        if let Some(NoteFold::Under { head }) = self.jumped_line.and_then(|(line, _)| folds.get(line).copied()) {
+            if self.notes_open.insert(format!("{notes_meeting}#{head}")) {
+                self.transcript_scroll.splice(head..shown_lines, shown_lines - head);
+            }
+        }
         let workbench = cx.entity().downgrade();
         let transcript_speakers = speakers.clone();
         let rows = gpui_kit::list(self.transcript_scroll.clone(), move |i, _, cx| {
@@ -14387,7 +14604,7 @@ impl Workbench {
                         .gap_4()
                         // The list lays its rows out edge to edge, whatever padding it has at the sides: each row keeps
                         // its own, so no badge touches the border and no word the edge.
-                        .when(!ipad, |d| d.px(px(LINE_PAD)))
+                        .px(px(if ipad { IPAD_LINE_PAD } else { LINE_PAD }))
                         .when(shown_lines > 0 && (lasso.is_some() || draft.is_some()), |d| d.pt_4())
                         .when_some(lasso, |d, row| d.child(row))
                         .when_some(draft, |d, draft| {
@@ -14403,10 +14620,30 @@ impl Workbench {
                 // Kept with the line since lines carried their time; before that, read off the board's steps.
                 let said_at = l["at"].as_f64().or_else(|| said_times.get(i).copied().flatten());
                 let manual = l["manual"].as_bool().unwrap_or(false);
+                // A note folded under the first of its kind in a row, until that is opened.
+                let fold = folds.get(i).copied().unwrap_or(NoteFold::Alone);
+                let head = match fold {
+                    NoteFold::Under { head } => head,
+                    _ => i,
+                };
+                let open_key = format!("{notes_meeting}#{head}");
+                let open = this.notes_open.contains(&open_key);
+                if matches!(fold, NoteFold::Under { .. }) && !open {
+                    return div().into_any_element();
+                }
                 // The badge is drawn in outline until the model has put the line on the board.
                 let drawn = !l["ms"].is_null() && !l["failed"].as_bool().unwrap_or(false);
-                // A note about a change made by hand is shown in the language shown now.
+                // A note about a change made by hand is shown in the language shown now: in brief, its quoted words cut,
+                // until opened.
                 let text = crate::i18n::line_text(l);
+                let folded = match fold {
+                    NoteFold::Head { more } => more,
+                    _ => 0,
+                };
+                let brief = if manual { crate::i18n::line_text_brief(l, NOTE_BRIEF) } else { text.clone() };
+                // A note opens and closes when it has more to show: notes folded under it, or words cut.
+                let opens = manual && head == i && (folded > 0 || brief != text);
+                let text = if manual && !open { brief } else { text };
                 let typing = this.typing.iter().find(|t| t.line == i && t.animate).map(Typing::chars).filter(|&n| n < text.chars().count());
                 let writing = typing.is_some();
                 let text = match typing {
@@ -14478,7 +14715,13 @@ impl Workbench {
                     })
                     // Grey while it is being written out, then settling to ink once it is all there.
                     .child({
-                        let line = div().id(("line-text", i)).text_body().when(ipad, |d| d.text_size(px(15.))).line_height(gpui_kit::relative(1.5)).when(speaker.is_some() || imported_from.is_some() || !manual, |d| d.pl(column)).when(manual, |d| d.text_color(rgb(pal().faint))).child(Self::names_marked(l, text)).when_some(line_timing(l), |d, tip| d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)));
+                        // A note is smaller than what was said and set apart from it, in the words' column, still clear to
+                        // read; opened by a tap or a click when there is more of it.
+                        let line = div().id(("line-text", i)).text_body().when(ipad, |d| d.text_size(px(15.))).line_height(gpui_kit::relative(1.5)).pl(column).when(manual, |d| d.text_small().text_color(rgb(pal().muted))).child(Self::names_marked(l, text)).when_some(line_timing(l), |d, tip| d.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx)));
+                        let line = line.when(opens, |d| {
+                            let key = open_key.clone();
+                            d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.toggle_notes(key.clone(), head, shown_lines, cx)))
+                        });
                         // On the desktop, a way in that shows: a small menu button in the empty column left of the words, seen
                         // while the pointer is over the line; laid over that column, so no word is covered or moved and the
                         // list keeps its heights. Its tip says right-click works too.
@@ -14541,6 +14784,22 @@ impl Workbench {
                     .when_some(edits.then(|| this.line_status(i, cx)).flatten(), |d, status| d.child(status))
                     .when_some(edits.then(|| this.line_menu(i, cx)).flatten(), |d, menu| d.child(menu))
                     .when(more, |d| d.group("line-row"))
+                    // How many more notes like it are folded under it, or the way to fold them again.
+                    .when(opens && (folded > 0 || open), |d| {
+                        let label = if open { t("notes-show-less").to_string() } else { ta!("notes-more-like-this", n = folded) };
+                        let key = open_key.clone();
+                        d.child(
+                            div()
+                                .id(("notes-fold", i))
+                                .pl(column)
+                                .pt(px(2.))
+                                .text_small()
+                                .text_color(rgb(pal().accent))
+                                .cursor_pointer()
+                                .child(label)
+                                .on_click(cx.listener(move |this, _, _, cx| this.toggle_notes(key.clone(), head, shown_lines, cx))),
+                        )
+                    })
                     // Someone heard under this line: their words are lost, but not that they spoke (#295).
                     .when_some(also_note(l).filter(|_| !manual), |d, also| d.child(div().pl(px(28.)).text_small().text_color(rgb(pal().faint)).child(also)))
                     .when(!note.is_empty() && !manual, |d| {
@@ -14560,12 +14819,13 @@ impl Workbench {
                 } else {
                     row.into_any_element()
                 };
-                div().pt(px(if same_as_before { 6. } else if before.is_some() { 16. } else { 0. })).when(!ipad, |d| d.px(px(LINE_PAD))).child(row).into_any_element()
+                // The list lays its rows out edge to edge, so each row keeps its own room at the sides, on the iPad too.
+                div().pt(px(if same_as_before { 6. } else if before.is_some() { 16. } else { 0. })).px(px(if ipad { IPAD_LINE_PAD } else { LINE_PAD })).child(row).into_any_element()
             }).unwrap_or_else(|_| div().into_any_element())
         })
         .min_h_0()
         .flex_1()
-        .map(|d| if ipad { d.px(px(18.)).pt(px(6.)).pb(px(12.)) } else { d.py(px(LINE_PAD)) });
+        .map(|d| if ipad { d.pt(px(6.)).pb(px(12.)) } else { d.py(px(LINE_PAD)) });
         // On the desktop, what the iPad's card bar and select bar show while a line is edited or lines are picked.
         let edit_header = if ipad { None } else { self.ipad_edit_header(cx) };
         let select_bar = if ipad { None } else { self.ipad_select_bar(cx) };
@@ -14603,8 +14863,12 @@ impl Workbench {
                         .justify_center()
                         .gap_1()
                         .text_center()
-                        .child(div().text_ui().child(t("nothing-said-yet")))
-                        .child(div().max_w(px(220.)).text_small().text_color(rgb(pal().muted)).child(t("what-is-heard-or-typed"))),
+                        // Listening with nothing heard yet: that it is listening, and what to check if nothing comes.
+                        .map(|d| if self.pipeline.listening() {
+                            d.px_4().child(div().text_ui().child(t("transcript-listening-empty"))).child(div().max_w(px(240.)).text_small().text_color(rgb(pal().muted)).child(t("transcript-listening-hint")))
+                        } else {
+                            d.child(div().text_ui().child(t("nothing-said-yet"))).child(div().max_w(px(220.)).text_small().text_color(rgb(pal().muted)).child(t("what-is-heard-or-typed")))
+                        }),
                 )
             });
         // Building every meeting's search index takes a while, so the board and the library say so until it is done.
@@ -15233,9 +15497,8 @@ impl Workbench {
                 div()
                     .flex()
                     .flex_col()
-                    .child(section(
-                        Some(t("look")),
-                        vec![
+                    .child(section(Some(t("look")), {
+                        let mut rows = vec![
                             row(t("language"), Some(t("the-board-and-summary-follow"))).child(language_menu).into_any_element(),
                             row(t("appearance"), None)
                                 .child(segmented(
@@ -15272,24 +15535,83 @@ impl Workbench {
                                         .collect(),
                                 ))
                                 .into_any_element(),
-                            row(t("chinese-handwriting"), Some(t("chinese-handwriting-hint")))
-                                .child(segmented(
-                                    [(false, "chinese-hand-standard", t("chinese-hand-standard")), (true, "chinese-hand-shouji", t("chinese-hand-shouji"))]
-                                        .into_iter()
-                                        .map(|(on, id, label)| choice(gpui_kit::ElementId::Name(id.into()), label, self.form.saved.shouji == on).on_click(cx.listener(move |this, _, _, cx| this.choose_shouji(on, cx))))
-                                        .collect(),
-                                ))
-                                .into_any_element(),
-                            // The hand itself, on a strip of the board's paper, written out again as it changes.
+                            // The hand itself first, on a strip of the board's paper, in the interface's language, written
+                            // out again as it changes.
                             div()
                                 .px_4()
                                 .py_3()
                                 .bg(rgb(theme::board().paper))
                                 .child(crate::splash::written(sample_strokes, sample_w, sample_h, sample_started, HAND_SAMPLE_WRITING, window))
                                 .into_any_element(),
-                            div().px_4().child(self.shouji_license_view("shouji-license", cx)).into_any_element(),
-                        ],
-                    ))
+                        ];
+                        let east: [gpui_kit::AnyElement; 2] = [
+                            row(t("chinese-handwriting"), Some(t("chinese-handwriting-hint"))).into_any_element(),
+                            // Every hand for Chinese, Japanese and Korean as a card with what kind of hand it is, the
+                            // chosen one outlined; they wrap to the width there is. The fonts from the device come apart
+                            // after the rest, only those brought in: one damaged says so, and choosing it brings it in
+                            // again; the others are named where a font is brought in.
+                            {
+                                let (mut here, mut local) = (vec![], vec![]);
+                                for c in hands_ui::chinese_choices() {
+                                    let (slug, on, is_local, tucked) = (c.slug, self.form.saved.chinese_hand == c.slug && c.here, c.local, c.tucked);
+                                    let card = div()
+                                        .id(gpui_kit::ElementId::Name(format!("chinese-hand-{slug}").into()))
+                                        .w(px(176.))
+                                        .max_w_full()
+                                        .min_h(px(48.))
+                                        .px_3()
+                                        .py_2()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(2.))
+                                        .rounded(px(6.))
+                                        .border_1()
+                                        .border_color(rgb(if on { pal().accent } else { pal().line }))
+                                        .cursor_pointer()
+                                        .hover(|d| d.bg(rgb(pal().chrome)))
+                                        .child(div().text_ui().text_color(rgb(if c.here { pal().text } else { pal().muted })).child(c.title))
+                                        .child(div().text_small().text_color(rgb(pal().faint)).child(c.about))
+                                        .on_click(cx.listener(move |this, _, window, cx| this.choose_hand(slug, window, cx)));
+                                    match (is_local, tucked) {
+                                        (_, true) => {}
+                                        (true, false) => local.push(card),
+                                        (false, false) => here.push(card),
+                                    }
+                                }
+                                div()
+                                    .px_4()
+                                    .pb_3()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(8.))
+                                    .child(div().flex().flex_wrap().gap(px(6.)).children(here))
+                                    .when(!local.is_empty(), |d| d.child(div().text_small().text_color(rgb(pal().muted)).child(t("hand-from-device"))).child(div().flex().flex_wrap().gap(px(6.)).children(local)))
+                                    .into_any_element()
+                            },
+                        ];
+                        let latin = row(t("latin-handwriting"), Some(t("latin-handwriting-hint")))
+                            .child(segmented(
+                                hands_ui::latin_choices()
+                                    .into_iter()
+                                    .map(|c| {
+                                        let slug = c.slug;
+                                        Quiet::new(gpui_kit::ElementId::Name(format!("latin-hand-{slug}").into())).label(c.title).choice(self.form.saved.latin_hand == slug).on_click(cx.listener(move |this, _, _, cx| this.choose_latin(slug, cx)))
+                                    })
+                                    .collect(),
+                            ))
+                            .into_any_element();
+                        // Chinese, Japanese and Korean put their own scripts first; the other languages letters and
+                        // numbers.
+                        if hands_ui::east_asian_first() {
+                            rows.extend(east);
+                            rows.push(latin);
+                        } else {
+                            rows.push(latin);
+                            rows.extend(east);
+                        }
+                        rows.push(div().px_4().child(self.hand_import_view("hand-import", cx)).when_some(self.hand_license_view("hand-license", cx), |d, license| d.child(license)).into_any_element());
+                        rows
+                    }))
                     .child(section(
                         Some(t("meetings-2")),
                         vec![
@@ -15775,6 +16097,7 @@ impl Workbench {
         // The scene this meeting is in, chosen above the templates, which are then the scene's own (#389).
         // Only before the meeting starts: once listening, its scene is kept (TestFlight 0.36.0, item 5).
         let scene_row = (blank && self.open_import().is_none() && self.store.is_some() && !self.pipeline.listening()).then(|| self.scene_welcome(cx));
+        let has_scene_row = scene_row.is_some();
         let scene = self.meeting_scene();
         // Said before the listen button is pressed rather than after, when listening would only be refused.
         let needs_pack = self.packs_missing();
@@ -15783,13 +16106,29 @@ impl Workbench {
         let board_w = f32::from(window.viewport_size().width) - if sidebar_shown { SIDEBAR_W } else { 0. } - if side_shown { side_width(f32::from(window.viewport_size().width)) } else { 0. };
         let pack_words = ipad || (board_w * 0.92).min(WELCOME_W) >= 220.;
         // On the iPad, what fits the band it is laid in (ipad.rs): short, the shortcuts go first, then the drop line.
-        let (keys_row, drop_row) = if ipad {
-            let [_, top, _, bottom] = self.ipad_insets(window);
-            let band = ipad::welcome_band(f32::from(window.viewport_size().height), top, bottom, None);
-            (band.keys, band.drop)
+        // The iPad says how to begin by touch, not with keys, and leaves out dropping a file: neither is how it is used.
+        // Its width and height are those of the band it is laid in (ipad.rs), clear of a transcript card floating
+        // over the board and under what floats at its top as drawn (the status pill), where it is then laid. On an
+        // empty board the panel is settled for this frame first, and the board fitted round it (there is no map on
+        // it): sized from the last frame's panel and without the pill, putting the transcript away and bringing it
+        // back kept the line on how to begin from the other and cut the templates to their top 15 points (744 x 1133).
+        let (keys_row, drop_row, welcome_room, welcome_high, welcome_place) = if ipad {
+            let f = ipad::Frame::of(window);
+            let page_open = self.panel == Panel::Library;
+            let replaying = replay_bar.is_some() || self.open_import().is_some_and(|j| j.mode == crate::import_audio::Mode::DrawWhileImporting);
+            self.ipad.settled = None;
+            if blank {
+                let rail_shown = !page_open && !replaying && !matches!(f.mode, ipad::Mode::Compact { .. }) && self.editable();
+                self.ipad_settle(&f, window, false, rail_shown);
+            }
+            let place = self.ipad_welcome_place(window, self.ipad_status_bottom(&f, page_open, replaying, waiting, &not_drawn));
+            let size = window.viewport_size();
+            (place.band.keys, false, place.width(f32::from(size.width)), Some(place.height(f32::from(size.height))), Some(place))
         } else {
-            (true, true)
+            (true, true, board_w, None, None)
         };
+        // The welcome's own width, as it is laid (at most 92% of the board), for its template cards to fill rows.
+        let welcome_w = (welcome_room * 0.92).min(WELCOME_W).max(0.);
         // A meeting that kept only sound, opened again on the desktop: its recording, how long, and what can be done with
         // it, where a new meeting's welcome would be; the board, the field and the tools stay as they are, to go on with
         // it. The iPad has its own way to it, in its export sheet.
@@ -15798,7 +16137,9 @@ impl Workbench {
         // Its import failed as a whole: in the headline's place, why and what to do, as the Meetings page says it.
         let import_failed_says = welcome_import_failed(ipad, import_failure.as_deref());
         let sound_card = (!ipad && sound_only(blank, self.live.recorded_secs(), busy)).then(|| self.sound_only_card(cx));
-        let welcome = (blank && self.open_import().is_none() && sound_card.is_none()).then(|| {
+        // Not while listening: the meeting has begun, though nothing is on the board yet; the transcript says it is
+        // listening.
+        let welcome = (blank && !self.pipeline.listening() && self.open_import().is_none() && sound_card.is_none()).then(|| {
             // Written on the board, so in the board's colours.
             let pal = theme::board;
             let starts: Vec<(String, Vec<String>)> = if scene == alcyo_agent::scene::Scene::General {
@@ -15811,9 +16152,70 @@ impl Workbench {
                 keys.map(|keys| div().flex().items_center().gap(px(theme::space::S)).child(hint_key(keys)).child(div().text_small().text_color(rgb(pal().muted)).child(label)))
             };
             let dot = || div().size(px(3.)).rounded_full().bg(rgb(pal().line));
-            // Rows of three, or two when that leaves no card alone on its row.
-            let per_row = if starts.len() % 3 != 1 || starts.len() < 3 { 3.0 } else { 2.0 };
-            let card_w = (WELCOME_W - (per_row - 1.0) * 8.0) / per_row;
+            // Rows of three, or two when that leaves no card alone on its row; fewer where the welcome is narrower.
+            let per_row = welcome_columns(welcome_w, starts.len());
+            let card_w = welcome_card_w(welcome_w, per_row);
+            // The cards where they fit whole on the first screen. On an iPad too short for them, a button under the
+            // headline instead, which shows them under it: never half a card at the foot, the rest out of sight.
+            let count = starts.len();
+            let offered = self.store.is_some() && count > 0;
+            // What the words take beyond the lines the estimate allows them, each by its own width: the headline, the
+            // line under it, how to begin, the packs, and the scenes (their chips, their line and See the pack).
+            let wrapped = welcome_high.map_or(0.0, |_| {
+                use theme::size::{PAGE, SMALL, UI};
+                let mut words: Vec<(&str, f32, f32, f32, bool)> = vec![(headline, PAGE, f32::MAX, 34.0, false), (t("flows-notes-decisions-and-to"), UI, 400.0, 21.0, true)];
+                if keys_row {
+                    words.push((t("ipad-welcome-touch"), SMALL, 400.0, 18.0, true));
+                }
+                if needs_pack {
+                    words.extend([(t("vp-listen-needs-pack"), SMALL, f32::MAX, 18.0, true), (t("vp-choose"), SMALL, f32::MAX, 18.0, false)]);
+                }
+                let scene_words = has_scene_row.then(|| self.scene_words());
+                let mut chips = 0.0;
+                if let Some((chips_w, line)) = &scene_words {
+                    words.push((line.as_str(), SMALL, f32::MAX, 18.0, true));
+                    chips = ((chips_w / welcome_w.max(1.0)).ceil().max(1.0) - 1.0) * (30.0 + 6.0);
+                }
+                welcome_wrapped(welcome_w, &words) + chips
+            });
+            let cards_fit = welcome_high.is_none_or(|room| welcome_cards_fit(room, welcome_w, keys_row, needs_pack, has_scene_row, count.div_ceil(per_row), wrapped));
+            let open = self.welcome_templates_open;
+            let cards = (offered && (cards_fit || open)).then(|| {
+                div().mt(px(theme::space::L)).w_full().flex().flex_wrap().justify_center().gap(px(8.)).children(starts.into_iter().enumerate().map(|(i, (name, topics))| {
+                    let tip = topics.join(" · ");
+                    template_card(("start-from", i), name, &topics, card_w)
+                        .max_w_full()
+                        .map(welcome_button)
+                        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+                        .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(topics.clone(), Some(scene), cx)))
+                }))
+            });
+            let (cards_high, cards_low) = if cards_fit { (None, cards) } else { (cards, None) };
+            let templates_button = (offered && !cards_fit).then(|| {
+                div()
+                    .id("welcome-templates")
+                    .map(welcome_button)
+                    .mt(px(theme::space::L))
+                    .min_h(px(44.))
+                    .px(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(theme::space::S))
+                    .rounded(px(3.))
+                    .border_1()
+                    .border_color(rgb(pal().line))
+                    .bg(rgb(pal().raised))
+                    .cursor_pointer()
+                    .text_ui()
+                    .text_color(rgb(pal().text))
+                    .child(if open { t("fewer-templates") } else { t("start-from-a-template") })
+                    .when(!open, |d| d.child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(count.to_string())))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.welcome_templates_open = !this.welcome_templates_open;
+                        cx.notify();
+                    }))
+            });
             let rule = || div().flex_1().h(px(1.)).bg(rgb(pal().line));
             // On the desktop it keeps above the tools along the bottom: on a short board (1024 x 700, small.png) the
             // templates ran under them and the headline off the top. It is centred while it fits (the auto margins)
@@ -15830,11 +16232,11 @@ impl Workbench {
                 .items_center()
                 .map(|d| if ipad { d.bottom_0() } else { d.bottom(px(TOOLS_H + TOOLS_GAP)) })
                 .overflow_y_scroll()
-                // On the desktop the wheel over it scrolls it and goes no further, at its end too: the empty board
-                // under it zoomed as it scrolled (720 x 480). Its own scrolling comes first: GPUI runs
-                // an element's offset before its `on_scroll`, and the board's after both. A press still reaches the
-                // board, to start a stroke on its words.
-                .when(!ipad, |d| d.on_scroll(|_, _, cx| cx.stop_propagation()))
+                // Scrolling over it scrolls it and goes no further, at its end too: the empty board under it zoomed as
+                // it scrolled (720 x 480; on the iPad a finger's slide, 508 x 744, left it at 400%). Its own scrolling
+                // comes first: GPUI runs an element's offset before its `on_scroll`, and the board's after both. A
+                // press still reaches the board, to start a stroke on its words.
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .child(
                 // Its words are written over the board, and a stroke may start on them; only its buttons, tapped with
                 // the Pencil too, keep the touch from the board under them.
@@ -15872,7 +16274,10 @@ impl Workbench {
                         (None, None) => d.child(div().text_page().child(headline)),
                     })
                     .child(div().mt(px(theme::space::M)).max_w(px(400.)).text_ui().line_height(px(21.)).text_color(rgb(pal().muted)).child(t("flows-notes-decisions-and-to")))
-                    .when(keys_row, |d| d.child(
+                    .when_some(templates_button, |d, button| d.child(button))
+                    .when_some(cards_high, |d, cards| d.child(cards))
+                    .when(keys_row && ipad, |d| d.child(div().mt(px(theme::space::XL)).max_w(px(400.)).text_small().text_color(rgb(pal().muted)).child(t("ipad-welcome-touch"))))
+                    .when(keys_row && !ipad, |d| d.child(
                         div()
                             .mt(px(theme::space::XL))
                             .flex()
@@ -15906,7 +16311,7 @@ impl Workbench {
                                 .child(
                                     div()
                                         .id("welcome-choose-packs")
-                                        .map(|d| welcome_button(d, ipad))
+                                        .map(welcome_button)
                                         .max_w_full()
                                         .text_center()
                                         .cursor_pointer()
@@ -15918,7 +16323,7 @@ impl Workbench {
                         )
                     })
                     .when_some(scene_row, |d, row| d.child(row))
-                    .when(self.store.is_some() && !starts.is_empty(), |d| {
+                    .when_some(cards_low, |d, cards| {
                         d.child(
                             div()
                                 .mt(px(theme::space::XL))
@@ -15930,16 +16335,7 @@ impl Workbench {
                                 .child(div().min_w_0().text_center().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(t("or-start-from-a-template")))
                                 .child(rule()),
                         )
-                        .child(
-                            div().mt(px(theme::space::L)).w_full().flex().flex_wrap().justify_center().gap(px(8.)).children(starts.into_iter().enumerate().map(|(i, (name, topics))| {
-                                let tip = topics.join(" · ");
-                                template_card(("start-from", i), name, &topics, card_w)
-                                    .max_w_full()
-                                    .map(|d| welcome_button(d, ipad))
-                                    .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
-                                    .on_click(cx.listener(move |this, _, _, cx| this.new_meeting_from(topics.clone(), cx)))
-                            })),
-                        )
+                        .child(cards)
                     })
                     .when(drop_row, |d| d.child(
                         div()
@@ -15972,7 +16368,7 @@ impl Workbench {
             None
         };
         // On the iPad the map is out whenever the board has ink, or only while zoomed in when it is set to wait.
-        let zoomed_in = { let ink = self.ink.borrow(); ink.shown().k > ink.fit().k * 1.08 };
+        let zoomed_in = self.ink.borrow().zoomed_in();
         let map_wanted = if ipad {
             map_on && (zoomed_in || !self.ipad_map_auto_hide())
         } else {
@@ -16025,7 +16421,7 @@ impl Workbench {
                         for around in [rect(left, top, left + w, t), rect(left, u, left + w, top + h), rect(left, t, l, u), rect(r, t, left + w, u)] {
                             window.paint_quad(gpui_kit::fill(around, veil));
                         }
-                        window.paint_quad(gpui_kit::outline(rect(l, t, r, u), rgb(if theme::is_dark() && !theme::mono() { pal().muted } else { pal().text }), gpui_kit::BorderStyle::default()));
+                        window.paint_quad(gpui_kit::outline(rect(l, t, r, u), rgb(if theme::is_dark() { pal().muted } else { pal().text }), gpui_kit::BorderStyle::default()));
                     });
                 },
             )
@@ -16202,6 +16598,7 @@ impl Workbench {
                 label_card,
                 ground: div().size_full().child(ground_layer(&self.ground)).with_spring("ground-board", SpringAnimation::new(motion::SETTLE).to(blank && !theme::mono()), |d, v| d.opacity(v.0.clamp(0., 1.))).into_any_element(),
                 welcome: welcome.map(IntoElement::into_any_element),
+                welcome_place,
                 tray: tray.map(IntoElement::into_any_element),
                 offers: offers.into_any_element(),
                 notices: notices.map(IntoElement::into_any_element),
@@ -16553,6 +16950,11 @@ fn app_menu(cx: &mut App) {
 }
 
 pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
+    // Where fonts brought in from this device's files are kept: a folder of the app's own, apart from the settings
+    // files a diagnostic report takes, so none is ever in one.
+    if let Ok(dir) = alcyo_agent::settings::config_dir() {
+        alcyo_board::hands::set_local_dir(dir.join("hands"));
+    }
     // Before any text is made, so even the first words are in the chosen language.
     let chosen = Settings::load();
     crate::i18n::choose(&chosen.interface_language);
@@ -16655,7 +17057,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     };
     let guidance = skill.then_some(Guidance { rules: true, hint: true, ..Default::default() });
     // How the board is written (Shouji's hand, white paper and black ink) goes with the strokes' source.
-    let writing = Writing { shouji: settings.shouji, mono: settings.board_mono };
+    // As it can be written here: a font from the device that is not here writes in the default, still chosen.
+    let writing = hands_ui::effective(hands_ui::writing_of(&settings));
     let hanzi = resources.hanzi.clone().with_writing(writing);
     let pdfium = resources.pdfium.clone();
     let search_dir = resources.search.clone();
@@ -16737,6 +17140,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 formulas: vec![],
                 ink_boxes: vec![],
                 insets: [0.0; 4],
+                clear_of: None,
                 trace: None,
                 glow: None,
                 selected: None,
@@ -17125,7 +17529,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     trail: None,
                     keeping: None,
                     welcome_line: None,
+                    welcome_templates_open: false,
                     hand_sample: None,
+                    keyboard_watch: None,
                     formula_under: None,
                     note_under: None,
                     sharing: None,
@@ -17156,7 +17562,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     outputs: vec![],
                     library_query,
                     label_input,
-                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_scroll: VirtualList::new(), glossary_as_text: false, glossary_note: None, shouji_license: false, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None },
+                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_scroll: VirtualList::new(), glossary_as_text: false, glossary_note: None, hand_license: false, hand_note: None, hand_importing: false, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None },
                     summary: SummaryPanel { editor, reading: ParsedSummary::default(), proposed: ParsedSummary::default(), editing: false, job: None, draft: None, draft_written: None, cleared: None, edits: 0, note: None, current: None },
                     replay: None,
                     import: ImportState::Idle,
@@ -17223,6 +17629,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     transcript_follow: true,
                     transcript_unseen: false,
                     jumped_line: None,
+                    notes_open: HashSet::new(),
                     tidying: None,
                     tidied_by_rule: None,
                     tidy_said: TidySaid::ByRule,
@@ -17745,6 +18152,132 @@ mod tests {
         assert_eq!(template_lines(&topics, 4), (&topics[..4], 2));
         assert_eq!(template_lines(&topics[..3], 4), (&topics[..3], 0));
         assert_eq!(template_lines(&[], 4), (&[][..], 0));
+    }
+
+    /// The empty board's template cards fill rows in the welcome's own width: three across at its widest and at 92% of
+    /// it (they were two and one on an iPad), fewer where narrower, never one left alone under two, none narrower
+    /// than they can be read at.
+    #[test]
+    fn the_welcome_s_templates_fill_even_rows_in_the_width_it_has() {
+        use super::{welcome_columns, WELCOME_W};
+        assert_eq!(welcome_columns(WELCOME_W, 3), 3, "three in a row at its widest");
+        assert_eq!(welcome_columns(WELCOME_W * 0.92, 3), 3, "and at 92% of it");
+        assert_eq!(welcome_columns(WELCOME_W, 4), 2, "four as two and two");
+        assert_eq!(welcome_columns(WELCOME_W, 6), 3);
+        assert_eq!(welcome_columns(WELCOME_W, 2), 3, "two, centred, at a third each");
+        assert_eq!(welcome_columns(400.0, 3), 1, "narrow: one to a row, never two and one");
+        assert_eq!(welcome_columns(400.0, 4), 2);
+        assert_eq!(welcome_columns(120.0, 3), 1);
+        for (w, n) in [(WELCOME_W, 3), (WELCOME_W * 0.92, 3), (400.0, 4), (330.0, 2)] {
+            let per = welcome_columns(w, n) as f32;
+            assert!(per == 1.0 || (w - (per - 1.0) * 8.0) / per >= 150.0, "{w} {n}");
+        }
+        // 744 x 1133 upright: the band it is laid in, 596.0 wide, makes it 548.32; its cards were sized for 550 and
+        // ran two and one (padtouch21b-pwide.png). Cards sized for the width laid always fit a row of them in it.
+        assert_eq!(welcome_columns(548.32, 3), 3);
+        let mut w = 120.0_f32;
+        while w <= WELCOME_W {
+            for n in 1..=6 {
+                let per = welcome_columns(w, n);
+                let card = super::welcome_card_w(w, per);
+                assert!(per as f32 * card + (per as f32 - 1.0) * 8.0 <= w - 0.5, "{w} {n}: {per} of {card}");
+            }
+            w += 0.13;
+        }
+    }
+
+    /// Settings over a replay: plain Escape puts Settings away and nothing else; Space, the arrows and Escape with a
+    /// modifier reach nothing; other keys go on as with the replay in view.
+    #[test]
+    fn settings_over_a_replay_takes_escape_and_keeps_the_player_still() {
+        use super::{under_settings, UnderSettings};
+        assert_eq!(under_settings("escape", true), Some(UnderSettings::Close));
+        assert_eq!(under_settings("escape", false), Some(UnderSettings::Held));
+        for key in ["space", "left", "right"] {
+            assert_eq!(under_settings(key, true), Some(UnderSettings::Held), "{key}");
+            assert_eq!(under_settings(key, false), Some(UnderSettings::Held), "{key}");
+        }
+        assert_eq!(under_settings("k", true), None);
+        assert_eq!(under_settings("?", false), None);
+    }
+
+    /// The template cards show on the welcome where they fit whole on the first screen, and give way to a button under
+    /// the headline where they would be cut: as measured on the iPad (padtouch21b-*.png), the band's room each time.
+    #[test]
+    fn the_welcome_s_templates_are_never_half_a_card_at_its_foot() {
+        use super::{welcome_cards_fit, welcome_height, WELCOME_W};
+        // As drawn: 599 and 458 tall.
+        assert!((welcome_height(WELCOME_W * 0.92, true, true, true, 2) - 599.0).abs() < 12.0);
+        assert!((welcome_height(WELCOME_W, false, true, true, 1) - 458.0).abs() < 12.0);
+        // 1376 x 1032 and 1133 x 744 turned: the three in a row, as before.
+        assert!(welcome_cards_fit(808.0, WELCOME_W, true, true, true, 1, 0.0));
+        assert!(welcome_cards_fit(520.0, WELCOME_W, false, true, true, 1, 0.0));
+        // 744 x 1133 with the transcript card out: above it, still a row of three.
+        assert!(welcome_cards_fit(510.0, 548.0, false, true, true, 1, 0.0));
+        // 844 x 638 turned, 600 x 956 and 508 x 744 with the sheet: the button instead.
+        assert!(!welcome_cards_fit(355.0, WELCOME_W, false, true, true, 1, 0.0));
+        assert!(!welcome_cards_fit(350.0, 524.0, false, true, true, 1, 0.0));
+        assert!(!welcome_cards_fit(235.0, 438.0, false, true, true, 1, 0.0));
+        // A narrow welcome's words wrap: taller.
+        assert!(welcome_height(380.0, false, true, true, 1) > welcome_height(WELCOME_W, false, true, true, 1));
+    }
+
+    /// Words that take more lines than the welcome's estimate allows them (a scene's line with See the pack after it,
+    /// a headline in two) count against the room, so its templates give way to the button rather than being cut; words
+    /// on their lines take nothing, so where the templates fit they stay (744 x 1133 above the transcript card).
+    #[test]
+    fn the_welcome_s_wrapped_words_count_against_its_templates() {
+        use super::{welcome_cards_fit, welcome_height, welcome_wrapped, WELCOME_W};
+        let short = [("Talk, and the board draws", 26.0, f32::MAX, 34.0, false), ("Tap the listen button", 12.0, 400.0, 18.0, true)];
+        assert_eq!(welcome_wrapped(548.0, &short), 0.0, "on their lines");
+        assert_eq!(welcome_wrapped(WELCOME_W, &short), 0.0);
+        // 60 characters of 12 points, 720 wide, in 548: two lines where one is allowed; in 380, where two are, none more.
+        let scene = "这".repeat(60);
+        assert_eq!(welcome_wrapped(548.0, &[(&scene, 12.0, f32::MAX, 18.0, true)]), 18.0);
+        assert_eq!(welcome_wrapped(380.0, &[(&scene, 12.0, f32::MAX, 18.0, true)]), 0.0);
+        // A headline in two lines, never allowed more than one.
+        assert_eq!(welcome_wrapped(380.0, &[(&"这".repeat(20), 26.0, f32::MAX, 34.0, false)]), 34.0);
+        // Laid out with room to spare for the estimate alone, but not for the wrapped line too: the button.
+        let room = welcome_height(548.0, false, true, true, 1) + 24.0 + 10.0;
+        assert!(welcome_cards_fit(room, 548.0, false, true, true, 1, 0.0));
+        assert!(!welcome_cards_fit(room, 548.0, false, true, true, 1, 18.0));
+    }
+
+    /// Notes of one kind in a row (five "Started a new board") show as the first, saying how many more; a line taken out
+    /// between them does not break the row, while what was said, a note of another kind or one of no known kind does,
+    /// and is never folded.
+    #[test]
+    fn notes_of_one_kind_in_a_row_show_as_one_and_what_was_said_never_folds() {
+        use super::{note_folds, NoteFold};
+        let note = |k: &str| Some(Some(k.to_string()));
+        let kinds = vec![
+            note("note-new-board"),
+            note("note-new-board"),
+            None,
+            note("note-new-board"),
+            note("note-moved-to-new-board"),
+            note("note-moved-to-new-board"),
+            Some(None),
+            note("note-moved-to-new-board"),
+            Some(None),
+            Some(None),
+        ];
+        assert_eq!(
+            note_folds(&kinds),
+            [
+                NoteFold::Head { more: 2 },
+                NoteFold::Under { head: 0 },
+                NoteFold::Alone,
+                NoteFold::Under { head: 0 },
+                NoteFold::Head { more: 1 },
+                NoteFold::Under { head: 4 },
+                NoteFold::Alone,
+                NoteFold::Alone,
+                NoteFold::Alone,
+                NoteFold::Alone,
+            ]
+        );
+        assert!(note_folds(&[]).is_empty());
     }
 
     /// Found on a PC (pc22g): at 720 × 480 with the sidebar out, in German, New meeting's keys went past the window.
@@ -18547,18 +19080,22 @@ mod tests {
         assert_eq!(&after.nodes[..before], &g.nodes[..]);
     }
 
-    /// Settings' sample of the hand has Chinese in its first point in either Chinese hand, and the same words in
-    /// both, so choosing between them shows the difference in any interface language (seen in English with 1be77a5).
+    /// Settings' sample of the hand is in the interface's own words, the same in either hand, with no Chinese put
+    /// into another language's: in English it is all English.
     #[test]
-    fn the_hand_sample_shows_chinese_in_either_hand() {
-        use alcyo_board::glyphs::{Glyphs, HanziSource, Writing};
+    fn the_hand_sample_is_in_the_interface_language_in_either_hand() {
+        use alcyo_board::glyphs::{Glyphs, Hand, HanziSource, Writing};
+        use crate::i18n::t;
         let words = |shouji: bool| {
-            let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { shouji, mono: false })).unwrap();
+            let chinese = if shouji { Hand::Shouji } else { Hand::Standard };
+            let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { chinese, ..Writing::default() })).unwrap();
             super::sample_words(&mut glyphs)
         };
         let (standard, shouji) = (words(false), words(true));
         assert_eq!(standard, shouji);
-        assert!(standard[1].chars().any(|c| ('\u{3400}'..='\u{9fff}').contains(&c)), "{standard:?}");
+        let english = ["Weekly sync", "ship the beta on Friday", "ask Mia about the docs"];
+        assert!(standard == english || standard == [t("sample-title"), t("sample-first-point"), t("sample-second-point")], "{standard:?}");
+        assert!(!standard.iter().any(|w| w.contains("周五前把会议板书发给大家")), "{standard:?}");
     }
 
     /// A scripted run whose recording could not be read or was not heard to its end is not summed up from part of it,
@@ -19260,6 +19797,44 @@ mod tests {
         let v = latest_view(true, 0.19, newest_area(&g, &targets).as_ref(), free).unwrap();
         assert_eq!(v.k, READING_ZOOM);
         assert!(shows(v, free, [0.0, 4040.0, 200.0, 4064.0]), "{v:?}");
+    }
+
+    /// 744 x 1133 upright, the transcript out as a card at the bottom right, over the board's lower right. A board that
+    /// would run under it is fitted above it, at the same size where that is room enough (moved, not made smaller),
+    /// beside it where that shows it larger (1376 x 1032), and as before where it is clear of it or there is no card.
+    /// Grown from three lines to five, it is not kept where it was with the new lines under the card.
+    #[test]
+    fn the_board_is_fitted_and_followed_clear_of_a_card_floating_low_over_it() {
+        use super::{fit_view, keeps, under_card, BoardBounds};
+        let b = |x1: f64, y1: f64| BoardBounds { x0: 0.0, y0: 0.0, x1, y1 };
+        let (upright, insets) = ((744.0, 1133.0), [44.0, 120.0, 44.0, 140.0]);
+        let card = Some([384.0, 640.0, 344.0, 420.0]);
+
+        let five = b(600.0, 400.0);
+        let whole = fit_view(upright, insets, &five, None);
+        assert!(under_card(whole, &five, card), "fitted as before, its lines run under the card: {whole:?}");
+        let clear = fit_view(upright, insets, &five, card);
+        assert_eq!(clear.k, whole.k, "moved up, not made smaller");
+        assert!(!under_card(clear, &five, card) && keeps(clear, &five, upright, insets, card), "{clear:?}");
+        assert!((five.x1 as f32 - clear.x) * clear.k <= 744.0 - 44.0, "the ends of its lines still on the screen");
+
+        let small = b(200.0, 100.0);
+        assert_eq!(fit_view(upright, insets, &small, card), fit_view(upright, insets, &small, None), "clear of it already");
+        assert_eq!(fit_view(upright, insets, &five, Some([384.0, 1000.0, 344.0, 100.0])), whole, "a card below the board");
+
+        let (wide, wide_insets, side_card) = ((1376.0, 1032.0), [40.0, 110.0, 40.0, 130.0], Some([976.0, 560.0, 380.0, 440.0]));
+        let big = b(1000.0, 800.0);
+        let beside = fit_view(wide, wide_insets, &big, side_card);
+        assert!((big.x1 as f32 - beside.x) * beside.k <= 976.0 && beside.k > 0.8, "beside it, larger than above: {beside:?}");
+
+        // Three lines, then five: the view of three, between the insets as before, keeps four edges but not the card.
+        let three = b(600.0, 160.0);
+        let was = fit_view(upright, insets, &three, card);
+        assert_eq!(was, fit_view(upright, insets, &three, None), "three lines are clear of the card, fitted as before");
+        assert!(keeps(was, &three, upright, insets, card), "{was:?}");
+        let grown = b(600.0, 400.0);
+        assert!(keeps(was, &grown, upright, insets, None), "inside the insets, as follow had it");
+        assert!(!keeps(was, &grown, upright, insets, card), "but under the card: fitted again, clear of it");
     }
 
     /// The tester's 12-minute meeting (79 nodes): opened whole, then a middle node reworded and, separately, the first

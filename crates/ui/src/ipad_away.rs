@@ -88,7 +88,7 @@ impl Workbench {
     /// it is done (TestFlight 0.36.2, item 4); and the local model stopped at once if the task ends while away
     /// (cancelled from the system's progress view).
     pub(super) fn pump_background_draw(&mut self) {
-        use crate::background_draw::{hold_task, Doing};
+        use crate::background_draw::{hold_task, said, Under};
         let local = self.draws_locally();
         let work = self.local_model_work();
         let wanted = hold_task(local, work);
@@ -96,14 +96,15 @@ impl Workbench {
         let heard = if wanted { self.live.lines.iter().filter(|l| !l["manual"].as_bool().unwrap_or(false) && !alcyo_meetings::is_held(l)).count() as u64 } else { 0 };
         let now = crate::background_draw::Wanted { wanted, front: !self.away.hidden, heard, undrawn: waiting };
         let doing = work.doing();
+        let listening = work.listening;
         self.background_draw.sync(now, || {
-            let lines = if waiting == 0 { t("background-draw-caught-up").to_string() } else { ta!("background-draw-waiting", n = waiting) };
-            match doing {
-                Some(Doing::Summary) => (t("background-work-summary").to_string(), if waiting == 0 { t("background-work-going-on").to_string() } else { lines }),
-                Some(Doing::Tidy) => (t("background-work-tidy").to_string(), t("background-work-going-on").to_string()),
-                Some(Doing::Finishing) => (t("background-work-finishing").to_string(), t("background-work-going-on").to_string()),
-                Some(Doing::Drawing) | None => (t("background-draw-title").to_string(), lines),
-            }
+            let (title, under) = said(doing, listening, waiting);
+            let under = match under {
+                Under::CaughtUp => t("background-draw-caught-up").to_string(),
+                Under::Waiting(n) => ta!("background-draw-waiting", n = n),
+                Under::GoingOn => t("background-work-going-on").to_string(),
+            };
+            (t(title).to_string(), under)
         });
         self.gate_local_model();
     }

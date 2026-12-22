@@ -128,6 +128,23 @@ pub(super) fn start(live: &mut Live, choices: &Choices) {
     }
 }
 
+/// A new meeting from a template takes the scene the template was offered in, `Some` on the welcome (General there being
+/// no scene), with that scene's people unless a count was said; offered where no scene is (`None`, the meetings page),
+/// the scene new meetings start in ([`start`]). Set before the template's topics are put on the board, which a scene
+/// is never started on afterwards (it has something in it), so that the model hears the scene from the first line.
+pub(super) fn start_from(live: &mut Live, choices: &Choices, offered_in: Option<Scene>) {
+    match offered_in {
+        None => start(live, choices),
+        Some(Scene::General) => {}
+        Some(scene) => {
+            live.set_scene(Some(scene.id()));
+            if live.participants().is_none() {
+                live.set_participants(choices.people(scene));
+            }
+        }
+    }
+}
+
 impl Workbench {
     pub(super) fn scene_choices(&self) -> Choices {
         Choices::read(&self.form.saved.scenes)
@@ -330,18 +347,33 @@ impl Workbench {
         None
     }
 
+    /// The line under the scenes on the empty board, saying what the `chosen` one brings.
+    fn scene_line(&self, chosen: Scene) -> String {
+        let choices = self.scene_choices();
+        match chosen.pack() {
+            None => t("scene-general-line").to_string(),
+            Some(_) => ta!("scene-line", n = choices.counts(chosen).0, draws = draws(chosen), people = choices.people(chosen).unwrap_or(0)),
+        }
+    }
+
+    /// The row of scenes as [`Self::scene_welcome`] writes it, for the welcome's height to be worked out from: how wide
+    /// its chips are side by side, and the line under them with See the pack after it where that is shown.
+    pub(super) fn scene_words(&self) -> (f32, String) {
+        let chosen = self.meeting_scene();
+        let chips: f32 = Scene::ALL.into_iter().map(|s| super::ipad_panels::label_w(short(s), theme::size::UI) + 24.0).sum();
+        let chips = chips + 6.0 * Scene::ALL.len().saturating_sub(1) as f32;
+        let line = self.scene_line(chosen);
+        let line = if chosen == Scene::General { line } else { format!("{line} {} ›", t("scene-see-pack")) };
+        (chips, line)
+    }
+
     /// The row of scenes on the empty board, over its templates (A1), and the line saying what the chosen one
     /// brings.
     pub(super) fn scene_welcome(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = pal();
         let chosen = self.meeting_scene();
-        let choices = self.scene_choices();
         let rule = || div().flex_1().h(px(1.)).bg(rgb(p.line));
-        let line = match chosen.pack() {
-            None => t("scene-general-line").to_string(),
-            Some(_) => ta!("scene-line", n = choices.counts(chosen).0, draws = draws(chosen), people = choices.people(chosen).unwrap_or(0)),
-        };
-        let ipad = crate::platform::ipad_layout();
+        let line = self.scene_line(chosen);
         div()
             .w_full()
             .flex()
@@ -352,7 +384,7 @@ impl Workbench {
                 let on = s == chosen;
                 div()
                     .id(name_id("scene-chip", s.id()))
-                    .map(|d| super::welcome_button(d, ipad))
+                    .map(super::welcome_button)
                     .h(px(30.))
                     .px(px(12.))
                     .flex()
@@ -387,7 +419,7 @@ impl Workbench {
                         d.child(
                             div()
                                 .id("scene-see-pack")
-                                .map(|d| super::welcome_button(d, ipad))
+                                .map(super::welcome_button)
                                 .text_color(rgb(p.accent))
                                 .cursor_pointer()
                                 .hover(|d| d.underline())
@@ -972,6 +1004,34 @@ mod tests {
         live.set_scene(Some("team"));
         start(&mut live, &c);
         assert_eq!(live.scene(), Some("team"));
+    }
+
+    /// A template chosen on the welcome starts its meeting in the scene it was offered in, with that scene's people, as
+    /// one from New meeting does: Education's with its four, whatever new meetings start in; General's in no scene, a
+    /// scene chosen before for new meetings notwithstanding. From the meetings page, where no scene offers it, the
+    /// scene new meetings start in. Nothing else is changed: the choices are only read.
+    #[test]
+    fn a_meeting_from_a_template_starts_in_the_scene_it_was_offered_in() {
+        let mut c = Choices::default();
+        c.default = Scene::Engineering;
+        let before = c.clone();
+        let mut live = fresh();
+        start_from(&mut live, &c, Some(Scene::Education));
+        assert_eq!((live.scene(), live.participants()), (Some("edu"), Some(4)));
+        let mut live = fresh();
+        start_from(&mut live, &c, Some(Scene::General));
+        assert_eq!((live.scene(), live.participants()), (None, None), "a General template is in no scene");
+        let mut live = fresh();
+        start_from(&mut live, &c, None);
+        assert_eq!(live.scene(), Some("eng"), "the meetings page: as New meeting");
+        assert_eq!(c, before);
+        // Its topics on the board after: still in the scene, as the model is told before the first line.
+        let mut live = fresh();
+        start_from(&mut live, &c, Some(Scene::Education));
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「概念」\nT 「例题」\nT 「作业」"));
+        live.change_board(g, serde_json::Value::Null);
+        assert_eq!((live.scene(), live.participants()), (Some("edu"), Some(4)));
     }
 
     /// At launch with no meeting to reopen (an empty one is never saved), the meeting on screen starts as New meeting's

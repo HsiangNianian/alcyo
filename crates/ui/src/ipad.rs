@@ -136,6 +136,18 @@ impl Drag {
 /// The transcript sheet's heights, upright and in a narrow window: a one-line peek, half, and nearly all.
 pub(super) const DETENTS: [f32; 3] = [96.0, 462.0, 1100.0];
 
+/// What the status pill says: its words and whether the board is busy, the tidy under way or done (and whether its
+/// details are open), the lines not drawn (how many, and the last), and how wide it is laid, about.
+struct StatusSays {
+    text: Option<String>,
+    busy: bool,
+    tidying: Option<String>,
+    tidied: Option<bool>,
+    missed: Option<(String, usize)>,
+    details_open: bool,
+    need: f32,
+}
+
 /// What the iPad's screen keeps for itself, beside the workbench's own state.
 pub(super) struct Chrome {
     /// The meetings list, floating over the board's left edge, and what was open when it came out: once
@@ -156,6 +168,8 @@ pub(super) struct Chrome {
     pub(super) lay_from: Option<super::ipad_panels::Layout>,
     pub(super) stage: Option<super::ipad_panels::Stage>,
     pub(super) shown: Option<super::ipad_panels::Layout>,
+    /// The panel settled already in this frame, and with the map out and the rail out or not ([`Workbench::ipad_settle`]).
+    pub(super) settled: Option<(bool, bool)>,
     pub(super) panel_reveal: Reveal,
     pub(super) map_reveal: Reveal,
     /// Whether the panel was folded at the last frame, to fold or unfold it when that changes.
@@ -207,6 +221,7 @@ impl Chrome {
             lay_from: None,
             stage: None,
             shown: None,
+            settled: None,
             panel_reveal: Reveal::default(),
             map_reveal: Reveal::default(),
             was_folded: None,
@@ -283,9 +298,69 @@ pub(super) struct Frame {
     pub(super) top_left: f32,
 }
 
-/// What the on-screen keyboard covers at the bottom of the window, nothing where there is none.
+/// What the on-screen keyboard covers at the bottom of the window, nothing where there is none: what the window was
+/// told, as far as the keyboard layout guide has the keyboard there ([`keyboard_shown`]). While either changes, and
+/// for a moment after, the window is drawn again each frame, so it is laid out as the keyboard ends up.
 pub(super) fn keyboard(window: &Window) -> f32 {
-    if cfg!(target_os = "ios") { f32::from(window.insets().ime.bottom) } else { 0.0 }
+    if !cfg!(target_os = "ios") {
+        return 0.0;
+    }
+    let reported = f32::from(window.insets().ime.bottom);
+    let guide = crate::platform::keyboard_guide(window);
+    if keyboard_settling(reported, guide, std::time::Instant::now()) {
+        KEYBOARD_ASKED.with(|asked| {
+            if !asked.replace(true) {
+                window.on_next_frame(|window, _| {
+                    KEYBOARD_ASKED.with(|asked| asked.set(false));
+                    window.refresh();
+                });
+            }
+        });
+    }
+    keyboard_covers(crate::platform::keyboard_standing_by(window), reported, guide, f32::from(crate::platform::safe_area(window).bottom))
+}
+
+/// [`keyboard_shown`], or nothing while the keyboard, put away by the person, has a stand-in waiting on its field for
+/// the tap that brings it back (`standing_by`, platform.rs's KeyboardWatch): whatever UIKit has left then is not there.
+fn keyboard_covers(standing_by: bool, reported: f32, guide: Option<f32>, safe_bottom: f32) -> f32 {
+    if standing_by {
+        0.0
+    } else {
+        keyboard_shown(reported, guide, safe_bottom)
+    }
+}
+
+/// How long after the keyboard last changed the window is still drawn again: past the keyboard's own movement.
+const KEYBOARD_SETTLES: std::time::Duration = std::time::Duration::from_millis(800);
+
+thread_local! {
+    /// What the keyboard was last seen as, told and guided, and since when.
+    static KEYBOARD_SEEN: std::cell::Cell<Option<(f32, Option<f32>, std::time::Instant)>> = const { std::cell::Cell::new(None) };
+    /// A frame is asked for already.
+    static KEYBOARD_ASKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the keyboard, told as `reported` and guided as `guide`, changed less than [`KEYBOARD_SETTLES`] before `now`.
+fn keyboard_settling(reported: f32, guide: Option<f32>, now: std::time::Instant) -> bool {
+    KEYBOARD_SEEN.with(|seen| {
+        let since = match seen.get() {
+            Some((r, g, since)) if r == reported && g == guide => since,
+            _ => now,
+        };
+        seen.set(Some((reported, guide, since)));
+        now.duration_since(since) < KEYBOARD_SETTLES
+    })
+}
+
+/// What the keyboard covers, told `reported` and reaching `guide` up from the bottom by the keyboard layout guide,
+/// over a safe area `safe_bottom` deep: nothing where the guide is no higher than the safe area (the keyboard put
+/// away, or floating), else no more than the guide has. Without the guide, as told.
+pub(super) fn keyboard_shown(reported: f32, guide: Option<f32>, safe_bottom: f32) -> f32 {
+    match guide {
+        None => reported,
+        Some(guide) if guide <= safe_bottom + 0.5 => 0.0,
+        Some(guide) => reported.min(guide).max(0.0),
+    }
 }
 
 impl Frame {
@@ -398,6 +473,54 @@ pub(super) fn welcome_band(h: f32, insets_top: f32, insets_bottom: f32, status_b
     let bottom = insets_bottom.min(h - top).max(0.0);
     let room = h - top - bottom;
     WelcomeBand { top, bottom, keys: room >= WELCOME_KEYS_FROM, drop: room >= WELCOME_DROP_FROM }
+}
+
+/// The welcome kept above a floating transcript panel while at least this much height is left there; under it, beside
+/// the panel if that leaves [`WELCOME_BESIDE_LEAST`]; else above it all the same, to scroll.
+pub(super) const WELCOME_ABOVE_LEAST: f32 = 320.0;
+pub(super) const WELCOME_BESIDE_LEAST: f32 = 320.0;
+
+/// Where the welcome is laid on the iPad: its room from each side, `[left, top, right, bottom]` in a `w` x `h` window,
+/// kept clear of `panel`, a transcript card floating low on the board that the board's own insets leave to it (it may
+/// be moved off). Its tops and sides as they were when the panel is elsewhere; above it when that leaves enough
+/// height (744 x 1133 with the panel out, padtouch21b-portraitwait.png, laid the templates under it), else beside it.
+pub(super) fn welcome_clear_of(w: f32, h: f32, place: [f32; 4], panel: Option<rail::Rect>) -> [f32; 4] {
+    let [left, top, right, bottom] = place;
+    let Some(panel) = panel else { return place };
+    let band = rail::Rect::new(left, top, (w - left - right).max(0.0), (h - top - bottom).max(0.0));
+    if !band.overlaps(&panel) {
+        return place;
+    }
+    let above = [left, top, right, bottom.max(h - panel.y + BOARD_MARGIN)];
+    let beside = if panel.centre().0 >= w / 2.0 {
+        [left, top, right.max(w - panel.x + BOARD_MARGIN), bottom]
+    } else {
+        [left.max(panel.right() + BOARD_MARGIN), top, right, bottom]
+    };
+    if h - above[1] - above[3] >= WELCOME_ABOVE_LEAST || w - beside[0] - beside[2] < WELCOME_BESIDE_LEAST {
+        above
+    } else {
+        beside
+    }
+}
+
+/// Where the empty board's welcome is on the iPad, as it is laid and as its width is worked out (one, so the cards
+/// sized for it fit in it: three sized for the room inside the insets ran two and one in the narrower band they were
+/// laid in, 744 x 1133, padtouch21b-pwide.png).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct WelcomePlace {
+    pub(super) left: f32,
+    pub(super) right: f32,
+    pub(super) band: WelcomeBand,
+}
+
+impl WelcomePlace {
+    pub(super) fn width(&self, w: f32) -> f32 {
+        (w - self.left - self.right).max(0.0)
+    }
+    pub(super) fn height(&self, h: f32) -> f32 {
+        (h - self.band.top - self.band.bottom).max(0.0)
+    }
 }
 
 /// The room an alert has, its card centred in it: the veil under it still dims the whole screen, but the card keeps
@@ -591,6 +714,8 @@ pub(super) struct Parts {
     pub label_card: Option<AnyElement>,
     pub ground: AnyElement,
     pub welcome: Option<AnyElement>,
+    /// Where the welcome is laid, as it was sized for.
+    pub welcome_place: Option<WelcomePlace>,
     pub tray: Option<AnyElement>,
     pub offers: AnyElement,
     pub notices: Option<AnyElement>,
@@ -678,6 +803,31 @@ impl Workbench {
             }
             _ => (0.0, 0.0, 0.0),
         }
+    }
+
+    /// A transcript card floating low on a wide or upright board: what the board's insets leave to it
+    /// (`ipad_panel_room`), and the welcome and the board fitted keep clear of.
+    pub(super) fn ipad_floating_panel(&self, f: &Frame) -> Option<rail::Rect> {
+        if matches!(f.mode, Mode::Compact { .. }) {
+            return None;
+        }
+        let (s, l) = self.ipad_panels_now()?;
+        if s.folded {
+            return None;
+        }
+        let r = panels::panel_rect(s, &l.panel);
+        (l.panel.mode == panels::Mode::Float && r.y >= f.h / 2.0).then_some(r)
+    }
+
+    /// Where the empty board's welcome is laid: between what floats over the board's top and bottom, centred on the
+    /// board as seen, and clear of a floating transcript card.
+    pub(super) fn ipad_welcome_place(&self, window: &Window, status_bottom: Option<f32>) -> WelcomePlace {
+        let f = Frame::of(window);
+        let [_, top, _, bottom] = self.ipad_insets(window);
+        let (left, right) = self.ipad_centred_band(&f);
+        let first = welcome_band(f.h, top, bottom, status_bottom);
+        let [left, top, right, bottom] = welcome_clear_of(f.w, f.h, [left, first.top, right, first.bottom], self.ipad_floating_panel(&f));
+        WelcomePlace { left, right, band: welcome_band(f.h, top, bottom, status_bottom) }
     }
 
     /// What floats over each side of the board on the iPad, for the board to fit between.
@@ -870,6 +1020,18 @@ impl Workbench {
         if refold {
             self.ipad_panels_save();
         }
+    }
+
+    /// Settle the panel and the map for this frame ([`Self::ipad_panels_frame`]) and fit the board between what floats
+    /// over it as now settled, once: before the empty board's welcome is sized, which is laid by the same
+    /// (render_main), else in [`Self::ipad_screen`]. Sized and fitted from the last frame's panel, the transcript put
+    /// away or brought back left the board fitted, and the welcome sized, for the other until something else drew
+    /// again: brought back, the board's fifth line under the card, the templates cut at their top (744 x 1133).
+    pub(super) fn ipad_settle(&mut self, f: &Frame, window: &Window, map_shown: bool, rail_shown: bool) {
+        self.ipad_panels_frame(f, map_shown, rail_shown);
+        let card = self.ipad_floating_panel(f);
+        self.ink.borrow_mut().set_insets(self.ipad_insets(window), card.map(|r| [r.x, r.y, r.w, r.h]));
+        self.ipad.settled = Some((map_shown, rail_shown));
     }
 
     /// This frame's screen and the panel and map settled on it.
@@ -1441,7 +1603,7 @@ impl Workbench {
         };
         // A page over the board (Meetings, Settings) keeps the meeting's card for the way back, and nothing else.
         let page_open = parts.page.is_some();
-        let Parts { board, label_card, ground, welcome, tray, offers, notices, page, dialog, preparing, replay_bar, shortcuts, transcript, summary, speakers, minimap, zoomed_in, waiting, not_drawn } = parts;
+        let Parts { board, label_card, ground, welcome, welcome_place, tray, offers, notices, page, dialog, preparing, replay_bar, shortcuts, transcript, summary, speakers, minimap, zoomed_in, waiting, not_drawn } = parts;
         // An import drawing as it goes is a replay too: no pens while it draws (round 8).
         let replaying = replay_bar.is_some() || self.open_import().is_some_and(|j| j.mode == crate::import_audio::Mode::DrawWhileImporting);
 
@@ -1532,8 +1694,11 @@ impl Workbench {
         let actions = (!page_open && !compact).then(|| self.ipad_actions(&f, cx));
         let map_shown = minimap.is_some() && !page_open;
         let rail_shown = !page_open && !replaying && !compact && self.editable();
-        // The panel and the map first: the rail keeps clear of where they are.
-        self.ipad_panels_frame(&f, map_shown, rail_shown);
+        // The panel and the map first: the rail keeps clear of where they are. Settled already this frame where the
+        // empty board's welcome was sized (render_main), with the same map and rail.
+        if self.ipad.settled.take() != Some((map_shown, rail_shown)) {
+            self.ipad_settle(&f, window, map_shown, rail_shown);
+        }
         let palette = rail_shown.then(|| self.ipad_rail(&f, map_shown, cx));
         // The map held to the rail follows it: when the rail has moved since the panel and map were settled, again.
         let rail_now = self.ipad.rail.at.as_ref().filter(|_| rail_shown).map(|(p, puck, _)| if self.ipad.pens.minimised { puck.rect } else { p.rect });
@@ -1586,9 +1751,8 @@ impl Workbench {
             .child(div().absolute().inset_0().child(ground))
             // Between what floats over the board's top and its bottom, not under them; it scrolls there when it must.
             .when_some(welcome, |d, welcome| {
-                let [_, top, _, bottom] = self.ipad_insets(window);
-                let band = welcome_band(f.h, top, bottom, status_bottom);
-                d.child(div().absolute().top(px(band.top)).bottom(px(band.bottom)).left(px(left_room)).right(px(right_room)).child(welcome))
+                let place = welcome_place.unwrap_or_else(|| self.ipad_welcome_place(window, status_bottom));
+                d.child(div().absolute().top(px(place.band.top)).bottom(px(place.band.bottom)).left(px(place.left)).right(px(place.right)).child(welcome))
             })
             .when_some(tray, |d, tray| d.child(tray))
             .when_some(minimap.filter(|_| map_shown).and_then(|map| self.ipad_map(map, cx)), |d, map| d.child(map))
@@ -2153,11 +2317,9 @@ impl Workbench {
         (top, left, right)
     }
 
-    /// How the board stands, in a pill at the top: the model drawing, and the lines it could not draw, which
-    /// a tap shows in the transcript. Nothing while all is drawn and the model is ready. After a tidy done by rule
-    /// alone, the same pill says so, briefly, with the rest behind Details (TestFlight 0.36.1, item 1). With where
-    /// its bottom is, for what goes under it.
-    fn ipad_status(&self, f: &Frame, waiting: usize, not_drawn: &[usize], cx: &mut Context<Self>) -> Option<(gpui_kit::Div, f32)> {
+    /// What the status pill says and how wide it is laid, about (its words and its chips): `None` when it says
+    /// nothing. Apart from drawing it, so where it ends is known before it is drawn ([`Self::ipad_status_bottom`]).
+    fn ipad_status_says(&self, waiting: usize, not_drawn: &[usize]) -> Option<StatusSays> {
         if !self.editable() {
             return None;
         }
@@ -2175,11 +2337,6 @@ impl Workbench {
         if text.is_none() && missed.is_none() {
             return None;
         }
-        let needs_model = self.needs_model;
-        let lead = match tidied {
-            Some(_) => div().text_color(rgb(pal().accent)).child(icon("ipad/check").size(px(16.))),
-            None => div().text_color(rgb(if needs_model { pal().warning } else { pal().accent })).child(icon("ipad/sparkle").size(px(18.))),
-        };
         let details_open = tidied == Some(true);
         // As wide as it is laid out, about: what it says, and its chips.
         let chip_w = |label: &str| panels::label_w(label, 12.5) + 20.0 + 8.0;
@@ -2190,13 +2347,40 @@ impl Workbench {
         if tidied.is_some() {
             need += chip_w(t("tidy-details")) + 14.0 + 24.0 + 8.0;
         }
-        let details_text = self.tidy_said.details();
         if let Some((label, _)) = &missed {
             need += chip_w(label);
         }
         if details_open {
             need = need.max(360.0);
         }
+        Some(StatusSays { text, busy, tidying, tidied, missed, details_open, need })
+    }
+
+    /// Where what floats over the board's top ends this frame, the status pill or the zoom chip, as
+    /// [`Self::ipad_screen`] lays it, for the welcome to be laid under it: `None` where there is neither.
+    pub(super) fn ipad_status_bottom(&self, f: &Frame, page_open: bool, replaying: bool, waiting: usize, not_drawn: &[usize]) -> Option<f32> {
+        if page_open || replaying || matches!(f.mode, Mode::Compact { .. }) || self.open_import().is_some() {
+            return None;
+        }
+        if self.ink.borrow().zoomed_in() {
+            return Some(self.ipad_top_slot(f, ZOOM_CHIP_NEED, 32.0).0 + 32.0);
+        }
+        let says = self.ipad_status_says(waiting, not_drawn)?;
+        Some(self.ipad_top_slot(f, says.need, 32.0).0 + 32.0 + if says.details_open { 8.0 + TIDIED_DETAILS_H } else { 0.0 })
+    }
+
+    /// How the board stands, in a pill at the top: the model drawing, and the lines it could not draw, which
+    /// a tap shows in the transcript. Nothing while all is drawn and the model is ready. After a tidy done by rule
+    /// alone, the same pill says so, briefly, with the rest behind Details (TestFlight 0.36.1, item 1). With where
+    /// its bottom is, for what goes under it.
+    fn ipad_status(&self, f: &Frame, waiting: usize, not_drawn: &[usize], cx: &mut Context<Self>) -> Option<(gpui_kit::Div, f32)> {
+        let StatusSays { text, busy, tidying, tidied, missed, details_open, need } = self.ipad_status_says(waiting, not_drawn)?;
+        let needs_model = self.needs_model;
+        let lead = match tidied {
+            Some(_) => div().text_color(rgb(pal().accent)).child(icon("ipad/check").size(px(16.))),
+            None => div().text_color(rgb(if needs_model { pal().warning } else { pal().accent })).child(icon("ipad/sparkle").size(px(18.))),
+        };
+        let details_text = self.tidy_said.details();
         let (top, left, right) = self.ipad_top_slot(f, need, 32.0);
         let chip = |id: &'static str| div().id(id).h(px(24.)).flex().items_center().gap(px(4.)).px(px(10.)).rounded_full().bg(soft(1.)).text_color(rgb(pal().text)).cursor_pointer().active(|d| d.bg(soft(2.)));
         let pill = glass(div(), false)
@@ -2739,8 +2923,111 @@ fn dashes(pb: &mut PathBuilder, points: &[Point<Pixels>]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{alert_room, compact_bottom, holds_words, lines_say, pages_said, says, sheet_detents, sheet_rest, welcome_band, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
+    use super::{alert_room, compact_bottom, holds_words, keyboard_covers, keyboard_settling, keyboard_shown, lines_say, pages_said, says, sheet_detents, sheet_rest, welcome_band, welcome_clear_of, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, KEYBOARD_SETTLES, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
     use std::time::Duration;
+
+    /// The iPad mini across (1133 x 744, the home indicator 20 deep): the keyboard up, as told and as guided; put away
+    /// with 185 still told (the panel's foot was left at 549 rather than 734), none; going away, the guide already
+    /// down, none; floating, none; a window shorter than the keyboard told, what the guide has. Without the guide, as
+    /// told, as before.
+    #[test]
+    fn the_keyboard_is_what_the_guide_has_of_it() {
+        assert_eq!(keyboard_shown(428.0, Some(428.0), 20.0), 428.0, "up");
+        assert_eq!(keyboard_shown(185.0, Some(20.0), 20.0), 0.0, "put away, a frame left over");
+        assert_eq!(keyboard_shown(0.0, Some(428.0), 20.0), 0.0, "told it went, the guide still moving");
+        assert_eq!(keyboard_shown(260.0, Some(20.0), 20.0), 0.0, "floating");
+        assert_eq!(keyboard_shown(428.0, Some(300.0), 20.0), 300.0, "only so much of the window under it");
+        assert_eq!(keyboard_shown(185.0, Some(0.0), 0.0), 0.0, "no home indicator");
+        assert_eq!(keyboard_shown(185.0, None, 20.0), 185.0);
+        assert_eq!(744.0 - keyboard_shown(185.0, Some(20.0), 20.0) - 10.0, 734.0, "the panel back at its foot");
+    }
+
+    /// The iPad mini across as iPadOS 26.5 tells it, and shown again. Put away by its hide key, the field still
+    /// first responder, the keyboard gone below the screen (y = 744): GPUI is told it was dismissed, the field lets
+    /// go, and the frames that followed (185 told, the guide at 71) never come, so the keyboard covers nothing. A tap
+    /// on the field brings it back, as before. Hidden by the app, or for another app, or undocked to float, GPUI is
+    /// not told.
+    #[test]
+    fn a_keyboard_put_away_lets_the_field_go_and_comes_back_on_a_tap() {
+        use crate::platform::keyboard_put_away;
+        assert_eq!(keyboard_shown(428.0, Some(428.0), 20.0), 428.0, "up");
+        assert!(keyboard_put_away(true, true, 744.0, 744.0), "put away by its hide key");
+        assert_eq!(keyboard_shown(0.0, Some(20.0), 20.0), 0.0, "the field let go: nothing left");
+        assert_eq!(keyboard_shown(185.0, Some(71.0), 20.0), 71.0, "what was left before, when it was not let go");
+        assert!(!keyboard_put_away(true, false, 744.0, 744.0), "hidden by the app: already let go");
+        assert_eq!(keyboard_shown(428.0, Some(428.0), 20.0), 428.0, "shown again on a tap");
+        assert!(!keyboard_put_away(false, true, 744.0, 744.0), "hidden for another app or the background");
+        assert!(!keyboard_put_away(true, true, 300.0, 744.0), "undocked to float over the view");
+        assert!(keyboard_put_away(true, true, 1032.0, 1032.0) && keyboard_put_away(true, true, 1100.0, 1032.0), "the 13-inch, or a window shorter than the screen");
+    }
+
+    /// iPadOS 26.5 on the iPad mini across: put away by its hide key, the keyboard brings nothing back on a tap, so a
+    /// stand-in waits on the field. While it does, the frames UIKit leaves (185 told, the guide at 71) cover nothing and
+    /// the panel is back at its foot. The keyboard the tap asks for, most as high as the one put away and touched for,
+    /// hands the keys back to GPUI; the frame left over does not, nor does a keyboard nobody tapped for, which ends it.
+    /// Only the keyboard spread out along the screen's foot is waited for once put away: not the frames left over, a
+    /// hardware keyboard's bar or a floating keyboard.
+    #[test]
+    fn a_keyboard_put_away_waits_for_the_tap_that_brings_it_back() {
+        use crate::platform::{keyboard_put_away, keyboard_spread_out, keyboard_standby_shown, StandbyShown};
+        assert!(keyboard_put_away(true, true, 744.0, 744.0), "put away by its hide key");
+        assert!(keyboard_spread_out(1133.0, 428.0, 1133.0), "the keyboard put away, across");
+        assert!(keyboard_spread_out(744.0, 264.0, 744.0), "a shorter one, upright");
+        assert!(keyboard_spread_out(1376.0, 470.0, 1376.0), "the 13-inch");
+        assert!(!keyboard_spread_out(1133.0, 185.0, 1133.0), "the frame left over");
+        assert!(!keyboard_spread_out(1133.0, 71.0, 1133.0), "the guide's, or a hardware keyboard's bar");
+        assert!(!keyboard_spread_out(320.0, 260.0, 1133.0), "floating");
+        assert!(!keyboard_spread_out(0.0, 0.0, 0.0), "no screen");
+        assert_eq!(keyboard_covers(true, 185.0, Some(71.0), 20.0), 0.0, "waiting: nothing left over");
+        assert_eq!(keyboard_covers(true, 185.0, Some(20.0), 20.0), 0.0);
+        assert_eq!(744.0 - keyboard_covers(true, 185.0, Some(71.0), 20.0) - 10.0, 734.0, "the panel back at its foot");
+        assert_eq!(keyboard_standby_shown(false, 185.0, 428.0), StandbyShown::Wait, "the frame left over, untouched");
+        assert_eq!(keyboard_standby_shown(true, 185.0, 428.0), StandbyShown::Wait, "the frame left over, touched");
+        assert_eq!(keyboard_standby_shown(true, 428.0, 428.0), StandbyShown::HandBack, "the keyboard the tap asked for");
+        assert_eq!(keyboard_standby_shown(true, 360.0, 428.0), StandbyShown::HandBack, "with its bar hidden, say");
+        assert_eq!(keyboard_standby_shown(false, 428.0, 428.0), StandbyShown::End, "a keyboard nobody tapped for");
+        assert_eq!(keyboard_standby_shown(true, 428.0, 0.0), StandbyShown::Wait, "nothing known of the one put away");
+        assert_eq!(keyboard_covers(false, 428.0, Some(428.0), 20.0), 428.0, "handed back: shown again");
+        assert_eq!(keyboard_covers(false, 185.0, Some(71.0), 20.0), keyboard_shown(185.0, Some(71.0), 20.0), "not waiting: as before");
+    }
+
+    /// The window is drawn again while the keyboard changes and for a moment after, then no more.
+    #[test]
+    fn the_keyboard_is_watched_until_it_settles() {
+        let start = std::time::Instant::now();
+        assert!(keyboard_settling(428.0, Some(428.0), start));
+        assert!(keyboard_settling(428.0, Some(428.0), start + KEYBOARD_SETTLES / 2));
+        assert!(!keyboard_settling(428.0, Some(428.0), start + KEYBOARD_SETTLES), "settled");
+        let later = start + KEYBOARD_SETTLES * 3;
+        assert!(keyboard_settling(185.0, Some(428.0), later), "told");
+        assert!(keyboard_settling(185.0, Some(20.0), later + Duration::from_millis(16)), "guided");
+        assert!(keyboard_settling(185.0, Some(20.0), later + Duration::from_millis(16) + KEYBOARD_SETTLES / 2));
+        assert!(!keyboard_settling(185.0, Some(20.0), later + Duration::from_millis(16) + KEYBOARD_SETTLES));
+    }
+
+    /// A transcript card floating low on the board is kept clear of: above it while that leaves room, else beside it.
+    #[test]
+    fn the_welcome_keeps_clear_of_a_transcript_card_floating_low_on_the_board() {
+        use super::rail::Rect;
+        let place = [80.0, 114.0, 80.0, 110.0];
+        // 744 x 1133 upright, the transcript card out at the bottom right (padtouch21b-portraitwait.png): above it.
+        let card = Rect::new(427.0, 632.0, 298.0, 396.0);
+        let [l, t, r, b] = welcome_clear_of(744.0, 1133.0, place, Some(card));
+        assert_eq!((l, t, r), (80.0, 114.0, 80.0));
+        assert!(1133.0 - b <= card.y, "its foot is over the card's top: {b}");
+        assert!(1133.0 - t - b >= super::WELCOME_ABOVE_LEAST);
+        // Moved off the band, or none: as it was.
+        assert_eq!(welcome_clear_of(744.0, 1133.0, place, Some(Rect::new(700.0, 900.0, 40.0, 40.0))), place);
+        assert_eq!(welcome_clear_of(744.0, 1133.0, place, None), place);
+        // Tall on a short board: too little above, so beside it, on the side away from it.
+        let tall = Rect::new(560.0, 300.0, 420.0, 400.0);
+        let [l, _, r, b] = welcome_clear_of(1000.0, 744.0, place, Some(tall));
+        assert_eq!((l, b), (80.0, 110.0));
+        assert!(1000.0 - r <= tall.x, "its right edge is left of the card: {r}");
+        let on_left = Rect::new(20.0, 300.0, 420.0, 400.0);
+        let [l, ..] = welcome_clear_of(1000.0, 744.0, place, Some(on_left));
+        assert!(l >= on_left.right());
+    }
 
     /// The empty board's welcome keeps below the bars and the status pill and above the dock or the transcript's sheet,
     /// never with less than no room; it leaves out the shortcuts first, then the line about dropping a file.

@@ -9,6 +9,7 @@ pub mod formula;
 pub mod glyphs;
 pub mod graph;
 pub mod hand;
+pub mod hands;
 pub mod identity;
 pub mod spoken;
 pub mod speaker_head;
