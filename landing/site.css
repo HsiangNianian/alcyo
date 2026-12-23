@@ -56,7 +56,7 @@ a:hover > .ic.arrow { transform: translateX(3px); }
 /* Nav */
 /* The pill reaches past the column so that what is inside it, the wordmark and the button, sits on the column's edges. */
 header.nav { --col: min(1176px, 100% - 2 * var(--gut)); position: fixed; z-index: 50; top: 14px; left: calc(50% - var(--col) / 2 - 21px); width: calc(var(--col) + 31px); display: flex; align-items: center; gap: 22px;
-  height: 58px; padding: 0 9px 0 20px; border-radius: 999px; background: rgb(250 249 246 / .78); border: 1px solid var(--line); box-shadow: 0 8px 30px -20px rgb(20 18 16 / .35);
+  height: 58px; padding: 0 9px 0 20px; border-radius: 999px; background: rgb(250 249 246 / .92); border: 1px solid var(--line); box-shadow: 0 8px 30px -20px rgb(20 18 16 / .35);
   backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px);
   transition: background-color .3s var(--ease), border-color .3s var(--ease), box-shadow .3s var(--ease), backdrop-filter .3s; }
 /* At the top the nav sits on the page's own ground; once the page moves it firms into the pill (300 ms). */
@@ -64,7 +64,7 @@ header.nav { --col: min(1176px, 100% - 2 * var(--gut)); position: fixed; z-index
 header.nav.solid { box-shadow: 0 0 0 1px rgb(20 18 16 / .02), 0 1px 1px -.5px rgb(20 18 16 / .04), 0 3px 3px -1.5px rgb(20 18 16 / .04), 0 6px 6px -3px rgb(20 18 16 / .04), 0 12px 12px -6px rgb(20 18 16 / .04), 0 24px 24px -12px rgb(20 18 16 / .05); }
 .wordmark { display: inline-flex; align-items: center; gap: 8px; font: 700 19px var(--sans); letter-spacing: -.015em; text-decoration: none; }
 .wordmark svg { width: 24px; height: 24px; fill: none; stroke: var(--red); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.links { display: flex; gap: 28px; margin: 0 auto; font-size: 14.5px; color: var(--ink2); }
+.links { display: flex; gap: 24px; margin: 0 auto; font-size: 14.5px; color: var(--ink2); }
 .links a, .nav-text { text-decoration: none; transition: color .15s; }
 .links a:hover, .nav-text:hover { color: var(--ink); }
 .nav-text { font-size: 14.5px; color: var(--ink2); }
@@ -129,8 +129,8 @@ h3 { font: 600 19px/1.3 var(--sans); letter-spacing: -.012em; }
 .res > p { font-size: 14px; color: var(--ink2); margin: 4px 0 12px; line-height: 1.45; min-height: 3em; }
 .chart { width: 100%; height: auto; display: block; font-family: var(--sans); overflow: visible; }
 .chart .cl { font: 500 15px var(--sans); fill: var(--ink2); }
-.chart .cv { font: 700 15.5px var(--mono); fill: var(--red); } .chart .cv2 { font: 500 15px var(--mono); fill: var(--ink3); }
-.chart .c-acc { stroke: var(--red); stroke-width: 12; stroke-linecap: round; } .chart .c-mute { stroke: #d9d1c8; stroke-width: 12; stroke-linecap: round; }
+.chart .cv { font: 700 14px var(--mono); fill: var(--red); } .chart .cv2 { font: 500 14px var(--mono); fill: var(--ink3); }
+.chart .c-acc { stroke: var(--red); stroke-width: 10; stroke-linecap: round; } .chart .c-mute { stroke: #d9d1c8; stroke-width: 10; stroke-linecap: round; }
 .chart .c-accf { fill: var(--red); } .chart .c-mutef { fill: #d9d1c8; } .chart .base { stroke: var(--line); }
 .chart .p circle, .chart .p path { fill: none; stroke-width: 1.8; } .chart .p.mute circle, .chart .p.mute path { stroke: #b9b0a7; }
 .chart .p.ghost circle, .chart .p.ghost path { stroke: #b9b0a7; stroke-dasharray: 3 2.5; } .chart .p.on circle, .chart .p.on path { stroke: var(--red); stroke-width: 2.2; }
@@ -279,13 +279,13 @@ footer.foot .fh { font: 500 12px var(--mono); letter-spacing: .1em; text-transfo
 .relay.pick .lane:not(.pk) { opacity: .35; }
 .relay .lane.pk:not(.flow) { stroke: var(--ink3); }
 .relay .panel { position: relative; margin-top: 16px; border-top: 1px solid var(--line); padding: 22px 0 44px; }
-.relay .panel-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 44px; align-items: start; min-height: 142px; animation: how-swap .45s var(--out); }
+.relay .panel-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 44px; align-items: start; min-height: 142px; animation: how-swap .25s var(--out); }
 .relay .panel h3 { font: 900 27px/1.1 var(--display); letter-spacing: -.015em; }
 .relay .panel p { grid-column: 1; color: var(--ink2); font-size: 15.5px; line-height: 1.55; max-width: 42em; }
 .relay .panel .h-stats { grid-column: 2; grid-row: 1 / 3; display: flex; gap: 32px; padding-top: 4px; }
 .relay .h-stats dt { font: 900 32px/1 var(--display); letter-spacing: -.02em; color: var(--ink); white-space: nowrap; }
 .relay .h-stats dd { font-size: 12.5px; line-height: 1.35; color: var(--ink3); margin-top: 7px; max-width: 9.5em; }
-@keyframes how-swap { from { opacity: 0; transform: translateY(6px); } }
+@keyframes how-swap { from { opacity: .45; transform: translateY(4px); } }
 .relay .ctl { position: absolute; right: 0; bottom: 0; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 10px; border-radius: 999px; border: 1px solid var(--line2);
   background: #fff; font: 500 12.5px var(--sans); color: var(--ink2); cursor: pointer; }
 .relay .ctl:hover { border-color: var(--ink3); color: var(--ink); }
@@ -451,7 +451,7 @@ footer.foot .fh { font: 500 12px var(--mono); letter-spacing: .1em; text-transfo
 .score .pick-in .h-stats { grid-column: 2; grid-row: 1 / 3; padding-top: 2px; }
 .score .h-stats dt { font: 900 30px/1 var(--display); letter-spacing: -.02em; white-space: nowrap; }
 .score .h-stats dd { font-size: 12.5px; line-height: 1.35; color: var(--ink3); margin-top: 6px; max-width: 9.5em; }
-@keyframes how-swap { from { opacity: 0; transform: translateY(6px); } }
+@keyframes how-swap { from { opacity: .45; transform: translateY(4px); } }
 .score .row .h-more { grid-column: 1 / -1; font-size: 14px; color: var(--ink2); padding: 4px 0 14px 43px; }
 .score .row .h-more h4 { display: none; }
 .score .row .h-more .h-stats { margin-top: 6px; }
@@ -733,7 +733,7 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 
 
 /* A tighter rhythm: every section is a glance, not a scroll. */
-.sec { padding-top: 120px; }
+.sec { padding-top: 100px; }
 
 @media (max-width: 1040px) {
   .scene-row { grid-template-columns: minmax(0, 1fr); max-width: 560px; }
@@ -749,7 +749,7 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
   .cmp-notes { grid-template-columns: minmax(0, 1fr); gap: 26px; }
 }
 @media (max-width: 680px) {
-  .sec { padding-top: 88px; }
+  .sec { padding-top: 68px; }
   .lede { font-size: 16.5px; }
   .scene { padding: 10px 10px 22px; border-radius: 20px; }
   .scene .kicker, .scene h3, .scene p:not(.kicker) { padding: 0 8px; }
@@ -814,13 +814,15 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
    The stroke field stays behind both, kept clear of the text (crates/site/src/field.rs measures .hero-copy);
    it passes behind the window, which hides it. Below 1000 px the two stack: the text, then the window. */
 .hero.hero-r { min-height: max(min(100svh, 960px), 720px); }
-.hero-r .hero-in { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 56px; align-items: center; padding: 124px var(--gut) 64px; }
-.hero-r h1.display { font-size: clamp(44px, 4.7vw, 78px); max-width: none; }
+.hero-r .hero-in { display: grid; grid-template-columns: minmax(0, 1.06fr) minmax(0, 1.16fr); gap: 56px; align-items: center; padding: 124px var(--gut) 64px; }
+.hero-r h1.display { font-size: clamp(42px, 4.35vw, 72px); max-width: none; }
 .hero-r .sub { font-size: clamp(18px, 1.45vw, 21px); margin: 24px 0 22px; max-width: 25em; }
 .checks { list-style: none; display: flex; flex-wrap: wrap; gap: 8px 22px; margin-bottom: 30px; color: var(--ink2); font-size: 15px; }
 .checks li { display: flex; align-items: baseline; gap: 9px; white-space: nowrap; }
 .checks li::before { content: ''; flex: none; width: 11px; height: 6px; transform: translateY(-3px) rotate(-45deg); border-left: 1.8px solid var(--red); border-bottom: 1.8px solid var(--red); }
 .hero-fine { margin-top: 18px; font-size: 12.5px; color: var(--ink3); }
+.hero-try { white-space: nowrap; color: var(--ink2); text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 3px; transition: color .15s, text-decoration-color .15s; }
+.hero-try:hover { color: var(--red2); text-decoration-color: var(--red); }
 .hero-live { min-width: 0; }
 /* The live board on the app's own screens: its desktop layout on a laptop behind, its iPad layout on a tablet in
    front, both playing the same meeting (board.rs). Each screen is laid out at its device's size in points and
@@ -971,7 +973,7 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
   .hero-r .sub { font-size: 18px; margin: 20px 0 18px; }
   .checks { gap: 6px 18px; margin-bottom: 26px; font-size: 14.5px; }
   .hero-fine { text-align: center; }
-  .hero .live-note { gap: 8px; font-size: 10.5px; }
+  .hero .live-note { gap: 8px; font-size: 12px; }
 }
 
 /* "Who said what": the app's transcript header over its three lines, so the card reads as the panel it is. */
@@ -1002,7 +1004,7 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 .dl-os { display: flex; align-items: center; gap: 12px; min-height: 30px; }
 .dl-os .ic { width: 26px; height: 26px; }
 .dl-os h3 { font: 600 24px var(--sans); letter-spacing: -.02em; }
-.yours { display: none; margin-left: auto; padding: 5px 9px; border-radius: 7px; background: var(--ink); color: #fff; font-size: 10.5px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+.yours { display: none; margin-left: auto; padding: 5px 9px; border-radius: 7px; background: var(--ink); color: #fff; font-size: 11.5px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
 .is-yours .yours { display: inline-block; }
 .dl-spec { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 18px; margin: 22px 0 28px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 14.5px; line-height: 1.45; }
 .dl-spec dt { color: var(--ink3); }
@@ -1032,7 +1034,7 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
   .dl-card { padding: 22px; border-radius: 20px; }
   .first { padding: 20px 22px; border-radius: 20px; }
   .first-h { max-width: none; }
-  .steps { gap: 8px 22px; font-size: 10.5px; letter-spacing: .04em; } .steps li { padding: 0 9px; } .steps li + li::before { left: -17px; }
+  .steps { gap: 8px 22px; font-size: 11.5px; letter-spacing: .04em; } .steps li { padding: 0 9px; } .steps li + li::before { left: -17px; }
   .cmp-others { font-size: 16px; }
 }
 
@@ -1041,7 +1043,7 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 .langs-text h2.display { margin-top: 14px; font-size: clamp(40px, 3.5vw, 60px); }
 .lang-list { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 28px; }
 .lang-list li { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); font-size: 15.5px; line-height: 1.3; }
-.lang-list small { font: 500 11px var(--mono); color: var(--ink3); }
+.lang-list small { font: 500 12px var(--mono); color: var(--ink3); }
 .lang-list .apple { background: transparent; border-style: dashed; border-color: var(--line2); }
 .lang-list .apple .ic { width: 15px; height: 15px; margin-top: -2px; }
 .lang-note { margin-top: 18px; font-size: 14.5px; line-height: 1.55; color: var(--ink3); max-width: 34em; }

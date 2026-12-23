@@ -270,7 +270,7 @@ B_CSS = r"""
 .pick-in .stats { grid-column: 2; grid-row: 1 / 3; padding-top: 2px; }
 .stats dt { font: 900 30px/1 var(--display); letter-spacing: -.02em; white-space: nowrap; }
 .stats dd { font-size: 12.5px; line-height: 1.35; color: var(--ink3); margin-top: 6px; max-width: 9.5em; }
-@keyframes swap { from { opacity: 0; transform: translateY(6px); } }
+@keyframes swap { from { opacity: .45; transform: translateY(4px); } }
 .row .more { grid-column: 1 / -1; font-size: 14px; color: var(--ink2); padding: 4px 0 14px 43px; }
 .row .more h4 { display: none; } .row .more .stats { margin-top: 6px; } .row .more .stats dt { font-size: 20px; }
 .js .row .more { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; padding: 0; }
