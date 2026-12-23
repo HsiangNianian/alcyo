@@ -650,15 +650,19 @@ impl Workbench {
         })
     }
 
-    /// Delete a pack (Chinese takes its live captions with it) and stop keeping it.
-    pub(super) fn packs_delete(&mut self, pack: Pack, cx: &mut Context<Self>) {
+    /// Delete a pack (Chinese takes its live captions with it) and stop keeping it. Returns bytes freed.
+    pub(super) fn packs_delete(&mut self, pack: Pack, cx: &mut Context<Self>) -> u64 {
         // Its download stops first, so no file is written while it goes.
         self.packs_stop_job();
         self.packs.choice.unwant(pack);
         self.packs.save();
-        if let Err(e) = self.packs.places.delete(pack) {
-            self.notice = Some(format!("{e:#}"));
-        }
+        let freed = match self.packs.places.delete(pack) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                self.notice = Some(format!("{e:#}"));
+                0
+            }
+        };
         self.packs.refresh();
         self.packs.got = None;
         if self.pipeline.listening() {
@@ -667,6 +671,7 @@ impl Workbench {
             self.packs_reload_ear();
         }
         self.storage_changed(cx);
+        freed
     }
 
     /// The first run's question answered without downloading: Later, or Apple's recognizer where there is one.
@@ -1500,7 +1505,7 @@ impl Workbench {
                 .gap_3()
                 .child(div().font_family(theme::MONO).text_meta().text_color(rgb(p.faint)).child(mb(pack.size())))
                 .when(status == Status::Outdated, |d| d.child(div().text_small().text_color(rgb(p.muted)).child(t("vp-updating"))))
-                .child(Quiet::new(id("delete")).icon("trash", 13.).label(t("vp-delete")).on_click(cx.listener(move |this, _, _, cx| this.packs_delete(pack, cx))))
+                .child(Quiet::new(id("delete")).icon("trash", 13.).label(t("vp-delete")).on_click(cx.listener(move |this, _, _, cx| { this.packs_delete(pack, cx); })))
                 .into_any_element(),
             (Status::Missing, _) => div()
                 .flex()
@@ -1959,7 +1964,7 @@ impl Workbench {
                     .gap_3()
                     .child(div().font_family(theme::MONO).text_size(px(11.)).text_color(rgb(p.faint)).child(mb(pack.size())))
                     .when(status == Status::BuiltIn, |d| d.child(div().text_size(px(12.5)).text_color(rgb(p.faint)).child(t("vp-built-in"))))
-                    .when(status != Status::BuiltIn, |d| d.child(div().id(id("delete")).text_color(rgb(p.danger)).cursor_pointer().child(icon("ipad/trash").size(px(18.))).on_click(cx.listener(move |this, _, _, cx| this.packs_delete(pack, cx)))))
+                    .when(status != Status::BuiltIn, |d| d.child(div().id(id("delete")).text_color(rgb(p.danger)).cursor_pointer().child(icon("ipad/trash").size(px(18.))).on_click(cx.listener(move |this, _, _, cx| { this.packs_delete(pack, cx); }))))
                     .into_any_element()
             } else {
                 div()

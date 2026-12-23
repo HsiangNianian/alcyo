@@ -398,7 +398,13 @@ impl Store {
             bail!("This meeting has been deleted. Your current edits are still here.");
         }
         let path = dir.join(format!("{id}.json"));
-        let existing: Option<Value> = fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str(&text).ok());
+        let existing: Option<Value> = if path.exists() {
+            let text = fs::read_to_string(&path).with_context(|| format!("reading existing {}", path.display()))?;
+            let value: Value = serde_json::from_str(&text).with_context(|| format!("parsing existing {}", path.display()))?;
+            Some(value)
+        } else {
+            None
+        };
         let on_disk = existing.as_ref().and_then(|v| v["storageRevision"].as_u64()).unwrap_or(0);
         if on_disk != expected {
             bail!("This meeting changed in another window. Reopen it before saving; current edits are preserved.");
@@ -862,6 +868,20 @@ mod tests {
         std::fs::write(root.join("meetings/v2/old.json"), "{}").unwrap();
         assert_eq!(store.meeting_paths("old").unwrap().0, root.join("meetings/v2/old.json"));
         assert_eq!(store.meeting_paths("new").unwrap().0, root.join("meetings/v2/new.json"), "a new meeting goes to v2");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn save_refuses_to_overwrite_a_corrupted_meeting_file() {
+        let root = std::env::temp_dir().join(format!("alcyo-corrupt-{}", new_id()));
+        let store = Store::new(root.clone());
+        let dir = root.join("meetings/v2");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("broken-1.json");
+        std::fs::write(&path, "{ not valid json").unwrap();
+        let err = store.save("broken-1", meeting("broken-1"), &Origin::Current, 0);
+        assert!(err.is_err(), "corrupted file must not be silently overwritten");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not valid json");
         std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -1662,21 +1662,29 @@ impl Workbench {
         let here = self.live.id() == job.meeting;
         // A stretch tried again: heard now, its warning goes; still not, it comes back to be tried or skipped.
         if job.parts.is_empty() && job.mode == Mode::TranscriptOnly {
-            if here {
-                let (a, b) = (job.playhead, job.seconds);
-                for l in self.live.lines.iter_mut().filter(|l| l["retrying"].as_bool().unwrap_or(false)) {
+            let (a, b, lines_heard) = (job.playhead, job.seconds, job.lines);
+            let clear_retrying = |live: &mut Live| {
+                for l in live.lines.iter_mut().filter(|l| l["retrying"].as_bool().unwrap_or(false)) {
                     let (from, to) = (l["missing"][0].as_f64().unwrap_or(-1.0), l["missing"][1].as_f64().unwrap_or(-1.0));
                     if from >= a - 0.5 && to <= b + 0.5 {
                         if let Some(f) = l.as_object_mut() {
                             f.remove("retrying");
                         }
-                        if job.lines > 0 {
+                        if lines_heard > 0 {
                             l["skipped"] = serde_json::json!(true);
                         }
                     }
                 }
-                let info = self.live.import_info();
-                self.live.set_import_info(info);
+                let info = live.import_info();
+                live.set_import_info(info);
+            };
+            if here {
+                clear_retrying(&mut self.live);
+            } else {
+                self.with_meeting(&job.meeting, clear_retrying);
+            }
+            if let Some(e) = &job.error {
+                self.notice = Some(ta!("imp-failed", name = job.title.clone(), error = import_error_shown(e)));
             }
             cx.notify();
             return;
@@ -1838,15 +1846,26 @@ impl Workbench {
             return;
         }
         let Some((a, b)) = self.live.lines.get(line).and_then(|l| Some((l["missing"][0].as_f64()?, l["missing"][1].as_f64()?))) else { return };
-        let Some((file, start, _)) = self.live.audio().first().cloned() else { return };
-        let Some(path) = self.store.as_ref().and_then(|s| s.audio_path(self.live.id(), &file).ok()) else { return };
-        let t0 = start as u64;
+        let audio = self.live.audio();
+        let Some((_, first_start, _)) = audio.first().cloned() else { return };
+        let t0 = first_start as u64;
+        let Some(store) = self.store.as_ref() else { return };
+        let parts: Vec<(PathBuf, f64)> = audio
+            .iter()
+            .filter_map(|(file, start, _)| {
+                let path = store.audio_path(self.live.id(), file).ok()?;
+                Some((path, (start - first_start).max(0.0) / 1000.0))
+            })
+            .collect();
+        if parts.is_empty() {
+            return;
+        }
         if let Some(l) = self.live.lines.get_mut(line) {
             l["retrying"] = serde_json::json!(true);
         }
         let models = alcyo_audio::Models::new(self.packs.places.dirs());
         let speech = crate::pipeline::Speech { helper: self.speech_helper.clone(), system: self.form.saved.system_speech, language: self.form.saved.speech_language.clone() };
-        let running = imp::start(imp::Job { parts: vec![(path, 0.0)], keep: None, only: Some((a, b)) }, models, speech.clone());
+        let running = imp::start(imp::Job { parts, keep: None, only: Some((a, b)) }, models, speech.clone());
         let expected = imp::DEFAULT_SPEED;
         self.imports.jobs.push(Job {
             meeting: self.live.id().to_string(),

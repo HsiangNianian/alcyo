@@ -132,6 +132,19 @@ impl Home {
             said: (u64::MAX, HashMap::new()),
         }
     }
+
+    /// Clear cached thumbnails and layout rectangles after meetings are deleted.
+    pub(super) fn clear_meetings(&mut self) {
+        self.thumbs.clear();
+        self.drawing.clear();
+        self.cards.borrow_mut().clear();
+        self.menu = None;
+        self.zoom = None;
+        self.pressed = None;
+        self.renaming = None;
+        self.rename_input = None;
+        self.said.1.clear();
+    }
 }
 
 /// How wide the panel of passages found is, beside the cards.

@@ -151,6 +151,12 @@ pub(super) struct Recorder {
     failed: Arc<Mutex<Option<String>>>,
 }
 
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum RecState {
     Ready,
@@ -2227,6 +2233,9 @@ impl Workbench {
     pub(super) fn stop_recorder(&mut self, cx: &mut Context<Self>) {
         let models = self.models();
         let Some(r) = self.people.recorder.as_mut() else { return };
+        if r.state != RecState::Recording {
+            return;
+        }
         r.stop.store(true, Ordering::Relaxed);
         r.state = RecState::Checking;
         let have = match (r.adding, r.person.as_deref()) {
@@ -2367,7 +2376,20 @@ impl Workbench {
                                 .flex()
                                 .items_center()
                                 .gap(px(14.))
-                                .child(div().id("rec-stop").flex_none().size(px(46.)).rounded_full().flex().items_center().justify_center().bg(rgb(p.recording)).cursor_pointer().child(div().size(px(15.)).rounded(px(3.)).bg(rgb(0xff_ff_ff))).on_click(cx.listener(|this, _, _, cx| this.stop_recorder(cx))))
+                                .child(
+                                    div()
+                                        .id("rec-stop")
+                                        .flex_none()
+                                        .size(px(46.))
+                                        .rounded_full()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .bg(rgb(p.recording))
+                                        .when(state == RecState::Checking, |d| d.opacity(0.5))
+                                        .when(state == RecState::Recording, |d| d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| this.stop_recorder(cx))))
+                                        .child(div().size(px(15.)).rounded(px(3.)).bg(rgb(0xff_ff_ff))),
+                                )
                                 .child(div().flex_1().min_w_0().child(meter_bars(64, 44., 4., 3.)))
                                 .child(div().flex_none().text_size(px(14.)).whitespace_nowrap().child(format!("{} / {}", clock(elapsed), clock(folk::READ_SECONDS)))),
                         )
@@ -2445,7 +2467,19 @@ impl Workbench {
                                 .items_center()
                                 .gap(px(18.))
                                 .child(div().text_size(px(22.)).child(clock(elapsed)))
-                                .child(div().id("rec-stop").size(px(64.)).rounded_full().flex().items_center().justify_center().bg(rgb(p.recording)).cursor_pointer().child(div().size(px(20.)).rounded(px(4.)).bg(rgb(0xff_ff_ff))).on_click(cx.listener(|this, _, _, cx| this.stop_recorder(cx))))
+                                .child(
+                                    div()
+                                        .id("rec-stop")
+                                        .size(px(64.))
+                                        .rounded_full()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .bg(rgb(p.recording))
+                                        .when(state == RecState::Checking, |d| d.opacity(0.5))
+                                        .when(state == RecState::Recording, |d| d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| this.stop_recorder(cx))))
+                                        .child(div().size(px(20.)).rounded(px(4.)).bg(rgb(0xff_ff_ff))),
+                                )
                                 .child(div().text_size(px(14.)).text_color(rgb(p.faint)).child(format!("/ {}", clock(folk::READ_SECONDS)))),
                         )
                         .child(div().w_full().child(bar(progress))),
@@ -3881,5 +3915,26 @@ mod speaker_tests {
         let (mut live, mut slots) = (Live::new(), HashMap::new());
         let named = name_speaker(&mut live, &people, false, &mut slots, None, Some(&print(0.9, 3)), 4.0, Some(0));
         assert_eq!(named.name.as_deref(), Some("A"));
+    }
+
+    #[test]
+    fn dropping_recorder_signals_capture_thread_to_stop() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let recorder = Recorder {
+            person: None,
+            sheet: false,
+            state: RecState::Recording,
+            samples: Arc::default(),
+            level: Arc::new(AtomicU32::new(0)),
+            stop: stop.clone(),
+            started: Instant::now(),
+            adding: false,
+            result: Arc::default(),
+            meter: vec![],
+            failed: Arc::default(),
+        };
+        assert!(!stop.load(Ordering::Relaxed));
+        drop(recorder);
+        assert!(stop.load(Ordering::Relaxed), "dropping Recorder must stop mic capture");
     }
 }

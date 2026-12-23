@@ -425,16 +425,22 @@ pub fn download(model: &Model, dir: &Path, cancel: &AtomicBool, report: &mut dyn
 /// [`download`], leaving `margin` bytes free on the disk afterwards. `model.file` may be a path under `dir`, as a
 /// voice pack's files are (`sense-voice/model.int8.onnx`).
 pub fn download_keeping(model: &Model, dir: &Path, margin: u64, cancel: &AtomicBool, report: &mut dyn FnMut(Progress)) -> Result<Outcome> {
-    download_paced(model, dir, margin, &PACE, cancel, report)
+    download_paced(model, dir, margin, &PACE, false, cancel, report)
 }
 
-fn download_paced(model: &Model, dir: &Path, margin: u64, pace: &Pace, cancel: &AtomicBool, report: &mut dyn FnMut(Progress)) -> Result<Outcome> {
+/// Like [`download_keeping`], but always downloads and verifies the new file into `.part` before
+/// replacing an existing file at `dir/model.file`, keeping the working copy intact on cancel or error.
+pub fn download_replacing(model: &Model, dir: &Path, margin: u64, cancel: &AtomicBool, report: &mut dyn FnMut(Progress)) -> Result<Outcome> {
+    download_paced(model, dir, margin, &PACE, true, cancel, report)
+}
+
+fn download_paced(model: &Model, dir: &Path, margin: u64, pace: &Pace, replace: bool, cancel: &AtomicBool, report: &mut dyn FnMut(Progress)) -> Result<Outcome> {
     let path = dir.join(&model.file);
-    if present(&path) {
+    if !replace && present(&path) {
         return Ok(Outcome::Finished(path));
     }
     // An empty file in its place is downloaded over.
-    if path.is_file() {
+    if !replace && path.is_file() {
         fs::remove_file(&path).with_context(|| format!("removing the empty {}", path.display()))?;
     }
     let folder = path.parent().unwrap_or(dir);
@@ -579,6 +585,10 @@ fn download_paced(model: &Model, dir: &Path, margin: u64, pace: &Pace, cancel: &
         fs::remove_file(&part)?;
         bail!("{} failed verification and was discarded. Please try again.", model.label);
     }
+    if replace && path.is_file() {
+        #[cfg(windows)]
+        let _ = fs::remove_file(&path);
+    }
     fs::rename(&part, &path).with_context(|| format!("finishing {}", path.display()))?;
     Ok(Outcome::Finished(path))
 }
@@ -713,7 +723,7 @@ mod tests {
     }
 
     fn fetch(m: &Model, dir: &Path) -> Result<Outcome> {
-        download_paced(m, dir, SPACE_MARGIN, &QUICK, &AtomicBool::new(false), &mut |_| {})
+        download_paced(m, dir, SPACE_MARGIN, &QUICK, false, &AtomicBool::new(false), &mut |_| {})
     }
 
     /// The URLs in the order `fastest_first` puts them.
@@ -763,7 +773,7 @@ mod tests {
         let pace = Pace { max_moves: 4, ..QUICK };
         let started = Instant::now();
         let mut names: Vec<String> = vec![];
-        download_paced(&m, &dir.0, SPACE_MARGIN, &pace, &AtomicBool::new(false), &mut |p| {
+        download_paced(&m, &dir.0, SPACE_MARGIN, &pace, false, &AtomicBool::new(false), &mut |p| {
             if let Some(name) = p.source {
                 if names.last() != Some(&name) {
                     names.push(name);
@@ -1013,5 +1023,29 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), total);
+    }
+
+    #[test]
+    fn replacing_a_file_preserves_the_existing_copy_on_failure_and_replaces_on_success() {
+        let dir = Dir::new();
+        let old = b"working-old-version";
+        let fresh = b"verified-new-version-payload".to_vec();
+        let (bad_url, _) = serve(fresh.clone(), Behaviour::Missing);
+        let bad_model = model(&fresh, &[&bad_url]);
+        let target = dir.0.join(&bad_model.file);
+        fs::write(&target, old).unwrap();
+        let cancel = AtomicBool::new(false);
+        assert!(download_paced(&bad_model, &dir.0, 0, &QUICK, true, &cancel, &mut |_| {}).is_err());
+        assert_eq!(fs::read(&target).unwrap(), old, "failed update must leave existing file intact");
+
+        let (good_url, _) = serve(fresh.clone(), Behaviour::Honest);
+        let good_model = model(&fresh, &[&good_url]);
+        let cancelled = AtomicBool::new(true);
+        assert!(matches!(download_paced(&good_model, &dir.0, 0, &QUICK, true, &cancelled, &mut |_| {}), Ok(Outcome::Cancelled)));
+        assert_eq!(fs::read(&target).unwrap(), old, "cancelled update must leave existing file intact");
+
+        let outcome = download_paced(&good_model, &dir.0, 0, &QUICK, true, &cancel, &mut |_| {}).unwrap();
+        assert!(matches!(outcome, Outcome::Finished(_)));
+        assert_eq!(fs::read(&target).unwrap(), fresh, "verified update replaces existing file");
     }
 }

@@ -215,6 +215,8 @@ pub(super) struct Float {
     pub opening: bool,
     /// Said over the lines until dismissed: that Alcyo is still listening with its main window closed.
     pub notice: Option<String>,
+    /// Bumped on every open/close so an old window's deferred `on_release` never tears down a newer window.
+    pub generation: u64,
 }
 
 /// The display server a window is on.
@@ -311,9 +313,13 @@ impl Workbench {
 
     pub(super) fn close_float(&mut self, cx: &mut Context<Self>) {
         self.float.opened_away = false;
+        self.float.generation = self.float.generation.wrapping_add(1);
         if let Some(handle) = self.float.window.take() {
             cx.defer(move |cx| {
-                let _ = handle.update(cx, |_, window, _| window.remove_window());
+                let _ = handle.update(cx, |view, window, cx| {
+                    view.remember_place(window, cx);
+                    window.remove_window();
+                });
             });
         }
         self.ink.borrow_mut().drop_float();
@@ -326,8 +332,10 @@ impl Workbench {
             return;
         }
         self.float.opening = true;
+        self.float.generation = self.float.generation.wrapping_add(1);
+        let generation = self.float.generation;
         let workbench = cx.entity();
-        cx.defer(move |cx| open_float_window(workbench, cx));
+        cx.defer(move |cx| open_float_window(workbench, generation, cx));
     }
 
     /// Settings › Meetings: open it by itself when the main window goes to the background while listening.
@@ -345,12 +353,12 @@ impl Workbench {
             }
         } else if self.float.prefs.when_away && self.record().in_session() && self.float.window.is_none() {
             self.open_float(cx);
-            self.float.opened_away = true;
+            self.float.opened_away = self.float.opening || self.float.window.is_some();
         }
     }
 }
 
-fn open_float_window(workbench: Entity<Workbench>, cx: &mut App) {
+fn open_float_window(workbench: Entity<Workbench>, generation: u64, cx: &mut App) {
     let (main, prefs) = {
         let w = workbench.read(cx);
         (w.float.main, w.float.prefs.clone())
@@ -399,7 +407,7 @@ fn open_float_window(workbench: Entity<Workbench>, cx: &mut App) {
     };
     let open = |route: Route, cx: &mut App| {
         let workbench = workbench.clone();
-        cx.open_window(options(route), move |window, cx| cx.new(|cx| FloatView::new(workbench, route, window, cx)))
+        cx.open_window(options(route), move |window, cx| cx.new(|cx| FloatView::new(workbench, route, generation, window, cx)))
     };
     let mut opened = open(route, cx);
     // GNOME has no layer shell: an ordinary window, with the tip.
@@ -444,7 +452,7 @@ pub(super) struct FloatView {
 }
 
 impl FloatView {
-    fn new(workbench: Entity<Workbench>, route: Route, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(workbench: Entity<Workbench>, route: Route, generation: u64, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let changes = cx.observe(&workbench, |_, _, cx| cx.notify());
         let bounds = cx.observe_window_bounds(window, |this, _, _| this.moved = true);
         let ink = workbench.read(cx).ink.clone();
@@ -458,14 +466,17 @@ impl FloatView {
         .detach();
         let weak = workbench.downgrade();
         cx.on_release(move |this, cx| {
-            this.ink.borrow_mut().drop_float();
+            let ink = this.ink.clone();
             let weak = weak.clone();
             cx.defer(move |cx| {
                 let _ = weak.update(cx, |w, cx| {
-                    w.float.window = None;
-                    w.float.opened_away = false;
-                    w.float.prefs.save();
-                    cx.notify();
+                    if w.float.generation == generation {
+                        ink.borrow_mut().drop_float();
+                        w.float.window = None;
+                        w.float.opened_away = false;
+                        w.float.prefs.save();
+                        cx.notify();
+                    }
                 });
             });
         })
@@ -588,12 +599,12 @@ impl Render for FloatView {
 
         let line_el = |(who, text, draft): (Option<String>, String, bool)| {
             div()
+                .flex()
+                .items_baseline()
                 .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
                 .when(draft, |d| d.text_color(rgb(p.faint)))
                 .when_some(who, |d, who| d.child(div().flex_none().mr(px(6.)).text_meta().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(p.faint)).child(who)))
-                .child(text)
+                .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(text))
         };
         let caption = div()
             .flex()
