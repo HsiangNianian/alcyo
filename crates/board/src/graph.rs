@@ -2029,9 +2029,10 @@ mod pen_tests {
     #[test]
     fn partial_erase_on_clip_and_moved_anchor_preserves_local_coordinates() {
         // Clip stroke is stored in 0..1 local card coordinates; erasing via board coordinates must keep 0..1 range.
-        let card = crate::board_layout::Rect { id: "c1".into(), x: 300.0, y: 200.0, w: 100.0, h: 50.0, ..Default::default() };
         let mut g = Graph::default();
-        g.annotate(Annotation { tool: "pen-black".into(), on: Some("c1".into()), points: vec![[0.0, 0.5], [1.0, 0.5]], dt: vec![100], ..Default::default() });
+        let cid = g.add_clip("card", "", &Clip { src: String::new(), pw: 900.0, ph: 1200.0, x: 0.0, y: 0.0, w: 100.0, h: 50.0 });
+        let card = crate::board_layout::Rect { id: cid.clone(), x: 300.0, y: 200.0, w: 100.0, h: 50.0, ..Default::default() };
+        g.annotate(Annotation { tool: "pen-black".into(), on: Some(cid), points: vec![[0.0, 0.5], [1.0, 0.5]], dt: vec![100], ..Default::default() });
         let a = g.annotations()[0].clone();
         let step = 5.0 / card.w.max(card.h);
         let (local_pts, local_dt) = resample_stroke(&a.points, &a.dt, step);
