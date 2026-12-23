@@ -506,6 +506,13 @@ fn render(page: &Page, bundled_head: &str, bundled_body: &str, assets: &Assets) 
             version(ZH_CSS)
         );
     }
+    let nav_script = r#"<script>(function(){var n=document.getElementById('nav'),f=function(){n.classList.toggle('solid',scrollY>24)};f();addEventListener('scroll',f,{passive:true})})()</script>"#;
+    let reveal_script = if base(page).is_empty() {
+        r#"
+<script>(function(){var r=document.querySelectorAll('[data-reveal]'),all=function(){r.forEach(function(e){e.classList.add('in')})};if(document.documentElement.classList.contains('still')||matchMedia('(prefers-reduced-motion:reduce)').matches||!('IntersectionObserver' in window)){all()}else{var io=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){x.target.classList.add('in');io.unobserve(x.target)}})},{rootMargin:'0px 0px -4% 0px'});r.forEach(function(e){if(e.getBoundingClientRect().top<innerHeight)e.classList.add('in');else io.observe(e)});addEventListener('TrunkApplicationStartupFailed',all)}document.querySelectorAll('.ipad img').forEach(function(i){var s=function(){i.classList.add('ld')};if(i.complete&&i.naturalWidth>0)s();else{i.addEventListener('load',s,{once:true});i.addEventListener('error',s,{once:true})}})})()</script>"#
+    } else {
+        ""
+    };
     let css_version = version(SITE_CSS);
     let content = headline_lines(&dated(page, fill(page, page.content, assets)));
     format!(
@@ -533,7 +540,7 @@ fn render(page: &Page, bundled_head: &str, bundled_body: &str, assets: &Assets) 
 {nav}
 {content}
 {footer}
-<script>(function(){{var n=document.getElementById('nav'),f=function(){{n.classList.toggle('solid',scrollY>24)}};f();addEventListener('scroll',f,{{passive:true}})}})()</script>
+{nav_script}{reveal_script}
 {bundled_body}
 </body>
 </html>
@@ -680,6 +687,8 @@ mod tests {
         // the animated SVG and the silent video are gone from the exports.
         let zh = page("zh");
         for html in [&home, &zh] {
+            assert!(html.contains("TrunkApplicationStartupFailed"), "home pages reveal without waiting on WASM");
+            assert!(html.contains(r#"document.querySelectorAll('[data-reveal]')"#), "inline reveal observer on home pages");
             assert!(html.contains(r#"<section class="sec away-sec" id="away">"#) && html.matches("class=\"do do-").count() == 9);
         }
         for html in [&home, &zh, &faq, &page("zh/faq")] {

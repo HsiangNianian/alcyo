@@ -12,7 +12,7 @@
         <a class="btn dark" href="{{ dl:macos }}"><svg class="ic"><use href="#i-apple-logo"/></svg>下载 macOS 版<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
         <a class="btn ghost" href="{{ home }}#download"><svg class="ic"><use href="#i-windows-logo"/></svg><svg class="ic"><use href="#i-linux-logo"/></svg>Windows 和 Linux</a>
       </div>
-      <p class="hero-fine mono">当前版本免费 · {{ ipad-short }} · <a class="hero-try" href="{{ root }}demo/" hreflang="en">浏览器在线演示</a></p>
+      <p class="hero-fine mono">当前版本免费 · {{ ipad-short }}<span class="hero-try-wrap"> · <a class="hero-try" href="{{ root }}demo/" hreflang="en">浏览器在线演示</a></span></p>
     </div>
     <div class="hero-live" id="live">
       <div class="devices">
@@ -156,11 +156,14 @@
       <article class="do do-float" data-reveal>
         <div class="do-text"><h3>开会时，板书浮在最上面</h3><p>在 Mac、Windows 和 Linux 上，一个小窗口浮在其他应用上面：板书、是不是在听、最新的一句话，还有暂停和停止。从标题栏打开，或者按 ⌥⌘F（Ctrl+Alt+F）。</p></div>
         <div class="do-art soft away-art" aria-hidden="true">
-          <div class="call"><i></i><i></i><i></i><i></i></div>
+          <div class="call">
+            <span class="tile"><i class="av p0">林</i></span><span class="tile"><i class="av p1">O</i></span><span class="tile"><i class="av p2">佐</i></span><span class="tile"><i class="av p3">王</i></span>
+            <div class="call-bar"><i></i><i></i><i class="end"></i></div>
+          </div>
           <div class="fw">
             <div class="fw-bar"><i class="rec"></i><span>正在听</span><span class="mono">12:04</span><span class="fw-btn">暂停</span><span class="fw-btn">停止</span></div>
             <div class="fw-board board-bg"><svg class="mini-bd" viewBox="0 0 200 112" aria-hidden="true"><path class="b-ink" d="M14 14c18-1 40 1 62-1" stroke-width="3"/><path class="b-ink" d="M13 32c18-1 38 0 56 1 1 10 0 20 1 31-19 1-38 0-56 0-1-11 0-21-1-32z" stroke-width="2"/><path class="b-grey" d="M22 48h38" stroke-width="3"/><path class="b-ink" d="M74 49c12 0 24 1 36 0m-7-5 7 5-7 5" stroke-width="2"/><path class="b-ink" d="M117 32c19 0 40-1 60 0 1 11 0 21 1 32-20 1-41 0-61 0 0-11 1-21 0-32z" stroke-width="2"/><path class="b-grey" d="M126 48h42" stroke-width="3"/><path class="b-red" d="M110 50c-2-17 24-27 48-26 21 1 34 11 31 24-3 15-28 23-51 21-18-1-30-9-30-20" stroke-width="2"/><path class="b-ink" d="M15 84h11v11H15z" stroke-width="1.8"/><path class="b-grey" d="M33 90h58" stroke-width="3"/></svg></div>
-            <p class="fw-line"><b>林芳</b> 对，周三冻结，文档我来写。</p>
+            <p class="fw-line"><span class="who p0">林</span><b>林芳</b> 对，周三冻结，文档我来写。</p>
           </div>
         </div>
       </article>
@@ -168,22 +171,24 @@
         <div class="do-text"><h3>待在菜单栏和托盘里</h3><p>听的时候亮一个红点，菜单里就能开始、暂停、停止。开着会关掉窗口，它会留在那里接着听，第一次会提醒你；没在听的时候关窗口，就直接退出。</p></div>
         <div class="do-art soft away-art" aria-hidden="true">
           <div class="tray">
-            <div class="tray-bar"><i></i><i></i><span class="tray-me"><svg viewBox="0 0 28 28"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><b></b></span><span class="mono">12:04</span></div>
-            <ul class="tray-menu"><li class="mute"><i class="rec"></i>正在听 · 12:04</li><li>暂停</li><li>停止</li><li class="sep">显示悬浮窗</li><li>打开 Alcyo</li><li class="sep">退出</li></ul>
+            <div class="tray-bar"><svg class="sys-ic" viewBox="0 0 17 12"><path d="M8.5 11.2 6.2 8.6a3.3 3.3 0 0 1 4.6 0zM3.9 6.3a6.6 6.6 0 0 1 9.2 0l-1.2 1.3a4.9 4.9 0 0 0-6.8 0zM1.6 4a9.9 9.9 0 0 1 13.8 0l-1.2 1.2a8.2 8.2 0 0 0-11.4 0z"/></svg><svg class="sys-ic" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="18" height="9" rx="2"/><path d="M25 4.5v4a2 2 0 0 0 0-4z" opacity=".4"/></svg><span class="tray-me"><svg viewBox="0 0 28 28"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><b></b></span><span class="mono">12:04</span></div>
+            <ul class="tray-menu"><li class="mute"><i class="rec"></i>正在听 · 12:04</li><li>暂停</li><li>停止</li><li class="sep kb"><span>显示悬浮窗</span><kbd>⌥⌘F</kbd></li><li>打开 Alcyo</li><li class="sep">退出</li></ul>
           </div>
         </div>
       </article>
       <article class="do do-pip" data-reveal>
         <div class="do-text"><h3>iPad 上的画中画</h3><p>把实时板书浮在别的应用上面，随时暂停、继续。用远程模型时，你切走了它也接着画；用本地模型时，回到 Alcyo 板书再补上。</p></div>
         <div class="do-art soft away-art" aria-hidden="true">
-          <div class="pad"><div class="pad-screen"><i></i><i></i><i></i>
-            <div class="pip"><div class="pip-board board-bg"><svg class="mini-bd" viewBox="0 0 200 112" aria-hidden="true"><path class="b-ink" d="M14 14c18-1 40 1 62-1" stroke-width="3"/><path class="b-ink" d="M13 32c18-1 38 0 56 1 1 10 0 20 1 31-19 1-38 0-56 0-1-11 0-21-1-32z" stroke-width="2"/><path class="b-grey" d="M22 48h38" stroke-width="3"/><path class="b-ink" d="M74 49c12 0 24 1 36 0m-7-5 7 5-7 5" stroke-width="2"/><path class="b-ink" d="M117 32c19 0 40-1 60 0 1 11 0 21 1 32-20 1-41 0-61 0 0-11 1-21 0-32z" stroke-width="2"/><path class="b-grey" d="M126 48h42" stroke-width="3"/><path class="b-red" d="M110 50c-2-17 24-27 48-26 21 1 34 11 31 24-3 15-28 23-51 21-18-1-30-9-30-20" stroke-width="2"/><path class="b-ink" d="M15 84h11v11H15z" stroke-width="1.8"/><path class="b-grey" d="M33 90h58" stroke-width="3"/></svg></div><p><i class="rec"></i>正在听 <span class="mono">12:04</span></p></div>
+          <div class="pad"><div class="pad-screen">
+            <div class="slide"><span class="sl-k"></span><span class="sl-t"></span><div class="sl-cols"><div class="sl-tx"><i></i><i></i><i></i><i></i></div><div class="sl-ch"><i></i><i></i><i></i></div></div></div>
+            <div class="pip"><div class="pip-board board-bg"><svg class="mini-bd" viewBox="0 0 200 112" aria-hidden="true"><path class="b-ink" d="M14 14c18-1 40 1 62-1" stroke-width="3"/><path class="b-ink" d="M13 32c18-1 38 0 56 1 1 10 0 20 1 31-19 1-38 0-56 0-1-11 0-21-1-32z" stroke-width="2"/><path class="b-grey" d="M22 48h38" stroke-width="3"/><path class="b-ink" d="M74 49c12 0 24 1 36 0m-7-5 7 5-7 5" stroke-width="2"/><path class="b-ink" d="M117 32c19 0 40-1 60 0 1 11 0 21 1 32-20 1-41 0-61 0 0-11 1-21 0-32z" stroke-width="2"/><path class="b-grey" d="M126 48h42" stroke-width="3"/><path class="b-red" d="M110 50c-2-17 24-27 48-26 21 1 34 11 31 24-3 15-28 23-51 21-18-1-30-9-30-20" stroke-width="2"/><path class="b-ink" d="M15 84h11v11H15z" stroke-width="1.8"/><path class="b-grey" d="M33 90h58" stroke-width="3"/></svg></div><p><i class="rec"></i>正在听 <span class="mono">12:04</span><span class="pip-ctl"><svg viewBox="0 0 10 10"><path d="M2 1.5h2v7H2zm4 0h2v7H6z"/></svg></span></p></div>
           </div></div>
         </div>
       </article>
       <article class="do do-lock" data-reveal>
         <div class="do-text"><h3>锁屏上的实时活动</h3><p>在 iPad 上，它显示会议名、正在听还是已暂停、时长和最新的一句话，可以直接暂停或停止。iPadOS 18 及以上，还能在控制中心放一个开关，一按就开始或停止听。</p></div>
         <div class="do-art away-art lock-art" aria-hidden="true">
+          <div class="la-clock"><small>12月2日 周三</small><span>10:14</span></div>
           <div class="la">
             <div class="la-top"><svg viewBox="0 0 28 28"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><b>发布计划</b><span><i class="rec"></i>正在听</span></div>
             <p class="la-time mono">12:04</p>

@@ -122,12 +122,73 @@ fn screens() {
     util::on_passive(&util::win(), "resize", move |_| fit());
 }
 
+/// Hero button labels and icon IDs tailored to the visitor's system and page language.
+fn hero_buttons(sys: System, zh: bool) -> Option<(&'static str, &'static str, &'static str, &'static [&'static str], &'static str)> {
+    match (sys, zh) {
+        (System::Mac, _) => None,
+        (System::Windows, false) => Some(("i-windows-logo", "Download for Windows", "windows", &["i-apple-logo", "i-linux-logo"], "macOS & Linux")),
+        (System::Windows, true) => Some(("i-windows-logo", "下载 Windows 版", "windows", &["i-apple-logo", "i-linux-logo"], "macOS 和 Linux")),
+        (System::Linux, false) => Some(("i-linux-logo", "Download for Linux", "linux", &["i-apple-logo", "i-windows-logo"], "macOS & Windows")),
+        (System::Linux, true) => Some(("i-linux-logo", "下载 Linux 版", "linux", &["i-apple-logo", "i-windows-logo"], "macOS 和 Windows")),
+        (System::IPad, false) => Some(("i-ipad", "See Alcyo for iPad", "#ipad", &[], "Try it in your browser")),
+        (System::IPad, true) => Some(("i-ipad", "查看 iPad 版", "#ipad", &[], "在浏览器里试试")),
+        (System::Other, false) => Some(("", "Try it in your browser", "demo", &[], "Desktop downloads")),
+        (System::Other, true) => Some(("", "在浏览器里试试", "demo", &[], "查看电脑版下载")),
+    }
+}
+
+fn adapt_cta(section: &web_sys::Element, sys: System) {
+    let zh = doc().document_element().and_then(|e| e.get_attribute("lang")).is_some_and(|l| l.starts_with("zh"));
+    let Some((icon, label, target, sec_icons, sec_label)) = hero_buttons(sys, zh) else { return };
+    let demo_href = doc()
+        .query_selector("a.hero-try")
+        .ok()
+        .flatten()
+        .and_then(|a| a.get_attribute("href"))
+        .unwrap_or_else(|| if zh { "../demo/".into() } else { "demo/".into() });
+    let primary_href = match target {
+        "windows" | "linux" => section
+            .query_selector(&format!(r#".dl-card[data-os="{target}"] a.btn"#))
+            .ok()
+            .flatten()
+            .and_then(|a| a.get_attribute("href"))
+            .unwrap_or_else(|| "#download".into()),
+        "demo" => demo_href.clone(),
+        other => other.into(),
+    };
+    let sec_href = if sys == System::IPad { demo_href } else { "#download".into() };
+    let lead_svg = if icon.is_empty() {
+        String::new()
+    } else {
+        format!(r##"<svg class="ic"><use href="#{icon}"/></svg>"##)
+    };
+    let sec_svgs: String = sec_icons.iter().map(|id| format!(r##"<svg class="ic"><use href="#{id}"/></svg>"##)).collect();
+    if let Some(hero) = doc().get_element_by_id("get-hero") {
+        hero.set_inner_html(&format!(
+            r##"<a class="btn dark" href="{primary_href}">{lead_svg}{label}<svg class="ic arrow"><use href="#i-arrow"/></svg></a><a class="btn ghost" href="{sec_href}">{sec_svgs}{sec_label}</a>"##
+        ));
+    }
+    if matches!(sys, System::IPad | System::Other) {
+        if let Ok(Some(wrap)) = doc().query_selector(".hero-try-wrap") {
+            util::set_style(&wrap, "display", "none");
+        }
+    }
+    if matches!(sys, System::Windows | System::Linux | System::IPad) {
+        if let Ok(Some(final_btn)) = doc().query_selector(".final .get .btn.dark") {
+            let _ = final_btn.set_attribute("href", &primary_href);
+            final_btn.set_inner_html(&format!(r##"{label}<svg class="ic arrow"><use href="#i-arrow"/></svg>"##));
+        }
+    }
+}
+
 /// The downloads put the visitor's system first, marked, with the dark button; the first-start bar names its
 /// package's size. On an iPad, the iPad's line comes first instead. Without scripts the cards keep their order.
 fn downloads() {
     let Some(section) = doc().get_element_by_id("download") else { return };
     let nav = util::win().navigator();
-    let key = match system(&nav.user_agent().unwrap_or_default(), &nav.platform().unwrap_or_default(), nav.max_touch_points()) {
+    let sys = system(&nav.user_agent().unwrap_or_default(), &nav.platform().unwrap_or_default(), nav.max_touch_points());
+    adapt_cta(&section, sys);
+    let key = match sys {
         System::Mac => "macos",
         System::Windows => "windows",
         System::Linux => "linux",
@@ -176,7 +237,7 @@ pub fn start() {
 
 #[cfg(test)]
 mod tests {
-    use super::{system, System};
+    use super::{hero_buttons, system, System};
 
     #[test]
     fn the_visitors_system_is_told_apart() {
@@ -191,5 +252,27 @@ mod tests {
         assert_eq!(system("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0 Mobile", "Linux armv8l", 5), System::Other);
         assert_eq!(system("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36", "Linux x86_64", 0), System::Other);
         assert_eq!(system("", "", 0), System::Other);
+    }
+
+    #[test]
+    fn hero_buttons_adapt_to_each_system_and_language() {
+        assert!(hero_buttons(System::Mac, false).is_none());
+        assert!(hero_buttons(System::Mac, true).is_none());
+        let win_en = hero_buttons(System::Windows, false).unwrap();
+        assert_eq!((win_en.0, win_en.1, win_en.2, win_en.4), ("i-windows-logo", "Download for Windows", "windows", "macOS & Linux"));
+        let win_zh = hero_buttons(System::Windows, true).unwrap();
+        assert_eq!((win_zh.1, win_zh.4), ("下载 Windows 版", "macOS 和 Linux"));
+        let lin_en = hero_buttons(System::Linux, false).unwrap();
+        assert_eq!((lin_en.0, lin_en.1, lin_en.2, lin_en.4), ("i-linux-logo", "Download for Linux", "linux", "macOS & Windows"));
+        let lin_zh = hero_buttons(System::Linux, true).unwrap();
+        assert_eq!((lin_zh.1, lin_zh.4), ("下载 Linux 版", "macOS 和 Windows"));
+        let ipad_en = hero_buttons(System::IPad, false).unwrap();
+        assert_eq!((ipad_en.0, ipad_en.1, ipad_en.2, ipad_en.4), ("i-ipad", "See Alcyo for iPad", "#ipad", "Try it in your browser"));
+        let ipad_zh = hero_buttons(System::IPad, true).unwrap();
+        assert_eq!((ipad_zh.1, ipad_zh.4), ("查看 iPad 版", "在浏览器里试试"));
+        let other_en = hero_buttons(System::Other, false).unwrap();
+        assert_eq!((other_en.0, other_en.1, other_en.2, other_en.4), ("", "Try it in your browser", "demo", "Desktop downloads"));
+        let other_zh = hero_buttons(System::Other, true).unwrap();
+        assert_eq!((other_zh.1, other_zh.4), ("在浏览器里试试", "查看电脑版下载"));
     }
 }
