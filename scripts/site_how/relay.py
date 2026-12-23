@@ -310,13 +310,13 @@ A_CSS = r"""
 
 /* The panel: the details of what is lit. Fixed height, so nothing below moves. */
 .panel { position: relative; margin-top: 16px; border-top: 1px solid var(--line); padding: 22px 0 44px; }
-.panel-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 44px; align-items: start; min-height: 142px; animation: swap .45s var(--out); }
+.panel-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 44px; align-items: start; min-height: 142px; animation: swap .25s var(--out); }
 .panel h4 { font: 900 27px/1.1 var(--display); letter-spacing: -.015em; }
 .panel p { grid-column: 1; color: var(--ink2); font-size: 15.5px; line-height: 1.55; max-width: 42em; }
 .panel .stats { grid-column: 2; grid-row: 1 / 3; display: flex; gap: 32px; padding-top: 4px; }
 .stats dt { font: 900 32px/1 var(--display); letter-spacing: -.02em; color: var(--ink); white-space: nowrap; }
 .stats dd { font-size: 12.5px; line-height: 1.35; color: var(--ink3); margin-top: 7px; max-width: 9.5em; }
-@keyframes swap { from { opacity: 0; transform: translateY(6px); } }
+@keyframes swap { from { opacity: .45; transform: translateY(4px); } }
 .ctl { position: absolute; right: 0; bottom: 0; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px 0 10px; border-radius: 999px; border: 1px solid var(--line2);
   background: #fff; font: 500 12.5px var(--sans); color: var(--ink2); cursor: pointer; }
 .ctl:hover { border-color: var(--ink3); color: var(--ink); } .ctl .ic { width: 14px; height: 14px; }

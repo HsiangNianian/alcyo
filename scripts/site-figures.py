@@ -19,13 +19,13 @@ def t(x, y, s, cls, anchor='start'):
 
 
 def chart_delay():
-    x = lambda s: 16 + s * 230
-    S = ['<svg class="chart" viewBox="0 0 320 150" role="img" aria-label="On the AMI meeting, a line arrives 0.72 s after its sentence on average, 1.03 s for nine in ten; without speaker splitting it was 0.31 s and 0.52 s.">']
+    x = lambda s: 16 + s * 200
+    S = ['<svg class="chart" viewBox="0 0 320 176" role="img" aria-label="On the AMI meeting, a line arrives 0.72 s after its sentence on average, 1.03 s for nine in ten; without speaker splitting it was 0.31 s and 0.52 s.">']
     for i, (n, a, b) in enumerate([('mean', 0.31, 0.72), ('9 in 10', 0.52, 1.03)]):
-        y = 30 + i * 60
-        S.append(t(16, y - 8, n, 'cl'))
-        S.append(f'<path class="c-mute" d="M{x(0)} {y + 6}H{x(a):.1f}"/>{t(x(a) + 6, y + 10, f"{a:.2f}", "cv2")}')
-        S.append(f'<path class="c-acc" d="M{x(0)} {y + 22}H{x(b):.1f}"/>{t(x(b) + 6, y + 26, f"{b:.2f} s", "cv")}')
+        y = 26 + i * 86
+        S.append(t(16, y - 6, n, 'cl'))
+        S.append(f'<path class="c-mute" d="M{x(0)} {y + 12}H{x(a):.1f}"/>{t(x(a) + 6, y + 16, f"{a:.2f}", "cv2")}')
+        S.append(f'<path class="c-acc" d="M{x(0)} {y + 36}H{x(b):.1f}"/>{t(x(b) + 6, y + 40, f"{b:.2f} s", "cv")}')
     S.append('</svg>')
     return ''.join(S)
 
@@ -47,13 +47,13 @@ def chart_people():
 
 
 def chart_words():
-    x = lambda v: 16 + v * 8
-    S = ['<svg class="chart" viewBox="0 0 320 150" role="img" aria-label="English word error 13.79% with Parakeet against 18.49% with SenseVoice alone; Japanese character error 5.02% with ReazonSpeech against 9.14%.">']
+    x = lambda v: 16 + v * 6.5
+    S = ['<svg class="chart" viewBox="0 0 320 176" role="img" aria-label="English word error 13.79% with Parakeet against 18.49% with SenseVoice alone; Japanese character error 5.02% with ReazonSpeech against 9.14%.">']
     for i, (n, a, b, an, bn) in enumerate([('English, word error', 18.49, 13.79, 'SenseVoice', 'Parakeet'), ('Japanese, character error', 9.14, 5.02, 'SenseVoice', 'ReazonSpeech')]):
-        y = 30 + i * 62
-        S.append(t(16, y - 8, n, 'cl'))
-        S.append(f'<path class="c-mute" d="M{x(0)} {y + 6}H{x(a):.1f}"/>{t(x(a) + 6, y + 10, f"{a}%", "cv2")}')
-        S.append(f'<path class="c-acc" d="M{x(0)} {y + 22}H{x(b):.1f}"/>{t(x(b) + 6, y + 26, f"{b}% {bn}", "cv")}')
+        y = 26 + i * 86
+        S.append(t(16, y - 6, n, 'cl'))
+        S.append(f'<path class="c-mute" d="M{x(0)} {y + 12}H{x(a):.1f}"/>{t(x(a) + 6, y + 16, f"{a}%", "cv2")}')
+        S.append(f'<path class="c-acc" d="M{x(0)} {y + 36}H{x(b):.1f}"/>{t(x(b) + 6, y + 40, f"{b}% {bn}", "cv")}')
     S.append('</svg>')
     return ''.join(S)
 

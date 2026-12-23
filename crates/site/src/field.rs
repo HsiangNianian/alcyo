@@ -96,7 +96,7 @@ pub struct Look {
 /// The closing frame: every layer at full density on one canvas.
 pub const FULL: Look = Look { gap: [1.0; 3], row: [1.5; 3], alpha: [1.0; 3], hot: [0.07; 3], back: 0 };
 /// The opening: the two far layers sparse, soft and blurred behind; the near one sharp and sparser still.
-pub const DEPTH: Look = Look { gap: [1.7, 1.7, 2.0], row: [1.6, 1.7, 2.1], alpha: [0.8, 0.7, 1.0], hot: [0.0, 0.0, 0.06], back: 2 };
+pub const DEPTH: Look = Look { gap: [1.7, 1.7, 2.0], row: [1.6, 1.7, 2.1], alpha: [0.62, 0.52, 0.50], hot: [0.0, 0.0, 0.06], back: 2 };
 
 /// How long a word lives, in seconds: written over the first 45 %, faded over the last 14 %.
 const CYCLE: f64 = 1.0 / 0.14;

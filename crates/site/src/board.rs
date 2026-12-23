@@ -144,8 +144,8 @@ const CIRCLE_ZH: [At; 7] = [
     at(1.0, Black, Arrow { x1: 170.0, y1: 113.0, x2: 226.0, y2: 113.0 }),
     at(1.3, Black, Rect { x: 236.0, y: 70.0, w: 134.0, h: 86.0 }),
     at(1.8, Black, Text { x: 303.0, y: 124.0, size: 30.0, mid: true, s: "发布" }),
-    At { t: 2.5, ink: Red, width: Some(2.8), mark: Ellipse { cx: 303.0, cy: 113.0, rx: 90.0, ry: 62.0 } },
-    at(3.3, Red, Text { x: 236.0, y: 222.0, size: 20.0, mid: false, s: "圈起来, 再说" }),
+    At { t: 2.5, ink: Red, width: Some(2.8), mark: Ellipse { cx: 303.0, cy: 113.0, rx: 84.0, ry: 58.0 } },
+    at(3.3, Red, Text { x: 303.0, y: 218.0, size: 20.0, mid: true, s: "圈起来, 再说" }),
 ];
 
 const CIRCLE: [At; 7] = [
@@ -154,8 +154,8 @@ const CIRCLE: [At; 7] = [
     at(1.0, Black, Arrow { x1: 170.0, y1: 113.0, x2: 226.0, y2: 113.0 }),
     at(1.3, Black, Rect { x: 236.0, y: 70.0, w: 134.0, h: 86.0 }),
     at(1.8, Black, Text { x: 303.0, y: 122.0, size: 30.0, mid: true, s: "Launch" }),
-    At { t: 2.5, ink: Red, width: Some(2.8), mark: Ellipse { cx: 303.0, cy: 113.0, rx: 90.0, ry: 62.0 } },
-    at(3.3, Red, Text { x: 236.0, y: 222.0, size: 20.0, mid: false, s: "circle, then say it" }),
+    At { t: 2.5, ink: Red, width: Some(2.8), mark: Ellipse { cx: 303.0, cy: 113.0, rx: 84.0, ry: 58.0 } },
+    at(3.3, Red, Text { x: 288.0, y: 218.0, size: 19.0, mid: true, s: "circle, then say it" }),
 ];
 
 struct Stroke {
@@ -277,11 +277,23 @@ fn transcript(script: &Script, t: f64) -> String {
 }
 
 fn live_caption(script: &Script, t: f64) -> String {
-    script.lines.iter().rev().find(|l| t >= l.t && t < l.t + l.d).map_or_else(|| script.listening.into(), |l| {
-        let words = pieces(l.s);
-        let n = (words.len() as f64 * ((t - l.t) / l.d)).ceil() as usize;
-        words[..n.min(words.len())].concat()
-    })
+    if t >= LENGTH - 1.5 {
+        return script.listening.into();
+    }
+    script
+        .lines
+        .iter()
+        .rev()
+        .find(|l| t >= l.t)
+        .map_or_else(|| script.listening.into(), |l| {
+            if t < l.t + l.d {
+                let words = pieces(l.s);
+                let n = (words.len() as f64 * ((t - l.t) / l.d)).ceil() as usize;
+                words[..n.min(words.len())].concat()
+            } else {
+                l.s.into()
+            }
+        })
 }
 
 /// The meeting on the app's screens, looping while it shows: `#board` and every `svg[data-board-copy]` (the
@@ -393,10 +405,13 @@ mod tests {
         assert!(transcript(&EN, 1.5).contains("Okay, let’s") && transcript(&EN, 1.5).contains("caret"));
         assert!(!transcript(&EN, 30.0).contains("caret"));
         assert_eq!(transcript(&EN, 30.0).matches("class=\"who").count(), 6);
-        assert_eq!(live_caption(&EN, 3.0), "Listening…");
+        assert_eq!(live_caption(&EN, 0.0), "Listening…");
+        assert_eq!(live_caption(&EN, 3.0), "Okay, let’s plan the launch.");
+        assert_eq!(live_caption(&EN, 35.0), "Listening…");
         // Chinese is said character by character.
         assert!(transcript(&ZH, 1.0).contains("<p>我们来") && transcript(&ZH, 30.0).matches("class=\"who").count() == 6);
-        assert_eq!(live_caption(&ZH, 3.0), "正在收音…");
+        assert_eq!(live_caption(&ZH, 0.0), "正在收音…");
+        assert_eq!(live_caption(&ZH, 3.0), "我们来排一下分数这个单元。");
         // Each line says who, by initial and by name, as the app's transcript does.
         assert!(transcript(&EN, 30.0).contains(r#"<span class="who p2">L</span><b>Lin</b>"#));
         assert!(transcript(&ZH, 30.0).contains(r#"<span class="who p0">王</span><b>王梅</b>"#));
