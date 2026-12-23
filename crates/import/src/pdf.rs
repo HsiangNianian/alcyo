@@ -234,6 +234,35 @@ fn title_from_page(pieces: &[TextPiece]) -> Option<String> {
     (4..=120).contains(&utf16_len(&text)).then_some(text)
 }
 
+/// Extract the PDF's native bookmark tree into `(title, 1-based page number, nesting level)` tuples.
+/// Guarded by depth and total-count caps so malformed or cyclic PDFs cannot loop.
+fn extract_bookmarks(document: &PdfDocument) -> Vec<(String, u32, u8)> {
+    const MAX_BOOKMARKS: usize = 200;
+    const MAX_DEPTH: u8 = 5;
+    fn walk(mut node: Option<PdfBookmark>, depth: u8, out: &mut Vec<(String, u32, u8)>) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        let mut siblings_seen = 0usize;
+        while let Some(bm) = node {
+            if out.len() >= MAX_BOOKMARKS || siblings_seen >= MAX_BOOKMARKS {
+                break;
+            }
+            siblings_seen += 1;
+            if let (Some(title), Some(page_idx)) = (bm.title().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()), bm.destination().and_then(|d| d.page_index().ok())) {
+                out.push((utf16_prefix(&title, 80), u32::from(page_idx) + 1, depth));
+            }
+            if out.len() < MAX_BOOKMARKS {
+                walk(bm.first_child(), depth + 1, out);
+            }
+            node = bm.next_sibling();
+        }
+    }
+    let mut out = Vec::new();
+    walk(document.bookmarks().root(), 0, &mut out);
+    out
+}
+
 pub fn import_pdf(bytes: &[u8], library: &Path, english: bool, cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize)) -> Result<PdfImport> {
     let pdfium = bind(library)?;
     let document = open(&pdfium, bytes, english)?;
@@ -313,6 +342,10 @@ pub fn import_pdf(bytes: &[u8], library: &Path, english: bool, cancel: &AtomicBo
     let references = numbered_references(&reference_text);
     if let Some(first) = pages.first_mut().filter(|_| !references.is_empty()) {
         first.graph.extra.insert("references".into(), serde_json::json!(references));
+    }
+    let bookmarks = extract_bookmarks(&document);
+    if let Some(first) = pages.first_mut().filter(|_| !bookmarks.is_empty()) {
+        first.graph.extra.insert("bookmarks".into(), serde_json::json!(bookmarks));
     }
     Ok(PdfImport { pages, total, unread: total - read, scanned, scanned_pages, paper, refs_skipped, references, title: title.map(|t| utf16_prefix(&t, 80)) })
 }

@@ -1704,3 +1704,17 @@ reader-jump-forward = 前进 (O)
 
 clear-key = 清除密钥
 key-cleared = 已清除 API 密钥。
+
+# Reader polish (v1.0.7)
+reader-paper-normal = 原色
+reader-paper-sepia = 暖纸
+reader-paper-dim = 护眼
+reader-shortcuts-heading = 文档阅读器
+reader-sc-scroll = 滚动 / 半页
+reader-sc-pages = 翻页 / 首页 / 末页
+reader-sc-fit = 整页 / 页宽 / 双页
+reader-sc-tint = 切换纸张色调
+reader-sc-search = 搜索 / 下一个 / 上一个
+reader-sc-goto = 跳转到页码
+reader-sc-jumps = 跳转后退 / 前进
+reader-sc-drawer = 目录与参考文献

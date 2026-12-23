@@ -1702,3 +1702,17 @@ exp-svg-short = 크기에 상관없이 선명함
 exp-diag-short = 문제가 생겼을 때 개발자에게 전송
 clear-key = 키 지우기
 key-cleared = API 키를 지웠습니다.
+
+# Reader polish (v1.0.7)
+reader-paper-normal = 기본
+reader-paper-sepia = 세피아
+reader-paper-dim = 어둡게
+reader-shortcuts-heading = 문서 리더
+reader-sc-scroll = 스크롤 / 반 페이지
+reader-sc-pages = 페이지 넘김 / 처음 / 끝
+reader-sc-fit = 맞춤 / 너비 / 두 쪽
+reader-sc-tint = 종이 색조 전환
+reader-sc-search = 검색 / 다음 / 이전
+reader-sc-goto = 페이지 이동
+reader-sc-jumps = 이전 / 다음 위치
+reader-sc-drawer = 목차 및 참고문헌

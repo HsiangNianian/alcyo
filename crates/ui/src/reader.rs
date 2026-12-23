@@ -58,6 +58,33 @@ impl FitMode {
     }
 }
 
+/// Page reading tint (`i`) inspired by Zathura's recolor mode for comfortable long reading sessions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PaperTint {
+    #[default]
+    Normal,
+    Sepia,
+    Dim,
+}
+
+impl PaperTint {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Normal => Self::Sepia,
+            Self::Sepia => Self::Dim,
+            Self::Dim => Self::Normal,
+        }
+    }
+
+    pub fn i18n_key(self) -> &'static str {
+        match self {
+            Self::Normal => "reader-paper-normal",
+            Self::Sepia => "reader-paper-sepia",
+            Self::Dim => "reader-paper-dim",
+        }
+    }
+}
+
 /// Vertical alignment targets for `H` / `M` / `L`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Align {
@@ -97,6 +124,7 @@ pub enum ReaderAction {
     GotoPage(usize),
     SetFit(FitMode),
     ToggleDualPage,
+    CycleTint,
     ZoomBy(f32),
     ResetZoom,
     OpenSearch,
@@ -196,6 +224,7 @@ impl ReaderKeys {
             ("a", false) => ReaderAction::SetFit(FitMode::FitPage),
             ("s", false) => ReaderAction::SetFit(FitMode::FitWidth),
             ("d", true) => ReaderAction::ToggleDualPage,
+            ("i", false) => ReaderAction::CycleTint,
             ("+", _) | ("=", false) => ReaderAction::ZoomBy(READER_ZOOM_STEP.powi(count.min(10) as i32)),
             ("-", false) => ReaderAction::ZoomBy((1.0 / READER_ZOOM_STEP).powi(count.min(10) as i32)),
             ("0", false) => ReaderAction::ResetZoom,
@@ -578,8 +607,40 @@ fn norm_heading(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
 }
 
-/// Extract a navigable table of contents from the paper outline topic and heading-like regions across pages.
+/// Extract a navigable table of contents: prefers native PDF bookmarks stored in `extra["bookmarks"]`,
+/// then falls back to the paper outline topic and heading-like regions across pages.
 pub fn extract_outline(boards: &[Graph], doc_pages: &[usize]) -> Vec<DocOutlineItem> {
+    // Prefer native PDF bookmarks (textbooks, specs, slides, papers with embedded outlines).
+    if let Some(first) = doc_pages.first().and_then(|&idx| boards.get(idx)) {
+        if let Some(arr) = first.extra.get("bookmarks").and_then(|v| v.as_array()) {
+            let mut bm_items = Vec::new();
+            for entry in arr {
+                let Some(tuple) = entry.as_array() else { continue };
+                let (Some(title), Some(page_no), level) = (
+                    tuple.first().and_then(|v| v.as_str()).map(str::trim).filter(|t| !t.is_empty()),
+                    tuple.get(1).and_then(|v| v.as_u64()).map(|n| n as u32),
+                    tuple.get(2).and_then(|v| v.as_u64()).unwrap_or(0).min(3) as u8,
+                ) else { continue };
+                // Resolve 1-based PDF page number to imported board index (fallback to clamped doc_page).
+                let target = doc_pages
+                    .iter()
+                    .enumerate()
+                    .find(|(_, &bi)| boards.get(bi).and_then(|g| g.extra.get("underlay")).and_then(|u| u.get("no")).and_then(|v| v.as_u64()).map(|n| n as u32) == Some(page_no))
+                    .map(|(dp, &bi)| (dp, bi))
+                    .or_else(|| {
+                        let dp = (page_no.saturating_sub(1) as usize).min(doc_pages.len().saturating_sub(1));
+                        doc_pages.get(dp).map(|&bi| (dp, bi))
+                    });
+                if let Some((doc_page, board_idx)) = target {
+                    bm_items.push(DocOutlineItem { title: title.to_string(), doc_page, board_idx, level });
+                }
+            }
+            if !bm_items.is_empty() {
+                return bm_items;
+            }
+        }
+    }
+
     let mut items = Vec::new();
     let mut seen = HashSet::new();
 
@@ -899,6 +960,7 @@ fn same_view(a: Option<ReaderView>, b: Option<ReaderView>) -> bool {
 pub struct ReaderState {
     pub doc_id: Option<String>,
     pub mode: FitMode,
+    pub tint: PaperTint,
     pub drawer_open: bool,
     pub drawer_tab: DrawerTab,
     pub cmd: Option<CmdMode>,
@@ -1022,6 +1084,7 @@ mod tests {
         assert_eq!(rk.handle_key("a", false, false, false, false), Some(ReaderAction::SetFit(FitMode::FitPage)));
         assert_eq!(rk.handle_key("s", false, false, false, false), Some(ReaderAction::SetFit(FitMode::FitWidth)));
         assert_eq!(rk.handle_key("d", true, false, false, false), Some(ReaderAction::ToggleDualPage));
+        assert_eq!(rk.handle_key("i", false, false, false, false), Some(ReaderAction::CycleTint));
         assert_eq!(rk.handle_key("tab", false, false, false, false), Some(ReaderAction::ToggleDrawer));
         assert_eq!(rk.handle_key("/", false, false, false, false), Some(ReaderAction::OpenSearch));
         assert_eq!(rk.handle_key(":", true, false, false, false), Some(ReaderAction::OpenGoto));
@@ -1157,5 +1220,20 @@ mod tests {
         assert_eq!(st.step_hit(-1).map(|h| h.doc_page), Some(1));
         st.sync_doc(Some("docB"));
         assert!(st.hits.is_empty() && st.query.is_empty());
+    }
+
+    #[test]
+    fn native_bookmarks_and_paper_tint_cycle() {
+        let mut p1 = doc_page(1, vec![]);
+        p1.extra.insert("bookmarks".into(), json!([["Chapter 1", 1, 0], ["1.1 Background", 2, 1]]));
+        let p2 = doc_page(2, vec![]);
+        let outline = extract_outline(&[p1, p2], &[0, 1]);
+        assert_eq!(outline.len(), 2);
+        assert_eq!((outline[0].title.as_str(), outline[0].doc_page, outline[0].level), ("Chapter 1", 0, 0));
+        assert_eq!((outline[1].title.as_str(), outline[1].doc_page, outline[1].level), ("1.1 Background", 1, 1));
+
+        assert_eq!(PaperTint::Normal.next(), PaperTint::Sepia);
+        assert_eq!(PaperTint::Sepia.next(), PaperTint::Dim);
+        assert_eq!(PaperTint::Dim.next(), PaperTint::Normal);
     }
 }
