@@ -1572,7 +1572,8 @@ impl Ink {
     fn update(&mut self, graph: &Graph, batch: u64) -> usize {
         let before = self.graph.replace(graph.clone());
         let mut layout = self.board.layout(graph, &mut first_diagram);
-        if !self.reading && !self.by_hand {
+        // Not packed afresh, nor tidied below, under a pen at work ([`Self::tool_down`]): the board stays as it is beneath it.
+        if !self.reading && !self.by_hand && !self.stroking() {
             let [left, top, right, bottom] = self.insets;
             let width = f64::from(f32::from(self.canvas.size.width) - left - right);
             let height = f64::from(f32::from(self.canvas.size.height) - top - bottom);
@@ -1584,7 +1585,7 @@ impl Ink {
         let (mut pieces, mut unclear) = compose(graph, &layout, &mut self.glyphs);
         let mut report = check(graph, &layout, &unclear);
         // A real defect outweighs keeping things in place, unless the user is reading somewhere.
-        if !report.hard.is_empty() && !self.reading {
+        if !report.hard.is_empty() && !self.reading && !self.stroking() {
             if self.tells {
                 println!("{{\"auto_tidy\":{}}}", report.to_json());
             }
@@ -1809,6 +1810,11 @@ impl Ink {
         } else {
             return false;
         }
+        // The board stays where it is under the pen: a glide under way stops where it has got to, a throw stops coasting,
+        // and a refit or new ink to follow waits until the stroke is put down ([`Self::set_insets`], [`Self::follow`]).
+        self.view = Some(self.shown());
+        self.glide = None;
+        self.fling = None;
         true
     }
 
@@ -2092,9 +2098,11 @@ impl Ink {
         self.graph.as_ref().is_some_and(|g| !g.nodes.is_empty() || g.has_annotations() || g.underlay().is_some()) || !self.hand_ink.is_empty()
     }
 
-    /// Zoomed in past the whole board a little: the map and the zoom chip show.
+    /// Zoomed in past the whole board a little: the map and the zoom chip show. Measured where the view is going, so a
+    /// glide the board makes by itself, out to a new fit as a panel is put away or brought back or new ink is followed,
+    /// does not show them for its moment, and hide them again, on its way.
     fn zoomed_in(&self) -> bool {
-        self.shown().k > self.fit().k * 1.08
+        self.target().k > self.fit().k * 1.08
     }
 
     /// Fit everything: never above actual size, so a small board is not blown up.
@@ -2110,7 +2118,8 @@ impl Ink {
             self.clear_of = clear_of;
             // A long board read where the talk is stays there; otherwise the board is fitted between the controls again.
             let reading_long = self.view.is_some_and(|v| v.k >= READABLE_ZOOM) && self.auto_reads() && self.fit().k < READABLE_ZOOM;
-            if !self.reading && !reading_long {
+            // Not from under a pen at work ([`Self::tool_down`]).
+            if !self.reading && !reading_long && !self.stroking() {
                 self.glide_from_here();
                 self.view = None;
             }
@@ -2158,6 +2167,10 @@ impl Ink {
         // not move from under the pen, nor refit to what it added.
         if std::mem::take(&mut self.by_hand) {
             self.view = Some(cur);
+            return;
+        }
+        // Nor while a stroke is being drawn ([`Self::tool_down`]): what came meanwhile is followed with the next ink.
+        if self.stroking() {
             return;
         }
         let size = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
