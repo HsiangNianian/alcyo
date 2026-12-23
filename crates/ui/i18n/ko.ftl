@@ -1280,3 +1280,20 @@ ppl-record-hint = { $name }이(가) 문장을 읽는 목소리를 약 15초 녹�
 ppl-role-note = 역할 또는 메모
 ppl-search = 사람 검색
 ppl-stay-computer-short = 성문은 이 컴퓨터에만 저장 · { $kb }KB
+
+# Zathura-inspired document reader
+reader-outline = 목차
+reader-pages = 페이지
+reader-refs = 참고문헌
+reader-fit-page = 맞춤
+reader-fit-width = 너비
+reader-dual = 두 쪽
+reader-search-placeholder = 문서 검색…
+reader-goto-placeholder = 페이지 이동…
+reader-no-matches = 일치 없음
+reader-note-on-page = 메모 p.{ $n }
+reader-no-outline = 감지된 목차 없음
+reader-no-refs = 번호 매긴 참고문헌 없음
+reader-citations = 인용
+reader-jump-back = 뒤로 (o)
+reader-jump-forward = 앞으로 (O)

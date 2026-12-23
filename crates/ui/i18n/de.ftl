@@ -1403,3 +1403,20 @@ ppl-record-hint = 15 Sekunden aufnehmen, in denen { $name } einen Satz vorliest,
 ppl-role-note = Rolle oder Notiz
 ppl-search = Personen suchen
 ppl-stay-computer-short = Stimmabdrücke bleiben auf diesem Computer · { $kb } KB
+
+# Zathura-inspired document reader
+reader-outline = Gliederung
+reader-pages = Seiten
+reader-refs = Literatur
+reader-fit-page = Seite
+reader-fit-width = Breite
+reader-dual = Doppelt
+reader-search-placeholder = Dokument durchsuchen…
+reader-goto-placeholder = Zu Seite…
+reader-no-matches = Keine Treffer
+reader-note-on-page = Notiz S.{ $n }
+reader-no-outline = Keine Gliederung erkannt
+reader-no-refs = Keine nummerierten Quellen
+reader-citations = Zitate
+reader-jump-back = Zurück (o)
+reader-jump-forward = Vor (O)

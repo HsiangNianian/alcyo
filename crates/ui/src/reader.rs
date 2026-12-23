@@ -1,0 +1,1161 @@
+//! Zathura-inspired Document & Paper Reader state, layout geometry, multi-page full-text search,
+//! outline/reference extraction, jump history, and Vim-style keyboard navigation.
+//!
+//! Kept free of GPUI rendering so every behavior is exhaustively unit-testable on any host.
+
+use alcyo_board::graph::{Graph, Kind};
+use alcyo_board::spans::{rotate_point, RegionRow};
+use std::collections::HashSet;
+
+/// Axis-aligned board-space bounding box for a page or dual-page spread.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpreadBounds {
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
+}
+
+/// Horizontal spacing between the two pages of a `DualPage` spread, in board units.
+pub const DUAL_GUTTER: f32 = 28.0;
+/// Breathing margin around a fitted page or spread, in screen points.
+const PAGE_MARGIN: f32 = 36.0;
+/// Default zoom step for `+`/`=`/`-`.
+pub const READER_ZOOM_STEP: f32 = 1.15;
+/// Smallest and largest zoom scales permitted by reader fit/zoom helpers.
+pub const READER_MIN_ZOOM: f32 = 0.15;
+pub const READER_MAX_ZOOM: f32 = 4.0;
+/// Maximum number of locations kept in `JumpStack`.
+const MAX_JUMPS: usize = 64;
+
+/// Camera snapshot stored in `JumpStack` (mirrors `app::View` without creating a dependency cycle).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReaderView {
+    pub k: f32,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// Reading fit mode for document pages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FitMode {
+    /// Fit the entire primary page inside the visible viewport.
+    #[default]
+    FitPage,
+    /// Fill the viewport width with the page and align near the top edge.
+    FitWidth,
+    /// Display two consecutive document pages side-by-side when a companion page exists.
+    DualPage,
+}
+
+impl FitMode {
+    /// Number of document pages turned per `J`/`K`/page step in this mode.
+    pub fn page_step(self) -> usize {
+        match self {
+            Self::DualPage => 2,
+            Self::FitPage | Self::FitWidth => 1,
+        }
+    }
+}
+
+/// Vertical alignment targets for `H` / `M` / `L`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Top,
+    Middle,
+    Bottom,
+}
+
+/// Active inline Zathura bottom command bar mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CmdMode {
+    Search,
+    Goto,
+}
+
+/// Active tab inside the collapsible left reader drawer (`Tab`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DrawerTab {
+    #[default]
+    Outline,
+    Pages,
+    Refs,
+}
+
+/// Actions emitted by the Zathura keyboard state machine.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ReaderAction {
+    Scroll { dx: f32, dy: f32 },
+    HalfPage(i32),
+    PageStepScroll(i32),
+    AlignPage(Align),
+    NextPage(usize),
+    PrevPage(usize),
+    GotoFirstPage,
+    GotoLastPage,
+    /// 0-based index into the document's `document_pages`.
+    GotoPage(usize),
+    SetFit(FitMode),
+    ToggleDualPage,
+    ZoomBy(f32),
+    ResetZoom,
+    OpenSearch,
+    OpenGoto,
+    SearchStep(i32),
+    JumpBack,
+    JumpForward,
+    ToggleDrawer,
+    Escape,
+}
+
+/// Two-key (`gg`) and numeric count prefix (`12G`, `5j`) state machine for Zathura navigation.
+#[derive(Clone, Debug, Default)]
+pub struct ReaderKeys {
+    pending_count: Option<u32>,
+    pending_g: bool,
+}
+
+impl ReaderKeys {
+    pub fn clear(&mut self) {
+        self.pending_count = None;
+        self.pending_g = false;
+    }
+
+    pub fn status(&self) -> Option<String> {
+        match (self.pending_count, self.pending_g) {
+            (Some(n), true) => Some(format!("{n}g")),
+            (Some(n), false) => Some(n.to_string()),
+            (None, true) => Some("g".to_string()),
+            (None, false) => None,
+        }
+    }
+
+    /// Interpret a keystroke when the board has focus on a document page.
+    /// Returns `None` when the key should be ignored or left to standard handlers.
+    pub fn handle_key(&mut self, key: &str, shift: bool, ctrl: bool, alt: bool, cmd: bool) -> Option<ReaderAction> {
+        if ctrl || alt || cmd {
+            self.clear();
+            return None;
+        }
+        // Escape cancels pending chords first; otherwise signals closing reader UI.
+        if key == "escape" && !shift {
+            if self.pending_g || self.pending_count.is_some() {
+                self.clear();
+                return None;
+            }
+            return Some(ReaderAction::Escape);
+        }
+        // Numeric count prefix: 1..=9 start a count; 0 continues one (otherwise ResetZoom).
+        if !shift && key.len() == 1 {
+            let b = key.as_bytes()[0];
+            if b.is_ascii_digit() && (b != b'0' || self.pending_count.is_some()) {
+                let digit = (b - b'0') as u32;
+                let next = self.pending_count.unwrap_or(0).saturating_mul(10).saturating_add(digit).min(9999);
+                self.pending_count = Some(next);
+                self.pending_g = false;
+                return None;
+            }
+        }
+        let count = self.pending_count.take().unwrap_or(1).max(1) as usize;
+        let was_g = std::mem::take(&mut self.pending_g);
+
+        // Second key of `gg`.
+        if was_g && key == "g" && !shift {
+            return Some(if count > 1 { ReaderAction::GotoPage(count - 1) } else { ReaderAction::GotoFirstPage });
+        }
+
+        let action = match (key, shift) {
+            ("j", false) | ("down", false) => ReaderAction::Scroll { dx: 0.0, dy: 72.0 * count as f32 },
+            ("k", false) | ("up", false) => ReaderAction::Scroll { dx: 0.0, dy: -72.0 * count as f32 },
+            ("h", false) | ("left", false) => ReaderAction::Scroll { dx: -72.0 * count as f32, dy: 0.0 },
+            ("l", false) | ("right", false) => ReaderAction::Scroll { dx: 72.0 * count as f32, dy: 0.0 },
+            ("d", false) => ReaderAction::HalfPage(count as i32),
+            ("u", false) => ReaderAction::HalfPage(-(count as i32)),
+            ("space", false) => ReaderAction::PageStepScroll(1),
+            ("space", true) => ReaderAction::PageStepScroll(-1),
+            ("h", true) => ReaderAction::AlignPage(Align::Top),
+            ("m", true) => ReaderAction::AlignPage(Align::Middle),
+            ("l", true) => ReaderAction::AlignPage(Align::Bottom),
+            ("j", true) | ("]", false) | ("pagedown", false) => ReaderAction::NextPage(count),
+            ("k", true) | ("[", false) | ("pageup", false) => ReaderAction::PrevPage(count),
+            ("g", false) => {
+                // Keep count for `<count>gg` if the user typed digits first.
+                if count > 1 {
+                    self.pending_count = Some(count as u32);
+                }
+                self.pending_g = true;
+                return None;
+            }
+            ("g", true) => {
+                if count > 1 {
+                    ReaderAction::GotoPage(count - 1)
+                } else {
+                    ReaderAction::GotoLastPage
+                }
+            }
+            ("a", false) => ReaderAction::SetFit(FitMode::FitPage),
+            ("s", false) => ReaderAction::SetFit(FitMode::FitWidth),
+            ("d", true) => ReaderAction::ToggleDualPage,
+            ("+", _) | ("=", false) => ReaderAction::ZoomBy(READER_ZOOM_STEP.powi(count.min(10) as i32)),
+            ("-", false) => ReaderAction::ZoomBy((1.0 / READER_ZOOM_STEP).powi(count.min(10) as i32)),
+            ("0", false) => ReaderAction::ResetZoom,
+            ("/", false) => ReaderAction::OpenSearch,
+            (":", _) | (";", true) => ReaderAction::OpenGoto,
+            ("n", false) => ReaderAction::SearchStep(count as i32),
+            ("n", true) => ReaderAction::SearchStep(-(count as i32)),
+            ("o", false) => ReaderAction::JumpBack,
+            ("o", true) => ReaderAction::JumpForward,
+            ("tab", false) => ReaderAction::ToggleDrawer,
+            _ => return None,
+        };
+        Some(action)
+    }
+}
+
+/// Parse a `:page` jump command (e.g. `":12"`, `"12"`, `"p.3"`). Returns a 0-based index into `0..total`.
+pub fn parse_goto(input: &str, total: usize) -> Option<usize> {
+    if total == 0 {
+        return None;
+    }
+    let trimmed = input.trim().trim_start_matches(':').trim();
+    let trimmed = trimmed
+        .strip_prefix("p.")
+        .or_else(|| trimmed.strip_prefix("P."))
+        .or_else(|| trimmed.strip_prefix('p'))
+        .or_else(|| trimmed.strip_prefix('P'))
+        .unwrap_or(trimmed)
+        .trim();
+    let num: usize = trimmed.parse().ok()?;
+    if num == 0 {
+        return Some(0);
+    }
+    Some((num - 1).min(total - 1))
+}
+
+/// Combined board-space bounds for a primary page and optional companion page (in `DualPage` mode).
+pub fn spread_bounds(primary: (f64, f64), companion: Option<(f64, f64)>, mode: FitMode) -> SpreadBounds {
+    let (pw, ph) = (primary.0.max(1.0), primary.1.max(1.0));
+    match (mode, companion) {
+        (FitMode::DualPage, Some((cw, ch))) => SpreadBounds { x0: 0.0, y0: 0.0, x1: pw + f64::from(DUAL_GUTTER) + cw.max(1.0), y1: ph.max(ch.max(1.0)) },
+        _ => SpreadBounds { x0: 0.0, y0: 0.0, x1: pw, y1: ph },
+    }
+}
+
+/// Compute the camera `ReaderView` for a document page (or dual-page spread) under `mode`.
+pub fn reader_fit_view(size: (f32, f32), insets: [f32; 4], primary: (f64, f64), companion: Option<(f64, f64)>, mode: FitMode) -> ReaderView {
+    let [left, top, right, bottom] = insets;
+    let free_w = (size.0 - left - right - PAGE_MARGIN * 2.0).max(1.0);
+    let free_h = (size.1 - top - bottom - PAGE_MARGIN * 2.0).max(1.0);
+    let b = spread_bounds(primary, companion, mode);
+    let bw = (b.x1 - b.x0) as f32;
+    let bh = (b.y1 - b.y0) as f32;
+    match mode {
+        FitMode::FitWidth => {
+            let k = (free_w / bw.max(1.0)).clamp(READER_MIN_ZOOM, READER_MAX_ZOOM);
+            let x = b.x0 as f32 - (left + PAGE_MARGIN + (free_w - bw * k) / 2.0) / k;
+            let y = b.y0 as f32 - (top + PAGE_MARGIN) / k;
+            ReaderView { k, x, y }
+        }
+        FitMode::FitPage | FitMode::DualPage => {
+            let k = (free_w / bw.max(1.0)).min(free_h / bh.max(1.0)).clamp(READER_MIN_ZOOM, READER_MAX_ZOOM);
+            let x = (b.x0 + b.x1) as f32 / 2.0 - (left + PAGE_MARGIN + free_w / 2.0) / k;
+            let y = (b.y0 + b.y1) as f32 / 2.0 - (top + PAGE_MARGIN + free_h / 2.0) / k;
+            ReaderView { k, x, y }
+        }
+    }
+}
+
+/// Vertically align the camera to top, middle, or bottom of the current spread (`H`/`M`/`L`).
+pub fn align_view(cur: ReaderView, size: (f32, f32), insets: [f32; 4], bounds: &SpreadBounds, align: Align) -> ReaderView {
+    let [_, top, _, bottom] = insets;
+    let free_h = (size.1 - top - bottom).max(1.0);
+    let y = match align {
+        Align::Top => bounds.y0 as f32 - (top + PAGE_MARGIN) / cur.k,
+        Align::Middle => (bounds.y0 + bounds.y1) as f32 / 2.0 - (top + free_h / 2.0) / cur.k,
+        Align::Bottom => bounds.y1 as f32 - (size.1 - bottom - PAGE_MARGIN) / cur.k,
+    };
+    ReaderView { y, ..cur }
+}
+
+/// One search match inside a document page, with exact board-space highlight rectangles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SearchHit {
+    /// Board index inside `meeting.boards()`.
+    pub board_idx: usize,
+    /// 0-based index within the document's `document_pages`.
+    pub doc_page: usize,
+    /// Board node id of the matching `Region`.
+    pub node_id: String,
+    /// One or more board-space `[x, y, w, h]` highlight boxes.
+    pub rects: Vec<[f32; 4]>,
+    /// Short surrounding text snippet for display.
+    pub snippet: String,
+}
+
+impl SearchHit {
+    /// Combined bounding box of all rectangles in this hit.
+    pub fn union_rect(&self) -> Option<[f32; 4]> {
+        let mut iter = self.rects.iter().copied();
+        let first = iter.next()?;
+        let (mut x0, mut y0, mut x1, mut y1) = (first[0], first[1], first[0] + first[2], first[1] + first[3]);
+        for r in iter {
+            x0 = x0.min(r[0]);
+            y0 = y0.min(r[1]);
+            x1 = x1.max(r[0] + r[2]);
+            y1 = y1.max(r[1] + r[3]);
+        }
+        Some([x0, y0, (x1 - x0).max(1.0), (y1 - y0).max(1.0)])
+    }
+}
+
+/// Normalize text for forgiving search: collapse whitespace and lowercase, returning the folded string.
+fn fold_query(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut last_space = true;
+    for ch in s.chars() {
+        if ch.is_whitespace() {
+            if !last_space {
+                out.push(' ');
+                last_space = true;
+            }
+        } else {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+            last_space = false;
+        }
+    }
+    if out.ends_with(' ') {
+        out.pop();
+    }
+    out
+}
+
+/// Character span entry mapping a folded character back to its board-space rectangle on a line.
+struct FoldChar {
+    ch: char,
+    row_idx: usize,
+    angle: f64,
+    x0: f64,
+    x1: f64,
+    y: f64,
+    h: f64,
+}
+
+fn char_weight(c: char) -> f64 {
+    if "iljtfI.,;:'!|()[]".contains(c) {
+        0.6
+    } else if "mwMW".contains(c) {
+        1.4
+    } else if !c.is_ascii() {
+        1.9
+    } else {
+        1.0
+    }
+}
+
+fn box_for_run(x0: f64, x1: f64, y: f64, h: f64, angle: f64) -> [f32; 4] {
+    if angle.abs() < 1e-6 {
+        return [x0 as f32, y as f32, (x1 - x0).max(1.0) as f32, h.max(1.0) as f32];
+    }
+    let pts = [rotate_point([x0, y], angle), rotate_point([x1, y], angle), rotate_point([x1, y + h], angle), rotate_point([x0, y + h], angle)];
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (pts[0][0], pts[0][1], pts[0][0], pts[0][1]);
+    for p in &pts[1..] {
+        min_x = min_x.min(p[0]);
+        min_y = min_y.min(p[1]);
+        max_x = max_x.max(p[0]);
+        max_y = max_y.max(p[1]);
+    }
+    [min_x as f32, min_y as f32, (max_x - min_x).max(1.0) as f32, (max_y - min_y).max(1.0) as f32]
+}
+
+fn merge_line_rects(chars: &[FoldChar]) -> Vec<[f32; 4]> {
+    let mut rects = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let row = chars[i].row_idx;
+        let angle = chars[i].angle;
+        let (mut x0, mut x1, y, h) = (chars[i].x0, chars[i].x1, chars[i].y, chars[i].h);
+        i += 1;
+        while i < chars.len() && chars[i].row_idx == row && (chars[i].angle - angle).abs() < 1e-6 {
+            x0 = x0.min(chars[i].x0);
+            x1 = x1.max(chars[i].x1);
+            i += 1;
+        }
+        rects.push(box_for_run(x0, x1, y, h, angle));
+    }
+    rects
+}
+
+fn snippet_around(folded: &[char], start: usize, end: usize) -> String {
+    let pre = start.saturating_sub(18);
+    let post = (end + 26).min(folded.len());
+    let mut s = String::new();
+    if pre > 0 {
+        s.push('…');
+    }
+    for &c in &folded[pre..post] {
+        s.push(c);
+    }
+    if post < folded.len() {
+        s.push('…');
+    }
+    s
+}
+
+/// Find matches inside a region's structured `rows`, returning exact per-line board-space highlight rects.
+fn search_rows(rows: &[RegionRow], query: &[char]) -> Vec<(Vec<[f32; 4]>, String)> {
+    let mut stream: Vec<FoldChar> = Vec::new();
+    let mut last_space = true;
+    for (row_idx, row) in rows.iter().enumerate() {
+        let angle = row.angle.unwrap_or(0.0);
+        if row_idx > 0 && !last_space {
+            // Line boundary behaves like a space unless broken by a trailing hyphen.
+            let hyphen = stream.last().is_some_and(|fc| fc.ch == '-');
+            if hyphen {
+                stream.pop();
+            } else if let Some(prev) = stream.last() {
+                stream.push(FoldChar { ch: ' ', row_idx: prev.row_idx, angle: prev.angle, x0: prev.x1, x1: prev.x1, y: prev.y, h: prev.h });
+                last_space = true;
+            }
+        }
+        for (seg_idx, seg) in row.segs.iter().enumerate() {
+            if seg_idx > 0 && !last_space {
+                let prev_x1 = row.segs[seg_idx - 1].x + row.segs[seg_idx - 1].w;
+                if seg.x - prev_x1 > row.h * 0.15 {
+                    stream.push(FoldChar { ch: ' ', row_idx, angle, x0: prev_x1, x1: seg.x, y: row.y, h: row.h });
+                    last_space = true;
+                }
+            }
+            let raw: Vec<char> = seg.t.chars().collect();
+            let total_w: f64 = raw.iter().map(|c| char_weight(*c)).sum::<f64>().max(1.0);
+            let mut cursor = seg.x;
+            for c in raw {
+                let cw = seg.w * (char_weight(c) / total_w);
+                let x0 = cursor;
+                let x1 = cursor + cw;
+                cursor = x1;
+                if c.is_whitespace() {
+                    if !last_space {
+                        stream.push(FoldChar { ch: ' ', row_idx, angle, x0, x1, y: row.y, h: row.h });
+                        last_space = true;
+                    }
+                } else {
+                    for lc in c.to_lowercase() {
+                        stream.push(FoldChar { ch: lc, row_idx, angle, x0, x1, y: row.y, h: row.h });
+                    }
+                    last_space = false;
+                }
+            }
+        }
+    }
+    if stream.len() < query.len() || query.is_empty() {
+        return Vec::new();
+    }
+    let folded_chars: Vec<char> = stream.iter().map(|fc| fc.ch).collect();
+    let mut hits = Vec::new();
+    let mut i = 0;
+    while i + query.len() <= folded_chars.len() {
+        if folded_chars[i..i + query.len()] == *query {
+            let rects = merge_line_rects(&stream[i..i + query.len()]);
+            let snippet = snippet_around(&folded_chars, i, i + query.len());
+            hits.push((rects, snippet));
+            i += query.len();
+        } else {
+            i += 1;
+        }
+    }
+    hits
+}
+
+/// Full-text search across every page of a document, returning exact highlight boxes and snippets.
+pub fn search_document(boards: &[Graph], doc_pages: &[usize], raw_query: &str) -> Vec<SearchHit> {
+    let folded = fold_query(raw_query);
+    if folded.is_empty() {
+        return Vec::new();
+    }
+    let query: Vec<char> = folded.chars().collect();
+    let mut hits = Vec::new();
+    for (doc_page, &board_idx) in doc_pages.iter().enumerate() {
+        let Some(graph) = boards.get(board_idx) else { continue };
+        for node in &graph.nodes {
+            if node.kind != Kind::Region {
+                continue;
+            }
+            let rows = node.rows();
+            if !rows.is_empty() {
+                for (rects, snippet) in search_rows(&rows, &query) {
+                    hits.push(SearchHit { board_idx, doc_page, node_id: node.id.clone(), rects, snippet });
+                }
+                continue;
+            }
+            // Fallback: search plain text / label and highlight the whole region box.
+            let text = node.extra.get("text").and_then(|v| v.as_str()).unwrap_or(&node.label);
+            let node_folded: Vec<char> = fold_query(text).chars().collect();
+            if node_folded.len() < query.len() {
+                continue;
+            }
+            let fallback_rect = node.extra.get("at").and_then(|at| {
+                Some([at.get("x")?.as_f64()? as f32, at.get("y")?.as_f64()? as f32, at.get("w")?.as_f64()?.max(1.0) as f32, at.get("h")?.as_f64()?.max(1.0) as f32])
+            });
+            let Some(rect) = fallback_rect else { continue };
+            let mut i = 0;
+            while i + query.len() <= node_folded.len() {
+                if node_folded[i..i + query.len()] == *query {
+                    hits.push(SearchHit { board_idx, doc_page, node_id: node.id.clone(), rects: vec![rect], snippet: snippet_around(&node_folded, i, i + query.len()) });
+                    i += query.len();
+                } else {
+                    i += 1;
+                }
+            }
+        }
+    }
+    hits
+}
+
+/// One entry in the document's Outline tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocOutlineItem {
+    pub title: String,
+    pub doc_page: usize,
+    pub board_idx: usize,
+    pub level: u8,
+}
+
+fn is_section_heading(text: &str) -> bool {
+    let t = text.trim();
+    if t.is_empty() {
+        return false;
+    }
+    if let Some(rest) = t.strip_prefix('§') {
+        let mut chars = rest.chars();
+        if chars.next().is_some_and(|c| c.is_ascii_digit()) {
+            let after_num = rest.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+            return after_num.starts_with(char::is_whitespace) && !after_num.trim().is_empty();
+        }
+    }
+    if t.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+        let num = t.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+        let prefix = &t[..t.len() - num.len()];
+        let dots = prefix.chars().filter(|&c| c == '.').count();
+        if dots <= 3 && prefix.bytes().any(|b| b.is_ascii_digit()) && num.starts_with(char::is_whitespace) {
+            if let Some(first) = num.trim_start().chars().next() {
+                if first.is_ascii_uppercase() || ('\u{4e00}'..='\u{9fff}').contains(&first) {
+                    return true;
+                }
+            }
+        }
+    }
+    const NAMES: &[&str] = &[
+        "Abstract", "Introduction", "Related Work", "Method", "Methodology",
+        "Experiment", "Experiments", "Result", "Results", "Discussion",
+        "Conclusion", "Conclusions", "Appendix", "References", "Bibliography",
+        "摘要", "引言", "相关工作", "方法", "实验", "结果", "讨论", "结论", "附录", "参考文献",
+    ];
+    NAMES.iter().any(|&name| {
+        if let Some(rest) = t.strip_prefix(name) {
+            rest.is_empty() || rest.starts_with(|c: char| c.is_whitespace() || c == ':' || c == '：')
+        } else {
+            false
+        }
+    })
+}
+
+/// Extract trailing `（§1.2）` section marker emitted by `pdf.rs` outline generation.
+fn split_outline_sec_num(s: &str) -> (&str, Option<&str>) {
+    if let Some(inner) = s.strip_suffix('）') {
+        if let Some((head, num)) = inner.rsplit_once("（§") {
+            if !num.is_empty() {
+                return (head, Some(num));
+            }
+        }
+    }
+    (s, None)
+}
+
+/// Normalize heading text for matching paper-outline items to their page regions.
+fn norm_heading(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
+}
+
+/// Extract a navigable table of contents from the paper outline topic and heading-like regions across pages.
+pub fn extract_outline(boards: &[Graph], doc_pages: &[usize]) -> Vec<DocOutlineItem> {
+    let mut items = Vec::new();
+    let mut seen = HashSet::new();
+
+    // Index heading-like regions across all document pages so outline items can resolve to their exact page.
+    let mut region_headings: Vec<(usize, usize, String, String, u8)> = Vec::new();
+    for (doc_page, &board_idx) in doc_pages.iter().enumerate() {
+        let Some(graph) = boards.get(board_idx) else { continue };
+        for node in &graph.nodes {
+            if node.kind != Kind::Region {
+                continue;
+            }
+            let text = node.label.trim();
+            if text.is_empty() || text.chars().count() > 72 {
+                continue;
+            }
+            if is_section_heading(text) {
+                let dots = text.split_whitespace().next().map_or(0, |tok| tok.chars().filter(|&c| c == '.').count());
+                let level = (dots.min(2)) as u8;
+                region_headings.push((doc_page, board_idx, text.to_string(), norm_heading(text), level));
+            }
+        }
+    }
+
+    // Prefer the structured paper outline topic created by pdf.rs when present.
+    if let Some(&first_idx) = doc_pages.first() {
+        if let Some(first) = boards.get(first_idx) {
+            if let Some(topic) = first.nodes.iter().find(|n| n.kind == Kind::Topic && (n.label == "Paper outline" || n.label == "论文结构")) {
+                for child in first.nodes.iter().filter(|n| n.parent.as_deref() == Some(topic.id.as_str())) {
+                    let clean = child.label.trim().to_string();
+                    if clean.is_empty() {
+                        continue;
+                    }
+                    let (head, sec_num) = split_outline_sec_num(&clean);
+                    let level = sec_num.map_or(0, |n| n.chars().filter(|&c| c == '.').count().min(2) as u8);
+                    let needle = norm_heading(head);
+                    let target = region_headings
+                        .iter()
+                        .find(|(_, _, title, norm, _)| {
+                            (sec_num.is_some_and(|n| title.starts_with(&format!("§{n}")) || title.starts_with(&format!("{n} ")) || title.starts_with(&format!("{n}."))))
+                                || (!needle.is_empty() && (norm.contains(&needle) || needle.contains(norm.as_str())))
+                        })
+                        .map(|(dp, bi, _, _, _)| (*dp, *bi))
+                        .unwrap_or((0, first_idx));
+                    if seen.insert((target.0, needle.clone())) {
+                        items.push(DocOutlineItem { title: clean, doc_page: target.0, board_idx: target.1, level });
+                    }
+                }
+            }
+        }
+    }
+
+    // Add any detected section headings that weren't already covered by the paper outline topic.
+    for (doc_page, board_idx, title, norm, level) in region_headings {
+        if seen.insert((doc_page, norm)) {
+            items.push(DocOutlineItem { title, doc_page, board_idx, level });
+        }
+    }
+
+    items.sort_by_key(|item| (item.doc_page, item.board_idx));
+    items
+}
+
+/// Summary row for a page in the Pages tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocPageInfo {
+    pub doc_page: usize,
+    pub board_idx: usize,
+    pub pdf_page_no: Option<u32>,
+    pub region_count: usize,
+    pub mark_count: usize,
+    pub annotation_count: usize,
+    pub title_hint: Option<String>,
+}
+
+/// Build compact per-page summaries for the reader's Pages tab.
+pub fn page_summaries(boards: &[Graph], doc_pages: &[usize]) -> Vec<DocPageInfo> {
+    doc_pages
+        .iter()
+        .enumerate()
+        .filter_map(|(doc_page, &board_idx)| {
+            let graph = boards.get(board_idx)?;
+            let pdf_page_no = graph.extra.get("underlay").and_then(|u| u.get("no")).and_then(|v| v.as_u64()).map(|n| n as u32);
+            let mut region_count = 0;
+            let mut mark_count = 0;
+            let mut title_hint = None;
+            for node in &graph.nodes {
+                mark_count += node.marks.len();
+                if node.kind == Kind::Region {
+                    region_count += 1;
+                    if title_hint.is_none() {
+                        let t = node.label.trim();
+                        if !t.is_empty() && is_section_heading(t) {
+                            title_hint = Some(t.chars().take(36).collect());
+                        }
+                    }
+                }
+            }
+            let annotation_count = graph.annotations().len();
+            Some(DocPageInfo { doc_page, board_idx, pdf_page_no, region_count, mark_count, annotation_count, title_hint })
+        })
+        .collect()
+}
+
+/// Numbered bibliography entry extracted from `extra["references"]`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefEntry {
+    pub number: u32,
+    pub text: String,
+}
+
+/// Extract numbered references stored by `pdf.rs` on the document's pages.
+pub fn extract_references(boards: &[Graph], doc_pages: &[usize]) -> Vec<RefEntry> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for &board_idx in doc_pages {
+        let Some(arr) = boards.get(board_idx).and_then(|g| g.extra.get("references")).and_then(|v| v.as_array()) else { continue };
+        for item in arr {
+            let Some(pair) = item.as_array() else { continue };
+            let (Some(n), Some(text)) = (pair.first().and_then(|v| v.as_u64()), pair.get(1).and_then(|v| v.as_str())) else { continue };
+            let num = n as u32;
+            if seen.insert(num) {
+                out.push(RefEntry { number: num, text: text.to_string() });
+            }
+        }
+    }
+    out.sort_by_key(|r| r.number);
+    out
+}
+
+/// A resolved citation or figure/table cross-reference inside a selected region.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CrossRef {
+    Citation { number: u32, text: String },
+    Target { label: String, doc_page: usize, board_idx: usize, node_id: String },
+}
+
+/// Extract bracketed citation group contents like `"12"`, `"1, 3"`, `"2-4"`.
+fn bracket_citations(text: &str) -> Vec<u32> {
+    let mut nums = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('[') {
+        rest = &rest[open + 1..];
+        let Some(close) = rest.find(']') else { break };
+        let inner = &rest[..close];
+        rest = &rest[close + 1..];
+        if inner.is_empty() || !inner.chars().all(|c| c.is_ascii_digit() || c == ',' || c == '-' || c == '–' || c.is_whitespace()) {
+            continue;
+        }
+        for part in inner.split(',') {
+            let p = part.trim();
+            if let Some((a, b)) = p.split_once('-').or_else(|| p.split_once('–')) {
+                if let (Ok(lo), Ok(hi)) = (a.trim().parse::<u32>(), b.trim().parse::<u32>()) {
+                    if lo <= hi && hi - lo <= 10 && hi <= 999 {
+                        nums.extend(lo..=hi);
+                    }
+                }
+            } else if let Ok(n) = p.parse::<u32>() {
+                if n <= 999 {
+                    nums.push(n);
+                }
+            }
+        }
+    }
+    nums
+}
+
+/// Extract `(is_table, number_str)` mentions like `Figure 3`, `Fig. 2`, `Table 1`, `图 3`, `表 1`.
+fn figure_table_mentions(text: &str) -> Vec<(bool, String)> {
+    const PREFIXES: &[(&str, bool, bool)] = &[
+        ("figure", false, true),
+        ("fig.", false, true),
+        ("fig", false, true),
+        ("table", true, true),
+        ("tab.", true, true),
+        ("tab", true, true),
+        ("图", false, false),
+        ("表", true, false),
+    ];
+    let mut out = Vec::new();
+    let bytes = text.as_bytes();
+    for (idx, _) in text.char_indices() {
+        let slice = &text[idx..];
+        let lower = slice.to_lowercase();
+        for &(pat, is_table, ascii_word) in PREFIXES {
+            if !lower.starts_with(pat) {
+                continue;
+            }
+            if ascii_word && idx > 0 && bytes[idx - 1].is_ascii_alphanumeric() {
+                continue;
+            }
+            let after = &slice[pat.len()..];
+            if ascii_word && !after.starts_with(char::is_whitespace) && !pat.ends_with('.') {
+                continue;
+            }
+            let digits: String = after.trim_start().chars().take_while(|c| c.is_ascii_digit()).collect();
+            if !digits.is_empty() && digits.len() <= 3 {
+                out.push((is_table, digits));
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Parse numeric citations (`[12]`, `[1, 3]`, `[2-4]`) and figure/table mentions (`Figure 3`, `Fig. 2`, `Table 1`, `图 3`, `表 1`).
+pub fn find_citations(text: &str, refs: &[RefEntry], boards: &[Graph], doc_pages: &[usize]) -> Vec<CrossRef> {
+    let mut out = Vec::new();
+    let mut seen_refs = HashSet::new();
+    for n in bracket_citations(text) {
+        if seen_refs.insert(n) {
+            if let Some(entry) = refs.iter().find(|r| r.number == n) {
+                out.push(CrossRef::Citation { number: n, text: entry.text.clone() });
+            }
+        }
+    }
+
+    let mut seen_targets = HashSet::new();
+    for (is_table, num) in figure_table_mentions(text) {
+        let key = (is_table, num.clone());
+        if !seen_targets.insert(key) {
+            continue;
+        }
+        let found = doc_pages.iter().enumerate().find_map(|(doc_page, &board_idx)| {
+            let graph = boards.get(board_idx)?;
+            graph.nodes.iter().find(|n| {
+                if n.kind != Kind::Region {
+                    return false;
+                }
+                let lbl = n.label.trim().to_lowercase();
+                if is_table {
+                    (lbl.starts_with("table") || lbl.starts_with("tab.") || lbl.starts_with('表')) && contains_word_num(&lbl, &num)
+                } else {
+                    (lbl.starts_with("figure") || lbl.starts_with("fig.") || lbl.starts_with("fig ") || lbl.starts_with('图')) && contains_word_num(&lbl, &num)
+                }
+            }).map(|n| (doc_page, board_idx, n.id.clone(), n.label.clone()))
+        });
+        if let Some((doc_page, board_idx, node_id, label)) = found {
+            out.push(CrossRef::Target { label, doc_page, board_idx, node_id });
+        }
+    }
+    out
+}
+
+fn contains_word_num(haystack: &str, num: &str) -> bool {
+    let bytes = haystack.as_bytes();
+    let nb = num.as_bytes();
+    let mut i = 0;
+    while i + nb.len() <= bytes.len() {
+        if &bytes[i..i + nb.len()] == nb {
+            let before_ok = i == 0 || !bytes[i - 1].is_ascii_digit();
+            let after_ok = i + nb.len() == bytes.len() || !bytes[i + nb.len()].is_ascii_digit();
+            if before_ok && after_ok {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Bounded Vim-style jump list for `o` (back) and `O` (forward).
+#[derive(Clone, Debug, Default)]
+pub struct JumpStack {
+    back: Vec<(usize, Option<ReaderView>)>,
+    forward: Vec<(usize, Option<ReaderView>)>,
+}
+
+impl JumpStack {
+    pub fn push(&mut self, board_idx: usize, view: Option<ReaderView>) {
+        if self.back.last().is_some_and(|(p, v)| *p == board_idx && same_view(*v, view)) {
+            return;
+        }
+        self.back.push((board_idx, view));
+        if self.back.len() > MAX_JUMPS {
+            self.back.remove(0);
+        }
+        self.forward.clear();
+    }
+
+    pub fn back(&mut self, cur_board: usize, cur_view: Option<ReaderView>) -> Option<(usize, Option<ReaderView>)> {
+        let dest = self.back.pop()?;
+        self.forward.push((cur_board, cur_view));
+        if self.forward.len() > MAX_JUMPS {
+            self.forward.remove(0);
+        }
+        Some(dest)
+    }
+
+    pub fn forward(&mut self, cur_board: usize, cur_view: Option<ReaderView>) -> Option<(usize, Option<ReaderView>)> {
+        let dest = self.forward.pop()?;
+        self.back.push((cur_board, cur_view));
+        if self.back.len() > MAX_JUMPS {
+            self.back.remove(0);
+        }
+        Some(dest)
+    }
+
+    pub fn can_back(&self) -> bool {
+        !self.back.is_empty()
+    }
+
+    pub fn can_forward(&self) -> bool {
+        !self.forward.is_empty()
+    }
+}
+
+fn same_view(a: Option<ReaderView>, b: Option<ReaderView>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => (a.k - b.k).abs() < 0.01 && (a.x - b.x).abs() < 8.0 && (a.y - b.y).abs() < 8.0,
+        _ => false,
+    }
+}
+
+/// Complete live state of the Zathura-inspired Document & Paper Reader.
+#[derive(Clone, Debug, Default)]
+pub struct ReaderState {
+    pub doc_id: Option<String>,
+    pub mode: FitMode,
+    pub drawer_open: bool,
+    pub drawer_tab: DrawerTab,
+    pub cmd: Option<CmdMode>,
+    pub query: String,
+    pub hits: Vec<SearchHit>,
+    pub active_hit: usize,
+    pub jumps: JumpStack,
+    pub keys: ReaderKeys,
+    pub cite_open: bool,
+}
+
+impl ReaderState {
+    /// Keep search/jump state scoped to the active document; resets cleanly on switching documents.
+    pub fn sync_doc(&mut self, doc_id: Option<&str>) {
+        if self.doc_id.as_deref() == doc_id {
+            return;
+        }
+        self.doc_id = doc_id.map(str::to_string);
+        self.cmd = None;
+        self.query.clear();
+        self.hits.clear();
+        self.active_hit = 0;
+        self.jumps = JumpStack::default();
+        self.keys.clear();
+        self.cite_open = false;
+        if doc_id.is_none() {
+            self.drawer_open = false;
+        }
+    }
+
+    /// Re-run search across the active document and select the first hit (preferring hits on `cur_doc_page` or later).
+    pub fn set_search(&mut self, query: &str, boards: &[Graph], doc_pages: &[usize], cur_doc_page: usize) {
+        self.query = query.to_string();
+        self.hits = search_document(boards, doc_pages, query);
+        self.active_hit = self.hits.iter().position(|h| h.doc_page >= cur_doc_page).unwrap_or(0);
+    }
+
+    pub fn clear_search(&mut self) {
+        self.query.clear();
+        self.hits.clear();
+        self.active_hit = 0;
+    }
+
+    /// Step to the next (`delta > 0`) or previous (`delta < 0`) search hit, wrapping around.
+    pub fn step_hit(&mut self, delta: i32) -> Option<&SearchHit> {
+        let len = self.hits.len();
+        if len == 0 {
+            return None;
+        }
+        let next = (self.active_hit as isize + delta as isize).rem_euclid(len as isize) as usize;
+        self.active_hit = next;
+        self.hits.get(next)
+    }
+
+    pub fn active(&self) -> Option<&SearchHit> {
+        self.hits.get(self.active_hit)
+    }
+
+    /// All search hit indices belonging to `board_idx` (for painting translucent/active highlight rects).
+    pub fn hits_on_board(&self, board_idx: usize) -> Vec<(usize, bool, &[f32; 4])> {
+        let mut out = Vec::new();
+        for (i, hit) in self.hits.iter().enumerate() {
+            if hit.board_idx != board_idx {
+                continue;
+            }
+            let active = i == self.active_hit;
+            for rect in &hit.rects {
+                out.push((i, active, rect));
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alcyo_board::graph::{Node, NodeData, Ordered};
+    use alcyo_board::spans::Seg;
+    use serde_json::{json, Map};
+
+    fn region_node(id: &str, label: &str, text: Option<&str>, at: [i64; 4], rows: Option<Vec<RegionRow>>) -> Node {
+        let mut extra = Map::new();
+        extra.insert("at".into(), json!({ "x": at[0], "y": at[1], "w": at[2], "h": at[3] }));
+        if let Some(t) = text {
+            extra.insert("text".into(), json!(t));
+        }
+        if let Some(r) = rows {
+            extra.insert("rows".into(), json!(r));
+        }
+        Ordered::new(NodeData { id: id.into(), label: label.into(), aliases: vec![], kind: Kind::Region, parent: None, group: None, marks: vec![], icon: None, ink: "ink".into(), extra })
+    }
+
+    fn doc_page(no: u32, nodes: Vec<Node>) -> Graph {
+        let mut g = Graph::default();
+        g.extra.insert("underlay".into(), json!({ "w": 900, "h": 1200, "no": no }));
+        g.nodes = nodes;
+        g
+    }
+
+    #[test]
+    fn zathura_key_chords_and_counts() {
+        let mut rk = ReaderKeys::default();
+        assert_eq!(rk.handle_key("g", false, false, false, false), None);
+        assert_eq!(rk.status().as_deref(), Some("g"));
+        assert_eq!(rk.handle_key("g", false, false, false, false), Some(ReaderAction::GotoFirstPage));
+
+        assert_eq!(rk.handle_key("1", false, false, false, false), None);
+        assert_eq!(rk.handle_key("2", false, false, false, false), None);
+        assert_eq!(rk.status().as_deref(), Some("12"));
+        assert_eq!(rk.handle_key("g", true, false, false, false), Some(ReaderAction::GotoPage(11)));
+
+        assert_eq!(rk.handle_key("5", false, false, false, false), None);
+        assert_eq!(rk.handle_key("j", false, false, false, false), Some(ReaderAction::Scroll { dx: 0.0, dy: 360.0 }));
+
+        assert_eq!(rk.handle_key("d", false, false, false, false), Some(ReaderAction::HalfPage(1)));
+        assert_eq!(rk.handle_key("u", false, false, false, false), Some(ReaderAction::HalfPage(-1)));
+        assert_eq!(rk.handle_key("h", true, false, false, false), Some(ReaderAction::AlignPage(Align::Top)));
+        assert_eq!(rk.handle_key("m", true, false, false, false), Some(ReaderAction::AlignPage(Align::Middle)));
+        assert_eq!(rk.handle_key("l", true, false, false, false), Some(ReaderAction::AlignPage(Align::Bottom)));
+        assert_eq!(rk.handle_key("a", false, false, false, false), Some(ReaderAction::SetFit(FitMode::FitPage)));
+        assert_eq!(rk.handle_key("s", false, false, false, false), Some(ReaderAction::SetFit(FitMode::FitWidth)));
+        assert_eq!(rk.handle_key("d", true, false, false, false), Some(ReaderAction::ToggleDualPage));
+        assert_eq!(rk.handle_key("tab", false, false, false, false), Some(ReaderAction::ToggleDrawer));
+        assert_eq!(rk.handle_key("/", false, false, false, false), Some(ReaderAction::OpenSearch));
+        assert_eq!(rk.handle_key(":", true, false, false, false), Some(ReaderAction::OpenGoto));
+        assert_eq!(rk.handle_key("n", false, false, false, false), Some(ReaderAction::SearchStep(1)));
+        assert_eq!(rk.handle_key("n", true, false, false, false), Some(ReaderAction::SearchStep(-1)));
+        assert_eq!(rk.handle_key("o", false, false, false, false), Some(ReaderAction::JumpBack));
+        assert_eq!(rk.handle_key("o", true, false, false, false), Some(ReaderAction::JumpForward));
+        assert_eq!(rk.handle_key("0", false, false, false, false), Some(ReaderAction::ResetZoom));
+        assert_eq!(rk.handle_key("escape", false, false, false, false), Some(ReaderAction::Escape));
+        // Ctrl modifiers fall through cleanly.
+        assert_eq!(rk.handle_key("j", false, true, false, false), None);
+        // Escape clears pending chord before bubbling.
+        assert_eq!(rk.handle_key("g", false, false, false, false), None);
+        assert_eq!(rk.handle_key("escape", false, false, false, false), None);
+        assert_eq!(rk.status(), None);
+    }
+
+    #[test]
+    fn parse_goto_accepts_colon_and_p_prefix() {
+        assert_eq!(parse_goto(":1", 10), Some(0));
+        assert_eq!(parse_goto("5", 10), Some(4));
+        assert_eq!(parse_goto("p.3", 10), Some(2));
+        assert_eq!(parse_goto("99", 10), Some(9));
+        assert_eq!(parse_goto("0", 10), Some(0));
+        assert_eq!(parse_goto("abc", 10), None);
+        assert_eq!(parse_goto("1", 0), None);
+    }
+
+    #[test]
+    fn fit_mode_and_dual_page_geometry() {
+        let p1 = (900.0, 1200.0);
+        let p2 = (900.0, 1200.0);
+        let fit_w = reader_fit_view((1000.0, 700.0), [0.0; 4], p1, None, FitMode::FitWidth);
+        let fit_p = reader_fit_view((1000.0, 700.0), [0.0; 4], p1, None, FitMode::FitPage);
+        assert!(fit_w.k > fit_p.k, "FitWidth fills horizontal room larger than FitPage");
+        assert!(fit_w.y < 0.0, "FitWidth starts near top of page");
+
+        let dual = spread_bounds(p1, Some(p2), FitMode::DualPage);
+        assert_eq!(dual.x1, 1800.0 + f64::from(DUAL_GUTTER));
+        assert_eq!(dual.y1, 1200.0);
+
+        let dual_view = reader_fit_view((1000.0, 700.0), [0.0; 4], p1, Some(p2), FitMode::DualPage);
+        assert!(dual_view.k < fit_p.k);
+
+        let aligned_top = align_view(fit_w, (1000.0, 700.0), [0.0; 4], &SpreadBounds { x0: 0.0, y0: 0.0, x1: 900.0, y1: 1200.0 }, Align::Top);
+        let aligned_bot = align_view(fit_w, (1000.0, 700.0), [0.0; 4], &SpreadBounds { x0: 0.0, y0: 0.0, x1: 900.0, y1: 1200.0 }, Align::Bottom);
+        assert!(aligned_bot.y > aligned_top.y);
+    }
+
+    #[test]
+    fn search_finds_latin_and_cjk_with_exact_rects() {
+        let rows_p1 = vec![
+            RegionRow { y: 100.0, h: 16.0, segs: vec![Seg { t: "Attention is all you".into(), x: 50.0, w: 200.0 }], angle: None },
+            RegionRow { y: 120.0, h: 16.0, segs: vec![Seg { t: "need for Transformers.".into(), x: 50.0, w: 200.0 }], angle: None },
+        ];
+        let rows_p2 = vec![RegionRow { y: 200.0, h: 18.0, segs: vec![Seg { t: "本文研究注意力机制。".into(), x: 60.0, w: 220.0 }], angle: None }];
+        let boards = vec![
+            doc_page(1, vec![region_node("n1", "Attention", None, [50, 100, 200, 36], Some(rows_p1))]),
+            doc_page(2, vec![region_node("n2", "摘要", None, [60, 200, 220, 18], Some(rows_p2)), region_node("n3", "Fallback", Some("Transformer architecture"), [10, 300, 180, 24], None)]),
+        ];
+        let hits = search_document(&boards, &[0, 1], "you need");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].board_idx, 0);
+        assert_eq!(hits[0].rects.len(), 2, "cross-line hit produces one rect per line");
+
+        let cjk = search_document(&boards, &[0, 1], "注意力");
+        assert_eq!(cjk.len(), 1);
+        assert_eq!(cjk[0].doc_page, 1);
+        assert!(cjk[0].rects[0][0] > 60.0 && cjk[0].rects[0][2] > 20.0);
+
+        let fb = search_document(&boards, &[0, 1], "transformer");
+        assert_eq!(fb.len(), 2, "matches both rows and fallback plain text");
+    }
+
+    #[test]
+    fn jump_stack_back_forward_and_truncation() {
+        let mut js = JumpStack::default();
+        let v1 = Some(ReaderView { k: 1.0, x: 0.0, y: 0.0 });
+        let v2 = Some(ReaderView { k: 1.2, x: 10.0, y: 20.0 });
+        js.push(0, v1);
+        js.push(0, v1); // duplicate ignored
+        js.push(3, v2);
+        assert_eq!(js.back(5, None), Some((3, v2)));
+        assert_eq!(js.forward(3, v2), Some((5, None)));
+        assert_eq!(js.back(5, None), Some((3, v2)));
+        js.push(7, None); // truncates forward stack
+        assert!(!js.can_forward());
+        assert_eq!(js.back(7, None), Some((7, None)));
+    }
+
+    #[test]
+    fn outline_and_citations_resolve_across_pages() {
+        let mut p1 = doc_page(1, vec![
+            region_node("n1", "1. Introduction", Some("See [1, 2] and Figure 1 for details (图 1, 表 2)."), [40, 40, 300, 30], None),
+            region_node("n2", "Figure 1: Overview", None, [40, 200, 400, 220], None),
+        ]);
+        p1.extra.insert("references".into(), json!([[1, "Vaswani et al. Attention is all you need."], [2, "Devlin et al. BERT."]]));
+        let p2 = doc_page(2, vec![
+            region_node("n3", "2. Method", None, [40, 40, 200, 26], None),
+            region_node("n4", "Table 2: Ablation results", None, [40, 300, 400, 180], None),
+        ]);
+        let boards = vec![p1, p2];
+        let outline = extract_outline(&boards, &[0, 1]);
+        assert!(outline.iter().any(|o| o.title == "1. Introduction" && o.doc_page == 0));
+        assert!(outline.iter().any(|o| o.title == "2. Method" && o.doc_page == 1));
+
+        let refs = extract_references(&boards, &[0, 1]);
+        assert_eq!(refs.len(), 2);
+        let cites = find_citations("See [1, 2] and Figure 1 and Table 2.", &refs, &boards, &[0, 1]);
+        assert_eq!(cites.len(), 4);
+        assert!(matches!(&cites[0], CrossRef::Citation { number: 1, .. }));
+        assert!(matches!(&cites[2], CrossRef::Target { doc_page: 0, node_id, .. } if node_id == "n2"));
+        assert!(matches!(&cites[3], CrossRef::Target { doc_page: 1, node_id, .. } if node_id == "n4"));
+
+        let pages = page_summaries(&boards, &[0, 1]);
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].pdf_page_no, Some(1));
+        assert_eq!(pages[1].title_hint.as_deref(), Some("2. Method"));
+    }
+
+    #[test]
+    fn reader_state_resets_per_doc_and_steps_hits() {
+        let boards = vec![
+            doc_page(1, vec![region_node("n1", "alpha beta alpha", None, [10, 10, 100, 20], None)]),
+            doc_page(2, vec![region_node("n2", "alpha gamma", None, [10, 10, 100, 20], None)]),
+        ];
+        let mut st = ReaderState::default();
+        st.sync_doc(Some("docA"));
+        st.set_search("alpha", &boards, &[0, 1], 1);
+        assert_eq!(st.hits.len(), 3);
+        assert_eq!(st.active().map(|h| h.doc_page), Some(1));
+        assert_eq!(st.step_hit(1).map(|h| h.doc_page), Some(0));
+        assert_eq!(st.step_hit(-1).map(|h| h.doc_page), Some(1));
+        st.sync_doc(Some("docB"));
+        assert!(st.hits.is_empty() && st.query.is_empty());
+    }
+}

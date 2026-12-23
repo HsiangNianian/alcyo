@@ -1404,3 +1404,20 @@ ppl-record-hint = Enregistrez 15 secondes de { $name } lisant une phrase, et Alc
 ppl-role-note = Rôle ou note
 ppl-search = Rechercher des personnes
 ppl-stay-computer-short = Les empreintes vocales restent sur cet ordinateur · { $kb } Ko
+
+# Zathura-inspired document reader
+reader-outline = Plan
+reader-pages = Pages
+reader-refs = Références
+reader-fit-page = Page
+reader-fit-width = Largeur
+reader-dual = Double
+reader-search-placeholder = Chercher dans le document…
+reader-goto-placeholder = Aller à la page…
+reader-no-matches = Aucun résultat
+reader-note-on-page = Note p.{ $n }
+reader-no-outline = Aucun plan détecté
+reader-no-refs = Aucune référence numérotée
+reader-citations = Réf.
+reader-jump-back = Précédent (o)
+reader-jump-forward = Suivant (O)
