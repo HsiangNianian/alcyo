@@ -44,19 +44,33 @@ enum Listening {
     /// The Control Center control's kind, which the app asks WidgetKit to reload when listening starts or stops.
     static let controlKind = "app.alcyo.board.listen"
     private static let key = "listening"
+    private static let heartbeatKey = "listeningHeartbeat"
+    private static let staleAfter: TimeInterval = 180
 
-    /// Whether the app is listening, as it last said: the control's value.
+    /// Whether the app is listening, as it last said: the control's value. Treated as off if the heartbeat is
+    /// stale (e.g. after jetsam or crash without `applicationWillTerminate`).
     static var isOn: Bool {
-        UserDefaults(suiteName: group)?.bool(forKey: key) ?? false
+        guard let defaults = UserDefaults(suiteName: group), defaults.bool(forKey: key) else { return false }
+        let beat = defaults.double(forKey: heartbeatKey)
+        guard beat > 0 else { return false }
+        return Date().timeIntervalSince1970 - beat < staleAfter
     }
 
     static func set(_ on: Bool) {
-        UserDefaults(suiteName: group)?.set(on, forKey: key)
+        let defaults = UserDefaults(suiteName: group)
+        defaults?.set(on, forKey: key)
+        defaults?.set(on ? Date().timeIntervalSince1970 : 0, forKey: heartbeatKey)
         #if ALCYO_APP
         if #available(iOS 18.0, *) {
             ControlCenter.shared.reloadControls(ofKind: controlKind)
         }
         #endif
+    }
+
+    /// Refresh only the heartbeat timestamp while listening stays active, without reloading Control Center.
+    static func touch() {
+        guard let defaults = UserDefaults(suiteName: group), defaults.bool(forKey: key) else { return }
+        defaults.set(Date().timeIntervalSince1970, forKey: heartbeatKey)
     }
 }
 
@@ -71,22 +85,38 @@ enum Command: Int32 {
 
 enum Commands {
     private static let lock = NSLock()
-    private static var waiting: [Command] = []
+    private static var waiting: [(command: Command, at: Date)] = []
+    private static let startExpiresAfter: TimeInterval = 90
 
     static func push(_ command: Command) {
         lock.lock()
-        waiting.append(command)
+        if command == .stop {
+            waiting.removeAll { $0.command == .start }
+        }
+        waiting.append((command, Date()))
         lock.unlock()
     }
 
-    /// The oldest command, or none. A start waits until the app is in front: the microphone cannot be opened from
-    /// the background.
+    /// The oldest runnable command, or none. Expired `.start` commands are dropped, and while the app is not
+    /// active a queued `.start` does not block later pause/resume/stop commands behind it.
     static func take(active: Bool) -> Command? {
         lock.lock()
         defer { lock.unlock() }
-        guard let first = waiting.first else { return nil }
-        if first == .start && !active { return nil }
-        return waiting.removeFirst()
+        let now = Date()
+        waiting.removeAll {
+            if $0.command == .start && now.timeIntervalSince($0.at) > startExpiresAfter {
+                NSLog("Alcyo: dropped expired queued .start command")
+                return true
+            }
+            return false
+        }
+        if active {
+            return waiting.isEmpty ? nil : waiting.removeFirst().command
+        }
+        if let index = waiting.firstIndex(where: { $0.command != .start }) {
+            return waiting.remove(at: index).command
+        }
+        return nil
     }
 }
 #endif

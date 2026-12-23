@@ -766,7 +766,7 @@ impl Workbench {
     /// with the dock whether the transcript panel is out or not (TestFlight 0.36.3). The dock moves only for a side
     /// sheet, and then everything moves with it.
     pub(super) fn ipad_centre(&self, f: &Frame) -> f32 {
-        self.ipad_dock_rect(f).centre().0
+        if matches!(f.mode, Mode::Compact { .. }) { f.w / 2.0 } else { self.ipad_dock_rect(f).centre().0 }
     }
 
     /// The middle of the board as it is seen, across: between the transcript panel and the other edge when it is out
@@ -1321,8 +1321,8 @@ impl Workbench {
             crate::platform::PencilAction::Squeeze => self.form.saved.pencil_squeeze.clone(),
         };
         match choice.as_str() {
-            "undo" => self.step(false, cx),
-            "eraser" => self.rail_toggle_eraser(),
+            "undo" if !self.ink.borrow().stroking() => self.step(false, cx),
+            "eraser" if !self.ink.borrow().stroking() => self.rail_toggle_eraser(),
             "tools" => {
                 if self.ipad.pens.minimised {
                     self.rail_expand();
@@ -1567,10 +1567,19 @@ impl Workbench {
                                 }
                             });
                         }
-                        gpui_kit::TouchPhase::Ended | gpui_kit::TouchPhase::Cancelled => {
+                        gpui_kit::TouchPhase::Ended => {
                             let _ = touch.update(cx, |w, cx| {
                                 if w.ipad.drag.as_ref().is_some_and(|d| d.grab == grab) {
                                     w.ipad_drag_end(window, cx);
+                                }
+                            });
+                        }
+                        gpui_kit::TouchPhase::Cancelled => {
+                            let _ = touch.update(cx, |w, cx| {
+                                if w.ipad.drag.as_ref().is_some_and(|d| d.grab == grab) {
+                                    w.ipad.drag = None;
+                                    w.ipad.lay_from = None;
+                                    cx.notify();
                                 }
                             });
                         }
@@ -1656,12 +1665,26 @@ impl Workbench {
                     }
                 });
                 window.on_mouse_event(move |e: &gpui_kit::TouchDragEvent, phase, window, cx| {
-                    if phase == gpui_kit::DispatchPhase::Capture && matches!(e.phase, gpui_kit::TouchPhase::Ended | gpui_kit::TouchPhase::Cancelled) {
-                        let _ = lifted.update(cx, |w, cx| {
-                            if w.ipad.drag.is_some() {
-                                w.ipad_drag_end(window, cx);
+                    if phase == gpui_kit::DispatchPhase::Capture {
+                        match e.phase {
+                            gpui_kit::TouchPhase::Ended => {
+                                let _ = lifted.update(cx, |w, cx| {
+                                    if w.ipad.drag.is_some() {
+                                        w.ipad_drag_end(window, cx);
+                                    }
+                                });
                             }
-                        });
+                            gpui_kit::TouchPhase::Cancelled => {
+                                let _ = lifted.update(cx, |w, cx| {
+                                    if w.ipad.drag.is_some() {
+                                        w.ipad.drag = None;
+                                        w.ipad.lay_from = None;
+                                        cx.notify();
+                                    }
+                                });
+                            }
+                            _ => {}
+                        }
                     }
                 });
                 let note = |touched: &Rc<Cell<Instant>>, faded: &Rc<Cell<bool>>, window: &mut Window| {
@@ -1710,6 +1733,9 @@ impl Workbench {
         let actions = (!page_open && !compact).then(|| self.ipad_actions(&f, cx));
         let map_shown = minimap.is_some() && !page_open;
         let rail_shown = !page_open && !replaying && !compact && self.editable();
+        if !rail_shown {
+            self.ipad.rail.at = None;
+        }
         // The panel and the map first: the rail keeps clear of where they are. Settled already this frame where the
         // empty board's welcome was sized (render_main), with the same map and rail.
         if self.ipad.settled.take() != Some((map_shown, rail_shown)) {
@@ -2742,10 +2768,7 @@ impl Workbench {
         let mut rows = vec![];
         if !circle_in_bar {
             rows.push(super::ipad_dialogs::MenuRow::new(t("circle"), |w, _, cx| {
-                let mut ink = w.ink.borrow_mut();
-                ink.put_tools_down();
-                ink.circling = true;
-                drop(ink);
+                w.rail_take(super::ipad_rail::Tool::Lasso);
                 cx.notify();
             }).glyph("ipad/lasso"));
         }
@@ -2757,10 +2780,7 @@ impl Workbench {
             cx.notify();
         }).glyph("ipad/pen"));
         rows.push(super::ipad_dialogs::MenuRow::new(t("crop"), |w, _, cx| {
-            let mut ink = w.ink.borrow_mut();
-            ink.put_tools_down();
-            ink.cropping = true;
-            drop(ink);
+            w.rail_take(super::ipad_rail::Tool::Crop);
             cx.notify();
         }).glyph("ipad/crop"));
         rows.push(super::ipad_dialogs::MenuRow::new(t("tidy-the-layout"), |w, _, cx| w.tidy(cx)).glyph("ipad/tidy"));
@@ -2853,11 +2873,7 @@ impl Workbench {
                     .child(div().flex_1())
                     .when(circle, |d| {
                         d.child(round_button("ipad-circle", "circle", circling).on_click(cx.listener(move |this, _, _, cx| {
-                            let mut ink = this.ink.borrow_mut();
-                            ink.put_tools_down();
-                            if !circling {
-                                ink.circling = true;
-                            }
+                            this.rail_take(if circling { super::ipad_rail::Tool::Hand } else { super::ipad_rail::Tool::Lasso });
                             cx.notify();
                         })))
                     })

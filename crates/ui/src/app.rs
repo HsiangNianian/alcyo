@@ -1077,6 +1077,9 @@ struct Ink {
     /// How many things the circles took in were let go on the desktop, past the eight a line points at
     /// ([`ipad_circle_edit::keep_circled`]): what is left is then not edited as if it were all of it.
     circled_cut: usize,
+    /// On the iPad, whether a circle selection existed when the current press began (before `tool_down` clears it),
+    /// so a tap on blank space dismisses the selection without dropping the Lasso tool.
+    had_circles: bool,
     /// The user asked for the whole board (Fit): it is fitted however small, until they move the view.
     overview: bool,
     /// The view the whole board was asked from, to go back to reading there ([`Ink::resume_reading`]).
@@ -1816,10 +1819,13 @@ impl Ink {
         } else if self.circling {
             // One circle at a time on the iPad, with its card; a new one replaces it, unless it is added to.
             if ipad_circle_edit::circle_starts_afresh(crate::platform::ipad_layout(), self.adding) {
+                self.had_circles = !self.loops.is_empty();
                 self.loops.clear();
                 self.pointed.clear();
                 self.circled_cut = 0;
                 self.circle_round += 1;
+            } else {
+                self.had_circles = false;
             }
             self.drawing = Some(vec![start]);
         } else {
@@ -1967,6 +1973,7 @@ impl Ink {
         self.drawing = None;
         self.pointed.clear();
         self.circled_cut = 0;
+        self.had_circles = false;
     }
 
     /// Where what can be chosen by `id` lies ([`chosen_area`]).
@@ -2131,12 +2138,15 @@ impl Ink {
     /// `clear_of`, a card floating low over it).
     fn set_insets(&mut self, insets: [f32; 4], clear_of: Option<[f32; 4]>) {
         if self.insets != insets || self.clear_of != clear_of {
+            // Capture the current on-screen view before mutating insets/clear_of so the glide starts where the board
+            // actually is rather than jumping to the new fit.
+            let here = self.shown();
             self.insets = insets;
             self.clear_of = clear_of;
             // A long board read where the talk is stays there; otherwise the board is fitted between the controls again.
             let reading_long = self.view.is_some_and(|v| v.k >= READABLE_ZOOM) && self.auto_reads() && self.fit().k < READABLE_ZOOM;
             if !self.reading && !reading_long {
-                self.glide_from_here();
+                self.glide = (!self.instant).then(|| (here, Instant::now()));
                 self.view = None;
             }
         }
@@ -8370,14 +8380,26 @@ impl Workbench {
             return true;
         }
         let mut b = self.ink.borrow_mut();
-        // On the iPad a tap on the board with the circle in hand and nothing circled puts the circle down.
-        if crate::platform::ipad_layout() && b.drawing.as_ref().is_some_and(|d| d.len() < 3) && b.loops.is_empty() {
-            b.clear_circles();
-            drop(b);
-            cx.notify();
-            return true;
+        // On the iPad a tap on the board with the circle in hand clears an existing selection while keeping Lasso active;
+        // a tap with nothing circled puts the circle down and syncs the rail back to Hand.
+        if crate::platform::ipad_layout() && b.drawing.as_ref().is_some_and(|d| d.len() < 3) {
+            if b.had_circles {
+                b.drawing = None;
+                b.had_circles = false;
+                b.adding = false;
+                drop(b);
+                cx.notify();
+                return true;
+            } else if b.loops.is_empty() {
+                b.clear_circles();
+                drop(b);
+                self.rail_take(ipad_rail::Tool::Hand);
+                cx.notify();
+                return true;
+            }
         }
         if b.drawing.is_some() {
+            b.had_circles = false;
             b.close_loop();
             drop(b);
             cx.notify();
@@ -8560,21 +8582,32 @@ impl Workbench {
                 (!hit.is_empty()).then(|| self.session().erase(&hit))
             }
             Some(width) => {
-                let cuts: Vec<(usize, Vec<std::ops::Range<usize>>)> = strokes
+                let cuts: Vec<(usize, Vec<[f64; 2]>, Vec<u32>, Vec<std::ops::Range<usize>>)> = strokes
                     .iter()
                     .enumerate()
                     .filter_map(|(i, a)| {
+                        // On its card, or where what it is anchored to has taken it.
                         let points = alcyo_board::compose::annotation_points(a, &cards, &ink.targets)?;
                         let reach = (f64::from(width) + f64::from(a.look().width)) / 2.0;
                         if !erased(&points, line, reach) {
                             return None;
                         }
-                        let gone: Vec<bool> = points.iter().map(|p| erased(&[*p], line, reach)).collect();
-                        Some((i, alcyo_board::graph::kept_runs(&gone)))
+                        // Resample the STORED local/unmoved coordinates (not transformed board coordinates!) so
+                        // clip transforms and anchor offsets are never double-applied when saved back.
+                        let card = a.on.as_ref().and_then(|id| cards.iter().find(|c| &c.id == id));
+                        let local_step = match card {
+                            Some(c) => (reach * 0.5).max(2.0) / c.w.max(c.h).max(1.0),
+                            None => (reach * 0.5).max(2.0),
+                        };
+                        let (local_pts, local_dt) = alcyo_board::graph::resample_stroke(&a.points, &a.dt, local_step);
+                        let temp = alcyo_board::graph::Annotation { points: local_pts.clone(), dt: local_dt.clone(), ..a.clone() };
+                        let board_pts = alcyo_board::compose::annotation_points(&temp, &cards, &ink.targets)?;
+                        let gone: Vec<bool> = board_pts.iter().map(|p| erased(&[*p], line, reach)).collect();
+                        Some((i, local_pts, local_dt, alcyo_board::graph::kept_runs(&gone)))
                     })
                     .collect();
                 drop(ink);
-                (!cuts.is_empty()).then(|| self.session().cut_strokes(&cuts))
+                (!cuts.is_empty()).then(|| self.session().cut_strokes_resampled(&cuts))
             }
         }
     }
@@ -13086,6 +13119,8 @@ impl Workbench {
         };
         let ink = self.ink.clone();
         let (touch_ink, touch_this) = (self.ink.clone(), cx.entity().downgrade());
+        let mouse_up_this = touch_this.clone();
+        let mouse_up_ink = self.ink.clone();
         let wheel = self.ink.clone();
         let press = self.ink.clone();
         let moved = self.ink.clone();
@@ -13271,6 +13306,23 @@ impl Workbench {
                     move |bounds: Bounds<Pixels>, hitbox: gpui_kit::Hitbox, window: &mut Window, _: &mut App| {
                         // All of it is drawn on the board's paper, in the board's colours.
                         let pal = theme::board;
+                        // Window-level left MouseUp catches strokes released over `.occlude()` overlays or outside
+                        // the board div, deferring until after the board's own handler has run.
+                        let up_this = mouse_up_this.clone();
+                        let up_ink = mouse_up_ink.clone();
+                        window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
+                            if phase == gpui_kit::DispatchPhase::Capture && e.button == MouseButton::Left && up_ink.borrow().stroking() {
+                                let up_this = up_this.clone();
+                                let up_ink = up_ink.clone();
+                                window.defer(cx, move |_, cx| {
+                                    if up_ink.borrow().stroking() {
+                                        let _ = up_this.update(cx, |this, cx| {
+                                            this.tool_up(cx);
+                                        });
+                                    }
+                                });
+                            }
+                        });
                         // A finger dragging the board moves it, unless a tool is in hand: then, claimed as it
                         // starts, the drag draws the tool's stroke, as the mouse does. Only the iPad sends these.
                         window.on_mouse_event(move |e: &gpui_kit::TouchDragEvent, phase, window, cx| {
@@ -17278,6 +17330,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 by_hand: false,
                 circle_round: 0,
                 circled_cut: 0,
+                had_circles: false,
                 adding: false,
                 overview: false,
                 resume: None,

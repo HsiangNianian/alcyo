@@ -65,6 +65,7 @@ private func text(_ pointer: UnsafePointer<CChar>?) -> String {
 /// Start the Live Activity, or update the one there is.
 @_cdecl("alcyo_live_show")
 public func alcyo_live_show(_ title: UnsafePointer<CChar>?, _ speaker: UnsafePointer<CChar>?, _ line: UnsafePointer<CChar>?, _ elapsed: Double, _ paused: Bool, _ boardWaits: Bool) {
+    Listening.touch()
     let state = ListeningAttributes.ContentState(
         title: text(title), startedAt: Date().addingTimeInterval(-elapsed), elapsed: elapsed, paused: paused, speaker: text(speaker), line: text(line),
         boardWaits: boardWaits)

@@ -458,6 +458,24 @@ impl Graph {
         self.keep_annotations(out);
     }
 
+    /// Cut hand annotations using pre-resampled points/dt so long straight or fast sparse strokes split cleanly
+    /// right where the eraser crosses them.
+    pub fn cut_strokes_resampled(&mut self, cuts: &[(usize, Vec<[f64; 2]>, Vec<u32>, Vec<std::ops::Range<usize>>)]) {
+        let mut out = vec![];
+        for (i, a) in self.annotations().into_iter().enumerate() {
+            let Some((_, points, dt, runs)) = cuts.iter().find(|(at, ..)| *at == i) else {
+                out.push(a);
+                continue;
+            };
+            for (n, run) in runs.iter().filter(|r| r.end <= points.len() && r.len() >= 2).enumerate() {
+                let piece_dt = if dt.len() + 1 == points.len() { dt[run.start..run.end - 1].to_vec() } else { vec![] };
+                let at = if n == 0 && run.start == 0 { a.at } else { None };
+                out.push(Annotation { points: points[run.clone()].to_vec(), dt: piece_dt, at, ..a.clone() });
+            }
+        }
+        self.keep_annotations(out);
+    }
+
     /// Take away the hand annotations at these places in [`Graph::annotations`], as an eraser does.
     pub fn erase(&mut self, which: &[usize]) {
         let kept: Vec<Annotation> = self.annotations().into_iter().enumerate().filter(|(i, _)| !which.contains(i)).map(|(_, a)| a).collect();
@@ -1442,6 +1460,40 @@ pub fn anchor_for(points: &[[f64; 2]], targets: &[crate::board_layout::Rect]) ->
     best.map(|(t, _, _, _)| Anchor { id: t.id.clone(), at: [t.x, t.y] })
 }
 
+/// Subdivide any stroke segment longer than `max_step` linearly (splitting `dt` proportionally) so partial
+/// erasing across straightened 2-point lines or fast sparse strokes cuts cleanly at the crossing point.
+pub fn resample_stroke(points: &[[f64; 2]], dt: &[u32], max_step: f64) -> (Vec<[f64; 2]>, Vec<u32>) {
+    if points.len() < 2 || max_step <= 0.0 {
+        return (points.to_vec(), dt.to_vec());
+    }
+    let has_dt = dt.len() + 1 == points.len();
+    let mut out_pts = Vec::with_capacity(points.len());
+    let mut out_dt = if has_dt { Vec::with_capacity(dt.len()) } else { vec![] };
+    out_pts.push(points[0]);
+    for i in 0..points.len() - 1 {
+        let (a, b) = (points[i], points[i + 1]);
+        let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let steps = (len / max_step).ceil().max(1.0) as usize;
+        let seg_dt = if has_dt { dt[i] } else { 0 };
+        let mut used_dt = 0u32;
+        for s in 1..=steps {
+            let t = s as f64 / steps as f64;
+            out_pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            if has_dt {
+                let d = if s == steps {
+                    seg_dt.saturating_sub(used_dt)
+                } else {
+                    let part = (seg_dt as f64 / steps as f64).round() as u32;
+                    used_dt = used_dt.saturating_add(part);
+                    part
+                };
+                out_dt.push(d);
+            }
+        }
+    }
+    (out_pts, out_dt)
+}
+
 /// The runs of points an eraser left, `gone` saying for each point whether it took it.
 pub fn kept_runs(gone: &[bool]) -> Vec<std::ops::Range<usize>> {
     let mut runs = vec![];
@@ -1956,6 +2008,57 @@ mod pen_tests {
         assert_eq!((all[0].points.len(), all[0].dt.as_slice(), all[0].at), (2, &[10][..], Some(100.0)));
         assert_eq!((all[1].points[0], all[1].dt.as_slice(), all[1].at), ([3.0, 0.0], &[40, 50][..], None));
         assert!(all.iter().all(|a| a.color == Some(0xff)), "each piece keeps the stroke's look");
+    }
+
+    #[test]
+    fn resampled_straight_line_splits_cleanly_in_the_middle() {
+        let mut g = Graph::default();
+        g.annotate(Annotation { tool: "pen-black".into(), points: vec![[0.0, 0.0], [100.0, 0.0]], at: Some(50.0), dt: vec![200], ..Default::default() });
+        let (pts, dt) = resample_stroke(&g.annotations()[0].points, &g.annotations()[0].dt, 5.0);
+        assert_eq!(pts.len(), 21);
+        assert_eq!(dt.iter().sum::<u32>(), 200);
+        let gone: Vec<bool> = pts.iter().map(|p| p[0] >= 45.0 && p[0] <= 55.0).collect();
+        let runs = kept_runs(&gone);
+        g.cut_strokes_resampled(&[(0, pts, dt, runs)]);
+        let after = g.annotations();
+        assert_eq!(after.len(), 2, "erasing across a 2-point straight line must split it into two");
+        assert!(after[0].points.last().unwrap()[0] < 45.0);
+        assert!(after[1].points.first().unwrap()[0] > 55.0);
+    }
+
+    #[test]
+    fn partial_erase_on_clip_and_moved_anchor_preserves_local_coordinates() {
+        // Clip stroke is stored in 0..1 local card coordinates; erasing via board coordinates must keep 0..1 range.
+        let mut g = Graph::default();
+        let cid = g.add_clip("card", "", &Clip { src: String::new(), pw: 900.0, ph: 1200.0, x: 0.0, y: 0.0, w: 100.0, h: 50.0 });
+        let card = crate::board_layout::Rect { id: cid.clone(), x: 300.0, y: 200.0, w: 100.0, h: 50.0, ..Default::default() };
+        g.annotate(Annotation { tool: "pen-black".into(), on: Some(cid), points: vec![[0.0, 0.5], [1.0, 0.5]], dt: vec![100], ..Default::default() });
+        let a = g.annotations()[0].clone();
+        let step = 5.0 / card.w.max(card.h);
+        let (local_pts, local_dt) = resample_stroke(&a.points, &a.dt, step);
+        let temp = Annotation { points: local_pts.clone(), dt: local_dt.clone(), ..a.clone() };
+        let board_pts = crate::compose::annotation_points(&temp, &[card.clone()], &[]).unwrap();
+        let gone: Vec<bool> = board_pts.iter().map(|p| p[0] >= 345.0 && p[0] <= 355.0).collect();
+        let runs = kept_runs(&gone);
+        g.cut_strokes_resampled(&[(0, local_pts, local_dt, runs)]);
+        let pieces = g.annotations();
+        assert_eq!(pieces.len(), 2);
+        assert!(pieces.iter().all(|p| p.points.iter().all(|pt| (0.0..=1.0).contains(&pt[0]) && (0.0..=1.0).contains(&pt[1]))), "clip points stay normalized in 0..1");
+
+        // Anchored stroke whose target moved by (200, 100): stored points must remain in original anchor space.
+        let moved = crate::board_layout::Rect { id: "n1".into(), x: 300.0, y: 200.0, w: 40.0, h: 20.0, ..Default::default() };
+        let mut g2 = Graph::default();
+        g2.annotate(Annotation { tool: "pen-black".into(), anchor: Some(Anchor { id: "n1".into(), at: [100.0, 100.0] }), points: vec![[100.0, 100.0], [140.0, 100.0]], ..Default::default() });
+        let a2 = g2.annotations()[0].clone();
+        let (local_pts2, local_dt2) = resample_stroke(&a2.points, &a2.dt, 5.0);
+        let temp2 = Annotation { points: local_pts2.clone(), dt: local_dt2.clone(), ..a2.clone() };
+        let board_pts2 = crate::compose::annotation_points(&temp2, &[], &[moved]).unwrap();
+        let gone2: Vec<bool> = board_pts2.iter().map(|p| p[0] >= 315.0 && p[0] <= 325.0).collect();
+        let runs2 = kept_runs(&gone2);
+        g2.cut_strokes_resampled(&[(0, local_pts2, local_dt2, runs2)]);
+        let pieces2 = g2.annotations();
+        assert_eq!(pieces2.len(), 2);
+        assert!(pieces2.iter().all(|p| p.points.iter().all(|pt| (100.0..=140.0).contains(&pt[0]))), "anchored points stay in anchor space");
     }
 
     #[test]

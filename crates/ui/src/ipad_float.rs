@@ -41,6 +41,8 @@ pub(super) struct Float {
     opened_here: bool,
     /// The app went to the background since the window last opened here.
     left: bool,
+    /// Whether listening was active on the previous tick (so stopping in background closes PiP).
+    was_listening: bool,
 }
 
 /// How long a press on Float keeps trying while the system gets the window ready.
@@ -170,6 +172,12 @@ impl Workbench {
         }
         let hearing = self.hearing();
         let Some(pip) = &self.ipad_float.pip else { return };
+        let stopped_away = self.ipad_float.was_listening && !listening && !crate::pip::Pip::app_active();
+        self.ipad_float.was_listening = listening;
+        if stopped_away {
+            self.ipad_float.wanted = None;
+            pip.stop();
+        }
         pip.set_listening(hearing);
         let auto = self.form.saved.float_on_leave && listening;
         if auto != self.ipad_float.auto {
