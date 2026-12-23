@@ -492,7 +492,7 @@ aside p{margin:2px 0}
   function summary() {
     const box = $('summary')
     box.replaceChildren()
-    if (!DATA.summary) return
+    if (!DATA.summary) { $('summary-title').hidden = true; return }
     $('summary-title').hidden = false
     $('summary-title').textContent = W.summary
     for (const raw of DATA.summary.split('\n')) {
@@ -607,9 +607,22 @@ aside p{margin:2px 0}
     const following = at >= total() && page === DATA.current
     const boards = DATA.boards.length, written = DATA.summary
     DATA = next
+    $('title').textContent = DATA.title
+    $('meta').textContent = DATA.live ? DATA.began : DATA.began + ' · ' + W.replay
+    $('count').textContent = W.count.replace('{}', DATA.lines.filter((l) => !l.m).length)
+    $('note').hidden = !DATA.note
+    $('note').textContent = DATA.note || ''
     if (DATA.boards.length !== boards) showPages()
     if (DATA.summary !== written) summary()
-    if (!following) { showBar(); return }
+    if (!following) {
+      const clampedPage = Math.max(0, Math.min(page, DATA.boards.length - 1))
+      const pageChanged = clampedPage !== page
+      page = clampedPage
+      at = Math.min(at, total())
+      if (pageChanged) showAll()
+      else showBar()
+      return
+    }
     if (DATA.current !== page) {
       page = DATA.current
       at = total()

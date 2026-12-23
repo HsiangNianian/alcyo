@@ -112,15 +112,20 @@ impl Workbench {
         .detach();
     }
 
-    /// Whether an item is in use now: the board model running, or a compile cache it uses.
+    /// Whether an item is in use now: the board model running, a download writing to it, meetings active, or search open.
     fn storage_in_use(&self, item: &Item) -> bool {
         let (running, busy) = match self.session().local_model_up() {
             Ok(model) => (model, false),
             Err(()) => (None, true),
         };
         match &item.kind {
-            Kind::BoardModel(file) | Kind::ImageReader(file) => busy || running.as_ref().and_then(|p| p.file_name()).is_some_and(|n| n.to_string_lossy() == *file),
+            Kind::BoardModel(file) | Kind::ImageReader(file) => {
+                self.download.is_some() || busy || running.as_ref().and_then(|p| p.file_name()).is_some_and(|n| n.to_string_lossy() == *file)
+            }
+            Kind::Unfinished(_) => self.download.is_some(),
             Kind::CompileCache(_) => item.cache.as_ref().is_some_and(|entry| compile_cache::in_use(entry, running.as_deref(), busy)),
+            Kind::Meetings => self.pipeline.listening() || self.paused || !self.imports.jobs.is_empty() || self.sharing.is_some(),
+            Kind::SearchModel | Kind::SearchIndex => self.search.is_some(),
             _ => false,
         }
     }
@@ -175,15 +180,20 @@ impl Workbench {
         self.session().pause_local_because("storage delete");
         cx.spawn(async move |this, cx| {
             let started = Instant::now();
-            loop {
+            let stopped = loop {
                 cx.background_executor().timer(Duration::from_millis(200)).await;
-                let stopped = this.update(cx, |this, _| matches!(this.session().local_model_up(), Ok(None))).unwrap_or(true);
-                if stopped || started.elapsed() > Duration::from_secs(30) {
-                    break;
+                let ok = this.update(cx, |this, _| matches!(this.session().local_model_up(), Ok(None))).unwrap_or(false);
+                if ok || started.elapsed() > Duration::from_secs(30) {
+                    break ok;
                 }
-            }
+            };
             let _ = this.update(cx, |this, cx| {
-                then(this, cx);
+                if stopped {
+                    then(this, cx);
+                } else {
+                    this.storage.note = Some(t("storage-in-use").to_string());
+                    cx.notify();
+                }
                 // Not while the iPad holds it back in the background (background_draw.rs): it goes on once back.
                 if !this.background_draw.gate.paused() {
                     this.session().resume_local();
@@ -197,10 +207,11 @@ impl Workbench {
     /// means the model in use may now be another, or none.
     fn storage_delete(&mut self, items: Vec<Item>, forget_secrets: bool, cx: &mut Context<Self>) {
         let (packs, items): (Vec<Item>, Vec<Item>) = items.into_iter().partition(|i| matches!(i.kind, Kind::VoicePack(_)));
+        let mut packs_freed = 0_u64;
         for item in packs {
             if let Kind::VoicePack(id) = &item.kind {
                 if let Some(pack) = alcyo_models::voice::Pack::from_id(id) {
-                    self.packs_delete(pack, cx);
+                    packs_freed += self.packs_delete(pack, cx);
                 }
             }
         }
@@ -210,8 +221,14 @@ impl Workbench {
         let meetings = items.iter().any(|i| i.kind == Kind::Meetings);
         let people = items.iter().any(|i| i.kind == Kind::Voiceprints);
         let models = items.iter().any(|i| matches!(i.kind, Kind::BoardModel(_) | Kind::ImageReader(_)));
+        if meetings {
+            if self.sharing.is_some() {
+                self.stop_sharing(cx);
+            }
+            self.search = None;
+        }
         let done = cx.background_executor().spawn(async move {
-            let mut freed = 0;
+            let mut freed = packs_freed;
             let mut failed = None;
             for item in &items {
                 match storage::delete(item) {
@@ -234,6 +251,17 @@ impl Workbench {
                     if let Err(e) = this.form.saved.save() {
                         this.storage.note = Some(format!("{e:#}"));
                     }
+                    if let Some(main) = this.float.main {
+                        let key = this.form.key.clone();
+                        let pwd = this.form.proxy_password.clone();
+                        cx.defer(move |cx| {
+                            let _ = main.update(cx, |_, window, cx| {
+                                key.update(cx, |s, cx| s.set_value("", window, cx));
+                                pwd.update(cx, |s, cx| s.set_value("", window, cx));
+                            });
+                        });
+                    }
+                    this.apply_proxy();
                 }
                 if people {
                     // Their voiceprints are gone; their names and aliases go with the file too.
@@ -241,6 +269,8 @@ impl Workbench {
                     this.refresh_people();
                 }
                 if meetings {
+                    this.show(Live::new());
+                    this.home.clear_meetings();
                     this.library = this.store.as_ref().and_then(|s| s.list().ok()).unwrap_or_default();
                     this.search = None;
                 }

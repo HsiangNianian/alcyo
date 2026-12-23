@@ -40,6 +40,8 @@ pub(crate) struct EditState {
     merge: Option<(Vec<usize>, Entity<InputState>, Option<String>)>,
     /// A question before going on.
     ask: Option<Ask>,
+    /// Additional questions waiting behind `ask` (e.g. multi-page whole-board redraws).
+    ask_queue: std::collections::VecDeque<Ask>,
     /// Redraws on their way.
     pending: Vec<Pending>,
     /// Redraws that failed, to try again from their line.
@@ -72,6 +74,10 @@ struct Pending {
     line: usize,
     page: usize,
     scope: Scope,
+    /// The kind of edit and its lines, so retrying plans the same change.
+    change: Change,
+    lines: Vec<usize>,
+    before_lines: Vec<serde_json::Value>,
     /// The items being redrawn, on that board.
     nodes: Vec<String>,
     items: usize,
@@ -413,7 +419,7 @@ impl Workbench {
         self.edit.speakers_open = false;
         for i in self.picked() {
             if let Some(edit) = self.live.edit_speaker(i, to) {
-                self.after_edit(edit, false, cx);
+                self.after_edit(edit, true, cx);
             }
         }
         self.leave_select(cx);
@@ -460,7 +466,18 @@ impl Workbench {
         }
         for req in planned {
             let nodes = if req.page == self.live.page() { req.traced.nodes.clone() } else { vec![] };
-            let pending = Pending { edit: edit.edit, line: edit.line, page: req.page, scope: req.scope.clone(), nodes, items: req.traced.len(), before: req.board.clone() };
+            let pending = Pending {
+                edit: edit.edit,
+                line: edit.line,
+                page: req.page,
+                scope: req.scope.clone(),
+                change: req.change,
+                lines: edit.lines.clone(),
+                before_lines: edit.before.clone(),
+                nodes,
+                items: req.traced.len(),
+                before: req.board.clone(),
+            };
             if let Some(graph) = redraw::without_model(&req) {
                 let _owner = alcyo_diag::Owner::of(self.live.id()).enter();
                 alcyo_diag::event("board.redraw", serde_json::json!({ "ok": true, "edit": req.edit, "page": req.page, "change": format!("{:?}", req.change), "scope": req.scope.name(), "traced": req.traced.len(), "model": false, "before": req.board, "after": graph }));
@@ -471,7 +488,12 @@ impl Workbench {
             // shows when the meeting is opened again, with a way to redraw.
             self.live.mark_behind(edit.line, req.page);
             if req.scope == Scope::Board {
-                self.edit.ask = Some(Ask::WholeBoard(pending, req));
+                let ask = Ask::WholeBoard(pending, req);
+                if self.edit.ask.is_none() {
+                    self.edit.ask = Some(ask);
+                } else {
+                    self.edit.ask_queue.push_back(ask);
+                }
                 continue;
             }
             self.send_redraw(pending, req);
@@ -565,6 +587,7 @@ impl Workbench {
     pub(super) fn edit_undone(&mut self, edit: Option<u64>) {
         self.sync_history();
         self.edit.toast = None;
+        self.edit.pending.retain(|p| Some(p.edit) != edit);
         self.edit.failed.retain(|p| Some(p.edit) != edit);
         self.edit.deferred.retain(|(p, _)| Some(p.edit) != edit);
     }
@@ -590,7 +613,18 @@ impl Workbench {
         let planned = redraw::plan(&self.live.lines, &self.edit_boards(), Change::Words, line, &[line], &before, self.live.page(), self.session().meeting(), edit.edit);
         let mut sent = false;
         for req in planned.into_iter().filter(|r| pages.contains(&r.page)) {
-            let pending = Pending { edit: edit.edit, line, page: req.page, scope: req.scope.clone(), nodes: if req.page == self.live.page() { req.traced.nodes.clone() } else { vec![] }, items: req.traced.len(), before: req.board.clone() };
+            let pending = Pending {
+                edit: edit.edit,
+                line,
+                page: req.page,
+                scope: req.scope.clone(),
+                change: req.change,
+                lines: vec![line],
+                before_lines: before.clone(),
+                nodes: if req.page == self.live.page() { req.traced.nodes.clone() } else { vec![] },
+                items: req.traced.len(),
+                before: req.board.clone(),
+            };
             sent = true;
             if let Some(graph) = redraw::without_model(&req) {
                 self.board_followed(&pending, graph, false, cx);
@@ -612,17 +646,22 @@ impl Workbench {
         let pending = self.edit.failed.remove(at);
         // Plan again from the line as it is: the board may have moved on.
         let line = pending.line;
-        let before: Vec<serde_json::Value> = self.live.lines.get(line).map(|l| {
-            let mut was = l.clone();
-            if let Some((text, speaker)) = lines_edit::heard(l) {
-                was["text"] = serde_json::json!(text);
-                if let Some(s) = speaker {
-                    was["speaker"] = serde_json::json!(s);
+        let lines = if pending.lines.is_empty() { vec![line] } else { pending.lines.clone() };
+        let before: Vec<serde_json::Value> = if !pending.before_lines.is_empty() {
+            pending.before_lines.clone()
+        } else {
+            self.live.lines.get(line).map(|l| {
+                let mut was = l.clone();
+                if let Some((text, speaker)) = lines_edit::heard(l) {
+                    was["text"] = serde_json::json!(text);
+                    if let Some(s) = speaker {
+                        was["speaker"] = serde_json::json!(s);
+                    }
                 }
-            }
-            was
-        }).into_iter().collect();
-        let planned = redraw::plan(&self.live.lines, &self.edit_boards(), Change::Words, line, &[line], &before, self.live.page(), self.session().meeting(), edit);
+                was
+            }).into_iter().collect()
+        };
+        let planned = redraw::plan(&self.live.lines, &self.edit_boards(), pending.change, line, &lines, &before, self.live.page(), self.session().meeting(), edit);
         for req in planned.into_iter().filter(|r| r.page == pending.page) {
             let pending = Pending { scope: req.scope.clone(), items: req.traced.len(), before: req.board.clone(), nodes: if req.page == self.live.page() { req.traced.nodes.clone() } else { vec![] }, ..pending.clone() };
             self.send_redraw(pending, req);
@@ -1068,7 +1107,11 @@ impl Workbench {
         match (self.edit.ask.take(), answer) {
             (Some(Ask::Delete(lines, _)), Some(with_items)) => self.delete_now(&lines, with_items, cx),
             (Some(Ask::WholeBoard(pending, req)), Some(true)) => self.send_redraw(pending, req),
+            (_, None) => self.edit.ask_queue.clear(),
             _ => {}
+        }
+        if self.edit.ask.is_none() {
+            self.edit.ask = self.edit.ask_queue.pop_front();
         }
         cx.notify();
     }

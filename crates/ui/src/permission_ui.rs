@@ -167,9 +167,10 @@ impl Workbench {
 
     /// Listening that started and failed: it is no longer shown as listening, and why is said.
     pub(super) fn listen_failed(&mut self, stop: &std::sync::Arc<std::sync::atomic::AtomicBool>, error: String, blocked: Option<Need>, no_microphone: bool) {
-        if self.pipeline.is_current(stop) {
-            self.toggle_mic();
+        if !self.pipeline.is_current(stop) {
+            return;
         }
+        self.toggle_mic();
         eprintln!("listening failed: {error}");
         alcyo_diag::event("listen.failed", serde_json::json!({ "error": error, "blocked": blocked.map(|n| format!("{n:?}")), "no_microphone": no_microphone }));
         if let Some(need) = blocked {

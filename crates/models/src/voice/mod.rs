@@ -478,15 +478,8 @@ fn fetch_jobs(jobs: Vec<PackJob>, places: &Places, cancel: &AtomicBool, report: 
         for (k, (model, file, part)) in job.files.iter().enumerate() {
             // What earlier attempts left of the files after this one, still counted as here.
             let later: u64 = job.files[k + 1..].iter().map(|(.., part)| *part).sum();
-            let path = places.packs.join(&model.file);
-            // An older copy, or one that does not match: the new one takes its place.
-            if path.is_file() {
-                if let Err(e) = fs::remove_file(&path) {
-                    report(Event::Failed(format!("{e:#}")));
-                    return;
-                }
-            }
-            let outcome = crate::download_keeping(model, &places.packs, SPACE_MARGIN, cancel, &mut |p: Progress| {
+            // Keep any existing copy intact until the replacement is downloaded and verified.
+            let outcome = crate::download_replacing(model, &places.packs, SPACE_MARGIN, cancel, &mut |p: Progress| {
                 // While what an earlier attempt left is checked, it still counts: the bar never goes back.
                 let this = if p.verifying { p.done.max(*part) } else { p.done };
                 got.packs[i].1 = (finished + this + later).min(got.packs[i].2);

@@ -81,7 +81,15 @@ impl Player {
     }
 
     pub fn playing(&self) -> bool {
-        self.shared.playing.load(Ordering::Relaxed)
+        if !self.shared.playing.load(Ordering::Relaxed) {
+            return false;
+        }
+        if self._stream.is_none() && self.clock.is_some() && self.at() >= self.seconds {
+            self.shared.playing.store(false, Ordering::Relaxed);
+            self.shared.set(self.seconds);
+            return false;
+        }
+        true
     }
 
     /// Where playback is, in seconds; it stops at the end.
@@ -310,5 +318,15 @@ mod tests {
         player.seek(0.0);
         let mut fresh = Out::new(out.samples.clone(), player.shared.clone(), rate);
         assert_eq!(loudest(&mut fresh, 4800), 0.0);
+    }
+
+    #[test]
+    fn headless_player_clears_playing_when_it_reaches_the_end() {
+        let mut player = Player { shared: Shared::default(), seconds: 0.05, _stream: None, clock: None };
+        player.play();
+        assert!(player.playing());
+        std::thread::sleep(std::time::Duration::from_millis(80));
+        assert!(!player.playing(), "playback must stop once it reaches the end");
+        assert_eq!(player.at(), 0.05);
     }
 }

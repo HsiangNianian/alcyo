@@ -2076,6 +2076,15 @@ impl Ink {
         self.rebuilding = None;
         self.board = StableLayout::default();
         self.board.restore(memory);
+        self.loops.clear();
+        self.drawing = None;
+        self.pointed.clear();
+        self.circled_cut = 0;
+        self.crop = None;
+        self.scribble = None;
+        self.card_drag = None;
+        self.fling = None;
+        self.touch_pan = None;
         self.instant = true;
         self.show_hand(None);
         self.update(graph, 0);
@@ -6191,10 +6200,10 @@ impl Workbench {
         if self.replay.is_some() {
             return;
         }
-        // Said plainly which it is: listening, or lines the model has still to draw, which a replay would be cut short by.
+        // Said plainly which it is: listening (or paused), or lines the model has still to draw, which a replay would be cut short by.
         let waiting = self.lines_waiting();
-        if self.pipeline.listening() || waiting > 0 {
-            self.notice = Some(if self.pipeline.listening() { t("can-t-replay-while-listening").to_string() } else { ta!("can-t-replay-while-drawing", n = waiting) });
+        if self.record().in_session() || waiting > 0 {
+            self.notice = Some(if self.record().in_session() { t("can-t-replay-while-listening").to_string() } else { ta!("can-t-replay-while-drawing", n = waiting) });
             cx.notify();
             return;
         }
@@ -6388,6 +6397,8 @@ impl Workbench {
         if replay.hearing {
             return;
         }
+        let first_board = alcyo_board::steps::board_at(&replay.timeline, 0).0;
+        let mut restarted = false;
         if let Some(sound) = &mut replay.sound {
             if sound.player.playing() {
                 sound.player.pause();
@@ -6396,20 +6407,30 @@ impl Workbench {
                 if sound.player.at() >= sound.player.seconds() && replay.player.total > 0 {
                     replay.player.at = 0;
                     replay.hand = None;
+                    replay.shown = first_board;
                     self.ink.borrow_mut().open(&Graph::default(), &serde_json::Value::Null);
+                    restarted = true;
                 }
                 sound.player.play();
             }
             replay.player.playing = sound.player.playing();
+            if restarted {
+                self.show_board_image(first_board);
+            }
             cx.notify();
             return;
         }
         if replay.player.toggle() {
             replay.hand = None;
+            replay.shown = first_board;
             self.ink.borrow_mut().open(&Graph::default(), &serde_json::Value::Null);
+            restarted = true;
         } else if let Some(hand) = &mut replay.hand {
             // A stroke half drawn waits with the replay, and goes on with it.
             hand.going = replay.player.playing;
+        }
+        if restarted {
+            self.show_board_image(first_board);
         }
         self.wait_for_next_step();
         cx.notify();
@@ -6484,16 +6505,23 @@ impl Workbench {
         let when = clock(replay.sound.as_ref().map_or_else(|| replay.player.elapsed_ms(&replay.steps), |s| s.player.at() * 1000.0));
         // The fork is of the board in view, from as far as that board had come.
         let (board, at) = alcyo_board::steps::board_at(&replay.timeline, replay.player.at);
+        let tools = replay.tools;
         self.live.go_to_page(board);
         let memory = self.ink.borrow().board.snapshot();
         let (from, to) = (self.live.page() + 1, self.live.pages() + 1);
         let note = crate::note!("note-board-forked", to = to, from = from, when = when);
-        self.replay = None;
+        let _ = self.replay.take();
         self.live.fork_page(at, memory, &note);
         let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
         alcyo_diag::set_meeting(Some(self.live.id()));
         self.session().open(self.live.graph.clone(), history);
-        self.ink.borrow_mut().open(&self.live.graph, &self.live.memory);
+        let mut ink = self.ink.borrow_mut();
+        ink.open(&self.live.graph, &self.live.memory);
+        ink.pace = 1.0;
+        ink.replaying = false;
+        let Tools { marking, mark_tool, circling, cropping } = tools;
+        (ink.marking, ink.mark_tool, ink.circling, ink.cropping) = (marking, mark_tool, circling, cropping);
+        drop(ink);
         self.show_page_image();
         cx.notify();
     }
@@ -6586,6 +6614,11 @@ impl Workbench {
         }
         if kind.is_recording() {
             self.start_wav_export(cx);
+            return;
+        }
+        if (kind.needs_sound() || kind == ExportKind::ReplayPage) && (self.keeping.is_some() || self.pipeline.writing_sound()) {
+            self.notice = self.wav_blocked().map(str::to_string);
+            cx.notify();
             return;
         }
         let images: Vec<Option<alcyo_meetings::PageImage>> = self
@@ -7484,6 +7517,16 @@ impl Workbench {
         self.ipad.start_panel_afresh();
     }
 
+    /// Clear transient board interaction state (rubber timer, circle requests, voice commands) across board/meeting switches.
+    fn clear_board_overlays(&mut self) {
+        self.rubbing = None;
+        self.circle_edit = None;
+        self.join = None;
+        self.circle_voice = None;
+        self.voice_take = Default::default();
+        self.join_asked = None;
+    }
+
     /// Put a meeting on screen. Anything still in flight for the previous one is discarded.
     fn show(&mut self, live: Live) {
         self.replay = None;
@@ -7505,8 +7548,13 @@ impl Workbench {
         self.session().open(live.graph.clone(), history);
         self.session().set_references(references_of(&live.boards()));
         // Quiet before the new board is laid out: open() lays it out, and a tidy there would be said.
-        self.ink.borrow_mut().tells = self.tells();
-        self.ink.borrow_mut().open(&live.graph, &live.memory);
+        {
+            let mut ink = self.ink.borrow_mut();
+            ink.tells = self.tells();
+            ink.replaying = false;
+            ink.pace = 1.0;
+            ink.open(&live.graph, &live.memory);
+        }
         self.summary.reset();
         self.speaker = None;
         self.slots.clear();
@@ -7516,11 +7564,7 @@ impl Workbench {
         self.speaker_hovered = None;
         // Nothing asked over a circle of the last meeting stays: no request, no topic being named, no speech taken
         // for a command.
-        self.circle_edit = None;
-        self.join = None;
-        self.circle_voice = None;
-        self.voice_take = Default::default();
-        self.join_asked = None;
+        self.clear_board_overlays();
         self.jumped_line = None;
         self.typing.clear();
         self.typed.clear();
@@ -7718,6 +7762,7 @@ impl Workbench {
         self.live.add_board(&crate::note!("note-new-board"));
         self.page_hint = None;
         self.topic_hint = None;
+        self.clear_board_overlays();
         self.page_quiet = QUIET_AFTER_TURNING;
         let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
         alcyo_diag::set_meeting(Some(self.live.id()));
@@ -7739,6 +7784,7 @@ impl Workbench {
     /// Show the board just made from what was taken off this one, to the model and on screen.
     fn show_new_board(&mut self, cx: &mut Context<Self>) {
         self.page_hint = None;
+        self.clear_board_overlays();
         self.page_quiet = QUIET_AFTER_TURNING;
         let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
         alcyo_diag::set_meeting(Some(self.live.id()));
@@ -7791,6 +7837,7 @@ impl Workbench {
         self.live.go_to_page(page);
         self.page_hint = None;
         self.topic_hint = None;
+        self.clear_board_overlays();
         let history: Vec<Utterance> = self.live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
         alcyo_diag::set_meeting(Some(self.live.id()));
         self.session().open(self.live.graph.clone(), history);
@@ -9068,12 +9115,17 @@ impl Workbench {
             cx.stop_propagation();
             return;
         }
-        // Settings over a replay: plain Escape puts Settings away, the replay at its step; Space and the arrows do not
-        // reach the player out of sight under it. Escape there left the replay, with Settings still up.
-        if self.replay.is_some() && self.panel == Panel::Settings {
+        // An overlay over a replay: plain Escape puts the overlay away, the replay at its step; Space and the arrows do
+        // not reach the player out of sight under it.
+        if self.replay.is_some() && !self.panel.beside_board() {
             match under_settings(keys.key.as_str(), plain) {
                 Some(UnderSettings::Close) => {
-                    self.toggle_panel(Panel::Settings, cx);
+                    if self.panel == Panel::Settings {
+                        self.toggle_panel(Panel::Settings, cx);
+                    } else {
+                        self.panel = Panel::Transcript;
+                        cx.notify();
+                    }
                     return;
                 }
                 Some(UnderSettings::Held) => return,
@@ -9110,6 +9162,11 @@ impl Workbench {
             return;
         }
         match keys.key.as_str() {
+            // Closes a visible overlay panel first, before touching hidden board tools or selection.
+            "escape" if !self.panel.beside_board() => {
+                self.panel = Panel::Transcript;
+                cx.notify();
+            }
             // Closes the nearest thing first: adding to what is circled (its card back), the selection, then a page or a
             // dialog.
             "escape" if self.ink.borrow().adding => {
@@ -9129,10 +9186,7 @@ impl Workbench {
                 cx.notify();
             }
             "escape" => {
-                let deselected = self.ink.borrow_mut().selected.take().is_some();
-                if !deselected && !self.panel.beside_board() {
-                    self.panel = Panel::Transcript;
-                }
+                let _ = self.ink.borrow_mut().selected.take();
                 cx.notify();
             }
             _ => {}
@@ -15863,6 +15917,8 @@ impl Workbench {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.settings_tab = t;
                                 this.scenes.open = None;
+                                this.recording_keys = None;
+                                this.keys_note = None;
                                 cx.notify();
                             }))
                     })))

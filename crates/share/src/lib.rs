@@ -360,7 +360,15 @@ fn serve(mut stream: TcpStream, state: &State) -> Result<()> {
     match path.as_str() {
         "/" if allowed => {
             let page = state.shown.lock().unwrap_or_else(|e| e.into_inner()).page.clone();
-            respond(&mut stream, "200 OK", "text/html; charset=utf-8", &page)
+            if page.is_empty() {
+                write!(
+                    stream,
+                    "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/html; charset=utf-8\r\nRetry-After: 1\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+                )?;
+                Ok(())
+            } else {
+                respond(&mut stream, "200 OK", "text/html; charset=utf-8", &page)
+            }
         }
         "/" => respond(&mut stream, if given.is_some() { "403 Forbidden" } else { "200 OK" }, "text/html; charset=utf-8", &code_page(given.is_some().then_some("That code is not right. / 访问码不对。"))),
         "/events" if allowed => events(stream, state, query_value(&query, "since").and_then(|v| v.parse().ok()).unwrap_or(0)),
@@ -582,5 +590,17 @@ mod tests {
         assert!(!later.contains("event: lines") && !later.contains("event: image"), "{later}");
         drop(share);
         read_until(&mut reader, &mut seen, "event: stopped");
+    }
+
+    #[test]
+    fn initial_empty_page_returns_503_until_ready() {
+        let share = Share::start_on(vec![Network { ip: IpAddr::V4(Ipv4Addr::LOCALHOST), kind: Kind::Unknown, interface: "lo".into() }]).unwrap();
+        let local = format!("127.0.0.1:{}", share.port);
+        let first = get(&local, &format!("/?c={}", share.code()));
+        assert!(first.starts_with("HTTP/1.1 503"), "{first}");
+        assert!(first.contains("Retry-After: 1"), "{first}");
+        share.show("<h1>ready</h1>".into(), json!({ "title": "t", "live": true, "boards": [], "lines": [] }), vec![]);
+        let second = get(&local, &format!("/?c={}", share.code()));
+        assert!(second.starts_with("HTTP/1.1 200") && second.contains("<h1>ready</h1>"), "{second}");
     }
 }
