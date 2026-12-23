@@ -175,6 +175,7 @@ impl Workbench {
         let stopped_away = self.ipad_float.was_listening && !listening && !crate::pip::Pip::app_active();
         self.ipad_float.was_listening = listening;
         if stopped_away {
+            self.ipad_float.wanted = None;
             pip.stop();
         }
         pip.set_listening(hearing);

@@ -1733,15 +1733,15 @@ impl Workbench {
         let actions = (!page_open && !compact).then(|| self.ipad_actions(&f, cx));
         let map_shown = minimap.is_some() && !page_open;
         let rail_shown = !page_open && !replaying && !compact && self.editable();
+        if !rail_shown {
+            self.ipad.rail.at = None;
+        }
         // The panel and the map first: the rail keeps clear of where they are. Settled already this frame where the
         // empty board's welcome was sized (render_main), with the same map and rail.
         if self.ipad.settled.take() != Some((map_shown, rail_shown)) {
             self.ipad_settle(&f, window, map_shown, rail_shown);
         }
         let palette = rail_shown.then(|| self.ipad_rail(&f, map_shown, cx));
-        if !rail_shown {
-            self.ipad.rail.at = None;
-        }
         // The map held to the rail follows it: when the rail has moved since the panel and map were settled, again.
         let rail_now = self.ipad.rail.at.as_ref().filter(|_| rail_shown).map(|(p, puck, _)| if self.ipad.pens.minimised { puck.rect } else { p.rect });
         if self.ipad.shown.is_some_and(|l| l.map.snap == panels::Snap::Rail) && self.ipad.stage.as_ref().map(|s| s.rail.map(|r| r.0)) != Some(rail_now) {

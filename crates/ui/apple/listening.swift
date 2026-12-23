@@ -66,6 +66,12 @@ enum Listening {
         }
         #endif
     }
+
+    /// Refresh only the heartbeat timestamp while listening stays active, without reloading Control Center.
+    static func touch() {
+        guard let defaults = UserDefaults(suiteName: group), defaults.bool(forKey: key) else { return }
+        defaults.set(Date().timeIntervalSince1970, forKey: heartbeatKey)
+    }
 }
 
 #if ALCYO_APP
@@ -80,7 +86,7 @@ enum Command: Int32 {
 enum Commands {
     private static let lock = NSLock()
     private static var waiting: [(command: Command, at: Date)] = []
-    private static let startExpiresAfter: TimeInterval = 20
+    private static let startExpiresAfter: TimeInterval = 90
 
     static func push(_ command: Command) {
         lock.lock()
@@ -97,7 +103,13 @@ enum Commands {
         lock.lock()
         defer { lock.unlock() }
         let now = Date()
-        waiting.removeAll { $0.command == .start && now.timeIntervalSince($0.at) > startExpiresAfter }
+        waiting.removeAll {
+            if $0.command == .start && now.timeIntervalSince($0.at) > startExpiresAfter {
+                NSLog("Alcyo: dropped expired queued .start command")
+                return true
+            }
+            return false
+        }
         if active {
             return waiting.isEmpty ? nil : waiting.removeFirst().command
         }

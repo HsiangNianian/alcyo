@@ -8586,14 +8586,24 @@ impl Workbench {
                     .iter()
                     .enumerate()
                     .filter_map(|(i, a)| {
+                        // On its card, or where what it is anchored to has taken it.
                         let points = alcyo_board::compose::annotation_points(a, &cards, &ink.targets)?;
                         let reach = (f64::from(width) + f64::from(a.look().width)) / 2.0;
                         if !erased(&points, line, reach) {
                             return None;
                         }
-                        let (pts, dt) = alcyo_board::graph::resample_stroke(&points, &a.dt, (reach * 0.5).max(2.0));
-                        let gone: Vec<bool> = pts.iter().map(|p| erased(&[*p], line, reach)).collect();
-                        Some((i, pts, dt, alcyo_board::graph::kept_runs(&gone)))
+                        // Resample the STORED local/unmoved coordinates (not transformed board coordinates!) so
+                        // clip transforms and anchor offsets are never double-applied when saved back.
+                        let card = a.on.as_ref().and_then(|id| cards.iter().find(|c| &c.id == id));
+                        let local_step = match card {
+                            Some(c) => (reach * 0.5).max(2.0) / c.w.max(c.h).max(1.0),
+                            None => (reach * 0.5).max(2.0),
+                        };
+                        let (local_pts, local_dt) = alcyo_board::graph::resample_stroke(&a.points, &a.dt, local_step);
+                        let temp = alcyo_board::graph::Annotation { points: local_pts.clone(), dt: local_dt.clone(), ..a.clone() };
+                        let board_pts = alcyo_board::compose::annotation_points(&temp, &cards, &ink.targets)?;
+                        let gone: Vec<bool> = board_pts.iter().map(|p| erased(&[*p], line, reach)).collect();
+                        Some((i, local_pts, local_dt, alcyo_board::graph::kept_runs(&gone)))
                     })
                     .collect();
                 drop(ink);
@@ -13109,6 +13119,8 @@ impl Workbench {
         };
         let ink = self.ink.clone();
         let (touch_ink, touch_this) = (self.ink.clone(), cx.entity().downgrade());
+        let mouse_up_this = touch_this.clone();
+        let mouse_up_ink = self.ink.clone();
         let wheel = self.ink.clone();
         let press = self.ink.clone();
         let moved = self.ink.clone();
@@ -13294,6 +13306,23 @@ impl Workbench {
                     move |bounds: Bounds<Pixels>, hitbox: gpui_kit::Hitbox, window: &mut Window, _: &mut App| {
                         // All of it is drawn on the board's paper, in the board's colours.
                         let pal = theme::board;
+                        // Window-level left MouseUp catches strokes released over `.occlude()` overlays or outside
+                        // the board div, deferring until after the board's own handler has run.
+                        let up_this = mouse_up_this.clone();
+                        let up_ink = mouse_up_ink.clone();
+                        window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
+                            if phase == gpui_kit::DispatchPhase::Capture && e.button == MouseButton::Left && up_ink.borrow().stroking() {
+                                let up_this = up_this.clone();
+                                let up_ink = up_ink.clone();
+                                window.defer(cx, move |_, cx| {
+                                    if up_ink.borrow().stroking() {
+                                        let _ = up_this.update(cx, |this, cx| {
+                                            this.tool_up(cx);
+                                        });
+                                    }
+                                });
+                            }
+                        });
                         // A finger dragging the board moves it, unless a tool is in hand: then, claimed as it
                         // starts, the drag draws the tool's stroke, as the mouse does. Only the iPad sends these.
                         window.on_mouse_event(move |e: &gpui_kit::TouchDragEvent, phase, window, cx| {
@@ -17031,16 +17060,7 @@ impl Render for Shell {
         // Laid out for the iPad, the board runs under them and what floats over it keeps clear (ipad.rs).
         let ipad = crate::platform::ipad_layout();
         let safe = if ipad { gpui_kit::Edges::default() } else { window.insets().safe_area };
-        let wb = self.workbench.clone();
-        div().size_full().font(theme::interface_font()).bg(rgb(pal().paper)).pt(safe.top).pb(safe.bottom).pl(safe.left).pr(safe.right).when_some(wb, |d, wb| {
-            d.on_mouse_up(MouseButton::Left, move |_, _, cx| {
-                if wb.read(cx).ink.borrow().stroking() {
-                    wb.update(cx, |this, cx| {
-                        this.tool_up(cx);
-                    });
-                }
-            })
-        }).map(|d| match &self.workbench {
+        div().size_full().font(theme::interface_font()).bg(rgb(pal().paper)).pt(safe.top).pb(safe.bottom).pl(safe.left).pr(safe.right).map(|d| match &self.workbench {
             // The app comes up through the written name rather than cutting to it.
             Some(workbench) => d.child(div().size_full().child(workbench.clone()).with_animation("hand-off", motion::ease(Duration::from_millis(360)), |d, t| d.opacity(t))).into_any_element(),
             // On the iPad the name is written on one sheet of paper from edge to edge, under the status bar too, as

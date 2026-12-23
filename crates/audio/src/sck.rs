@@ -319,7 +319,7 @@ impl Drop for Capture {
 }
 
 /// How long to wait for the sharing picker before giving up (prevents indefinite hang if resumed in background).
-const PICKER_TIMEOUT: Duration = Duration::from_secs(45);
+const PICKER_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// Ask the person what to share, then hear it, handing each piece to `push` as 16 kHz mono. Waits for the
 /// picker, giving up when `stop` is set or after [`PICKER_TIMEOUT`]; fails when the person cancels.
@@ -340,8 +340,21 @@ pub fn start(stop: &AtomicBool, push: impl FnMut(Vec<f32>) + Send + 'static) -> 
             bail!("listening stopped while choosing what to share");
         }
         if started.elapsed() >= PICKER_TIMEOUT {
-            picker(Handed(Retained::into_raw(capture.clone())), false);
-            bail!("timed out waiting for the sharing picker");
+            match rx.try_recv() {
+                Ok(Picked::Filter(filter)) => break filter,
+                Ok(Picked::Cancelled) => {
+                    picker(Handed(Retained::into_raw(capture.clone())), false);
+                    bail!("sharing was cancelled");
+                }
+                Ok(Picked::Failed(why)) => {
+                    picker(Handed(Retained::into_raw(capture.clone())), false);
+                    bail!("the sharing picker failed: {why}");
+                }
+                Err(_) => {
+                    picker(Handed(Retained::into_raw(capture.clone())), false);
+                    bail!("timed out waiting for the sharing picker");
+                }
+            }
         }
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(Picked::Filter(filter)) => break filter,
