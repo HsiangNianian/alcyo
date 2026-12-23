@@ -5035,6 +5035,8 @@ impl Workbench {
             self.form.note = Some(format!("{e:#}"));
         }
         self.pipeline.set_speech(Speech { helper: self.speech_helper.clone(), system, language: saved.speech_language.clone() });
+        let english = saved.speech_language.starts_with("en") || (saved.speech_language == "auto" && !crate::i18n::chinese());
+        self.session().set_prefer_english(english);
         self.hearing = None;
         cx.notify();
     }
@@ -9782,6 +9784,9 @@ impl Workbench {
     fn choose_language(&mut self, language: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.form.saved.interface_language = language.to_string();
         crate::i18n::choose(language);
+        let speech_lang = &self.form.saved.speech_language;
+        let english = speech_lang.starts_with("en") || (speech_lang == "auto" && !crate::i18n::chinese());
+        self.session().set_prefer_english(english);
         // A field keeps the hint it was made with, so each is given the new language's.
         for (field, id) in [
             (&self.input, "type-a-line-for-the-board"),
@@ -17174,6 +17179,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     };
     let pipeline = Pipeline::start(backend, guidance, alcyo_audio::Models::new(packs_places.dirs()), speech, Script { turns, wav });
     pipeline.session().set_glossary(Glossary::parse(&settings.glossary));
+    let prefer_english = settings.speech_language.starts_with("en") || (settings.speech_language == "auto" && !crate::i18n::chinese());
+    pipeline.session().set_prefer_english(prefer_english);
     std::thread::spawn(alcyo_agent::sound::warm);
     // Everything slow happens away from the window, which has to appear straight away.
     let (startup, starting) = channel::<Startup>();

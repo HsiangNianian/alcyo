@@ -133,17 +133,56 @@ fn prompts() -> Value {
     serde_json::from_str(include_str!("../prompts.json")).expect("prompts.json is valid")
 }
 
+/// Remove `[原文]` / `[source]`-only commands (`H`, `C`) and rules (10, 11, 13) from the local system prompt
+/// when the meeting has no imported document, reclaiming ~500 tokens of context and prefill work per cold start.
+fn strip_source_rules(system: &str, english: bool) -> String {
+    let mut out = Vec::new();
+    for line in system.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("H 甲 ") || trimmed.starts_with("H x ") || trimmed.starts_with("C 甲 ") || trimmed.starts_with("C x ") {
+            continue;
+        }
+        if trimmed.starts_with("10. ") || trimmed.starts_with("11. ") || trimmed.starts_with("13. ") {
+            continue;
+        }
+        if !english && trimmed.starts_with("M 甲 划掉|圈出|下划线|星标|高亮") {
+            out.push("M 甲 划掉|圈出|下划线|星标|高亮");
+            continue;
+        }
+        if english && trimmed.starts_with("M x 划掉|圈出|下划线|星标|高亮") {
+            out.push("M x 划掉|圈出|下划线|星标|高亮");
+            continue;
+        }
+        out.push(line);
+    }
+    out.join("\n")
+}
+
+/// Remove exact duplicate non-empty operation lines emitted in one turn while preserving order.
+fn dedup_ops(ops: &str) -> String {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for line in ops.lines() {
+        let key = line.trim();
+        if !key.is_empty() && seen.insert(key) {
+            out.push(line);
+        }
+    }
+    out.join("\n")
+}
+
 fn board_messages(english: bool, rules: bool, local: bool, has_source: bool) -> Result<Vec<Value>> {
     let lang = if english { "en" } else { "zh" };
     let all = prompts();
     let mut messages = all[lang].as_array().cloned().context("prompts")?;
-    let system = messages[0]["content"].as_str().unwrap_or_default();
+    let system_raw = messages[0]["content"].as_str().unwrap_or_default().to_string();
+    let system = if local && !has_source { strip_source_rules(&system_raw, english) } else { system_raw };
     // An English meeting is told everything in English: Chinese instructions were what a 4B model copied into
     // an English board.
     let (skill, small) = if english { (SKILL_RULES_EN, LOCAL_BOARD_RULES_EN) } else { (SKILL_RULES, LOCAL_BOARD_RULES) };
     let extra = [rules.then_some(skill), local.then_some(small)];
     if rules || local {
-        messages[0]["content"] = json!(std::iter::once(system).chain(extra.into_iter().flatten()).collect::<Vec<_>>().join("\n\n"));
+        messages[0]["content"] = json!(std::iter::once(system.as_str()).chain(extra.into_iter().flatten()).collect::<Vec<_>>().join("\n\n"));
     }
     if local && !has_source {
         let examples = messages.split_off(1);
@@ -338,7 +377,7 @@ impl Provider {
             }
             Self::Local { base } => (
                 format!("{base}/v1/chat/completions"),
-                json!({ "model": "local", "messages": messages, "temperature": 0, "max_tokens": max_tokens, "grammar": grammar, "cache_prompt": true, "chat_template_kwargs": { "enable_thinking": false } }),
+                json!({ "model": "local", "messages": messages, "temperature": 0, "repeat_penalty": 1.08, "repeat_last_n": 64, "max_tokens": max_tokens, "grammar": grammar, "cache_prompt": true, "chat_template_kwargs": { "enable_thinking": false } }),
             ),
             #[cfg(test)]
             Self::Scripted(reply) => {
@@ -681,13 +720,27 @@ pub struct Reply {
 /// Sounds a listener makes to keep a speaker going, in Chinese: one character each.
 const FILLERS_ZH: &str = "嗯恩啊呃额对是好行哦噢唉吧呢嘛诶嘿哈呀哇";
 /// And in English, a word each.
-const FILLERS_EN: [&str; 15] = ["yeah", "yes", "yep", "ok", "okay", "right", "uh", "um", "mm", "hmm", "mhm", "oh", "ah", "sure", "uh-huh"];
+const FILLERS_EN: [&str; 21] = [
+    "yeah", "yes", "yep", "yup", "ok", "okay", "right", "uh", "um", "mm", "hmm", "mhm", "oh", "ah", "sure",
+    "uh-huh", "mm-hmm", "thanks", "alright", "huh", "wow",
+];
+/// Multi-word or exact pure acknowledgments across ZH / EN / JA / KO (punctuation & whitespace stripped).
+const FILLER_PHRASES: [&str; 32] = [
+    "gotit", "isee", "makessense", "thankyou", "allright", "uhhuh", "mmhmm",
+    "好的", "明白", "明白了", "收到", "知道了", "谢谢", "谢谢你", "你好", "哈喽", "对的对的", "是的是的", "行吧", "嗯嗯",
+    "はい", "うん", "ええ", "そうですね", "なるほど", "わかりました", "分かりました", "了解", "ありがとう", "ありがとうございます", "えーと", "あの",
+];
+const FILLER_PHRASES_KO: [&str; 10] = ["네", "응", "예", "맞아요", "알겠어요", "알겠습니다", "그렇죠", "감사합니다", "음", "어"];
 
-/// A line that only acknowledges or trails off, "嗯。", "对对对。", "啊。嗯后。", "Yeah.": what a far microphone
-/// catches of a listener, or of a speaker cut off. It goes into the discussion the model reads with the next
-/// line, but is not worth a turn of its own: in the AliMeeting phone meeting a turn on such a line drew a
-/// guess at best. At most one other character may be left, the end of a word the recognizer cut off.
+/// A line that only acknowledges or trails off, "嗯。", "对对对。", "啊。嗯后。", "Yeah.", "はい", "네": what a far
+/// microphone catches of a listener, or of a speaker cut off. It goes into the discussion the model reads with the next
+/// line, but is not worth a turn of its own. At most one other character may be left, the end of a word the recognizer
+/// cut off.
 pub fn backchannel(text: &str) -> bool {
+    let norm: String = text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+    if FILLER_PHRASES.contains(&norm.as_str()) || FILLER_PHRASES_KO.contains(&norm.as_str()) {
+        return true;
+    }
     let mut left = 0;
     for word in text.split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '\'')).filter(|w| !w.is_empty()) {
         if word.is_ascii() {
@@ -1463,14 +1516,24 @@ fn propose_tools(provider: &Provider, graph: &Graph, prompt: Vec<Value>, harness
 /// model: its instructions and examples take about 2,400 tokens of the server's 6,144, and the board of a long
 /// meeting would otherwise take the rest and more, failing every line (#314). A character is a token or less
 /// for Qwen; models that spend more still fit, and one that does not is asked again with half.
-const LOCAL_PROMPT_CHARS: usize = 2000;
+const LOCAL_PROMPT_CHARS: usize = 2400;
 
 /// One model turn for one piece of a line.
 #[allow(clippy::too_many_arguments)]
 fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: &Utterance, guidance: Guidance, hint: Option<&str>, glossary: &sound::Glossary, references: &[(u32, String)], ops: usize) -> Result<Reply> {
     let english = board_is_english(recent, next);
     let has_source = graph.nodes.iter().any(|node| matches!(node.kind, Kind::Region | Kind::Clip));
-    let messages = board_messages(english, guidance.rules, matches!(provider, Provider::Local { .. }) && guidance.harness == tools::Harness::Commands, has_source)?;
+    let mut messages = board_messages(english, guidance.rules, matches!(provider, Provider::Local { .. }) && guidance.harness == tools::Harness::Commands, has_source)?;
+    #[cfg(test)]
+    let static_in_system = !matches!(provider, Provider::Scripted(_));
+    #[cfg(not(test))]
+    let static_in_system = true;
+    if static_in_system {
+        if let Some(prefix) = sound::meeting_prefix(glossary, english) {
+            let sys = messages[0]["content"].as_str().unwrap_or_default().to_string();
+            messages[0]["content"] = json!(format!("{sys}\n\n{prefix}"));
+        }
+    }
     let labels: Vec<&str> = graph.nodes.iter().map(|n| n.label.as_str()).collect();
     // Only a local model's context is too small for a long meeting's board; a remote model sees all of it.
     let local = provider.short_reply();
@@ -1488,7 +1551,12 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
         if let Some(h) = hint.filter(|_| guidance.hint) {
             content = format!("{h}\n{content}");
         }
-        if let Some(note) = sound::note_with(glossary, references, &next.text, &labels, english) {
+        let note = if static_in_system {
+            sound::turn_hints(glossary, references, &next.text, &labels, english)
+        } else {
+            sound::note_with(glossary, references, &next.text, &labels, english)
+        };
+        if let Some(note) = note {
             content = format!("{note}\n{content}");
         }
         let mut asked = messages.clone();
@@ -1517,7 +1585,7 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
         let ops = strip_thinking(message(&reply)?);
         let ops = if local {
             let grounded = grounded_attachments(&marks_said(ops, &next.text, graph, &next.pointing), &next.text, graph);
-            visible_groups(&keep_action_details(&grounded, &next.text, graph), &next.text, graph)
+            dedup_ops(&visible_groups(&keep_action_details(&grounded, &next.text, graph), &next.text, graph))
         } else {
             ops.to_string()
         };
@@ -1647,9 +1715,9 @@ fn asked_for(
 /// How long a turn is held after the last sound of speech, a line or a draft, before it is drawn: drafts come
 /// about three times a second while anyone talks, so a second without one is a pause.
 const QUIET: Duration = Duration::from_millis(1000);
-/// The same without drafts, when only finished lines say someone is talking: a speaker's next piece can take
-/// the recognizer a few seconds to finish.
-const QUIET_WITHOUT_DRAFTS: Duration = Duration::from_millis(2500);
+/// The same without drafts, when only finished lines say someone is talking: lowered from 2.5s to 1.6s to trim
+/// dead wait on non-Chinese/draftless turns while still coalescing fast follow-ups.
+const QUIET_WITHOUT_DRAFTS: Duration = Duration::from_millis(1600);
 /// A turn is drawn after this long however it goes on, so the board never falls far behind a monologue.
 const MAX_HOLD: Duration = Duration::from_secs(15);
 /// How long lines sent together (again, or from an import) are waited for after the first, to go in one batch.
@@ -1765,7 +1833,7 @@ fn is_discrete(gpus: &[Gpu], device: Option<&str>) -> bool {
 }
 
 /// The same launch arguments as the older app.
-fn llama_command(server: &LocalServer, device: Option<&str>, discrete: bool, port: u16, projector: Option<&std::path::Path>) -> Command {
+fn llama_command(server: &LocalServer, device: Option<&str>, discrete: bool, port: u16, projector: Option<&std::path::Path>, q8_kv: bool) -> Command {
     let mut cmd = server_command(&server.binaries);
     if let Some(dir) = &server.shaders {
         let _ = std::fs::create_dir_all(dir);
@@ -1793,6 +1861,8 @@ fn llama_command(server: &LocalServer, device: Option<&str>, discrete: bool, por
         .stderr(Stdio::null());
     match device {
         // Not a fixed layer count: if the model does not fit in VRAM, as many layers as fit go there.
+        // Prefer Q8 KV-cache with flash attention (saves ~450 MB VRAM on 6GB GPUs); falls back to `-fa auto` if launch fails.
+        Some(device) if q8_kv => cmd.args(["--device", device, "-ngl", "auto", "--fit", "on", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0"]),
         Some(device) => cmd.args(["--device", device, "-ngl", "auto", "--fit", "on", "-fa", "auto"]),
         None => cmd.args(["--device", "none", "-ngl", "0"]),
     };
@@ -1821,12 +1891,12 @@ struct NotStarted {
 
 /// Start a server on a free loopback port ([`free_port`]) and wait until it answers; its port with it. A port taken in
 /// the moment between being found and being bound is given up for another, [`PORT_TRIES`] times in all.
-fn start_child(server: &LocalServer, device: Option<&str>, discrete: bool, projector: Option<&std::path::Path>, bf16_off: bool) -> std::result::Result<(Child, u16), NotStarted> {
+fn start_child(server: &LocalServer, device: Option<&str>, discrete: bool, projector: Option<&std::path::Path>, bf16_off: bool, q8_kv: bool) -> std::result::Result<(Child, u16), NotStarted> {
     let mut tries = 0;
     loop {
         tries += 1;
         let port = free_port().context("finding a free port for the local model").map_err(|error| NotStarted { error, exited: false, log: String::new() })?;
-        match start_child_on(server, device, discrete, port, projector, bf16_off) {
+        match start_child_on(server, device, discrete, port, projector, bf16_off, q8_kv) {
             Ok(child) => return Ok((child, port)),
             Err(failed) if failed.exited && port_taken(&failed.log) && tries < PORT_TRIES => {
                 eprintln!("local model: port {port} was taken as it started; trying another");
@@ -1838,9 +1908,9 @@ fn start_child(server: &LocalServer, device: Option<&str>, discrete: bool, proje
 
 /// Start a server on `port` and wait until it answers. One that does not is stopped, and the last lines it logged go
 /// to this app's log, as nothing else keeps them.
-fn start_child_on(server: &LocalServer, device: Option<&str>, discrete: bool, port: u16, projector: Option<&std::path::Path>, bf16_off: bool) -> std::result::Result<Child, NotStarted> {
+fn start_child_on(server: &LocalServer, device: Option<&str>, discrete: bool, port: u16, projector: Option<&std::path::Path>, bf16_off: bool, q8_kv: bool) -> std::result::Result<Child, NotStarted> {
     let health = format!("http://127.0.0.1:{port}/health");
-    let mut cmd = llama_command(server, device, discrete, port, projector);
+    let mut cmd = llama_command(server, device, discrete, port, projector, q8_kv);
     if bf16_off {
         cmd.env(metal::BF16_OFF, "1");
     }
@@ -1869,13 +1939,18 @@ fn start_child_on(server: &LocalServer, device: Option<&str>, discrete: bool, po
 /// Start a server on `device`, and once more without bfloat if it ended because Metal could not compile its
 /// shaders (see [`metal`]). The CPU, if wanted, is the caller's to try next.
 fn start_on_device(server: &LocalServer, device: Option<&str>, discrete: bool, projector: Option<&std::path::Path>) -> Result<(Child, u16)> {
-    match start_child(server, device, discrete, projector, false) {
+    let use_q8 = device.is_some();
+    match start_child(server, device, discrete, projector, false, use_q8) {
         Ok(up) => Ok(up),
         Err(failed) if metal::retry_without_bf16(failed.exited, &failed.log, std::env::var_os(metal::BF16_OFF).is_some()) => {
             let error = failed.log.lines().find(|l| l.contains("error")).unwrap_or_default();
             eprintln!("local model: Metal could not compile llama.cpp's shaders on {device:?}; starting it again with {}=1", metal::BF16_OFF);
             alcyo_diag::event("model.metal_fallback", json!({ "how": "started again", "device": device, "error": alcyo_diag::clip(error, 400) }));
-            start_child(server, device, discrete, projector, true).map_err(|again| again.error)
+            start_child(server, device, discrete, projector, true, use_q8).map_err(|again| again.error)
+        }
+        Err(failed) if use_q8 => {
+            eprintln!("local model: Q8 KV-cache failed on {device:?} ({:#}); retrying with default KV-cache", failed.error);
+            start_child(server, device, discrete, projector, false, false).map_err(|again| again.error)
         }
         Err(failed) => Err(failed.error),
     }
@@ -2038,6 +2113,8 @@ pub struct Model {
     start_asked: Arc<std::sync::atomic::AtomicBool>,
     /// The local model's last start failed and none has come up since: only then is there a Retry to look for.
     start_failed: Arc<std::sync::atomic::AtomicBool>,
+    /// Whether `prepare_prompt` should warm the English system prompt instead of Chinese.
+    prefer_english: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// How often the session's thread, waiting for a line after a start failed, looks whether Retry was asked for.
@@ -2190,9 +2267,18 @@ impl Model {
                         };
                         *self.failed.lock().expect("failed lock") = None;
                         self.start_failed.store(false, Ordering::SeqCst);
+                        // Background pause arrived while loading: stop immediately without running GPU prefill.
+                        if self.pause.is_paused() {
+                            self.stop(running, "background");
+                            continue;
+                        }
                         let loaded = started.elapsed();
                         alcyo_diag::event("model.loaded", json!({ "model": name, "ms": loaded.as_millis() as u64 }));
-                        prepare_prompt(&base, &self.updates);
+                        prepare_prompt(&base, self.prefer_english.load(Ordering::Relaxed), &self.pause, &self.updates);
+                        if self.pause.is_paused() {
+                            self.stop(running, "background");
+                            continue;
+                        }
                         alcyo_diag::event("model.ready", json!({ "model": name, "ms": started.elapsed().as_millis() as u64, "prepare_ms": (started.elapsed() - loaded).as_millis() as u64 }));
                         let _ = self.updates.send(Update::Ready);
                         *self.local_base.lock().expect("base lock") = Some(base.clone());
@@ -2408,6 +2494,10 @@ impl Pause {
         self.resumed.notify_all();
     }
 
+    fn is_paused(&self) -> bool {
+        *self.paused.lock().expect("pause lock")
+    }
+
     fn wait(&self) {
         let mut paused = self.paused.lock().expect("pause lock");
         while *paused {
@@ -2444,7 +2534,7 @@ fn start_llama(server: &LocalServer) -> Result<(Running, String)> {
         Ok((child, port)) => Ok((Running::Child(child), base(port))),
         Err(first) if device.is_some() => {
             eprintln!("local model did not start on {device:?}: {first:#}; trying the CPU");
-            let (child, port) = start_child(server, None, false, None, false).map_err(|failed| failed.error)?;
+            let (child, port) = start_child(server, None, false, None, false, false).map_err(|failed| failed.error)?;
             Ok((Running::Child(child), base(port)))
         }
         Err(first) => Err(first),
@@ -2528,11 +2618,13 @@ fn prompt_progress(line: &str) -> Option<(u64, u64)> {
 
 /// Have the server work through the fixed part of the prompt now, and keep it, so the first line said costs
 /// no more than the ones after it. This is also what makes the driver compile its shaders if it has to.
-/// Chinese, as the two languages share about half of it and English then only costs a moment more. It
-/// is only a head start, so a failure here is left for the first real line to report.
-fn prepare_prompt(base: &str, updates: &Sender<Update>) {
-    let Ok(mut messages) = board_messages(false, false, true, false) else { return };
-    messages.push(json!({ "role": "user", "content": "你好" }));
+/// Respects `pause` so entering the background aborts prefill immediately by dropping the stream.
+fn prepare_prompt(base: &str, english: bool, pause: &Pause, updates: &Sender<Update>) {
+    if pause.is_paused() {
+        return;
+    }
+    let Ok(mut messages) = board_messages(english, false, true, false) else { return };
+    messages.push(json!({ "role": "user", "content": if english { "Hi" } else { "你好" } }));
     let body = json!({ "model": "local", "messages": messages, "temperature": 0, "max_tokens": 1, "cache_prompt": true, "stream": true, "return_progress": true, "chat_template_kwargs": { "enable_thinking": false } });
     let started = Instant::now();
     let response = match http(&chat_url(base)).post(&chat_url(base)).send_json(&body) {
@@ -2545,6 +2637,10 @@ fn prepare_prompt(base: &str, updates: &Sender<Update>) {
     };
     let mut tokens = 0;
     for line in BufReader::new(response.into_reader()).lines().map_while(std::result::Result::ok) {
+        if pause.is_paused() {
+            alcyo_diag::event("model.prepare", json!({ "ms": started.elapsed().as_millis() as u64, "tokens": tokens, "aborted": "paused" }));
+            return;
+        }
         if let Some((done, total)) = prompt_progress(&line) {
             tokens = total;
             let _ = updates.send(Update::Preparing { done, total });
@@ -2767,6 +2863,7 @@ impl Session {
             failed: Arc::new(Mutex::new(None)),
             start_asked: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             start_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            prefer_english: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         let session = Self {
             graph: Arc::new(Mutex::new(Graph::default())),
@@ -3459,6 +3556,10 @@ impl Session {
         }
     }
 
+    pub fn set_prefer_english(&self, english: bool) {
+        self.model.prefer_english.store(english, Ordering::Relaxed);
+    }
+
     pub fn set_backend(&self, backend: Backend) {
         *self.backend.lock().expect("backend lock") = backend;
         let model = self.model.clone();
@@ -3815,10 +3916,18 @@ mod tests {
 
     #[test]
     fn a_line_that_only_acknowledges_gets_no_turn() {
-        for line in ["嗯。", "对对对。", "是吧。", "Yeah.", "OK, right.", "啊。嗯后。"] {
+        for line in [
+            "嗯。", "对对对。", "是吧。", "Yeah.", "OK, right.", "啊。嗯后。",
+            "好的。", "收到", "明白了", "谢谢你", "Got it.", "I see.", "Makes sense.", "Thank you.", "Alright.", "mm-hmm",
+            "はい。", "うん", "そうですね。", "なるほど", "わかりました", "ありがとう",
+            "네.", "응", "맞아요", "알겠습니다", "감사합니다",
+        ] {
             assert!(super::backchannel(line), "{line}");
         }
-        for line in ["人群。", "No.", "对，就这么定。", "Yeah, ship it.", "什么手机壳。", "好的，周五前交"] {
+        for line in [
+            "人群。", "No.", "对，就这么定。", "Yeah, ship it.", "什么手机壳。", "好的，周五前交",
+            "はい、金曜日にリリースします", "네, 금요일에 출시해요", "Got it, let's cut the beta today.",
+        ] {
             assert!(!super::backchannel(line), "{line}");
         }
     }
@@ -3953,8 +4062,8 @@ mod tests {
     #[test]
     fn a_discrete_card_fetches_the_model_itself() {
         let server = LocalServer { binaries: "bin".into(), model: "m.gguf".into(), shaders: Some(std::env::temp_dir().join("alcyo-agent-shaders")) };
-        assert!(llama_command(&server, None, false, 1, None).get_envs().any(|(k, v)| k == "__GL_SHADER_DISK_CACHE_PATH" && v.is_some()));
-        let asks = |discrete| llama_command(&server, Some("Vulkan1"), discrete, 1, None).get_envs().any(|(k, _)| k == "GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM");
+        assert!(llama_command(&server, None, false, 1, None, false).get_envs().any(|(k, v)| k == "__GL_SHADER_DISK_CACHE_PATH" && v.is_some()));
+        let asks = |discrete| llama_command(&server, Some("Vulkan1"), discrete, 1, None, true).get_envs().any(|(k, _)| k == "GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM");
         assert!(asks(true));
         assert!(!asks(false));
         let gpus = [Gpu { id: "Vulkan0".into(), name: "Intel".into(), total_mib: 8000, discrete: false }, Gpu { id: "Vulkan1".into(), name: "NVIDIA".into(), total_mib: 6000, discrete: true }];
@@ -3966,14 +4075,18 @@ mod tests {
     #[test]
     fn the_local_server_keeps_little_aside_in_memory() {
         let server = LocalServer { binaries: "bin".into(), model: "m.gguf".into(), shaders: None };
-        let args: Vec<String> = llama_command(&server, None, false, 1, None).get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        let args: Vec<String> = llama_command(&server, None, false, 1, None, false).get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         let at = args.iter().position(|a| a == "--cache-ram").expect("the prompt cache is capped");
         assert!(args[at + 1].parse::<u32>().unwrap() <= 1024, "{args:?}");
     }
 
     #[test]
     fn the_ipad_server_runs_as_the_desktop_one_with_less_memory() {
-        let desktop: Vec<String> = llama_command(&LocalServer { binaries: "bin".into(), model: "m.gguf".into(), shaders: None }, Some("Metal"), false, 7, None)
+        let desktop: Vec<String> = llama_command(&LocalServer { binaries: "bin".into(), model: "m.gguf".into(), shaders: None }, Some("Metal"), false, 7, None, true)
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        let desktop_fallback: Vec<String> = llama_command(&LocalServer { binaries: "bin".into(), model: "m.gguf".into(), shaders: None }, Some("Metal"), false, 7, None, false)
             .get_args()
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
@@ -3987,6 +4100,67 @@ mod tests {
         // A quantized cache of values needs flash attention.
         assert_eq!(value(&ipad, "-ctv").as_deref(), Some("q8_0"));
         assert_eq!(value(&ipad, "-fa").as_deref(), Some("on"));
+        assert_eq!(value(&desktop, "-ctv").as_deref(), Some("q8_0"));
+        assert_eq!(value(&desktop, "-fa").as_deref(), Some("on"));
+        assert_eq!(value(&desktop_fallback, "-ctv"), None);
+        assert_eq!(value(&desktop_fallback, "-fa").as_deref(), Some("auto"));
+    }
+
+    #[test]
+    fn strip_source_rules_reclaims_prompt_tokens_without_touching_core_rules() {
+        for english in [false, true] {
+            let full = board_messages(english, false, true, true).unwrap();
+            let stripped = board_messages(english, false, true, false).unwrap();
+            let full_sys = full[0]["content"].as_str().unwrap();
+            let stripped_sys = stripped[0]["content"].as_str().unwrap();
+            let saved = full_sys.chars().count() - stripped_sys.chars().count();
+            assert!(saved >= 400, "english={english}: expected >=400 chars saved, got {saved}");
+            assert!(!stripped_sys.contains("\n10. ") && !stripped_sys.contains("\n11. ") && !stripped_sys.contains("\n13. "));
+            assert!(!stripped_sys.contains("\nH ") && !stripped_sys.contains("\nC "));
+            for keep in ["\n1. ", "\n2. ", "\n9. ", "\n12. ", "\n14. "] {
+                assert!(stripped_sys.contains(keep), "english={english}: missing rule {keep}");
+            }
+        }
+    }
+
+    #[test]
+    fn dedup_ops_removes_exact_duplicates_and_keeps_order() {
+        let raw = "T 「A」\nL 「A」 「x」\n\nL 「A」 「x」\nL 「A」 「y」\nT 「A」";
+        assert_eq!(dedup_ops(raw), "T 「A」\nL 「A」 「x」\nL 「A」 「y」");
+    }
+
+    #[test]
+    fn local_requests_keep_static_context_in_system_prefix_and_set_repeat_penalty() {
+        let (base, asked) = serve_recording(r#"{"choices":[{"message":{"content":"-"}}],"usage":{"prompt_tokens":10,"completion_tokens":1}}"#);
+        let provider = Provider::Local { base };
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「登录」\nL 「登录」 「鉴权」"));
+        let mut glossary = sound::Glossary::parse("OpenAI; API = A P I");
+        glossary.pack = scene::Choices::default().hints(scene::Scene::Engineering);
+        glossary.people.push(people::Person { id: "p1".into(), name: "张伟".into(), aliases: vec![people::Alias { text: "老张".into(), misheard: false }], ..Default::default() });
+        let line = Utterance { speaker: None, text: "把健全圈起来".into(), pointing: vec![] };
+        propose_with(&provider, &g, &[], &line, Guidance::default(), None, &glossary, &[]).unwrap();
+        let body: Value = serde_json::from_str(&asked.lock().unwrap()[0]).unwrap();
+        assert_eq!(body["repeat_penalty"], json!(1.08));
+        assert_eq!(body["repeat_last_n"], json!(64));
+        let sys = body["messages"][0]["content"].as_str().unwrap();
+        let user = body["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap();
+        assert!(sys.contains("术语表，名字照这样写：OpenAI、API"), "glossary must sit in cached system prefix: {sys}");
+        assert!(sys.contains("张伟"), "people roster must sit in cached system prefix: {sys}");
+        assert!(sys.contains("研发脑暴"), "scene guide must sit in cached system prefix: {sys}");
+        assert!(!user.contains("术语表"), "static glossary must not repeat in user turn: {user}");
+        assert!(user.contains("「健全」可能是板上的「鉴权」"), "dynamic board hint stays in user turn: {user}");
+    }
+
+    #[test]
+    fn prepare_prompt_exits_immediately_when_paused() {
+        let pause = Pause::default();
+        pause.set(true);
+        let (tx, rx) = channel();
+        let started = Instant::now();
+        prepare_prompt("http://127.0.0.1:1", false, &pause, &tx);
+        assert!(started.elapsed() < Duration::from_millis(200));
+        assert!(rx.try_recv().is_err());
     }
 
     /// A model holding `held` with `backend` chosen, and what it reports.
@@ -4004,6 +4178,7 @@ mod tests {
             failed: Arc::new(Mutex::new(None)),
             start_asked: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             start_failed: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            prefer_english: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         (model, heard)
     }

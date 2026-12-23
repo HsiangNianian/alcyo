@@ -575,6 +575,40 @@ pub fn note(glossary: &Glossary, text: &str, labels: &[&str], english: bool) -> 
     note_with(glossary, &[], text, labels, english)
 }
 
+/// Static per-meeting context placed in the cached system prefix (`pack.guide`, people roster, glossary names).
+pub fn meeting_prefix(glossary: &Glossary, english: bool) -> Option<String> {
+    let mut parts = vec![];
+    if let Some(pack) = glossary.pack.as_ref().and_then(|h| h.scene.pack()) {
+        parts.push(pack.guide.get(english).clone());
+    }
+    let people: Vec<&crate::people::Person> = glossary.people.iter().collect();
+    if let Some(note) = crate::people::note(&people, english) {
+        parts.push(note);
+    }
+    if !glossary.is_empty() {
+        let names: Vec<&str> = glossary.terms.iter().map(|t| t.text.as_str()).collect();
+        parts.push(if english { format!("Glossary, write these names exactly so: {}", names.join(", ")) } else { format!("术语表，名字照这样写：{}", names.join("、")) });
+    }
+    (!parts.is_empty()).then(|| parts.join("\n"))
+}
+
+/// Dynamic per-turn hints only (matched scene terms, cited references, fuzzy board labels).
+pub fn turn_hints(glossary: &Glossary, references: &[(u32, String)], text: &str, labels: &[&str], english: bool) -> Option<String> {
+    let mut parts = vec![];
+    if let Some(terms) = glossary.pack.as_ref().and_then(|hints| crate::scene::term_hints(hints, text, english)) {
+        parts.push(terms);
+    }
+    for n in cited(text) {
+        if let Some((_, entry)) = references.iter().find(|(k, _)| *k == n) {
+            parts.push(if english { format!("Reference [{n}] cited in the line: {entry}") } else { format!("这句提到的参考文献 [{n}]：{entry}") });
+        }
+    }
+    for (heard, label) in board_hints(text, labels) {
+        parts.push(if english { format!("\"{heard}\" in the line may be the board's \"{label}\".") } else { format!("这句里的「{heard}」可能是板上的「{label}」。") });
+    }
+    (!parts.is_empty()).then(|| parts.join("\n"))
+}
+
 /// As [`note`], also giving the entries of the references the line cites.
 pub fn note_with(glossary: &Glossary, references: &[(u32, String)], text: &str, labels: &[&str], english: bool) -> Option<String> {
     let mut parts = vec![];
