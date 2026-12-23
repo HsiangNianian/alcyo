@@ -137,7 +137,7 @@ struct Page {
     content: &'static str,
 }
 
-const PAGES: [Page; 12] = [
+const PAGES: [Page; 14] = [
     Page {
         slug: "",
         lang: Lang::En,
@@ -158,6 +158,13 @@ const PAGES: [Page; 12] = [
         title: "FAQ · Alcyo",
         description: "Questions about Alcyo: what it does, what it needs, which voice packs to get, and where your meetings stay.",
         content: include_str!("../pages/faq.html"),
+    },
+    Page {
+        slug: "guide",
+        lang: Lang::En,
+        title: "User guide · Alcyo",
+        description: "How to install Alcyo, choose voice packs, circle and crop on boards, import PDFs, export, share on your network, and use shortcuts.",
+        content: include_str!("../pages/guide.html"),
     },
     Page {
         slug: "privacy",
@@ -191,35 +198,42 @@ const PAGES: [Page; 12] = [
         slug: "zh",
         lang: Lang::Zh,
         title: "Alcyo · 你只管说，板书它来画",
-        description: "Alcyo 是开会用的白板。你们说着，它边听边把会议画出来：标题、方框、箭头和待办，手写在白板上，全部在你自己的电脑上。不用账号，不往会议里拉机器人。当前版本免费。",
+        description: "Alcyo 是开会用的白板。边听边画，将会议脉络手绘在白板上，全部在本机完成。免注册、无机器人进会，当前版本免费。",
         content: include_str!("../pages/zh/home.html"),
     },
     Page {
         slug: "zh/faq",
         lang: Lang::Zh,
         title: "常见问题 · Alcyo",
-        description: "关于 Alcyo 的问题：它做什么、需要什么、该下载哪些语音包，以及你的会议存在哪里。",
+        description: "关于 Alcyo 的常见问题：核心能力、系统要求、语音包选择、后台悬浮以及本地数据存储位置。",
         content: include_str!("../pages/zh/faq.html"),
+    },
+    Page {
+        slug: "zh/guide",
+        lang: Lang::Zh,
+        title: "使用指南 · Alcyo",
+        description: "Alcyo 使用指南：安装部署、语音包配置、圈选与裁剪、导入 PDF 与论文、导出共享及常用快捷键。",
+        content: include_str!("../pages/zh/guide.html"),
     },
     Page {
         slug: "zh/privacy",
         lang: Lang::Zh,
         title: "隐私政策 · Alcyo",
-        description: "Alcyo 保存什么、存在哪里，以及它少数几次使用网络的情形。",
+        description: "说明 Alcyo 本地保存的数据、联网场景及网站隐私策略。",
         content: include_str!("../pages/zh/privacy.html"),
     },
     Page {
         slug: "zh/terms",
         lang: Lang::Zh,
         title: "使用条款 · Alcyo",
-        description: "使用 Alcyo 的条款，以及它所使用的第三方模型、软件和字体。",
+        description: "Alcyo 使用说明，以及所集成的第三方模型、软件、字体与演示录音许可清单。",
         content: include_str!("../pages/zh/terms.html"),
     },
     Page {
         slug: "zh/compare",
         lang: Lang::Zh,
-        title: "Alcyo 和别的工具比一比 · Alcyo",
-        description: "Alcyo 与 Otter.ai、Fireflies.ai、Granola、Fathom、Laxis 和 MacWhisper 的对比：实时白板、设备端语音识别、账号、机器人、平台、语言和价格，附来源。",
+        title: "Alcyo 与同类工具对比 · Alcyo",
+        description: "Alcyo 与 Otter.ai、Fireflies.ai、Granola、Fathom、Laxis 及 MacWhisper 的横向对比：实时白板、本地识别、账号、机器人、平台、语言与定价。",
         content: include_str!("../pages/zh/compare.html"),
     },
 ];
@@ -260,7 +274,7 @@ fn counterpart(page: &Page) -> Option<&'static Page> {
 
 /// The documents: a headline, a summary beside the text with the date it was last updated, and pages.css.
 fn is_document(page: &Page) -> bool {
-    matches!(base(page), "faq" | "privacy" | "terms")
+    matches!(base(page), "faq" | "privacy" | "terms" | "guide")
 }
 
 const UPDATED: &str = "2026-12-05";
@@ -365,7 +379,8 @@ fn app_store_badge(listing: Option<&str>, lang: Lang) -> String {
                 format!(r#"<div class="ipad-get"><a class="appstore" href="{url}">{badge}</a><span class="ipad-req">需要 iPadOS 17 或更高版本</span></div>"#)
             }
             None => r##"<div class="ipad-status"><span class="sq"><svg class="ic"><use href="#i-ipad"/></svg></span><span><b>正在 TestFlight 测试</b><span>需要 iPadOS 17 或更高版本</span></span></div>
-        <ol class="steps" aria-label="iPad 版进展到哪一步"><li class="done"><svg class="ic"><use href="#i-check"/></svg>已做好</li><li class="now" aria-current="step">TestFlight</li><li>App Store</li></ol>"##
+        <ol class="steps" aria-label="iPad 版开发进度"><li class="done"><svg class="ic"><use href="#i-check"/></svg>开发完成</li><li class="now" aria-current="step">TestFlight</li><li>App Store</li></ol>
+        <a class="tf-req mono" href="mailto:support@alcyo.app?subject=Alcyo%20iPad%20TestFlight">申请 TestFlight 资格 →</a>"##
                 .to_owned(),
         };
     }
@@ -375,7 +390,8 @@ fn app_store_badge(listing: Option<&str>, lang: Lang) -> String {
             format!(r#"<div class="ipad-get"><a class="appstore" href="{url}">{badge}</a><span class="ipad-req">iPadOS 17 or later</span></div>"#)
         }
         None => r##"<div class="ipad-status"><span class="sq"><svg class="ic"><use href="#i-ipad"/></svg></span><span><b>In TestFlight now</b><span>iPadOS 17 or later</span></span></div>
-        <ol class="steps" aria-label="Where the iPad app is"><li class="done"><svg class="ic"><use href="#i-check"/></svg>Built</li><li class="now" aria-current="step">TestFlight</li><li>App Store</li></ol>"##
+        <ol class="steps" aria-label="Where the iPad app is"><li class="done"><svg class="ic"><use href="#i-check"/></svg>Built</li><li class="now" aria-current="step">TestFlight</li><li>App Store</li></ol>
+        <a class="tf-req mono" href="mailto:support@alcyo.app?subject=Alcyo%20iPad%20TestFlight">Request TestFlight access →</a>"##
             .to_owned(),
     }
 }
@@ -400,7 +416,7 @@ fn fill(page: &Page, text: &str, assets: &Assets) -> String {
     for (name, svg) in FIGURES {
         out = out.replace(&format!("{{{{ fig:{name} }}}}"), svg.trim());
     }
-    out = out.replace("{{ crates }}", crates_list());
+    out = out.replace("{{ crates }}", crates_list()).replace("{{ version }}", env!("CARGO_PKG_VERSION"));
     out = fill_listing(&out, APP_STORE, page.lang).replace("{{ board-model }}", &board_model_size());
     fill_sizes(&out, assets)
 }
@@ -506,10 +522,10 @@ fn render(page: &Page, bundled_head: &str, bundled_body: &str, assets: &Assets) 
             version(ZH_CSS)
         );
     }
-    let nav_script = r#"<script>(function(){var n=document.getElementById('nav'),f=function(){n.classList.toggle('solid',scrollY>24)};f();addEventListener('scroll',f,{passive:true})})()</script>"#;
+    let nav_script = r#"<script>(function(){var n=document.getElementById('nav'),ib=document.getElementById('ink-bar'),f=function(){n.classList.toggle('solid',scrollY>24);if(ib){var h=Math.max(1,document.documentElement.scrollHeight-innerHeight);ib.style.transform='scaleX('+Math.min(1,Math.max(0,scrollY/h)).toFixed(4)+')'}};f();addEventListener('scroll',f,{passive:true});addEventListener('resize',f,{passive:true});var b=document.getElementById('nav-menu-btn'),d=document.getElementById('nav-drawer');if(b&&d){var c=function(o){n.classList.toggle('open',o);b.setAttribute('aria-expanded',String(o))};b.addEventListener('click',function(){c(!n.classList.contains('open'))});d.querySelectorAll('a').forEach(function(a){a.addEventListener('click',function(){c(false)})});addEventListener('keydown',function(e){if(e.key==='Escape')c(false)})}})()</script>"#;
     let reveal_script = if base(page).is_empty() {
-        r#"
-<script>(function(){var r=document.querySelectorAll('[data-reveal]'),all=function(){r.forEach(function(e){e.classList.add('in')})};if(document.documentElement.classList.contains('still')||matchMedia('(prefers-reduced-motion:reduce)').matches||!('IntersectionObserver' in window)){all()}else{var io=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){x.target.classList.add('in');io.unobserve(x.target)}})},{rootMargin:'0px 0px -4% 0px'});r.forEach(function(e){if(e.getBoundingClientRect().top<innerHeight)e.classList.add('in');else io.observe(e)});addEventListener('TrunkApplicationStartupFailed',all)}document.querySelectorAll('.ipad img').forEach(function(i){var s=function(){i.classList.add('ld')};if(i.complete&&i.naturalWidth>0)s();else{i.addEventListener('load',s,{once:true});i.addEventListener('error',s,{once:true})}})})()</script>"#
+        r##"
+<script>(function(){var zh=document.documentElement.lang.startsWith('zh'),r=document.querySelectorAll('[data-reveal]'),all=function(){r.forEach(function(e){e.classList.add('in')})};if(document.documentElement.classList.contains('still')||matchMedia('(prefers-reduced-motion:reduce)').matches||!('IntersectionObserver' in window)){all()}else{var io=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){x.target.classList.add('in');io.unobserve(x.target)}})},{rootMargin:'0px 0px -4% 0px'});r.forEach(function(e){if(e.getBoundingClientRect().top<innerHeight)e.classList.add('in');else io.observe(e)});addEventListener('TrunkApplicationStartupFailed',all)}document.querySelectorAll('.ipad img').forEach(function(i){var s=function(){i.classList.add('ld')};if(i.complete&&i.naturalWidth>0)s();else{i.addEventListener('load',s,{once:true});i.addEventListener('error',s,{once:true})}});var ic=document.querySelector('.ipad-card');if(ic){var mb=ic.querySelectorAll('.ipad-mode button');mb.forEach(function(btn){btn.addEventListener('click',function(){var dark=btn.getAttribute('data-mode')==='dark';ic.classList.toggle('is-dark',dark);mb.forEach(function(o){o.setAttribute('aria-pressed',String(o===btn))})})})}var ab=document.getElementById('hero-audio-btn'),au=document.getElementById('hero-audio');if(ab&&au){var tx=ab.querySelector('.ab-tx'),tm=ab.querySelector('.ab-tm'),bars=ab.querySelectorAll('.ab-eq i'),binsIdx=[2,5,9,14,20],ac=null,an=null,bins=null,eqRaf=0,fmt=function(s){s=Math.floor(s||0);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')},stopEq=function(){if(eqRaf){cancelAnimationFrame(eqRaf);eqRaf=0}bars.forEach(function(i){i.style.setProperty('--lv','.24')})},tickEq=function(){if(au.paused||!an){stopEq();return}an.getByteFrequencyData(bins);for(var i=0;i<bars.length;i++){var v=(bins[binsIdx[i]]||0)/255;bars[i].style.setProperty('--lv',(0.22+v*0.78).toFixed(3))}eqRaf=requestAnimationFrame(tickEq)},ensureEq=function(){if(an||ab.hasAttribute('data-fallback'))return;try{var AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw 0;ac=new AC();var src=ac.createMediaElementSource(au);an=ac.createAnalyser();an.fftSize=64;an.smoothingTimeConstant=0.72;src.connect(an);an.connect(ac.destination);bins=new Uint8Array(an.frequencyBinCount)}catch(e){ab.setAttribute('data-fallback','1')}},set=function(p){ab.classList.toggle('playing',p);ab.setAttribute('aria-pressed',String(p));if(tx)tx.textContent=tx.getAttribute(p?'data-pause':'data-play');if(p){if(ac&&ac.state==='suspended')ac.resume().catch(function(){});if(an){cancelAnimationFrame(eqRaf);eqRaf=requestAnimationFrame(tickEq)}}else{stopEq()}};ab.addEventListener('click',function(){if(au.paused){ensureEq();au.play().then(function(){set(true)}).catch(function(){set(false)})}else{au.pause();set(false)}});au.addEventListener('timeupdate',function(){if(tm)tm.textContent=fmt(au.currentTime)});au.addEventListener('ended',function(){au.currentTime=0;set(false);if(tm)tm.textContent='0:00'})}var lp=document.getElementById('loop-pad'),lr=document.getElementById('loop-reply'),lh=document.getElementById('loop-hint');if(lp&&lr){var lpath=lp.querySelector('.user-loop'),drawing=false,pts=[],pt=function(e){var rc=lp.getBoundingClientRect();return[(e.clientX-rc.left)*400/Math.max(1,rc.width),(e.clientY-rc.top)*240/Math.max(1,rc.height)]},setD=function(ps){if(!lpath)return;if(!ps.length){lpath.setAttribute('d','');return}var d='M'+ps[0][0].toFixed(1)+' '+ps[0][1].toFixed(1);for(var i=1;i<ps.length;i++)d+=' L'+ps[i][0].toFixed(1)+' '+ps[i][1].toFixed(1);lpath.setAttribute('d',d)},finish=function(){if(!drawing)return;drawing=false;if(pts.length<2){setD([]);lr.classList.remove('show');if(lh)lh.textContent=lh.getAttribute('data-idle');return}var minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;pts.forEach(function(p){if(p[0]<minX)minX=p[0];if(p[0]>maxX)maxX=p[0];if(p[1]<minY)minY=p[1];if(p[1]>maxY)maxY=p[1]});var w=maxX-minX,h=maxY-minY,cx=(minX+maxX)/2;if(Math.max(w,h)<18){setD([]);lr.classList.remove('show');if(lh)lh.textContent=lh.getAttribute('data-idle');return}var msg;if(minX<155&&maxX>245){msg=zh?'↔ 已将「内测」与「发布」连线':'↔ Beta + Launch linked'}else if(cx<195){msg=zh?'✓ 已锁定「内测」· 11 月 20 日':'✓ Beta locked · Nov 20'}else{msg=zh?'★ 已标星「发布」为重点':'★ Launch starred as priority'}lr.textContent=msg;lr.classList.add('show');if(lh)lh.textContent=lh.getAttribute('data-done')};lp.addEventListener('pointerdown',function(e){if(e.button&&e.button!==0)return;e.preventDefault();drawing=true;pts=[pt(e)];setD(pts);lr.classList.remove('show');if(lp.setPointerCapture)try{lp.setPointerCapture(e.pointerId)}catch(err){}});lp.addEventListener('pointermove',function(e){if(!drawing)return;var p=pt(e),last=pts[pts.length-1];if(Math.hypot(p[0]-last[0],p[1]-last[1])>2.5){pts.push(p);setD(pts)}});lp.addEventListener('pointerup',finish);lp.addEventListener('pointercancel',finish)}var sk=document.getElementById('space-egg'),es=document.getElementById('egg-stage'),el=document.getElementById('egg-line'),fin=document.querySelector('.final');if(sk&&es&&el){var lines=zh?['★ 周五前发布 v1.0','□ 林芳负责发布说明','内测 → 反馈 → 正式发布']:['★ Ship v1.0 this Friday','□ Ana takes the launch post','Beta → Feedback → Launch'],ei=0,et=0,pt2=0,fireEgg=function(){el.textContent=lines[ei%lines.length];ei++;sk.classList.add('pressed');clearTimeout(pt2);pt2=setTimeout(function(){sk.classList.remove('pressed')},180);es.classList.add('on');es.setAttribute('aria-hidden','false');clearTimeout(et);et=setTimeout(function(){es.classList.remove('on');es.setAttribute('aria-hidden','true')},4500)};sk.addEventListener('click',fireEgg);es.addEventListener('click',function(){clearTimeout(et);es.classList.remove('on');es.setAttribute('aria-hidden','true')});addEventListener('keydown',function(e){if(e.key==='Escape'&&es.classList.contains('on')){clearTimeout(et);es.classList.remove('on');es.setAttribute('aria-hidden','true');return}if(e.code!=='Space'||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;var a=document.activeElement;if(a&&(/^(INPUT|TEXTAREA|SELECT|BUTTON|A|DETAILS|SUMMARY)$/.test(a.tagName)||a.isContentEditable))return;if(!fin)return;var rc=fin.getBoundingClientRect();if(rc.top<innerHeight&&rc.bottom>80){e.preventDefault();fireEgg()}})}var ecoBtns=document.querySelectorAll('.eco-tabs button[data-eco]'),ecoCards=document.querySelectorAll('.eco-card[data-cat]');if(ecoBtns.length&&ecoCards.length){ecoBtns.forEach(function(btn){btn.addEventListener('click',function(){var cat=btn.getAttribute('data-eco');ecoBtns.forEach(function(o){o.setAttribute('aria-pressed',String(o===btn))});ecoCards.forEach(function(card){card.classList.toggle('is-hidden',cat!=='all'&&card.getAttribute('data-cat')!==cat)})})})}if('IntersectionObserver' in window){var navLinks=document.querySelectorAll('header.nav .links a[href*="#"]'),secs=['scenes','features','local','download'].map(function(id){return document.getElementById(id)}).filter(Boolean);if(navLinks.length&&secs.length){var spy=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){var id=x.target.id;navLinks.forEach(function(a){a.classList.toggle('cur',a.getAttribute('href').endsWith('#'+id))})}})},{rootMargin:'-30% 0px -60% 0px'});secs.forEach(function(s){spy.observe(s)})}}})()</script>"##
     } else {
         ""
     };
@@ -536,6 +552,7 @@ fn render(page: &Page, bundled_head: &str, bundled_body: &str, assets: &Assets) 
   {bundled_head}
 </head>
 <body class="page-{kind}">
+<div class="ink-bar" id="ink-bar" aria-hidden="true"></div>
 {SPRITE}
 {nav}
 {content}

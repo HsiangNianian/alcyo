@@ -5,6 +5,7 @@
   <canvas class="field" id="field" data-glyphs="{{ root }}field-words.bin" aria-hidden="true"></canvas>
   <div class="hero-in">
     <div class="hero-copy">
+      <a class="ver-pill mono" href="#download"><span class="dot green"></span>Alcyo v{{ version }}<span class="vp-sep">·</span><em>macOS, Windows &amp; Linux</em></a>
       <h1 class="display"><span>You talk.</span><em>It draws the meeting.</em></h1>
       <p class="sub">The whiteboard for meetings. It listens and draws as you go, on your own computer.</p>
       <ul class="checks"><li>No account</li><li>No bot in the call</li><li>Audio stays on your computer</li></ul>
@@ -44,7 +45,19 @@
         </div>
       </div>
       <p class="said"><i class="rec"></i><span id="live-cap">Listening…</span></p>
-      <p class="live-note"><span class="dot green"></span><span class="on-wide">Live: one meeting, drawn in your browser, desktop and iPad</span><span class="on-narrow">Live: a six-sentence meeting, drawn in your browser</span></p>
+      <div class="live-bar">
+        <p class="live-note"><span class="dot green"></span><span class="on-wide">Live: one meeting, drawn in your browser</span><span class="on-narrow">Live: drawn in your browser</span></p>
+        <span class="lb-sep" aria-hidden="true">·</span>
+        <button class="audio-btn" id="hero-audio-btn" type="button" aria-pressed="false"><span class="ab-ic" aria-hidden="true"></span><span class="ab-tx" data-play="Real audio clip" data-pause="Pause clip">Real audio clip</span><span class="ab-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="ab-tm mono">0:00</span></button>
+        <audio id="hero-audio" preload="none" src="{{ root }}media/en-office-plan.mp3"></audio>
+      </div>
+    </div>
+  </div>
+  <div class="hero-trust">
+    <div class="wrap hero-trust-in">
+      <div class="ht-side"><b>Everything runs on your machine</b><span>Local speech recognition &amp; local board model.</span></div>
+      <p class="ht-oath">We don’t even have a server for your meetings.</p>
+      <div class="ht-side ht-r"><b>Built for real rooms</b><span>No account, no bot joining the call, low overhead.</span></div>
     </div>
   </div>
 </section>
@@ -53,6 +66,7 @@
 <section class="sec scenes" id="scenes">
   <div class="wrap">
     <div class="sec-head" data-reveal>
+      <p class="kicker ch-kicker mono">01 / Scenes</p>
       <h2 class="display"><span>Made for meetings</span><em>that think out loud.</em></h2>
       <p class="lede">Small rooms, up to about eight people, where a shared picture helps more than minutes do.</p>
     </div>
@@ -83,7 +97,7 @@
 <section class="sec langs-sec" id="languages">
   <div class="wrap langs">
     <div class="langs-text" data-reveal>
-      <p class="kicker mono">Languages</p>
+      <p class="kicker ch-kicker mono">02 / Languages</p>
       <h2 class="display"><span>It hears the room</span><em>you actually have.</em></h2>
       <p class="lede">Pick the languages your meetings use the first time you open it. Change language from one sentence to the next, or drop English terms into Chinese, and the transcript keeps the words you used.</p>
       <ul class="lang-list">
@@ -108,6 +122,7 @@
 <section class="sec does-sec" id="features">
   <div class="wrap">
     <div class="sec-head" data-reveal>
+      <p class="kicker ch-kicker mono">03 / Capabilities</p>
       <h2 class="display"><span>Draw, point, replay.</span><em>Then take it with you.</em></h2>
     </div>
     <div class="does">
@@ -116,17 +131,19 @@
         <div class="do-art board-bg"><svg class="bfig" data-board="fig-draws" viewBox="0 0 400 250" role="img" aria-label="Titles, boxes, arrows, to-dos and questions, with the grey draft of the sentence being said"></svg></div>
       </article>
       <article class="do do-who" data-reveal>
-        <div class="do-text"><h3>Who said what</h3><p>Lines are split where one voice stops and the next starts. Voices you have saved are known by name.</p></div>
-        <div class="do-art soft who-list">
-          <div class="who-tabs"><b>Transcript</b><span>Speakers 3</span></div>
-          <div class="tl"><div class="tl-h"><span class="who p0">M</span><b>Mei</b><span class="tl-t">0:42</span></div><p>Let’s keep the warm-up to five minutes.</p></div>
-          <div class="tl"><div class="tl-h"><span class="who p1">S</span><b>Sam</b><span class="tl-t">0:47</span></div><p>Then pizza slices for fifteen.</p></div>
-          <div class="tl"><div class="tl-h"><span class="who p2">C</span><b>Speaker C</b><span class="tl-t">0:53</span></div><p>I can write the worksheet by Thursday.</p></div>
-        </div>
+        <div class="do-text"><h3>Who said what</h3><p>Lines split automatically when the speaker changes. Saved voices are recognised by name, right beside the board.</p></div>
+        <div class="do-art shot-art"><img src="{{ root }}media/speakers-en.webp" width="960" height="540" alt="Alcyo desktop window showing the Speakers panel recognising Maya Chen and 李翔 by voice beside a handwritten pricing review board" loading="lazy" decoding="async"></div>
       </article>
       <article class="do do-loop" data-reveal>
         <div class="do-text"><h3>Point at the board with a loop</h3><p>Circle the things you mean, then say or type what should happen: connect them, star them, rename them, or move them to a new board. On iPad, tap a button on the card or type, and see a preview first.</p></div>
-        <div class="do-art board-bg"><svg class="fig-sm" data-fig="figDraw" viewBox="0 0 400 240" aria-hidden="true"></svg></div>
+        <div class="do-art board-bg loop-stage">
+          <div class="loop-canvas">
+            <svg class="fig-sm" data-fig="figDraw" viewBox="0 0 400 240" aria-hidden="true"></svg>
+            <svg class="loop-pad" id="loop-pad" viewBox="0 0 400 240" role="img" aria-label="Try drawing a circle around Beta, Launch, or both"><path class="user-loop" d=""></path></svg>
+          </div>
+          <span class="loop-reply" id="loop-reply" role="status" aria-live="polite"></span>
+          <span class="loop-hint mono" id="loop-hint" data-idle="Try circling a box" data-done="Drag again · tap to clear">Try circling a box</span>
+        </div>
       </article>
       <article class="do do-replay" data-reveal>
         <div class="do-text"><h3>Replay and redraw</h3><p>Play the meeting back with its sound while the board redraws in step, and start a new board from any moment.</p></div>
@@ -142,6 +159,15 @@
         </div>
       </article>
     </div>
+    <div class="doc-band" data-reveal>
+      <div class="shot-frame"><img src="{{ root }}media/import-en.webp" width="1280" height="720" alt="Alcyo desktop window showing an imported design document with CRDT circled in red, a cropped comparison table card, and handwritten notes beside it" loading="lazy" decoding="async"></div>
+      <div class="doc-band-copy">
+        <p class="kicker mono">Documents &amp; PDFs</p>
+        <h3>Drop a PDF, circle the table, keep talking.</h3>
+        <p>Import papers, arXiv links, or screenshots directly onto the board. Highlight lines, crop key tables into reusable cards, and let the model write notes beside the source page.</p>
+        <a class="more" href="{{ root }}guide/#import">How document import works<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -149,12 +175,13 @@
 <section class="sec away-sec" id="away">
   <div class="wrap">
     <div class="sec-head" data-reveal>
+      <p class="kicker ch-kicker mono">04 / Away from the window</p>
       <h2 class="display"><span>Switch apps, lock the screen.</span><em>It keeps listening.</em></h2>
       <p class="lede">Share your screen or open the slides, and the board stays a glance away. On a computer it keeps the system awake while it listens, and only then.</p>
     </div>
     <div class="does">
       <article class="do do-float" data-reveal>
-        <div class="do-text"><h3>A floating board over the call</h3><p>On Mac, Windows and Linux, a small window stays above your other apps: the board, whether it’s listening, and the latest line, with Pause and Stop. Open it from the title bar or with ⌥⌘F (Ctrl+Alt+F).</p></div>
+        <div class="do-text"><h3>A floating board over the call</h3><p>Keep the live board, latest line, and Pause/Stop controls pinned above your call with ⌥⌘F (Ctrl+Alt+F).</p></div>
         <div class="do-art soft away-art" aria-hidden="true">
           <div class="call">
             <span class="tile"><i class="av p0">A</i></span><span class="tile"><i class="av p1">O</i></span><span class="tile"><i class="av p2">L</i></span><span class="tile"><i class="av p3">S</i></span>
@@ -168,7 +195,7 @@
         </div>
       </article>
       <article class="do do-tray" data-reveal>
-        <div class="do-text"><h3>In the menu bar or tray</h3><p>A red dot while it listens, with Start, Pause and Stop in its menu. Close the window mid-meeting and it carries on there, with a notice the first time. Close it when it isn’t listening and it quits.</p></div>
+        <div class="do-text"><h3>In the menu bar or tray</h3><p>Close the window mid-meeting and it keeps listening in the background—one click to pause, stop, or pop the board back up.</p></div>
         <div class="do-art soft away-art" aria-hidden="true">
           <div class="tray">
             <div class="tray-bar"><svg class="sys-ic" viewBox="0 0 17 12"><path d="M8.5 11.2 6.2 8.6a3.3 3.3 0 0 1 4.6 0zM3.9 6.3a6.6 6.6 0 0 1 9.2 0l-1.2 1.3a4.9 4.9 0 0 0-6.8 0zM1.6 4a9.9 9.9 0 0 1 13.8 0l-1.2 1.2a8.2 8.2 0 0 0-11.4 0z"/></svg><svg class="sys-ic" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="18" height="9" rx="2"/><path d="M25 4.5v4a2 2 0 0 0 0-4z" opacity=".4"/></svg><span class="tray-me"><svg viewBox="0 0 28 28"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><b></b></span><span class="mono">12:04</span></div>
@@ -177,7 +204,7 @@
         </div>
       </article>
       <article class="do do-pip" data-reveal>
-        <div class="do-text"><h3>Picture in Picture on iPad</h3><p>Float the live board over other apps, with play and pause. A remote model keeps drawing while you’re away; the local model catches up when you come back.</p></div>
+        <div class="do-text"><h3>Picture in Picture on iPad</h3><p>Float the live board over slides or calls with play and pause while you multitask.</p></div>
         <div class="do-art soft away-art" aria-hidden="true">
           <div class="pad"><div class="pad-screen">
             <div class="slide"><span class="sl-k"></span><span class="sl-t"></span><div class="sl-cols"><div class="sl-tx"><i></i><i></i><i></i><i></i></div><div class="sl-ch"><i></i><i></i><i></i></div></div></div>
@@ -186,7 +213,7 @@
         </div>
       </article>
       <article class="do do-lock" data-reveal>
-        <div class="do-text"><h3>A Live Activity on the Lock Screen</h3><p>On iPad, it shows the meeting, Listening or Paused, the time and the latest line, with Pause and Stop. On iPadOS 18 and later, a Control Center switch starts or stops listening.</p></div>
+        <div class="do-text"><h3>A Live Activity on the Lock Screen</h3><p>See the meeting status, timer, and latest line at a glance, or toggle listening straight from Control Center.</p></div>
         <div class="do-art away-art lock-art" aria-hidden="true">
           <div class="la-clock"><small>Wednesday, 2 December</small><span>10:14</span></div>
           <div class="la">
@@ -206,7 +233,7 @@
 <section class="sec privacy local" id="local">
   <div class="wrap">
     <div class="loc-head" data-reveal>
-      <h2 class="display"><span>Your meeting</span><em>stays in the room.</em></h2>
+      <div><p class="kicker ch-kicker mono">05 / Privacy</p><h2 class="display"><span>Your meeting</span><em>stays in the room.</em></h2></div>
       <p>Speech recognition and the board model run on your own computer.</p>
     </div>
     <div class="loc-grid" data-reveal>
@@ -219,10 +246,99 @@
   </div>
 </section>
 
+<!-- ———————— works with your tools: calls, optional models, import & export ———————— -->
+<section class="sec eco-sec" id="ecosystem">
+  <div class="wrap">
+    <div class="eco-hub" aria-hidden="true">
+      <span class="eco-tile"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5 21 7.5v9l-5-3"/></svg></span>
+      <span class="eco-tile"><svg class="ic"><use href="#i-mic"/></svg></span>
+      <span class="eco-tile"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span>
+      <span class="eco-tile center"><svg viewBox="0 0 28 28"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg></span>
+      <span class="eco-tile"><svg class="ic"><use href="#i-ui-wand-sparkles"/></svg></span>
+      <span class="eco-tile"><svg class="ic"><use href="#i-ui-download"/></svg></span>
+      <span class="eco-tile"><svg class="ic"><use href="#i-ui-broadcast"/></svg></span>
+    </div>
+    <div class="sec-head center" data-reveal>
+      <p class="kicker ch-kicker mono">06 / Works with</p>
+      <h2 class="display"><span>Works with the tools</span><em>you already meet in.</em></h2>
+      <p class="lede">No bot plugins, no IT approvals. Alcyo listens through your computer’s audio, plugs into optional AI providers, and exports everywhere.</p>
+    </div>
+    <div class="eco-tabs" role="tablist" aria-label="Filter integrations" data-reveal>
+      <button type="button" data-eco="all" aria-pressed="true">All</button>
+      <button type="button" data-eco="calls" aria-pressed="false">Calls (no bot)</button>
+      <button type="button" data-eco="models" aria-pressed="false">AI models</button>
+      <button type="button" data-eco="io" aria-pressed="false">Import &amp; export</button>
+    </div>
+    <div class="eco-grid" data-reveal>
+      <article class="eco-card" data-cat="calls">
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5 21 7.5v9l-5-3"/></svg></span><span class="eco-tag mono">Call</span></div>
+        <h3>Zoom &amp; Google Meet</h3>
+        <p>Captures your system audio directly while you share the screen—no bot joins the participant list.</p>
+      </article>
+      <article class="eco-card" data-cat="calls">
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" opacity=".0"/><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></span><span class="eco-tag mono">Call</span></div>
+        <h3>Microsoft Teams &amp; Slack</h3>
+        <p>Works with enterprise calls and quick Huddles right out of the box, with zero admin approval.</p>
+      </article>
+      <article class="eco-card" data-cat="calls">
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/></svg></span><span class="eco-tag mono">Call</span></div>
+        <h3>FaceTime &amp; Discord</h3>
+        <p>Lightweight local listening for quick 1-on-1s, study groups, and engineering voice channels.</p>
+      </article>
+      <article class="eco-card" data-cat="calls">
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h17M3.5 15h17M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/></svg></span><span class="eco-tag mono">Call</span></div>
+        <h3>Tencent Meeting &amp; Feishu</h3>
+        <p>Handles Mandarin, Cantonese, and English terms mixed in the same sentence, on your own device.</p>
+      </article>
+      <article class="eco-card" data-cat="models">
+        <div class="eco-top"><span class="eco-ic is-red"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg></span><span class="eco-tag mono">Default</span></div>
+        <h3>Local model (default)</h3>
+        <p>The {{ board-model }} board model downloads once and runs on your GPU or CPU with no cloud fees.</p>
+      </article>
+      <article class="eco-card" data-cat="models">
+        <div class="eco-top"><span class="eco-ic is-red"><svg class="ic"><use href="#i-ui-wand-sparkles"/></svg></span><span class="eco-tag mono">BYOK</span></div>
+        <h3>OpenAI &amp; Anthropic</h3>
+        <p>Optionally connect GPT or Claude with your own key. Only transcript text is sent—never audio.</p>
+      </article>
+      <article class="eco-card" data-cat="models">
+        <div class="eco-top"><span class="eco-ic is-red"><svg viewBox="0 0 24 24"><path d="m12 3 2.3 6.2L20.5 12l-6.2 2.3L12 20.5l-2.3-6.2L3.5 12l6.2-2.8z"/></svg></span><span class="eco-tag mono">BYOK</span></div>
+        <h3>Google Gemini &amp; DeepSeek</h3>
+        <p>Switch to a bigger model in Settings whenever a meeting gets dense, billed directly by your provider.</p>
+      </article>
+      <article class="eco-card" data-cat="models">
+        <div class="eco-top"><span class="eco-ic is-red"><svg viewBox="0 0 24 24"><path d="M9 7H6a4 4 0 0 0 0 8h3M15 7h3a4 4 0 0 1 0 8h-3M8 11h8"/></svg></span><span class="eco-tag mono">API</span></div>
+        <h3>Ollama &amp; OpenAI-compatible</h3>
+        <p>Plug in Mistral, xAI, Groq, OpenRouter, or any local OpenAI-compatible endpoint you already run.</p>
+      </article>
+      <article class="eco-card" data-cat="io">
+        <div class="eco-top"><span class="eco-ic is-green"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span><span class="eco-tag mono">Import</span></div>
+        <h3>PDF &amp; arXiv papers</h3>
+        <p>Drop papers, links, or screenshots onto the board, circle tables into cards, and annotate beside the page.</p>
+      </article>
+      <article class="eco-card" data-cat="io">
+        <div class="eco-top"><span class="eco-ic is-green"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15V9l3 3 3-3v6M17 9v6m-2-2 2 2 2-2"/></svg></span><span class="eco-tag mono">Export</span></div>
+        <h3>Markdown, Notion &amp; Obsidian</h3>
+        <p>Export clean, structured outlines with owners and to-dos ready to paste into your team’s docs.</p>
+      </article>
+      <article class="eco-card" data-cat="io">
+        <div class="eco-top"><span class="eco-ic is-green"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10 9 5 3-5 3z"/></svg></span><span class="eco-tag mono">Export</span></div>
+        <h3>MP4, WebM &amp; GIF</h3>
+        <p>Render synced replay videos with sound that redraw the board stroke by stroke for teammates who missed it.</p>
+      </article>
+      <article class="eco-card" data-cat="io">
+        <div class="eco-top"><span class="eco-ic is-green"><svg class="ic"><use href="#i-ui-broadcast"/></svg></span><span class="eco-tag mono">Share</span></div>
+        <h3>PNG, SVG &amp; LAN share</h3>
+        <p>Save crisp vector diagrams, or share a live read-only board link inside your local Wi-Fi with an access code.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
 <!-- ———————— comparison teaser; the full table is on /compare ———————— -->
 <section class="sec teaser" id="compare">
   <div class="wrap">
     <div class="sec-head" data-reveal>
+      <p class="kicker ch-kicker mono">07 / Compare</p>
       <h2 class="display"><span>Most meeting AI writes notes after the call.</span><em>Alcyo draws during it.</em></h2>
     </div>
     <div class="teaser-grid" data-reveal>
@@ -255,11 +371,21 @@
 <section class="sec ipad-one" id="ipad">
   <div class="wrap">
     <div class="ipad-card" data-reveal>
-      <div class="ipad-pic"><div class="ipad front"><picture><source srcset="{{ root }}media/ipad-light.avif" type="image/avif"><img src="{{ root }}media/ipad-light.webp" width="1000" height="695" alt="Alcyo on iPad: the pen rail, a pricing review with Apple Pencil marks, and the transcript" loading="lazy" decoding="async"></picture></div></div>
+      <div class="ipad-pic">
+        <div class="ipad front">
+          <picture class="shot-light"><source srcset="{{ root }}media/ipad-light.avif" type="image/avif"><img src="{{ root }}media/ipad-light.webp" width="1000" height="695" alt="Alcyo on iPad in light whiteboard mode: the pen rail, a pricing review with Apple Pencil marks, and the transcript" loading="lazy" decoding="async"></picture>
+          <picture class="shot-dark" aria-hidden="true"><source srcset="{{ root }}media/ipad-dark.avif" type="image/avif"><img src="{{ root }}media/ipad-dark.webp" width="1000" height="695" alt="Alcyo on iPad in dark chalkboard mode" loading="lazy" decoding="async"></picture>
+        </div>
+        <div class="ipad-mode" role="group" aria-label="Board appearance">
+          <button type="button" data-mode="light" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Whiteboard</button>
+          <button type="button" data-mode="dark" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.8 9.8A5 5 0 0 1 6.2 3.2a5.2 5.2 0 1 0 6.6 6.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Chalkboard</button>
+        </div>
+      </div>
       <div class="ipad-text">
         <p class="kicker mono">iPad</p>
         <h2 class="display"><span>Your pen and the model,</span><em>on one board.</em></h2>
-        <p>On iPad, speech is recognised on the tablet, and on one with 8 GB of memory the board model runs there too; other iPads use a remote model you set up. Write with Apple Pencil where the model draws, and your marks stay exactly where you put them. The Pencil writes into text fields too. On iPadOS 27 and later it can also hear the iPad’s own sound, such as the other side of a call where the meeting app allows it, alone or with the microphone.</p>
+        <p>Write with Apple Pencil right where the model draws—your marks stay put, and Pencil writes directly into text fields. Switch between whiteboard and chalkboard whenever the room dims.</p>
+        <p class="ipad-spec">On-device speech everywhere; local board model on 8 GB+ iPads (remote option otherwise). System audio capture requires iPadOS 27+.</p>
         {{ appstore }}
       </div>
     </div>
@@ -270,6 +396,7 @@
 <section class="sec download" id="download">
   <div class="wrap">
     <div class="sec-head center" data-reveal>
+      <p class="kicker ch-kicker mono">08 / Download</p>
       <h2 class="display"><span>Download Alcyo.</span><em>Free to download.</em></h2>
     </div>
     <div class="dl-body">
@@ -296,6 +423,15 @@
           <div class="first-bar" aria-hidden="true"><i class="f-app"></i><i class="f-voice"></i><i class="f-model"></i></div>
           <ul class="first-key"><li><i class="f-app"></i><span>The app, <span id="app-size">{{ size:macos }}</span></span></li><li><i class="f-voice"></i><span>Voice packs for the languages you tick</span></li><li><i class="f-model"></i><span>The board model, {{ board-model }}, once</span></li></ul>
           <p class="first-then">Then it runs without the internet.</p>
+        </div>
+      </div>
+      <div class="dl-req mono" data-reveal><span>Release <b>v{{ version }}</b></span><span>.dmg (signed) · .zip · .tar.gz</span><span>8 GB+ RAM recommended</span><a href="{{ root }}guide/">Read the guide →</a></div>
+      <div class="honest" data-reveal>
+        <div class="honest-hd"><h3>Free to download. Know what stays where.</h3></div>
+        <div class="honest-grid">
+          <div><h4>Free to download &amp; use</h4><p>This version of Alcyo has no subscription and no sign-in. Local recording, transcription, speaker separation, live board drawing and exports run without cloud fees.</p></div>
+          <div><h4>Remote AI? Bring your own key.</h4><p>The local {{ board-model }} board model is the default. If you connect OpenAI, Anthropic, Gemini, DeepSeek or another endpoint in Settings, usage is billed directly by that provider.</p></div>
+          <div><h4>What is shared with AI?</h4><p>By default, nothing leaves your machine. When you opt into a remote model, only transcript lines, speaker names and board text go straight to your chosen provider—never audio.</p></div>
         </div>
       </div>
       <p class="dl-ipad" data-reveal><svg class="ic"><use href="#i-ipad"/></svg>{{ ipad-line }} <a href="#ipad">See the iPad version</a></p>
@@ -325,11 +461,17 @@
       <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
       <div class="fr-text">
         <h2 class="display"><span>Bring it to</span><em>your next meeting.</em></h2>
-        <p>Download Alcyo, press Space, and talk. The board takes care of itself.</p>
+        <p>Download Alcyo, press <button type="button" class="space-key mono" id="space-egg" aria-label="Press Space key">Space</button>, and talk. The board takes care of itself.</p>
         <div class="get"><a class="btn dark" href="{{ dl:macos }}">Download for macOS<svg class="ic arrow"><use href="#i-arrow"/></svg></a><a class="btn ghost" href="{{ root }}demo/">Try it in your browser</a></div>
         <p class="note mono">Free to download. No account. Audio stays on your computer.</p>
       </div>
       <canvas class="fr-art" id="field2" aria-hidden="true"></canvas>
+      <div class="egg-stage" id="egg-stage" role="status" aria-live="polite" aria-hidden="true">
+        <div class="egg-card">
+          <span class="egg-hd mono"><i class="rec"></i>Listening · demo stroke</span>
+          <p class="egg-line" id="egg-line">★ Ship v1.0 this Friday</p>
+        </div>
+      </div>
     </div>
   </div>
 </section>

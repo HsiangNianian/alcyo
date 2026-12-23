@@ -331,7 +331,8 @@ pub fn live() {
         show(LENGTH - 2.0);
         return;
     }
-    run_while_visible(q("#live"), move |elapsed| show(elapsed % LENGTH));
+    const START_OFFSET: f64 = 8.2;
+    run_while_visible(q("#live"), move |elapsed| show((elapsed + START_OFFSET) % LENGTH));
 }
 
 /// The small figure in the features: drawn once, the first time it comes into view.

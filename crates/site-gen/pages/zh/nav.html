@@ -1,9 +1,19 @@
 <header class="nav" id="nav">
   <a class="wordmark" href="{{ home }}#top" aria-label="Alcyo 首页"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg>Alcyo</a>
   <nav class="links" aria-label="栏目">
-    <a href="{{ home }}#scenes">适合谁</a><a href="{{ home }}#features">功能</a><a href="{{ root }}how/" hreflang="en">工作原理</a><a href="{{ home }}#local">隐私</a><a href="{{ home }}compare/">对比</a>
+    <a href="{{ home }}#scenes">适用场景</a><a href="{{ home }}#features">功能</a><a href="{{ root }}how/" hreflang="en" title="英文页面">工作原理<sup class="nav-en">EN</sup></a><a href="{{ home }}#local">隐私</a><a href="{{ home }}compare/">对比</a>
   </nav>
   <a class="nav-text" href="{{ home }}faq/">常见问题</a>
-  {{ lang-switch }}
   <a class="btn dark sm" href="{{ home }}#download">下载<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
+  <button class="nav-burger" id="nav-menu-btn" type="button" aria-label="菜单" aria-expanded="false" aria-controls="nav-drawer"><i></i><i></i></button>
+  <div class="nav-drawer" id="nav-drawer">
+    <a href="{{ home }}#scenes">适用场景</a>
+    <a href="{{ home }}#features">功能</a>
+    <a href="{{ root }}how/" hreflang="en">工作原理<sup class="nav-en">EN</sup></a>
+    <a href="{{ home }}#local">隐私</a>
+    <a href="{{ home }}compare/">对比</a>
+    <a href="{{ home }}guide/">使用指南</a>
+    <a href="{{ home }}faq/">常见问题</a>
+    <a href="{{ root }}demo/" hreflang="en">网页演示<sup class="nav-en">EN</sup></a>
+  </div>
 </header>
