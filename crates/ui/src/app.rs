@@ -985,6 +985,8 @@ struct Ink {
     reader_highlights: Vec<(bool, [f32; 4])>,
     /// Active document search highlight rectangles for the companion page in `DualPage` mode.
     reader_highlights_next: Vec<(bool, [f32; 4])>,
+    /// Paper reading tint (`i`: Normal / Sepia / Dim) painted over document pages.
+    reader_tint: crate::reader::PaperTint,
     /// What the layout check wants the model to hear next time.
     hints: Option<String>,
     /// The content's extent, which the automatic view fits.
@@ -7911,6 +7913,7 @@ impl Workbench {
             ink.reader_dual_offset = None;
             ink.reader_highlights.clear();
             ink.reader_highlights_next.clear();
+            ink.reader_tint = crate::reader::PaperTint::Normal;
             return;
         };
         self.reader.sync_doc(Some(&doc));
@@ -7955,6 +7958,7 @@ impl Workbench {
         ink.reader_highlights_next = next_board
             .map(|nb| self.reader.hits_on_board(nb).into_iter().map(|(_, a, r)| (a, *r)).collect())
             .unwrap_or_default();
+        ink.reader_tint = self.reader.tint;
     }
 
     /// Snapshot current view for `JumpStack`.
@@ -8235,6 +8239,11 @@ impl Workbench {
                 };
                 self.reader_set_fit(next, cx);
             }
+            crate::reader::ReaderAction::CycleTint => {
+                self.reader.tint = self.reader.tint.next();
+                self.sync_reader_overlays();
+                cx.notify();
+            }
             crate::reader::ReaderAction::ZoomBy(factor) => self.zoom_by(factor, cx),
             crate::reader::ReaderAction::ResetZoom => self.reader_apply_fit_internal_and_notify(cx),
             crate::reader::ReaderAction::OpenSearch => self.reader_open_cmd(crate::reader::CmdMode::Search, window, cx),
@@ -8305,6 +8314,7 @@ impl Workbench {
             _ => format!("{} / {}", pos + 1, pages.len()),
         };
         let cur_mode = self.reader.mode;
+        let cur_tint = self.reader.tint;
         let drawer_open = self.reader.drawer_open;
         let cite_open = self.reader.cite_open;
         let chord = self.reader.keys.status();
@@ -8398,6 +8408,11 @@ impl Workbench {
                 .child(pill_btn("reader-fit-page", t("reader-fit-page").into(), cur_mode == crate::reader::FitMode::FitPage).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::FitPage, cx))))
                 .child(pill_btn("reader-fit-width", t("reader-fit-width").into(), cur_mode == crate::reader::FitMode::FitWidth).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::FitWidth, cx))))
                 .child(pill_btn("reader-dual", t("reader-dual").into(), cur_mode == crate::reader::FitMode::DualPage).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::DualPage, cx))))
+                .child(pill_btn("reader-tint", t(cur_tint.i18n_key()).into(), cur_tint != crate::reader::PaperTint::Normal).on_click(cx.listener(|this, _, _, cx| {
+                    this.reader.tint = this.reader.tint.next();
+                    this.sync_reader_overlays();
+                    cx.notify();
+                })))
                 .child(Separator::vertical().h(px(14.)))
                 .child(pill_btn("reader-search-btn", "/".into(), !self.reader.query.is_empty()).on_click(cx.listener(|this, _, window, cx| this.reader_open_cmd(crate::reader::CmdMode::Search, window, cx))))
                 .when_some(hit_label, |d, lbl| d.child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().accent)).whitespace_nowrap().child(lbl)))
@@ -9997,8 +10012,9 @@ impl Workbench {
             }
             return;
         }
-        // On a document page, `/` opens Zathura-style full-text search instead of typing a line.
-        if plain && keys.key == "/" && self.reader_doc_context().is_some() && self.panel.beside_board() && self.replay.is_none() {
+        // On a document page, `/` or Ctrl/Cmd+F opens Zathura-style full-text search directly.
+        let doc_find = (plain && keys.key == "/") || ((keys.modifiers.control || keys.modifiers.platform) && !keys.modifiers.shift && !keys.modifiers.alt && keys.key == "f");
+        if doc_find && self.reader_doc_context().is_some() && self.panel.beside_board() && self.replay.is_none() {
             self.reader_open_cmd(crate::reader::CmdMode::Search, window, cx);
             return;
         }
@@ -10149,6 +10165,22 @@ impl Workbench {
                             .gap_8()
                             .child(div().flex_1().min_w_0().flex().flex_col().gap_4().child(group(Group::Meeting)).child(group(Group::App)))
                             .child(div().flex_1().min_w_0().child(group(Group::Board))),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(div().pb_1().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(t("reader-shortcuts-heading")))
+                            .children([
+                                (t("reader-sc-scroll"), "j / k · d / u"),
+                                (t("reader-sc-pages"), "J / K · gg / G"),
+                                (t("reader-sc-fit"), "a / s / D"),
+                                (t("reader-sc-tint"), "i"),
+                                (t("reader-sc-search"), "/ · Ctrl+F · n / N"),
+                                (t("reader-sc-goto"), ":"),
+                                (t("reader-sc-jumps"), "o / O"),
+                                (t("reader-sc-drawer"), "Tab"),
+                            ].into_iter().map(|(label, keys)| line(label.to_string(), Some(keys.to_string())))),
                     )
                     .child(
                         div()
@@ -14331,11 +14363,27 @@ impl Workbench {
                                 gy += px(GRID);
                             }
                             // Under everything, from the moment a replay reaches the page.
+                            let paper_tint: Option<Hsla> = match state.reader_tint {
+                                crate::reader::PaperTint::Normal => None,
+                                crate::reader::PaperTint::Sepia => {
+                                    let mut c: Hsla = rgb(0xd9b37c).into();
+                                    c.a = 0.16;
+                                    Some(c)
+                                }
+                                crate::reader::PaperTint::Dim => {
+                                    let mut c: Hsla = rgb(0x1f242c).into();
+                                    c.a = 0.22;
+                                    Some(c)
+                                }
+                            };
                             if let Some((image, w, h)) = state.page.clone().filter(|_| state.graph.as_ref().is_some_and(|g| g.underlay().is_some())) {
                                 let area = Bounds::new(origin, size(px(w * v.k), px(h * v.k)));
                                 // A page lies on the board like paper on a desk.
                                 window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
                                 let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
+                                if let Some(tint) = paper_tint {
+                                    window.paint_quad(gpui_kit::fill(area, tint));
+                                }
                             }
                             // Companion page in Zathura DualPage spread mode.
                             if let (Some((_, image, nw, nh)), Some(dx)) = (state.page_next.clone(), state.reader_dual_offset) {
@@ -14343,6 +14391,9 @@ impl Workbench {
                                 let area = Bounds::new(next_origin, size(px(nw * v.k), px(nh * v.k)));
                                 window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
                                 let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
+                                if let Some(tint) = paper_tint {
+                                    window.paint_quad(gpui_kit::fill(area, tint));
+                                }
                             }
                             // Active Zathura full-text search highlight rectangles over primary and companion pages.
                             for (is_active, r) in &state.reader_highlights {
@@ -18173,6 +18224,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 reader_dual_offset: None,
                 reader_highlights: vec![],
                 reader_highlights_next: vec![],
+                reader_tint: crate::reader::PaperTint::Normal,
                 hints: None,
                 extent: BoardBounds::default(),
                 view: None,

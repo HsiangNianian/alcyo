@@ -1915,3 +1915,17 @@ exp-svg-short = Nitida a qualsiasi dimensione
 exp-diag-short = Per gli sviluppatori, se qualcosa è andato storto
 clear-key = Cancella chiave
 key-cleared = Chiave API cancellata.
+
+# Reader polish (v1.0.7)
+reader-paper-normal = Carta
+reader-paper-sepia = Seppia
+reader-paper-dim = Attenuato
+reader-shortcuts-heading = Lettore documenti
+reader-sc-scroll = Scorri / mezza pagina
+reader-sc-pages = Pagina / inizio / fine
+reader-sc-fit = Pagina / Larghezza / Doppia
+reader-sc-tint = Cambia tonalità carta
+reader-sc-search = Cerca / succ. / prec.
+reader-sc-goto = Vai a pagina
+reader-sc-jumps = Salta indietro / avanti
+reader-sc-drawer = Indice e riferimenti

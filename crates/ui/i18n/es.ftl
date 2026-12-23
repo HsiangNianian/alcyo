@@ -1918,3 +1918,17 @@ exp-svg-short = Nítida a cualquier tamaño
 exp-diag-short = Para los desarrolladores, si algo salió mal
 clear-key = Borrar clave
 key-cleared = Clave de API borrada.
+
+# Reader polish (v1.0.7)
+reader-paper-normal = Papel
+reader-paper-sepia = Sepia
+reader-paper-dim = Tenue
+reader-shortcuts-heading = Lector de documentos
+reader-sc-scroll = Desplazar / media página
+reader-sc-pages = Pasar página / inicio / fin
+reader-sc-fit = Página / Ancho / Doble
+reader-sc-tint = Cambiar tono de papel
+reader-sc-search = Buscar / siguiente / anterior
+reader-sc-goto = Ir a página
+reader-sc-jumps = Saltar atrás / adelante
+reader-sc-drawer = Índice y referencias

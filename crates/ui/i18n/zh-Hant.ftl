@@ -1706,3 +1706,17 @@ exp-svg-short = 任意縮放皆清晰
 exp-diag-short = 發生問題時傳送給開發者
 clear-key = 清除金鑰
 key-cleared = 已清除 API 金鑰。
+
+# Reader polish (v1.0.7)
+reader-paper-normal = 原色
+reader-paper-sepia = 暖紙
+reader-paper-dim = 護眼
+reader-shortcuts-heading = 文件閱讀器
+reader-sc-scroll = 捲動 / 半頁
+reader-sc-pages = 翻頁 / 首頁 / 末頁
+reader-sc-fit = 整頁 / 頁寬 / 雙頁
+reader-sc-tint = 切換紙張色調
+reader-sc-search = 搜尋 / 下一個 / 上一個
+reader-sc-goto = 跳至頁碼
+reader-sc-jumps = 跳轉返回 / 前進
+reader-sc-drawer = 目錄與參考文獻

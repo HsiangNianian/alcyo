@@ -1702,3 +1702,17 @@ exp-svg-short = 拡大しても鮮明
 exp-diag-short = 不具合時に開発者へ送るデータ
 clear-key = キーをクリア
 key-cleared = API キーをクリアしました。
+
+# Reader polish (v1.0.7)
+reader-paper-normal = 標準
+reader-paper-sepia = セピア
+reader-paper-dim = 暗め
+reader-shortcuts-heading = 文書リーダー
+reader-sc-scroll = スクロール / 半ページ
+reader-sc-pages = ページ送り / 先頭 / 末尾
+reader-sc-fit = 全体 / 幅 / 見開き
+reader-sc-tint = 紙色を切替
+reader-sc-search = 検索 / 次へ / 前へ
+reader-sc-goto = ページ移動
+reader-sc-jumps = 履歴で戻る / 進む
+reader-sc-drawer = 目次と参考文献

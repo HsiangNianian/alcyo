@@ -1899,3 +1899,17 @@ reader-jump-forward = Forward (O)
 
 clear-key = Clear key
 key-cleared = API key cleared.
+
+# Reader polish (v1.0.7)
+reader-paper-normal = Paper
+reader-paper-sepia = Sepia
+reader-paper-dim = Dim
+reader-shortcuts-heading = Document reader
+reader-sc-scroll = Scroll / half page
+reader-sc-pages = Turn page / first / last
+reader-sc-fit = Fit / Width / Dual spread
+reader-sc-tint = Cycle paper tint
+reader-sc-search = Search / next / prev
+reader-sc-goto = Go to page
+reader-sc-jumps = Jump back / forward
+reader-sc-drawer = Outline & references

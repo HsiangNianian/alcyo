@@ -1911,3 +1911,17 @@ exp-svg-short = In jeder Größe scharf
 exp-diag-short = Für die Entwickler, wenn etwas schieflief
 clear-key = Schlüssel löschen
 key-cleared = API-Schlüssel gelöscht.
+
+# Reader polish (v1.0.7)
+reader-paper-normal = Papier
+reader-paper-sepia = Sepia
+reader-paper-dim = Gedimmt
+reader-shortcuts-heading = Dokument-Reader
+reader-sc-scroll = Scrollen / halbe Seite
+reader-sc-pages = Blättern / Erste / Letzte
+reader-sc-fit = Seite / Breite / Doppelt
+reader-sc-tint = Papierfarbton wechseln
+reader-sc-search = Suchen / Weiter / Zurück
+reader-sc-goto = Zu Seite springen
+reader-sc-jumps = Sprung zurück / vor
+reader-sc-drawer = Gliederung & Literatur

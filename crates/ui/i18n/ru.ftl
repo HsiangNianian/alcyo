@@ -1959,3 +1959,17 @@ exp-svg-short = Чётко при любом масштабе
 exp-diag-short = Для разработчиков, если что-то пошло не так
 clear-key = Очистить ключ
 key-cleared = Ключ API очищен.
+
+# Reader polish (v1.0.7)
+reader-paper-normal = Бумага
+reader-paper-sepia = Сепия
+reader-paper-dim = Мягкий
+reader-shortcuts-heading = Просмотр документов
+reader-sc-scroll = Прокрутка / полстраницы
+reader-sc-pages = Страница / начало / конец
+reader-sc-fit = Страница / Ширина / Разворот
+reader-sc-tint = Оттенок бумаги
+reader-sc-search = Поиск / далее / назад
+reader-sc-goto = Перейти к странице
+reader-sc-jumps = Назад / вперёд по истории
+reader-sc-drawer = Оглавление и ссылки
