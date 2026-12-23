@@ -1077,6 +1077,9 @@ struct Ink {
     /// How many things the circles took in were let go on the desktop, past the eight a line points at
     /// ([`ipad_circle_edit::keep_circled`]): what is left is then not edited as if it were all of it.
     circled_cut: usize,
+    /// On the iPad, whether a circle selection existed when the current press began (before `tool_down` clears it),
+    /// so a tap on blank space dismisses the selection without dropping the Lasso tool.
+    had_circles: bool,
     /// The user asked for the whole board (Fit): it is fitted however small, until they move the view.
     overview: bool,
     /// The view the whole board was asked from, to go back to reading there ([`Ink::resume_reading`]).
@@ -1816,10 +1819,13 @@ impl Ink {
         } else if self.circling {
             // One circle at a time on the iPad, with its card; a new one replaces it, unless it is added to.
             if ipad_circle_edit::circle_starts_afresh(crate::platform::ipad_layout(), self.adding) {
+                self.had_circles = !self.loops.is_empty();
                 self.loops.clear();
                 self.pointed.clear();
                 self.circled_cut = 0;
                 self.circle_round += 1;
+            } else {
+                self.had_circles = false;
             }
             self.drawing = Some(vec![start]);
         } else {
@@ -1967,6 +1973,7 @@ impl Ink {
         self.drawing = None;
         self.pointed.clear();
         self.circled_cut = 0;
+        self.had_circles = false;
     }
 
     /// Where what can be chosen by `id` lies ([`chosen_area`]).
@@ -2131,12 +2138,15 @@ impl Ink {
     /// `clear_of`, a card floating low over it).
     fn set_insets(&mut self, insets: [f32; 4], clear_of: Option<[f32; 4]>) {
         if self.insets != insets || self.clear_of != clear_of {
+            // Capture the current on-screen view before mutating insets/clear_of so the glide starts where the board
+            // actually is rather than jumping to the new fit.
+            let here = self.shown();
             self.insets = insets;
             self.clear_of = clear_of;
             // A long board read where the talk is stays there; otherwise the board is fitted between the controls again.
             let reading_long = self.view.is_some_and(|v| v.k >= READABLE_ZOOM) && self.auto_reads() && self.fit().k < READABLE_ZOOM;
             if !self.reading && !reading_long {
-                self.glide_from_here();
+                self.glide = (!self.instant).then(|| (here, Instant::now()));
                 self.view = None;
             }
         }
@@ -8370,14 +8380,26 @@ impl Workbench {
             return true;
         }
         let mut b = self.ink.borrow_mut();
-        // On the iPad a tap on the board with the circle in hand and nothing circled puts the circle down.
-        if crate::platform::ipad_layout() && b.drawing.as_ref().is_some_and(|d| d.len() < 3) && b.loops.is_empty() {
-            b.clear_circles();
-            drop(b);
-            cx.notify();
-            return true;
+        // On the iPad a tap on the board with the circle in hand clears an existing selection while keeping Lasso active;
+        // a tap with nothing circled puts the circle down and syncs the rail back to Hand.
+        if crate::platform::ipad_layout() && b.drawing.as_ref().is_some_and(|d| d.len() < 3) {
+            if b.had_circles {
+                b.drawing = None;
+                b.had_circles = false;
+                b.adding = false;
+                drop(b);
+                cx.notify();
+                return true;
+            } else if b.loops.is_empty() {
+                b.clear_circles();
+                drop(b);
+                self.rail_take(ipad_rail::Tool::Hand);
+                cx.notify();
+                return true;
+            }
         }
         if b.drawing.is_some() {
+            b.had_circles = false;
             b.close_loop();
             drop(b);
             cx.notify();
@@ -8560,7 +8582,7 @@ impl Workbench {
                 (!hit.is_empty()).then(|| self.session().erase(&hit))
             }
             Some(width) => {
-                let cuts: Vec<(usize, Vec<std::ops::Range<usize>>)> = strokes
+                let cuts: Vec<(usize, Vec<[f64; 2]>, Vec<u32>, Vec<std::ops::Range<usize>>)> = strokes
                     .iter()
                     .enumerate()
                     .filter_map(|(i, a)| {
@@ -8569,12 +8591,13 @@ impl Workbench {
                         if !erased(&points, line, reach) {
                             return None;
                         }
-                        let gone: Vec<bool> = points.iter().map(|p| erased(&[*p], line, reach)).collect();
-                        Some((i, alcyo_board::graph::kept_runs(&gone)))
+                        let (pts, dt) = alcyo_board::graph::resample_stroke(&points, &a.dt, (reach * 0.5).max(2.0));
+                        let gone: Vec<bool> = pts.iter().map(|p| erased(&[*p], line, reach)).collect();
+                        Some((i, pts, dt, alcyo_board::graph::kept_runs(&gone)))
                     })
                     .collect();
                 drop(ink);
-                (!cuts.is_empty()).then(|| self.session().cut_strokes(&cuts))
+                (!cuts.is_empty()).then(|| self.session().cut_strokes_resampled(&cuts))
             }
         }
     }
@@ -17008,7 +17031,16 @@ impl Render for Shell {
         // Laid out for the iPad, the board runs under them and what floats over it keeps clear (ipad.rs).
         let ipad = crate::platform::ipad_layout();
         let safe = if ipad { gpui_kit::Edges::default() } else { window.insets().safe_area };
-        div().size_full().font(theme::interface_font()).bg(rgb(pal().paper)).pt(safe.top).pb(safe.bottom).pl(safe.left).pr(safe.right).map(|d| match &self.workbench {
+        let wb = self.workbench.clone();
+        div().size_full().font(theme::interface_font()).bg(rgb(pal().paper)).pt(safe.top).pb(safe.bottom).pl(safe.left).pr(safe.right).when_some(wb, |d, wb| {
+            d.on_mouse_up(MouseButton::Left, move |_, _, cx| {
+                if wb.read(cx).ink.borrow().stroking() {
+                    wb.update(cx, |this, cx| {
+                        this.tool_up(cx);
+                    });
+                }
+            })
+        }).map(|d| match &self.workbench {
             // The app comes up through the written name rather than cutting to it.
             Some(workbench) => d.child(div().size_full().child(workbench.clone()).with_animation("hand-off", motion::ease(Duration::from_millis(360)), |d, t| d.opacity(t))).into_any_element(),
             // On the iPad the name is written on one sheet of paper from edge to edge, under the status bar too, as
@@ -17278,6 +17310,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 by_hand: false,
                 circle_round: 0,
                 circled_cut: 0,
+                had_circles: false,
                 adding: false,
                 overview: false,
                 resume: None,

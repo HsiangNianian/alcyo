@@ -318,8 +318,11 @@ impl Drop for Capture {
     }
 }
 
+/// How long to wait for the sharing picker before giving up (prevents indefinite hang if resumed in background).
+const PICKER_TIMEOUT: Duration = Duration::from_secs(45);
+
 /// Ask the person what to share, then hear it, handing each piece to `push` as 16 kHz mono. Waits for the
-/// picker, giving up when `stop` is set; fails when the person cancels.
+/// picker, giving up when `stop` is set or after [`PICKER_TIMEOUT`]; fails when the person cancels.
 pub fn start(stop: &AtomicBool, push: impl FnMut(Vec<f32>) + Send + 'static) -> Result<Capture> {
     if !available() {
         bail!("this iPad cannot hear its own sound: it needs iPadOS 27 or later");
@@ -330,10 +333,15 @@ pub fn start(stop: &AtomicBool, push: impl FnMut(Vec<f32>) + Send + 'static) -> 
     // SAFETY: a new instance of the class made above.
     let capture: Retained<AnyObject> = unsafe { msg_send![capture_class(), new] };
     picker(Handed(Retained::into_raw(capture.clone())), true);
+    let started = std::time::Instant::now();
     let filter = loop {
         if stop.load(Ordering::Relaxed) {
             picker(Handed(Retained::into_raw(capture.clone())), false);
             bail!("listening stopped while choosing what to share");
+        }
+        if started.elapsed() >= PICKER_TIMEOUT {
+            picker(Handed(Retained::into_raw(capture.clone())), false);
+            bail!("timed out waiting for the sharing picker");
         }
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(Picked::Filter(filter)) => break filter,

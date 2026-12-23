@@ -175,8 +175,12 @@ impl Workbench {
             .enumerate()
             .map(|(i, name)| self.speaker_chosen.as_deref() == Some(name.as_str()) || self.saved_just_now(name) || i < ROW_MENUS.len() && (self.ipad.menu == Some(ROW_MENUS[i]) || self.ipad.menu == Some(MERGE_MENUS[i])))
             .collect();
-        // The room each row's first line has, from the panel's width as laid out now (unbounded where unknown).
-        let room = self.ipad_panels_now().map_or(f32::INFINITY, |(s, l)| super::ipad_panels::panel_rect(s, &l.panel).w - ROW_CHROME);
+        // The room each row's first line has: full window width in Compact mode (700–899pt landscape or portrait),
+        // else the docked/floating side panel's width.
+        let room = self.ipad_panels_now().map_or(f32::INFINITY, |(s, l)| {
+            let w = if s.w < 900.0 || s.w < s.h { s.w } else { super::ipad_panels::panel_rect(s, &l.panel).w };
+            w - ROW_CHROME
+        });
         let rows: Vec<AnyElement> = names
             .iter()
             .enumerate()
