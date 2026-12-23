@@ -469,7 +469,7 @@ fn dock_plan(width: f32, tools: usize, editable: bool) -> Dock {
     let page_w = |compact: bool, shown: bool| if !shown { 0.0 } else if compact { PAGE_COMPACT + DOCK_GAP } else { PAGE + DOCK_GAP };
     let fits = |&(named, mic, edit, zoom, compact, shown): &(bool, Mic, bool, u8, bool, bool)| bar(named, mic, edit) + if zoom > 0 { zoom_w(zoom) + DOCK_GAP } else { 0.0 } + page_w(compact, shown) <= room;
     let (named, mic, edit, zoom, page_compact, pages) = steps.iter().copied().find(|s| fits(s)).unwrap_or(steps[steps.len() - 1]);
-    let side = zoom_w(zoom).max(page_w(page_compact, pages) - DOCK_GAP);
+    let side = zoom_w(zoom).max(if pages { page_w(page_compact, true) - DOCK_GAP } else { 0.0 });
     let centered = (room - bar(named, mic, edit)) / 2.0 - DOCK_GAP >= side;
     Dock { named, mic, edit, zoom: zoom == 2, fit: zoom == 1, page_compact, pages, centered }
 }
@@ -10639,6 +10639,9 @@ impl Workbench {
         // A field keeps the hint it was made with, so each is given the new language's.
         for (field, id) in [
             (&self.input, "type-a-line-for-the-board"),
+            (&self.library_query, "search-what-was-said"),
+            (&self.form.glossary_name, "written-as"),
+            (&self.form.glossary_heard, "also-heard-as-apart-by"),
             (&self.form.proxy_user, "username-optional"),
             (&self.form.proxy_password, "password-optional"),
             (&self.import_pages, "all-pages-or-e-g"),
@@ -10646,6 +10649,11 @@ impl Workbench {
         ] {
             field.update(cx, |field, cx| field.set_placeholder(t(id), window, cx));
         }
+        let reader_ph = match self.reader.cmd {
+            Some(crate::reader::CmdMode::Goto) => "reader-goto-placeholder",
+            _ => "reader-search-placeholder",
+        };
+        self.reader_input.update(cx, |field, cx| field.set_placeholder(t(reader_ph), window, cx));
         if let Err(e) = self.form.saved.save() {
             self.form.note = Some(format!("{e:#}"));
         }
@@ -16210,6 +16218,27 @@ impl Workbench {
                     .child(field(t("api-address"), &self.form.base_url))
                     .child(model_field)
                     .child(field(t("api-key"), &self.form.key))
+                    .when(!self.form.saved.api_key.is_empty(), |d| {
+                        d.child(
+                            div().flex().items_center().justify_end().child(
+                                Button::new("clear-api-key")
+                                    .small()
+                                    .ghost()
+                                    .label(t("clear-key"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.form.saved.api_key.clear();
+                                        this.form.key.update(cx, |state, cx| state.set_value("", window, cx));
+                                        if let Err(e) = this.form.saved.save() {
+                                            this.form.note = Some(format!("{e:#}"));
+                                        } else {
+                                            this.form.note = Some(t("key-cleared").into());
+                                            this.apply_backend();
+                                        }
+                                        cx.notify();
+                                    })),
+                            ),
+                        )
+                    })
                     .child(div().text_small().text_color(rgb(pal().faint)).child(match key_hint {
                         // Said only where it is so: with no keychain, the key went to an encrypted file.
                         Some(hint) if alcyo_agent::settings::Settings::secrets_in_file() => format!("{} {}", ta!("saved-key-leave-empty", hint = hint.to_string()), t("key-in-file")),
@@ -17676,6 +17705,7 @@ impl Workbench {
                         .left(px(DOCK_EDGE))
                         .right(px(DOCK_EDGE))
                         .h(px(TOOLS_H))
+                        .overflow_hidden()
                         .flex()
                         .items_center()
                         .gap(px(DOCK_GAP))

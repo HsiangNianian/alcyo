@@ -1420,3 +1420,494 @@ reader-no-refs = Keine nummerierten Quellen
 reader-citations = Zitate
 reader-jump-back = Zurück (o)
 reader-jump-forward = Vor (O)
+
+# Backfilled translations (v1.0.6)
+black-pen = Schwarzer Stift
+blue-pen = Blauer Stift
+can-t-replay-while-drawing =
+    { $n ->
+    [one] Das Modell zeichnet noch eine Zeile. Wiedergabe starten, sobald sie auf der Tafel steht.
+    *[other] Das Modell zeichnet noch { $n } Zeilen. Wiedergabe starten, sobald sie auf der Tafel stehen.
+    }
+mute = Stummschalten
+unmute = Ton aktivieren
+ipad-import-from-files = Eine PDF-Datei oder ein Bild in „Dateien“ auswählen: auf diesem iPad, in iCloud Drive oder auf einem angeschlossenen Laufwerk.
+export-file-taken = { $file } ist bereits vorhanden und wurde nicht ersetzt. Erneut exportieren und einen anderen Namen wählen.
+wav-part-missing = Teil { $part } der Aufnahme fehlt. Nichts wurde ersetzt: Sobald die Datei wieder da ist, erneut versuchen.
+wav-part-damaged = Teil { $part } der Aufnahme ist beschädigt oder nicht lesbar. Nichts wurde ersetzt: Sobald eine intakte Kopie der Datei wieder da ist, erneut versuchen.
+ipad-summary-writing = Zusammenfassung wird geschrieben
+participants = Personen in dieser Besprechung
+participants-auto = Auto (bis zu { $n })
+participants-count =
+    { $n ->
+    [one] 1 Person
+    *[other] { $n } Personen
+    }
+ipad-version = Alcyo { $version }
+ipad-model-unloaded-memory = Das lokale Modell wurde angehalten, da das iPad wenig Arbeitsspeicher hat. Es startet bei der nächsten Zeile wieder.
+ipad-restart-failed = Der Speicher des alten Modells konnte nicht freigegeben werden. Alcyo im App-Umschalter nach oben wischen und neu öffnen.
+local-model-slow-to-stop = Das lokale Modell braucht etwas länger zum Beenden. Neue Zeilen warten und werden gezeichnet, sobald es wieder läuft.
+local-model-missed-lines = Das lokale Modell hat nicht mehr geantwortet. Fehlende Zeilen sind markiert: Zum erneuten Zeichnen antippen.
+local-model-not-answering = das lokale Modell antwortet nicht. Gleich noch einmal versuchen.
+ipad-fade-tools = Werkzeuge beim Zuhören ausblenden
+ipad-fade-tools-hint = Nach 3 Sekunden ohne Berührung. Die Zuhören-Taste bleibt.
+ipad-reduce-motion-hint = Elemente wechseln direkt an Ort und Stelle. Auch aktiv, wenn iPadOS weniger Bewegung verlangt.
+ipad-keep-screen-on = Bildschirm beim Zuhören eingeschaltet lassen
+ipad-keep-screen-on-hint = Damit eine Besprechung nicht durch die automatische Sperre unterbrochen wird.
+ipad-about-line = Zeichnet die Besprechung mit, während gesprochen wird.
+ipad-meetings-folder = Speicherort der Besprechungen
+ob-step = { $n } / { $of }
+ob-1-title =     Die Besprechung,
+    live mitgezeichnet.
+ob-1-text = Alcyo hört zu und zeichnet während des Gesprächs eine Tafel: Flussdiagramme, Listen, Entscheidungen und offene Fragen im handgezeichneten Stil.
+ob-1-tip = Mikrofon erforderlich
+ob-1-tip-hint = Sprache wird auf diesem iPad erkannt. Die Aufnahme bleibt bei jeder Besprechung auf diesem iPad, außer sie wird unter Einstellungen › Sprache ausgeschaltet.
+ob-1-allow = Mikrofon erlauben
+ob-2-title =     Wer zeichnet
+    die Tafel?
+ob-2-text = Die Tafel braucht ein Sprachmodell: Ein externes Modell ist schneller eingerichtet, ein lokales auf diesem iPad hält alles privat.
+ob-2-remote = Extern · DeepSeek
+ob-2-remote-hint = API-Schlüssel einsetzen. Die Mitschrift wird zum Zeichnen an DeepSeek gesendet.
+ob-2-local = Auf diesem iPad · { $model }
+ob-2-local-hint = { $size } Download, funktioniert offline. Lädt während des Starts weiter.
+ob-paste = Einsetzen
+ob-continue = Weiter
+ob-later = Später in den Einstellungen ändern
+ob-3-title =     Bereit, sobald es
+    losgeht.
+ob-3-tip-1 = Das iPad nah an die Sprechenden legen
+ob-3-tip-1-hint = In die Tischmitte, wenige Meter von allen entfernt.
+ob-3-tip-2 = Einkreisen, dann sagen, was zu tun ist
+ob-3-tip-2-hint = „Nächste Woche prüfen“, „diese zwei verbinden“. Der Pencil markiert, Finger verschieben.
+ob-3-tip-3 = Auf dem Beamer zeigen
+ob-3-tip-3-hint = Über AirPlay oder Kabel erscheint eine aufgeräumte Tafel mit Untertiteln.
+ob-3-past = Frühere Besprechung öffnen
+compile-cache-older = Ältere Versionen, alle Modelle
+compile-cache-system = Metal, alle Modelle
+compile-cache-built = { $size } · erstellt { $when }
+compile-cache-built-when = erstellt { $when }; kompilierter Code liegt beim Metal-Cache unten
+compile-cache-noted = erstellt; kompilierter Code liegt beim Metal-Cache unten
+compile-cache-kept = { $model } läuft gerade, daher wurde sein kompilierter Cache behalten. Erst leeren, wenn ein anderes Modell genutzt wird.
+compile-cache-busy = Das Tafelmodell startet oder stoppt gerade; den Rest gleich leeren.
+ipad-model-drawing = { $model } zeichnet
+ipad-meeting-started =
+    { $when } · { $n ->
+    [one] { $n } Sprecher
+    *[other] { $n } Sprecher
+    }
+ipad-put-tools-away = Werkzeuge ausblenden
+ipad-show-tools = Werkzeuge einblenden
+ipad-collapse-transcript = Mitschrift einklappen
+ipad-show-transcript = Mitschrift einblenden
+ipad-zoom-fit = { $percent } % · doppeltippen zum Anpassen
+circle-edit-unclear = Nur eine einzelne Änderung eingeben oder die Tasten auf der Kreiskarte nutzen.
+presenter-no-display = Kein Display verbunden
+presenter-speakers =
+    { $n ->
+    [one] { $n } Sprecher
+    *[other] { $n } Sprecher
+    }
+presenter-captions = Tafel + Untertitel
+presenter-board-only = Nur Tafel
+presenter-room-sees-this = Das sieht der Raum
+presenter-leave = Präsentation beenden
+presenter-meetings-and-settings = Besprechungen und Einstellungen
+presenter-follow-live = Live folgen
+ipad-model-compiling = Das Modell wird für die Grafik dieses iPads vorbereitet. Das dauert etwa eine halbe Minute, einmal pro Version von Alcyo. Beim nächsten Mal öffnet es sofort.
+ipad-export-ready = Fertig: In „Dateien“ sichern oder über das Teilen-Menü senden.
+ipad-share-again = Erneut teilen
+ipad-glossary-add = Namen hinzufügen
+ipad-glossary-change = Namen ändern
+ipad-glossary-name = Name
+ipad-glossary-heard = Gehört als
+ipad-test-connection = Verbindung testen
+ipad-test-hint = Sendet eine kurze Anfrage mit diesen Einstellungen.
+ipad-search-by-meaning = Nach Bedeutung suchen
+ipad-search-by-meaning-hint = Findet auch Gesagtes in anderen Worten oder in einer anderen Sprache. Das Suchmodell läuft auf diesem iPad; nichts verlässt das Gerät.
+ipad-search-off = Aus: Das Suchfeld bei den Besprechungen sucht nach den exakten Wörtern.
+ipad-search-no-model = Diese Version hat kein Suchmodell: Das Suchfeld sucht nach den exakten Wörtern.
+ipad-search-no-memory = Die Suche nach Bedeutung braucht mehr Arbeitsspeicher. Es lässt sich weiter nach exakten Wörtern suchen.
+ipad-search-failed = { $error }. Bis es läuft, sucht das Suchfeld nach den exakten Wörtern.
+ipad-glossary-empty = Noch keine Namen. Oben einen hinzufügen oder eine Liste importieren.
+storage-intro = Was Alcyo auf diesem Gerät speichert. Modelle und Caches lassen sich jederzeit neu laden oder erstellen.
+storage-models = Modelle
+storage-your-data = Ihre Besprechungen
+storage-other = Sonstiges
+storage-image-reader = Bildleser · { $name }
+storage-search-model = Besprechungs-Suchmodell
+storage-unfinished = Unvollständiger Download · { $name }
+storage-compile-cache-of = Kompilierungscache · { $name }
+storage-speech = Spracherkennung
+storage-search-index = Suchindex
+storage-meetings = Besprechungen samt Ton
+storage-temporary = Temporäre Dateien
+storage-hint-board-model = Tafelmodell
+storage-hint-image-reader = Liest importierte Bilder und PDFs
+storage-hint-search-model = Geladen
+storage-hint-unfinished = Wird beim erneuten Download hier fortgesetzt
+storage-hint-compile-cache = Wird beim nächsten Start des Modells neu erstellt
+storage-hint-search-index = Wird aus den Besprechungen neu erstellt
+storage-hint-meetings = Mitschriften, Tafeln, Zusammenfassungen, Aufnahmen, importierte Seiten und Eingang
+storage-hint-temporary = Exporte und Bilder, die auf das Teilen warten
+storage-built-in = Integriert
+storage-in-use = In Verwendung
+storage-stop-and-delete = Stoppen und löschen
+storage-delete-all = Alle Daten löschen
+storage-looking = Speicherbelegung wird geprüft…
+storage-deleting = Wird gelöscht…
+storage-freed = { $size } freigegeben.
+storage-confirm-title = Alle Daten löschen?
+storage-confirm-models = Heruntergeladene Modelle, Kompilierungscaches, der Suchindex und temporäre Dateien werden gelöscht. Das Tafelmodell stoppt zuerst.
+storage-confirm-secrets = API-Schlüssel und Proxy-Passwort werden aus dem Schlüsselbund entfernt.
+storage-confirm-meetings = Besprechungen samt Ton ebenfalls löschen
+storage-confirm-meetings-go = Die Besprechungen werden ebenfalls gelöscht. Das lässt sich nicht rückgängig machen.
+storage-confirm-meetings-stay = Ihre Besprechungen bleiben erhalten.
+storage-logs = App-Protokolle
+storage-hint-logs = Grundlage für Diagnosepakete: die letzten 7 Tage, höchstens 50 MB
+diag-title = Diagnosepaket
+diag-export-menu = Diagnosepaket exportieren
+diag-row-hint = Alles, was Entwickler brauchen, um zu sehen, was in dieser Besprechung passiert ist
+diag-intro = Ein .zip dieser Besprechung für die Entwickler. Bekannte API-Schlüssel und Proxy-Passwörter werden unkenntlich gemacht. Gesagtes, die Tafel sowie Zeilen vor Bearbeitungen oder Löschungen können enthalten sein: Vor dem Teilen prüfen.
+diag-audio = Aufgenommener Ton
+diag-audio-hint = Der Ton der Besprechung, wie gespeichert
+diag-no-audio = Für diese Besprechung wurde kein Ton gespeichert
+diag-prompts = Modell-Prompts und Antworten
+diag-prompts-hint = Wort für Wort, was das Tafelmodell gefragt wurde und geantwortet hat – einschließlich des Gesagten. Aus speichert nur Größen und Zeiten.
+diag-always = Immer enthalten
+diag-always-list = Der gespeicherte Besprechungsverlauf mit jeder bearbeiteten oder gelöschten Zeile; die Mitschrift mit Zeitstempeln; die Tafel Schritt für Schritt und als Ansicht; Starts, Stopps und Anfragen des Modells; Zeitpunkte der App-Protokolleinträge (ohne Inhalt); Einstellungen und Einstellungsdateien mit maskierten bekannten Geheimnissen; Gerät und Versionen.
+diag-time = Zeitraum
+diag-last-minutes = Letzte { $n } Min.
+diag-whole-meeting = Gesamte Besprechung
+diag-estimate = Etwa { $size }
+diag-estimating = Größe wird berechnet…
+diag-export = Paket exportieren
+summary-written = Geschrieben { $when }
+summary-editing = Wird bearbeitet
+affects-short =
+    { $lines ->
+    [one] { $lines } Zeile
+    *[other] { $lines } Zeilen
+    }
+diag-prompts-off = Aus speichert nur Größen und Zeiten.
+diag-privacy = Bekannte API-Schlüssel und Proxy-Passwörter werden unkenntlich gemacht. Gesagtes, die Tafel sowie Zeilen vor Bearbeitungen oder Löschungen können trotzdem enthalten sein: Vor dem Teilen prüfen.
+diag-export-dots = Exportieren…
+diag-ready = Bereit
+diag-whole-only = Nur in einem Paket der gesamten Besprechung.
+diag-audio-hushed = Nicht im Paket: Ein Teil des Tons wurde aus der Besprechung ausgeschlossen. Für den Ton „Aufnahme (WAV)“ exportieren – dort bleibt dieser Teil stumm.
+diag-window = Nur diese Minuten
+diag-window-list = Von jetzt an zurückgerechnete Minuten; ältere Besprechungen enthalten darin evtl. nichts: die in diesem Zeitraum gesagten Zeilen, wie viel jede Tafeländerung berührte, Modellanfragen nach Zeit und Größe, Zeitpunkte der App-Protokolleinträge (ohne Inhalt), angebotene App-Einstellungen, Gerät und Versionen. Nicht enthalten sind der Rest und Titel der Besprechung, Tafeltext oder -bild, der Ton, Modelltexte und Einstellungsdateien.
+diag-check = Das .zip vor dem Teilen öffnen und durchsehen.
+vp-nothing = Nichts herunterzuladen
+vp-apple-note = Apple-Spracherkennung hört zu · Sprachpakete { $percent }%
+vp-storage-with-live = Geladen · mit Live-Untertiteln ({ $size })
+vp-storage-more = Weitere Sprachpakete unter Einstellungen › Sprache.
+ppl-no-voice-yet = Noch keine Stimme
+ppl-add-person = Person hinzufügen
+ppl-in-settings = in den Einstellungen
+ppl-none-saved = Noch niemand gespeichert
+ppl-none-saved-hint = Häufige Gesprächspartner mit Stimme und bekannten Namen speichern. Beim nächsten Mal hier anhaken.
+ppl-add-people = Personen hinzufügen
+ppl-tells-apart-up-to-8 = Alcyo unterscheidet Stimmen automatisch, bis zu 8.
+ppl-known-number-reliable = Eine bekannte Personenanzahl macht die Stimmunterscheidung zuverlässiger.
+ppl-total =
+    { $total ->
+    [one] 1 Person: { $saved } gespeichert, { $others } nicht gespeichert
+    *[other] { $total } Personen: { $saved } gespeichert, { $others } nicht gespeichert
+    }
+ppl-total-auto = Alcyo erkennt, wer spricht – bis zu 8 Personen.
+ppl-total-auto-named = { $names } sowie alle anderen, die Alcyo hört (insgesamt bis zu 8)
+ppl-import-instead = Stattdessen Aufnahme importieren
+ppl-re-record = Neu aufnehmen
+ppl-plus-add-person = + Person hinzufügen
+ppl-count =
+    { $n ->
+    [one] 1 Person
+    *[other] { $n } Personen
+    }
+ppl-list-hint = Beim Start einer Besprechung anhaken. Stimmen werden in jeder Besprechung erkannt; Namen und weitere Schreibweisen helfen dem Tafelmodell.
+ppl-recognise = Gespeicherte Stimmen erkennen
+ppl-recognise-hint = In jeder Besprechung, auch wenn niemand angehakt ist
+ppl-stay-ipad = Stimmabdrücke bleiben auf diesem iPad: { $n ->
+        [one] { $n } Stimmabdruck
+       *[other] { $n } Stimmabdrücke
+    }, { $kb } KB. Auch unter Speicher löschbar.
+ppl-stay-computer = Stimmabdrücke bleiben auf diesem Computer: { $n } Personen, { $kb } KB. Auch unter Speicher löschbar.
+ppl-name-written = Name, wie er geschrieben wird
+ppl-used-to-recognise = zur Erkennung genutzt
+ppl-nicknames = Spitznamen, andere Schreibweisen
+ppl-delete-person = { $name } löschen
+ppl-board-note = Diese Namen gehen mit der Mitschrift an das Tafelmodell, damit es { $name } schreibt, wenn es einen davon hört.
+ppl-privacy-ipad = Ein Stimmabdruck beschreibt eine Stimme. Er bleibt auf diesem iPad und dient nur dazu, Personen in Ihren Besprechungen zu erkennen.
+ppl-voiceprint-ready = Stimmabdruck bereit
+ppl-voice-facts =
+    { $s } s · aufgenommen { $when } · in { $met ->
+    [one] 1 Besprechung
+    *[other] { $met } Besprechungen
+    } erkannt
+ppl-length = Länge
+ppl-seconds = { $s } s
+ppl-loudness = Lautstärke
+ppl-too-quiet = Zu leise
+ppl-good = Gut
+ppl-one-voice = Nur eine Stimme
+ppl-others-heard = Weitere gehört
+ppl-yes = Ja
+ppl-add-sample = Probe hinzufügen
+ppl-sample-n = Probe { $n }
+ppl-sample-facts = { $s } s · { $when }
+ppl-samples-facts = { $n } Proben · { $s } s insgesamt · gerade aufgenommen
+ppl-samples-note = Eine Besprechung erkennt die Proben gemittelt: Jede weitere macht die Erkennung stabiler.
+ppl-heard-close = In Besprechungen gehört, ähnlich wie { $name }:
+ppl-heard-tag = gehört
+ppl-suggest-later = Sobald ein Name eingegeben ist, schlägt Alcyo ähnliche Schreibweisen aus Ihren Besprechungen vor.
+ppl-suggest-none = Noch nichts Ähnliches in Ihren Besprechungen gehört.
+ppl-heard-in-meetings = In Besprechungen gehört:
+ppl-name-field = Name, wie er geschrieben wird
+ppl-note-field = Rolle oder Notiz (optional)
+ppl-optional = optional
+ppl-or-later = Oder später: In einer Besprechung nutzt „Als Person speichern“ bei einem Sprecher dessen Stimme aus dieser Besprechung.
+ppl-new-person = Neue Person
+ppl-stop-listening-first = Zuerst das Zuhören stoppen: Das Mikrofon ist in Verwendung.
+ppl-read-aloud = Laut vorlesen
+ppl-read-hint-ipad = In normaler Besprechungslautstärke und im üblichen Abstand zum iPad vorlesen.
+ppl-read-hint-computer = In normaler Besprechungslautstärke und im üblichen Abstand zum Computer vorlesen.
+ppl-read-text = Wir treffen uns donnerstags um zehn. Die Tafel hält fest, was wir entscheiden und wer es gesagt hat.
+ppl-tap-then-read = Tippen, dann den Text oben vorlesen
+ppl-recorded-now = { $s } s · gerade aufgenommen
+ppl-record-again = Erneut aufnehmen
+ppl-save-voiceprint = Stimmabdruck speichern
+ppl-too-short = Zu kurz: { $s } s Sprache. Bitte den gesamten Text vorlesen.
+ppl-too-quiet-why = Zu leise. Näher herankommen oder an einen ruhigeren Ort wechseln und erneut vorlesen. Mit einer schwachen Probe ist sich Alcyo weniger sicher, wer spricht.
+ppl-others-why = Es wurden Hintergrundstimmen gehört. An einem ruhigeren Ort neu aufnehmen.
+ppl-not-good-enough = Nicht gut genug für zuverlässige Erkennung
+ppl-keep-anyway = Trotzdem behalten
+ppl-voice-of = Stimme von { $name }
+ppl-delete-voice-hint = Name und weitere Schreibweisen bleiben erhalten. Bereits erkannte Besprechungen behalten den Namen.
+ppl-delete-voice-q = Stimmabdruck von { $name } löschen?
+ppl-or-add-voice = Oder die Stimme einer gespeicherten Person hinzufügen:
+ppl-voice-from-meeting = Stimme aus dieser Besprechung
+ppl-taken-from = Übernommen aus
+ppl-lines-of =
+    { $n ->
+    [one] 1 Zeile von { $name }
+    *[other] { $n } Zeilen von { $name }
+    }
+ppl-clean-speech = Saubere Sprache
+ppl-sentences =
+    { $n ->
+    [one] 1 Satz
+    *[other] { $n } Sätze
+    }
+ppl-overlap = Überlagerung
+ppl-left-out = ausgelassen
+ppl-save-fixes =
+    { $n ->
+    [one] Speichern korrigiert auch diese Besprechung: die Zeile und die Tafel sagen { $name }.
+    *[other] Speichern korrigiert auch diese Besprechung: die { $n } Zeilen und die Tafel sagen { $name }.
+    }
+ppl-who-is = Wer ist { $name }?
+ppl-heard-as = gehört als „{ $heard }“ · wie gespeichert geschrieben
+ppl-said-alias = gesagt wurde „{ $heard }“ · ein weiterer Name von { $name }
+ppl-today = heute
+ppl-yesterday = gestern
+ppl-days-ago = vor { $n } Tagen
+imp-title = Aufnahme importieren
+imp-audio-only = Aufnahme wählen: m4a, mp3, wav, flac, ogg oder opus.
+imp-recordings = Aufnahmen
+imp-in-all = { $total } insgesamt
+imp-add-recordings = Aufnahmen hinzufügen…
+imp-n-meetings = { $n } Besprechungen
+imp-join-one = 1 Besprechung, der Reihe nach
+imp-whos-in-it = Wer dabei ist
+imp-add-people-settings = Personen in den Einstellungen hinzufügen
+imp-languages = Gesprochene Sprachen
+imp-from-packs = aus Ihren Sprachpaketen
+imp-from-apple = mit Apples Spracherkennung
+imp-apple-note = Kein Sprachpaket dafür vorhanden: Apples Spracherkennung hört es langsamer und jeweils eine Sprache auf einmal.
+imp-the-board = Die Tafel
+imp-draw-while = Tafel beim Importieren zeichnen
+imp-draw-while-hint = Wie eine schnelle Wiedergabe: Der Ton läuft beschleunigt, die Mitschrift füllt sich und die Tafel entsteht mit.
+imp-draw-later = Tafel später zeichnen
+imp-draw-later-hint = Jetzt so schnell wie möglich transkribieren; die Tafel beim Öffnen der Besprechung zeichnen.
+imp-transcript-only = Nur Mitschrift
+imp-transcript-only-hint = Nur Text und Sprecher importieren. Keine Tafel, kein Tafelmodell nötig.
+imp-done-in = Fertig in ca. { $min } Min. · { $speed }×
+imp-transcript-in = Mitschrift in ca. { $min } Min.
+imp-done-in-plain = Fertig in ca. { $min } Min.
+imp-cost = Etwa { $lines } Zeilen fürs Tafelmodell, etwa { $tokens } Tokens bei Ihrem externen Modell.
+imp-no-model = Kein Tafelmodell eingerichtet, daher kann jetzt nur die Mitschrift importiert werden.
+imp-set-up-model = Unter Einstellungen › Tafelmodell einrichten
+imp-sum-draw = mit { $speed }× gezeichnet, ca. { $min } Min.
+imp-importing-title = Aufnahme wird importiert
+imp-left-rate = noch ca. { $min } Min. · { $rate }× Echtzeit
+imp-heard-so-far = Bisher gehört
+imp-lines = Zeilen
+imp-with-apple = Apples Spracherkennung
+imp-with-pack = dem Sprachpaket { $language }
+imp-carries-on = Transkription mit { $with } auf diesem Gerät. Diese Besprechung kann verlassen werden; der Import läuft weiter.
+imp-importing-pct = Import läuft · { $pct }%
+imp-min-left = noch { $min } Min.
+imp-auto-speed = auto { $speed }×
+imp-exit = Beenden
+imp-waiting = Wartet auf Import
+imp-finished = { $name } wurde importiert
+imp-open = Öffnen
+imp-retry = Erneut versuchen
+imp-retrying = Wird erneut versucht…
+imp-n-become =
+    { $n ->
+    [2] Zwei Aufnahmen werden zu
+    [3] Drei Aufnahmen werden zu
+    *[other] { $n } Aufnahmen werden zu
+    }
+imp-n-recordings = { $n } Aufnahmen
+imp-about-min = ca. { $min } Min.
+imp-no-model-desk = Kein Tafelmodell eingerichtet, daher kann nur die Mitschrift importiert werden.
+imp-settings-model = Einstellungen › Tafelmodell
+imp-desk-sub = Auf diesem Computer mit Ihren Sprachpaketen transkribiert und dann wie jede Besprechung gezeichnet.
+imp-draw-while-desk = Schnelle Wiedergabe mit { $speed }×: Mitschrift und Tafel wachsen sehen.
+imp-draw-later-desk = Jetzt mit voller Geschwindigkeit transkribieren, beim Öffnen zeichnen.
+imp-transcript-only-desk = Kein Tafelmodell nötig.
+imp-add-dots = Hinzufügen…
+imp-people-dots = Personen…
+imp-pack-first = Das Sprachpaket 日本語 ({ $size }) wird zuerst geladen; der Import startet danach in ca. { $secs } s.
+imp-pack-first-desk = Sprachpaket 日本語 ({ $size }) wird zuerst geladen.
+imp-sum-later = Mitschrift in ca. { $min } Min.
+imp-sum-only = nur Mitschrift, ca. { $min } Min.
+imp-of-left = { $heard } / { $total } · noch { $min } Min.
+imp-starting = Startet…
+imp-reading-file = Aufnahme wird gelesen · { $pct }%
+imp-loading-models = Sprachpaket wird geladen…
+imp-stopped-unexpectedly = unerwartet gestoppt; Import bitte erneut starten.
+incoming-no-space = Nicht genügend freier Speicher für „{ $name }“: benötigt werden { $size }. Auf diesem iPad Platz schaffen und erneut teilen.
+incoming-failed = „{ $name }“ konnte nicht übernommen werden: { $error }
+imp-recognised = Erkannt
+imp-err-title = Ein Teil konnte nicht transkribiert werden
+imp-rest-carried-on = der Rest lief weiter
+imp-failed-span = { $span } fehlgeschlagen (Datei dort beschädigt). Alles andere wurde importiert.
+imp-failed-span-desk = { $span } fehlgeschlagen (beschädigt). Der Rest lief weiter.
+imp-try-again = Diesen Teil erneut versuchen
+imp-retry-part = Diesen Teil erneut versuchen
+imp-skip = Überspringen
+imp-ready-title = Mitschrift bereit
+imp-draw-board-now = Tafel jetzt zeichnen
+imp-later = Später
+imp-draw-note = Das Zeichnen gibt die Besprechung mit { $speed }× über Ihr Tafelmodell ({ $model }) wieder, ca. { $min } Min.
+imp-chip-drawn = Import läuft · mit { $speed }× gezeichnet
+imp-chip-done = Importiert · { $dur } · { $n ->
+    [one] 1 Sprecher
+   *[other] { $n } Sprecher
+    }
+imp-drawing-board = Tafel wird gezeichnet
+imp-hint-title = Wiedergabe mit { $speed }× während des Imports
+imp-hint-sub = Der gestreifte Bereich ist transkribiert; die Tafel wird gezeichnet, sobald die Wiedergabe dort ankommt.
+imp-done-title = Import abgeschlossen
+imp-done-sub =
+    { $dur } · { $n ->
+    [one] 1 Sprecher
+    *[other] { $n } Sprecher
+    } · { $lines } Zeilen · { $boards ->
+    [one] 1 Tafel
+    *[other] { $boards } Tafeln
+    }. Wiedergabe beenden, um die ganze Tafel zu sehen.
+imp-part-failed-title = { $span } konnte nicht transkribiert werden
+imp-part-failed-sub = Die Datei ist dort beschädigt; der Import läuft danach weiter.
+imp-transcribing = Wird transkribiert…
+imp-part-failed = 1 Teil fehlgeschlagen
+imp-imported = Importiert
+imp-sub-importing = Import läuft · noch ca. { $min } Min.
+imp-sub-later = Importiert · { $n ->
+    [one] 1 Sprecher
+   *[other] { $n } Sprecher
+    } · Tafel später
+imp-sub-done = Importiert · { $n ->
+    [one] 1 Sprecher
+   *[other] { $n } Sprecher
+    }
+imp-bg-title = { $name } wird im Hintergrund importiert
+imp-bg-sub = Währenddessen kann eine andere Besprechung gestartet werden.
+imp-show = Zeigen
+imp-finished-later =
+    { $lines } Zeilen, { $n ->
+    [one] 1 Sprecher
+    *[other] { $n } Sprecher
+    }. Öffnen, um die Tafel zu zeichnen.
+imp-finished-sub =
+    { $lines } Zeilen, { $n ->
+    [one] 1 Sprecher
+    *[other] { $n } Sprecher
+    }.
+imp-except = Importiert, außer { $span }
+imp-damaged = Dieser Teil der Datei ist beschädigt.
+note-import-part = Teil { $n }: { $name }
+note-import-missing = { $span } fehlt
+storage-voiceprints = Personen und Stimmabdrücke
+storage-hint-voiceprints = Gespeicherte Personen, ihre Namen und Stimmabdrücke. Nur auf diesem Gerät.
+ppl-mic-failed = Das Mikrofon konnte nicht geöffnet werden: { $error }
+ppl-names-plus = { $names } +{ $more }
+ppl-in-this-meeting-count = Personen in dieser Besprechung
+ppl-import-instead-hint = Eine frühere Besprechung: Alcyo schreibt sie mit und zeichnet die Tafel.
+ppl-edit-in-settings = In den Einstellungen bearbeiten
+ppl-whos-here = Wer da ist
+ppl-not-saved-head = Nicht gespeichert
+ppl-others = Andere
+ppl-new-meeting = Neue Besprechung
+ppl-start = Starten
+ppl-board-note-a = Diese Namen gehen mit der Mitschrift an das Tafelmodell, also steht auf der Tafel{" "}
+ppl-board-note-desk-a = Diese Namen gehen mit der Mitschrift an das Tafelmodell, also steht in Tafel und Zusammenfassung{" "}
+ppl-board-note-b = {" "}bei jeder Erwähnung.
+ppl-voice-facts-new = { $s } s · aufgenommen { $when }
+ppl-just-now = gerade eben
+ppl-recording-who = { $name } wird aufgenommen…
+ppl-read-aloud-hint = In normaler Besprechungslautstärke laut vorlesen.
+ppl-closer-ipad = Das iPad näher halten oder an einen ruhigeren Ort wechseln und erneut vorlesen. Mit einer schwachen Probe ist sich Alcyo weniger sicher, wer spricht.
+ppl-closer-computer = Näher an den Computer setzen oder an einen ruhigeren Ort wechseln und erneut vorlesen. Mit einer schwachen Probe ist sich Alcyo weniger sicher, wer spricht.
+ppl-kept-ipad = Nur auf diesem iPad gespeichert. Es bleibt nur der Stimmabdruck, nicht der Ton.
+ppl-kept-computer = Nur auf diesem Computer gespeichert. Es bleibt nur der Stimmabdruck, nicht der Ton.
+ppl-too-noisy = Zu laut für zuverlässige Erkennung
+ppl-too-quiet-title = Zu leise für zuverlässige Erkennung
+ppl-too-short-title = Zu kurz für zuverlässige Erkennung
+ppl-seconds-short = { $s } s, kurz
+ppl-choose-saved = Gespeicherte Person wählen…
+ppl-save-as-title = Als Person speichern
+ppl-n-lines =
+    { $n ->
+    [one] { $n } Zeile
+    *[other] { $n } Zeilen
+    }
+ppl-save-heard-note = „{ $heard }“ steht in der Mitschrift dieser Besprechung. Speichern korrigiert auch diese Besprechung: { $n ->
+        [one] die Zeile
+       *[other] die { $n } Zeilen
+    } und die Tafel sagen { $name }.
+ppl-ticked = Beim Start angehakt: { $names }.
+ppl-ticked-others = Beim Start angehakt: { $names } + { $n ->
+        [one] { $n } weitere Person
+       *[other] { $n } weitere Personen
+    }.
+ppl-listen-right-away = Sofort zuhören
+imp-span-failed = { $span } fehlgeschlagen
+pen-grabber = Werkzeuge verschieben oder minimieren
+ipad-panel-side-sheet = Seitenblatt
+ipad-panel-bottom-sheet = Unteres Blatt
+ipad-panel-corner = Ecke
+ipad-map-under-tools = Unter den Stiftwerkzeugen
+ipad-map-beside-panel = Neben der Mitschrift
+ipad-map-auto-hide = Karte bis zum Hineinzoomen ausblenden
+ipad-map-auto-hide-hint = Die Tafelkarte wird nur beim Hineinzoomen angezeigt.
+lasso-asking = Wird ausgewertet…
+lasso-done-other = Fertig
+export-minutes-recorded = { $n } Min. aufgenommen
+exp-pdf-short = Tafeln, Zusammenfassung, Mitschrift
+exp-replay-short = Eine Webseite mit dem Ton
+exp-replay-short-silent = Eine Webseite zur Tafel-Wiedergabe
+exp-png-short = Diese Tafel wie auf dem Bildschirm
+exp-more = Weitere Formate
+exp-share-meeting = Besprechung teilen
+exp-this-board = Diese Tafel
+exp-animation = Animation
+exp-trouble = Fehlerbehebung
+exp-md-short = Kernpunkte, Flussdiagramm, Mitschrift
+exp-svg-short = In jeder Größe scharf
+exp-diag-short = Für die Entwickler, wenn etwas schieflief
+clear-key = Schlüssel löschen
+key-cleared = API-Schlüssel gelöscht.

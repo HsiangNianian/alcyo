@@ -432,6 +432,20 @@ mod tests {
         assert!(missing.is_empty(), "not in en.ftl: {missing:?}");
     }
 
+    #[test]
+    fn every_language_has_every_english_key() {
+        let english = messages(SOURCES[ENGLISH]);
+        let mut missing_all = vec![];
+        for ((code, _), source) in LANGUAGES.iter().zip(SOURCES) {
+            let own = messages(source);
+            let miss: Vec<&str> = english.keys().filter(|k| !own.contains_key(k.as_str())).map(String::as_str).collect();
+            if !miss.is_empty() {
+                missing_all.push(format!("{code}: {} missing (e.g. {:?})", miss.len(), &miss[..miss.len().min(5)]));
+            }
+        }
+        assert!(missing_all.is_empty(), "missing translations:\n{}", missing_all.join("\n"));
+    }
+
     /// The widget extension cannot read these files: packaging/ios/widgets/strings.py makes its strings tables of
     /// the `widget-` messages when the app is built. Each must be one plain line, and every one its Swift names
     /// must be there.

@@ -1896,3 +1896,6 @@ reader-no-refs = No numbered references
 reader-citations = Refs
 reader-jump-back = Back (o)
 reader-jump-forward = Forward (O)
+
+clear-key = Clear key
+key-cleared = API key cleared.
