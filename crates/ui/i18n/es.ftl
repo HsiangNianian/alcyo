@@ -1421,3 +1421,500 @@ reader-no-refs = Sin referencias numeradas
 reader-citations = Citas
 reader-jump-back = Atrás (o)
 reader-jump-forward = Adelante (O)
+
+# Backfilled translations (v1.0.6)
+black-pen = Bolígrafo negro
+blue-pen = Bolígrafo azul
+can-t-replay-while-drawing =
+    { $n ->
+    [one] El modelo sigue dibujando una frase. Reproduce cuando esté en la pizarra.
+    *[other] El modelo sigue dibujando { $n } frases. Reproduce cuando estén en la pizarra.
+    }
+mute = Silenciar
+unmute = Activar sonido
+ipad-import-from-files = Elige un PDF o una imagen en Archivos: en este iPad, en iCloud Drive o en una unidad conectada.
+export-file-taken = { $file } ya existe y no se reemplazó. Exporta de nuevo y elige otro nombre.
+wav-part-missing = Falta la parte { $part } de la grabación. No se reemplazó nada: cuando el archivo vuelva a estar disponible, inténtalo de nuevo.
+wav-part-damaged = La parte { $part } de la grabación está dañada o no se puede leer. No se reemplazó nada: cuando tengas una copia válida, inténtalo de nuevo.
+ipad-summary-writing = Redactando el resumen
+participants = Personas en esta reunión
+participants-auto = Auto (hasta { $n })
+participants-count =
+    { $n ->
+    [one] 1 persona
+    *[other] { $n } personas
+    }
+ipad-version = Alcyo { $version }
+ipad-model-unloaded-memory = El modelo local se detuvo porque el iPad tiene poca memoria. Volverá a arrancar con la siguiente frase.
+ipad-restart-failed = No se pudo liberar la memoria del modelo anterior. Desliza Alcyo hacia arriba para cerrarla y ábrela de nuevo.
+local-model-slow-to-stop = El modelo local está tardando en detenerse. Las frases nuevas esperan y se dibujarán en cuanto vuelva a arrancar.
+local-model-missed-lines = El modelo local dejó de responder. Las frases que faltan están marcadas: toca una para volver a dibujarla.
+local-model-not-answering = el modelo local no responde. Inténtalo de nuevo en un momento.
+ipad-fade-tools = Atenuar las herramientas al escuchar
+ipad-fade-tools-hint = Tras 3 segundos sin tocar la pantalla. El botón de escucha permanece.
+ipad-reduce-motion-hint = Los elementos cambian en su sitio. También se activa si iPadOS pide menos movimiento.
+ipad-keep-screen-on = Mantener la pantalla encendida al escuchar
+ipad-keep-screen-on-hint = Para que el bloqueo automático no corte una reunión.
+ipad-about-line = Dibuja la reunión a medida que se habla.
+ipad-meetings-folder = Dónde se guardan las reuniones
+ob-step = { $n } / { $of }
+ob-1-title =     Tu reunión,
+    dibujada mientras se habla.
+ob-1-text = Alcyo escucha la sala y dibuja una pizarra mientras la gente habla: diagramas de flujo, listas, decisiones y preguntas abiertas, con estilo hecho a mano.
+ob-1-tip = Necesita el micrófono
+ob-1-tip-hint = La voz se reconoce en este iPad. El audio se guarda con cada reunión en este iPad, salvo que lo desactives en Ajustes › Voz.
+ob-1-allow = Permitir el micrófono
+ob-2-title =     ¿Quién dibuja
+    la pizarra?
+ob-2-text = La pizarra necesita un modelo de lenguaje: el remoto se configura más rápido; en este iPad todo permanece privado.
+ob-2-remote = Remoto · DeepSeek
+ob-2-remote-hint = Pega una clave de API. La transcripción se envía a DeepSeek para dibujar.
+ob-2-local = En este iPad · { $model }
+ob-2-local-hint = Descarga de { $size }, funciona sin conexión. Sigue descargándose mientras empiezas.
+ob-paste = Pegar
+ob-continue = Continuar
+ob-later = Cambiarlo después en Ajustes
+ob-3-title =     Listo cuando
+    lo esté la sala.
+ob-3-tip-1 = Pon el iPad cerca de quien habla
+ob-3-tip-1-hint = En el centro de la mesa, a pocos metros de todos.
+ob-3-tip-2 = Rodea y di qué hacer
+ob-3-tip-2-hint = «Revisa esto la semana que viene», «enlaza estos dos». El Pencil marca, los dedos mueven.
+ob-3-tip-3 = Muéstralo en el proyector
+ob-3-tip-3-hint = AirPlay o un cable muestran una pizarra limpia con subtítulos.
+ob-3-past = Abrir una reunión anterior
+compile-cache-older = Versiones anteriores, todos los modelos
+compile-cache-system = Metal, todos los modelos
+compile-cache-built = { $size } · compilado { $when }
+compile-cache-built-when = compilado { $when }; el código compilado se guarda junto al de Metal, abajo
+compile-cache-noted = compilado; el código compilado se guarda junto al de Metal, abajo
+compile-cache-kept = { $model } está en ejecución, así que se conservó lo que compiló. Bórralo cuando uses otro modelo.
+compile-cache-busy = El modelo de pizarra está arrancando o deteniéndose; borra el resto en un momento.
+ipad-model-drawing = { $model } está dibujando
+ipad-meeting-started =
+    { $when } · { $n ->
+    [one] { $n } orador
+    *[other] { $n } oradores
+    }
+ipad-put-tools-away = Ocultar herramientas
+ipad-show-tools = Mostrar herramientas
+ipad-collapse-transcript = Contraer la transcripción
+ipad-show-transcript = Mostrar la transcripción
+ipad-zoom-fit = { $percent } % · doble toque para ajustar
+circle-edit-unclear = Escribe un solo cambio para hacer, o usa los botones de la tarjeta del círculo.
+presenter-no-display = Ninguna pantalla conectada
+presenter-speakers =
+    { $n ->
+    [one] { $n } orador
+    *[other] { $n } oradores
+    }
+presenter-captions = Pizarra + subtítulos
+presenter-board-only = Solo pizarra
+presenter-room-sees-this = La sala ve esto
+presenter-leave = Salir de presentación
+presenter-meetings-and-settings = Reuniones y ajustes
+presenter-follow-live = Seguir en vivo
+ipad-model-compiling = El modelo se está preparando para los gráficos de este iPad. Tarda alrededor de medio minuto, una vez por cada versión de Alcyo. La próxima vez abrirá al instante.
+ipad-export-ready = Listo: guárdalo en Archivos o envíalo desde el menú compartir.
+ipad-share-again = Compartir de nuevo
+ipad-glossary-add = Añadir un nombre
+ipad-glossary-change = Cambiar un nombre
+ipad-glossary-name = Nombre
+ipad-glossary-heard = Oído como
+ipad-test-connection = Probar conexión
+ipad-test-hint = Envía una breve petición con estos ajustes.
+ipad-search-by-meaning = Buscar por significado
+ipad-search-by-meaning-hint = También encuentra lo dicho con otras palabras o en otro idioma. El modelo de búsqueda se ejecuta en este iPad; nada sale de él.
+ipad-search-off = Desactivado: el cuadro de búsqueda de reuniones busca las palabras exactas.
+ipad-search-no-model = Esta versión no incluye modelo de búsqueda: el cuadro busca las palabras exactas.
+ipad-search-no-memory = Buscar por significado necesita más memoria. Aún puedes buscar palabras exactas.
+ipad-search-failed = { $error }. Hasta que funcione, el cuadro de búsqueda busca las palabras exactas.
+ipad-glossary-empty = Aún no hay nombres. Añade uno arriba o importa una lista.
+storage-intro = Lo que Alcyo guarda en este dispositivo. Los modelos y cachés siempre se pueden volver a descargar o compilar.
+storage-models = Modelos
+storage-your-data = Tus reuniones
+storage-other = Otros
+storage-image-reader = Lector de imágenes · { $name }
+storage-search-model = Modelo de búsqueda de reuniones
+storage-unfinished = Descarga incompleta · { $name }
+storage-compile-cache-of = Caché de compilación · { $name }
+storage-speech = Detección de voz
+storage-search-index = Índice de búsqueda
+storage-meetings = Reuniones, con su audio
+storage-temporary = Archivos temporales
+storage-hint-board-model = Modelo de pizarra
+storage-hint-image-reader = Lee imágenes y PDF importados
+storage-hint-search-model = Descargado
+storage-hint-unfinished = Continúa desde aquí al volver a descargar
+storage-hint-compile-cache = Se vuelve a compilar al iniciar el modelo
+storage-hint-search-index = Se regenera a partir de las reuniones
+storage-hint-meetings = Transcripciones, pizarras, resúmenes, audio grabado, páginas importadas y la bandeja
+storage-hint-temporary = Exportaciones e imágenes listas para compartir
+storage-built-in = Integrado
+storage-in-use = En uso
+storage-stop-and-delete = Detener y eliminar
+storage-delete-all = Eliminar todos los datos
+storage-looking = Revisando qué está guardado…
+storage-deleting = Eliminando…
+storage-freed = { $size } liberados.
+storage-confirm-title = ¿Eliminar todos los datos?
+storage-confirm-models = Se eliminan los modelos descargados, las cachés de compilación, el índice de búsqueda y los archivos temporales. El modelo de pizarra se detiene primero.
+storage-confirm-secrets = La clave de API y la contraseña del proxy se eliminan del llavero.
+storage-confirm-meetings = Eliminar también las reuniones, con su audio
+storage-confirm-meetings-go = Las reuniones también se eliminan. No se puede deshacer.
+storage-confirm-meetings-stay = Tus reuniones se conservan.
+storage-logs = Registros de la app
+storage-hint-logs = De dónde salen los paquetes de diagnóstico: los últimos 7 días, hasta 50 MB
+diag-title = Paquete de diagnóstico
+diag-export-menu = Exportar paquete de diagnóstico
+diag-row-hint = Todo lo que un desarrollador necesita para ver qué ocurrió en esta reunión
+diag-intro = Un único .zip de esta reunión para enviar a los desarrolladores. La clave de API y la contraseña del proxy conocidas se ocultan. Puede incluir lo dicho, la pizarra y las frases previas a ser editadas o borradas: revísalo antes de compartirlo.
+diag-audio = Audio grabado
+diag-audio-hint = El sonido de la reunión, tal como se guardó
+diag-no-audio = Esta reunión no guardó audio
+diag-prompts = Prompts y respuestas del modelo
+diag-prompts-hint = Palabra por palabra lo que se le pidió y respondió el modelo de pizarra, incluido lo dicho. Desactivado guarda solo tamaños y tiempos.
+diag-always = Siempre incluido
+diag-always-list = El registro original de la reunión, cada frase con lo editado o eliminado; la transcripción con sus marcas de tiempo; la pizarra paso a paso y su aspecto final; los arranques, paradas y peticiones del modelo; cuándo se escribió en el registro de la app (no su contenido); los ajustes y sus archivos, con secretos conocidos ocultos; el dispositivo y las versiones.
+diag-time = Tiempo
+diag-last-minutes = Últimos { $n } min
+diag-whole-meeting = Reunión completa
+diag-estimate = Aprox. { $size }
+diag-estimating = Calculando el tamaño…
+diag-export = Exportar paquete
+summary-written = Escrito { $when }
+summary-editing = Editando
+affects-short =
+    { $lines ->
+    [one] { $lines } frase
+    *[other] { $lines } frases
+    } · { $items ->
+    [one] { $items } elemento de pizarra
+    *[other] { $items } elementos de pizarra
+    }
+diag-prompts-off = Desactivado guarda solo tamaños y tiempos.
+diag-privacy = La clave de API y la contraseña del proxy conocidas se ocultan. Puede seguir conteniendo lo dicho, la pizarra y las frases antes de editarlas o borrarlas: revísalo antes de compartirlo.
+diag-export-dots = Exportar…
+diag-ready = Listo
+diag-whole-only = Solo en un paquete de la reunión completa.
+diag-audio-hushed = No incluido: parte de este audio se dejó fuera de la reunión. Para el sonido, exporta Grabación (WAV), que mantiene esa parte en silencio.
+diag-window = Solo estos minutos
+diag-window-list = Los minutos contados hacia atrás desde ahora; una reunión antigua puede no tener nada en ellos: las frases dichas, cuánto tocó cada cambio de la pizarra, las peticiones al modelo por hora y tamaño, cuándo se escribió en el registro de la app (no su contenido), las opciones de ajustes disponibles, el dispositivo y las versiones. No incluye el resto de la reunión ni su título, el texto ni la imagen de la pizarra, el audio, las palabras del modelo ni los archivos de ajustes.
+diag-check = Abre el .zip y revísalo antes de compartirlo.
+vp-nothing = Nada que descargar
+vp-apple-note = El reconocimiento de voz de Apple está escuchando · paquetes de voz { $percent }%
+vp-storage-with-live = Descargado · con subtítulos en vivo ({ $size })
+vp-storage-more = Hay más paquetes de voz en Ajustes › Voz.
+ppl-no-voice-yet = Aún sin voz
+ppl-add-person = Añadir persona
+ppl-in-settings = en Ajustes
+ppl-none-saved = Nadie guardado aún
+ppl-none-saved-hint = Guarda a las personas con las que te reúnes a menudo, con su voz y los nombres que usan. La próxima vez, márcalas aquí.
+ppl-add-people = Añadir personas
+ppl-tells-apart-up-to-8 = Alcyo distingue voces automáticamente, hasta 8.
+ppl-known-number-reliable = Distinguir un número conocido de voces es más fiable.
+ppl-total =
+    { $total ->
+    [one] 1 persona: { $saved } guardada, { $others } sin guardar
+    *[other] { $total } personas: { $saved } guardadas, { $others } sin guardar
+    }
+ppl-total-auto = Alcyo detecta quién habla, hasta 8 personas.
+ppl-total-auto-named = { $names } y cualquier otra persona que Alcyo oiga (hasta 8 en total)
+ppl-import-instead = Importar una grabación en su lugar
+ppl-re-record = Grabar de nuevo
+ppl-plus-add-person = + Añadir persona
+ppl-count =
+    { $n ->
+    [one] 1 persona
+    *[other] { $n } personas
+    }
+ppl-list-hint = Márcalas al empezar una reunión. Las voces se reconocen en todas las reuniones; los nombres y alias ayudan al modelo de pizarra a escribirlos bien.
+ppl-recognise = Reconocer voces guardadas
+ppl-recognise-hint = En todas las reuniones, incluso sin marcar a nadie
+ppl-stay-ipad = Las huellas de voz se quedan en este iPad: { $n ->
+        [one] { $n } huella de voz
+       *[other] { $n } huellas de voz
+    }, { $kb } KB. También puedes borrarlas en Almacenamiento.
+ppl-stay-computer = Las huellas de voz se quedan en este ordenador: { $n } personas, { $kb } KB. También puedes borrarlas en Almacenamiento.
+ppl-name-written = Nombre tal como debe escribirse
+ppl-used-to-recognise = usado para reconocerle
+ppl-nicknames = apodos, otras grafías
+ppl-delete-person = Eliminar a { $name }
+ppl-board-note = Estos nombres van al modelo de pizarra con la transcripción, así que escribe { $name } cuando oye cualquiera de ellos.
+ppl-privacy-ipad = Una huella de voz es una descripción de una voz. Permanece en este iPad y solo se usa para reconocer personas en tus reuniones.
+ppl-voiceprint-ready = Huella de voz lista
+ppl-voice-facts =
+    { $s } s · grabada { $when } · reconocida en { $met ->
+    [one] 1 reunión
+    *[other] { $met } reuniones
+    }
+ppl-length = Duración
+ppl-seconds = { $s } s
+ppl-loudness = Volumen
+ppl-too-quiet = Demasiado bajo
+ppl-good = Bien
+ppl-one-voice = Solo una voz
+ppl-others-heard = Se oyen otras voces
+ppl-yes = Sí
+ppl-add-sample = Añadir una muestra
+ppl-sample-n = Muestra { $n }
+ppl-sample-facts = { $s } s · { $when }
+ppl-samples-facts = { $n } muestras · { $s } s en total · grabada ahora mismo
+ppl-samples-note = Una reunión compara con el promedio de las muestras: cada muestra adicional hace el reconocimiento más estable.
+ppl-heard-close = Oído en tus reuniones, parecido a { $name }:
+ppl-heard-tag = oído
+ppl-suggest-later = Alcyo sugiere grafías oídas en tus reuniones cuando haya un nombre.
+ppl-suggest-none = Aún no hay nada parecido a este nombre en tus reuniones.
+ppl-heard-in-meetings = Oído en tus reuniones:
+ppl-name-field = Nombre, tal como debe escribirse
+ppl-note-field = Rol o nota (opcional)
+ppl-optional = opcional
+ppl-or-later = O más tarde: en una reunión, «Guardar como persona» en un orador usa su voz de esa reunión.
+ppl-new-person = Nueva persona
+ppl-stop-listening-first = Detén primero la escucha: el micrófono está en uso.
+ppl-read-aloud = Leer en voz alta
+ppl-read-hint-ipad = Lee esto con tu voz normal de reunión, a la distancia habitual del iPad.
+ppl-read-hint-computer = Lee esto con tu voz normal de reunión, a la distancia habitual del ordenador.
+ppl-read-text = Nos reunimos los jueves a las diez. La pizarra guarda lo que decidimos y quién lo dijo.
+ppl-tap-then-read = Toca y luego lee el texto de arriba
+ppl-recorded-now = { $s } s · grabada ahora mismo
+ppl-record-again = Grabar de nuevo
+ppl-save-voiceprint = Guardar huella de voz
+ppl-too-short = Demasiado corta: { $s } s de voz. Lee todo el texto.
+ppl-too-quiet-why = Demasiado bajo. Acércate o ve a un lugar más silencioso y léelo de nuevo. Una muestra débil hace que Alcyo esté menos seguro de quién habla.
+ppl-others-why = Se oyeron voces de fondo. En un lugar más silencioso, vuelve a grabar.
+ppl-not-good-enough = No es lo bastante buena para reconocerla bien
+ppl-keep-anyway = Guardar de todos modos
+ppl-voice-of = Voz de { $name }
+ppl-delete-voice-hint = Su nombre y alias se conservan. Las reuniones que ya le reconocieron mantienen el nombre.
+ppl-delete-voice-q = ¿Eliminar la huella de voz de { $name }?
+ppl-or-add-voice = O añade la voz a alguien ya guardado:
+ppl-voice-from-meeting = Voz de esta reunión
+ppl-taken-from = Tomada de
+ppl-lines-of =
+    { $n ->
+    [one] 1 frase de { $name }
+    *[other] { $n } frases de { $name }
+    }
+ppl-clean-speech = Voz limpia
+ppl-sentences =
+    { $n ->
+    [one] 1 frase
+    *[other] { $n } frases
+    }
+ppl-overlap = Solapamiento
+ppl-left-out = descartado
+ppl-save-fixes =
+    { $n ->
+    [one] Guardar también corrige esta reunión: su frase y la pizarra dirán { $name }.
+    *[other] Guardar también corrige esta reunión: sus { $n } frases y la pizarra dirán { $name }.
+    }
+ppl-who-is = ¿Quién es { $name }?
+ppl-heard-as = oído como «{ $heard }» · escrito como está guardado
+ppl-said-alias = dijeron «{ $heard }» · un alias de { $name }
+ppl-today = hoy
+ppl-yesterday = ayer
+ppl-days-ago = hace { $n } días
+imp-title = Importar una grabación
+imp-audio-only = Elige una grabación: m4a, mp3, wav, flac, ogg o opus.
+imp-recordings = Grabaciones
+imp-in-all = { $total } en total
+imp-add-recordings = Añadir grabaciones…
+imp-n-meetings = { $n } reuniones
+imp-join-one = 1 reunión, en orden
+imp-whos-in-it = Quién participa
+imp-add-people-settings = Añadir personas en Ajustes
+imp-languages = Idiomas hablados
+imp-from-packs = de tus paquetes de voz
+imp-from-apple = con el reconocimiento de voz de Apple
+imp-apple-note = Sin paquete de voz para esto: el reconocimiento de voz de Apple lo escucha, más lento y un idioma cada vez.
+imp-the-board = La pizarra
+imp-draw-while = Dibujar la pizarra al importar
+imp-draw-while-hint = Míralo como una repetición rápida: el audio suena acelerado, la transcripción se llena y la pizarra se dibuja sobre la marcha.
+imp-draw-later = Dibujar la pizarra más tarde
+imp-draw-later-hint = Transcribe lo más rápido posible ahora; dibuja la pizarra cuando abras la reunión.
+imp-transcript-only = Solo transcripción
+imp-transcript-only-hint = Importa las palabras y los oradores. Sin pizarra ni modelo de pizarra.
+imp-done-in = Listo en aprox. { $min } min · { $speed }×
+imp-transcript-in = Transcripción en aprox. { $min } min
+imp-done-in-plain = Listo en aprox. { $min } min
+imp-cost = Aprox. { $lines } frases para el modelo de pizarra, aprox. { $tokens } tokens en tu modelo remoto.
+imp-no-model = No hay modelo de pizarra configurado, así que por ahora solo se puede importar la transcripción.
+imp-set-up-model = Configura uno en Ajustes › Modelo de pizarra
+imp-sum-draw = dibujado a { $speed }×, aprox. { $min } min
+imp-importing-title = Importando la grabación
+imp-left-rate = quedan aprox. { $min } min · { $rate }× tiempo real
+imp-heard-so-far = Oído hasta ahora
+imp-lines = Frases
+imp-with-apple = el reconocimiento de voz de Apple
+imp-with-pack = el paquete de voz de { $language }
+imp-carries-on = Transcribiendo con { $with } en este dispositivo. Puedes salir de esta reunión; la importación continúa.
+imp-importing-pct = Importando · { $pct }%
+imp-min-left = quedan { $min } min
+imp-auto-speed = auto { $speed }×
+imp-exit = Salir
+imp-waiting = Esperando para importar
+imp-finished = { $name } se ha importado
+imp-open = Abrir
+imp-retry = Reintentar
+imp-retrying = Reintentando…
+imp-n-become =
+    { $n ->
+    [2] Dos grabaciones pasan a ser
+    [3] Tres grabaciones pasan a ser
+    *[other] { $n } grabaciones pasan a ser
+    }
+imp-n-recordings = { $n } grabaciones
+imp-about-min = aprox. { $min } min
+imp-no-model-desk = No hay modelo de pizarra configurado, así que solo se puede importar la transcripción.
+imp-settings-model = Ajustes › Modelo de pizarra
+imp-desk-sub = Transcrito en este ordenador con tus paquetes de voz y dibujado como cualquier reunión.
+imp-draw-while-desk = Repetición rápida a { $speed }×: mira crecer la transcripción y la pizarra.
+imp-draw-later-desk = Transcribe a máxima velocidad ahora y dibuja al abrirla.
+imp-transcript-only-desk = No necesita modelo de pizarra.
+imp-add-dots = Añadir…
+imp-people-dots = Personas…
+imp-pack-first = Primero se descarga el paquete de voz 日本語 ({ $size }); la importación empieza al llegar, en aprox. { $secs } s.
+imp-pack-first-desk = Primero se descarga el paquete de voz 日本語 ({ $size }).
+imp-sum-later = transcripción en aprox. { $min } min
+imp-sum-only = solo transcripción, aprox. { $min } min
+imp-of-left = { $heard } / { $total } · quedan { $min } min
+imp-starting = iniciando…
+imp-reading-file = leyendo la grabación · { $pct }%
+imp-loading-models = cargando el paquete de voz…
+imp-stopped-unexpectedly = se detuvo de forma inesperada; intenta importarla de nuevo.
+incoming-no-space = No hay suficiente espacio libre para traer «{ $name }»: necesita { $size }. Libera espacio en este iPad y compártelo de nuevo.
+incoming-failed = No se pudo traer «{ $name }»: { $error }
+imp-recognised = Reconocido
+imp-err-title = No se pudo transcribir una parte
+imp-rest-carried-on = el resto continuó
+imp-failed-span = { $span } falló (el archivo está dañado ahí). Todo lo demás se importó.
+imp-failed-span-desk = { $span } falló (dañado). El resto continuó.
+imp-try-again = Reintentar esa parte
+imp-retry-part = Reintentar esa parte
+imp-skip = Omitir
+imp-ready-title = Transcripción lista
+imp-draw-board-now = Dibujar la pizarra ahora
+imp-later = Más tarde
+imp-draw-note = Dibujar reproduce la reunión a { $speed }× con tu modelo de pizarra ({ $model }), aprox. { $min } min.
+imp-chip-drawn = Importando · dibujado a { $speed }×
+imp-chip-done = Importado · { $dur } · { $n ->
+    [one] 1 orador
+   *[other] { $n } oradores
+    }
+imp-drawing-board = Dibujando la pizarra
+imp-hint-title = Reproduciendo a { $speed }× mientras se importa
+imp-hint-sub = La parte rayada está transcrita; la pizarra se dibuja cuando la repetición la alcanza.
+imp-done-title = Importación finalizada
+imp-done-sub =
+    { $dur } · { $n ->
+    [one] 1 orador
+    *[other] { $n } oradores
+    } · { $lines } frases · { $boards ->
+    [one] 1 pizarra
+    *[other] { $boards } pizarras
+    }. Sal de la repetición para ver la pizarra completa.
+imp-part-failed-title = No se pudo transcribir { $span }
+imp-part-failed-sub = El archivo está dañado ahí; la importación continúa después.
+imp-transcribing = Transcribiendo…
+imp-part-failed = 1 parte falló
+imp-imported = Importado
+imp-sub-importing = Importando · quedan aprox. { $min } min
+imp-sub-later = Importado · { $n ->
+    [one] 1 orador
+   *[other] { $n } oradores
+    } · pizarra pendiente
+imp-sub-done = Importado · { $n ->
+    [one] 1 orador
+   *[other] { $n } oradores
+    }
+imp-bg-title = Importando { $name } en segundo plano
+imp-bg-sub = Mientras tanto puedes empezar otra reunión.
+imp-show = Mostrar
+imp-finished-later =
+    { $lines } frases, { $n ->
+    [one] 1 orador
+    *[other] { $n } oradores
+    }. Ábrela para dibujar la pizarra.
+imp-finished-sub =
+    { $lines } frases, { $n ->
+    [one] 1 orador
+    *[other] { $n } oradores
+    }.
+imp-except = Importado, excepto { $span }
+imp-damaged = Esa parte del archivo está dañada.
+note-import-part = Parte { $n }: { $name }
+note-import-missing = Falta { $span }
+storage-voiceprints = Personas y huellas de voz
+storage-hint-voiceprints = Personas guardadas, sus nombres y huellas de voz. Solo en este dispositivo.
+ppl-mic-failed = No se pudo abrir el micrófono: { $error }
+ppl-names-plus =
+    { $names } +{ $more }{ $n ->
+    *[other] {""}
+    }
+ppl-in-this-meeting-count = Personas en esta reunión
+ppl-import-instead-hint = Una reunión ya ocurrida: Alcyo la transcribe y dibuja su pizarra.
+ppl-edit-in-settings = Editar en Ajustes
+ppl-whos-here = Quién está aquí
+ppl-not-saved-head = Sin guardar
+ppl-others = Otros
+ppl-new-meeting = Nueva reunión
+ppl-start = Empezar
+ppl-board-note-a = Estos nombres van al modelo de pizarra con la transcripción, así que escribe{" "}
+ppl-board-note-desk-a = Estos nombres van al modelo de pizarra con la transcripción, así que la pizarra y el resumen escriben{" "}
+ppl-board-note-b = {" "}cuando oye cualquiera de ellos.
+ppl-voice-facts-new = { $s } s · grabada { $when }
+ppl-just-now = ahora mismo
+ppl-recording-who = Grabando a { $name }…
+ppl-read-aloud-hint = Lee esto en voz alta con tu voz normal de reunión.
+ppl-closer-ipad = Acerca el iPad o ve a un lugar más silencioso y léelo de nuevo. Una muestra débil hace que Alcyo esté menos seguro de quién habla.
+ppl-closer-computer = Siéntate más cerca del ordenador o ve a un lugar más silencioso y léelo de nuevo. Una muestra débil hace que Alcyo esté menos seguro de quién habla.
+ppl-kept-ipad = Guardado solo en este iPad. Solo se conserva la huella de voz, no el audio.
+ppl-kept-computer = Guardado solo en este ordenador. Solo se conserva la huella de voz, no el audio.
+ppl-too-noisy = Demasiado ruido para reconocerla bien
+ppl-too-quiet-title = Demasiado bajo para reconocerla bien
+ppl-too-short-title = Demasiado corta para reconocerla bien
+ppl-seconds-short = { $s } s, corta
+ppl-choose-saved = Elegir una persona guardada…
+ppl-save-as-title = Guardar como persona
+ppl-n-lines =
+    { $n ->
+    [one] { $n } frase
+    *[other] { $n } frases
+    }
+ppl-save-heard-note = «{ $heard }» es como la transcripción de esta reunión escribió el nombre. Guardar también corrige esta reunión: { $n ->
+        [one] su frase
+       *[other] sus { $n } frases
+    } y la pizarra dirán { $name }.
+ppl-ticked = Marcados al empezar la reunión: { $names }.
+ppl-ticked-others = Marcados al empezar la reunión: { $names } + { $n ->
+        [one] { $n } más
+       *[other] { $n } más
+    }.
+ppl-listen-right-away = Empezar a escuchar enseguida
+imp-span-failed = { $span } falló
+pen-grabber = Mover o minimizar las herramientas
+ipad-panel-side-sheet = Panel lateral
+ipad-panel-bottom-sheet = Panel inferior
+ipad-panel-corner = Esquina
+ipad-map-under-tools = Bajo los lápices
+ipad-map-beside-panel = Junto a la transcripción
+ipad-map-auto-hide = Ocultar el mapa hasta ampliar
+ipad-map-auto-hide-hint = El mapa de la pizarra solo se muestra al ampliar.
+lasso-asking = Calculando qué hacer…
+lasso-done-other = Listo
+export-minutes-recorded = { $n } min grabados
+exp-pdf-short = Pizarras, resumen, transcripción
+exp-replay-short = Una página web con el audio
+exp-replay-short-silent = Una página web que reproduce la pizarra
+exp-png-short = Esta pizarra, tal como en pantalla
+exp-more = Más formatos
+exp-share-meeting = Compartir la reunión
+exp-this-board = Esta pizarra
+exp-animation = Animación
+exp-trouble = Solución de problemas
+exp-md-short = Puntos clave, diagrama, transcripción
+exp-svg-short = Nítida a cualquier tamaño
+exp-diag-short = Para los desarrolladores, si algo salió mal
+clear-key = Borrar clave
+key-cleared = Clave de API borrada.

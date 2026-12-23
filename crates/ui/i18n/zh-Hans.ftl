@@ -1701,3 +1701,6 @@ reader-no-refs = 暂无编号参考文献
 reader-citations = 引用
 reader-jump-back = 后退 (o)
 reader-jump-forward = 前进 (O)
+
+clear-key = 清除密钥
+key-cleared = 已清除 API 密钥。
