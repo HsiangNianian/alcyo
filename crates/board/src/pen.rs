@@ -200,6 +200,9 @@ pub struct Inked {
     /// A font's character: `center` is not a line but its outline, filled as it is, and put down whole once it is
     /// begun; nothing is drawn along it.
     pub filled: bool,
+    /// A hand's stroke drawn with the Pencil: how hard it pressed at each point of `center`, 0 to 1, a half being an
+    /// average touch, for the line to swell and thin as it was pressed ([`hand_pressed`]). Empty: one width end to end.
+    pub press: Vec<f32>,
 }
 
 /// A font's character placed on the board (`outline`, closed, from [`place_whole`]), to be filled as it is. Its
@@ -210,7 +213,7 @@ pub fn filled(outline: &[Pt], width: f32) -> Inked {
         (x0, y0, x1, y1) = (x0.min(p[0]), y0.min(p[1]), x1.max(p[0]), y1.max(p[1]));
     }
     let length = if outline.is_empty() { 0.0 } else { ((x1 - x0) + (y1 - y0)) * 1.5 };
-    Inked { center: outline.to_vec(), width, length, flat: false, even: false, filled: true }
+    Inked { center: outline.to_vec(), width, length, flat: false, even: false, filled: true, press: vec![] }
 }
 
 impl Inked {
@@ -225,21 +228,37 @@ pub fn ink(points: &[Pt], width: f32, wobble_amp: f32, r: &mut Rng) -> Inked {
     let mut center = resample(&round_bends(points, width * 0.6), width * 0.3);
     wobble(&mut center, wobble_amp, r);
     let length = center.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
-    Inked { center, width, length, flat: false, even: false, filled: false }
+    Inked { center, width, length, flat: false, even: false, filled: false, press: vec![] }
 }
 
 /// A line drawn by hand on the board, with a pen (`flat` false) or a highlighter, as it is shown while it is being
 /// drawn and once it has joined the board: nothing smoothed, shaken or pressed into it afterwards, so lifting the pen
 /// changes nothing on screen. Points closer than a hair to the one before are dropped, as they give no direction.
 pub fn hand(points: &[Pt], width: f32, flat: bool) -> Inked {
+    hand_pressed(points, width, flat, &[])
+}
+
+/// How much the Pencil's pressure moves a hand's pen line from its width: as perfect-freehand's `thinning`, which
+/// tldraw and Excalidraw draw with. An average touch draws the width, the lightest 0.4 of it, the hardest 1.6.
+const THINNING: f32 = 0.6;
+
+/// [`hand`], pressed: `press` is how hard the Pencil pressed at each of `points`, 0 to 1 with a half an average touch,
+/// and the pen's line is wider where it pressed harder, as a pen on paper; the points past the presses (a replay part
+/// way along a step) take the last. A highlighter, or no presses, keeps one width.
+pub fn hand_pressed(points: &[Pt], width: f32, flat: bool, press: &[f32]) -> Inked {
+    let pressed = !flat && !press.is_empty();
     let mut center: Stroke = Vec::with_capacity(points.len());
-    for p in points {
+    let mut pressing = Vec::with_capacity(if pressed { points.len() } else { 0 });
+    for (i, p) in points.iter().enumerate() {
         if center.last().is_none_or(|q: &Pt| (p[0] - q[0]).hypot(p[1] - q[1]) > 1e-3) {
             center.push(*p);
+            if pressed {
+                pressing.push(press[i.min(press.len() - 1)].clamp(0.0, 1.0));
+            }
         }
     }
     let length = center.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
-    Inked { center, width, length, flat, even: !flat, filled: false }
+    Inked { center, width, length, flat, even: !flat, filled: false, press: pressing }
 }
 
 /// A pass of a highlighter along these points.
@@ -388,11 +407,16 @@ pub fn outline(s: &Inked, upto: f32) -> Vec<Pt> {
     let target = s.length * upto;
     let mut pts: Vec<Pt> = Vec::with_capacity(s.center.len());
     let mut press: Vec<f32> = Vec::with_capacity(s.center.len());
-    // A hand's stroke presses evenly: half its width either side all along.
+    // A hand's stroke presses evenly, half its width either side all along, or as the Pencil pressed.
     let whole = if s.flat || s.center.len() < 2 {
         vec![]
     } else if s.even {
-        vec![0.5 / RADIUS; s.center.len()]
+        // Half the width either side, or as the Pencil pressed (`THINNING`).
+        if s.press.len() == s.center.len() {
+            s.press.iter().map(|p| (0.5 - THINNING * (0.5 - p)) / RADIUS).collect()
+        } else {
+            vec![0.5 / RADIUS; s.center.len()]
+        }
     } else {
         pressure(&s.center, s.width)
     };
@@ -425,7 +449,9 @@ pub fn outline(s: &Inked, upto: f32) -> Vec<Pt> {
         return flat_outline(&pts, s.width * 0.5);
     }
     if s.even {
-        return even_outline(&pts, s.width * 0.5);
+        // Unpressed, exactly half the width, as before presses were kept.
+        let radii: Vec<f32> = if s.press.len() == s.center.len() { press.iter().map(|p| s.width * RADIUS * p).collect() } else { vec![s.width * 0.5; pts.len()] };
+        return even_outline(&pts, &radii);
     }
 
     let mut left = Vec::with_capacity(pts.len() + CAP_STEPS);
@@ -456,7 +482,7 @@ pub fn outline(s: &Inked, upto: f32) -> Vec<Pt> {
 /// A band of one width along the points with a half circle at each end. Each edge point is set off along the turn
 /// between the segments either side (the miter, capped so a hairpin does not spike), which keeps the edge on the line
 /// as the hand drew it.
-fn even_outline(pts: &[Pt], radius: f32) -> Vec<Pt> {
+fn even_outline(pts: &[Pt], radii: &[f32]) -> Vec<Pt> {
     let n = pts.len();
     let heading = |a: Pt, b: Pt| (b[1] - a[1]).atan2(b[0] - a[0]);
     let mut left = Vec::with_capacity(n);
@@ -471,7 +497,7 @@ fn even_outline(pts: &[Pt], radius: f32) -> Vec<Pt> {
         let len = mx.hypot(my);
         let (nx, ny) = if len < 1e-3 { (sa, -ca) } else { (mx / len, my / len) };
         let cos_half = (nx * sa - ny * ca).abs().max(0.5);
-        let reach = radius / cos_half;
+        let reach = radii[i] / cos_half;
         left.push([pts[i][0] + nx * reach, pts[i][1] + ny * reach]);
         right.push([pts[i][0] - nx * reach, pts[i][1] - ny * reach]);
     }
@@ -479,9 +505,9 @@ fn even_outline(pts: &[Pt], radius: f32) -> Vec<Pt> {
     let end = heading(pts[n - 2], pts[n - 1]);
     let mut out = Vec::with_capacity(n * 2 + CAP_STEPS * 2);
     out.extend_from_slice(&left);
-    cap(&mut out, pts[n - 1], radius, end);
+    cap(&mut out, pts[n - 1], radii[n - 1], end);
     out.extend(right.iter().rev());
-    cap(&mut out, pts[0], radius, start + std::f32::consts::PI);
+    cap(&mut out, pts[0], radii[0], start + std::f32::consts::PI);
     out
 }
 
@@ -688,6 +714,27 @@ mod tests {
         assert!((xs.iter().cloned().fold(f32::MIN, f32::max) - 21.3).abs() < 0.05);
         // A highlighter keeps its flat tip, still without a wobble of its own.
         assert!(hand(&points, 16.0, true).flat && !hand(&points, 16.0, true).even);
+    }
+
+    /// Pressed with the Pencil, a hand's pen line is wider where it pressed harder, as tldraw and Excalidraw draw it;
+    /// an average press all along draws it as before, and a highlighter keeps its one width.
+    #[test]
+    fn a_pressed_hand_stroke_swells_and_thins_as_it_was_pressed() {
+        let across: Vec<Pt> = (0..=10).map(|i| [i as f32 * 4.0, 0.0]).collect();
+        let reach = |stroke: &Inked, x: f32| outline(stroke, 1.0).iter().filter(|p| (p[0] - x).abs() < 0.5).fold(0.0_f32, |m, p| m.max(p[1].abs()));
+        let even = hand(&across, 2.6, false);
+        let average = hand_pressed(&across, 2.6, false, &[0.5; 11]);
+        assert!((reach(&average, 20.0) - reach(&even, 20.0)).abs() < 1e-3, "an average touch draws the width");
+        // Light at the start, hard at the end.
+        let press: Vec<f32> = (0..=10).map(|i| i as f32 / 10.0).collect();
+        let pressed = hand_pressed(&across, 2.6, false, &press);
+        let (light, hard) = (reach(&pressed, 4.0), reach(&pressed, 36.0));
+        assert!(light < 1.3 && hard > 1.3 && hard > light * 2.0, "{light} {hard}");
+        assert!(light >= 2.6 * (0.5 - THINNING * 0.5) - 1e-3, "never thinner than the lightest touch draws: {light}");
+        // Points past the presses, as a replay part way along: the last press.
+        assert_eq!(hand_pressed(&across, 2.6, false, &[0.8]).press, vec![0.8; 11]);
+        assert!(hand_pressed(&across, 16.0, true, &press).press.is_empty(), "a highlighter is not pressed");
+        assert!(hand(&across, 2.6, false).press.is_empty());
     }
 
     fn widths(points: &[Pt], width: f32) -> Vec<f32> {

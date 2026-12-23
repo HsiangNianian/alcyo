@@ -635,6 +635,30 @@ pub fn touch_is_pencil() -> bool {
     }
 }
 
+/// What the Pencil read for the touch being handled, beyond the event's one position, in window points: every
+/// reading since its last event, oldest first, ending where the event is, with how hard it pressed there, 0 to 1 with
+/// a half an average touch (`read`), and where UIKit expects it next (`ahead`), to draw on to and never keep. Read it
+/// while a touch is dispatched, as [`touch_is_pencil`]. Empty for a finger, and off the iPad.
+#[derive(Default)]
+pub struct PencilPoints {
+    pub read: Vec<(gpui_kit::Point<gpui_kit::Pixels>, Option<f32>)>,
+    pub ahead: Vec<gpui_kit::Point<gpui_kit::Pixels>>,
+}
+
+pub fn pencil_points() -> PencilPoints {
+    #[cfg(target_os = "ios")]
+    {
+        let samples = gpui_ios::current_pencil_samples();
+        // UIKit's force is 1 for an average touch: a half here, as perfect-freehand and the web's pointer events have it.
+        let press = |force: Option<f32>| force.map(|f| (f / 2.0).clamp(0.0, 1.0));
+        PencilPoints { read: samples.coalesced.iter().map(|s| (s.position, press(s.force))).collect(), ahead: samples.predicted.iter().map(|s| s.position).collect() }
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        PencilPoints::default()
+    }
+}
+
 /// Whether the Pencil may write into text fields now (scribble.rs): on the iPad, Scribble is on in Settings ›
 /// Apple Pencil and UIKit expects handwriting rather than the keyboard. Never elsewhere.
 pub fn scribble_expected() -> bool {

@@ -6,7 +6,7 @@ use crate::glyphs::{Glyphs, Pt, Stroke};
 use crate::graph::{Annotation, Graph, Kind, Node};
 use crate::icons;
 use crate::pen::{
-    around, arrow, circle_mark, filled, hand, ink, line, marker, place, place_whole, rough_box, star, strike, Inked, Rng,
+    around, arrow, circle_mark, filled, hand_pressed, ink, line, marker, place, place_whole, rough_box, star, strike, Inked, Rng,
 };
 use crate::spans::{rotate_point, SpanBox};
 
@@ -82,6 +82,9 @@ pub struct Line {
     pub hand: bool,
     /// A font's character (crate::hands): `points` is its outline, closed, filled as it is (`crate::pen::filled`).
     pub filled: bool,
+    /// A hand's line drawn with the Pencil: how hard it pressed at each point (`crate::pen::hand_pressed`); empty
+    /// otherwise.
+    pub press: Vec<f32>,
 }
 
 /// What the writer puts down: a line for the pen at a weight (times the pen's width), or a font's character, its
@@ -97,7 +100,7 @@ impl Line {
         if self.filled {
             filled(&self.points, self.width)
         } else if self.hand {
-            hand(&self.points, self.width, self.flat)
+            hand_pressed(&self.points, self.width, self.flat, &self.press)
         } else if self.flat {
             marker(&self.points, self.width, self.wobble, r)
         } else {
@@ -510,8 +513,8 @@ impl Canvas<'_> {
         let lines: Vec<Line> = shapes
             .into_iter()
             .map(|(points, nib)| match nib {
-                Nib::Pen(weight) => Line { points, width: size * weight, wobble: size * (0.12 + 0.5 * messy), style, flat: false, hand: false, filled: false },
-                Nib::Fill => Line { points, width: size * WEIGHT, wobble: 0.0, style, flat: false, hand: false, filled: true },
+                Nib::Pen(weight) => Line { points, width: size * weight, wobble: size * (0.12 + 0.5 * messy), style, flat: false, hand: false, filled: false, press: vec![] },
+                Nib::Fill => Line { points, width: size * WEIGHT, wobble: 0.0, style, flat: false, hand: false, filled: true, press: vec![] },
             })
             .collect();
         // The position is in the key: ink that has to move is redrawn in its new place.
@@ -569,7 +572,7 @@ impl Canvas<'_> {
             self.pieces.push(Piece {
                 key: format!("{key}@{:.0},{:.0}", at[0], at[1]),
                 seed: key,
-                lines: vec![Line { points, width, wobble: width * 0.25, style, flat: false, hand: false, filled: false }],
+                lines: vec![Line { points, width, wobble: width * 0.25, style, flat: false, hand: false, filled: false, press: vec![] }],
             });
             return;
         }
@@ -593,6 +596,7 @@ impl Canvas<'_> {
             flat: true,
             hand: false,
             filled: false,
+            press: vec![],
         }];
         self.pieces.push(Piece {
             key: format!("{key}@{:.0},{:.0}", at[0], at[1]),
@@ -1371,7 +1375,7 @@ pub fn compose(g: &Graph, l: &Layout, glyphs: &mut Glyphs) -> (Vec<Piece>, Vec<S
             // piece as before, though it starts where it did.
             key: format!("{key}@{:.0},{:.0}-{:.0},{:.0}#{}", at[0], at[1], end[0], end[1], points.len()),
             seed: key,
-            lines: vec![Line { points, width, wobble: 0.0, style: Style { rgb, alpha, under: flat }, flat, hand: true, filled: false }],
+            lines: vec![Line { points, width, wobble: 0.0, style: Style { rgb, alpha, under: flat }, flat, hand: true, filled: false, press: a.pressed() }],
         });
     }
 
@@ -1879,6 +1883,7 @@ mod tests {
                 flat: false,
                 hand: false,
                 filled: false,
+                press: vec![],
             }],
         };
         let boxes = ink_boxes(&[
