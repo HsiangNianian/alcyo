@@ -1403,3 +1403,20 @@ ppl-record-hint = Grave 15 segundos de { $name } lendo uma frase, e o Alcyo põe
 ppl-role-note = Cargo ou nota
 ppl-search = Buscar pessoas
 ppl-stay-computer-short = As impressões de voz ficam neste computador · { $kb } KB
+
+# Zathura-inspired document reader
+reader-outline = Sumário
+reader-pages = Páginas
+reader-refs = Referências
+reader-fit-page = Página
+reader-fit-width = Largura
+reader-dual = Dupla
+reader-search-placeholder = Buscar no documento…
+reader-goto-placeholder = Ir para página…
+reader-no-matches = Sem resultados
+reader-note-on-page = Nota p.{ $n }
+reader-no-outline = Nenhum sumário detectado
+reader-no-refs = Sem referências numeradas
+reader-citations = Ref.
+reader-jump-back = Voltar (o)
+reader-jump-forward = Avançar (O)

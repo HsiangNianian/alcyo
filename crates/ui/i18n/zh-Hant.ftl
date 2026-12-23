@@ -1313,3 +1313,20 @@ ppl-record-hint = 錄 { $name } 讀一段話（約 15 秒），之後會上說�
 ppl-role-note = 角色或備註
 ppl-search = 搜尋人員
 ppl-stay-computer-short = 聲紋只存在本機 · { $kb } KB
+
+# Zathura-inspired document reader
+reader-outline = 目錄
+reader-pages = 頁面
+reader-refs = 參考文獻
+reader-fit-page = 整頁
+reader-fit-width = 頁寬
+reader-dual = 雙頁
+reader-search-placeholder = 搜尋文件內容…
+reader-goto-placeholder = 跳至頁碼…
+reader-no-matches = 無相符結果
+reader-note-on-page = 註記 p.{ $n }
+reader-no-outline = 未偵測到章節目錄
+reader-no-refs = 尚無編號參考文獻
+reader-citations = 引用
+reader-jump-back = 返回 (o)
+reader-jump-forward = 前進 (O)

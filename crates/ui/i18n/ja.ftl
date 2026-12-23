@@ -1280,3 +1280,20 @@ ppl-record-hint = { $name } が文を読む声を約 15 秒録音すると、発
 ppl-role-note = 役割またはメモ
 ppl-search = 人物を検索
 ppl-stay-computer-short = 声紋はこのコンピューターにのみ保存 · { $kb } KB
+
+# Zathura-inspired document reader
+reader-outline = 目次
+reader-pages = ページ
+reader-refs = 参考文献
+reader-fit-page = 全体
+reader-fit-width = 幅
+reader-dual = 見開き
+reader-search-placeholder = 文書を検索…
+reader-goto-placeholder = ページ移動…
+reader-no-matches = 一致なし
+reader-note-on-page = メモ p.{ $n }
+reader-no-outline = 目次が見つかりません
+reader-no-refs = 番号付き文献なし
+reader-citations = 引用
+reader-jump-back = 戻る (o)
+reader-jump-forward = 進む (O)

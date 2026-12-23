@@ -31,6 +31,7 @@ mod scribble;
 mod quiet;
 mod quick_actions;
 mod raster;
+mod reader;
 mod resources;
 mod share;
 #[cfg(target_os = "ios")]

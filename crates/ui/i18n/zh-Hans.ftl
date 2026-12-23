@@ -1684,3 +1684,20 @@ model-facts-terms-none = 模型条款：模型页未写明
 model-facts-page = 模型页
 model-facts-converted = 转换文件页
 model-facts-converted-terms = 转换仓库页写明 { $terms }，只针对转换本身。
+
+# Zathura-inspired document reader
+reader-outline = 目录
+reader-pages = 页面
+reader-refs = 参考文献
+reader-fit-page = 整页
+reader-fit-width = 页宽
+reader-dual = 双页
+reader-search-placeholder = 搜索文档内容…
+reader-goto-placeholder = 跳转到页码…
+reader-no-matches = 无匹配
+reader-note-on-page = 批注 p.{ $n }
+reader-no-outline = 未检测到章节目录
+reader-no-refs = 暂无编号参考文献
+reader-citations = 引用
+reader-jump-back = 后退 (o)
+reader-jump-forward = 前进 (O)

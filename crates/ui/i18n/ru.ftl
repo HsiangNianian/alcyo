@@ -1404,3 +1404,20 @@ ppl-record-hint = Запишите 15 секунд, как { $name } читае�
 ppl-role-note = Роль или заметка
 ppl-search = Поиск людей
 ppl-stay-computer-short = Голосовые отпечатки хранятся на этом компьютере · { $kb } КБ
+
+# Zathura-inspired document reader
+reader-outline = Оглавление
+reader-pages = Страницы
+reader-refs = Литература
+reader-fit-page = Страница
+reader-fit-width = Ширина
+reader-dual = Разворот
+reader-search-placeholder = Поиск по документу…
+reader-goto-placeholder = Перейти к стр.…
+reader-no-matches = Нет совпадений
+reader-note-on-page = Заметка с.{ $n }
+reader-no-outline = Оглавление не найдено
+reader-no-refs = Нет нумерованных ссылок
+reader-citations = Ссылки
+reader-jump-back = Назад (o)
+reader-jump-forward = Вперёд (O)

@@ -1404,3 +1404,20 @@ ppl-record-hint = Graba 15 segundos de { $name } leyendo una frase, y Alcyo pond
 ppl-role-note = Cargo o nota
 ppl-search = Buscar personas
 ppl-stay-computer-short = Las huellas de voz se quedan en este equipo · { $kb } KB
+
+# Zathura-inspired document reader
+reader-outline = Índice
+reader-pages = Páginas
+reader-refs = Referencias
+reader-fit-page = Página
+reader-fit-width = Ancho
+reader-dual = Doble
+reader-search-placeholder = Buscar en documento…
+reader-goto-placeholder = Ir a página…
+reader-no-matches = Sin coincidencias
+reader-note-on-page = Nota p.{ $n }
+reader-no-outline = No se detectó índice
+reader-no-refs = Sin referencias numeradas
+reader-citations = Citas
+reader-jump-back = Atrás (o)
+reader-jump-forward = Adelante (O)

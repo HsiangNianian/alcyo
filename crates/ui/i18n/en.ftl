@@ -1879,3 +1879,20 @@ model-facts-terms-none = Model terms: none stated on its page
 model-facts-page = Model page
 model-facts-converted = Converted file’s page
 model-facts-converted-terms = The conversion’s page states { $terms }, for the conversion only.
+
+# Zathura-inspired document reader
+reader-outline = Outline
+reader-pages = Pages
+reader-refs = References
+reader-fit-page = Fit
+reader-fit-width = Width
+reader-dual = Dual
+reader-search-placeholder = Search document…
+reader-goto-placeholder = Go to page…
+reader-no-matches = No matches
+reader-note-on-page = Note p.{ $n }
+reader-no-outline = No section outline detected
+reader-no-refs = No numbered references
+reader-citations = Refs
+reader-jump-back = Back (o)
+reader-jump-forward = Forward (O)
