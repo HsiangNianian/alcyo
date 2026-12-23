@@ -450,9 +450,10 @@ impl Graph {
             };
             for (n, run) in runs.iter().filter(|r| r.end <= a.points.len() && r.len() >= 2).enumerate() {
                 let dt = if a.dt.len() + 1 == a.points.len() { a.dt[run.start..run.end - 1].to_vec() } else { vec![] };
+                let pressure = if a.pressure.len() == a.points.len() { a.pressure[run.clone()].to_vec() } else { vec![] };
                 // Only the first piece keeps the stroke's moment: a replay draws the others as they were left.
                 let at = if n == 0 && run.start == 0 { a.at } else { None };
-                out.push(Annotation { points: a.points[run.clone()].to_vec(), dt, at, ..a.clone() });
+                out.push(Annotation { points: a.points[run.clone()].to_vec(), dt, pressure, at, ..a.clone() });
             }
         }
         self.keep_annotations(out);
@@ -1377,6 +1378,12 @@ pub struct Annotation {
     /// Drawn with the pencil rather than the pen.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pencil: bool,
+    /// How hard the Apple Pencil pressed at each point, 0 to 255 with about 128 an average touch, as many as the
+    /// points, so the pen's line swells and thins as it was pressed ([`Annotation::pressed`]), as tldraw keeps a
+    /// point's pressure and Excalidraw a stroke's. Empty for a finger, the mouse, or a stroke drawn before presses were
+    /// kept, which keep one width end to end.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pressure: Vec<u8>,
 }
 
 /// How a stroke is drawn: its colour (as the light theme has it), opacity, width in board units, and whether it
@@ -1390,6 +1397,11 @@ pub struct Look {
 }
 
 impl Annotation {
+    /// How hard the Pencil pressed at each point, 0 to 1 ([`crate::pen::hand_pressed`]); empty without presses.
+    pub fn pressed(&self) -> Vec<f32> {
+        self.pressure.iter().map(|p| f32::from(*p) / 255.0).collect()
+    }
+
     /// How this stroke is drawn: its tool's look, with its own colour, width and opacity where it has them.
     pub fn look(&self) -> Look {
         let (rgb, alpha, width) = crate::compose::annotation_look(&self.tool);
@@ -1878,6 +1890,23 @@ mod pen_tests {
         assert_eq!((all[0].points.len(), all[0].dt.as_slice(), all[0].at), (2, &[10][..], Some(100.0)));
         assert_eq!((all[1].points[0], all[1].dt.as_slice(), all[1].at), ([3.0, 0.0], &[40, 50][..], None));
         assert!(all.iter().all(|a| a.color == Some(0xff)), "each piece keeps the stroke's look");
+    }
+
+    /// The Pencil's presses go with the points: an eraser's pieces keep theirs, and a stroke without them, as every
+    /// stroke kept before them, is written as it was.
+    #[test]
+    fn a_strokes_presses_stay_with_its_points() {
+        let mut g = Graph::default();
+        let line = |n: usize| (0..n).map(|i| [i as f64, 0.0]).collect::<Vec<_>>();
+        g.annotate(Annotation { tool: "pen".into(), points: line(6), pressure: vec![10, 20, 30, 40, 50, 60], ..Default::default() });
+        g.cut_strokes(&[(0, vec![0..2, 3..6])]);
+        let all = g.annotations();
+        assert_eq!((all[0].pressure.as_slice(), all[1].pressure.as_slice()), (&[10, 20][..], &[40, 50, 60][..]));
+        assert_eq!(all[1].pressed()[2], 60.0 / 255.0);
+        let plain = Annotation { tool: "pen".into(), points: line(2), ..Default::default() };
+        assert!(serde_json::to_value(&plain).unwrap().get("pressure").is_none(), "nothing new written for an unpressed stroke");
+        let back: Annotation = serde_json::from_value(serde_json::to_value(&all[1]).unwrap()).unwrap();
+        assert_eq!(back.pressure, [40, 50, 60]);
     }
 
     #[test]
