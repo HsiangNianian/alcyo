@@ -1,0 +1,113 @@
+<main class="doc wrap">
+  <h1 class="display"><span>User guide,</span><em>start to finish.</em></h1>
+  <aside>
+    <p>Everything from installing Alcyo to circling tables in a PDF and sharing the board with the room.</p>
+    <nav class="doc-toc" aria-label="Guide sections">
+      <a href="#install">Install</a>
+      <a href="#first-start">First start</a>
+      <a href="#workflow">Circle, crop &amp; mark</a>
+      <a href="#import">Import documents</a>
+      <a href="#export">Export &amp; share</a>
+      <a href="#calls">Online calls</a>
+      <a href="#shortcuts">Shortcuts</a>
+    </nav>
+  </aside>
+  <div>
+    <section id="install">
+      <h2>install</h2>
+      <p>Download the package for your system from the <a href="../#download">download section</a>: <code>…-macos.dmg</code> (or <code>.zip</code>), <code>…-linux.tar.gz</code>, or <code>…-windows.zip</code>. Builds cover macOS (Apple silicon and Intel), Linux x64, and Windows x64.</p>
+      <ul>
+        <li><strong>macOS:</strong> open the <code>.dmg</code> and drag Alcyo to Applications. It is signed and notarized, so it opens like any other app.</li>
+        <li><strong>Linux:</strong> unpack the archive and run <code>./install.sh</code> (installs into <code>~/.local</code>, no root needed; <code>--uninstall</code> removes it and keeps your data). Subsequent updates install themselves.</li>
+        <li><strong>Windows:</strong> unpack the archive and run <code>bin\alcyo.exe</code>. No installer or automatic updater yet.</li>
+        <li><strong>iPad:</strong> iPadOS 17 or later, currently in TestFlight. Local board model runs on 8 GB+ iPads; other iPads use a remote model you configure.</li>
+      </ul>
+    </section>
+
+    <section id="first-start">
+      <h2>first start</h2>
+      <p>Speech models are downloaded once, separately from the app. On first launch, tick the languages your meetings use and their <strong>voice packs</strong> download in the background:</p>
+      <table>
+        <thead><tr><th>voice pack</th><th>for</th><th>size</th></tr></thead>
+        <tbody>
+          <tr><td>中文</td><td>Chinese (SenseVoice), also hears Cantonese and English mixed into Chinese</td><td>about 240 MB</td></tr>
+          <tr><td>live captions</td><td>Chinese words appearing as people speak (included with 中文)</td><td>about 167 MB</td></tr>
+          <tr><td>English</td><td>English, higher accuracy with Parakeet</td><td>about 663 MB</td></tr>
+          <tr><td>日本語</td><td>Japanese, with ReazonSpeech</td><td>about 160 MB</td></tr>
+          <tr><td>tell speakers apart</td><td>Separating and naming voices A, B, C (CAM++ and Nemotron)</td><td>about 132 MB</td></tr>
+        </tbody>
+      </table>
+      <p>On a Mac or an iPad, Apple’s on-device recognizer works immediately before voice packs finish downloading. Manage packs any time in <strong>Settings › Speech</strong>. Every package includes the 334 MB model for meeting search.</p>
+      <p>Next, in <strong>Settings › Board model</strong>, download the default local model ({{ board-model }}) or connect a remote endpoint (see <a href="../privacy/">privacy</a>). Click <strong>Start listening</strong> or press <code>Space</code>, or type a line and press Enter.</p>
+    </section>
+
+    <section id="workflow">
+      <h2>circle, crop &amp; mark</h2>
+      <p>Alcyo keeps your edits and the model’s handwriting together on one canvas, with full undo and redo.</p>
+      <ul>
+        <li><strong>Circle, then say it:</strong> click <strong>Circle</strong> in the bottom toolbar and draw loops around up to eight items. Your next spoken or typed sentence carries those targets to the model (e.g. “connect these two” or “star this”). <code>Esc</code> cancels.</li>
+        <li><strong>Crop:</strong> on an imported page, drag a box over a figure, table rows, or paragraph to pull it into a movable card that keeps its image and text. You can also ask the model to clip a block directly.</li>
+        <li><strong>Inbox:</strong> drag a clip card to the left edge of the board to copy it into the persistent cross-meeting inbox (hold <code>Alt</code> to move instead). Drag it onto any future board.</li>
+        <li><strong>Mark:</strong> annotate imported pages or clips directly with yellow, green, or pink highlighter, a red pen, and the eraser. Marks stay attached through undo, replay, and exports.</li>
+      </ul>
+      <p>Light mode uses whiteboard markers; dark mode switches the canvas to a chalkboard.</p>
+    </section>
+
+    <section id="import">
+      <h2>import documents</h2>
+      <p>Use <strong>Import</strong> in the sidebar or drop a file directly onto the board:</p>
+      <table>
+        <thead><tr><th>source</th><th>what you can do</th></tr></thead>
+        <tbody>
+          <tr><td><strong>PDF / papers</strong></td><td>One board per page with the original page underneath. Highlight text, link regions, and write notes beside them.</td></tr>
+          <tr><td><strong>arXiv</strong></td><td>Paste a link or paper ID to download and open the PDF.</td></tr>
+          <tr><td><strong>PNG / JPEG / WebP / GIF</strong></td><td>Read text in screenshots or photographed whiteboards with the local vision add-on.</td></tr>
+        </tbody>
+      </table>
+      <p>Adding a document to an existing meeting leaves a thumbnail card on the active board. Double-click it (or click <strong>Open</strong>) to jump into its pages; use the title bar breadcrumb to return.</p>
+    </section>
+
+    <section id="export">
+      <h2>export &amp; share</h2>
+      <table>
+        <thead><tr><th>format</th><th>best for</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Markdown</strong></td><td>Key points, a Mermaid flow chart, and the transcript.</td></tr>
+          <tr><td><strong>PNG / SVG</strong></td><td>The current board exactly as it looks; SVG stays sharp at any size.</td></tr>
+          <tr><td><strong>GIF</strong></td><td>Replay animation without sound, sped up for chats and docs.</td></tr>
+          <tr><td><strong>Video (MP4 / WebM)</strong></td><td>Full meeting in real time with sound. MP4 (H.264/AAC) plays everywhere; WebM (AV1/Opus) is ideal for browsers.</td></tr>
+          <tr><td><strong>Replay page</strong></td><td>A single <code>.html</code> file (with embedded audio when kept) for anyone who missed the meeting.</td></tr>
+          <tr><td><strong>Whole-meeting PDF</strong></td><td>One page per board followed by summary and selectable transcript.</td></tr>
+        </tbody>
+      </table>
+      <p>Exports always render as marker on white paper regardless of window theme. To let others follow live on the same network, click <strong>Share</strong> in the top bar: they scan the QR code or enter the access code in a browser with nothing to install. Sharing is off until started, unencrypted, and restricted to your local network.</p>
+    </section>
+
+    <section id="calls">
+      <h2>online calls &amp; device sound</h2>
+      <p>In <strong>Settings › Speech › Listen to</strong> (or the menu beside <strong>Start listening</strong>), pick <strong>Microphone</strong>, <strong>Device sound</strong> (the other side of a call or a local recording), or <strong>Both</strong> mixed together. Use headphones when capturing both to avoid hearing the remote voice twice. Device sound capture on macOS requires macOS 14.6 or later.</p>
+    </section>
+
+    <section id="shortcuts">
+      <h2>shortcuts</h2>
+      <p>Shortcuts apply while the board has focus and ignore text fields. On macOS, use <code>Cmd</code> instead of <code>Ctrl</code>.</p>
+      <table>
+        <thead><tr><th>key</th><th>action</th></tr></thead>
+        <tbody>
+          <tr><td><code>Space</code></td><td>Start or stop listening</td></tr>
+          <tr><td><code>/</code></td><td>Type a line for the board</td></tr>
+          <tr><td><code>Esc</code></td><td>Clear circles/selection, or close dialog</td></tr>
+          <tr><td><code>Ctrl+Z</code> / <code>Ctrl+Shift+Z</code></td><td>Undo / redo</td></tr>
+          <tr><td><code>Ctrl+=</code> / <code>-</code> / <code>0</code></td><td>Zoom in / out / fit board</td></tr>
+          <tr><td><code>M</code></td><td>Show or close the board map</td></tr>
+          <tr><td><code>Ctrl+Shift+R</code></td><td>Replay (<code>Space</code> play/pause, <code>←</code>/<code>→</code> step, <code>Esc</code> exit)</td></tr>
+          <tr><td><code>Ctrl+N</code> / <code>Ctrl+Shift+N</code></td><td>New meeting / new board in current meeting</td></tr>
+          <tr><td><code>Ctrl+K</code></td><td>Search meetings</td></tr>
+          <tr><td><code>Ctrl+B</code></td><td>Show or hide sidebar</td></tr>
+          <tr><td><code>Ctrl+,</code></td><td>Settings</td></tr>
+          <tr><td><code>Ctrl+Alt+F</code> (<code>⌥⌘F</code> on Mac)</td><td>Show or close the floating window</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</main>

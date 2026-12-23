@@ -1,71 +1,71 @@
 <main class="doc wrap">
   <h1 class="display"><span>使用条款，</span><em>也是致谢。</em></h1>
   <p class="tr-note">本页为译文，如与英文版有出入，以英文版为准。<a href="{{ root }}terms/" hreflang="en" lang="en">English</a></p>
-  <aside><p>Alcyo 可以免费下载和使用。它使用了下面列出的第三方模型、软件、字体和数据，各自适用其自己的许可。</p></aside>
+  <aside><p>Alcyo 当前可免费下载和使用。以下列出了所集成的第三方模型、软件、字体与数据及其各自许可。</p></aside>
   <div>
     <section>
-      <h2>使用 Alcyo</h2>
-      <p>Alcyo 可以免费下载和使用，无论是个人使用还是用于工作。</p>
-      <p>它按<strong>“现状”</strong>提供，不附带任何形式的保证。板书模型可能会误解所说的话，语音识别也会出错：在依赖重要内容之前，请先核对。</p>
-      <p>下面的模型和软件是第三方作品，适用其各自的许可。使用某个模型，或你设置的远程服务商，即意味着遵守其条款。</p>
+      <h2>使用说明</h2>
+      <p>Alcyo 当前版本可免费下载和使用，适用于个人及工作场景。</p>
+      <p>本软件按<strong>“原样”</strong>提供，不附带任何明示或默示的担保。语音识别与板书生成均可能出现偏差或误解，用于重要决策或对外分发前请自行核对。</p>
+      <p>下列模型与软件均属第三方作品，受各自许可约束。使用对应模型或自行配置的远程服务商时，即表示同意遵守其相关条款。</p>
     </section>
     <section id="third-party">
       <h2>第三方模型</h2>
       <table><tr><th>模型</th><th>许可</th><th>用途</th></tr>
-      <tr><td><a href="https://huggingface.co/FunAudioLLM/SenseVoiceSmall">SenseVoice Small</a></td><td><a href="https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE">FunASR model license</a></td><td>中文及其他语言</td></tr>
-      <tr><td><a href="https://huggingface.co/nvidia/parakeet-unified-en-0.6b">Parakeet Unified EN 0.6B</a> (NVIDIA)</td><td><a href="https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/">NVIDIA Open Model License</a></td><td>英文</td></tr>
-      <tr><td><a href="https://huggingface.co/reazon-research/reazonspeech-k2-v2">ReazonSpeech k2 v2</a></td><td>Apache-2.0</td><td>日文</td></tr>
-      <tr><td><a href="https://github.com/snakers4/silero-vad">Silero VAD</a></td><td>MIT</td><td>区分语音和静音</td></tr>
-      <tr><td><a href="https://github.com/modelscope/3D-Speaker">CAM++ (3D-Speaker)</a></td><td>Apache-2.0</td><td>区分说话人</td></tr>
-      <tr><td><a href="https://huggingface.co/nvidia/Nemotron-3-Diarization">Nemotron-3-Diarization</a> (NVIDIA)</td><td>OpenMDW-1.1</td><td>在说话的同时区分说话人</td></tr>
-      <tr><td><a href="https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30">Streaming Zipformer (Chinese)</a>，用 <a href="https://github.com/k2-fsa/icefall">icefall</a> 训练</td><td>尚未声明；已向其作者询问</td><td>中文实时字幕</td></tr>
-      <tr><td><a href="https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507">Qwen3 4B Instruct 2507</a></td><td>Apache-2.0</td><td>默认的板书模型</td></tr>
-      <tr><td><a href="https://huggingface.co/Qwen/Qwen3.5-4B">Qwen3.5 4B</a></td><td>Apache-2.0</td><td>板书模型，以及读取图片</td></tr>
-      <tr><td><a href="https://huggingface.co/google/embeddinggemma-300m">EmbeddingGemma 300M</a> (Google)</td><td><a href="https://ai.google.dev/gemma/terms">Gemma Terms of Use</a>，以及 <a href="https://ai.google.dev/gemma/prohibited_use_policy">Gemma Prohibited Use Policy</a></td><td>按语义搜索会议。它随应用一起提供，上述条款、政策和 Gemma 的声明也随之一起提供，列在其许可之中。你不得将其用于该政策所禁止的用途，也不得违法使用</td></tr></table>
+      <tr><td><a href="https://huggingface.co/FunAudioLLM/SenseVoiceSmall">SenseVoice Small</a></td><td><a href="https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE">FunASR model license</a></td><td>中文及其他语种语音识别</td></tr>
+      <tr><td><a href="https://huggingface.co/nvidia/parakeet-unified-en-0.6b">Parakeet Unified EN 0.6B</a> (NVIDIA)</td><td><a href="https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/">NVIDIA Open Model License</a></td><td>英文语音识别</td></tr>
+      <tr><td><a href="https://huggingface.co/reazon-research/reazonspeech-k2-v2">ReazonSpeech k2 v2</a></td><td>Apache-2.0</td><td>日文语音识别</td></tr>
+      <tr><td><a href="https://github.com/snakers4/silero-vad">Silero VAD</a></td><td>MIT</td><td>语音活动检测（区分人声与静音）</td></tr>
+      <tr><td><a href="https://github.com/modelscope/3D-Speaker">CAM++ (3D-Speaker)</a></td><td>Apache-2.0</td><td>说话人声纹分离</td></tr>
+      <tr><td><a href="https://huggingface.co/nvidia/Nemotron-3-Diarization">Nemotron-3-Diarization</a> (NVIDIA)</td><td>OpenMDW-1.1</td><td>实时多人说话人区分</td></tr>
+      <tr><td><a href="https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30">Streaming Zipformer (Chinese)</a>，基于 <a href="https://github.com/k2-fsa/icefall">icefall</a> 训练</td><td>尚未声明（已联系作者确认）</td><td>中文实时流式字幕</td></tr>
+      <tr><td><a href="https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507">Qwen3 4B Instruct 2507</a></td><td>Apache-2.0</td><td>默认本地板书模型</td></tr>
+      <tr><td><a href="https://huggingface.co/Qwen/Qwen3.5-4B">Qwen3.5 4B</a></td><td>Apache-2.0</td><td>板书模型及图片识别</td></tr>
+      <tr><td><a href="https://huggingface.co/google/embeddinggemma-300m">EmbeddingGemma 300M</a> (Google)</td><td><a href="https://ai.google.dev/gemma/terms">Gemma Terms of Use</a> 及 <a href="https://ai.google.dev/gemma/prohibited_use_policy">Gemma Prohibited Use Policy</a></td><td>会议语义检索（随应用分发，并附带上述条款、政策与声明；请勿用于该政策禁止的用途或任何违法场景）</td></tr></table>
     </section>
     <section>
       <h2>第三方软件</h2>
       <table><tr><th>项目</th><th>许可</th><th>用途</th></tr>
-      <tr><td><a href="https://github.com/zed-industries/zed">GPUI</a> (Zed) 和 <a href="https://github.com/longbridge/gpui-kit">gpui-kit</a></td><td>Apache-2.0</td><td>应用的窗口和控件</td></tr>
-      <tr><td><a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a></td><td>MIT</td><td>运行板书模型</td></tr>
-      <tr><td><a href="https://github.com/k2-fsa/sherpa-onnx">sherpa-onnx</a></td><td>Apache-2.0</td><td>语音识别</td></tr>
-      <tr><td><a href="https://github.com/microsoft/onnxruntime">ONNX Runtime</a></td><td>MIT</td><td>运行语音模型</td></tr>
-      <tr><td><a href="https://pdfium.googlesource.com/pdfium/">PDFium</a>，由 <a href="https://github.com/bblanchon/pdfium-binaries">pdfium-binaries</a> 构建</td><td>BSD-3-Clause 和 Apache-2.0</td><td>读取 PDF</td></tr>
-      <tr><td><a href="https://github.com/RustAudio/cpal">cpal</a></td><td>Apache-2.0</td><td>收听麦克风</td></tr>
-      <tr><td><a href="https://github.com/unicode-org/icu4x">ICU4X</a></td><td>Unicode-3.0</td><td>把文本切分成词</td></tr>
-      <tr><td><a href="https://github.com/wasm-bindgen/wasm-bindgen">wasm-bindgen</a> 和 <a href="https://trunkrs.dev">Trunk</a></td><td>MIT 或 Apache-2.0</td><td>本网站及其演示</td></tr></table>
+      <tr><td><a href="https://github.com/zed-industries/zed">GPUI</a> (Zed) 与 <a href="https://github.com/longbridge/gpui-kit">gpui-kit</a></td><td>Apache-2.0</td><td>桌面端界面渲染与控件</td></tr>
+      <tr><td><a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a></td><td>MIT</td><td>本地板书模型推理</td></tr>
+      <tr><td><a href="https://github.com/k2-fsa/sherpa-onnx">sherpa-onnx</a></td><td>Apache-2.0</td><td>语音识别管线</td></tr>
+      <tr><td><a href="https://github.com/microsoft/onnxruntime">ONNX Runtime</a></td><td>MIT</td><td>语音模型推理引擎</td></tr>
+      <tr><td><a href="https://pdfium.googlesource.com/pdfium/">PDFium</a>，由 <a href="https://github.com/bblanchon/pdfium-binaries">pdfium-binaries</a> 构建</td><td>BSD-3-Clause 与 Apache-2.0</td><td>PDF 解析与渲染</td></tr>
+      <tr><td><a href="https://github.com/RustAudio/cpal">cpal</a></td><td>Apache-2.0</td><td>跨平台音频采集</td></tr>
+      <tr><td><a href="https://github.com/unicode-org/icu4x">ICU4X</a></td><td>Unicode-3.0</td><td>多语言分词</td></tr>
+      <tr><td><a href="https://github.com/wasm-bindgen/wasm-bindgen">wasm-bindgen</a> 与 <a href="https://trunkrs.dev">Trunk</a></td><td>MIT 或 Apache-2.0</td><td>本网站及网页演示构建</td></tr></table>
     </section>
     <section>
-      <h2>字体与笔画数据</h2>
+      <h2>字体与笔迹数据</h2>
       <table><tr><th>作品</th><th>许可</th><th>用途</th></tr>
-      <tr><td><a href="https://plus.excalidraw.com/excalifont">Excalifont</a> (Excalidraw)</td><td><a href="../licenses/excalifont-OFL.txt">SIL OFL 1.1</a></td><td>板书上的英文、带重音符号的拉丁字母、希腊文和俄文手写，以及本网站首页上的笔迹，以中心线形式使用</td></tr>
-      <tr><td><a href="https://github.com/lxgw/kose-font">Xiaolai</a> (LXGW), from SetoFont (Nozomi Seto)</td><td>SIL OFL 1.1</td><td>板书上的韩文手写（以中心线形式使用），以及本网站首页上的韩文词语</td></tr>
-      <tr><td><a href="https://github.com/microsoft/cascadia-code">Cascadia Code</a> (Microsoft)</td><td>SIL OFL 1.1</td><td>板书上的数学符号，以中心线形式使用</td></tr>
-      <tr><td>The Hershey fonts (A. V. Hershey), as packaged in <a href="https://github.com/techninja/hersheytextjs">hersheytext</a></td><td>MIT</td><td>板书上潦草的英文连笔字</td></tr>
-      <tr><td><a href="https://github.com/chanind/hanzi-writer-data">hanzi-writer-data</a>, from <a href="https://github.com/skishore/makemeahanzi">Make Me a Hanzi</a></td><td>Arphic Public License</td><td>按笔顺书写的汉字，以及本网站首页上的中文词语和日文汉字词语</td></tr>
-      <tr><td><a href="https://github.com/cmusphinx/cmudict">The CMU Pronouncing Dictionary</a> (Carnegie Mellon University)</td><td>BSD-2-Clause</td><td>按读音识别英文人名</td></tr>
-      <tr><td><a href="https://www.edrdg.org/wiki/index.php/KANJIDIC_Project">KANJIDIC2</a> (EDRDG), kanji readings</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></td><td>按读法识别日文人名</td></tr>
-      <tr><td><a href="https://kanjivg.tagaini.net">KanjiVG</a> (Ulrich Apel)</td><td><a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a></td><td>按笔顺书写的日文假名和汉字，以及本网站首页上的假名</td></tr>
-      <tr><td><a href="https://github.com/clauseggers/Playfair">Playfair Display</a> (Claus Eggers Sørensen), 以“Alcyo Display”之名使用其子集</td><td><a href="../licenses/playfair-display-OFL.txt">SIL OFL 1.1</a></td><td>本网站的标题</td></tr>
-      <tr><td><a href="https://github.com/notofonts/noto-cjk">Noto Serif CJK SC</a> (Adobe)，子集</td><td><a href="../licenses/noto-serif-cjk-OFL.txt">SIL OFL 1.1</a></td><td>本网站中文页面的标题</td></tr>
-      <tr><td><a href="https://github.com/lxgw/LxgwWenKai">LXGW WenKai</a> (LXGW)，子集</td><td><a href="../licenses/lxgw-wenkai-OFL.txt">SIL OFL 1.1</a></td><td>这些标题的红色第二行</td></tr>
-      <tr><td><a href="https://fonts.google.com/specimen/DM+Sans">DM Sans</a></td><td><a href="../licenses/dm-sans-OFL.txt">SIL OFL 1.1</a></td><td>应用界面和本网站</td></tr>
-      <tr><td><a href="https://www.jetbrains.com/lp/mono/">JetBrains Mono</a></td><td><a href="../licenses/jetbrains-mono-OFL.txt">SIL OFL 1.1</a></td><td>标签和数字</td></tr><tr><td><a href="https://phosphoricons.com">Phosphor Icons</a></td><td>MIT</td><td>本网站上的 Apple、Windows 和 Linux 标志</td></tr></table>
+      <tr><td><a href="https://plus.excalidraw.com/excalifont">Excalifont</a> (Excalidraw)</td><td><a href="../licenses/excalifont-OFL.txt">SIL OFL 1.1</a></td><td>白板上的英文、带音标拉丁字母、希腊文与西里尔文手写，以及首页中心线笔迹</td></tr>
+      <tr><td><a href="https://github.com/lxgw/kose-font">Xiaolai</a> (LXGW)，源自 SetoFont (Nozomi Seto)</td><td>SIL OFL 1.1</td><td>白板韩文中心线手写，以及首页背景韩文词条</td></tr>
+      <tr><td><a href="https://github.com/microsoft/cascadia-code">Cascadia Code</a> (Microsoft)</td><td>SIL OFL 1.1</td><td>白板数学符号中心线渲染</td></tr>
+      <tr><td>The Hershey fonts (A. V. Hershey)，经 <a href="https://github.com/techninja/hersheytextjs">hersheytext</a> 打包</td><td>MIT</td><td>白板英文连笔草写</td></tr>
+      <tr><td><a href="https://github.com/chanind/hanzi-writer-data">hanzi-writer-data</a>，源自 <a href="https://github.com/skishore/makemeahanzi">Make Me a Hanzi</a></td><td>Arphic Public License</td><td>按笔顺绘制的汉字，以及首页背景中文与日文汉字词条</td></tr>
+      <tr><td><a href="https://github.com/cmusphinx/cmudict">The CMU Pronouncing Dictionary</a> (Carnegie Mellon University)</td><td>BSD-2-Clause</td><td>按发音辅助校正英文人名</td></tr>
+      <tr><td><a href="https://www.edrdg.org/wiki/index.php/KANJIDIC_Project">KANJIDIC2</a> (EDRDG) 汉字读音</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></td><td>按读音辅助校正日文人名</td></tr>
+      <tr><td><a href="https://kanjivg.tagaini.net">KanjiVG</a> (Ulrich Apel)</td><td><a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a></td><td>按笔顺绘制的日文假名与汉字，以及首页背景假名词条</td></tr>
+      <tr><td><a href="https://github.com/clauseggers/Playfair">Playfair Display</a> (Claus Eggers Sørensen)，子集化为 “Alcyo Display”</td><td><a href="../licenses/playfair-display-OFL.txt">SIL OFL 1.1</a></td><td>本网站主标题字体</td></tr>
+      <tr><td><a href="https://github.com/notofonts/noto-cjk">Noto Serif CJK SC</a> (Adobe)，子集</td><td><a href="../licenses/noto-serif-cjk-OFL.txt">SIL OFL 1.1</a></td><td>本网站中文页面主标题</td></tr>
+      <tr><td><a href="https://github.com/lxgw/LxgwWenKai">LXGW WenKai</a> (LXGW)，子集</td><td><a href="../licenses/lxgw-wenkai-OFL.txt">SIL OFL 1.1</a></td><td>中文主标题第二行强调字</td></tr>
+      <tr><td><a href="https://fonts.google.com/specimen/DM+Sans">DM Sans</a></td><td><a href="../licenses/dm-sans-OFL.txt">SIL OFL 1.1</a></td><td>应用界面及网站正文字体</td></tr>
+      <tr><td><a href="https://www.jetbrains.com/lp/mono/">JetBrains Mono</a></td><td><a href="../licenses/jetbrains-mono-OFL.txt">SIL OFL 1.1</a></td><td>标签、参数与数字等宽字体</td></tr><tr><td><a href="https://phosphoricons.com">Phosphor Icons</a></td><td>MIT</td><td>网站使用的 Apple、Windows 与 Linux 平台图标</td></tr></table>
     </section>
     <section>
-      <h2>录音</h2>
+      <h2>演示录音</h2>
       <table><tr><th>作品</th><th>许可</th><th>用途</th></tr>
-      <tr><td><a href="https://groups.inf.ed.ac.uk/ami/corpus/">AMI Meeting Corpus</a> (AMI Consortium), 会议 IB4001，2:50 至 8:02 的头戴麦克风混合音频及其人工转写</td><td><a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></td><td>网页演示中的英文会议录音，重新编码为 MP3</td></tr>
-      <tr><td><a href="https://www.openslr.org/119/">AliMeeting</a> (Alibaba Group), 会议 R8001_M8004，0:05 至 5:17 的远场音频及其转写</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></td><td>网页演示中的中文会议录音，重新编码为 MP3；该节选以相同许可共享</td></tr></table>
+      <tr><td><a href="https://groups.inf.ed.ac.uk/ami/corpus/">AMI Meeting Corpus</a> (AMI Consortium)，会议 IB4001 中 2:50 至 8:02 的头戴麦克风混音及人工转写</td><td><a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></td><td>网页演示英文会议录音（重编码为 MP3）</td></tr>
+      <tr><td><a href="https://www.openslr.org/119/">AliMeeting</a> (Alibaba Group)，会议 R8001_M8004 中 0:05 至 5:17 的远场音频及转写</td><td><a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></td><td>网页演示中文会议录音（重编码为 MP3，该节选沿用同一许可共享）</td></tr></table>
     </section>
     <section>
-      <h2>所有 Rust crate</h2>
-      <p>应用和本网站使用了以下第三方 Rust crate，按许可分组。感谢它们的所有作者。</p>
+      <h2>Rust 依赖 crate</h2>
+      <p>应用与本网站使用了以下第三方 Rust crate（按许可分组），感谢所有开源作者的贡献。</p>
       {{ crates }}
     </section>
     <section>
-      <h2>联系</h2>
-      <p>对本条款有疑问，或发现我们写错了某项许可：<a href="mailto:support@alcyo.app">support@alcyo.app</a>。</p>
+      <h2>联系我们</h2>
+      <p>如对本条款有疑问，或发现许可标注有误，请联系：<a href="mailto:support@alcyo.app">support@alcyo.app</a>。</p>
     </section>
   </div>
 </main>

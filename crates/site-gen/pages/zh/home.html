@@ -5,8 +5,9 @@
   <canvas class="field" id="field" data-glyphs="{{ root }}field-words.bin" aria-hidden="true"></canvas>
   <div class="hero-in">
     <div class="hero-copy">
+      <a class="ver-pill mono" href="#download"><span class="dot green"></span>Alcyo v{{ version }}<span class="vp-sep">·</span><em>macOS、Windows、Linux</em></a>
       <h1 class="display"><span>你只管说，</span><em>板书它来画。</em></h1>
-      <p class="sub">Alcyo 是开会用的白板。它边听边画，全部在你自己的电脑上：不往会议里拉机器人，录音也不出你的电脑。</p>
+      <p class="sub">开会用的本地白板。边听边画，语音识别与板书生成都在本机完成，没有机器人进会，录音也不离开你的设备。</p>
       <ul class="checks"><li>不用账号</li><li>听得懂中英混说</li><li>断网也能用</li></ul>
       <div class="get" id="get-hero">
         <a class="btn dark" href="{{ dl:macos }}"><svg class="ic"><use href="#i-apple-logo"/></svg>下载 macOS 版<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
@@ -44,7 +45,19 @@
         </div>
       </div>
       <p class="said"><i class="rec"></i><span id="live-cap">正在收音…</span></p>
-      <p class="live-note"><span class="dot green"></span><span class="on-wide">实时演示：一段教研，在你的浏览器里画出来，桌面版和 iPad 版</span><span class="on-narrow">实时演示：一段六句话的教研，在你的浏览器里画出来</span></p>
+      <div class="live-bar">
+        <p class="live-note"><span class="dot green"></span><span class="on-wide">实时演示：在浏览器里实时绘制</span><span class="on-narrow">实时演示：在浏览器里绘制</span></p>
+        <span class="lb-sep" aria-hidden="true">·</span>
+        <button class="audio-btn" id="hero-audio-btn" type="button" aria-pressed="false"><span class="ab-ic" aria-hidden="true"></span><span class="ab-tx" data-play="听一段真实录音" data-pause="暂停播放">听一段真实录音</span><span class="ab-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="ab-tm mono">0:00</span></button>
+        <audio id="hero-audio" preload="none" src="{{ root }}media/zh-phone-product.mp3"></audio>
+      </div>
+    </div>
+  </div>
+  <div class="hero-trust">
+    <div class="wrap hero-trust-in">
+      <div class="ht-side"><b>本地运行</b><span>语音识别与板书模型均在你的设备上执行。</span></div>
+      <p class="ht-oath">无云端服务器，录音不出你的设备。</p>
+      <div class="ht-side ht-r"><b>专注讨论本身</b><span>免注册，无机器人进会，占用轻巧。</span></div>
     </div>
   </div>
 </section>
@@ -53,27 +66,28 @@
 <section class="sec scenes" id="scenes">
   <div class="wrap">
     <div class="sec-head" data-reveal>
+      <p class="kicker ch-kicker mono">01 / 适用场景</p>
       <h2 class="display"><span>边说边想的会，</span><em>最用得上它。</em></h2>
-      <p class="lede">小会议室，八个人左右。这种会上，一张大家都看得见的图，比会后的纪要更管用。</p>
+      <p class="lede">适合 8 人左右的小型讨论。现场有一张大家同步看到的草图，往往比会后一份长纪要管用得多。</p>
     </div>
     <div class="scene-row">
       <article class="scene" data-reveal>
         <div class="scene-art"><svg class="bfig" data-board="scene-teach-zh" viewBox="0 0 420 280" role="img" aria-label="教研板书：分数课的三个环节、圈出来的常见错误和一条待办"></svg></div>
-        <p class="kicker mono">教研 · 上课</p>
-        <h3>备课和上课</h3>
-        <p>和同事一起备一个单元，或者上课时把板书投到屏幕上。环节、时长，还有每届学生都会犯的错，你说出来，它就写下来。</p>
+        <p class="kicker mono">教研 · 课堂</p>
+        <h3>教研与课堂</h3>
+        <p>备课讨论或上课时直接投屏，教学环节、时长分配和易错点随着讲解实时落板。</p>
       </article>
       <article class="scene" data-reveal>
         <div class="scene-art"><svg class="bfig" data-board="scene-eng-zh" viewBox="0 0 420 280" role="img" aria-label="工程板书：客户端、队列和 Worker，方案 A 被划掉，方案 B 被圈出并打勾"></svg></div>
         <p class="kicker mono">工程</p>
-        <h3>头脑风暴和设计评审</h3>
-        <p>讨论一个架构、两种做法，或者一个算法。你们还在争，方框和箭头已经画出来了；放弃的方案，会被划掉。</p>
+        <h3>方案评审与头脑风暴</h3>
+        <p>推演架构、算法或技术选型。讨论进行中，框图与连线已经成型，被否决的方案直接划线标出。</p>
       </article>
       <article class="scene" data-reveal>
         <div class="scene-art"><svg class="bfig" data-board="scene-plan-zh" viewBox="0 0 420 280" role="img" aria-label="排期板书：三项任务和负责人、日期，时间线上圈出了发布"></svg></div>
         <p class="kicker mono">排期</p>
         <h3>团队排期</h3>
-        <p>谁做什么、什么时候交。每项任务都带着负责人和日期落到板上，会后就是一条条可以勾掉的待办。</p>
+        <p>明确分工与截止日期。每项任务自带负责人与时间节点，散会即成可逐条勾选的待办清单。</p>
       </article>
     </div>
   </div>
@@ -83,14 +97,14 @@
 <section class="sec langs-sec" id="languages">
   <div class="wrap langs">
     <div class="langs-text" data-reveal>
-      <p class="kicker mono">语言</p>
+      <p class="kicker ch-kicker mono">02 / 多语言支持</p>
       <h2 class="display"><span>你们怎么说，</span><em>它就怎么听。</em></h2>
-      <p class="lede">第一次打开时，勾上你们开会用的语言。这一句说中文、下一句说英文都行，中文里夹着英文术语也没关系，转写里留下的就是你们原本说的词。</p>
+      <p class="lede">首次启动时勾选常用语言即可。跨句切换中英文、中文里夹杂英文术语都能准确保留原词，不会强行翻译。</p>
       <ul class="lang-list">
-        <li>中文 <small>普通话</small></li><li lang="en">English</li><li lang="ja">日本語</li><li>粤语 <small>用中文语音包</small></li>
+        <li>中文 <small>普通话</small></li><li lang="en">English</li><li lang="ja">日本語</li><li>粤语 <small>中文语音包内置</small></li>
         <li class="apple"><svg class="ic"><use href="#i-apple-logo"/></svg>Apple 语音识别 <small>Mac · iPad</small></li>
       </ul>
-      <p class="lang-note">中文、English、日本語各有自己的识别模型，作为语音包下载一次就行。在 Mac 或 iPad 上，也可以改用 Apple 的语音识别：听这三种语言，或者设备本身的语言。</p>
+      <p class="lang-note">中文、English 与日本語各有独立本地识别模型，按需下载一次即可。在 Mac 与 iPad 上，也可切换为 Apple 原生语音识别，覆盖上述三种语言及系统语言。</p>
     </div>
     <div class="mix" data-reveal>
       <div class="mix-tx">
@@ -108,39 +122,51 @@
 <section class="sec does-sec" id="features">
   <div class="wrap">
     <div class="sec-head" data-reveal>
+      <p class="kicker ch-kicker mono">03 / 核心功能</p>
       <h2 class="display"><span>能画，能圈，能回放。</span><em>散了会也带得走。</em></h2>
     </div>
     <div class="does">
       <article class="do do-draw" data-reveal>
-        <div class="do-text"><h3>它自己会画</h3><p>每说完一句，就变成一个标题、一个方框、一个箭头或一条待办。谁在说话，灰色的草稿就跟着谁。</p></div>
+        <div class="do-text"><h3>边说边成图</h3><p>每句话说完自动归纳为标题、方框、箭头或待办。发言过程中先以灰色草稿实时跟写，定稿后落笔成图。</p></div>
         <div class="do-art board-bg"><svg class="bfig" data-board="fig-draws-zh" viewBox="0 0 400 250" role="img" aria-label="标题、方框、箭头、待办和问题，还有正在说的那句话的灰色草稿"></svg></div>
       </article>
       <article class="do do-who" data-reveal>
-        <div class="do-text"><h3>谁说了什么</h3><p>一个人停下、另一个人开口，转写就在那里分开。存过声音的人，直接显示名字。</p></div>
-        <div class="do-art soft who-list">
-          <div class="who-tabs"><b>转写</b><span>说话人 3</span></div>
-          <div class="tl"><div class="tl-h"><span class="who p0">王</span><b>王梅</b><span class="tl-t">0:42</span></div><p>热身控制在五分钟以内。</p></div>
-          <div class="tl"><div class="tl-h"><span class="who p1">孙</span><b>孙老师</b><span class="tl-t">0:47</span></div><p>然后切披萨，讲十五分钟。</p></div>
-          <div class="tl"><div class="tl-h"><span class="who p2">C</span><b>说话人 C</b><span class="tl-t">0:53</span></div><p>练习单我周四之前写好。</p></div>
-        </div>
+        <div class="do-text"><h3>自动区分说话人</h3><p>换人发言时自动分段；录入过声纹的成员直接显示姓名，发言记录与白板内容保持同步。</p></div>
+        <div class="do-art shot-art"><img src="{{ root }}media/speakers-zh.webp" width="960" height="540" alt="Alcyo 桌面端界面：右侧说话人面板自动识别已录入声纹的参会者，左侧是实时生成的定价评审白板" loading="lazy" decoding="async"></div>
       </article>
       <article class="do do-loop" data-reveal>
-        <div class="do-text"><h3>画个圈，指给它看</h3><p>把你说的东西圈起来，再说或打出要怎么处理：连起来、标星、改名，或者挪到一块新白板上。在 iPad 上可以点卡片上的按钮或打字，先看预览再生效。</p></div>
-        <div class="do-art board-bg"><svg class="fig-sm" data-fig="figDraw" data-script="zh" viewBox="0 0 400 240" aria-hidden="true"></svg></div>
+        <div class="do-text"><h3>圈选下达指令</h3><p>圈出画布上的内容，直接开口或打字说明要连线、标星、重命名，还是移到新白板。iPad 端支持点击快捷按钮，先预览再应用。</p></div>
+        <div class="do-art board-bg loop-stage">
+          <div class="loop-canvas">
+            <svg class="fig-sm" data-fig="figDraw" data-script="zh" viewBox="0 0 400 240" aria-hidden="true"></svg>
+            <svg class="loop-pad" id="loop-pad" viewBox="0 0 400 240" role="img" aria-label="试着圈选“内测”、“发布”或两个一起"><path class="user-loop" d=""></path></svg>
+          </div>
+          <span class="loop-reply" id="loop-reply" role="status" aria-live="polite"></span>
+          <span class="loop-hint mono" id="loop-hint" data-idle="在画布上画个圈试试" data-done="可继续重圈 · 轻点清除">在画布上画个圈试试</span>
+        </div>
       </article>
       <article class="do do-replay" data-reveal>
-        <div class="do-text"><h3>回放，重画</h3><p>带着声音把会议重放一遍，板书跟着一步步重现；从任何一刻都能另开一块新白板。</p></div>
+        <div class="do-text"><h3>音画同步回放</h3><p>配合原声重放整场讨论，板书按时间轴逐步还原；也能从任意时间点分叉出一块新白板。</p></div>
         <div class="do-art board-bg replay"><svg class="bfig" data-board="fig-replay-zh" viewBox="0 0 400 210" role="img" aria-label="回放到一半的板书"></svg>
-          <div class="rbar"><span class="play"><svg viewBox="0 0 12 12"><path d="M3 2l7 4-7 4z"/></svg></span><span class="mono">1:04</span><span class="wf" aria-hidden="true"></span><span class="mono">3:12</span><span class="fork mono">从这里开新白板</span></div>
+          <div class="rbar"><span class="play"><svg viewBox="0 0 12 12"><path d="M3 2l7 4-7 4z"/></svg></span><span class="mono">1:04</span><span class="wf" aria-hidden="true"></span><span class="mono">3:12</span><span class="fork mono">从这里新建白板</span></div>
         </div>
       </article>
       <article class="do do-take" data-reveal>
-        <div class="do-text"><h3>板书随你带走</h3><p>导出成大纲、图片、PDF，或者带声音的视频，每块板书都是会上当时的样子。也可以让在场的人在同一个网络里，用浏览器跟着看。</p></div>
+        <div class="do-text"><h3>多格式导出与共享</h3><p>可导出大纲、图片、PDF 或带原声的回放视频，完整保留会议当时的板书状态。也能通过局域网链接，让同场参会者用浏览器实时同步观看。</p></div>
         <div class="do-art soft take">
           <div class="files"><span>Markdown</span><span>PNG</span><span>SVG</span><span>GIF</span><span class="on">MP4</span><span>WebM</span><span>PDF</span><span>HTML</span></div>
           <div class="browser"><div class="addr"><i></i><span class="mono">192.168.1.24:4747</span></div><div class="code"><span>访问码</span><b class="mono">KM7Q2X</b></div></div>
         </div>
       </article>
+    </div>
+    <div class="doc-band" data-reveal>
+      <div class="shot-frame"><img src="{{ root }}media/import-zh.webp" width="1280" height="720" alt="Alcyo 桌面端界面：左侧导入的设计文档中红圈标注了对比表格，右侧生成了裁剪卡片与手写笔记" loading="lazy" decoding="async"></div>
+      <div class="doc-band-copy">
+        <p class="kicker mono">文档与论文</p>
+        <h3>导入 PDF 或论文，圈出重点接着聊。</h3>
+        <p>将 PDF、arXiv 链接或截图拖入白板即可展开讨论。支持划线批注、把关键表格裁成独立卡片，并在原页一侧生成整理好的笔记。</p>
+        <a class="more" href="{{ home }}guide/#import">查看文档导入说明<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
+      </div>
     </div>
   </div>
 </section>
@@ -149,12 +175,13 @@
 <section class="sec away-sec" id="away">
   <div class="wrap">
     <div class="sec-head" data-reveal>
+      <p class="kicker ch-kicker mono">04 / 后台与悬浮</p>
       <h2 class="display"><span>切走了，锁屏了，</span><em>它还在听。</em></h2>
-      <p class="lede">去共享屏幕也好，翻幻灯片也好，板书瞄一眼就能看到。在电脑上，它听着的时候不让系统自动睡眠，停下来就不再拦着。</p>
+      <p class="lede">共享屏幕或演示幻灯片时，板书依然触手可及。桌面端仅在收音期间防止系统自动休眠，停止后立即恢复。</p>
     </div>
     <div class="does">
       <article class="do do-float" data-reveal>
-        <div class="do-text"><h3>开会时，板书浮在最上面</h3><p>在 Mac、Windows 和 Linux 上，一个小窗口浮在其他应用上面：板书、是不是在听、最新的一句话，还有暂停和停止。从标题栏打开，或者按 ⌥⌘F（Ctrl+Alt+F）。</p></div>
+        <div class="do-text"><h3>悬浮白板，置顶在会议上方</h3><p>按 ⌥⌘F（Ctrl+Alt+F）唤出置顶悬浮窗，在会议界面上方实时查看板书、最新发言，并支持随时暂停或停止。</p></div>
         <div class="do-art soft away-art" aria-hidden="true">
           <div class="call">
             <span class="tile"><i class="av p0">林</i></span><span class="tile"><i class="av p1">O</i></span><span class="tile"><i class="av p2">佐</i></span><span class="tile"><i class="av p3">王</i></span>
@@ -168,7 +195,7 @@
         </div>
       </article>
       <article class="do do-tray" data-reveal>
-        <div class="do-text"><h3>待在菜单栏和托盘里</h3><p>听的时候亮一个红点，菜单里就能开始、暂停、停止。开着会关掉窗口，它会留在那里接着听，第一次会提醒你；没在听的时候关窗口，就直接退出。</p></div>
+        <div class="do-text"><h3>常驻菜单栏与系统托盘</h3><p>收音期间关闭主窗口不会中断记录，从菜单栏或托盘即可一键暂停、停止或重新唤出。</p></div>
         <div class="do-art soft away-art" aria-hidden="true">
           <div class="tray">
             <div class="tray-bar"><svg class="sys-ic" viewBox="0 0 17 12"><path d="M8.5 11.2 6.2 8.6a3.3 3.3 0 0 1 4.6 0zM3.9 6.3a6.6 6.6 0 0 1 9.2 0l-1.2 1.3a4.9 4.9 0 0 0-6.8 0zM1.6 4a9.9 9.9 0 0 1 13.8 0l-1.2 1.2a8.2 8.2 0 0 0-11.4 0z"/></svg><svg class="sys-ic" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="18" height="9" rx="2"/><path d="M25 4.5v4a2 2 0 0 0 0-4z" opacity=".4"/></svg><span class="tray-me"><svg viewBox="0 0 28 28"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><b></b></span><span class="mono">12:04</span></div>
@@ -177,7 +204,7 @@
         </div>
       </article>
       <article class="do do-pip" data-reveal>
-        <div class="do-text"><h3>iPad 上的画中画</h3><p>把实时板书浮在别的应用上面，随时暂停、继续。用远程模型时，你切走了它也接着画；用本地模型时，回到 Alcyo 板书再补上。</p></div>
+        <div class="do-text"><h3>iPad 画中画悬浮</h3><p>切换去浏览幻灯片或文档时，可将实时板书缩小浮在角落，并随时暂停或继续。</p></div>
         <div class="do-art soft away-art" aria-hidden="true">
           <div class="pad"><div class="pad-screen">
             <div class="slide"><span class="sl-k"></span><span class="sl-t"></span><div class="sl-cols"><div class="sl-tx"><i></i><i></i><i></i><i></i></div><div class="sl-ch"><i></i><i></i><i></i></div></div></div>
@@ -186,7 +213,7 @@
         </div>
       </article>
       <article class="do do-lock" data-reveal>
-        <div class="do-text"><h3>锁屏上的实时活动</h3><p>在 iPad 上，它显示会议名、正在听还是已暂停、时长和最新的一句话，可以直接暂停或停止。iPadOS 18 及以上，还能在控制中心放一个开关，一按就开始或停止听。</p></div>
+        <div class="do-text"><h3>锁屏实时活动与控制中心</h3><p>无需解锁即可查看收音状态、时长与最新发言，也可直接从控制中心启停。</p></div>
         <div class="do-art away-art lock-art" aria-hidden="true">
           <div class="la-clock"><small>12月2日 周三</small><span>10:14</span></div>
           <div class="la">
@@ -206,16 +233,104 @@
 <section class="sec privacy local" id="local">
   <div class="wrap">
     <div class="loc-head" data-reveal>
-      <h2 class="display"><span>你们的会，</span><em>留在这间屋里。</em></h2>
-      <p>语音识别和板书模型，都在你自己的电脑上运行。</p>
+      <div><p class="kicker ch-kicker mono">05 / 隐私与本地运行</p><h2 class="display"><span>你们的会，</span><em>留在这间屋里。</em></h2></div>
+      <p>语音识别与板书模型默认都在你的本机运行。</p>
     </div>
     <div class="loc-grid" data-reveal>
-      <div><span class="sq"><svg class="ic"><use href="#i-lock"/></svg></span><h3>不用账号</h3><p>下载，打开，按空格。没有任何需要登录的地方。</p></div>
-      <div><span class="sq"><svg class="ic"><use href="#i-no-guest"/></svg></span><h3>不会有机器人进会</h3><p>它用你自己的麦克风或电脑声音来听。会议里不会多出一个陌生人。</p></div>
-      <div><span class="sq"><svg class="ic"><use href="#i-mic"/></svg></span><h3>录音不出你的电脑</h3><p>语音就在你面前这台电脑上识别，不会有任何录音存到服务器上。</p></div>
-      <div><span class="sq"><svg class="ic"><use href="#i-offline"/></svg></span><h3>断网也能用</h3><p>语音包和板书模型下载好之后，就不再需要联网。</p></div>
+      <div><span class="sq"><svg class="ic"><use href="#i-lock"/></svg></span><h3>免注册登录</h3><p>下载打开，按空格即可开始，没有任何账号体系。</p></div>
+      <div><span class="sq"><svg class="ic"><use href="#i-no-guest"/></svg></span><h3>无机器人进会</h3><p>直接采集本机麦克风或系统音频，参会列表里不会出现第三方账号。</p></div>
+      <div><span class="sq"><svg class="ic"><use href="#i-mic"/></svg></span><h3>录音绝不上传</h3><p>语音全程在当前设备完成识别，不经由云端服务器中转或留存。</p></div>
+      <div><span class="sq"><svg class="ic"><use href="#i-offline"/></svg></span><h3>支持完全离线</h3><p>首次下载完语音包和板书模型后，断网环境同样可用。</p></div>
     </div>
-    <p class="loc-foot">默认用的是本地模型。想用更大的？可以在设置里接 OpenAI、Anthropic、Google Gemini、Mistral、xAI、Groq、OpenRouter、DeepSeek，或者任何兼容 OpenAI 的接口。只有你自己设置了才会用到；它收到的是文字，从来不是录音，而且只发给你选的那一家。</p>
+    <p class="loc-foot">默认使用本地模型。如需更大参数量的模型，可在设置中自行接入 OpenAI、Anthropic、Google Gemini、Mistral、xAI、Groq、OpenRouter、DeepSeek 或任意兼容 OpenAI 的接口；仅在手动启用后生效，且仅向你指定的服务商发送文字，绝不发送录音。</p>
+  </div>
+</section>
+
+<!-- ———————— 生态兼容：会议软件、可选模型、导入与导出 ———————— -->
+<section class="sec eco-sec" id="ecosystem">
+  <div class="wrap">
+    <div class="eco-hub" aria-hidden="true">
+      <span class="eco-tile"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5 21 7.5v9l-5-3"/></svg></span>
+      <span class="eco-tile"><svg class="ic"><use href="#i-mic"/></svg></span>
+      <span class="eco-tile"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span>
+      <span class="eco-tile center"><svg viewBox="0 0 28 28"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg></span>
+      <span class="eco-tile"><svg class="ic"><use href="#i-ui-wand-sparkles"/></svg></span>
+      <span class="eco-tile"><svg class="ic"><use href="#i-ui-download"/></svg></span>
+      <span class="eco-tile"><svg class="ic"><use href="#i-ui-broadcast"/></svg></span>
+    </div>
+    <div class="sec-head center" data-reveal>
+      <p class="kicker ch-kicker mono">06 / 会议与模型兼容</p>
+      <h2 class="display"><span>你常用的会议工具，</span><em>它都听得到。</em></h2>
+      <p class="lede">无需安装会议插件或拉入机器人。直接采集本机音频，按需接入自有模型，并导出为常用文档与视频格式。</p>
+    </div>
+    <div class="eco-tabs" role="tablist" aria-label="筛选兼容分类" data-reveal>
+      <button type="button" data-eco="all" aria-pressed="true">全部</button>
+      <button type="button" data-eco="calls" aria-pressed="false">会议软件</button>
+      <button type="button" data-eco="models" aria-pressed="false">模型与接口</button>
+      <button type="button" data-eco="io" aria-pressed="false">导入与导出</button>
+    </div>
+    <div class="eco-grid" data-reveal>
+      <article class="eco-card" data-cat="calls">
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5 21 7.5v9l-5-3"/></svg></span><span class="eco-tag mono">会议</span></div>
+        <h3>Zoom · Google Meet</h3>
+        <p>直接采集系统声音，边共享屏幕边生成板书，不往参会列表里加机器人。</p>
+      </article>
+      <article class="eco-card" data-cat="calls">
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></span><span class="eco-tag mono">会议</span></div>
+        <h3>Microsoft Teams · Slack</h3>
+        <p>支持常规会议与 Huddles 语音通话，无需企业管理员审批或浏览器扩展。</p>
+      </article>
+      <article class="eco-card" data-cat="calls">
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/></svg></span><span class="eco-tag mono">会议</span></div>
+        <h3>FaceTime · Discord</h3>
+        <p>轻量的本地收音方案，适合一对一沟通、讨论课与技术语音频道。</p>
+      </article>
+      <article class="eco-card" data-cat="calls">
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h17M3.5 15h17M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/></svg></span><span class="eco-tag mono">会议</span></div>
+        <h3>腾讯会议 · 飞书</h3>
+        <p>本地识别普通话、粤语及中英夹杂的技术讨论，转写保留原始术语。</p>
+      </article>
+      <article class="eco-card" data-cat="models">
+        <div class="eco-top"><span class="eco-ic is-red"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg></span><span class="eco-tag mono">默认</span></div>
+        <h3>本地板书模型（默认）</h3>
+        <p>{{ board-model }} 本地模型只需下载一次，使用显卡或 CPU 推理，无云端费用。</p>
+      </article>
+      <article class="eco-card" data-cat="models">
+        <div class="eco-top"><span class="eco-ic is-red"><svg class="ic"><use href="#i-ui-wand-sparkles"/></svg></span><span class="eco-tag mono">BYOK</span></div>
+        <h3>OpenAI · Anthropic</h3>
+        <p>可填入自有 API Key 接入 GPT 与 Claude；仅发送文本，不上传录音。</p>
+      </article>
+      <article class="eco-card" data-cat="models">
+        <div class="eco-top"><span class="eco-ic is-red"><svg viewBox="0 0 24 24"><path d="m12 3 2.3 6.2L20.5 12l-6.2 2.3L12 20.5l-2.3-6.2L3.5 12l6.2-2.8z"/></svg></span><span class="eco-tag mono">BYOK</span></div>
+        <h3>Google Gemini · DeepSeek</h3>
+        <p>遇到信息密集的深度讨论，可随时切换更大模型，费用由服务商直接结算。</p>
+      </article>
+      <article class="eco-card" data-cat="models">
+        <div class="eco-top"><span class="eco-ic is-red"><svg viewBox="0 0 24 24"><path d="M9 7H6a4 4 0 0 0 0 8h3M15 7h3a4 4 0 0 1 0 8h-3M8 11h8"/></svg></span><span class="eco-tag mono">接口</span></div>
+        <h3>Ollama · 兼容接口</h3>
+        <p>支持 Mistral、xAI、Groq、OpenRouter，以及任意兼容 OpenAI 的本地或自建接口。</p>
+      </article>
+      <article class="eco-card" data-cat="io">
+        <div class="eco-top"><span class="eco-ic is-green"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span><span class="eco-tag mono">导入</span></div>
+        <h3>PDF 与 arXiv 论文</h3>
+        <p>把论文、链接或截图拖上画布，边讲边标注，并将关键图表裁成独立卡片。</p>
+      </article>
+      <article class="eco-card" data-cat="io">
+        <div class="eco-top"><span class="eco-ic is-green"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15V9l3 3 3-3v6M17 9v6m-2-2 2 2 2-2"/></svg></span><span class="eco-tag mono">导出</span></div>
+        <h3>Markdown · Notion · Obsidian</h3>
+        <p>导出含负责人与待办的结构化大纲，直接粘贴到团队文档或个人知识库。</p>
+      </article>
+      <article class="eco-card" data-cat="io">
+        <div class="eco-top"><span class="eco-ic is-green"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10 9 5 3-5 3z"/></svg></span><span class="eco-tag mono">导出</span></div>
+        <h3>MP4 · WebM · GIF</h3>
+        <p>生成音画同步的回放视频，按笔顺还原整场板书，便于会后同步给未参会成员。</p>
+      </article>
+      <article class="eco-card" data-cat="io">
+        <div class="eco-top"><span class="eco-ic is-green"><svg class="ic"><use href="#i-ui-broadcast"/></svg></span><span class="eco-tag mono">共享</span></div>
+        <h3>PNG · SVG · 局域网共享</h3>
+        <p>导出高清位图与矢量图，或通过访问码让同一 Wi-Fi 下的成员用浏览器实时跟看。</p>
+      </article>
+    </div>
   </div>
 </section>
 
@@ -223,25 +338,26 @@
 <section class="sec teaser" id="compare">
   <div class="wrap">
     <div class="sec-head" data-reveal>
+      <p class="kicker ch-kicker mono">07 / 横向对比</p>
       <h2 class="display"><span>多数会议 AI 在会后写纪要。</span><em>Alcyo 在会上就画出来。</em></h2>
     </div>
     <div class="teaser-grid" data-reveal>
-      <div class="tbl-scroll" tabindex="0" role="region" aria-label="对比表，可以左右滑动">
+      <div class="tbl-scroll" tabindex="0" role="region" aria-label="对比表，可左右滑动">
         <table class="cmp cmp-short">
-          <thead><tr><th scope="col"><span class="sr">功能</span></th><th scope="col" class="us">Alcyo</th><th scope="col">Otter.ai</th><th scope="col">Fireflies.ai</th><th scope="col">Granola</th><th scope="col">MacWhisper</th></tr></thead>
+          <thead><tr><th scope="col"><span class="sr">对比项</span></th><th scope="col" class="us">Alcyo</th><th scope="col">Otter.ai</th><th scope="col">Fireflies.ai</th><th scope="col">Granola</th><th scope="col">MacWhisper</th></tr></thead>
           <tbody>
-            <tr><th scope="row">边说边画实时白板</th><td class="us"><b>是</b></td><td>否</td><td>否</td><td>否</td><td>否</td></tr>
-            <tr><th scope="row">语音在你的设备上识别</th><td class="us"><b>是</b></td><td>否</td><td>否</td><td>否</td><td><b>是</b></td></tr>
-            <tr><th scope="row">需要账号</th><td class="us"><b>不需要</b></td><td>需要</td><td>需要</td><td>需要</td><td>未说明</td></tr>
-            <tr><th scope="row">有机器人进会</th><td class="us"><b>没有</b></td><td>可选</td><td>可选</td><td><b>没有</b></td><td><b>没有</b></td></tr>
+            <tr><th scope="row">实时生成会议白板</th><td class="us"><b>支持</b></td><td>不支持</td><td>不支持</td><td>不支持</td><td>不支持</td></tr>
+            <tr><th scope="row">本地语音识别</th><td class="us"><b>支持</b></td><td>不支持</td><td>不支持</td><td>不支持</td><td><b>支持</b></td></tr>
+            <tr><th scope="row">需要注册账号</th><td class="us"><b>否</b></td><td>是</td><td>是</td><td>是</td><td>未说明</td></tr>
+            <tr><th scope="row">机器人加入会议</th><td class="us"><b>无</b></td><td>可选</td><td>可选</td><td><b>无</b></td><td><b>无</b></td></tr>
           </tbody>
         </table>
       </div>
-      <p class="scroll-hint mono" aria-hidden="true">左右滑动表格 →</p>
-      <p class="cmp-others">也有别的工具能在通话中画白板，比如 Claude Meetings（测试版，用于 Google Meet），做法是往会议里加一个参会者。以上信息依据各家官网的公开页面，整理于 2026 年 12 月 2 日。</p>
+      <p class="scroll-hint mono" aria-hidden="true">左右滑动查看全部 →</p>
+      <p class="cmp-others">部分工具（如 Google Meet 上的 Claude Meetings 测试版）也支持在通话中生成白板，但需向会议添加机器人参会者。以上信息整理自各家公开页面，截至 2026 年 12 月 2 日。</p>
       <div class="teaser-side">
         <p class="claim">板书在会上就画好了，不用等到会后。</p>
-        <a class="more" href="{{ home }}compare/">完整对比，也写了别人做得更好的地方<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
+        <a class="more" href="{{ home }}compare/">查看完整对比，包括同类工具各自的优势<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
       </div>
     </div>
   </div>
@@ -251,11 +367,21 @@
 <section class="sec ipad-one" id="ipad">
   <div class="wrap">
     <div class="ipad-card" data-reveal>
-      <div class="ipad-pic"><div class="ipad front"><picture><source srcset="{{ root }}media/ipad-light.avif" type="image/avif"><img src="{{ root }}media/ipad-light.webp" width="1000" height="695" alt="iPad 上的 Alcyo：左边是笔工具栏，中间是一次定价评审和 Apple Pencil 的笔迹，右边是转写" loading="lazy" decoding="async"></picture></div></div>
+      <div class="ipad-pic">
+        <div class="ipad front">
+          <picture class="shot-light"><source srcset="{{ root }}media/ipad-light.avif" type="image/avif"><img src="{{ root }}media/ipad-light.webp" width="1000" height="695" alt="iPad 浅色白板模式下的 Alcyo：左边是笔工具栏，中间是定价评审和 Apple Pencil 笔迹，右边是转写" loading="lazy" decoding="async"></picture>
+          <picture class="shot-dark" aria-hidden="true"><source srcset="{{ root }}media/ipad-dark.avif" type="image/avif"><img src="{{ root }}media/ipad-dark.webp" width="1000" height="695" alt="iPad 深色黑板模式下的 Alcyo" loading="lazy" decoding="async"></picture>
+        </div>
+        <div class="ipad-mode" role="group" aria-label="白板外观">
+          <button type="button" data-mode="light" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>浅色白板</button>
+          <button type="button" data-mode="dark" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.8 9.8A5 5 0 0 1 6.2 3.2a5.2 5.2 0 1 0 6.6 6.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>深色黑板</button>
+        </div>
+      </div>
       <div class="ipad-text">
         <p class="kicker mono">iPad</p>
         <h2 class="display"><span>你的笔和模型，</span><em>画在同一块板上。</em></h2>
-        <p>在 iPad 上，语音在平板本机识别；内存 8 GB 的 iPad 上板书模型也在本机运行，其他 iPad 用你设置的远程模型。用 Apple Pencil 在模型画的同一块板上写，你的笔迹就留在你写下的地方；在输入框里也能直接手写。iPadOS 27 起，它还能听 iPad 自己发出的声音，比如会议应用允许时通话里对方的声音，单独听或者和麦克风一起听。</p>
+        <p>使用 Apple Pencil 直接在白板上圈选与批注，手写笔迹稳稳留在原位，也支持在输入框内随手写。浅色白板与深色黑板可随时切换。</p>
+        <p class="ipad-spec">全机型均支持本机语音识别；8 GB 及以上内存机型可本地运行板书模型（其余机型可接入远程模型）。采集系统声音需 iPadOS 27 及以上。</p>
         {{ appstore }}
       </div>
     </div>
@@ -266,35 +392,45 @@
 <section class="sec download" id="download">
   <div class="wrap">
     <div class="sec-head center" data-reveal>
+      <p class="kicker ch-kicker mono">08 / 下载</p>
       <h2 class="display"><span>下载 Alcyo。</span><em>免费。</em></h2>
     </div>
     <div class="dl-body">
       <div class="dl-grid">
         <article class="dl-card" data-os="macos" data-reveal>
           <div class="dl-os"><svg class="ic"><use href="#i-apple-logo"/></svg><h3>macOS</h3><span class="yours mono">你的系统</span></div>
-          <dl class="dl-spec"><dt>运行环境</dt><dd>Apple 芯片和 Intel</dd><dt>安装包大小</dt><dd>{{ size:macos }}，已签名并经过公证</dd><dt>板书模型</dt><dd>在 Apple GPU 上运行</dd><dt>听的时候</dt><dd>菜单栏图标和悬浮窗</dd></dl>
+          <dl class="dl-spec"><dt>适用平台</dt><dd>Apple 芯片及 Intel</dd><dt>安装包大小</dt><dd>{{ size:macos }}（已签名公证）</dd><dt>板书推理</dt><dd>Apple GPU 加速</dd><dt>后台运行</dt><dd>菜单栏图标与悬浮窗</dd></dl>
           <a class="btn ghost" href="{{ dl:macos }}">下载 macOS 版<small>{{ size:macos }}</small></a>
         </article>
         <article class="dl-card" data-os="windows" data-reveal>
           <div class="dl-os"><svg class="ic"><use href="#i-windows-logo"/></svg><h3>Windows</h3><span class="yours mono">你的系统</span></div>
-          <dl class="dl-spec"><dt>运行环境</dt><dd>Windows x64</dd><dt>安装包大小</dt><dd>{{ size:windows }}</dd><dt>板书模型</dt><dd>用你的显卡，或者 CPU</dd><dt>听的时候</dt><dd>托盘图标和悬浮窗</dd></dl>
+          <dl class="dl-spec"><dt>适用平台</dt><dd>Windows x64</dd><dt>安装包大小</dt><dd>{{ size:windows }}</dd><dt>板书推理</dt><dd>独立显卡 / 核显或 CPU</dd><dt>后台运行</dt><dd>系统托盘与悬浮窗</dd></dl>
           <a class="btn ghost" href="{{ dl:windows }}">下载 Windows 版<small>{{ size:windows }}</small></a>
         </article>
         <article class="dl-card" data-os="linux" data-reveal>
           <div class="dl-os"><svg class="ic"><use href="#i-linux-logo"/></svg><h3>Linux</h3><span class="yours mono">你的系统</span></div>
-          <dl class="dl-spec"><dt>运行环境</dt><dd>Linux x64</dd><dt>安装包大小</dt><dd>{{ size:linux }}</dd><dt>板书模型</dt><dd>用你的显卡，或者 CPU</dd><dt>听的时候</dt><dd>托盘图标和悬浮窗</dd></dl>
+          <dl class="dl-spec"><dt>适用平台</dt><dd>Linux x64</dd><dt>安装包大小</dt><dd>{{ size:linux }}</dd><dt>板书推理</dt><dd>独立显卡 / 核显或 CPU</dd><dt>后台运行</dt><dd>系统托盘与悬浮窗</dd></dl>
           <a class="btn ghost" href="{{ dl:linux }}">下载 Linux 版<small>{{ size:linux }}</small></a>
         </article>
       </div>
       <div class="first" data-reveal>
-        <h3 class="first-h">第一次打开时</h3>
+        <h3 class="first-h">首次启动下载</h3>
         <div class="first-what">
           <div class="first-bar" aria-hidden="true"><i class="f-app"></i><i class="f-voice"></i><i class="f-model"></i></div>
-          <ul class="first-key"><li><i class="f-app"></i><span>应用本身，<span id="app-size">{{ size:macos }}</span></span></li><li><i class="f-voice"></i><span>你勾选的语言对应的语音包</span></li><li><i class="f-model"></i><span>板书模型，{{ board-model }}，只下载一次</span></li></ul>
-          <p class="first-then">之后不联网也能用。</p>
+          <ul class="first-key"><li><i class="f-app"></i><span>主程序 <span id="app-size">{{ size:macos }}</span></span></li><li><i class="f-voice"></i><span>按需勾选的语音包</span></li><li><i class="f-model"></i><span>默认板书模型 {{ board-model }}（仅需一次）</span></li></ul>
+          <p class="first-then">下载完成后即可离线使用。</p>
         </div>
       </div>
-      <p class="dl-ipad" data-reveal><svg class="ic"><use href="#i-ipad"/></svg>{{ ipad-line }} <a href="#ipad">看看 iPad 版</a></p>
+      <div class="dl-req mono" data-reveal><span>版本 <b>v{{ version }}</b></span><span>.dmg（已签名公证）· .zip · .tar.gz</span><span>建议 8 GB 及以上内存</span><a href="{{ home }}guide/">查看使用指南 →</a></div>
+      <div class="honest" data-reveal>
+        <div class="honest-hd"><h3>免费使用，规则清楚。</h3></div>
+        <div class="honest-grid">
+          <div><h4>免费下载与使用</h4><p>无需注册，也没有订阅费。本地收音、转写、说话人区分、实时绘图与多格式导出均直接运行，不产生云端费用。</p></div>
+          <div><h4>可选接入远程模型</h4><p>默认采用本地 {{ board-model }} 模型。如需接入 OpenAI、Anthropic、Gemini、DeepSeek 等接口，填入自有 API Key 即可，费用由对应服务商直接结算。</p></div>
+          <div><h4>远程模型会收到什么？</h4><p>默认不会有任何数据离开本机。仅当你主动启用远程模型时，才会将转写文字、说话人姓名和板书文本直连发送至所选服务商，录音始终留在本地。</p></div>
+        </div>
+      </div>
+      <p class="dl-ipad" data-reveal><svg class="ic"><use href="#i-ipad"/></svg>{{ ipad-line }} <a href="#ipad">了解 iPad 版</a></p>
     </div>
   </div>
 </section>
@@ -304,12 +440,12 @@
   <div class="wrap faq-grid">
     <div data-reveal><h2 class="display"><span>你可能想问，</span><em>都在这里。</em></h2></div>
     <div class="qa" data-reveal>
-      <details open><summary>需要注册账号吗？</summary><p>不需要。下载，打开，按空格就开始听。</p></details>
-      <details><summary>要花钱吗？</summary><p>不用：当前版本可以免费下载和使用。详见使用条款，以及条款里列着的各模型许可。</p></details>
-      <details><summary>录音会上传到别处吗？</summary><p>不会。语音在你的电脑上识别。如果你在设置里接了远程模型，你选的那家服务商收到的是转写的句子、说话人的名字和板书上的文字，从来不是录音。</p></details>
-      <details><summary>它听得懂哪些语言？</summary><p>中文、English 和日本語，各有专门的模型；中文语音包也听得懂粤语，以及夹在中文里的英文。在 Mac 或 iPad 上，还可以用 Apple 自带的语音识别，听这三种语言，或者设备本身的语言。</p></details>
-      <details><summary>要下载多少东西？</summary><p>每个语音包大约 130 MB 到 660 MB，默认的板书模型是 {{ board-model }}。都只在第一次启动时下载一次。</p></details>
-      <a class="more" href="{{ home }}faq/">全部问题<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
+      <details open><summary>需要注册账号吗？</summary><p>不需要。下载安装后，按空格即可开始收音。</p></details>
+      <details><summary>软件收费吗？</summary><p>当前版本免费下载和使用。所涉第三方模型及组件许可详见使用条款。</p></details>
+      <details><summary>录音会上传到服务器吗？</summary><p>不会。语音识别全程在本地完成。即使手动接入远程模型，发送给对应服务商的也只有转写文字、说话人姓名和板书文本，绝不含录音。</p></details>
+      <details><summary>支持哪些语言？</summary><p>内置中文、English 和日本語三套专用识别模型；中文语音包同时覆盖粤语及中英混说。在 Mac 和 iPad 上，也可改用 Apple 原生语音识别。</p></details>
+      <details><summary>首次启动要下载多大？</summary><p>语音包视语种约 130 MB 至 660 MB，默认板书模型为 {{ board-model }}，均只需在首次启动时下载一次。</p></details>
+      <a class="more" href="{{ home }}faq/">查看全部问题<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
     </div>
   </div>
 </section>
@@ -321,11 +457,17 @@
       <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
       <div class="fr-text">
         <h2 class="display"><span>下次开会，</span><em>带上它。</em></h2>
-        <p>下载 Alcyo，按空格，开口说。板书交给它。</p>
-        <div class="get"><a class="btn dark" href="{{ dl:macos }}">下载 macOS 版<svg class="ic arrow"><use href="#i-arrow"/></svg></a><a class="btn ghost" href="{{ root }}demo/" hreflang="en">在浏览器里试试（英文页面）</a></div>
-        <p class="note mono">当前版本免费。不用账号。录音不出你的电脑。</p>
+        <p>下载 Alcyo，按下<button type="button" class="space-key mono" id="space-egg" aria-label="按下空格键">空格</button>即可开始。你专心讨论，板书交给它。</p>
+        <div class="get"><a class="btn dark" href="{{ dl:macos }}">下载 macOS 版<svg class="ic arrow"><use href="#i-arrow"/></svg></a><a class="btn ghost" href="{{ root }}demo/" hreflang="en">浏览器在线演示（英文）</a></div>
+        <p class="note mono">免费下载 · 免注册 · 录音留在本地</p>
       </div>
       <canvas class="fr-art" id="field2" aria-hidden="true"></canvas>
+      <div class="egg-stage" id="egg-stage" role="status" aria-live="polite" aria-hidden="true">
+        <div class="egg-card">
+          <span class="egg-hd mono"><i class="rec"></i>收音示例 · 实时笔迹</span>
+          <p class="egg-line" id="egg-line">★ 周五前发布 v1.0</p>
+        </div>
+      </div>
     </div>
   </div>
 </section>

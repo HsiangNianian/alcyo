@@ -1,33 +1,33 @@
 <main class="doc wrap">
   <h1 class="display"><span>隐私，</span><em>留在本地。</em></h1>
   <p class="tr-note">本页为译文，如与英文版有出入，以英文版为准。<a href="{{ root }}privacy/" hreflang="en" lang="en">English</a></p>
-  <aside><p>没有账号，没有数据分析，没有遥测。你说的话、转写、板书和你的会议，都留在你的电脑或 iPad 上。</p></aside>
+  <aside><p>无账号系统，无行为统计，无遥测上报。录音、转写、板书与全部会议档案都保存在你自己的设备中。</p></aside>
   <div>
     <section>
-      <h2>留在你电脑上的内容</h2>
-      <p>音频在你的电脑上识别。音频也会和每场会议一起保存在你的电脑上，用于回放和导出，不会存在其他任何地方；在设置中关闭<em>保存会议录音</em>，就完全不会保存。转写、板书、标记、摘要、用于区分说话人的声纹、导入的文档和设置，都保存在你电脑上的应用文件夹里，不会存在其他任何地方。你可以随时删除其中任何内容。</p>
-      <p>开发者不会收到其中任何内容，也没有任何办法看到。</p>
-      <p>在 iPad 上，听的时候有两样东西会出现在应用之外。锁屏和通知中心里的实时活动会显示会议名和最新的一句话；在 iPad 的设置中关掉 Alcyo 的实时活动，就不会显示。如果你选择听 iPad 自己的声音（iPadOS 27 或更高版本），iPadOS 会共享屏幕并显示录制标记；Alcyo 只用声音、不保存画面，这些声音和麦克风的声音一样留在 iPad 上。</p>
+      <h2>本地保存的数据</h2>
+      <p>语音识别在你的设备上完成。用于回放与导出的录音同样仅保存在本机对应会议目录中；若在设置里关闭<em>保存会议录音</em>，应用将完全不落盘任何音频。转写文本、板书、批注、摘要、说话人声纹、导入文档与偏好设置均存储在本机应用数据目录内，你可以随时删除任意内容。</p>
+      <p>开发者不会收集上述任何数据，也没有途径访问它们。</p>
+      <p>在 iPad 上收音时，有两项内容会出现在应用界面之外：一是锁屏与通知中心的实时活动（展示会议名称与最新一句发言），如需隐藏可在 iPad 系统设置中关闭 Alcyo 的实时活动权限；二是当你在 iPadOS 27 及以上选择采集系统声音时，系统会要求开启屏幕共享并显示录制标记——Alcyo 仅读取音频流而不保存任何画面，音频同样只留在 iPad 本地。</p>
     </section>
     <section>
-      <h2>应用何时使用网络</h2>
+      <h2>联网场景说明</h2>
       <ul>
-        <li><strong>下载模型。</strong>语音包以及板书模型和视觉模型，来自 Alcyo 自己的下载通道（models.alcyo.app，由 Cloudflare 提供服务）或 ModelScope，哪个更快用哪个，hf-mirror、Hugging Face 和 GitHub 作为备用。和任何下载一样，这些服务能看到你的 IP 地址。</li>
-        <li><strong>检查更新。</strong>应用会从发布服务器读取一个小文件，该服务器托管在 GitHub 上。GitHub 能看到你的 IP 地址。</li>
-        <li><strong>远程模型（如果你设置了）。</strong>这时，转写文字和当前的板书会发送给你选择的服务商或你填写的地址，不会发给其他任何人（如果你在设置中配置了代理，则经由该代理），适用该服务商自己的隐私政策。设置过程中，应用还会用你的密钥向该服务商获取模型列表。除非你开启此功能，否则不会发送任何内容，而且音频从不发送。</li>
-        <li><strong>导入 arXiv 论文。</strong>论文从 arxiv.org 获取。</li>
-        <li><strong>在你的网络中共享会议（如果你开启了）。</strong>这时，应用会把当前打开的会议的板书和转写，提供给同一局域网内输入了访问码的浏览器。在你启动之前它是关闭的，你停止它或打开另一场会议时它就停止，任何内容都不会传到你的网络之外，也不会传给开发者。音频不会共享。它没有加密：能监视你网络流量的人可能看到访问码和会议内容，所以只在你信任的网络上共享。</li>
+        <li><strong>下载模型。</strong>语音包、板书模型与视觉组件会通过 Alcyo 分发节点（models.alcyo.app，由 Cloudflare 托管）或 ModelScope 择优下载，并以 hf-mirror、Hugging Face 及 GitHub 作为备用源。与常规下载一样，上述服务商可获取你的 IP 地址。</li>
+        <li><strong>检查更新。</strong>应用会向托管于 GitHub 的发布地址读取小型版本元数据文件，GitHub 会记录你的 IP 地址。</li>
+        <li><strong>远程模型（仅在手动配置后启用）。</strong>启用后，转写文本与当前板书会直连发送至你指定的服务商或自建接口（若配置了代理则经由该代理转发），并适用该服务商的隐私政策。配置阶段应用会使用你的 API Key 拉取可用模型列表。未启用时不会发送任何数据，且任何情况下均不会上传录音。</li>
+        <li><strong>导入 arXiv 论文。</strong>粘贴链接或编号时，应用直接从 arxiv.org 拉取对应 PDF 文件。</li>
+        <li><strong>局域网共享（仅在手动开启后启用）。</strong>开启后，应用会将当前打开的会议板书与转写提供给同一局域网内输入了正确访问码的浏览器。该功能默认关闭，停止共享或切换会议后即刻失效；内容仅在局域网内流转，不会流出外网或发送给开发者，且不包含录音。由于该通道未启用加密，能嗅探局域网流量的人可能读取访问码与会议内容，请仅在可信网络中使用。</li>
       </ul>
-      <p>除此之外，没有任何内容会离开你的电脑。</p>
+      <p>除上述明确列出的情形外，不会有任何数据离开你的设备。</p>
     </section>
     <section>
-      <h2>本网站</h2>
-      <p>本网站通过 Cloudflare 在 alcyo.app 上提供，也通过 GitHub Pages 提供。它不设置 Cookie，不运行数据分析，也不从其他网站加载任何内容：它的字体和代码都由本站提供。Cloudflare 和 GitHub 可能会依据 <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare 隐私政策</a>和 <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub 隐私声明</a>保留服务器日志，其中包括 IP 地址。</p>
-      <p>网页演示在你的浏览器中运行，不向任何地方发送任何内容。</p>
+      <h2>关于本网站</h2>
+      <p>本网站托管于 Cloudflare（alcyo.app）及 GitHub Pages，不设置 Cookie，不接入统计或广告脚本，也不从第三方域名加载任何字体或资源。Cloudflare 与 GitHub 可能依据各自的 <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare 隐私政策</a>和 <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub 隐私声明</a>留存包含 IP 地址在内的基础访问日志。</p>
+      <p>网页演示完全在你的浏览器本地运行，不对外发送任何数据。</p>
     </section>
     <section>
-      <h2>变更与联系</h2>
-      <p>本页如有变更，旁边的日期会随之更新。有关隐私的问题：<a href="mailto:support@alcyo.app">support@alcyo.app</a>。</p>
+      <h2>更新与联系</h2>
+      <p>本政策如有修订，页面侧边的更新日期将同步变更。如有隐私相关问题，请联系：<a href="mailto:support@alcyo.app">support@alcyo.app</a>。</p>
     </section>
   </div>
 </main>

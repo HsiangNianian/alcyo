@@ -1,0 +1,113 @@
+<main class="doc wrap">
+  <h1 class="display"><span>怎么用，</span><em>先看这一遍。</em></h1>
+  <aside>
+    <p>涵盖安装部署、语音包配置、圈选与裁剪、文档导入、导出共享及常用快捷键。</p>
+    <nav class="doc-toc" aria-label="指南目录">
+      <a href="#install">安装</a>
+      <a href="#first-start">首次启动</a>
+      <a href="#workflow">圈选、裁剪与批注</a>
+      <a href="#import">导入文档</a>
+      <a href="#export">导出与共享</a>
+      <a href="#calls">线上会议与系统声音</a>
+      <a href="#shortcuts">快捷键</a>
+    </nav>
+  </aside>
+  <div>
+    <section id="install">
+      <h2>安装</h2>
+      <p>前往<a href="../#download">下载区</a>获取对应平台的安装包：<code>…-macos.dmg</code>（或 <code>.zip</code>）、<code>…-linux.tar.gz</code> 或 <code>…-windows.zip</code>。当前支持 macOS（Apple 芯片及 Intel）、Linux x64 与 Windows x64。</p>
+      <ul>
+        <li><strong>macOS：</strong>打开 <code>.dmg</code>，将 Alcyo 拖入“应用程序”文件夹即可。应用已通过 Apple 签名与公证，可直接打开。</li>
+        <li><strong>Linux：</strong>解压后执行 <code>./install.sh</code>（默认安装至 <code>~/.local</code>，无需 root 权限；执行 <code>--uninstall</code> 可卸载并保留会议数据）。后续版本支持自动更新。</li>
+        <li><strong>Windows：</strong>解压后运行 <code>bin\alcyo.exe</code>。暂不提供安装向导与自动更新。</li>
+        <li><strong>iPad：</strong>支持 iPadOS 17 及以上，目前通过 TestFlight 内测。8 GB 及以上内存机型可本地运行板书模型，其余机型可接入远程模型。</li>
+      </ul>
+    </section>
+
+    <section id="first-start">
+      <h2>首次启动</h2>
+      <p>安装包默认不含语音模型。首次启动时，勾选常用会议语言即可在后台下载对应<strong>语音包</strong>：</p>
+      <table>
+        <thead><tr><th>语音包</th><th>说明</th><th>大小</th></tr></thead>
+        <tbody>
+          <tr><td>中文</td><td>基于 SenseVoice，支持普通话、粤语及中英混说</td><td>约 240 MB</td></tr>
+          <tr><td>实时字幕</td><td>发言时同步显示中文字幕（需搭配中文语音包）</td><td>约 167 MB</td></tr>
+          <tr><td>English</td><td>基于 Parakeet，适用于英文会议</td><td>约 663 MB</td></tr>
+          <tr><td>日本語</td><td>基于 ReazonSpeech，适用于日文会议</td><td>约 160 MB</td></tr>
+          <tr><td>区分说话人</td><td>自动将不同发言者标注为 A、B、C（CAM++ 与 Nemotron）</td><td>约 132 MB</td></tr>
+        </tbody>
+      </table>
+      <p>在 Mac 和 iPad 上，可直接使用 Apple 原生语音识别（无需下载），也可在语音包下载完成前临时过渡。之后可随时在<strong>设置 › 语音</strong>中增删语音包。安装包已内置约 334 MB 的本地语义检索模型。</p>
+      <p>随后在<strong>设置 › 板书模型</strong>中下载默认本地模型（{{ board-model }}），或按需配置远程接口（详见<a href="../privacy/">隐私政策</a>）。点击<strong>开始收音</strong>、按下<code>空格</code>，或在输入框键入一句话回车，即可在白板上生成内容。</p>
+    </section>
+
+    <section id="workflow">
+      <h2>圈选、裁剪与批注</h2>
+      <p>手写批注与模型生成的板书位于同一块画布上，所有操作均支持撤销与重做。</p>
+      <ul>
+        <li><strong>圈选指令：</strong>点击底部工具条的<strong>圈选</strong>，圈出画布上要讨论的元素（最多 8 个）。接着口头说出或键入指令（如“把这两个连起来”“标为重点”），系统会结合所选对象执行。按 <code>Esc</code> 可取消圈选。</li>
+        <li><strong>裁剪卡片：</strong>在导入的文档页面上框选区域，即可将图表、表格或段落裁为独立卡片，同时保留图像与可编辑文本；也可直接口头要求模型提取对应区块。</li>
+        <li><strong>收纳栏：</strong>将卡片拖至画布左边缘，即可保存副本到跨会议常驻的收纳栏（松手时按住 <code>Alt</code> 改为移动），便于随时拖入其他白板复用。</li>
+        <li><strong>自由批注：</strong>提供黄、绿、粉三色荧光笔、红笔及橡皮擦，可直接在文档页或卡片上标注；撤销、回放与导出均会完整保留笔迹。</li>
+      </ul>
+      <p>浅色外观采用白板马克笔风格；系统切换至深色模式后，自动切换为黑板粉笔风格。</p>
+    </section>
+
+    <section id="import">
+      <h2>导入文档</h2>
+      <p>点击侧栏的<strong>导入</strong>按钮，或直接将文件拖入画布：</p>
+      <table>
+        <thead><tr><th>来源</th><th>支持操作</th></tr></thead>
+        <tbody>
+          <tr><td><strong>PDF / 论文</strong></td><td>按页生成白板并以原页为底图，支持划线批注、区域连线与侧边记笔记。</td></tr>
+          <tr><td><strong>arXiv</strong></td><td>粘贴链接或论文编号，自动拉取并打开对应 PDF。</td></tr>
+          <tr><td><strong>PNG / JPEG / WebP / GIF</strong></td><td>调用本地视觉组件识别截图或板书照片中的文字。</td></tr>
+        </tbody>
+      </table>
+      <p>在已有板书的会议中导入文档时，当前白板会保留一张首页缩略图卡片。双击卡片或点击<strong>打开</strong>即可进入文档页，通过顶栏面包屑随时返回。</p>
+    </section>
+
+    <section id="export">
+      <h2>导出与共享</h2>
+      <table>
+        <thead><tr><th>格式</th><th>适用场景</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Markdown</strong></td><td>包含会议要点、Mermaid 流程图与完整转写稿。</td></tr>
+          <tr><td><strong>PNG / SVG</strong></td><td>导出当前白板画面；SVG 支持无损缩放。</td></tr>
+          <tr><td><strong>GIF</strong></td><td>无声回放动图，自动压缩静音停顿，便于发至群聊或嵌入文档。</td></tr>
+          <tr><td><strong>视频（MP4 / WebM）</strong></td><td>按实际时长附带原声的完整回放。MP4（H.264/AAC）兼容性更佳，WebM（AV1/Opus）适合网页播放。</td></tr>
+          <tr><td><strong>回放网页</strong></td><td>独立的 <code>.html</code> 文件（保留录音时内置音频），双击即可在浏览器重看。</td></tr>
+          <tr><td><strong>整场会议 PDF</strong></td><td>每块白板独立成页，文末附摘要及可复制文字的完整转写。</td></tr>
+        </tbody>
+      </table>
+      <p>无论界面处于浅色还是深色模式，导出文件统一采用白底马克笔样式。点击顶栏<strong>共享</strong>后，同一局域网内的成员扫码或输入访问码即可用浏览器实时跟看，无需安装客户端。共享功能默认关闭且不加密，仅建议在可信局域网内使用。</p>
+    </section>
+
+    <section id="calls">
+      <h2>线上会议与系统声音</h2>
+      <p>在<strong>设置 › 语音 › 收音来源</strong>（或<strong>开始收音</strong>旁的下拉菜单）中，可切换<strong>麦克风</strong>、<strong>设备声音</strong>（线上会议对方发言或本机播放音频）或<strong>两者混收</strong>。使用混收模式时建议佩戴耳机，避免回声导致重复录入。macOS 采集系统声音需 macOS 14.6 及以上。</p>
+    </section>
+
+    <section id="shortcuts">
+      <h2>快捷键</h2>
+      <p>焦点位于画布时生效，不干扰输入框编辑。macOS 上请使用 <code>Cmd</code> 替代 <code>Ctrl</code>。</p>
+      <table>
+        <thead><tr><th>按键</th><th>功能</th></tr></thead>
+        <tbody>
+          <tr><td><code>空格</code></td><td>开始 / 停止收音</td></tr>
+          <tr><td><code>/</code></td><td>键入一句话发送至白板</td></tr>
+          <tr><td><code>Esc</code></td><td>取消圈选或选中，关闭浮层或对话框</td></tr>
+          <tr><td><code>Ctrl+Z</code> / <code>Ctrl+Shift+Z</code></td><td>撤销 / 重做</td></tr>
+          <tr><td><code>Ctrl+=</code> / <code>-</code> / <code>0</code></td><td>放大 / 缩小 / 适应窗口</td></tr>
+          <tr><td><code>M</code></td><td>显示或收起小地图</td></tr>
+          <tr><td><code>Ctrl+Shift+R</code></td><td>进入回放（<code>空格</code> 播放/暂停，<code>←</code>/<code>→</code> 逐段跳转，<code>Esc</code> 退出）</td></tr>
+          <tr><td><code>Ctrl+N</code> / <code>Ctrl+Shift+N</code></td><td>新建会议 / 新建白板</td></tr>
+          <tr><td><code>Ctrl+K</code></td><td>检索会议记录</td></tr>
+          <tr><td><code>Ctrl+B</code></td><td>显示或收起侧栏</td></tr>
+          <tr><td><code>Ctrl+,</code></td><td>打开设置</td></tr>
+          <tr><td><code>Ctrl+Alt+F</code>（Mac 为 <code>⌥⌘F</code>）</td><td>显示或隐藏悬浮窗</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</main>
