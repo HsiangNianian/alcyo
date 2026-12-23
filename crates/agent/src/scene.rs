@@ -427,11 +427,8 @@ fn word_found(text: &str, words: &str) -> bool {
     })
 }
 
-/// What the board model is told of the scene with a line: the pack's guidance, then the pack's terms the line may
-/// say, as many as fit [`HINT_CHARS`]. The transcript is never changed.
-pub fn note(hints: &Hints, text: &str, english: bool) -> Option<String> {
-    let pack = hints.scene.pack()?;
-    let mut parts = vec![pack.guide.get(english).clone()];
+/// Only the scene pack's term hints that match `text`, without the static guidance (for KV-cache prefix stability).
+pub fn term_hints(hints: &Hints, text: &str, english: bool) -> Option<String> {
     let mut used = 0;
     let mut said = vec![];
     for (heard, term) in heard_terms(text, &hints.terms).into_iter().take(MOST_HINTS) {
@@ -442,7 +439,17 @@ pub fn note(hints: &Hints, text: &str, english: bool) -> Option<String> {
         used += line.chars().count();
         said.push(line);
     }
-    parts.extend(said);
+    (!said.is_empty()).then(|| said.join("\n"))
+}
+
+/// What the board model is told of the scene with a line: the pack's guidance, then the pack's terms the line may
+/// say, as many as fit [`HINT_CHARS`]. The transcript is never changed.
+pub fn note(hints: &Hints, text: &str, english: bool) -> Option<String> {
+    let pack = hints.scene.pack()?;
+    let mut parts = vec![pack.guide.get(english).clone()];
+    if let Some(terms) = term_hints(hints, text, english) {
+        parts.push(terms);
+    }
     Some(parts.join("\n"))
 }
 

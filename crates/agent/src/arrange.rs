@@ -9,7 +9,7 @@
 
 use crate::consolidate::{applies_to, cut_off, kept_enough, normal, set_status, HISTORY_LINES};
 use crate::{Provider, Utterance};
-use alcyo_board::graph::{shown_label, status_of_node, Graph, Kind, Node, NodeData};
+use alcyo_board::graph::{id_tree, shown_label, status_of_node, Graph, Kind, Node, NodeData};
 use anyhow::{bail, Result};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -94,36 +94,6 @@ const GRAMMAR_REPEATS: usize = 2000;
 /// room to answer bounds it.
 fn up_to(rule: &str, most: usize) -> String {
     if most < GRAMMAR_REPEATS { format!("{rule}{{0,{most}}}") } else { format!("{rule}*") }
-}
-
-/// The ids as one GBNF expression, a tree of their characters rather than a flat list (`"n" ("1" ("2" | "3")? |
-/// "2")`), so the model choosing an id keeps a few grammar stacks alive rather than one per id.
-fn id_tree(ids: &[&str]) -> String {
-    let mut firsts: Vec<char> = vec![];
-    for c in ids.iter().filter_map(|id| id.chars().next()) {
-        if !firsts.contains(&c) {
-            firsts.push(c);
-        }
-    }
-    let literal = |c: char| match c {
-        '"' => "\"\\\"\"".to_string(),
-        '\\' => "\"\\\\\"".to_string(),
-        c => format!("\"{c}\""),
-    };
-    firsts
-        .into_iter()
-        .map(|c| {
-            let rests: Vec<&str> = ids.iter().filter_map(|id| id.strip_prefix(c)).collect();
-            let ends = rests.contains(&"");
-            let longer: Vec<&str> = rests.into_iter().filter(|rest| !rest.is_empty()).collect();
-            if longer.is_empty() {
-                literal(c)
-            } else {
-                format!("{} ({}){}", literal(c), id_tree(&longer), if ends { "?" } else { "" })
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" | ")
 }
 
 /// The form of a local rewrite: every line names a note on the board by its id, a topic line only a topic or a new

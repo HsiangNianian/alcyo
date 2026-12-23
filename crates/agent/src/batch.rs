@@ -21,12 +21,12 @@ pub struct Budget {
 
 /// The local server's context window (`-c 6144` in `server_command` and the embedded server's arguments).
 pub const LOCAL_CONTEXT: u64 = 6144;
-/// What a local turn's prompt takes besides the new lines: the instructions and examples (about 3,200 tokens, as
-/// the server counts them: `model.prepare` in the diagnostic events), then the board and earlier lines.
-/// `user_message_within` holds the message to `LOCAL_PROMPT_CHARS` (2,000) characters, the earlier lines to a
+/// What a local turn's prompt takes besides the new lines: the instructions and examples (about 2,800 tokens once
+/// `[原文]`/`[source]` rules are stripped on non-source meetings), then the board and earlier lines.
+/// `user_message_within` holds the message to `LOCAL_PROMPT_CHARS` (2,400) characters, the earlier lines to a
 /// quarter of it and the board to what the lines leave but never below a third: so with longer new lines the board
 /// and earlier lines take at most a third and a quarter of it, a character being a token or less for Qwen.
-const LOCAL_PROMPT_BEFORE: u64 = 3_300 + 2_000 / 3 + 2_000 / 4;
+const LOCAL_PROMPT_BEFORE: u64 = 2_950 + 2_400 / 3 + 2_400 / 4;
 /// Room for the template's own tokens and for estimates that fall short.
 const LOCAL_MARGIN: u64 = 150;
 

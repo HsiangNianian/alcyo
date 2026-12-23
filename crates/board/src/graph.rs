@@ -1792,13 +1792,43 @@ pub fn grammar_for_local_board(g: &Graph, max_ops: usize, english: bool) -> Stri
 /// The most words in another script an English turn's grammar lists by name (see below).
 const KEPT_WORDS: usize = 64;
 
+/// The ids as one GBNF expression, a prefix trie of their characters (`"n" ("1" ("2" | "3")? | "2")`)
+/// rather than a flat list, so the model keeps only a few grammar stacks alive on long boards.
+pub fn id_tree(ids: &[&str]) -> String {
+    let mut firsts: Vec<char> = vec![];
+    for c in ids.iter().filter_map(|id| id.chars().next()) {
+        if !firsts.contains(&c) {
+            firsts.push(c);
+        }
+    }
+    let literal = |c: char| match c {
+        '"' => "\"\\\"\"".to_string(),
+        '\\' => "\"\\\\\"".to_string(),
+        c => format!("\"{c}\""),
+    };
+    firsts
+        .into_iter()
+        .map(|c| {
+            let rests: Vec<&str> = ids.iter().filter_map(|id| id.strip_prefix(c)).collect();
+            let ends = rests.contains(&"");
+            let longer: Vec<&str> = rests.into_iter().filter(|rest| !rest.is_empty()).collect();
+            if longer.is_empty() {
+                literal(c)
+            } else {
+                format!("{} ({}){}", literal(c), id_tree(&longer), if ends { "?" } else { "" })
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
 /// [`grammar_for_local_board`], and in an English meeting the board's words may not be written in Chinese
 /// characters, kana or Hangul: a 4B model wrote "return in下午" and "room on右" on an English board.
 /// Only the words in those scripts that the meeting itself has are allowed, whole: those in `keep` (what was
 /// said, the glossary, the people) and those already on the board, so a person written in Chinese characters
 /// can still be written.
 pub fn grammar_for_local_board_keeping(g: &Graph, max_ops: usize, english: bool, keep: &[String]) -> String {
-    let mut grammar = grammar_with_name_limit(g, max_ops, if english { 48 } else { 30 });
+    let mut grammar = grammar_local_with_name_limit(g, max_ops, if english { 48 } else { 30 });
     if english {
         let mut words: Vec<String> = vec![];
         let on_board = g.nodes.iter().flat_map(|n| std::iter::once(&n.label).chain(&n.aliases)).chain(g.edges.iter().filter_map(|e| e.label.as_ref())).chain(g.groups.iter().map(|x| &x.label));
@@ -1824,6 +1854,54 @@ pub fn grammar_for_local_board_keeping(g: &Graph, max_ops: usize, english: bool,
 
 /// [`is_foreign_letter`] for an English meeting, as GBNF character ranges.
 const FOREIGN_RANGES: &str = "\\u1100-\\u11FF\\u2E80-\\u2FDF\\u3005-\\u3007\\u3021-\\u3029\\u3038-\\u303B\\u3040-\\u30FF\\u3130-\\u318F\\u31F0-\\u31FF\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uA960-\\uA97F\\uAC00-\\uD7FF\\uF900-\\uFAFF\\uFF66-\\uFF9F\\U00020000-\\U000323AF";
+
+fn grammar_local_with_name_limit(g: &Graph, max_ops: usize, name_max: usize) -> String {
+    let ids: Vec<&str> = g.nodes.iter().map(|n| n.id.as_str()).collect();
+    let reference = if ids.is_empty() { "ref ::= name".to_string() } else { format!("ref ::= name | {}", id_tree(&ids)) };
+    let alt = |xs: &[&str]| xs.iter().map(|x| format!("\"{x}\"")).collect::<Vec<_>>().join(" | ");
+    let has_source = g.nodes.iter().any(|n| matches!(n.kind, Kind::Region | Kind::Clip));
+    let crop = g.nodes.iter().any(|n| n.kind == Kind::Region);
+    let mut ops = "op ::= e | x | gr | t | l | q | f | k | m | i".to_string();
+    if has_source {
+        ops.push_str(" | h");
+    }
+    ops.push_str(" | r | a | d");
+    if crop {
+        ops.push_str(" | c");
+    }
+    let m_rule = if has_source {
+        format!("m ::= \"M \" ref \" \" ({}) (\" \" (\"句 \" | \"注 \")? quote)?", alt(&MARKS))
+    } else {
+        format!("m ::= \"M \" ref \" \" ({}) (\" 注 \" quote)?", alt(&MARKS))
+    };
+    let mut rules = vec![
+        format!("root ::= \"-\" | op (\"\\n\" op){{0,{}}}", max_ops - 1),
+        ops,
+        "e ::= \"E \" ref \" -> \" ref (\" : \" name)?".into(),
+        "x ::= \"X \" ref \" -> \" ref".into(),
+        "gr ::= \"G \" name (\" \" ref){1,6}".into(),
+        "t ::= \"T \" name".into(),
+        "l ::= \"L \" ref \" \" name".into(),
+        "q ::= \"Q \" (ref \" \")? name".into(),
+        "f ::= \"F \" (ref \" \")? name".into(),
+        "k ::= \"K \" ref \" \" name".into(),
+        m_rule,
+        "quote ::= \"「\" [^「」\\n]{1,40} \"」\"".into(),
+        format!("i ::= \"I \" ref \" \" ({})", alt(&ICONS)),
+    ];
+    if has_source {
+        rules.push("h ::= \"H \" ref".into());
+    }
+    rules.push("r ::= \"R \" ref \" \" name".into());
+    rules.push("a ::= \"A \" ref \" \" name".into());
+    rules.push("d ::= \"D \" ref".into());
+    rules.push(reference);
+    rules.push(format!("name ::= \"「\" [^「」\\n]{{1,{name_max}}} \"」\""));
+    if crop {
+        rules.push("c ::= \"C \" ref (\" \" quote)?".into());
+    }
+    rules.join("\n")
+}
 
 fn grammar_with_name_limit(g: &Graph, max_ops: usize, name_max: usize) -> String {
     let mut ids: Vec<String> = g.nodes.iter().map(|n| format!("\"{}\"", n.id)).collect();
@@ -1958,6 +2036,37 @@ mod pen_tests {
         assert_eq!(saved["annotations"][1]["anchor"], serde_json::json!({ "id": "n1", "at": [0.0, 2.0] }));
         let back: Graph = serde_json::from_value(saved).unwrap();
         assert_eq!(back.annotations(), g.annotations());
+    }
+
+    #[test]
+    fn local_grammar_uses_id_trie_and_omits_source_only_rules_when_absent() {
+        let mut g = Graph::default();
+        let ops: String = (1..=105).map(|i| format!("T 「Topic {i}」\n")).collect();
+        g.apply(&parse_ops(&ops));
+        let local = grammar_for_local_board_keeping(&g, 8, false, &[]);
+        assert!(local.contains("ref ::= name | \"n\" ("), "expected prefix trie: {local}");
+        assert!(!local.contains(" | \"n105\" | \"n104\""), "flat list should be compressed");
+        assert!(!local.contains("h ::= "), "non-source board omits H rule");
+        assert!(!local.contains("\"句 \""), "non-source board omits sentence range marker");
+        assert!(local.contains("\" 注 \""), "spoken mark note stays allowed");
+        assert!(!local.contains("c ::= "), "non-source board omits crop rule");
+
+        g.nodes.push(Ordered::new(NodeData {
+            id: "n200".into(),
+            label: "Abstract".into(),
+            aliases: vec![],
+            kind: Kind::Region,
+            parent: None,
+            group: None,
+            marks: vec![],
+            icon: None,
+            ink: "ink".into(),
+            extra: Default::default(),
+        }));
+        let with_source = grammar_for_local_board_keeping(&g, 8, false, &[]);
+        assert!(with_source.contains("h ::= \"H \" ref"), "source board restores H rule");
+        assert!(with_source.contains("\"句 \""), "source board restores sentence range marker");
+        assert!(with_source.contains("c ::= \"C \" ref"), "region board restores crop rule");
     }
 
     #[test]

@@ -234,6 +234,13 @@ pub struct Script {
     pub wav: Option<PathBuf>,
 }
 
+struct ClearTail(Arc<AtomicU64>);
+impl Drop for ClearTail {
+    fn drop(&mut self) {
+        self.0.store(0, Ordering::SeqCst);
+    }
+}
+
 pub struct Pipeline {
     pub said: Sender<Said>,
     pub events: Receiver<Event>,
@@ -286,6 +293,7 @@ impl Pipeline {
         let tx = event_tx.clone();
         let (speech_tx, speech_rx) = channel::<Speech>();
         thread::spawn(move || {
+            let _clear_tail = ClearTail(ear_tail.clone());
             // The meeting of the sound the ear is hearing now: its sentences and drafts are said with it, whatever
             // meeting is open by the time they come.
             let hearing_for = Arc::new(AtomicU64::new(0));
@@ -1166,6 +1174,16 @@ mod tests {
         let on = clock.speech(1);
         clock.ear_gone();
         assert_ne!(clock.speech(1), on, "another ear");
+    }
+
+    #[test]
+    fn clear_tail_resets_tail_on_drop() {
+        let tail = Arc::new(AtomicU64::new(42));
+        {
+            let _guard = ClearTail(tail.clone());
+            assert_eq!(tail.load(Ordering::SeqCst), 42);
+        }
+        assert_eq!(tail.load(Ordering::SeqCst), 0);
     }
 
 }

@@ -30,7 +30,7 @@ impl VisionServer {
             Err(first) if device.is_none() => return Err(first),
             Err(first) => {
                 eprintln!("image model did not start on {device:?}: {first:#}; trying the CPU");
-                start_child(&server, None, false, Some(projector), false).map_err(|failed| failed.error)?
+                start_child(&server, None, false, Some(projector), false, false).map_err(|failed| failed.error)?
             }
         };
         Ok(Self { child, base: format!("http://127.0.0.1:{port}") })
