@@ -1928,3 +1928,8 @@ reader-sc-search = Buscar / próx. / ant.
 reader-sc-goto = Ir para página
 reader-sc-jumps = Saltar voltar / avançar
 reader-sc-drawer = Sumário e referências
+
+# Reader v3 (v1.0.9)
+reader-matches = Ocorr.
+reader-copied = Seleção copiada
+reader-sc-tools = Cortar / marcar / copiar

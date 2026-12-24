@@ -1720,3 +1720,8 @@ reader-sc-search = 搜尋 / 下一個 / 上一個
 reader-sc-goto = 跳至頁碼
 reader-sc-jumps = 跳轉返回 / 前進
 reader-sc-drawer = 目錄與參考文獻
+
+# Reader v3 (v1.0.9)
+reader-matches = 相符
+reader-copied = 已複製選取文字
+reader-sc-tools = 裁切 / 標記 / 複製

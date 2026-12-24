@@ -1932,3 +1932,8 @@ reader-sc-search = Buscar / siguiente / anterior
 reader-sc-goto = Ir a página
 reader-sc-jumps = Saltar atrás / adelante
 reader-sc-drawer = Índice y referencias
+
+# Reader v3 (v1.0.9)
+reader-matches = Coinc.
+reader-copied = Selección copiada
+reader-sc-tools = Recortar / marcar / copiar

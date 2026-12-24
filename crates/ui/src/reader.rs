@@ -107,6 +107,7 @@ pub enum DrawerTab {
     Outline,
     Pages,
     Refs,
+    Matches,
 }
 
 /// Actions emitted by the Zathura keyboard state machine.
@@ -125,6 +126,9 @@ pub enum ReaderAction {
     SetFit(FitMode),
     ToggleDualPage,
     CycleTint,
+    ToggleCrop,
+    ToggleMark,
+    YankSelection,
     ZoomBy(f32),
     ResetZoom,
     OpenSearch,
@@ -225,6 +229,9 @@ impl ReaderKeys {
             ("s", false) => ReaderAction::SetFit(FitMode::FitWidth),
             ("d", true) => ReaderAction::ToggleDualPage,
             ("i", false) => ReaderAction::CycleTint,
+            ("c", false) => ReaderAction::ToggleCrop,
+            ("x", false) => ReaderAction::ToggleMark,
+            ("y", false) => ReaderAction::YankSelection,
             ("+", _) | ("=", false) => ReaderAction::ZoomBy(READER_ZOOM_STEP.powi(count.min(10) as i32)),
             ("-", false) => ReaderAction::ZoomBy((1.0 / READER_ZOOM_STEP).powi(count.min(10) as i32)),
             ("0", false) => ReaderAction::ResetZoom,
@@ -239,6 +246,14 @@ impl ReaderKeys {
         };
         Some(action)
     }
+}
+
+/// Parse a leading `[p.N]` page reference from a side-linked note (1-based).
+pub fn parse_page_note_ref(text: &str) -> Option<usize> {
+    let rest = text.trim_start().strip_prefix("[p.")?;
+    let (num, _) = rest.split_once(']')?;
+    let page: usize = num.trim().parse().ok()?;
+    (page >= 1).then_some(page)
 }
 
 /// Parse a `:page` jump command (e.g. `":12"`, `"12"`, `"p.3"`). Returns a 0-based index into `0..total`.
@@ -1085,6 +1100,9 @@ mod tests {
         assert_eq!(rk.handle_key("s", false, false, false, false), Some(ReaderAction::SetFit(FitMode::FitWidth)));
         assert_eq!(rk.handle_key("d", true, false, false, false), Some(ReaderAction::ToggleDualPage));
         assert_eq!(rk.handle_key("i", false, false, false, false), Some(ReaderAction::CycleTint));
+        assert_eq!(rk.handle_key("c", false, false, false, false), Some(ReaderAction::ToggleCrop));
+        assert_eq!(rk.handle_key("x", false, false, false, false), Some(ReaderAction::ToggleMark));
+        assert_eq!(rk.handle_key("y", false, false, false, false), Some(ReaderAction::YankSelection));
         assert_eq!(rk.handle_key("tab", false, false, false, false), Some(ReaderAction::ToggleDrawer));
         assert_eq!(rk.handle_key("/", false, false, false, false), Some(ReaderAction::OpenSearch));
         assert_eq!(rk.handle_key(":", true, false, false, false), Some(ReaderAction::OpenGoto));
@@ -1235,5 +1253,15 @@ mod tests {
         assert_eq!(PaperTint::Normal.next(), PaperTint::Sepia);
         assert_eq!(PaperTint::Sepia.next(), PaperTint::Dim);
         assert_eq!(PaperTint::Dim.next(), PaperTint::Normal);
+    }
+
+    #[test]
+    fn parse_page_note_ref_and_matches_tab() {
+        assert_eq!(parse_page_note_ref("[p.3] Key theorem"), Some(3));
+        assert_eq!(parse_page_note_ref("  [p.12] Figure comparison"), Some(12));
+        assert_eq!(parse_page_note_ref("[p.0] Invalid"), None);
+        assert_eq!(parse_page_note_ref("No page tag [p.4]"), None);
+        assert_eq!(parse_page_note_ref("plain text"), None);
+        assert_ne!(DrawerTab::Matches, DrawerTab::Outline);
     }
 }

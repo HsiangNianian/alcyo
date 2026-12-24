@@ -1718,3 +1718,8 @@ reader-sc-search = 搜索 / 下一个 / 上一个
 reader-sc-goto = 跳转到页码
 reader-sc-jumps = 跳转后退 / 前进
 reader-sc-drawer = 目录与参考文献
+
+# Reader v3 (v1.0.9)
+reader-matches = 匹配
+reader-copied = 已复制选中文本
+reader-sc-tools = 裁剪 / 标记 / 复制

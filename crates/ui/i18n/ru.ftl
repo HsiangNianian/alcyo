@@ -1973,3 +1973,8 @@ reader-sc-search = Поиск / далее / назад
 reader-sc-goto = Перейти к странице
 reader-sc-jumps = Назад / вперёд по истории
 reader-sc-drawer = Оглавление и ссылки
+
+# Reader v3 (v1.0.9)
+reader-matches = Поиск
+reader-copied = Выделение скопировано
+reader-sc-tools = Вырезка / пометка / копия
