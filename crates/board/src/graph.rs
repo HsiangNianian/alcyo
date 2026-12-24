@@ -1909,15 +1909,27 @@ const FOREIGN_RANGES: &str = "\\u1100-\\u11FF\\u2E80-\\u2FDF\\u3005-\\u3007\\u30
 
 fn grammar_local_with_name_limit(g: &Graph, max_ops: usize, name_max: usize) -> String {
     let ids: Vec<&str> = g.nodes.iter().map(|n| n.id.as_str()).collect();
-    let reference = if ids.is_empty() { "ref ::= name".to_string() } else { format!("ref ::= name | {}", id_tree(&ids)) };
+    let has_nodes = !ids.is_empty();
+    let has_edges = !g.edges.is_empty();
+    let existing_tree = has_nodes.then(|| id_tree(&ids));
+    let reference = match &existing_tree {
+        Some(tree) => format!("ref ::= name | {tree}"),
+        None => "ref ::= name".to_string(),
+    };
     let alt = |xs: &[&str]| xs.iter().map(|x| format!("\"{x}\"")).collect::<Vec<_>>().join(" | ");
     let has_source = g.nodes.iter().any(|n| matches!(n.kind, Kind::Region | Kind::Clip));
     let crop = g.nodes.iter().any(|n| n.kind == Kind::Region);
-    let mut ops = "op ::= e | x | gr | t | l | q | f | k | m | i".to_string();
+    let mut ops = if has_edges {
+        "op ::= e | x | gr | t | l | q | f | k | m | i".to_string()
+    } else {
+        "op ::= e | gr | t | l | q | f | k | m | i".to_string()
+    };
     if has_source {
         ops.push_str(" | h");
     }
-    ops.push_str(" | r | a | d");
+    if has_nodes {
+        ops.push_str(" | r | a | d");
+    }
     if crop {
         ops.push_str(" | c");
     }
@@ -1930,7 +1942,11 @@ fn grammar_local_with_name_limit(g: &Graph, max_ops: usize, name_max: usize) -> 
         format!("root ::= \"-\" | op (\"\\n\" op){{0,{}}}", max_ops - 1),
         ops,
         "e ::= \"E \" ref \" -> \" ref (\" : \" name)?".into(),
-        "x ::= \"X \" ref \" -> \" ref".into(),
+    ];
+    if has_edges {
+        rules.push("x ::= \"X \" existing \" -> \" existing".into());
+    }
+    rules.extend([
         "gr ::= \"G \" name (\" \" ref){1,6}".into(),
         "t ::= \"T \" name".into(),
         "l ::= \"L \" ref \" \" name".into(),
@@ -1940,13 +1956,18 @@ fn grammar_local_with_name_limit(g: &Graph, max_ops: usize, name_max: usize) -> 
         m_rule,
         "quote ::= \"「\" [^「」\\n]{1,40} \"」\"".into(),
         format!("i ::= \"I \" ref \" \" ({})", alt(&ICONS)),
-    ];
+    ]);
     if has_source {
         rules.push("h ::= \"H \" ref".into());
     }
-    rules.push("r ::= \"R \" ref \" \" name".into());
-    rules.push("a ::= \"A \" ref \" \" name".into());
-    rules.push("d ::= \"D \" ref".into());
+    if has_nodes {
+        rules.push("r ::= \"R \" existing \" \" name".into());
+        rules.push("a ::= \"A \" existing \" \" name".into());
+        rules.push("d ::= \"D \" existing".into());
+        if let Some(tree) = existing_tree {
+            rules.push(format!("existing ::= {tree}"));
+        }
+    }
     rules.push(reference);
     rules.push(format!("name ::= \"「\" [^「」\\n]{{1,{name_max}}} \"」\""));
     if crop {
@@ -2170,6 +2191,29 @@ mod pen_tests {
         assert!(with_source.contains("h ::= \"H \" ref"), "source board restores H rule");
         assert!(with_source.contains("\"句 \""), "source board restores sentence range marker");
         assert!(with_source.contains("c ::= \"C \" ref"), "region board restores crop rule");
+    }
+
+    #[test]
+    fn local_grammar_gates_mutation_ops_by_board_state() {
+        let empty = grammar_for_local_board_keeping(&Graph::default(), 8, false, &[]);
+        for absent in ["\nx ::= ", "\nr ::= ", "\na ::= ", "\nd ::= ", "\nh ::= ", "\nc ::= ", "\nexisting ::= "] {
+            assert!(!empty.contains(absent), "empty board must omit {absent}: {empty}");
+        }
+        assert!(empty.contains("ref ::= name"), "empty board allows creating new names");
+
+        let mut nodes_only = Graph::default();
+        nodes_only.apply(&parse_ops("T 「API」\nL 「API」 「Cache」"));
+        let g_nodes = grammar_for_local_board_keeping(&nodes_only, 8, false, &[]);
+        assert!(!g_nodes.contains("x ::= "), "no edges => omit X rule");
+        assert!(g_nodes.contains("existing ::= "), "nodes => define existing id trie");
+        assert!(g_nodes.contains("r ::= \"R \" existing \" \" name"));
+        assert!(g_nodes.contains("a ::= \"A \" existing \" \" name"));
+        assert!(g_nodes.contains("d ::= \"D \" existing"));
+
+        nodes_only.apply(&parse_ops("E n1 -> n2"));
+        let g_edges = grammar_for_local_board_keeping(&nodes_only, 8, false, &[]);
+        assert!(g_edges.contains("x ::= \"X \" existing \" -> \" existing"));
+        assert!(g_edges.contains("op ::= e | x | "));
     }
 
     #[test]

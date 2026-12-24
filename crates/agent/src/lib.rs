@@ -192,6 +192,84 @@ fn dedup_ops(ops: &str) -> String {
     out.join("\n")
 }
 
+fn board_norm_key(s: &str) -> String {
+    s.trim()
+        .to_lowercase()
+        .chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '。' | '.' | '，' | ',' | '！' | '!' | '？' | '?' | '：' | ':'))
+        .collect()
+}
+
+/// Drop operations that duplicate state already present on `graph` (topics, child items/questions/notes,
+/// identical bare marks, identical icons, and identical edges), returning `"-"` if every line was redundant.
+fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
+    let trimmed = ops.trim();
+    if trimmed.is_empty() || trimmed == "-" {
+        return trimmed.to_string();
+    }
+    let resolve = |r: &Ref| -> Option<&str> {
+        match r {
+            Ref::Id(id) => graph.nodes.iter().find(|n| &n.id == id).map(|n| n.id.as_str()),
+            Ref::Name(name) => {
+                let key = board_norm_key(name);
+                graph.nodes.iter().find(|n| board_norm_key(&n.label) == key).map(|n| n.id.as_str())
+            }
+        }
+    };
+    let mut kept = Vec::new();
+    for line in trimmed.lines() {
+        let line_trim = line.trim();
+        if line_trim.is_empty() {
+            continue;
+        }
+        let parsed = parse_ops(line_trim);
+        if parsed.len() == 1 {
+            let redundant = match &parsed[0] {
+                Op::T(name) => {
+                    let key = board_norm_key(name);
+                    graph.nodes.iter().any(|n| n.kind == Kind::Topic && board_norm_key(&n.label) == key)
+                }
+                Op::L(parent, text) => resolve(parent).is_some_and(|pid| {
+                    let key = board_norm_key(text);
+                    graph.nodes.iter().any(|n| n.kind == Kind::Item && n.parent.as_deref() == Some(pid) && board_norm_key(&n.label) == key)
+                }),
+                Op::Attached(kind, parent, text) => {
+                    let key = board_norm_key(text);
+                    match parent {
+                        Some(p) => resolve(p).is_some_and(|pid| {
+                            graph.nodes.iter().any(|n| n.kind == *kind && n.parent.as_deref() == Some(pid) && board_norm_key(&n.label) == key)
+                        }),
+                        None => graph.nodes.iter().any(|n| n.kind == *kind && n.parent.is_none() && board_norm_key(&n.label) == key),
+                    }
+                }
+                Op::K(parent, text) => resolve(parent).is_some_and(|pid| {
+                    let key = board_norm_key(text);
+                    graph.nodes.iter().any(|n| n.kind == Kind::Note && n.parent.as_deref() == Some(pid) && board_norm_key(&n.label) == key)
+                }),
+                Op::M(target, mark, None) => resolve(target).is_some_and(|tid| {
+                    graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| n.marks.iter().any(|m| m == mark))
+                }),
+                Op::I(target, icon) => resolve(target).is_some_and(|tid| {
+                    graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| n.icon.as_deref() == Some(icon.as_str()))
+                }),
+                Op::E(from, to, label) => match (resolve(from), resolve(to)) {
+                    (Some(fid), Some(tid)) => {
+                        let lbl = label.as_deref().map(board_norm_key);
+                        graph.edges.iter().any(|e| e.from == fid && e.to == tid && e.label.as_deref().map(board_norm_key) == lbl)
+                    }
+                    _ => false,
+                },
+                _ => false,
+            };
+            if redundant {
+                continue;
+            }
+        }
+        kept.push(line_trim);
+    }
+    if kept.is_empty() { "-".to_string() } else { kept.join("\n") }
+}
+
 fn board_messages(english: bool, rules: bool, local: bool, has_source: bool) -> Result<Vec<Value>> {
     let lang = if english { "en" } else { "zh" };
     let all = prompts();
@@ -205,11 +283,13 @@ fn board_messages(english: bool, rules: bool, local: bool, has_source: bool) -> 
     if rules || local {
         messages[0]["content"] = json!(std::iter::once(system.as_str()).chain(extra.into_iter().flatten()).collect::<Vec<_>>().join("\n\n"));
     }
-    if local && !has_source {
-        let examples = messages.split_off(1);
-        messages.extend(examples.chunks(2).filter(|pair| {
-            !pair[0]["content"].as_str().is_some_and(|text| text.contains("[原文]") || text.contains("[source]"))
-        }).flatten().cloned());
+    if local {
+        if !has_source {
+            let examples = messages.split_off(1);
+            messages.extend(examples.chunks(2).filter(|pair| {
+                !pair[0]["content"].as_str().is_some_and(|text| text.contains("[原文]") || text.contains("[source]"))
+            }).flatten().cloned());
+        }
         let examples: Value = serde_json::from_str(LOCAL_BOARD_EXAMPLES)?;
         messages.extend(examples[lang].as_array().context("local board examples")?.iter().cloned());
     }
@@ -1634,7 +1714,7 @@ fn propose_once(provider: &Provider, graph: &Graph, recent: &[Utterance], next: 
         let ops = strip_thinking(message(&reply)?);
         let ops = if local {
             let grounded = grounded_attachments(&marks_said(ops, &next.text, graph, &next.pointing), &next.text, graph);
-            dedup_ops(&visible_groups(&keep_action_details(&grounded, &next.text, graph), &next.text, graph))
+            prune_already_on_board(&dedup_ops(&visible_groups(&keep_action_details(&grounded, &next.text, graph), &next.text, graph)), graph)
         } else {
             ops.to_string()
         };
@@ -4189,6 +4269,46 @@ mod tests {
     fn dedup_ops_removes_exact_duplicates_and_keeps_order() {
         let raw = "T 「A」\nL 「A」 「x」\n\nL 「A」 「x」\nL 「A」 「y」\nT 「A」\nE 「A」 -> 「A」\nR 「A」 -> 「A」\nR 「A」 「A」\nE 「A」 -> 「B」";
         assert_eq!(dedup_ops(raw), "T 「A」\nL 「A」 「x」\nL 「A」 「y」\nE 「A」 -> 「B」");
+    }
+
+    #[test]
+    fn board_messages_includes_local_examples_on_source_meetings() {
+        let msgs = board_messages(false, true, true, true).expect("source local messages");
+        let joined: String = msgs.iter().filter_map(|m| m["content"].as_str()).collect::<Vec<_>>().join("\n");
+        assert!(joined.contains("[原文]"), "source meeting must keep [原文] examples");
+        assert!(joined.contains("R n2 「小周周五上午抽检50单」"), "source meeting must also keep LOCAL_BOARD_EXAMPLES");
+    }
+
+    #[test]
+    fn prune_already_on_board_drops_redundant_ops_and_keeps_new_ones() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops(
+            "T 「发布」\nL 「发布」 「上线网关」\nQ 「发布」 「谁值班？」\nK n2 「需要灰度」\nM n2 星标\nI n2 待办\nT 「监控」\nE n2 -> n5 : 「上报」",
+        ));
+        let redundant = [
+            "T 「发布」",
+            "L n1 「上线网关。」",
+            "Q 「发布」 「谁值班」",
+            "K n2 「需要灰度」",
+            "M n2 星标",
+            "I n2 待办",
+            "E n2 -> n5 : 「上报」",
+        ]
+        .join("\n");
+        assert_eq!(prune_already_on_board(&redundant, &g), "-");
+
+        let mixed = [
+            "T 「发布」",
+            "L n1 「回滚预案」",
+            "M n2 星标",
+            "M n2 圈出 注 「关键」",
+            "E n2 -> n5 : 「告警」",
+        ]
+        .join("\n");
+        assert_eq!(
+            prune_already_on_board(&mixed, &g),
+            "L n1 「回滚预案」\nM n2 圈出 注 「关键」\nE n2 -> n5 : 「告警」"
+        );
     }
 
     #[test]
