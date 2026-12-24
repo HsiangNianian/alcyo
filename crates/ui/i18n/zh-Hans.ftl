@@ -1727,6 +1727,11 @@ reader-filter-all = 全部
 reader-sc-studio = 钉选 / 讨论选中内容
 reader-pinned-card = 已钉选
 reader-pin-page = 钉选本页
+reader-notes = 笔记
+reader-no-notes = 暂无标注、摘录或页码笔记
+reader-study-marks = 标注
+reader-study-clips = 摘录
+reader-study-notes = 笔记
 
 scene-paper = 论文科研
 scene-paper-name = 论文精读与科研

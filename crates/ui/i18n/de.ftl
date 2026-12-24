@@ -1934,6 +1934,11 @@ reader-filter-all = Alle
 reader-sc-studio = Auswahl anpinnen / besprechen
 reader-pinned-card = Angepinnt
 reader-pin-page = Seite pinnen
+reader-notes = Notizen
+reader-no-notes = Noch keine Markierungen, Ausschnitte oder Notizen
+reader-study-marks = Mark.
+reader-study-clips = Karten
+reader-study-notes = Notizen
 
 scene-paper = Forschung
 scene-paper-name = Forschung & Paper

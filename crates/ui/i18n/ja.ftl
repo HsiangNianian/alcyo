@@ -1725,6 +1725,11 @@ reader-filter-all = すべて
 reader-sc-studio = 選択をピン / 議論
 reader-pinned-card = ピン済
 reader-pin-page = この頁をピン
+reader-notes = ノート
+reader-no-notes = ハイライト・切抜・メモはまだありません
+reader-study-marks = 印
+reader-study-clips = 切抜
+reader-study-notes = メモ
 
 scene-paper = 論文・研究
 scene-paper-name = 論文精読・研究議論

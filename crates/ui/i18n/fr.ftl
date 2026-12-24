@@ -1941,6 +1941,11 @@ reader-filter-all = Tout
 reader-sc-studio = Épingler / discuter la sélection
 reader-pinned-card = Épinglé
 reader-pin-page = Épingler la page
+reader-notes = Notes
+reader-no-notes = Aucune marque, capture ni note pour le moment
+reader-study-marks = Marques
+reader-study-clips = Cartes
+reader-study-notes = Notes
 
 scene-paper = Recherche
 scene-paper-name = Recherche et articles

@@ -1729,6 +1729,11 @@ reader-filter-all = 全部
 reader-sc-studio = 釘選 / 討論選取內容
 reader-pinned-card = 已釘選
 reader-pin-page = 釘選本頁
+reader-notes = 筆記
+reader-no-notes = 暫無標註、摘錄或頁碼筆記
+reader-study-marks = 標註
+reader-study-clips = 摘錄
+reader-study-notes = 筆記
 
 scene-paper = 論文科研
 scene-paper-name = 論文精讀與科研
