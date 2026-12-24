@@ -1685,7 +1685,7 @@ model-facts-page = 模型页
 model-facts-converted = 转换文件页
 model-facts-converted-terms = 转换仓库页写明 { $terms }，只针对转换本身。
 
-# Zathura-inspired document reader
+# Alcyo Paper Studio
 reader-outline = 目录
 reader-pages = 页面
 reader-refs = 参考文献
@@ -1745,3 +1745,11 @@ scene-kind-compare = 基线对比
 scene-kind-limits = 疑问与局限
 scene-kind-finding = 核心结论
 scene-kind-next = 下一步
+
+reader-visuals = 图表
+reader-no-visuals = 未检测到图表或公式
+reader-pin-card = 裁卡
+reader-annotated-only = 仅批注
+reader-discuss = 讨论
+reader-copy-digest = 复制笔记
+reader-digest-copied = 已复制论文笔记

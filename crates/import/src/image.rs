@@ -300,7 +300,7 @@ pub fn import_image(bytes: &[u8], english: bool, cancel: &AtomicBool, read: &mut
             bail!("cancelled");
         }
         if meaningful(&text) {
-            found.push(Area { text, name: None, x: a.x * to_board, y: a.y * to_board, w: a.w * to_board, h: a.h * to_board, rows: None });
+            found.push(Area { text, name: None, x: a.x * to_board, y: a.y * to_board, w: a.w * to_board, h: a.h * to_board, rows: None, role: None });
         }
     }
     progress(chosen.len(), chosen.len());

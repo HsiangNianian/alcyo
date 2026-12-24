@@ -977,7 +977,7 @@ struct Ink {
     page: Option<(Arc<RenderImage>, f32, f32)>,
     /// The same page shrunk for the map: shrinking the full picture while painting turns its print into specks.
     page_small: Option<Arc<RenderImage>>,
-    /// Companion next page image when reading a document in Zathura `DualPage` mode.
+    /// Companion next page image when reading a document in `DualPage` spread mode.
     page_next: Option<(usize, Arc<RenderImage>, f32, f32)>,
     /// Horizontal offset of the companion page in `DualPage` mode (`primary_w + DUAL_GUTTER`).
     reader_dual_offset: Option<f32>,
@@ -3581,7 +3581,7 @@ struct Workbench {
     keeping: Option<(String, f64)>,
     /// The board a document was opened from, and which document, for the way back.
     trail: Option<(usize, String)>,
-    /// Zathura-inspired document & paper reader state and inline `/` / `:` command input.
+    /// Paper Studio document reader state and inline `/` / `:` command input.
     reader: crate::reader::ReaderState,
     reader_input: Entity<InputState>,
     save: SaveState,
@@ -7921,6 +7921,7 @@ impl Workbench {
         };
         self.reader.sync_doc(Some(&doc));
         let cur_board = pages[pos];
+        self.reader.mark_visited(cur_board);
         let next_board = (self.reader.mode == crate::reader::FitMode::DualPage).then(|| pages.get(pos + 1).copied()).flatten();
         let cur_size = self.live.boards().get(cur_board).and_then(Graph::underlay);
 
@@ -7983,6 +7984,7 @@ impl Workbench {
         if from_board != board_idx {
             self.go_to_page(board_idx, cx);
         }
+        self.reader.mark_visited(board_idx);
         if let Some(rv) = restore {
             let mut ink = self.ink.borrow_mut();
             ink.glide_from_here();
@@ -8340,13 +8342,19 @@ impl Workbench {
         cx.notify();
     }
 
-    /// Slim Zathura-inspired bottom status / inline command bar shown only on document pages.
+    /// Slim bottom Paper Studio status / inline command bar shown only on document pages.
     fn reader_status_bar(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let (_doc, name, pages, pos) = self.reader_doc_context()?;
         if self.replay.is_some() {
             return None;
         }
         let zoom_pct = (self.ink.borrow().shown().k * 100.0).round() as i32;
+        let (seen_pages, total_pages) = self.reader.progress(&pages);
+        let selected_region_text = self.ink.borrow().selected.as_ref().and_then(|id| {
+            let n = self.live.graph.nodes.iter().find(|n| &n.id == id && n.kind == alcyo_board::graph::Kind::Region)?;
+            let txt = n.extra.get("text").and_then(|v| v.as_str()).unwrap_or(&n.label);
+            (!txt.trim().is_empty()).then(|| txt.to_string())
+        });
         let hit_label = if self.reader.query.is_empty() {
             None
         } else if self.reader.hits.is_empty() {
@@ -8448,7 +8456,7 @@ impl Workbench {
                         .child(page_badge)
                         .on_click(cx.listener(|this, _, window, cx| this.reader_open_cmd(crate::reader::CmdMode::Goto, window, cx))),
                 )
-                .child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(format!("{zoom_pct}%")))
+                .child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(format!("{seen_pages}/{total_pages} · {zoom_pct}%")))
                 .child(Separator::vertical().h(px(14.)))
                 .child(pill_btn("reader-fit-page", t("reader-fit-page").into(), cur_mode == crate::reader::FitMode::FitPage).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::FitPage, cx))))
                 .child(pill_btn("reader-fit-width", t("reader-fit-width").into(), cur_mode == crate::reader::FitMode::FitWidth).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::FitWidth, cx))))
@@ -8496,7 +8504,20 @@ impl Workbench {
                     cx.notify();
                 })))
                 .when(self.editable(), |d| {
-                    d.child(pill_btn("reader-note-btn", crate::ta!("reader-note-on-page", n = page_num_display), false).on_click(cx.listener(move |this, _, window, cx| {
+                    let discuss_text = selected_region_text.clone();
+                    d.when_some(discuss_text, |d, excerpt| {
+                        d.child(pill_btn("reader-discuss-btn", t("reader-discuss").into(), false).on_click(cx.listener(move |this, _, window, cx| {
+                            this.panel = Panel::Transcript;
+                            this.transcript_open = true;
+                            let prefill = crate::reader::format_discuss_prefill(page_num_display, &excerpt);
+                            this.input.update(cx, |s, cx| {
+                                s.set_value(prefill.clone(), window, cx);
+                                s.focus(window, cx);
+                            });
+                            cx.notify();
+                        })))
+                    })
+                    .child(pill_btn("reader-note-btn", crate::ta!("reader-note-on-page", n = page_num_display), false).on_click(cx.listener(move |this, _, window, cx| {
                         this.panel = Panel::Transcript;
                         this.transcript_open = true;
                         this.input.update(cx, |s, cx| {
@@ -8519,9 +8540,10 @@ impl Workbench {
         if !self.reader.drawer_open {
             return None;
         }
-        let (_doc, _name, pages, pos) = self.reader_doc_context()?;
+        let (_doc, doc_name, pages, pos) = self.reader_doc_context()?;
         let boards = self.live.boards();
         let tab = self.reader.drawer_tab;
+        let editable = self.editable();
         let tab_btn = |id: &'static str, label: &'static str, target: crate::reader::DrawerTab| {
             let on = tab == target;
             div()
@@ -8583,12 +8605,123 @@ impl Workbench {
                         .into_any_element()
                 }
             }
+            crate::reader::DrawerTab::Visuals => {
+                let items = crate::reader::extract_visuals(&boards, &pages);
+                if items.is_empty() {
+                    div().p_3().text_small().text_color(rgb(pal().faint)).child(t("reader-no-visuals")).into_any_element()
+                } else {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .py_1()
+                        .children(items.into_iter().enumerate().map(|(i, item)| {
+                            let dest = item.board_idx;
+                            let rect = item.rect;
+                            let badge = item.kind.badge();
+                            let page_lbl = format!("p.{}", item.doc_page + 1);
+                            div()
+                                .id(("reader-visual", i))
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(6.))
+                                .px(px(10.))
+                                .py(px(6.))
+                                .border_b_1()
+                                .border_color(rgb(pal().line))
+                                .text_meta()
+                                .text_color(rgb(pal().muted))
+                                .hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(2.))
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(6.))
+                                                .child(div().px(px(4.)).rounded(px(2.)).bg(rgb(pal().paper)).font_family(theme::MONO).text_color(rgb(pal().accent)).child(badge))
+                                                .child(div().font_family(theme::MONO).text_color(rgb(pal().faint)).child(page_lbl)),
+                                        )
+                                        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(item.label)),
+                                )
+                                .when(editable, |d| {
+                                    d.child(
+                                        div()
+                                            .id(("reader-visual-pin", i))
+                                            .flex_none()
+                                            .cursor_pointer()
+                                            .px(px(6.))
+                                            .py(px(2.))
+                                            .rounded(px(3.))
+                                            .bg(rgb(pal().paper))
+                                            .border_1()
+                                            .border_color(rgb(pal().line))
+                                            .text_meta()
+                                            .text_color(rgb(pal().accent))
+                                            .hover(|d| d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong)))
+                                            .child(t("reader-pin-card"))
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.reader_jump_to(dest, None, true, cx);
+                                                this.cut_clip([rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]], cx);
+                                            })),
+                                    )
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.reader_jump_to(dest, None, true, cx);
+                                    this.reader_center_rect(rect, cx);
+                                }))
+                        }))
+                        .into_any_element()
+                }
+            }
             crate::reader::DrawerTab::Pages => {
-                let list = crate::reader::page_summaries(&boards, &pages);
+                let annotated_only = self.reader.annotated_only;
+                let list: Vec<_> = crate::reader::page_summaries(&boards, &pages)
+                    .into_iter()
+                    .filter(|info| !annotated_only || info.mark_count > 0 || info.annotation_count > 0)
+                    .collect();
                 div()
                     .flex()
                     .flex_col()
                     .py_1()
+                    .child(
+                        div()
+                            .px(px(10.))
+                            .py(px(4.))
+                            .border_b_1()
+                            .border_color(rgb(pal().line))
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .child(
+                                div()
+                                    .id("reader-pages-filter")
+                                    .cursor_pointer()
+                                    .px(px(6.))
+                                    .py(px(2.))
+                                    .rounded(px(3.))
+                                    .text_meta()
+                                    .map(|d| {
+                                        if annotated_only {
+                                            d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong))
+                                        } else {
+                                            d.text_color(rgb(pal().muted)).hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                                        }
+                                    })
+                                    .child(t("reader-annotated-only"))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.reader.annotated_only = !this.reader.annotated_only;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
                     .children(list.into_iter().enumerate().map(|(i, info)| {
                         let active = info.doc_page == pos;
                         let dest = info.board_idx;
@@ -8696,7 +8829,7 @@ impl Workbench {
             div()
                 .id("reader-drawer")
                 .occlude()
-                .w(px(268.))
+                .w(px(292.))
                 .h_full()
                 .flex()
                 .flex_col()
@@ -8711,11 +8844,55 @@ impl Workbench {
                         .border_b_1()
                         .border_color(rgb(pal().line))
                         .child(tab_btn("reader-tab-outline", t("reader-outline"), crate::reader::DrawerTab::Outline))
+                        .child(tab_btn("reader-tab-visuals", t("reader-visuals"), crate::reader::DrawerTab::Visuals))
                         .child(tab_btn("reader-tab-pages", t("reader-pages"), crate::reader::DrawerTab::Pages))
                         .child(tab_btn("reader-tab-refs", t("reader-refs"), crate::reader::DrawerTab::Refs))
                         .child(tab_btn("reader-tab-matches", t("reader-matches"), crate::reader::DrawerTab::Matches)),
                 )
                 .child(div().id("reader-drawer-scroll").flex_1().min_h_0().overflow_y_scroll().child(body))
+                .child(
+                    div()
+                        .flex_none()
+                        .px(px(10.))
+                        .py(px(6.))
+                        .border_t_1()
+                        .border_color(rgb(pal().line))
+                        .flex()
+                        .items_center()
+                        .justify_end()
+                        .child(
+                            div()
+                                .id("reader-copy-digest")
+                                .cursor_pointer()
+                                .px(px(8.))
+                                .py(px(3.))
+                                .rounded(px(3.))
+                                .bg(rgb(pal().paper))
+                                .border_1()
+                                .border_color(rgb(pal().line))
+                                .text_meta()
+                                .text_color(rgb(pal().text))
+                                .hover(|d| d.bg(rgb(pal().hover)))
+                                .child(t("reader-copy-digest"))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let notes: Vec<(usize, String)> = this
+                                        .live
+                                        .lines
+                                        .iter()
+                                        .filter(|l| !alcyo_meetings::is_gone(l))
+                                        .filter_map(|l| {
+                                            let txt = l["text"].as_str()?;
+                                            let p = crate::reader::parse_page_note_ref(txt)?;
+                                            Some((p, txt.to_string()))
+                                        })
+                                        .collect();
+                                    let md = crate::reader::format_reading_digest(&doc_name, &this.live.boards(), &pages, &notes);
+                                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(md));
+                                    this.notice = Some(t("reader-digest-copied").into());
+                                    cx.notify();
+                                })),
+                        ),
+                )
                 .into_any_element(),
         )
     }
@@ -10145,7 +10322,7 @@ impl Workbench {
             }
             return;
         }
-        // On a document page, `/` or Ctrl/Cmd+F opens Zathura-style full-text search directly.
+        // On a document page, `/` or Ctrl/Cmd+F opens full-text search directly.
         let doc_find = (plain && keys.key == "/") || ((keys.modifiers.control || keys.modifiers.platform) && !keys.modifiers.shift && !keys.modifiers.alt && keys.key == "f");
         if doc_find && self.reader_doc_context().is_some() && self.panel.beside_board() && self.replay.is_none() {
             self.reader_open_cmd(crate::reader::CmdMode::Search, window, cx);
@@ -14532,7 +14709,7 @@ impl Workbench {
                                     window.paint_quad(gpui_kit::fill(area, tint));
                                 }
                             }
-                            // Companion page in Zathura DualPage spread mode.
+                            // Companion page in DualPage spread mode.
                             if let (Some((_, image, nw, nh)), Some(dx)) = (state.page_next.clone(), state.reader_dual_offset) {
                                 let next_origin = origin + point(px(dx * v.k), px(0.));
                                 let area = Bounds::new(next_origin, size(px(nw * v.k), px(nh * v.k)));
@@ -14542,7 +14719,7 @@ impl Workbench {
                                     window.paint_quad(gpui_kit::fill(area, tint));
                                 }
                             }
-                            // Active Zathura full-text search highlight rectangles over primary and companion pages.
+                            // Active full-text search highlight rectangles over primary and companion pages.
                             for (is_active, r) in &state.reader_highlights {
                                 let area = Bounds::new(origin + point(px(r[0] * v.k), px(r[1] * v.k)), size(px(r[2] * v.k), px(r[3] * v.k)));
                                 let mut fill: Hsla = rgb(if *is_active { 0xf97316 } else { 0xf59e0b }).into();

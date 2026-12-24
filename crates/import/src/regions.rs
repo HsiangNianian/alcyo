@@ -21,6 +21,8 @@ pub struct Area {
     pub h: f64,
     /// The text layer, which lets a word or sentence be marked.
     pub rows: Option<Vec<RegionRow>>,
+    /// Structural role detected on PDF pages (`"figure"`, `"table"`, `"equation"`, `"heading"`).
+    pub role: Option<String>,
 }
 
 pub(crate) fn js_round(v: f64) -> f64 {
@@ -65,6 +67,9 @@ pub fn page_graph(w: f64, h: f64, number: Option<u32>, areas: &[Area]) -> Graph 
         }
         if let Some(rows) = a.rows.as_ref().filter(|r| !r.is_empty()) {
             extra.insert("rows".into(), json!(rows));
+        }
+        if let Some(role) = a.role.as_ref().filter(|r| !r.is_empty()) {
+            extra.insert("role".into(), json!(role));
         }
         let id = format!("n{}", g.next_node);
         g.next_node += 1;
