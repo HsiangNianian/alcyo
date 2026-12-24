@@ -1969,3 +1969,5 @@ scene-kind-p0 = P0 must-haves
 scene-kind-launch = Launch actions
 reader-filter-all = All
 reader-sc-studio = Pin / discuss selection
+reader-pinned-card = Pinned
+reader-pin-page = Pin page

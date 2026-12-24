@@ -1723,6 +1723,8 @@ reader-copied = 選択範囲をコピー
 reader-sc-tools = 切抜 / 印 / コピー
 reader-filter-all = すべて
 reader-sc-studio = 選択をピン / 議論
+reader-pinned-card = ピン済
+reader-pin-page = この頁をピン
 
 scene-paper = 論文・研究
 scene-paper-name = 論文精読・研究議論

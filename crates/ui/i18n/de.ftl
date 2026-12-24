@@ -1932,6 +1932,8 @@ reader-copied = Auswahl kopiert
 reader-sc-tools = Zuschnitt / Mark. / Kopie
 reader-filter-all = Alle
 reader-sc-studio = Auswahl anpinnen / besprechen
+reader-pinned-card = Angepinnt
+reader-pin-page = Seite pinnen
 
 scene-paper = Forschung
 scene-paper-name = Forschung & Paper

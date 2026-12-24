@@ -1939,6 +1939,8 @@ reader-copied = Selección copiada
 reader-sc-tools = Recortar / marcar / copiar
 reader-filter-all = Todo
 reader-sc-studio = Fijar / comentar selección
+reader-pinned-card = Fijado
+reader-pin-page = Fijar página
 
 scene-paper = Investigación
 scene-paper-name = Investigación y artículos

@@ -1980,6 +1980,8 @@ reader-copied = Выделение скопировано
 reader-sc-tools = Вырезка / пометка / копия
 reader-filter-all = Все
 reader-sc-studio = Закрепить / обсудить выделенное
+reader-pinned-card = Закреплено
+reader-pin-page = Закрепить стр.
 
 scene-paper = Наука
 scene-paper-name = Статьи и исследования

@@ -1939,6 +1939,8 @@ reader-copied = Sélection copiée
 reader-sc-tools = Rogner / marquer / copier
 reader-filter-all = Tout
 reader-sc-studio = Épingler / discuter la sélection
+reader-pinned-card = Épinglé
+reader-pin-page = Épingler la page
 
 scene-paper = Recherche
 scene-paper-name = Recherche et articles
