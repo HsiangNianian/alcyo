@@ -5468,6 +5468,7 @@ impl Workbench {
                         continue;
                     }
                     self.exit_replay(cx);
+                    self.settle_pending_rub(cx);
                     // Said, and timed, only for a script's meeting: a user's meeting writes nothing of itself out.
                     let tells = self.tells();
                     if tells {
@@ -5529,6 +5530,7 @@ impl Workbench {
                 Event::Agent(Update::Redrawn { meeting, edit, page, graph, scope, ms }) => {
                     if meeting == self.session().meeting() {
                         self.exit_replay(cx);
+                        self.settle_pending_rub(cx);
                         println!("{{\"redrawn\":{edit},\"scope\":\"{scope}\",\"ms\":{ms}}}");
                         self.redraw_answered(edit, page, Some(graph), None, cx);
                     }
@@ -5554,6 +5556,7 @@ impl Workbench {
                 Event::Agent(Update::Tidied { meeting, graph, ms }) => {
                     if self.tidying.as_ref().is_some_and(|t| t.meeting == meeting) {
                         if meeting == self.session().meeting() {
+                            self.settle_pending_rub(cx);
                             println!("{{\"tidied\":{},\"ms\":{ms}}}", matches!(graph, Ok(Some(_))));
                             self.tidied(graph, cx);
                         } else {
@@ -9605,6 +9608,31 @@ impl Workbench {
         let graph = self.session().board();
         let memory = self.ink.borrow().board.snapshot();
         self.live.erase_by_hand(graph, memory, rub);
+        cx.notify();
+    }
+
+    /// Settle any in-flight eraser drag that already removed strokes before a model draw,
+    /// redraw, or tidy replaces the board, preserving `drag` and `done` so a continued drag
+    /// will not re-rub earlier points against the new board.
+    fn settle_pending_rub(&mut self, cx: &mut Context<Self>) {
+        let Some(rubbing) = self.rubbing.as_mut() else { return };
+        if !rubbing.took {
+            return;
+        }
+        rubbing.took = false;
+        let (graph, memory, points) = {
+            let ink = self.ink.borrow();
+            let graph = ink.graph.clone().unwrap_or_else(|| self.session().board());
+            let memory = ink.board.snapshot();
+            let points = ink
+                .scribble
+                .as_ref()
+                .map(|line| line.iter().map(|p| [f64::from(p[0]), f64::from(p[1])]).collect())
+                .unwrap_or_default();
+            (graph, memory, points)
+        };
+        let rub = alcyo_board::hand::Rub { points, at: Some(epoch_ms()), dt: vec![] };
+        self.live.erase_by_hand(graph, memory, &rub);
         cx.notify();
     }
 

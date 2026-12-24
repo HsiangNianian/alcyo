@@ -3435,7 +3435,8 @@ impl Session {
         if !graph.same_for(before, ids) {
             return None;
         }
-        graph.apply(ops);
+        let ops = lasso::fresh_groups(&graph, ops.to_vec());
+        graph.apply(&ops);
         Some(graph.clone())
     }
 
@@ -4198,6 +4199,39 @@ mod tests {
         for s in ["好好复习第三章", "OK, ship v1.0.8 tomorrow", "对的方案是方案B", "张伟负责接口"] {
             assert!(!backchannel(s), "must not drop content line {s:?}");
         }
+    }
+
+    #[test]
+    fn edit_if_same_disambiguates_group_created_concurrently() {
+        let scripted = Provider::Scripted(Arc::new(|_| Ok("-".into())));
+        let (_, said_rx) = channel();
+        let (ready_tx, ready_rx) = channel();
+        let (drained_tx, _drained) = channel();
+        let (updates_tx, _updates) = channel();
+        let session = Session::start(Backend::Ready(scripted), None, said_rx, ready_tx, drained_tx, updates_tx);
+        ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+
+        let initial = session.edit(&parse_ops("N n1 P 「API」\nN n2 P 「Cache」\nN n3 P 「Queue」"));
+        assert!(initial.groups.is_empty());
+        let before = initial;
+
+        // A concurrent edit adds a group with the same name containing an unrelated node `n3`.
+        let concurrent = session.edit(&parse_ops("G 「Backend」 n3"));
+        assert_eq!(concurrent.groups.len(), 1);
+        assert_eq!(concurrent.groups[0].label, "Backend");
+
+        // `n1` and `n2` were unchanged, so `edit_if_same` proceeds, and must pick a fresh group name.
+        let after = session
+            .edit_if_same(&["n1".into(), "n2".into()], &before, &parse_ops("G 「Backend」 n1 n2"))
+            .expect("edit_if_same should succeed when targeted nodes are unchanged");
+        assert_eq!(after.groups.len(), 2);
+        let names: Vec<&str> = after.groups.iter().map(|g| g.label.as_str()).collect();
+        assert_eq!(names, vec!["Backend", "Backend 2"]);
+        let n3_group = after.nodes.iter().find(|n| n.id == "n3").unwrap().group.clone();
+        let n1_group = after.nodes.iter().find(|n| n.id == "n1").unwrap().group.clone();
+        let n2_group = after.nodes.iter().find(|n| n.id == "n2").unwrap().group.clone();
+        assert!(n3_group.is_some() && n1_group.is_some() && n1_group == n2_group);
+        assert_ne!(n3_group, n1_group);
     }
 
     #[test]

@@ -1514,11 +1514,16 @@ impl Workbench {
     pub(super) fn ipad_drag_area(&self, grab: Grab, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity().downgrade();
         canvas(
-            |_, _, _| (),
-            move |bounds: Bounds<Pixels>, (), window: &mut Window, _| {
+            |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| window.insert_hitbox(bounds, gpui_kit::HitboxBehavior::Normal),
+            move |bounds: Bounds<Pixels>, hitbox: gpui_kit::Hitbox, window: &mut Window, _| {
                 let (down, moved, up, touch) = (this.clone(), this.clone(), this.clone(), this.clone());
+                let down_box = hitbox.clone();
                 window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
-                    if phase == gpui_kit::DispatchPhase::Capture && e.button == MouseButton::Left && bounds.contains(&e.position) {
+                    if phase == gpui_kit::DispatchPhase::Capture
+                        && e.button == MouseButton::Left
+                        && bounds.contains(&e.position)
+                        && down_box.is_hovered_at(e.position, window)
+                    {
                         let _ = down.update(cx, |w, _| {
                             if w.ipad_drag_accepts(grab, e.position) {
                                 w.ipad_drag_begin(grab, e.position, window);
@@ -1544,12 +1549,15 @@ impl Workbench {
                         });
                     }
                 });
+                let touch_box = hitbox.clone();
                 window.on_mouse_event(move |e: &gpui_kit::TouchDragEvent, phase, window, cx| {
                     if phase != gpui_kit::DispatchPhase::Bubble {
                         return;
                     }
                     match e.phase {
-                        gpui_kit::TouchPhase::Started if bounds.contains(&e.start_position) => {
+                        gpui_kit::TouchPhase::Started
+                            if bounds.contains(&e.start_position) && touch_box.is_hovered_at(e.start_position, window) =>
+                        {
                             if !touch.update(cx, |w, _| w.ipad_drag_accepts(grab, e.start_position)).unwrap_or(false) {
                                 return;
                             }
