@@ -7,13 +7,19 @@
     <div class="hero-copy">
       <a class="ver-pill mono" href="#download"><span class="dot green"></span>Alcyo v{{ version }}<span class="vp-sep">·</span><em>macOS, Windows &amp; Linux</em></a>
       <h1 class="display"><span>You talk.</span><em>It draws the meeting.</em></h1>
-      <p class="sub">The whiteboard for meetings. It listens and draws as you go, on your own computer.</p>
+      <p class="sub">The whiteboard for meetings. It listens and draws as you go, directly on your machine—no cloud queue, no waiting for notes after the call.</p>
       <ul class="checks"><li>No account</li><li>No bot in the call</li><li>Audio stays on your computer</li></ul>
       <div class="get" id="get-hero">
         <a class="btn dark" href="{{ dl:macos }}"><svg class="ic"><use href="#i-apple-logo"/></svg>Download for macOS<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
         <a class="btn ghost" href="{{ home }}#download"><svg class="ic"><use href="#i-windows-logo"/></svg><svg class="ic"><use href="#i-linux-logo"/></svg>Windows &amp; Linux</a>
       </div>
       <p class="hero-fine mono">Free to download · {{ ipad-short }}<span class="hero-try-wrap"> · <a class="hero-try" href="{{ root }}demo/">Try it in your browser</a></span></p>
+      <p class="spec-strip mono" aria-label="Technical overview">
+        <span>Native Desktop &amp; iPad</span>
+        <span>On-Device Board Engine</span>
+        <span><i class="spec-dot"></i>0 B uploaded locally</span>
+        <span>11 Interface Languages</span>
+      </p>
     </div>
     <div class="hero-live" id="live">
       <div class="devices">
@@ -66,7 +72,7 @@
 <section class="sec scenes" id="scenes">
   <div class="wrap">
     <div class="sec-head" data-reveal>
-      <p class="kicker ch-kicker mono">01 / Scenes</p>
+      <p class="kicker ch-kicker mono">Scenes</p>
       <h2 class="display"><span>Made for meetings</span><em>that think out loud.</em></h2>
       <p class="lede">Small rooms, up to about eight people, where a shared picture helps more than minutes do.</p>
     </div>
@@ -93,11 +99,11 @@
   </div>
 </section>
 
-<!-- ———————— languages: what it hears (crates/models voice packs, crates/audio), beside a mixed meeting and its board ———————— -->
+<!-- ———————— languages: what it hears, beside a mixed meeting and its board ———————— -->
 <section class="sec langs-sec" id="languages">
   <div class="wrap langs">
     <div class="langs-text" data-reveal>
-      <p class="kicker ch-kicker mono">02 / Languages</p>
+      <p class="kicker ch-kicker mono">Languages</p>
       <h2 class="display"><span>It hears the room</span><em>you actually have.</em></h2>
       <p class="lede">Pick the languages your meetings use the first time you open it. Change language from one sentence to the next, or drop English terms into Chinese, and the transcript keeps the words you used.</p>
       <ul class="lang-list">
@@ -118,14 +124,31 @@
   </div>
 </section>
 
-<!-- ———————— what it does: the features and the showcase, in one ———————— -->
+<!-- ———————— what it does: vertical-wheel sticky horizontal showcase (all 7 cards) ———————— -->
 <section class="sec does-sec" id="features">
-  <div class="wrap">
-    <div class="sec-head" data-reveal>
-      <p class="kicker ch-kicker mono">03 / Capabilities</p>
-      <h2 class="display"><span>Draw, point, replay.</span><em>Then take it with you.</em></h2>
-    </div>
-    <div class="does">
+  <div class="cap-runway" id="cap-runway">
+    <div class="cap-sticky" id="cap-sticky">
+      <div class="wrap cap-head-wrap">
+        <div class="cap-head-row" data-reveal>
+          <div class="sec-head">
+            <p class="kicker ch-kicker mono">What it does</p>
+            <h2 class="display"><span>Draw, point, replay.</span><em>Then take it with you.</em></h2>
+          </div>
+          <div class="cap-controls" aria-label="Capability gallery controls">
+            <div class="cap-ctrl-top">
+              <span class="cap-cue mono" aria-hidden="true">Scroll ↓</span>
+              <span class="cap-count mono" id="cap-count" aria-live="polite">1 / 7</span>
+              <div class="cap-nav">
+                <button type="button" class="cap-arrow" id="cap-prev" aria-label="Previous capability" disabled>←</button>
+                <button type="button" class="cap-arrow" id="cap-next" aria-label="Next capability">→</button>
+              </div>
+            </div>
+            <div class="cap-progress" aria-hidden="true"><i id="cap-progress-bar"></i></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap-viewport" id="cap-viewport" role="region" aria-label="Capabilities horizontal gallery">
+        <div class="does does-rail cap-track" id="cap-rail">
       <article class="do do-draw" data-reveal>
         <div class="do-text"><h3>It draws itself</h3><p>Each finished sentence becomes a title, a box, an arrow or a to-do. A grey draft follows whoever is speaking.</p></div>
         <div class="do-art board-bg"><svg class="bfig" data-board="fig-draws" viewBox="0 0 400 250" role="img" aria-label="Titles, boxes, arrows, to-dos and questions, with the grey draft of the sentence being said"></svg></div>
@@ -135,7 +158,7 @@
         <div class="do-art shot-art"><img src="{{ root }}media/speakers-en.webp" width="960" height="540" alt="Alcyo desktop window showing the Speakers panel recognising Maya Chen and 李翔 by voice beside a handwritten pricing review board" loading="lazy" decoding="async"></div>
       </article>
       <article class="do do-loop" data-reveal>
-        <div class="do-text"><h3>Point at the board with a loop</h3><p>Circle the things you mean, then say or type what should happen: connect them, star them, rename them, or move them to a new board. On iPad, tap a button on the card or type, and see a preview first.</p></div>
+        <div class="do-text"><h3>Point at the board with a loop</h3><p>Circle the things you mean, then say or type what should happen: connect them, star them, rename them, or move them to a new board.</p></div>
         <div class="do-art board-bg loop-stage">
           <div class="loop-canvas">
             <svg class="fig-sm" data-fig="figDraw" viewBox="0 0 400 240" aria-hidden="true"></svg>
@@ -152,20 +175,102 @@
         </div>
       </article>
       <article class="do do-take" data-reveal>
-        <div class="do-text"><h3>Take the board anywhere</h3><p>Export an outline, an image, a PDF, or a video with sound that shows each board as it stood in the meeting. Or let the room follow along in a browser on your network.</p></div>
+        <div class="do-text"><h3>Take the board anywhere</h3><p>Export an outline, image, PDF, or video with sound—or share a live read-only board link inside your local network.</p></div>
         <div class="do-art soft take">
           <div class="files"><span>Markdown</span><span>PNG</span><span>SVG</span><span>GIF</span><span class="on">MP4</span><span>WebM</span><span>PDF</span><span>HTML</span></div>
           <div class="browser"><div class="addr"><i></i><span class="mono">192.168.1.24:4747</span></div><div class="code"><span>Access code</span><b class="mono">KM7Q2X</b></div></div>
         </div>
       </article>
-    </div>
-    <div class="doc-band" data-reveal>
-      <div class="shot-frame"><img src="{{ root }}media/import-en.webp" width="1280" height="720" alt="Alcyo desktop window showing an imported design document with CRDT circled in red, a cropped comparison table card, and handwritten notes beside it" loading="lazy" decoding="async"></div>
-      <div class="doc-band-copy">
-        <p class="kicker mono">Documents &amp; PDFs</p>
-        <h3>Drop a PDF, circle the table, keep talking.</h3>
-        <p>Import papers, arXiv links, or screenshots directly onto the board. Highlight lines, crop key tables into reusable cards, and let the model write notes beside the source page.</p>
-        <a class="more" href="{{ root }}guide/#import">How document import works<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
+      <article class="doc-band cap-card cap-doc" data-reveal>
+        <div class="doc-band-copy">
+          <p class="kicker mono">Documents &amp; PDFs</p>
+          <h3>Drop a PDF, circle the table, keep talking.</h3>
+          <p>Import papers, arXiv links, or screenshots onto the board. Highlight lines, crop key tables into reusable cards, and annotate beside the page.</p>
+          <a class="more" href="{{ root }}guide/#import">How document import works<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
+        </div>
+        <div class="shot-frame"><img src="{{ root }}media/import-en.webp" width="1280" height="720" alt="Alcyo desktop window showing an imported design document with CRDT circled in red, a cropped comparison table card, and handwritten notes beside it" loading="lazy" decoding="async"></div>
+      </article>
+
+      <!-- ———————— interactive Alcyo Paper Studio micro-workbench ———————— -->
+      <div class="studio-wb cap-card cap-studio" id="paper-studio" data-tint="paper" data-reveal>
+      <div class="studio-bar">
+        <div class="studio-title">
+          <span class="kicker mono">Paper Studio</span>
+          <h3>Read, cross-reference, and pin straight to the board.</h3>
+        </div>
+        <div class="studio-controls">
+          <div class="tint-seg mono" role="group" aria-label="Paper tint">
+            <button type="button" data-tint-btn="paper" aria-pressed="true"><i class="sw-dot sw-paper"></i>Paper</button>
+            <button type="button" data-tint-btn="sepia" aria-pressed="false"><i class="sw-dot sw-sepia"></i>Sepia</button>
+            <button type="button" data-tint-btn="dim" aria-pressed="false"><i class="sw-dot sw-dim"></i>Dim</button>
+          </div>
+          <button type="button" class="pin-btn mono" id="studio-pin-btn" aria-pressed="false">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.8 2.2 13.8 6.2 12.1 7.9 10.6 7.1 7.4 10.3 8.1 11.8 6.4 13.5 4.2 11.3 1.7 13.8 2.2 11.3 4.7 8.8 2.5 6.6 4.2 4.9 5.7 5.6 8.9 2.4 8.1 0.9z"/></svg>
+            <span data-idle="Pin to board" data-done="Pinned · reset">Pin to board</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="studio-grid">
+        <div class="paper-sheet" id="paper-sheet" data-active-ref="fig1">
+          <div class="paper-meta mono"><span>sparse-routing-2026.pdf</span><span>p. 3 / 14</span></div>
+          <div class="paper-h">3. Sparse MoE Routing Under Long Contexts</div>
+          <p class="paper-p">
+            Rather than activating every feed-forward expert at each token step, our router dispatches tokens dynamically across a compact subset
+            <button type="button" class="xref-chip" data-ref="cite12">[12]</button>.
+            Measured layer throughput improves steadily across batch sizes, as summarized in
+            <button type="button" class="xref-chip is-active" data-ref="fig1">Fig. 1</button>.
+          </p>
+
+          <div class="paper-region" data-region="fig1">
+            <div class="region-hd mono"><span>Fig. 1 — Layer throughput by routing policy</span><span>tok/s</span></div>
+            <div class="mini-bars" aria-hidden="true">
+              <div class="mb-row"><span>Dense</span><i style="--w:34%"></i><b class="mono">190</b></div>
+              <div class="mb-row"><span>MoE</span><i style="--w:64%" class="is-red"></i><b class="mono">360</b></div>
+              <div class="mb-row"><span>Attn</span><i style="--w:22%"></i><b class="mono">120</b></div>
+            </div>
+          </div>
+
+          <p class="paper-p paper-p-sm">
+            Load-balancing penalties keep expert utilization even during attention shifts
+            <button type="button" class="xref-chip" data-ref="eq2">Eq. (2)</button>:
+          </p>
+
+          <div class="paper-region paper-eq" data-region="eq2">
+            <span class="eq-tex">L(θ) = − ∑ log p<sub>θ</sub>(y<sub>t</sub> | y<sub>&lt;t</sub>, x) + α · B(r)</span>
+            <span class="eq-no mono">(2)</span>
+          </div>
+
+          <div class="paper-region paper-cite" data-region="cite12">
+            <span class="mono cite-no">[12]</span>
+            <span>Sparse MoE routing and attention allocation for sustained long-context throughput.</span>
+          </div>
+
+          <div class="paper-status mono" id="studio-status" aria-live="polite">
+            <i class="st-dot"></i><span>Fig. 1 highlighted · click any reference chip to inspect</span>
+          </div>
+        </div>
+
+        <div class="wb-lane board-bg" id="studio-wb-lane">
+          <div class="wb-lane-hd mono"><span>Whiteboard lane</span><span class="wb-count" id="wb-pin-count">0 pinned</span></div>
+
+          <button type="button" class="side-note" id="side-note-link">
+            <span class="sn-hd mono"><i class="sn-pin"></i>[p.3] Side-linked note</span>
+            <p>Check the Sparse MoE vs Dense throughput gap before our design review.</p>
+            <span class="sn-jump mono">Jump to Fig. 1 ↵</span>
+          </button>
+
+          <div class="pin-slot" id="pin-slot" aria-live="polite">
+            <div class="pin-empty mono">Click “Pin to board” to extract this excerpt</div>
+            <article class="pinned-card" aria-hidden="true">
+              <div class="pc-top mono"><span class="pc-badge">Pinned · p. 3</span><span>Sparse MoE</span></div>
+              <p class="pc-quote">“Dynamic routing raises throughput while keeping attention utilization balanced.”</p>
+              <div class="pc-foot mono"><span>Linked: Fig. 1 · [12]</span><span class="pc-ok">Saved on board</span></div>
+            </article>
+          </div>
+        </div>
+      </div>
+        </div>
       </div>
     </div>
   </div>
@@ -175,7 +280,7 @@
 <section class="sec away-sec" id="away">
   <div class="wrap">
     <div class="sec-head" data-reveal>
-      <p class="kicker ch-kicker mono">04 / Away from the window</p>
+      <p class="kicker ch-kicker mono">Away from the window</p>
       <h2 class="display"><span>Switch apps, lock the screen.</span><em>It keeps listening.</em></h2>
       <p class="lede">Share your screen or open the slides, and the board stays a glance away. On a computer it keeps the system awake while it listens, and only then.</p>
     </div>
@@ -233,7 +338,7 @@
 <section class="sec privacy local" id="local">
   <div class="wrap">
     <div class="loc-head" data-reveal>
-      <div><p class="kicker ch-kicker mono">05 / Privacy</p><h2 class="display"><span>Your meeting</span><em>stays in the room.</em></h2></div>
+      <div><p class="kicker ch-kicker mono">Privacy</p><h2 class="display"><span>Your meeting</span><em>stays in the room.</em></h2></div>
       <p>Speech recognition and the board model run on your own computer.</p>
     </div>
     <div class="loc-grid" data-reveal>
@@ -242,7 +347,188 @@
       <div><span class="sq"><svg class="ic"><use href="#i-mic"/></svg></span><h3>Audio never leaves your computer</h3><p>Speech is recognised on the machine in front of you. Nothing is recorded to a server.</p></div>
       <div><span class="sq"><svg class="ic"><use href="#i-offline"/></svg></span><h3>Works offline</h3><p>Once the voice packs and the board model have downloaded, it runs without the internet.</p></div>
     </div>
+
+    <!-- ———————— interactive On-Device vs BYOK pipeline telemetry card ———————— -->
+    <div class="pipe-card" id="pipe-card" data-mode="local" data-reveal>
+      <div class="pipe-head">
+        <div class="pipe-title">
+          <span class="kicker mono">On-Device Engine</span>
+          <h3>Trace where every byte goes.</h3>
+        </div>
+        <div class="pipe-toggle-wrap">
+          <div class="pipe-toggle mono" role="group" aria-label="Inference mode">
+            <button type="button" data-pipe-btn="local" aria-pressed="true">On-Device Engine</button>
+            <button type="button" data-pipe-btn="byok" aria-pressed="false">Custom API (BYOK)</button>
+          </div>
+          <span class="pipe-badge mono" id="pipe-badge" role="status" aria-live="polite"><i class="pb-dot"></i><span>0 B uploaded</span></span>
+        </div>
+      </div>
+
+      <ol class="pipe-flow" aria-label="Audio to whiteboard pipeline">
+        <li class="pf-node">
+          <b>Mic / System Audio</b>
+          <small>Local capture ring buffer</small>
+        </li>
+        <li class="pf-arrow" aria-hidden="true">→</li>
+        <li class="pf-node">
+          <b>On-Device Speech</b>
+          <small>Local speech recognition</small>
+        </li>
+        <li class="pf-arrow" aria-hidden="true" id="pf-edge-label">→</li>
+        <li class="pf-node pf-model" id="pf-model-node">
+          <b id="pf-model-title">On-Device Board Engine</b>
+          <small id="pf-model-sub">Metal / GPU / CPU · local</small>
+        </li>
+        <li class="pf-arrow" aria-hidden="true">→</li>
+        <li class="pf-node">
+          <b>Live Canvas</b>
+          <small>Native stroke compositor</small>
+        </li>
+      </ol>
+
+      <div class="pipe-metrics mono">
+        <div><span>Audio uploaded</span><b id="pm-audio">0 B</b></div>
+        <div><span>Outbound path</span><b id="pm-path">None (loopback only)</b></div>
+        <div><span>Board output</span><b id="pm-guard">Structured board engine</b></div>
+        <div><span>Payload type</span><b id="pm-payload">In-memory only</b></div>
+      </div>
+    </div>
+
     <p class="loc-foot">The local model is the default. Want a bigger one? Connect OpenAI, Anthropic, Google Gemini, Mistral, xAI, Groq, OpenRouter, DeepSeek or any OpenAI-compatible endpoint in Settings. Only if you set it up, and it gets text, never audio, sent only to the provider you chose.</p>
+  </div>
+</section>
+
+<!-- ———————— sticky scrollytelling: how a turn becomes ink ———————— -->
+<section class="sec scrolly-sec" id="anatomy">
+  <div class="wrap">
+    <div class="scrolly-head" data-reveal>
+      <p class="kicker ch-kicker mono">How a turn becomes ink</p>
+      <h3>From spoken sentence to drawn board.</h3>
+      <p class="lede">Every finalized utterance moves through four local stages—clean enough to audit, fast enough to keep pace with a live room.</p>
+    </div>
+
+    <div class="scrolly-grid" id="scrolly-turn" data-step="0">
+      <div class="scrolly-beats" role="tablist" aria-label="How a turn becomes ink steps">
+        <button type="button" class="s-beat is-active" data-step-btn="0" role="tab" aria-selected="true">
+          <span class="sb-idx mono">Spoken turn</span>
+          <h4>Raw speech, fillers and all</h4>
+          <p>“uh, actually route login through the API gateway first, then auth service…” Captured from your mic or system audio—never sent to a cloud bot.</p>
+          <span class="sb-meta mono">16 kHz PCM · ring buffer</span>
+        </button>
+
+        <button type="button" class="s-beat" data-step-btn="1" role="tab" aria-selected="false">
+          <span class="sb-idx mono">Speech cleanup</span>
+          <h4>Echoes, stutters &amp; backchannels stripped</h4>
+          <p>On-device speech recognition transcribes locally. Echo deduplication merges overlapping turns, and filler nods skip board wakeup altogether.</p>
+          <span class="sb-meta mono">Local speech · zero-wakeup skip</span>
+        </button>
+
+        <button type="button" class="s-beat" data-step-btn="2" role="tab" aria-selected="false">
+          <span class="sb-idx mono">Board update</span>
+          <h4>Structured local graph ops</h4>
+          <p>Instead of free-form prose, the structured board engine emits strict typed operations—deleting the stale edge and inserting the gateway hop.</p>
+          <span class="sb-meta mono">Low latency · precise pointing</span>
+        </button>
+
+        <button type="button" class="s-beat" data-step-btn="3" role="tab" aria-selected="false">
+          <span class="sb-idx mono">Live canvas</span>
+          <h4>Native stroke with source lineage</h4>
+          <p>The canvas updates immediately with the stale edge struck out in ink, linked back to the speaking turn and any referenced page.</p>
+          <span class="sb-meta mono">0 B uploaded · [p.3] linked</span>
+        </button>
+      </div>
+
+      <div class="scrolly-stage-col">
+        <div class="scrolly-stage" aria-live="polite">
+          <div class="st-chrome mono">
+            <span>Turn preview</span>
+            <span class="st-step-ind" id="st-step-ind">1 / 4</span>
+          </div>
+
+          <div class="st-viewport">
+            <!-- Panel 0: Waveform + raw speech -->
+            <div class="st-panel is-active" data-step-panel="0">
+              <div class="st-label mono">RAW AUDIO FRAME · 00:42.3</div>
+              <svg class="st-wave" viewBox="0 0 360 72" aria-hidden="true">
+                <g fill="none" stroke-linecap="round" stroke-width="2.6">
+                  <path stroke="#b9b0a7" d="M10 36v-4M20 36v-10M30 36v-6M40 36v-2M50 36v-16M60 36v-22"/>
+                  <path stroke="#dc4420" d="M72 36v-12M82 36v-26M92 36v-18M102 36v-28M112 36v-14M122 36v-24M132 36v-30M142 36v-18M152 36v-22M162 36v-12"/>
+                  <path stroke="#181818" d="M174 36v-20M184 36v-29M194 36v-16M204 36v-26M214 36v-12M224 36v-24M234 36v-18M244 36v-28M254 36v-14M264 36v-20"/>
+                  <path stroke="#b9b0a7" d="M276 36v-10M286 36v-6M296 36v-12M306 36v-4M316 36v-8M326 36v-3M336 36v-5M346 36v-2"/>
+                  <path stroke="#b9b0a7" d="M10 36v4M20 36v10M30 36v6M40 36v2M50 36v16M60 36v22"/>
+                  <path stroke="#dc4420" d="M72 36v12M82 36v26M92 36v18M102 36v28M112 36v14M122 36v24M132 36v30M142 36v18M152 36v22M162 36v12"/>
+                  <path stroke="#181818" d="M174 36v20M184 36v29M194 36v16M204 36v26M214 36v12M224 36v24M234 36v18M244 36v28M254 36v14M264 36v20"/>
+                  <path stroke="#b9b0a7" d="M276 36v10M286 36v6M296 36v12M306 36v4M316 36v8M326 36v3M336 36v5M346 36v2"/>
+                </g>
+              </svg>
+              <blockquote class="st-raw">
+                <mark class="is-filler">uh,</mark> actually <mark class="is-filler">like</mark> route login through the <b>API gateway</b> first, <mark class="is-filler">yeah</mark> then auth service…
+              </blockquote>
+              <div class="st-foot mono"><span>Mic + system audio</span><span>Local capture</span></div>
+            </div>
+
+            <!-- Panel 1: Clean transcript -->
+            <div class="st-panel" data-step-panel="1" aria-hidden="true">
+              <div class="st-label mono">CLEANED TRANSCRIPT · ON-DEVICE SPEECH</div>
+              <div class="st-clean-list">
+                <div class="st-tok-row is-skip"><span class="mono">SKIP</span><s>“uh, yeah, mm-hmm”</s><small class="mono">backchannel</small></div>
+                <div class="st-tok-row is-skip"><span class="mono">DEDUP</span><s>“route login… route login”</s><small class="mono">echo span</small></div>
+                <div class="st-tok-row is-keep"><span class="mono">TURN</span><b>“Actually route login through the API gateway first, then auth service.”</b></div>
+              </div>
+              <div class="st-foot mono"><span>0 remote calls</span><span>Wakeup gated</span></div>
+            </div>
+
+            <!-- Panel 2: Charcoal board diff ops -->
+            <div class="st-panel st-panel-dark" data-step-panel="2" aria-hidden="true">
+              <div class="st-label mono">STRUCTURED BOARD OPS · ON-DEVICE</div>
+              <pre class="st-ops mono"><code><span class="op-del">X</span>  n2 <span class="op-dim">-&gt;</span> n3              <span class="op-com">// drop direct login edge</span>
+<span class="op-add">E</span>  n2 <span class="op-dim">-&gt;</span> <span class="op-str">“API gateway”</span>   <span class="op-com">// insert hop</span>
+<span class="op-add">E</span>  <span class="op-str">“API gateway”</span> <span class="op-dim">-&gt;</span> n3   <span class="op-com">// reconnect auth</span></code></pre>
+              <div class="st-kv mono">
+                <div><span>Audio sent</span><b>0 B</b></div>
+                <div><span>Mode</span><b>Local</b></div>
+                <div><span>Output</span><b>Typed diff</b></div>
+              </div>
+            </div>
+
+            <!-- Panel 3: Live SVG board update -->
+            <div class="st-panel st-panel-board" data-step-panel="3" aria-hidden="true">
+              <div class="st-label mono">LIVE CANVAS · REVISION #14</div>
+              <svg class="st-graph" viewBox="0 0 380 156" role="img" aria-label="Whiteboard graph showing App to API gateway to Auth with the old direct edge crossed out">
+                <!-- Old direct edge struck out -->
+                <path d="M96 62 C156 16, 224 16, 284 62" fill="none" stroke="#b9b0a7" stroke-width="1.6" stroke-dasharray="5 5"/>
+                <path d="M182 32 L198 46 M198 32 L182 46" stroke="#8a8279" stroke-width="2" stroke-linecap="round"/>
+                <text x="190" y="20" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#8a8279">X n2 -&gt; n3</text>
+                <!-- New routed edges -->
+                <path d="M96 86 L132 86" fill="none" stroke="#dc4420" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M126 81 L133 86 L126 91" fill="none" stroke="#dc4420" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M248 86 L284 86" fill="none" stroke="#dc4420" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M278 81 L285 86 L278 91" fill="none" stroke="#dc4420" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <!-- Nodes -->
+                <rect x="20" y="64" width="76" height="44" rx="6" fill="#fff" stroke="#181818" stroke-width="1.6"/>
+                <text x="58" y="90" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="13" font-weight="600" fill="#181818">App</text>
+                <rect x="136" y="60" width="108" height="52" rx="6" fill="#fdf1ec" stroke="#dc4420" stroke-width="2"/>
+                <text x="190" y="84" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="12.5" font-weight="600" fill="#b53716">API gateway</text>
+                <text x="190" y="100" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#b53716">NEW · REV 14</text>
+                <rect x="288" y="64" width="72" height="44" rx="6" fill="#fff" stroke="#181818" stroke-width="1.6"/>
+                <text x="324" y="90" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="13" font-weight="600" fill="#181818">Auth</text>
+                <!-- Citation chip -->
+                <rect x="136" y="126" width="108" height="22" rx="11" fill="#181818"/>
+                <text x="190" y="140.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#f5f3ee">Turn #14 · [p.3]</text>
+              </svg>
+              <div class="st-foot mono"><span>0 B uploaded</span><span>Source linked</span></div>
+            </div>
+          </div>
+
+          <div class="st-rail" aria-hidden="true">
+            <i class="is-active" data-step-dot="0"></i>
+            <i data-step-dot="1"></i>
+            <i data-step-dot="2"></i>
+            <i data-step-dot="3"></i>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -259,7 +545,7 @@
       <span class="eco-tile"><svg class="ic"><use href="#i-ui-broadcast"/></svg></span>
     </div>
     <div class="sec-head center" data-reveal>
-      <p class="kicker ch-kicker mono">06 / Works with</p>
+      <p class="kicker ch-kicker mono">Works with</p>
       <h2 class="display"><span>Works with the tools</span><em>you already meet in.</em></h2>
       <p class="lede">No bot plugins, no IT approvals. Alcyo listens through your computer’s audio, plugs into optional AI providers, and exports everywhere.</p>
     </div>
@@ -271,22 +557,22 @@
     </div>
     <div class="eco-grid" data-reveal>
       <article class="eco-card" data-cat="calls">
-        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5 21 7.5v9l-5-3"/></svg></span><span class="eco-tag mono">Call</span></div>
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5 21 7.5v9l-5-3"/></svg></span><span class="eco-tag mono">SYSTEM AUDIO</span></div>
         <h3>Zoom &amp; Google Meet</h3>
         <p>Captures your system audio directly while you share the screen—no bot joins the participant list.</p>
       </article>
       <article class="eco-card" data-cat="calls">
-        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" opacity=".0"/><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></span><span class="eco-tag mono">Call</span></div>
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" opacity=".0"/><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></span><span class="eco-tag mono">SYSTEM AUDIO</span></div>
         <h3>Microsoft Teams &amp; Slack</h3>
         <p>Works with enterprise calls and quick Huddles right out of the box, with zero admin approval.</p>
       </article>
       <article class="eco-card" data-cat="calls">
-        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/></svg></span><span class="eco-tag mono">Call</span></div>
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/></svg></span><span class="eco-tag mono">SYSTEM AUDIO</span></div>
         <h3>FaceTime &amp; Discord</h3>
         <p>Lightweight local listening for quick 1-on-1s, study groups, and engineering voice channels.</p>
       </article>
       <article class="eco-card" data-cat="calls">
-        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h17M3.5 15h17M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/></svg></span><span class="eco-tag mono">Call</span></div>
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h17M3.5 15h17M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/></svg></span><span class="eco-tag mono">SYSTEM AUDIO</span></div>
         <h3>Tencent Meeting &amp; Feishu</h3>
         <p>Handles Mandarin, Cantonese, and English terms mixed in the same sentence, on your own device.</p>
       </article>
@@ -311,22 +597,22 @@
         <p>Plug in Mistral, xAI, Groq, OpenRouter, or any local OpenAI-compatible endpoint you already run.</p>
       </article>
       <article class="eco-card" data-cat="io">
-        <div class="eco-top"><span class="eco-ic is-green"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span><span class="eco-tag mono">Import</span></div>
+        <div class="eco-top"><span class="eco-ic is-green"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span><span class="eco-tag mono">DOCUMENTS</span></div>
         <h3>PDF &amp; arXiv papers</h3>
         <p>Drop papers, links, or screenshots onto the board, circle tables into cards, and annotate beside the page.</p>
       </article>
       <article class="eco-card" data-cat="io">
-        <div class="eco-top"><span class="eco-ic is-green"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15V9l3 3 3-3v6M17 9v6m-2-2 2 2 2-2"/></svg></span><span class="eco-tag mono">Export</span></div>
+        <div class="eco-top"><span class="eco-ic is-green"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15V9l3 3 3-3v6M17 9v6m-2-2 2 2 2-2"/></svg></span><span class="eco-tag mono">EXPORTS</span></div>
         <h3>Markdown, Notion &amp; Obsidian</h3>
         <p>Export clean, structured outlines with owners and to-dos ready to paste into your team’s docs.</p>
       </article>
       <article class="eco-card" data-cat="io">
-        <div class="eco-top"><span class="eco-ic is-green"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10 9 5 3-5 3z"/></svg></span><span class="eco-tag mono">Export</span></div>
+        <div class="eco-top"><span class="eco-ic is-green"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10 9 5 3-5 3z"/></svg></span><span class="eco-tag mono">EXPORTS</span></div>
         <h3>MP4, WebM &amp; GIF</h3>
         <p>Render synced replay videos with sound that redraw the board stroke by stroke for teammates who missed it.</p>
       </article>
       <article class="eco-card" data-cat="io">
-        <div class="eco-top"><span class="eco-ic is-green"><svg class="ic"><use href="#i-ui-broadcast"/></svg></span><span class="eco-tag mono">Share</span></div>
+        <div class="eco-top"><span class="eco-ic is-green"><svg class="ic"><use href="#i-ui-broadcast"/></svg></span><span class="eco-tag mono">LOCAL NETWORK</span></div>
         <h3>PNG, SVG &amp; LAN share</h3>
         <p>Save crisp vector diagrams, or share a live read-only board link inside your local Wi-Fi with an access code.</p>
       </article>
@@ -338,7 +624,7 @@
 <section class="sec teaser" id="compare">
   <div class="wrap">
     <div class="sec-head" data-reveal>
-      <p class="kicker ch-kicker mono">07 / Compare</p>
+      <p class="kicker ch-kicker mono">Compare</p>
       <h2 class="display"><span>Most meeting AI writes notes after the call.</span><em>Alcyo draws during it.</em></h2>
     </div>
     <div class="teaser-grid" data-reveal>
@@ -377,8 +663,8 @@
           <picture class="shot-dark" aria-hidden="true"><source srcset="{{ root }}media/ipad-dark.avif" type="image/avif"><img src="{{ root }}media/ipad-dark.webp" width="1000" height="695" alt="Alcyo on iPad in dark chalkboard mode" loading="lazy" decoding="async"></picture>
         </div>
         <div class="ipad-mode" role="group" aria-label="Board appearance">
-          <button type="button" data-mode="light" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Whiteboard</button>
-          <button type="button" data-mode="dark" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.8 9.8A5 5 0 0 1 6.2 3.2a5.2 5.2 0 1 0 6.6 6.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Chalkboard</button>
+          <button type="button" data-mode="light" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Light · Whiteboard</button>
+          <button type="button" data-mode="dark" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.8 9.8A5 5 0 0 1 6.2 3.2a5.2 5.2 0 1 0 6.6 6.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Dark · Chalkboard</button>
         </div>
       </div>
       <div class="ipad-text">
@@ -392,11 +678,11 @@
   </div>
 </section>
 
-<!-- ———————— download: the visitor's system first (crates/site/src/lib.rs), then what the first start fetches ———————— -->
+<!-- ———————— download: the visitor's system first, then what the first start fetches ———————— -->
 <section class="sec download" id="download">
   <div class="wrap">
     <div class="sec-head center" data-reveal>
-      <p class="kicker ch-kicker mono">08 / Download</p>
+      <p class="kicker ch-kicker mono">Download</p>
       <h2 class="display"><span>Download Alcyo.</span><em>Free to download.</em></h2>
     </div>
     <div class="dl-body">
@@ -426,14 +712,6 @@
         </div>
       </div>
       <div class="dl-req mono" data-reveal><span>Release <b>v{{ version }}</b></span><span>.dmg (signed) · .zip · .tar.gz</span><span>8 GB+ RAM recommended</span><a href="{{ root }}guide/">Read the guide →</a></div>
-      <div class="honest" data-reveal>
-        <div class="honest-hd"><h3>Free to download. Know what stays where.</h3></div>
-        <div class="honest-grid">
-          <div><h4>Free to download &amp; use</h4><p>This version of Alcyo has no subscription and no sign-in. Local recording, transcription, speaker separation, live board drawing and exports run without cloud fees.</p></div>
-          <div><h4>Remote AI? Bring your own key.</h4><p>The local {{ board-model }} board model is the default. If you connect OpenAI, Anthropic, Gemini, DeepSeek or another endpoint in Settings, usage is billed directly by that provider.</p></div>
-          <div><h4>What is shared with AI?</h4><p>By default, nothing leaves your machine. When you opt into a remote model, only transcript lines, speaker names and board text go straight to your chosen provider—never audio.</p></div>
-        </div>
-      </div>
       <p class="dl-ipad" data-reveal><svg class="ic"><use href="#i-ipad"/></svg>{{ ipad-line }} <a href="#ipad">See the iPad version</a></p>
     </div>
   </div>
