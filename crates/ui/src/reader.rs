@@ -1,5 +1,6 @@
-//! Zathura-inspired Document & Paper Reader state, layout geometry, multi-page full-text search,
-//! outline/reference extraction, jump history, and Vim-style keyboard navigation.
+//! Alcyo Paper Studio & Document Reader state, layout geometry, multi-page full-text search,
+//! figure/table/equation gallery, reading progress, digest export, outline/reference extraction,
+//! jump history, and keyboard-first navigation.
 //!
 //! Kept free of GPUI rendering so every behavior is exhaustively unit-testable on any host.
 
@@ -58,7 +59,7 @@ impl FitMode {
     }
 }
 
-/// Page reading tint (`i`) inspired by Zathura's recolor mode for comfortable long reading sessions.
+/// Page reading tint (`i`) for comfortable long reading sessions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PaperTint {
     #[default]
@@ -93,7 +94,7 @@ pub enum Align {
     Bottom,
 }
 
-/// Active inline Zathura bottom command bar mode.
+/// Active inline bottom command bar mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CmdMode {
     Search,
@@ -105,12 +106,173 @@ pub enum CmdMode {
 pub enum DrawerTab {
     #[default]
     Outline,
+    Visuals,
     Pages,
     Refs,
     Matches,
 }
 
-/// Actions emitted by the Zathura keyboard state machine.
+/// Visual/structured block kind surfaced in the Paper Studio gallery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VisualKind {
+    Figure,
+    Table,
+    Equation,
+}
+
+impl VisualKind {
+    pub fn badge(self) -> &'static str {
+        match self {
+            Self::Figure => "Fig",
+            Self::Table => "Tab",
+            Self::Equation => "Eq",
+        }
+    }
+}
+
+/// One figure, table, or equation region on a document page that can be jumped to or pinned as a card.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DocVisualItem {
+    pub kind: VisualKind,
+    pub doc_page: usize,
+    pub board_idx: usize,
+    pub node_id: String,
+    pub label: String,
+    pub rect: [f32; 4],
+}
+
+fn classify_visual_region(node: &alcyo_board::graph::NodeData) -> Option<VisualKind> {
+    if let Some(role) = node.extra.get("role").and_then(|v| v.as_str()) {
+        return match role {
+            "figure" => Some(VisualKind::Figure),
+            "table" => Some(VisualKind::Table),
+            "equation" => Some(VisualKind::Equation),
+            _ => None,
+        };
+    }
+    let lbl = node.label.trim();
+    let lower = lbl.to_lowercase();
+    if lower.starts_with("figure") || lower.starts_with("fig.") || lower.starts_with("fig ") || lbl.starts_with('图') {
+        return Some(VisualKind::Figure);
+    }
+    if lower.starts_with("table") || lower.starts_with("tab.") || lower.starts_with("tab ") || lbl.starts_with('表') {
+        return Some(VisualKind::Table);
+    }
+    let eq_num = lbl.ends_with(')')
+        && lbl
+            .rfind('(')
+            .is_some_and(|i| {
+                let inner = &lbl[i + 1..lbl.len() - 1];
+                !inner.is_empty() && inner.len() <= 5 && inner.chars().all(|c| c.is_ascii_digit() || c == '.')
+            });
+    if eq_num && lbl.contains('=') && lbl.chars().count() <= 120 {
+        return Some(VisualKind::Equation);
+    }
+    None
+}
+
+/// Extract Figures, Tables, and Equations across a document's pages (prefers `extra["role"]`,
+/// falls back to caption/equation heuristics for previously imported PDFs).
+pub fn extract_visuals(boards: &[Graph], doc_pages: &[usize]) -> Vec<DocVisualItem> {
+    let mut out = Vec::new();
+    for (doc_page, &board_idx) in doc_pages.iter().enumerate() {
+        let Some(graph) = boards.get(board_idx) else { continue };
+        for node in &graph.nodes {
+            if node.kind != Kind::Region {
+                continue;
+            }
+            let Some(kind) = classify_visual_region(node) else { continue };
+            let Some(at) = node.extra.get("at") else { continue };
+            let (Some(x), Some(y), Some(w), Some(h)) = (
+                at.get("x").and_then(|v| v.as_f64()),
+                at.get("y").and_then(|v| v.as_f64()),
+                at.get("w").and_then(|v| v.as_f64()),
+                at.get("h").and_then(|v| v.as_f64()),
+            ) else {
+                continue;
+            };
+            if w <= 0.0 || h <= 0.0 {
+                continue;
+            }
+            out.push(DocVisualItem {
+                kind,
+                doc_page,
+                board_idx,
+                node_id: node.id.clone(),
+                label: node.label.clone(),
+                rect: [x as f32, y as f32, w as f32, h as f32],
+            });
+        }
+    }
+    out
+}
+
+/// Build a compact side-linked note prefill referencing a region (`[p.N] 「excerpt」 `).
+pub fn format_discuss_prefill(doc_page_1based: usize, region_text: &str) -> String {
+    let compact: String = region_text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let compact = compact.replace(['「', '」'], "");
+    if compact.is_empty() {
+        return format!("[p.{doc_page_1based}] ");
+    }
+    let truncated = if compact.chars().count() > 48 {
+        format!("{}…", compact.chars().take(48).collect::<String>())
+    } else {
+        compact
+    };
+    format!("[p.{doc_page_1based}] 「{truncated}」 ")
+}
+
+/// Export a clean Markdown reading digest combining outline, marked passages, clips, and `[p.N]` notes.
+pub fn format_reading_digest(doc_name: &str, boards: &[Graph], doc_pages: &[usize], notes: &[(usize, String)]) -> String {
+    let mut out = vec![format!("# {doc_name}")];
+    let outline = extract_outline(boards, doc_pages);
+    if !outline.is_empty() {
+        out.push(String::new());
+        out.push("## Outline".to_string());
+        for item in outline.iter().take(40) {
+            let indent = "  ".repeat(usize::from(item.level.min(4)));
+            out.push(format!("{indent}- {} (p.{})", item.title, item.doc_page + 1));
+        }
+    }
+    let mut marked_lines = Vec::new();
+    let mut clip_lines = Vec::new();
+    for (doc_page, &board_idx) in doc_pages.iter().enumerate() {
+        let Some(graph) = boards.get(board_idx) else { continue };
+        for node in &graph.nodes {
+            match node.kind {
+                Kind::Region if !node.marks.is_empty() => {
+                    let marks = node.marks.join(", ");
+                    marked_lines.push(format!("- [p.{}] ({marks}) {}", doc_page + 1, node.label));
+                }
+                Kind::Clip => {
+                    let text = node.extra.get("text").and_then(|v| v.as_str()).unwrap_or(&node.label);
+                    clip_lines.push(format!("- [p.{}] {}", doc_page + 1, text.split_whitespace().collect::<Vec<_>>().join(" ")));
+                }
+                _ => {}
+            }
+        }
+    }
+    if !marked_lines.is_empty() {
+        out.push(String::new());
+        out.push("## Highlights".to_string());
+        out.extend(marked_lines);
+    }
+    if !clip_lines.is_empty() {
+        out.push(String::new());
+        out.push("## Clipped Cards".to_string());
+        out.extend(clip_lines);
+    }
+    if !notes.is_empty() {
+        out.push(String::new());
+        out.push("## Notes".to_string());
+        for (page, text) in notes {
+            out.push(format!("- [p.{page}] {text}"));
+        }
+    }
+    out.join("\n")
+}
+
+/// Actions emitted by the Paper Studio keyboard state machine.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ReaderAction {
     Scroll { dx: f32, dy: f32 },
@@ -140,7 +302,7 @@ pub enum ReaderAction {
     Escape,
 }
 
-/// Two-key (`gg`) and numeric count prefix (`12G`, `5j`) state machine for Zathura navigation.
+/// Two-key (`gg`) and numeric count prefix (`12G`, `5j`) state machine for keyboard-first navigation.
 #[derive(Clone, Debug, Default)]
 pub struct ReaderKeys {
     pending_count: Option<u32>,
@@ -970,7 +1132,7 @@ fn same_view(a: Option<ReaderView>, b: Option<ReaderView>) -> bool {
     }
 }
 
-/// Complete live state of the Zathura-inspired Document & Paper Reader.
+/// Complete live state of the Alcyo Paper Studio & Document Reader.
 #[derive(Clone, Debug, Default)]
 pub struct ReaderState {
     pub doc_id: Option<String>,
@@ -985,6 +1147,8 @@ pub struct ReaderState {
     pub jumps: JumpStack,
     pub keys: ReaderKeys,
     pub cite_open: bool,
+    pub visited_pages: HashSet<usize>,
+    pub annotated_only: bool,
 }
 
 impl ReaderState {
@@ -1001,9 +1165,22 @@ impl ReaderState {
         self.jumps = JumpStack::default();
         self.keys.clear();
         self.cite_open = false;
+        self.visited_pages.clear();
+        self.annotated_only = false;
         if doc_id.is_none() {
             self.drawer_open = false;
         }
+    }
+
+    /// Record a document page board index as visited during this reading session.
+    pub fn mark_visited(&mut self, board_idx: usize) {
+        self.visited_pages.insert(board_idx);
+    }
+
+    /// Return `(visited_pages_in_doc, total_doc_pages)`.
+    pub fn progress(&self, doc_pages: &[usize]) -> (usize, usize) {
+        let seen = doc_pages.iter().filter(|idx| self.visited_pages.contains(idx)).count();
+        (seen, doc_pages.len())
     }
 
     /// Re-run search across the active document and select the first hit (preferring hits on `cur_doc_page` or later).
@@ -1077,7 +1254,7 @@ mod tests {
     }
 
     #[test]
-    fn zathura_key_chords_and_counts() {
+    fn reader_key_chords_and_counts() {
         let mut rk = ReaderKeys::default();
         assert_eq!(rk.handle_key("g", false, false, false, false), None);
         assert_eq!(rk.status().as_deref(), Some("g"));
@@ -1263,5 +1440,57 @@ mod tests {
         assert_eq!(parse_page_note_ref("No page tag [p.4]"), None);
         assert_eq!(parse_page_note_ref("plain text"), None);
         assert_ne!(DrawerTab::Matches, DrawerTab::Outline);
+    }
+
+    #[test]
+    fn paper_studio_visuals_progress_discuss_and_digest() {
+        let mut fig = region_node("r1", "Architecture diagram", None, [10, 20, 200, 120], None);
+        fig.extra.insert("role".into(), json!("figure"));
+        fig.marks.push("星标".into());
+        let tbl = region_node("r2", "Table 1: Main results", None, [10, 160, 240, 100], None);
+        let eq = region_node("r3", "L = L_ce + 0.1 * L_kl (2)", None, [20, 280, 200, 28], None);
+        let mut p1 = doc_page(1, vec![fig, tbl, eq]);
+        p1.extra.insert("bookmarks".into(), json!([["1 Introduction", 1, 0]]));
+        let clip_node = alcyo_board::graph::Ordered::new(alcyo_board::graph::NodeData {
+            id: "c1".into(),
+            label: "Table 1".into(),
+            aliases: vec![],
+            kind: Kind::Clip,
+            parent: None,
+            group: None,
+            marks: vec![],
+            icon: None,
+            ink: "ink".into(),
+            extra: [("text".into(), json!("Baseline 72.1 vs Ours 78.4"))].into_iter().collect(),
+        });
+        p1.nodes.push(clip_node);
+        let p2 = doc_page(2, vec![]);
+        let boards = [p1, p2];
+
+        let visuals = extract_visuals(&boards, &[0, 1]);
+        assert_eq!(visuals.len(), 3);
+        assert_eq!(visuals[0].kind, VisualKind::Figure);
+        assert_eq!(visuals[1].kind, VisualKind::Table);
+        assert_eq!(visuals[2].kind, VisualKind::Equation);
+
+        let mut rs = ReaderState::default();
+        rs.sync_doc(Some("doc1"));
+        rs.mark_visited(0);
+        assert_eq!(rs.progress(&[0, 1]), (1, 2));
+        rs.sync_doc(Some("doc2"));
+        assert_eq!(rs.progress(&[0, 1]), (0, 2));
+
+        let prefill = format_discuss_prefill(3, "  Table 1:  Ablation 「delta」 +1.4%  ");
+        assert_eq!(prefill, "[p.3] 「Table 1: Ablation delta +1.4%」 ");
+
+        let digest = format_reading_digest("Sparse MoE", &boards, &[0, 1], &[(1, "Strong routing gain".into())]);
+        assert!(digest.contains("# Sparse MoE"));
+        assert!(digest.contains("## Outline"));
+        assert!(digest.contains("## Highlights"));
+        assert!(digest.contains("Architecture diagram"));
+        assert!(digest.contains("## Clipped Cards"));
+        assert!(digest.contains("Baseline 72.1 vs Ours 78.4"));
+        assert!(digest.contains("## Notes"));
+        assert!(digest.contains("[p.1] Strong routing gain"));
     }
 }

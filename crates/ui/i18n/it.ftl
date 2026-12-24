@@ -1405,7 +1405,7 @@ ppl-role-note = Ruolo o nota
 ppl-search = Cerca persone
 ppl-stay-computer-short = Le impronte vocali restano su questo computer · { $kb } KB
 
-# Zathura-inspired document reader
+# Alcyo Paper Studio
 reader-outline = Indice
 reader-pages = Pagine
 reader-refs = Riferimenti
@@ -1956,3 +1956,11 @@ scene-kind-compare = Confronto baseline
 scene-kind-limits = Dubbi e limiti
 scene-kind-finding = Risultati chiave
 scene-kind-next = Prossimi passi
+
+reader-visuals = Figure
+reader-no-visuals = Nessuna figura, tabella o equazione
+reader-pin-card = Fissa
+reader-annotated-only = Solo annotate
+reader-discuss = Discuti
+reader-copy-digest = Copia note
+reader-digest-copied = Note di lettura copiate

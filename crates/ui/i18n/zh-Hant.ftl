@@ -1314,7 +1314,7 @@ ppl-role-note = 角色或備註
 ppl-search = 搜尋人員
 ppl-stay-computer-short = 聲紋只存在本機 · { $kb } KB
 
-# Zathura-inspired document reader
+# Alcyo Paper Studio
 reader-outline = 目錄
 reader-pages = 頁面
 reader-refs = 參考文獻
@@ -1747,3 +1747,11 @@ scene-kind-compare = 基線對比
 scene-kind-limits = 疑問與局限
 scene-kind-finding = 核心結論
 scene-kind-next = 下一步
+
+reader-visuals = 圖表
+reader-no-visuals = 未偵測到圖表或公式
+reader-pin-card = 裁卡
+reader-annotated-only = 僅批註
+reader-discuss = 討論
+reader-copy-digest = 複製筆記
+reader-digest-copied = 已複製論文筆記

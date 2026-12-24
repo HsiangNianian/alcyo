@@ -1281,7 +1281,7 @@ ppl-role-note = 役割またはメモ
 ppl-search = 人物を検索
 ppl-stay-computer-short = 声紋はこのコンピューターにのみ保存 · { $kb } KB
 
-# Zathura-inspired document reader
+# Alcyo Paper Studio
 reader-outline = 目次
 reader-pages = ページ
 reader-refs = 参考文献
@@ -1743,3 +1743,11 @@ scene-kind-compare = ベースライン比較
 scene-kind-limits = 疑問と限界
 scene-kind-finding = 核心の結論
 scene-kind-next = 次のステップ
+
+reader-visuals = 図表
+reader-no-visuals = 図・表・数式が見つかりません
+reader-pin-card = 切抜
+reader-annotated-only = 注釈のみ
+reader-discuss = 議論
+reader-copy-digest = 要約をコピー
+reader-digest-copied = 読書メモをコピーしました

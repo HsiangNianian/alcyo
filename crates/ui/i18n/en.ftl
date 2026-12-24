@@ -1880,7 +1880,7 @@ model-facts-page = Model page
 model-facts-converted = Converted file’s page
 model-facts-converted-terms = The conversion’s page states { $terms }, for the conversion only.
 
-# Zathura-inspired document reader
+# Alcyo Paper Studio
 reader-outline = Outline
 reader-pages = Pages
 reader-refs = References
@@ -1940,3 +1940,11 @@ scene-kind-compare = Baseline comparison
 scene-kind-limits = Questions & limits
 scene-kind-finding = Core findings
 scene-kind-next = Next steps
+
+reader-visuals = Visuals
+reader-no-visuals = No figures, tables or equations found
+reader-pin-card = Pin
+reader-annotated-only = Annotated only
+reader-discuss = Discuss
+reader-copy-digest = Copy digest
+reader-digest-copied = Reading digest copied

@@ -322,7 +322,15 @@ pub fn import_pdf(bytes: &[u8], library: &Path, english: bool, cancel: &AtomicBo
         let rgb: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
         let mut jpeg = vec![];
         JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY).encode(&rgb, pw as u32, ph as u32, image::ExtendedColorType::Rgb8).context("encoding the page")?;
-        let plain: Vec<Area> = areas.into_iter().map(|a| a.area).collect();
+        let plain: Vec<Area> = areas
+            .into_iter()
+            .map(|mut a| {
+                if matches!(a.kind, BlockKind::Figure | BlockKind::Table | BlockKind::Equation | BlockKind::Heading) {
+                    a.area.role = Some(a.kind.name().to_string());
+                }
+                a.area
+            })
+            .collect();
         pages.push(NewPage { graph: page_graph(WIDTH, height, Some(number as u32), &plain), jpeg });
     }
     if cancel.load(Ordering::Relaxed) {

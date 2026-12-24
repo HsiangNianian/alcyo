@@ -1281,7 +1281,7 @@ ppl-role-note = 역할 또는 메모
 ppl-search = 사람 검색
 ppl-stay-computer-short = 성문은 이 컴퓨터에만 저장 · { $kb }KB
 
-# Zathura-inspired document reader
+# Alcyo Paper Studio
 reader-outline = 목차
 reader-pages = 페이지
 reader-refs = 참고문헌
@@ -1743,3 +1743,11 @@ scene-kind-compare = 베이스라인 비교
 scene-kind-limits = 의문 및 한계
 scene-kind-finding = 핵심 결론
 scene-kind-next = 다음 단계
+
+reader-visuals = 도표
+reader-no-visuals = 그림, 표 또는 수식이 없습니다
+reader-pin-card = 카드
+reader-annotated-only = 주석만
+reader-discuss = 토론
+reader-copy-digest = 노트 복사
+reader-digest-copied = 논문 노트를 복사했습니다

@@ -270,6 +270,7 @@ pub fn analyze_page(pieces: &[TextPiece], width: f64, height: f64, state: &mut P
                     w: corners.iter().map(|c| c[0]).fold(f64::NEG_INFINITY, f64::max) - x,
                     h: corners.iter().map(|c| c[1]).fold(f64::NEG_INFINITY, f64::max) - y,
                     rows,
+                    role: None,
                 },
             });
         }
@@ -392,7 +393,7 @@ fn analyze_horizontal(pieces: &[&TextPiece], width: f64, height: f64, state: &mu
         .map(|(_, b)| PaperArea {
             kind: b.kind,
             // A figure's text is scattered, so it is marked as a whole.
-            area: Area { text: b.text, name: b.name, x: b.x, y: b.y, w: b.w, h: b.h, rows: (b.kind != BlockKind::Figure && b.kind != BlockKind::Table).then_some(b.rows) },
+            area: Area { text: b.text, name: b.name, x: b.x, y: b.y, w: b.w, h: b.h, rows: (b.kind != BlockKind::Figure && b.kind != BlockKind::Table).then_some(b.rows), role: None },
         })
         .collect();
     PageAnalysis { areas, headings, columns: if g.is_none() { 1 } else { 2 } }
@@ -716,6 +717,7 @@ fn vertical_text<'a>(pieces: &[&'a TextPiece]) -> (Vec<Area>, Vec<&'a TextPiece>
             w: glyphs.iter().map(|i| at(i).x + at(i).w).fold(f64::NEG_INFINITY, f64::max) - x,
             h: glyphs.iter().map(|i| at(i).y + at(i).h).fold(f64::NEG_INFINITY, f64::max) - y,
             rows: Some(glyphs.iter().map(|i| RegionRow { y: js_round(at(i).y), h: js_round(at(i).h), segs: vec![Seg { t: at(i).text.trim().to_string(), x: tenth(at(i).x), w: tenth(at(i).w) }], angle: None }).collect()),
+            role: None,
         });
     }
     let rest = pieces.iter().enumerate().filter(|(i, _)| !used.contains(i)).map(|(_, p)| *p).collect();
