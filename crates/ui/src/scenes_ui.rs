@@ -54,6 +54,7 @@ pub(super) fn kinds(scene: Scene) -> &'static [(&'static str, &'static str)] {
         Scene::Engineering => &[("flow", "scene-kind-flow"), ("group", "scene-kind-options"), ("circle", "scene-kind-chosen"), ("strike", "scene-kind-dropped"), ("q", "scene-kind-open"), ("formula", "scene-kind-complexity"), ("todo", "scene-kind-todo")],
         Scene::Team => &[("person", "scene-kind-people"), ("date", "scene-kind-owners"), ("arrow", "scene-kind-dependencies"), ("hlq", "scene-kind-blockers"), ("star", "scene-kind-decisions")],
         Scene::Research => &[("flow", "scene-kind-method"), ("formula", "scene-kind-formula"), ("group", "scene-kind-compare"), ("q", "scene-kind-limits"), ("star", "scene-kind-finding"), ("todo", "scene-kind-next")],
+        Scene::Product => &[("flow", "scene-kind-journey"), ("group", "scene-kind-options"), ("star", "scene-kind-p0"), ("strike", "scene-kind-dropped"), ("q", "scene-kind-open"), ("todo", "scene-kind-launch")],
         Scene::General => &[],
     }
 }

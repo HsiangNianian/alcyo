@@ -2932,6 +2932,8 @@ struct ImportPreview {
     details: Vec<String>,
     /// What the file is good for in the meeting, shown before choosing where it goes.
     ready: String,
+    /// True when the imported PDF/arXiv document was detected as a research paper.
+    paper: bool,
 }
 
 enum ImportUpdate {
@@ -4400,7 +4402,7 @@ fn read_image(path: &std::path::Path, binaries: &std::path::Path, model: &std::p
     let read = imported.read;
     let note = if imported.capped { crate::note!("note-imported-image-capped", name = name, read = read) } else { crate::note!("note-imported-image", name = name, read = read) };
     let ready = if read > 0 { ta!("import-image-ready", name = name.clone()) } else { ta!("import-image-no-text", name = name.clone()) };
-    Ok(ImportPreview { name, pages: vec![imported.page], title: None, note, details, ready })
+    Ok(ImportPreview { name, pages: vec![imported.page], title: None, note, details, ready, paper: false })
 }
 
 /// Download if need be, read the file, and word what happened.
@@ -4463,7 +4465,7 @@ fn read_import(source: ImportSource, vision: Option<Vision>, library: &std::path
     // What was left out is shown when choosing where the file goes; the transcript keeps what came in.
     let note = crate::note!("note-imported-pdf", name = name, pages = imported.total, boards = boards);
     let ready = if imported.paper { ta!("import-paper-ready", name = name.clone()) } else { ta!("import-pages-ready", name = name.clone()) };
-    Ok(ImportPreview { name, pages: imported.pages, title: imported.title, note, details, ready })
+    Ok(ImportPreview { name, pages: imported.pages, title: imported.title, note, details, ready, paper: imported.paper })
 }
 
 /// A meeting's title as it is shown. One no one has named is kept as `UNTITLED`, in English: the file keeps that
@@ -9314,14 +9316,18 @@ impl Workbench {
             }
         }
         // Only now are the pages chosen taken out of the preview: moved, not copied.
-        let ImportPreview { name: file, pages: all, title, note, .. } = preview;
-        let preview = ImportPreview { name: file, pages: take_pages(all, &picked), title, note: note_with_boards(&note, picked.len()), details: vec![], ready: String::new() };
+        let ImportPreview { name: file, pages: all, title, note, paper, .. } = preview;
+        let preview = ImportPreview { name: file, pages: take_pages(all, &picked), title, note: note_with_boards(&note, picked.len()), details: vec![], ready: String::new(), paper };
         self.clear_import_pages = true;
         let mut live = keep;
         if fresh {
             if let Some(title) = &preview.title {
                 live.set_title(title);
             }
+        }
+        let auto_research = preview.paper && live.scene().is_none();
+        if auto_research {
+            live.set_scene(Some(alcyo_agent::scene::Scene::Research.id()));
         }
         // Into a board with something on it, the document goes as its own pages, with a card for it here
         // showing its first page, which opens them.
@@ -9348,6 +9354,9 @@ impl Workbench {
         } else {
             self.live = live;
             self.reshow();
+        }
+        if auto_research {
+            self.refresh_people();
         }
         // Arriving on the new pages, the way back is to the board the card was left on.
         self.trail = carded.then(|| (from, doc.clone()));

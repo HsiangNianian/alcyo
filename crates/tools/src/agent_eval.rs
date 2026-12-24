@@ -753,10 +753,12 @@ mod tests {
                 ("c@eng".into(), Some(Scene::Engineering)),
                 ("c@team".into(), Some(Scene::Team)),
                 ("c@paper".into(), Some(Scene::Research)),
+                ("c@prod".into(), Some(Scene::Product)),
                 ("c@edu".into(), Some(Scene::Education)),
                 ("c@eng".into(), Some(Scene::Engineering)),
                 ("c@team".into(), Some(Scene::Team)),
                 ("c@paper".into(), Some(Scene::Research)),
+                ("c@prod".into(), Some(Scene::Product)),
             ]
         );
         let own = with_scenes(vec![edu.clone(), plain.clone()], Some("own"), false).unwrap();
