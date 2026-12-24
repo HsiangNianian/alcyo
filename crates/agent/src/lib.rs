@@ -1558,20 +1558,29 @@ pub fn propose_with(provider: &Provider, graph: &Graph, recent: &[Utterance], ne
     }
     let parts = if provider.short_reply() && next.pointing.is_empty() { pieces(&next.text) } else { vec![next.text.clone()] };
     if parts.len() == 1 {
-        return propose_once(provider, graph, recent, next, guidance, hint, glossary, references, 8);
+        let ops = if provider.short_reply() && next.pointing.is_empty() && units(&next.text) <= 18.0 { 5 } else { 8 };
+        return propose_once(provider, graph, recent, next, guidance, hint, glossary, references, ops);
     }
     let (mut board, mut heard) = (graph.clone(), recent.to_vec());
     let mut whole = Reply::default();
-    for (i, text) in parts.into_iter().enumerate() {
-        let piece = Utterance { speaker: next.speaker.clone(), text, pointing: vec![] };
+    let mut hint_left = hint;
+    let mut ran = false;
+    for text in parts {
+        let piece = Utterance { speaker: next.speaker.clone(), text: text.clone(), pointing: vec![] };
+        if turns::nothing_to_draw(&text) {
+            heard.push(piece);
+            continue;
+        }
+        ran = true;
         let context = &heard[heard.len().saturating_sub(CONTEXT_LINES)..];
-        let reply = propose_once(provider, &board, context, &piece, guidance, if i == 0 { hint } else { None }, glossary, references, 8)?;
+        let reply = propose_once(provider, &board, context, &piece, guidance, hint_left.take(), glossary, references, 8)?;
         board.apply(&parse_ops(&reply.ops));
-        if !reply.ops.trim().is_empty() {
+        let ops_trimmed = reply.ops.trim();
+        if !ops_trimmed.is_empty() && ops_trimmed != "-" {
             if !whole.ops.is_empty() {
                 whole.ops.push('\n');
             }
-            whole.ops.push_str(reply.ops.trim());
+            whole.ops.push_str(ops_trimmed);
         }
         whole.ms += reply.ms;
         whole.tokens_in += reply.tokens_in;
@@ -1583,6 +1592,9 @@ pub fn propose_with(provider: &Provider, graph: &Graph, recent: &[Utterance], ne
         whole.prompt_ms = addf(whole.prompt_ms, reply.prompt_ms);
         whole.predicted_ms = addf(whole.predicted_ms, reply.predicted_ms);
         heard.push(piece);
+    }
+    if whole.ops.is_empty() && ran {
+        whole.ops = "-".to_string();
     }
     Ok(whole)
 }
@@ -4319,6 +4331,30 @@ mod tests {
         for s in ["好好复习第三章", "OK, ship v1.0.8 tomorrow", "对的方案是方案B", "张伟负责接口"] {
             assert!(!backchannel(s), "must not drop content line {s:?}");
         }
+    }
+
+    #[test]
+    fn propose_with_skips_backchannel_pieces_and_cleanly_joins_ops() {
+        let calls = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen = calls.clone();
+        let scripted = Provider::Scripted(Arc::new(move |prompt| {
+            seen.lock().unwrap().push(prompt.to_string());
+            if prompt.rsplit("新的一句：").next().is_some_and(|s| s.contains("先忽略这一句")) {
+                Ok("-".into())
+            } else {
+                Ok("T 「发布」".into())
+            }
+        }));
+        let next = Utterance {
+            speaker: Some("A".into()),
+            text: "嗯嗯嗯。我们先忽略这一句专门用来超过分片长度阈值的背景说明内容。接下来正式讨论下周的版本发布计划。".into(),
+            pointing: vec![],
+        };
+        let reply = propose_with(&scripted, &Graph::default(), &[], &next, Guidance::default(), None, &sound::Glossary::default(), &[]).unwrap();
+        let recorded = calls.lock().unwrap();
+        assert_eq!(recorded.len(), 2, "filler piece must be skipped cleanly: {recorded:?}");
+        assert!(recorded.iter().all(|p| !p.contains("新的一句：A：嗯嗯嗯。")), "filler piece must not wake model");
+        assert_eq!(reply.ops, "T 「发布」", "no stray `-` lines in joined ops");
     }
 
     #[test]
