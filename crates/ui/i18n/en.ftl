@@ -1976,3 +1976,4 @@ reader-no-notes = No highlights, clips or notes yet
 reader-study-marks = Marks
 reader-study-clips = Clips
 reader-study-notes = Notes
+reader-copy-ref = Copy

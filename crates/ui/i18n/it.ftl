@@ -1943,6 +1943,7 @@ reader-no-notes = Nessun segno, ritaglio o nota ancora
 reader-study-marks = Segni
 reader-study-clips = Ritagli
 reader-study-notes = Note
+reader-copy-ref = Copia
 
 scene-paper = Ricerca
 scene-paper-name = Ricerca e articoli

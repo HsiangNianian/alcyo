@@ -1732,6 +1732,7 @@ reader-no-notes = 暂无标注、摘录或页码笔记
 reader-study-marks = 标注
 reader-study-clips = 摘录
 reader-study-notes = 笔记
+reader-copy-ref = 复制
 
 scene-paper = 论文科研
 scene-paper-name = 论文精读与科研

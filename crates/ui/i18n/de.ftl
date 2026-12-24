@@ -1939,6 +1939,7 @@ reader-no-notes = Noch keine Markierungen, Ausschnitte oder Notizen
 reader-study-marks = Mark.
 reader-study-clips = Karten
 reader-study-notes = Notizen
+reader-copy-ref = Kop.
 
 scene-paper = Forschung
 scene-paper-name = Forschung & Paper

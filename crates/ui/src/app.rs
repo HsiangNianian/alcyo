@@ -9120,15 +9120,76 @@ impl Workbench {
                         .flex_col()
                         .gap_1()
                         .p_2()
-                        .children(refs.into_iter().map(|r| {
+                        .children(refs.into_iter().enumerate().map(|(i, r)| {
+                            let usages = crate::reader::find_ref_usages(r.number, &boards, &pages);
+                            let usage_count = usages.len();
+                            let ref_num = r.number;
+                            let copy_str = format!("[{}] {}", r.number, r.text);
+                            let display_str = copy_str.clone();
                             div()
+                                .id(("reader-ref-row", i))
                                 .p(px(6.))
                                 .rounded(px(2.))
                                 .border_b_1()
                                 .border_color(rgb(pal().line))
+                                .flex()
+                                .items_start()
+                                .justify_between()
+                                .gap(px(6.))
                                 .text_meta()
                                 .text_color(rgb(pal().muted))
-                                .child(format!("[{}] {}", r.number, r.text))
+                                .when(usage_count > 0, |d| d.cursor_pointer().hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text))))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(2.))
+                                        .child(display_str)
+                                        .when(usage_count > 0, |d| {
+                                            d.child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().accent)).child(format!("×{usage_count}")))
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .id(("reader-ref-copy", i))
+                                        .flex_none()
+                                        .cursor_pointer()
+                                        .px(px(5.))
+                                        .py(px(1.))
+                                        .rounded(px(3.))
+                                        .bg(rgb(pal().paper))
+                                        .border_1()
+                                        .border_color(rgb(pal().line))
+                                        .text_meta()
+                                        .text_color(rgb(pal().muted))
+                                        .hover(|d| d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong)))
+                                        .child(t("reader-copy-ref"))
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copy_str.clone()));
+                                            this.notice = Some(t("reader-copied").into());
+                                            cx.notify();
+                                        })),
+                                )
+                                .when(usage_count > 0, |d| {
+                                    d.on_click(cx.listener(move |this, _, _, cx| {
+                                        let next_idx = match this.reader.ref_usage_cursor {
+                                            Some((n, cur)) if n == ref_num => (cur + 1) % usages.len(),
+                                            _ => 0,
+                                        };
+                                        this.reader.ref_usage_cursor = Some((ref_num, next_idx));
+                                        let u = &usages[next_idx];
+                                        this.reader_jump_to(u.board_idx, None, true, cx);
+                                        if let Some(rect) = u.rect {
+                                            this.reader_center_rect(rect, cx);
+                                        }
+                                        this.ink.borrow_mut().selected = Some(u.node_id.clone());
+                                        this.notice = Some(format!("[{ref_num}] {}/{} · p.{}", next_idx + 1, usages.len(), u.doc_page + 1).into());
+                                        cx.notify();
+                                    }))
+                                })
                         }))
                         .into_any_element()
                 }
@@ -9277,15 +9338,27 @@ impl Workbench {
                 .flex_col()
                 .gap_1()
                 .children(cites.into_iter().enumerate().map(|(i, c)| match c {
-                    crate::reader::CrossRef::Citation { number, text } => div()
-                        .p(px(6.))
-                        .rounded(px(2.))
-                        .bg(rgb(pal().paper))
-                        .text_meta()
-                        .text_color(rgb(pal().text))
-                        .child(format!("[{number}] {text}"))
-                        .into_any_element(),
-                    crate::reader::CrossRef::Target { label, doc_page, board_idx, .. } => div()
+                    crate::reader::CrossRef::Citation { number, text } => {
+                        let copy_str = format!("[{number}] {text}");
+                        let display = copy_str.clone();
+                        div()
+                            .id(("reader-xcite", i))
+                            .cursor_pointer()
+                            .p(px(6.))
+                            .rounded(px(2.))
+                            .bg(rgb(pal().paper))
+                            .hover(|d| d.bg(rgb(pal().hover)))
+                            .text_meta()
+                            .text_color(rgb(pal().text))
+                            .child(display)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copy_str.clone()));
+                                this.notice = Some(t("reader-copied").into());
+                                cx.notify();
+                            }))
+                            .into_any_element()
+                    }
+                    crate::reader::CrossRef::Target { label, doc_page, board_idx, node_id, rect } => div()
                         .id(("reader-xref", i))
                         .cursor_pointer()
                         .p(px(6.))
@@ -9298,6 +9371,11 @@ impl Workbench {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.reader.cite_open = false;
                             this.reader_jump_to(board_idx, None, true, cx);
+                            if let Some(r) = rect {
+                                this.reader_center_rect(r, cx);
+                            }
+                            this.ink.borrow_mut().selected = Some(node_id.clone());
+                            cx.notify();
                         }))
                         .into_any_element(),
                 }))
