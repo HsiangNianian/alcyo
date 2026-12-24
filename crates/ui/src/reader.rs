@@ -1100,11 +1100,68 @@ pub fn extract_references(boards: &[Graph], doc_pages: &[usize]) -> Vec<RefEntry
     out
 }
 
-/// A resolved citation or figure/table cross-reference inside a selected region.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A resolved citation or figure/table/equation cross-reference inside a selected region.
+#[derive(Clone, Debug, PartialEq)]
 pub enum CrossRef {
     Citation { number: u32, text: String },
-    Target { label: String, doc_page: usize, board_idx: usize, node_id: String },
+    Target { label: String, doc_page: usize, board_idx: usize, node_id: String, rect: Option<[f32; 4]> },
+}
+
+/// One in-body passage that cites a numbered bibliography entry (`[N]`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RefUsage {
+    pub doc_page: usize,
+    pub board_idx: usize,
+    pub node_id: String,
+    pub rect: Option<[f32; 4]>,
+    pub snippet: String,
+}
+
+fn node_at_rect(node: &alcyo_board::graph::NodeData) -> Option<[f32; 4]> {
+    let at = node.extra.get("at")?;
+    let (x, y, w, h) = (
+        at.get("x")?.as_f64()? as f32,
+        at.get("y")?.as_f64()? as f32,
+        at.get("w")?.as_f64()? as f32,
+        at.get("h")?.as_f64()? as f32,
+    );
+    (w > 0.0 && h > 0.0).then_some([x, y, w, h])
+}
+
+/// Find every in-body `Kind::Region` that cites bibliography entry `ref_num` (skips bibliography self-entries).
+pub fn find_ref_usages(ref_num: u32, boards: &[Graph], doc_pages: &[usize]) -> Vec<RefUsage> {
+    let self_prefix = format!("[{ref_num}]");
+    let mut out = Vec::new();
+    for (doc_page, &board_idx) in doc_pages.iter().enumerate() {
+        let Some(graph) = boards.get(board_idx) else { continue };
+        for node in &graph.nodes {
+            if node.kind != Kind::Region {
+                continue;
+            }
+            let text = node.extra.get("text").and_then(|v| v.as_str()).unwrap_or(&node.label);
+            let trimmed = text.trim_start();
+            if trimmed.starts_with(&self_prefix) {
+                continue;
+            }
+            if !bracket_citations(trimmed).contains(&ref_num) {
+                continue;
+            }
+            let compact: String = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
+            let snippet = if compact.chars().count() > 72 {
+                format!("{}…", compact.chars().take(72).collect::<String>())
+            } else {
+                compact
+            };
+            out.push(RefUsage {
+                doc_page,
+                board_idx,
+                node_id: node.id.clone(),
+                rect: node_at_rect(node),
+                snippet,
+            });
+        }
+    }
+    out
 }
 
 /// Extract bracketed citation group contents like `"12"`, `"1, 3"`, `"2-4"`.
@@ -1137,24 +1194,29 @@ fn bracket_citations(text: &str) -> Vec<u32> {
     nums
 }
 
-/// Extract `(is_table, number_str)` mentions like `Figure 3`, `Fig. 2`, `Table 1`, `图 3`, `表 1`.
-fn figure_table_mentions(text: &str) -> Vec<(bool, String)> {
-    const PREFIXES: &[(&str, bool, bool)] = &[
-        ("figure", false, true),
-        ("fig.", false, true),
-        ("fig", false, true),
-        ("table", true, true),
-        ("tab.", true, true),
-        ("tab", true, true),
-        ("图", false, false),
-        ("表", true, false),
+/// Extract `(VisualKind, number_str)` mentions like `Figure 3`, `Fig. 2`, `Table 1`, `Eq. (3)`, `图 3`, `表 1`, `公式 2`.
+fn cross_ref_mentions(text: &str) -> Vec<(VisualKind, String)> {
+    const PREFIXES: &[(&str, VisualKind, bool)] = &[
+        ("figure", VisualKind::Figure, true),
+        ("fig.", VisualKind::Figure, true),
+        ("fig", VisualKind::Figure, true),
+        ("table", VisualKind::Table, true),
+        ("tab.", VisualKind::Table, true),
+        ("tab", VisualKind::Table, true),
+        ("equation", VisualKind::Equation, true),
+        ("eq.", VisualKind::Equation, true),
+        ("eq", VisualKind::Equation, true),
+        ("图", VisualKind::Figure, false),
+        ("表", VisualKind::Table, false),
+        ("公式", VisualKind::Equation, false),
+        ("式", VisualKind::Equation, false),
     ];
     let mut out = Vec::new();
     let bytes = text.as_bytes();
     for (idx, _) in text.char_indices() {
         let slice = &text[idx..];
         let lower = slice.to_lowercase();
-        for &(pat, is_table, ascii_word) in PREFIXES {
+        for &(pat, kind, ascii_word) in PREFIXES {
             if !lower.starts_with(pat) {
                 continue;
             }
@@ -1162,12 +1224,16 @@ fn figure_table_mentions(text: &str) -> Vec<(bool, String)> {
                 continue;
             }
             let after = &slice[pat.len()..];
-            if ascii_word && !after.starts_with(char::is_whitespace) && !pat.ends_with('.') {
+            if ascii_word && !after.starts_with(char::is_whitespace) && !pat.ends_with('.') && !after.starts_with('(') {
                 continue;
             }
-            let digits: String = after.trim_start().chars().take_while(|c| c.is_ascii_digit()).collect();
+            let mut rest = after.trim_start();
+            if kind == VisualKind::Equation {
+                rest = rest.strip_prefix('(').or_else(|| rest.strip_prefix('（')).unwrap_or(rest).trim_start();
+            }
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
             if !digits.is_empty() && digits.len() <= 3 {
-                out.push((is_table, digits));
+                out.push((kind, digits));
                 break;
             }
         }
@@ -1175,7 +1241,8 @@ fn figure_table_mentions(text: &str) -> Vec<(bool, String)> {
     out
 }
 
-/// Parse numeric citations (`[12]`, `[1, 3]`, `[2-4]`) and figure/table mentions (`Figure 3`, `Fig. 2`, `Table 1`, `图 3`, `表 1`).
+/// Parse numeric citations (`[12]`, `[1, 3]`, `[2-4]`) and figure/table/equation mentions
+/// (`Figure 3`, `Fig. 2`, `Table 1`, `Eq. (2)`, `图 3`, `表 1`, `公式 2`).
 pub fn find_citations(text: &str, refs: &[RefEntry], boards: &[Graph], doc_pages: &[usize]) -> Vec<CrossRef> {
     let mut out = Vec::new();
     let mut seen_refs = HashSet::new();
@@ -1188,11 +1255,13 @@ pub fn find_citations(text: &str, refs: &[RefEntry], boards: &[Graph], doc_pages
     }
 
     let mut seen_targets = HashSet::new();
-    for (is_table, num) in figure_table_mentions(text) {
-        let key = (is_table, num.clone());
+    for (kind, num) in cross_ref_mentions(text) {
+        let key = (kind.badge(), num.clone());
         if !seen_targets.insert(key) {
             continue;
         }
+        let eq_paren = format!("({num})");
+        let eq_paren_fw = format!("（{num}）");
         let found = doc_pages.iter().enumerate().find_map(|(doc_page, &board_idx)| {
             let graph = boards.get(board_idx)?;
             graph.nodes.iter().find(|n| {
@@ -1200,15 +1269,22 @@ pub fn find_citations(text: &str, refs: &[RefEntry], boards: &[Graph], doc_pages
                     return false;
                 }
                 let lbl = n.label.trim().to_lowercase();
-                if is_table {
-                    (lbl.starts_with("table") || lbl.starts_with("tab.") || lbl.starts_with('表')) && contains_word_num(&lbl, &num)
-                } else {
-                    (lbl.starts_with("figure") || lbl.starts_with("fig.") || lbl.starts_with("fig ") || lbl.starts_with('图')) && contains_word_num(&lbl, &num)
+                match kind {
+                    VisualKind::Table => {
+                        (lbl.starts_with("table") || lbl.starts_with("tab.") || lbl.starts_with('表')) && contains_word_num(&lbl, &num)
+                    }
+                    VisualKind::Figure => {
+                        (lbl.starts_with("figure") || lbl.starts_with("fig.") || lbl.starts_with("fig ") || lbl.starts_with('图')) && contains_word_num(&lbl, &num)
+                    }
+                    VisualKind::Equation => {
+                        classify_visual_region(n) == Some(VisualKind::Equation)
+                            && (lbl.contains(&eq_paren) || lbl.contains(&eq_paren_fw) || contains_word_num(&lbl, &num))
+                    }
                 }
-            }).map(|n| (doc_page, board_idx, n.id.clone(), n.label.clone()))
+            }).map(|n| (doc_page, board_idx, n.id.clone(), n.label.clone(), node_at_rect(n)))
         });
-        if let Some((doc_page, board_idx, node_id, label)) = found {
-            out.push(CrossRef::Target { label, doc_page, board_idx, node_id });
+        if let Some((doc_page, board_idx, node_id, label, rect)) = found {
+            out.push(CrossRef::Target { label, doc_page, board_idx, node_id, rect });
         }
     }
     out
@@ -1304,6 +1380,7 @@ pub struct ReaderState {
     pub annotated_only: bool,
     pub visual_filter: Option<VisualKind>,
     pub study_filter: Option<StudyKind>,
+    pub ref_usage_cursor: Option<(u32, usize)>,
 }
 
 impl ReaderState {
@@ -1324,6 +1401,7 @@ impl ReaderState {
         self.annotated_only = false;
         self.visual_filter = None;
         self.study_filter = None;
+        self.ref_usage_cursor = None;
         if doc_id.is_none() {
             self.drawer_open = false;
         }
@@ -1728,5 +1806,38 @@ mod tests {
         rs.study_filter = Some(StudyKind::Note);
         rs.sync_doc(Some("b"));
         assert_eq!(rs.study_filter, None);
+    }
+
+    #[test]
+    fn equation_cross_refs_rects_and_reverse_citation_usages() {
+        let mut p1 = doc_page(1, vec![
+            region_node("b1", "Intro", Some("As shown in [2], [1, 3] and Eq. (2) (公式 2), see [12] too."), [20, 40, 300, 30], None),
+            region_node("eq2", "L = L_ce + 0.1 * L_kl (2)", None, [20, 120, 260, 32], None),
+            region_node("ref2", "[2] Devlin et al. BERT.", None, [20, 400, 280, 24], None),
+        ]);
+        p1.extra.insert("references".into(), json!([[1, "Ref 1"], [2, "Devlin et al."], [3, "Ref 3"]]));
+        let p2 = doc_page(2, vec![
+            region_node("b2", "Ablation", Some("Following [1-3] and Equation 2 we drop KL."), [20, 50, 300, 30], None),
+        ]);
+        let boards = [p1, p2];
+        let refs = extract_references(&boards, &[0, 1]);
+
+        let cites = find_citations("Compare Eq. (2) and 公式 2 with [2].", &refs, &boards, &[0, 1]);
+        assert!(cites.iter().any(|c| matches!(c, CrossRef::Citation { number: 2, .. })));
+        assert!(cites.iter().any(|c| matches!(c, CrossRef::Target { doc_page: 0, node_id, rect: Some(r), .. } if node_id == "eq2" && r[1] == 120.0)));
+        assert_eq!(cites.iter().filter(|c| matches!(c, CrossRef::Target { .. })).count(), 1, "dedups Eq. (2) and 公式 2");
+
+        let usages = find_ref_usages(2, &boards, &[0, 1]);
+        assert_eq!(usages.len(), 2, "must find [2] and [1-3] while skipping bibliography self-entry and [12]");
+        assert_eq!(usages[0].node_id, "b1");
+        assert_eq!(usages[0].rect, Some([20.0, 40.0, 300.0, 30.0]));
+        assert_eq!(usages[1].node_id, "b2");
+        assert_eq!(usages[1].doc_page, 1);
+
+        let mut rs = ReaderState::default();
+        rs.sync_doc(Some("a"));
+        rs.ref_usage_cursor = Some((2, 1));
+        rs.sync_doc(Some("b"));
+        assert_eq!(rs.ref_usage_cursor, None);
     }
 }

@@ -1987,6 +1987,7 @@ reader-no-notes = Пока нет пометок, карточек и замет
 reader-study-marks = Пометки
 reader-study-clips = Карточки
 reader-study-notes = Заметки
+reader-copy-ref = Коп.
 
 scene-paper = Наука
 scene-paper-name = Статьи и исследования

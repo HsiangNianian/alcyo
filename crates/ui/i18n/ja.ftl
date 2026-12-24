@@ -1730,6 +1730,7 @@ reader-no-notes = ハイライト・切抜・メモはまだありません
 reader-study-marks = 印
 reader-study-clips = 切抜
 reader-study-notes = メモ
+reader-copy-ref = コピー
 
 scene-paper = 論文・研究
 scene-paper-name = 論文精読・研究議論

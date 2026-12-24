@@ -1730,6 +1730,7 @@ reader-no-notes = 아직 표시, 발췌 또는 메모가 없습니다
 reader-study-marks = 표시
 reader-study-clips = 발췌
 reader-study-notes = 메모
+reader-copy-ref = 복사
 
 scene-paper = 논문·연구
 scene-paper-name = 논문 읽기 및 연구

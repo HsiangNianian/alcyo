@@ -1946,6 +1946,7 @@ reader-no-notes = Aucune marque, capture ni note pour le moment
 reader-study-marks = Marques
 reader-study-clips = Cartes
 reader-study-notes = Notes
+reader-copy-ref = Copier
 
 scene-paper = Recherche
 scene-paper-name = Recherche et articles

@@ -1942,6 +1942,7 @@ reader-no-notes = Ainda sem marcas, recortes ou notas
 reader-study-marks = Marcas
 reader-study-clips = Recortes
 reader-study-notes = Notas
+reader-copy-ref = Copiar
 
 scene-paper = Pesquisa
 scene-paper-name = Pesquisa e artigos
