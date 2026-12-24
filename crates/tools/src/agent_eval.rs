@@ -747,7 +747,18 @@ mod tests {
         let plain = case(json!([{ "text": "b" }]));
         let wrong = with_scenes(vec![edu.clone(), plain.clone()], None, true).unwrap();
         let ids: Vec<(String, Option<Scene>)> = wrong.iter().map(|c| (c.id.clone(), c.drawn_in)).collect();
-        assert_eq!(ids, [("c@eng".into(), Some(Scene::Engineering)), ("c@team".into(), Some(Scene::Team)), ("c@edu".into(), Some(Scene::Education)), ("c@eng".into(), Some(Scene::Engineering)), ("c@team".into(), Some(Scene::Team))]);
+        assert_eq!(
+            ids,
+            [
+                ("c@eng".into(), Some(Scene::Engineering)),
+                ("c@team".into(), Some(Scene::Team)),
+                ("c@paper".into(), Some(Scene::Research)),
+                ("c@edu".into(), Some(Scene::Education)),
+                ("c@eng".into(), Some(Scene::Engineering)),
+                ("c@team".into(), Some(Scene::Team)),
+                ("c@paper".into(), Some(Scene::Research)),
+            ]
+        );
         let own = with_scenes(vec![edu.clone(), plain.clone()], Some("own"), false).unwrap();
         assert_eq!(own.iter().map(|c| c.drawn_in).collect::<Vec<_>>(), [Some(Scene::Education), None]);
         assert!(with_scenes(vec![plain.clone()], None, false).unwrap()[0].drawn_in.is_none(), "no pack unless asked");

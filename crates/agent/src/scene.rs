@@ -32,13 +32,14 @@ pub enum Scene {
     Education,
     Engineering,
     Team,
+    Research,
 }
 
 impl Scene {
     /// In the order they are offered.
-    pub const ALL: [Scene; 4] = [Scene::General, Scene::Education, Scene::Engineering, Scene::Team];
+    pub const ALL: [Scene; 5] = [Scene::General, Scene::Education, Scene::Engineering, Scene::Team, Scene::Research];
     /// The ones with a pack.
-    pub const PACKS: [Scene; 3] = [Scene::Education, Scene::Engineering, Scene::Team];
+    pub const PACKS: [Scene; 4] = [Scene::Education, Scene::Engineering, Scene::Team, Scene::Research];
 
     /// As a meeting file and the settings keep it.
     pub fn id(self) -> &'static str {
@@ -47,6 +48,7 @@ impl Scene {
             Self::Education => "edu",
             Self::Engineering => "eng",
             Self::Team => "team",
+            Self::Research => "paper",
         }
     }
 
@@ -71,6 +73,7 @@ impl Scene {
             Self::Education => Some(&all[0]),
             Self::Engineering => Some(&all[1]),
             Self::Team => Some(&all[2]),
+            Self::Research => Some(&all[3]),
         }
     }
 }
@@ -198,11 +201,16 @@ pub struct PackTerm {
     pub own: bool,
 }
 
-fn packs() -> &'static [Pack; 3] {
-    static PACKS: OnceLock<[Pack; 3]> = OnceLock::new();
+fn packs() -> &'static [Pack; 4] {
+    static PACKS: OnceLock<[Pack; 4]> = OnceLock::new();
     PACKS.get_or_init(|| {
         let read = |text: &str| serde_json::from_str::<Pack>(text).expect("a scene pack in the repository reads");
-        [read(include_str!("../scenes/edu.json")), read(include_str!("../scenes/eng.json")), read(include_str!("../scenes/team.json"))]
+        [
+            read(include_str!("../scenes/edu.json")),
+            read(include_str!("../scenes/eng.json")),
+            read(include_str!("../scenes/team.json")),
+            read(include_str!("../scenes/paper.json")),
+        ]
     })
 }
 
@@ -504,6 +512,7 @@ mod tests {
         assert_eq!(roles(Scene::Engineering), [Role::Decision, Role::Open, Role::Action]);
         assert_eq!(roles(Scene::Team), [Role::Decision, Role::Blocker, Role::Milestone]);
         assert_eq!(roles(Scene::Education), [Role::Key, Role::Question, Role::Action, Role::Followup]);
+        assert_eq!(roles(Scene::Research), [Role::Key, Role::Open, Role::Action]);
         for s in Scene::ALL {
             for english in [false, true] {
                 let titles: Vec<&str> = s.strip().iter().map(|c| c.title(english)).collect();
