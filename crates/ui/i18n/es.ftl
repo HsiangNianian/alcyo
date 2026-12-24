@@ -1937,6 +1937,8 @@ reader-sc-drawer = Índice y referencias
 reader-matches = Coinc.
 reader-copied = Selección copiada
 reader-sc-tools = Recortar / marcar / copiar
+reader-filter-all = Todo
+reader-sc-studio = Fijar / comentar selección
 
 scene-paper = Investigación
 scene-paper-name = Investigación y artículos

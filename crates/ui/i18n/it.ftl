@@ -1934,6 +1934,8 @@ reader-sc-drawer = Indice e riferimenti
 reader-matches = Esiti
 reader-copied = Selezione copiata
 reader-sc-tools = Ritaglia / segna / copia
+reader-filter-all = Tutto
+reader-sc-studio = Fissa / discuti selezione
 
 scene-paper = Ricerca
 scene-paper-name = Ricerca e articoli

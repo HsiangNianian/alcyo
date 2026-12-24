@@ -8293,6 +8293,46 @@ impl Workbench {
                     cx.notify();
                 }
             }
+            crate::reader::ReaderAction::PinSelection => {
+                if !self.editable() {
+                    return false;
+                }
+                let rect = self.ink.borrow().selected.as_ref().and_then(|id| {
+                    let n = self.live.graph.nodes.iter().find(|n| &n.id == id && n.kind == alcyo_board::graph::Kind::Region)?;
+                    let at = n.extra.get("at")?;
+                    let (x, y, w, h) = (
+                        at.get("x")?.as_f64()? as f32,
+                        at.get("y")?.as_f64()? as f32,
+                        at.get("w")?.as_f64()? as f32,
+                        at.get("h")?.as_f64()? as f32,
+                    );
+                    (w > 0.0 && h > 0.0).then_some([x, y, w, h])
+                });
+                if let Some(r) = rect {
+                    self.cut_clip([r[0], r[1]], [r[0] + r[2], r[1] + r[3]], cx);
+                }
+            }
+            crate::reader::ReaderAction::DiscussSelection => {
+                if !self.editable() {
+                    return false;
+                }
+                let excerpt = self.ink.borrow().selected.as_ref().and_then(|id| {
+                    let n = self.live.graph.nodes.iter().find(|n| &n.id == id && n.kind == alcyo_board::graph::Kind::Region)?;
+                    let txt = n.extra.get("text").and_then(|v| v.as_str()).unwrap_or(&n.label);
+                    (!txt.trim().is_empty()).then(|| txt.to_string())
+                });
+                if let Some(excerpt) = excerpt {
+                    let page_num_display = self.reader_doc_context().map(|(_, _, _, pos)| pos + 1).unwrap_or(1);
+                    self.panel = Panel::Transcript;
+                    self.transcript_open = true;
+                    let prefill = crate::reader::format_discuss_prefill(page_num_display, &excerpt);
+                    self.input.update(cx, |s, cx| {
+                        s.set_value(prefill, window, cx);
+                        s.focus(window, cx);
+                    });
+                    cx.notify();
+                }
+            }
             crate::reader::ReaderAction::ZoomBy(factor) => self.zoom_by(factor, cx),
             crate::reader::ReaderAction::ResetZoom => self.reader_apply_fit_internal_and_notify(cx),
             crate::reader::ReaderAction::OpenSearch => self.reader_open_cmd(crate::reader::CmdMode::Search, window, cx),
@@ -8608,14 +8648,63 @@ impl Workbench {
                 }
             }
             crate::reader::DrawerTab::Visuals => {
-                let items = crate::reader::extract_visuals(&boards, &pages);
-                if items.is_empty() {
+                let all_items = crate::reader::extract_visuals(&boards, &pages);
+                if all_items.is_empty() {
                     div().p_3().text_small().text_color(rgb(pal().faint)).child(t("reader-no-visuals")).into_any_element()
                 } else {
+                    let (n_fig, n_tab, n_eq) = crate::reader::visual_counts(&all_items);
+                    let active_filter = self.reader.visual_filter;
+                    let items: Vec<_> = all_items
+                        .into_iter()
+                        .filter(|item| active_filter.is_none_or(|f| f == item.kind))
+                        .collect();
+                    let filter_pill = |id: &'static str, label: String, kind: Option<crate::reader::VisualKind>| {
+                        let on = active_filter == kind;
+                        div()
+                            .id(id)
+                            .cursor_pointer()
+                            .px(px(6.))
+                            .py(px(2.))
+                            .rounded(px(3.))
+                            .font_family(theme::MONO)
+                            .text_meta()
+                            .whitespace_nowrap()
+                            .map(|d| {
+                                if on {
+                                    d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong))
+                                } else {
+                                    d.text_color(rgb(pal().muted)).hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                                }
+                            })
+                            .child(label)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.reader.visual_filter = kind;
+                                cx.notify();
+                            }))
+                    };
                     div()
                         .flex()
                         .flex_col()
                         .py_1()
+                        .child(
+                            div()
+                                .px(px(8.))
+                                .pb(px(6.))
+                                .mb(px(2.))
+                                .border_b_1()
+                                .border_color(rgb(pal().line))
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(4.))
+                                .child(filter_pill("reader-vfilter-all", t("reader-filter-all").to_string(), None))
+                                .child(filter_pill("reader-vfilter-fig", format!("Fig ({n_fig})"), Some(crate::reader::VisualKind::Figure)))
+                                .child(filter_pill("reader-vfilter-tab", format!("Tab ({n_tab})"), Some(crate::reader::VisualKind::Table)))
+                                .child(filter_pill("reader-vfilter-eq", format!("Eq ({n_eq})"), Some(crate::reader::VisualKind::Equation))),
+                        )
+                        .when(items.is_empty(), |d| {
+                            d.child(div().p_3().text_small().text_color(rgb(pal().faint)).child(t("reader-no-visuals")))
+                        })
                         .children(items.into_iter().enumerate().map(|(i, item)| {
                             let dest = item.board_idx;
                             let rect = item.rect;
@@ -10500,6 +10589,7 @@ impl Workbench {
                                 (t("reader-sc-jumps"), "o / O"),
                                 (t("reader-sc-drawer"), "Tab"),
                                 (t("reader-sc-tools"), "c / x / y"),
+                                (t("reader-sc-studio"), "p / e"),
                             ].into_iter().map(|(label, keys)| line(label.to_string(), Some(keys.to_string())))),
                     )
                     .child(

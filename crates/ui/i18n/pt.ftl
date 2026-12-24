@@ -1933,6 +1933,8 @@ reader-sc-drawer = Sumário e referências
 reader-matches = Ocorr.
 reader-copied = Seleção copiada
 reader-sc-tools = Cortar / marcar / copiar
+reader-filter-all = Tudo
+reader-sc-studio = Fixar / discutir seleção
 
 scene-paper = Pesquisa
 scene-paper-name = Pesquisa e artigos
