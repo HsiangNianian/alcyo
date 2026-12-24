@@ -123,14 +123,20 @@ impl<P: Piece> Assembler<P> {
         if holding && (!same || paused) {
             out.extend(self.flush());
         } else if holding && same && !paused {
-            // Suppress exact consecutive ASR echoes from the model turn while keeping them in the transcript.
-            let prev_echo = self.pending.iter().zip(&self.own).rev().find(|(_, o)| **o).and_then(|(p, _)| normalize_echo(&p.utterance().text));
-            let cur_echo = normalize_echo(&text);
-            if prev_echo.is_some() && prev_echo == cur_echo {
-                self.last_end = piece.span().map(|(_, end)| end);
-                self.pending.push(piece);
-                self.own.push(false);
-                return out;
+            // Suppress exact echoes, tail stutters, and upgrade prefix restarts from streaming ASR
+            // while keeping every heard piece intact in the transcript.
+            if let Some((prev_idx, (prev_piece, _))) = self.pending.iter().zip(&self.own).enumerate().rev().find(|(_, (_, o))| **o) {
+                if let (Some(prev_echo), Some(cur_echo)) = (normalize_echo(&prev_piece.utterance().text), normalize_echo(&text)) {
+                    if prev_echo == cur_echo || prev_echo.ends_with(&cur_echo) {
+                        self.last_end = piece.span().map(|(_, end)| end);
+                        self.pending.push(piece);
+                        self.own.push(false);
+                        return out;
+                    }
+                    if cur_echo.starts_with(&prev_echo) && cur_echo.len() > prev_echo.len() {
+                        self.own[prev_idx] = false;
+                    }
+                }
             }
         }
         self.last_end = piece.span().map(|(_, end)| end);
@@ -306,5 +312,25 @@ mod tests {
         let ready = a.flush().unwrap();
         assert_eq!(ready.pieces.len(), 2, "transcript keeps both heard pieces");
         assert_eq!(ready.turn.unwrap().text, "今天讨论数据库迁移", "model turn drops exact echo");
+    }
+
+    #[test]
+    fn asr_prefix_restart_keeps_transcript_and_uses_full_sentence_for_model() {
+        let mut a = Assembler::default();
+        a.push(said("A", "今天讨论数据", 0.0, 1.0));
+        a.push(said("A", "今天讨论数据库迁移方案", 1.2, 3.0));
+        let ready = a.flush().unwrap();
+        assert_eq!(ready.pieces.len(), 2, "transcript keeps both pieces");
+        assert_eq!(ready.turn.unwrap().text, "今天讨论数据库迁移方案");
+    }
+
+    #[test]
+    fn asr_tail_stutter_kept_in_transcript_but_omitted_from_turn() {
+        let mut a = Assembler::default();
+        a.push(said("A", "我们周五上线新网关", 0.0, 2.0));
+        a.push(said("A", "上线新网关", 2.2, 3.0));
+        let ready = a.flush().unwrap();
+        assert_eq!(ready.pieces.len(), 2, "transcript keeps both pieces");
+        assert_eq!(ready.turn.unwrap().text, "我们周五上线新网关");
     }
 }
