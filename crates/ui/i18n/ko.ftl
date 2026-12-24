@@ -1725,6 +1725,11 @@ reader-filter-all = 전체
 reader-sc-studio = 선택 고정 / 토론
 reader-pinned-card = 고정됨
 reader-pin-page = 이 쪽 고정
+reader-notes = 노트
+reader-no-notes = 아직 표시, 발췌 또는 메모가 없습니다
+reader-study-marks = 표시
+reader-study-clips = 발췌
+reader-study-notes = 메모
 
 scene-paper = 논문·연구
 scene-paper-name = 논문 읽기 및 연구

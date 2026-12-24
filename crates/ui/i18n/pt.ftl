@@ -1937,6 +1937,11 @@ reader-filter-all = Tudo
 reader-sc-studio = Fixar / discutir seleção
 reader-pinned-card = Fixado
 reader-pin-page = Fixar página
+reader-notes = Notas
+reader-no-notes = Ainda sem marcas, recortes ou notas
+reader-study-marks = Marcas
+reader-study-clips = Recortes
+reader-study-notes = Notas
 
 scene-paper = Pesquisa
 scene-paper-name = Pesquisa e artigos

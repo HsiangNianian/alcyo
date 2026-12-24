@@ -8628,7 +8628,21 @@ impl Workbench {
         Some(bar)
     }
 
-    /// Collapsible left reader drawer (`Tab`) showing Outline, Pages, and References.
+    /// Collect live `[p.N]` side-linked notes attached to this meeting.
+    fn reader_page_notes(&self) -> Vec<(usize, String)> {
+        self.live
+            .lines
+            .iter()
+            .filter(|l| !alcyo_meetings::is_gone(l))
+            .filter_map(|l| {
+                let txt = l["text"].as_str()?;
+                let p = crate::reader::parse_page_note_ref(txt)?;
+                Some((p, txt.to_string()))
+            })
+            .collect()
+    }
+
+    /// Collapsible left reader drawer (`Tab`) showing Outline, Visuals, Notes, Pages, References, and Matches.
     fn reader_drawer(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         if !self.reader.drawer_open {
             return None;
@@ -8875,6 +8889,153 @@ impl Workbench {
                         .into_any_element()
                 }
             }
+            crate::reader::DrawerTab::Notes => {
+                let page_notes = self.reader_page_notes();
+                let all_items = crate::reader::extract_study_items(&boards, &pages, &page_notes);
+                if all_items.is_empty() {
+                    div().p_3().text_small().text_color(rgb(pal().faint)).child(t("reader-no-notes")).into_any_element()
+                } else {
+                    let (n_mark, n_clip, n_note) = crate::reader::study_counts(&all_items);
+                    let active_filter = self.reader.study_filter;
+                    let items: Vec<_> = all_items
+                        .into_iter()
+                        .filter(|item| active_filter.is_none_or(|f| f == item.kind))
+                        .collect();
+                    let filter_pill = |id: &'static str, label: String, kind: Option<crate::reader::StudyKind>| {
+                        let on = active_filter == kind;
+                        div()
+                            .id(id)
+                            .cursor_pointer()
+                            .px(px(6.))
+                            .py(px(2.))
+                            .rounded(px(3.))
+                            .font_family(theme::MONO)
+                            .text_meta()
+                            .whitespace_nowrap()
+                            .map(|d| {
+                                if on {
+                                    d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong))
+                                } else {
+                                    d.text_color(rgb(pal().muted)).hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                                }
+                            })
+                            .child(label)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.reader.study_filter = kind;
+                                cx.notify();
+                            }))
+                    };
+                    div()
+                        .flex()
+                        .flex_col()
+                        .py_1()
+                        .child(
+                            div()
+                                .px(px(8.))
+                                .pb(px(6.))
+                                .mb(px(2.))
+                                .border_b_1()
+                                .border_color(rgb(pal().line))
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(4.))
+                                .child(filter_pill("reader-sfilter-all", t("reader-filter-all").to_string(), None))
+                                .child(filter_pill("reader-sfilter-mark", format!("{} ({n_mark})", t("reader-study-marks")), Some(crate::reader::StudyKind::Mark)))
+                                .child(filter_pill("reader-sfilter-clip", format!("{} ({n_clip})", t("reader-study-clips")), Some(crate::reader::StudyKind::Clip)))
+                                .child(filter_pill("reader-sfilter-note", format!("{} ({n_note})", t("reader-study-notes")), Some(crate::reader::StudyKind::Note))),
+                        )
+                        .when(items.is_empty(), |d| {
+                            d.child(div().p_3().text_small().text_color(rgb(pal().faint)).child(t("reader-no-notes")))
+                        })
+                        .children(items.into_iter().enumerate().map(|(i, item)| {
+                            let dest = item.board_idx;
+                            let rect = item.rect;
+                            let node_id = item.node_id.clone();
+                            let kind = item.kind;
+                            let page_num = item.doc_page + 1;
+                            let page_lbl = format!("p.{page_num}");
+                            let on_cur = item.doc_page == pos;
+                            let discuss_excerpt = item.text.clone();
+                            div()
+                                .id(("reader-study-item", i))
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(6.))
+                                .px(px(10.))
+                                .py(px(6.))
+                                .border_b_1()
+                                .border_color(rgb(pal().line))
+                                .text_meta()
+                                .map(|d| {
+                                    if on_cur {
+                                        d.bg(rgb(pal().hover)).text_color(rgb(pal().text))
+                                    } else {
+                                        d.text_color(rgb(pal().muted)).hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                                    }
+                                })
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .flex_col()
+                                        .gap(px(2.))
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(6.))
+                                                .child(div().px(px(4.)).rounded(px(2.)).bg(rgb(pal().paper)).font_family(theme::MONO).text_color(rgb(pal().accent)).child(item.badge))
+                                                .child(div().font_family(theme::MONO).text_color(rgb(pal().faint)).child(page_lbl)),
+                                        )
+                                        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(item.text)),
+                                )
+                                .when(editable && kind == crate::reader::StudyKind::Mark, |d| {
+                                    d.child(
+                                        div()
+                                            .id(("reader-study-discuss", i))
+                                            .flex_none()
+                                            .cursor_pointer()
+                                            .px(px(6.))
+                                            .py(px(2.))
+                                            .rounded(px(3.))
+                                            .bg(rgb(pal().paper))
+                                            .border_1()
+                                            .border_color(rgb(pal().line))
+                                            .text_meta()
+                                            .text_color(rgb(pal().accent))
+                                            .hover(|d| d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong)))
+                                            .child(t("reader-discuss"))
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.panel = Panel::Transcript;
+                                                this.transcript_open = true;
+                                                let prefill = crate::reader::format_discuss_prefill(page_num, &discuss_excerpt);
+                                                this.input.update(cx, |s, cx| {
+                                                    s.set_value(prefill.clone(), window, cx);
+                                                    s.focus(window, cx);
+                                                });
+                                                cx.notify();
+                                            })),
+                                    )
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.reader_jump_to(dest, None, true, cx);
+                                    if let Some(r) = rect {
+                                        this.reader_center_rect(r, cx);
+                                    }
+                                    if let Some(nid) = node_id.clone() {
+                                        this.ink.borrow_mut().selected = Some(nid);
+                                        cx.notify();
+                                    }
+                                }))
+                        }))
+                        .into_any_element()
+                }
+            }
             crate::reader::DrawerTab::Pages => {
                 let annotated_only = self.reader.annotated_only;
                 let list: Vec<_> = crate::reader::page_summaries(&boards, &pages)
@@ -9019,6 +9180,9 @@ impl Workbench {
                 }
             }
         };
+        let (seen_pages, total_pages) = self.reader.progress(&pages);
+        let progress_frac = if total_pages == 0 { 0.0 } else { (seen_pages as f32 / total_pages as f32).clamp(0.0, 1.0) };
+        let show_matches_tab = !self.reader.query.is_empty() || tab == crate::reader::DrawerTab::Matches;
         Some(
             div()
                 .id("reader-drawer")
@@ -9039,9 +9203,17 @@ impl Workbench {
                         .border_color(rgb(pal().line))
                         .child(tab_btn("reader-tab-outline", t("reader-outline"), crate::reader::DrawerTab::Outline))
                         .child(tab_btn("reader-tab-visuals", t("reader-visuals"), crate::reader::DrawerTab::Visuals))
+                        .child(tab_btn("reader-tab-notes", t("reader-notes"), crate::reader::DrawerTab::Notes))
                         .child(tab_btn("reader-tab-pages", t("reader-pages"), crate::reader::DrawerTab::Pages))
                         .child(tab_btn("reader-tab-refs", t("reader-refs"), crate::reader::DrawerTab::Refs))
-                        .child(tab_btn("reader-tab-matches", t("reader-matches"), crate::reader::DrawerTab::Matches)),
+                        .when(show_matches_tab, |d| d.child(tab_btn("reader-tab-matches", t("reader-matches"), crate::reader::DrawerTab::Matches))),
+                )
+                .child(
+                    div()
+                        .h(px(2.))
+                        .w_full()
+                        .bg(rgb(pal().line))
+                        .child(div().h_full().w(gpui_kit::relative(progress_frac)).bg(rgb(pal().accent))),
                 )
                 .child(div().id("reader-drawer-scroll").flex_1().min_h_0().overflow_y_scroll().child(body))
                 .child(
@@ -9069,17 +9241,7 @@ impl Workbench {
                                 .hover(|d| d.bg(rgb(pal().hover)))
                                 .child(t("reader-copy-digest"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    let notes: Vec<(usize, String)> = this
-                                        .live
-                                        .lines
-                                        .iter()
-                                        .filter(|l| !alcyo_meetings::is_gone(l))
-                                        .filter_map(|l| {
-                                            let txt = l["text"].as_str()?;
-                                            let p = crate::reader::parse_page_note_ref(txt)?;
-                                            Some((p, txt.to_string()))
-                                        })
-                                        .collect();
+                                    let notes = this.reader_page_notes();
                                     let md = crate::reader::format_reading_digest(&doc_name, &this.live.boards(), &pages, &notes);
                                     cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(md));
                                     this.notice = Some(t("reader-digest-copied").into());

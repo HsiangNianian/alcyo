@@ -1938,6 +1938,11 @@ reader-filter-all = Tutto
 reader-sc-studio = Fissa / discuti selezione
 reader-pinned-card = Fissato
 reader-pin-page = Fissa pagina
+reader-notes = Note
+reader-no-notes = Nessun segno, ritaglio o nota ancora
+reader-study-marks = Segni
+reader-study-clips = Ritagli
+reader-study-notes = Note
 
 scene-paper = Ricerca
 scene-paper-name = Ricerca e articoli

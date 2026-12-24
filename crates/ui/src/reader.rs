@@ -107,9 +107,114 @@ pub enum DrawerTab {
     #[default]
     Outline,
     Visuals,
+    Notes,
     Pages,
     Refs,
     Matches,
+}
+
+/// Kind of study item surfaced inside the Paper Studio Notes hub.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StudyKind {
+    Mark,
+    Clip,
+    Note,
+}
+
+/// One marked region, clipped card, or `[p.N]` side note aggregated across a document.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StudyItem {
+    pub kind: StudyKind,
+    pub doc_page: usize,
+    pub board_idx: usize,
+    pub node_id: Option<String>,
+    pub rect: Option<[f32; 4]>,
+    pub badge: String,
+    pub text: String,
+}
+
+/// Extract a sorted timeline of marked regions, clipped cards, and `[p.N]` notes across a document.
+pub fn extract_study_items(boards: &[Graph], doc_pages: &[usize], notes: &[(usize, String)]) -> Vec<StudyItem> {
+    let mut out = Vec::new();
+    for (doc_page, &board_idx) in doc_pages.iter().enumerate() {
+        let Some(graph) = boards.get(board_idx) else { continue };
+        for node in &graph.nodes {
+            match node.kind {
+                Kind::Region if !node.marks.is_empty() => {
+                    let rect = node.extra.get("at").and_then(|at| {
+                        let (x, y, w, h) = (
+                            at.get("x")?.as_f64()? as f32,
+                            at.get("y")?.as_f64()? as f32,
+                            at.get("w")?.as_f64()? as f32,
+                            at.get("h")?.as_f64()? as f32,
+                        );
+                        (w > 0.0 && h > 0.0).then_some([x, y, w, h])
+                    });
+                    let raw = node.extra.get("text").and_then(|v| v.as_str()).unwrap_or(&node.label);
+                    out.push(StudyItem {
+                        kind: StudyKind::Mark,
+                        doc_page,
+                        board_idx,
+                        node_id: Some(node.id.clone()),
+                        rect,
+                        badge: node.marks.join(", "),
+                        text: raw.split_whitespace().collect::<Vec<_>>().join(" "),
+                    });
+                }
+                Kind::Clip => {
+                    let raw = node.extra.get("text").and_then(|v| v.as_str()).unwrap_or(&node.label);
+                    out.push(StudyItem {
+                        kind: StudyKind::Clip,
+                        doc_page,
+                        board_idx,
+                        node_id: Some(node.id.clone()),
+                        rect: None,
+                        badge: "Clip".to_string(),
+                        text: raw.split_whitespace().collect::<Vec<_>>().join(" "),
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+    if !doc_pages.is_empty() {
+        for (page_1based, raw) in notes {
+            let doc_page = page_1based.saturating_sub(1).min(doc_pages.len().saturating_sub(1));
+            let board_idx = doc_pages[doc_page];
+            let stripped = raw
+                .trim_start()
+                .strip_prefix("[p.")
+                .and_then(|rest| rest.split_once(']').map(|(_, tail)| tail))
+                .unwrap_or(raw)
+                .trim()
+                .to_string();
+            out.push(StudyItem {
+                kind: StudyKind::Note,
+                doc_page,
+                board_idx,
+                node_id: None,
+                rect: None,
+                badge: "Note".to_string(),
+                text: stripped,
+            });
+        }
+    }
+    let rank = |k: StudyKind| match k {
+        StudyKind::Mark => 0u8,
+        StudyKind::Clip => 1,
+        StudyKind::Note => 2,
+    };
+    out.sort_by_key(|item| (item.doc_page, rank(item.kind)));
+    out
+}
+
+/// Return `(marks, clips, notes)` counts across extracted study items.
+pub fn study_counts(items: &[StudyItem]) -> (usize, usize, usize) {
+    items.iter().fold((0, 0, 0), |(m, c, n), item| match item.kind {
+        StudyKind::Mark => (m + 1, c, n),
+        StudyKind::Clip => (m, c + 1, n),
+        StudyKind::Note => (m, c, n + 1),
+    })
 }
 
 /// Visual/structured block kind surfaced in the Paper Studio gallery.
@@ -1198,6 +1303,7 @@ pub struct ReaderState {
     pub visited_pages: HashSet<usize>,
     pub annotated_only: bool,
     pub visual_filter: Option<VisualKind>,
+    pub study_filter: Option<StudyKind>,
 }
 
 impl ReaderState {
@@ -1217,6 +1323,7 @@ impl ReaderState {
         self.visited_pages.clear();
         self.annotated_only = false;
         self.visual_filter = None;
+        self.study_filter = None;
         if doc_id.is_none() {
             self.drawer_open = false;
         }
@@ -1584,5 +1691,42 @@ mod tests {
         assert_eq!(active_outline_idx(&outline, 3), Some(0));
         assert_eq!(active_outline_idx(&outline, 4), Some(1));
         assert_eq!(active_outline_idx(&outline, 10), Some(2));
+    }
+
+    #[test]
+    fn study_notes_hub_extracts_counts_and_resets_filter() {
+        let mut r1 = region_node("r1", "Key claim", Some("  Main  claim text "), [10, 20, 100, 30], None);
+        r1.marks.push("星标".into());
+        let c1 = alcyo_board::graph::Ordered::new(alcyo_board::graph::NodeData {
+            id: "c1".into(),
+            label: "Table 1".into(),
+            aliases: vec![],
+            kind: Kind::Clip,
+            parent: None,
+            group: None,
+            marks: vec![],
+            icon: None,
+            ink: "ink".into(),
+            extra: [("text".into(), json!("78.4 vs 72.1"))].into_iter().collect(),
+        });
+        let p1 = doc_page(1, vec![r1, c1]);
+        let p2 = doc_page(2, vec![]);
+        let notes = vec![(2, "[p.2] Follow up on ablation".to_string())];
+        let items = extract_study_items(&[p1, p2], &[0, 1], &notes);
+        assert_eq!(items.len(), 3);
+        assert_eq!(study_counts(&items), (1, 1, 1));
+        assert_eq!(items[0].kind, StudyKind::Mark);
+        assert_eq!(items[0].text, "Main claim text");
+        assert_eq!(items[0].rect, Some([10.0, 20.0, 100.0, 30.0]));
+        assert_eq!(items[1].kind, StudyKind::Clip);
+        assert_eq!(items[2].kind, StudyKind::Note);
+        assert_eq!(items[2].doc_page, 1);
+        assert_eq!(items[2].text, "Follow up on ablation");
+
+        let mut rs = ReaderState::default();
+        rs.sync_doc(Some("a"));
+        rs.study_filter = Some(StudyKind::Note);
+        rs.sync_doc(Some("b"));
+        assert_eq!(rs.study_filter, None);
     }
 }

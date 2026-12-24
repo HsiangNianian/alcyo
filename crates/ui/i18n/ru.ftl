@@ -1982,6 +1982,11 @@ reader-filter-all = Все
 reader-sc-studio = Закрепить / обсудить выделенное
 reader-pinned-card = Закреплено
 reader-pin-page = Закрепить стр.
+reader-notes = Заметки
+reader-no-notes = Пока нет пометок, карточек и заметок
+reader-study-marks = Пометки
+reader-study-clips = Карточки
+reader-study-notes = Заметки
 
 scene-paper = Наука
 scene-paper-name = Статьи и исследования
