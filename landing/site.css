@@ -1915,11 +1915,105 @@ html.js #features .cap-track > [data-reveal] { opacity: 1; transform: none; }
 #faq .qa details[open] summary::after { transform: rotate(45deg); color: var(--red); }
 #faq .qa p { padding-left: 34px; }
 
-/* 8. Closing band & footer colophon polish */
+/* ———————— Visual Beauty & Editorial Craft Polish Pass ———————— */
+/* 1. Cotton-paper grain strictly below fixed nav / interactive controls, zero network requests */
+body { isolation: isolate; }
+body::before { z-index: 1; opacity: .026; }
+header.nav { z-index: 50; }
+.ink-bar { z-index: 60; }
+main { position: relative; z-index: 2; }
+footer.foot { position: relative; z-index: 2; }
+
+/* Architectural section hairlines with subtle '+' registration marks at column edges */
+:is(#scenes, #languages, #away, #ecosystem, #compare, #download, #faq) > .wrap { position: relative; }
+:is(#scenes, #languages, #away, #ecosystem, #compare, #download, #faq) > .wrap::before {
+  content: ''; position: absolute; left: var(--gut); right: var(--gut); top: -44px; height: 1px;
+  background: var(--line); pointer-events: none;
+}
+:is(#scenes, #languages, #away, #ecosystem, #compare, #download, #faq) > .wrap::after {
+  content: '+'; position: absolute; left: calc(var(--gut) - 4px); top: -54px;
+  font: 400 12px/1 var(--mono); color: var(--line2); pointer-events: none;
+  text-shadow: calc(min(1176px, 100vw - 2 * var(--gut)) - 4px) 0 0 var(--line2);
+}
+@media (max-width: 1260px) {
+  :is(#scenes, #languages, #away, #ecosystem, #compare, #download, #faq) > .wrap::after { display: none; }
+}
+@media (max-width: 680px) {
+  :is(#scenes, #languages, #away, #ecosystem, #compare, #download, #faq) > .wrap::before { top: -28px; }
+}
+
+/* Top nav active link polish */
+.links a.cur::after { width: 14px; height: 2px; border-radius: 999px; bottom: -8px; transition: width .22s var(--ed-ease), opacity .22s var(--ed-ease); }
+
+/* 2. Hero studio halo, crisp bezel sheen, hairline-divided spec strip & editorial language specimen */
+.hero-live { position: relative; }
+.hero-live::before {
+  content: ''; position: absolute; inset: -14% -10% -10% -10%; z-index: -1; pointer-events: none;
+  background: radial-gradient(ellipse 62% 58% at 52% 48%, rgb(255 252 245 / .92) 0%, rgb(248 242 232 / .48) 48%, transparent 76%);
+}
+.ipd-body { box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 0 0 .18cqw #9ea1a7, 0 0 0 .34cqw #d7d9dd, 0 0 0 .44cqw #a4a7ad, 0 6cqw 8cqw -3cqw rgb(20 18 16 / .52), 0 1.2cqw 2.4cqw -1cqw rgb(20 18 16 / .28); }
+.lid { box-shadow: inset 0 1px 0 rgb(255 255 255 / .18), 0 0 0 .16cqw #b9bcc2, inset 0 0 0 .1cqw #2a2a2e; }
+
+.spec-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; margin-top: 24px; padding: 0; border-top: 1px solid var(--line2); border-bottom: 1px solid var(--line2); max-width: 34em; }
+.spec-strip > div { padding: 10px 14px 10px 0; }
+.spec-strip > div:nth-child(even) { padding-left: 14px; border-left: 1px solid var(--line); }
+.spec-strip > div:nth-child(n + 3) { border-top: 1px solid var(--line); }
+
+.lang-list li { border-radius: 6px; border-color: var(--line2); background: var(--card); transition: border-color .2s var(--ed-ease), color .2s var(--ed-ease), transform .2s var(--ed-ease); }
+.lang-list li:hover { border-color: var(--red); color: var(--red2); }
+
+/* 3. Capabilities 7-card track: active highlight, right-edge warm-paper fade mask, fine dot-grid art */
+#features .does-rail > .do, #features .cap-doc, #features .cap-studio { transition: border-color .24s var(--ed-ease), background-color .24s var(--ed-ease); }
+#features .does-rail > .do.is-active, #features .cap-doc.is-active, #features .cap-studio.is-active { border-color: var(--ink3); border-top: 2px solid var(--red); background: #fffdfb; }
+#features .cap-card:not(.is-active) .cap-idx, #features .does-rail > .do:not(.is-active) .cap-idx { color: var(--ink3); }
+#features .cap-card.is-active .cap-idx, #features .does-rail > .do.is-active .cap-idx, #features .cap-studio.is-active .studio-title .kicker { color: var(--red); }
+#features .does-rail .do-art.board-bg { background-color: #fcfbf8; background-image: radial-gradient(circle, #d6cfc6 .9px, transparent 1.1px); background-size: 16px 16px; }
+@media (min-width: 900px) {
+  #features .cap-viewport {
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 94%, transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 94%, transparent 100%);
+  }
+}
+
+/* 4. Precision hardware finish on charcoal instrument cards (#local & #anatomy) */
+.pipe-card, .st-panel-dark {
+  background-color: #181818;
+  background-image: radial-gradient(circle, rgb(255 255 255 / .05) 1px, transparent 1.2px);
+  background-size: 18px 18px;
+  color: #f3efe6;
+}
+.pipe-title h3, .pf-node b, .pipe-metrics b, .st-kv b { color: #f3efe6; }
+.pipe-card[data-mode="local"] .pb-dot { animation: beacon-pulse 2.2s var(--ed-ease) infinite; }
+@keyframes beacon-pulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 3px rgb(255 122 85 / .18); }
+  50% { opacity: .62; box-shadow: 0 0 0 6px rgb(255 122 85 / .04); }
+}
+.st-ops .op-del { color: #e07a84; }
+.st-ops .op-add { color: #ff7a55; }
+.st-ops .op-str { color: #f3efe6; font-weight: 500; }
+.st-ops .op-dim { color: #7d7770; }
+
+/* 5. Tactile micro-polish & colophon finale */
+.btn.dark { position: relative; overflow: hidden; }
+.btn.dark::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(120deg, transparent 30%, rgb(255 255 255 / .14) 50%, transparent 70%);
+  transform: translateX(-110%); transition: transform .55s var(--ed-ease);
+}
+.btn.dark:hover::after { transform: translateX(110%); }
+:is(.tint-seg button, .pipe-toggle button, .ipad-mode button, .eco-tabs button, .cap-arrow, .pin-btn):active { transform: scale(.985); transition-duration: .08s; }
+
 .final .frame { border-radius: 10px; background: var(--card); border: 1px solid var(--line2); }
 .space-key { transition: transform .12s var(--ed-ease), box-shadow .12s var(--ed-ease), border-color .15s, background-color .15s; }
+footer.foot { margin-top: 124px; padding: 82px 0 42px; }
+.foot-close { padding-bottom: 34px; border-bottom: 1px solid var(--line); margin-bottom: 42px; }
+
 @media (prefers-reduced-motion: reduce) {
   .js .hero .hero-stamp { animation: none; opacity: 1; transform: none; }
   #away .do:hover .fw, #away .do:hover .pip, #away .do:hover .tray-menu, #away .do:hover .la { transform: none; }
   #faq .qa summary::after { transition: none; }
+  .pipe-card[data-mode="local"] .pb-dot { animation: none !important; }
+  .btn.dark::after { display: none; }
+  :is(.tint-seg button, .pipe-toggle button, .ipad-mode button, .eco-tabs button, .cap-arrow, .pin-btn):active { scale: none; transform: none; }
+  .lang-list li:hover { transform: none; }
 }

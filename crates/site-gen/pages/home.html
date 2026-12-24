@@ -502,8 +502,8 @@
             <div class="st-panel st-panel-dark" data-step-panel="2" aria-hidden="true">
               <div class="st-label mono">GBNF CONSTRAINED OPS · QWEN3-4B (LOCAL)</div>
               <pre class="st-ops mono"><code><span class="op-del">X</span>  n2 <span class="op-dim">-&gt;</span> n3              <span class="op-com">// drop direct login edge</span>
-<span class="op-add">E</span>  n2 <span class="op-dim">-&gt;</span> “API gateway”   <span class="op-com">// insert hop</span>
-<span class="op-add">E</span>  “API gateway” <span class="op-dim">-&gt;</span> n3   <span class="op-com">// reconnect auth</span></code></pre>
+<span class="op-add">E</span>  n2 <span class="op-dim">-&gt;</span> <span class="op-str">“API gateway”</span>   <span class="op-com">// insert hop</span>
+<span class="op-add">E</span>  <span class="op-str">“API gateway”</span> <span class="op-dim">-&gt;</span> n3   <span class="op-com">// reconnect auth</span></code></pre>
               <div class="st-kv mono">
                 <div><span>KV-cache</span><b>96.3%</b></div>
                 <div><span>Pointing</span><b>1.000</b></div>
