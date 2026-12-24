@@ -1,23 +1,10 @@
 <main id="top">
-<!-- ———————— 悬浮章节索引轨（仅宽屏显示） ———————— -->
-<nav class="desk-rail mono" id="desk-rail" aria-label="页面章节">
-  <a href="#scenes" data-rail="scenes" class="is-active"><span>01</span><em>场景</em></a>
-  <a href="#languages" data-rail="languages"><span>02</span><em>语言</em></a>
-  <a href="#features" data-rail="features"><span>03</span><em>功能</em></a>
-  <a href="#away" data-rail="away"><span>04</span><em>悬浮</em></a>
-  <a href="#local" data-rail="local"><span>05</span><em>本地</em></a>
-  <a href="#ecosystem" data-rail="ecosystem"><span>06</span><em>生态</em></a>
-  <a href="#compare" data-rail="compare"><span>07</span><em>对比</em></a>
-</nav>
-
 <!-- ———————— 首屏：一句话和下载，旁边是实时板书 ———————— -->
 <section class="hero hero-r">
-  <div class="draft-ticks" aria-hidden="true"><i class="dt tl"></i><i class="dt tr"></i><i class="dt bl"></i><i class="dt br"></i></div>
   <canvas class="field field-back" id="field-back" aria-hidden="true"></canvas>
   <canvas class="field" id="field" data-glyphs="{{ root }}field-words.bin" aria-hidden="true"></canvas>
   <div class="hero-in">
     <div class="hero-copy">
-      <p class="hero-stamp mono" aria-hidden="true">ALCYO // 本地优先白板 · RUST + GPUI</p>
       <a class="ver-pill mono" href="#download"><span class="dot green"></span>Alcyo v{{ version }}<span class="vp-sep">·</span><em>macOS、Windows、Linux</em></a>
       <h1 class="display"><span>你只管说，</span><em>板书它来画。</em></h1>
       <p class="sub">为真实讨论而生的本地白板。边听边落笔，识别与板书全在本机完成——没有云端排队，也不用散会再等纪要。</p>
@@ -27,12 +14,12 @@
         <a class="btn ghost" href="{{ home }}#download"><svg class="ic"><use href="#i-windows-logo"/></svg><svg class="ic"><use href="#i-linux-logo"/></svg>Windows 和 Linux</a>
       </div>
       <p class="hero-fine mono">当前版本免费 · {{ ipad-short }}<span class="hero-try-wrap"> · <a class="hero-try" href="{{ root }}demo/" hreflang="en">浏览器在线演示</a></span></p>
-      <dl class="spec-strip mono" aria-label="技术规格">
-        <div><dt>架构</dt><dd>原生 Rust + GPUI</dd></div>
-        <div><dt>模型</dt><dd>本地 Qwen3-4B (GBNF)</dd></div>
-        <div><dt>联网</dt><dd><i class="spec-dot"></i>本地 0 B 上传</dd></div>
-        <div><dt>语言</dt><dd>11 种语言</dd></div>
-      </dl>
+      <p class="spec-strip mono" aria-label="技术概览">
+        <span>原生桌面与 iPad</span>
+        <span>端侧本地板书引擎</span>
+        <span><i class="spec-dot"></i>本地零上传</span>
+        <span>11 种界面语言</span>
+      </p>
     </div>
     <div class="hero-live" id="live">
       <div class="devices">
@@ -85,26 +72,25 @@
 <section class="sec scenes" id="scenes">
   <div class="wrap">
     <div class="sec-head" data-reveal>
-      <p class="kicker ch-kicker mono">01 / 适用场景</p>
+      <p class="kicker ch-kicker mono">场景</p>
       <h2 class="display"><span>边说边想的会，</span><em>最用得上它。</em></h2>
-      <svg class="ink-ul" viewBox="0 0 220 12" aria-hidden="true"><path d="M3 8.5C54 2.5 142 1.8 217 7.2"/></svg>
       <p class="lede">适合 8 人左右的小型讨论。现场有一张大家同步看到的草图，往往比会后一份长纪要管用得多。</p>
     </div>
     <div class="scene-row">
       <article class="scene" data-reveal>
-        <div class="scene-art"><span class="fig-tag mono" aria-hidden="true">FIG. 01 · (I)</span><svg class="bfig" data-board="scene-teach-zh" viewBox="0 0 420 280" role="img" aria-label="教研板书：分数课的三个环节、圈出来的常见错误和一条待办"></svg></div>
+        <div class="scene-art"><svg class="bfig" data-board="scene-teach-zh" viewBox="0 0 420 280" role="img" aria-label="教研板书：分数课的三个环节、圈出来的常见错误和一条待办"></svg></div>
         <p class="kicker mono">教研 · 课堂</p>
         <h3>教研与课堂</h3>
         <p>备课讨论或上课时直接投屏，教学环节、时长分配和易错点随着讲解实时落板。</p>
       </article>
       <article class="scene" data-reveal>
-        <div class="scene-art"><span class="fig-tag mono" aria-hidden="true">FIG. 02 · (II)</span><svg class="bfig" data-board="scene-eng-zh" viewBox="0 0 420 280" role="img" aria-label="工程板书：客户端、队列和 Worker，方案 A 被划掉，方案 B 被圈出并打勾"></svg></div>
+        <div class="scene-art"><svg class="bfig" data-board="scene-eng-zh" viewBox="0 0 420 280" role="img" aria-label="工程板书：客户端、队列和 Worker，方案 A 被划掉，方案 B 被圈出并打勾"></svg></div>
         <p class="kicker mono">工程</p>
         <h3>方案评审与头脑风暴</h3>
         <p>推演架构、算法或技术选型。讨论进行中，框图与连线已经成型，被否决的方案直接划线标出。</p>
       </article>
       <article class="scene" data-reveal>
-        <div class="scene-art"><span class="fig-tag mono" aria-hidden="true">FIG. 03 · (III)</span><svg class="bfig" data-board="scene-plan-zh" viewBox="0 0 420 280" role="img" aria-label="排期板书：三项任务和负责人、日期，时间线上圈出了发布"></svg></div>
+        <div class="scene-art"><svg class="bfig" data-board="scene-plan-zh" viewBox="0 0 420 280" role="img" aria-label="排期板书：三项任务和负责人、日期，时间线上圈出了发布"></svg></div>
         <p class="kicker mono">排期</p>
         <h3>团队排期</h3>
         <p>明确分工与截止日期。每项任务自带负责人与时间节点，散会即成可逐条勾选的待办清单。</p>
@@ -113,11 +99,11 @@
   </div>
 </section>
 
-<!-- ———————— 语言：它听得懂什么（crates/models 的语音包、crates/audio），旁边是一段三种语言的会和它画的板书 ———————— -->
+<!-- ———————— 语言：它听得懂什么，旁边是一段三种语言的会和它画的板书 ———————— -->
 <section class="sec langs-sec" id="languages">
   <div class="wrap langs">
     <div class="langs-text" data-reveal>
-      <p class="kicker ch-kicker mono">02 / 多语言支持</p>
+      <p class="kicker ch-kicker mono">语言</p>
       <h2 class="display"><span>你们怎么说，</span><em>它就怎么听。</em></h2>
       <p class="lede">首次启动时勾选常用语言即可。跨句切换中英文、中文里夹杂英文术语都能准确保留原词，不会强行翻译。</p>
       <ul class="lang-list">
@@ -145,13 +131,13 @@
       <div class="wrap cap-head-wrap">
         <div class="cap-head-row" data-reveal>
           <div class="sec-head">
-            <p class="kicker ch-kicker mono">03 / 核心功能</p>
+            <p class="kicker ch-kicker mono">核心能力</p>
             <h2 class="display"><span>能画，能圈，能回放。</span><em>散了会也带得走。</em></h2>
           </div>
           <div class="cap-controls" aria-label="功能画廊控制">
             <div class="cap-ctrl-top">
               <span class="cap-cue mono" aria-hidden="true">滚轮横向浏览 ↓</span>
-              <span class="cap-count mono" id="cap-count" aria-live="polite">01 / 07</span>
+              <span class="cap-count mono" id="cap-count" aria-live="polite">1 / 7</span>
               <div class="cap-nav">
                 <button type="button" class="cap-arrow" id="cap-prev" aria-label="上一项功能" disabled>←</button>
                 <button type="button" class="cap-arrow" id="cap-next" aria-label="下一项功能">→</button>
@@ -164,15 +150,15 @@
       <div class="cap-viewport" id="cap-viewport" role="region" aria-label="核心功能横向画廊">
         <div class="does does-rail cap-track" id="cap-rail">
       <article class="do do-draw" data-reveal>
-        <div class="do-text"><span class="cap-idx mono">01</span><h3>边说边成图</h3><p>每句话说完自动归纳为标题、方框、箭头或待办。发言过程中先以灰色草稿实时跟写，定稿后落笔成图。</p></div>
+        <div class="do-text"><h3>边说边成图</h3><p>每句话说完自动归纳为标题、方框、箭头或待办。发言过程中先以灰色草稿实时跟写，定稿后落笔成图。</p></div>
         <div class="do-art board-bg"><svg class="bfig" data-board="fig-draws-zh" viewBox="0 0 400 250" role="img" aria-label="标题、方框、箭头、待办和问题，还有正在说的那句话的灰色草稿"></svg></div>
       </article>
       <article class="do do-who" data-reveal>
-        <div class="do-text"><span class="cap-idx mono">02</span><h3>自动区分说话人</h3><p>换人发言时自动分段；录入过声纹的成员直接显示姓名，发言记录与白板内容保持同步。</p></div>
+        <div class="do-text"><h3>自动区分说话人</h3><p>换人发言时自动分段；录入过声纹的成员直接显示姓名，发言记录与白板内容保持同步。</p></div>
         <div class="do-art shot-art"><img src="{{ root }}media/speakers-zh.webp" width="960" height="540" alt="Alcyo 桌面端界面：右侧说话人面板自动识别已录入声纹的参会者，左侧是实时生成的定价评审白板" loading="lazy" decoding="async"></div>
       </article>
       <article class="do do-loop" data-reveal>
-        <div class="do-text"><span class="cap-idx mono">03</span><h3>圈选下达指令</h3><p>圈出画布上的内容，直接开口或打字说明要连线、标星、重命名，还是移到新白板。</p></div>
+        <div class="do-text"><h3>圈选下达指令</h3><p>圈出画布上的内容，直接开口或打字说明要连线、标星、重命名，还是移到新白板。</p></div>
         <div class="do-art board-bg loop-stage">
           <div class="loop-canvas">
             <svg class="fig-sm" data-fig="figDraw" data-script="zh" viewBox="0 0 400 240" aria-hidden="true"></svg>
@@ -183,13 +169,13 @@
         </div>
       </article>
       <article class="do do-replay" data-reveal>
-        <div class="do-text"><span class="cap-idx mono">04</span><h3>音画同步回放</h3><p>配合原声重放整场讨论，板书按时间轴逐步还原；也能从任意时间点分叉出一块新白板。</p></div>
+        <div class="do-text"><h3>音画同步回放</h3><p>配合原声重放整场讨论，板书按时间轴逐步还原；也能从任意时间点分叉出一块新白板。</p></div>
         <div class="do-art board-bg replay"><svg class="bfig" data-board="fig-replay-zh" viewBox="0 0 400 210" role="img" aria-label="回放到一半的板书"></svg>
           <div class="rbar"><span class="play"><svg viewBox="0 0 12 12"><path d="M3 2l7 4-7 4z"/></svg></span><span class="mono">1:04</span><span class="wf" aria-hidden="true"></span><span class="mono">3:12</span><span class="fork mono">从这里新建白板</span></div>
         </div>
       </article>
       <article class="do do-take" data-reveal>
-        <div class="do-text"><span class="cap-idx mono">05</span><h3>多格式导出与共享</h3><p>导出大纲、图片、PDF 或带原声回放视频；也能通过局域网链接让同场成员用浏览器同步跟看。</p></div>
+        <div class="do-text"><h3>多格式导出与共享</h3><p>导出大纲、图片、PDF 或带原声回放视频；也能通过局域网链接让同场成员用浏览器同步跟看。</p></div>
         <div class="do-art soft take">
           <div class="files"><span>Markdown</span><span>PNG</span><span>SVG</span><span>GIF</span><span class="on">MP4</span><span>WebM</span><span>PDF</span><span>HTML</span></div>
           <div class="browser"><div class="addr"><i></i><span class="mono">192.168.1.24:4747</span></div><div class="code"><span>访问码</span><b class="mono">KM7Q2X</b></div></div>
@@ -197,7 +183,7 @@
       </article>
       <article class="doc-band cap-card cap-doc" data-reveal>
         <div class="doc-band-copy">
-          <span class="cap-idx mono">06 · 文档与论文</span>
+          <p class="kicker mono">文档与论文</p>
           <h3>导入 PDF 或论文，圈出重点接着聊。</h3>
           <p>将 PDF、arXiv 链接或截图拖上画布就能边看边讲。划线批注、把关键图表裁成独立卡片，笔记直接落在原页旁。</p>
           <a class="more" href="{{ home }}guide/#import">查看文档导入说明<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
@@ -205,12 +191,11 @@
         <div class="shot-frame"><img src="{{ root }}media/import-zh.webp" width="1280" height="720" alt="Alcyo 桌面端界面：左侧导入的设计文档中红圈标注了对比表格，右侧生成了裁剪卡片与手写笔记" loading="lazy" decoding="async"></div>
       </article>
 
-      <!-- ———————— 07：交互式 Alcyo Paper Studio 演示卡 ———————— -->
+      <!-- ———————— 交互式 Alcyo Paper Studio 演示卡 ———————— -->
       <div class="studio-wb cap-card cap-studio" id="paper-studio" data-tint="paper" data-reveal>
-      <i class="dt tl" aria-hidden="true"></i><i class="dt tr" aria-hidden="true"></i><i class="dt bl" aria-hidden="true"></i><i class="dt br" aria-hidden="true"></i>
       <div class="studio-bar">
         <div class="studio-title">
-          <span class="kicker mono">07 // PAPER STUDIO · FIG. 04 · (IV)</span>
+          <span class="kicker mono">Paper Studio</span>
           <h3>读论文、跳引用，重点一键钉上白板。</h3>
         </div>
         <div class="studio-controls">
@@ -228,37 +213,37 @@
 
       <div class="studio-grid">
         <div class="paper-sheet" id="paper-sheet" data-active-ref="fig1">
-          <div class="paper-meta mono"><span>streaming-sketch-2026.pdf</span><span>p. 3 / 14</span></div>
-          <div class="paper-h">3. 本地 GPU 上的受约束语法解码</div>
+          <div class="paper-meta mono"><span>sparse-routing-2026.pdf</span><span>p. 3 / 14</span></div>
+          <div class="paper-h">3. 长上下文下的稀疏路由与注意力分配</div>
           <p class="paper-p">
-            与其散会后再整理长篇纪要，流水线会把每一句定稿的发言直接编译为结构化画布指令
+            与其在每个词步激活全部前馈网络，路由器会按需将输入动态分发至精简子集
             <button type="button" class="xref-chip" data-ref="cite12">[12]</button>。
-            桌面端 GPU 上的端到端延迟预算直观可控，具体拆解见
+            不同批大小下的实测层吞吐保持稳步提升，具体拆解见
             <button type="button" class="xref-chip is-active" data-ref="fig1">Fig. 1</button>。
           </p>
 
           <div class="paper-region" data-region="fig1">
-            <div class="region-hd mono"><span>Fig. 1 — 单句落笔延迟预算</span><span>ms</span></div>
+            <div class="region-hd mono"><span>Fig. 1 — 不同路由策略的吞吐对比</span><span>tok/s</span></div>
             <div class="mini-bars" aria-hidden="true">
-              <div class="mb-row"><span>ASR</span><i style="--w:34%"></i><b class="mono">190</b></div>
-              <div class="mb-row"><span>GBNF</span><i style="--w:56%" class="is-red"></i><b class="mono">310</b></div>
-              <div class="mb-row"><span>GPUI</span><i style="--w:14%"></i><b class="mono">6</b></div>
+              <div class="mb-row"><span>稠密</span><i style="--w:34%"></i><b class="mono">190</b></div>
+              <div class="mb-row"><span>稀疏</span><i style="--w:64%" class="is-red"></i><b class="mono">360</b></div>
+              <div class="mb-row"><span>注意</span><i style="--w:22%"></i><b class="mono">120</b></div>
             </div>
           </div>
 
           <p class="paper-p paper-p-sm">
-            语法掩码会在每一步过滤无效 token，收敛解码目标函数
+            负载均衡约束可在注意力分布漂移时保持各分支利用率平稳
             <button type="button" class="xref-chip" data-ref="eq2">Eq. (2)</button>：
           </p>
 
           <div class="paper-region paper-eq" data-region="eq2">
-            <span class="eq-tex">L(θ) = − ∑ log p<sub>θ</sub>(y<sub>t</sub> | y<sub>&lt;t</sub>, x, G)</span>
+            <span class="eq-tex">L(θ) = − ∑ log p<sub>θ</sub>(y<sub>t</sub> | y<sub>&lt;t</sub>, x) + α · B(r)</span>
             <span class="eq-no mono">(2)</span>
           </div>
 
           <div class="paper-region paper-cite" data-region="cite12">
             <span class="mono cite-no">[12]</span>
-            <span>面向实时白板动作的受约束解码，基于本地 Qwen3-4B GBNF 运行时。</span>
+            <span>面向长上下文吞吐优化的稀疏路由与注意力动态分配策略。</span>
           </div>
 
           <div class="paper-status mono" id="studio-status" aria-live="polite">
@@ -271,15 +256,15 @@
 
           <button type="button" class="side-note" id="side-note-link">
             <span class="sn-hd mono"><i class="sn-pin"></i>[p.3] 关联批注</span>
-            <p>把 GBNF 解码留在本地，发言与落笔之间就不必等待云端往返。</p>
+            <p>评审前先核对稀疏路由与稠密方案的吞吐差距。</p>
             <span class="sn-jump mono">回看 Fig. 1 ↵</span>
           </button>
 
           <div class="pin-slot" id="pin-slot" aria-live="polite">
             <div class="pin-empty mono">点击「钉到白板」摘录这段重点</div>
             <article class="pinned-card" aria-hidden="true">
-              <div class="pc-top mono"><span class="pc-badge">已摘录 · p. 3</span><span>Qwen3-4B</span></div>
-              <p class="pc-quote">“通过 GBNF 语法约束画布指令，让每一次落笔都留在本地且节奏稳定。”</p>
+              <div class="pc-top mono"><span class="pc-badge">已摘录 · p. 3</span><span>稀疏路由</span></div>
+              <p class="pc-quote">“动态稀疏路由提升吞吐的同时，保持注意力分配与负载平稳。”</p>
               <div class="pc-foot mono"><span>关联：Fig. 1 · [12]</span><span class="pc-ok">已钉上白板</span></div>
             </article>
           </div>
@@ -295,13 +280,13 @@
 <section class="sec away-sec" id="away">
   <div class="wrap">
     <div class="sec-head" data-reveal>
-      <p class="kicker ch-kicker mono">04 / 后台与悬浮</p>
+      <p class="kicker ch-kicker mono">退到后台</p>
       <h2 class="display"><span>切走了，锁屏了，</span><em>它还在听。</em></h2>
       <p class="lede">共享屏幕或演示幻灯片时，板书依然触手可及。桌面端仅在收音期间防止系统自动休眠，停止后立即恢复。</p>
     </div>
     <div class="does">
       <article class="do do-float" data-reveal>
-        <div class="do-text"><span class="away-idx mono">(I) · 悬浮白板</span><h3>悬浮白板，置顶在会议上方</h3><p>按 ⌥⌘F（Ctrl+Alt+F）唤出置顶悬浮窗，在会议界面上方实时查看板书、最新发言，并支持随时暂停或停止。</p></div>
+        <div class="do-text"><h3>悬浮白板，置顶在会议上方</h3><p>按 ⌥⌘F（Ctrl+Alt+F）唤出置顶悬浮窗，在会议界面上方实时查看板书、最新发言，并支持随时暂停或停止。</p></div>
         <div class="do-art soft away-art" aria-hidden="true">
           <div class="call">
             <span class="tile"><i class="av p0">林</i></span><span class="tile"><i class="av p1">O</i></span><span class="tile"><i class="av p2">佐</i></span><span class="tile"><i class="av p3">王</i></span>
@@ -315,7 +300,7 @@
         </div>
       </article>
       <article class="do do-tray" data-reveal>
-        <div class="do-text"><span class="away-idx mono">(II) · 菜单栏托盘</span><h3>常驻菜单栏与系统托盘</h3><p>收音期间关闭主窗口不会中断记录，从菜单栏或托盘即可一键暂停、停止或重新唤出。</p></div>
+        <div class="do-text"><h3>常驻菜单栏与系统托盘</h3><p>收音期间关闭主窗口不会中断记录，从菜单栏或托盘即可一键暂停、停止或重新唤出。</p></div>
         <div class="do-art soft away-art" aria-hidden="true">
           <div class="tray">
             <div class="tray-bar"><svg class="sys-ic" viewBox="0 0 17 12"><path d="M8.5 11.2 6.2 8.6a3.3 3.3 0 0 1 4.6 0zM3.9 6.3a6.6 6.6 0 0 1 9.2 0l-1.2 1.3a4.9 4.9 0 0 0-6.8 0zM1.6 4a9.9 9.9 0 0 1 13.8 0l-1.2 1.2a8.2 8.2 0 0 0-11.4 0z"/></svg><svg class="sys-ic" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="18" height="9" rx="2"/><path d="M25 4.5v4a2 2 0 0 0 0-4z" opacity=".4"/></svg><span class="tray-me"><svg viewBox="0 0 28 28"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><b></b></span><span class="mono">12:04</span></div>
@@ -324,7 +309,7 @@
         </div>
       </article>
       <article class="do do-pip" data-reveal>
-        <div class="do-text"><span class="away-idx mono">(III) · IPAD 画中画</span><h3>iPad 画中画悬浮</h3><p>切换去浏览幻灯片或文档时，可将实时板书缩小浮在角落，并随时暂停或继续。</p></div>
+        <div class="do-text"><h3>iPad 画中画悬浮</h3><p>切换去浏览幻灯片或文档时，可将实时板书缩小浮在角落，并随时暂停或继续。</p></div>
         <div class="do-art soft away-art" aria-hidden="true">
           <div class="pad"><div class="pad-screen">
             <div class="slide"><span class="sl-k"></span><span class="sl-t"></span><div class="sl-cols"><div class="sl-tx"><i></i><i></i><i></i><i></i></div><div class="sl-ch"><i></i><i></i><i></i></div></div></div>
@@ -333,7 +318,7 @@
         </div>
       </article>
       <article class="do do-lock" data-reveal>
-        <div class="do-text"><span class="away-idx mono">(IV) · 锁屏实时活动</span><h3>锁屏实时活动与控制中心</h3><p>无需解锁即可查看收音状态、时长与最新发言，也可直接从控制中心启停。</p></div>
+        <div class="do-text"><h3>锁屏实时活动与控制中心</h3><p>无需解锁即可查看收音状态、时长与最新发言，也可直接从控制中心启停。</p></div>
         <div class="do-art away-art lock-art" aria-hidden="true">
           <div class="la-clock"><small>12月2日 周三</small><span>10:14</span></div>
           <div class="la">
@@ -353,7 +338,7 @@
 <section class="sec privacy local" id="local">
   <div class="wrap">
     <div class="loc-head" data-reveal>
-      <div><p class="kicker ch-kicker mono">05 / 隐私与本地运行</p><h2 class="display"><span>你们的会，</span><em>留在这间屋里。</em></h2></div>
+      <div><p class="kicker ch-kicker mono">隐私</p><h2 class="display"><span>你们的会，</span><em>留在这间屋里。</em></h2></div>
       <p>语音识别与板书模型默认都在你的本机运行。</p>
     </div>
     <div class="loc-grid" data-reveal>
@@ -363,17 +348,17 @@
       <div><span class="sq"><svg class="ic"><use href="#i-offline"/></svg></span><h3>支持完全离线</h3><p>首次下载完语音包和板书模型后，断网环境同样可用。</p></div>
     </div>
 
-    <!-- ———————— 交互式本地 vs BYOK 数据流遥测卡 ———————— -->
+    <!-- ———————— 交互式端侧本地 vs BYOK 数据流卡 ———————— -->
     <div class="pipe-card" id="pipe-card" data-mode="local" data-reveal>
       <div class="pipe-head">
         <div class="pipe-title">
-          <span class="kicker mono">03 // LOCAL PIPELINE · 数据遥测 · (V)</span>
+          <span class="kicker mono">端侧本地引擎</span>
           <h3>每个字节去哪，看得清清楚楚。</h3>
         </div>
         <div class="pipe-toggle-wrap">
           <div class="pipe-toggle mono" role="group" aria-label="推理模式">
-            <button type="button" data-pipe-btn="local" aria-pressed="true">本地 Qwen3-4B</button>
-            <button type="button" data-pipe-btn="byok" aria-pressed="false">BYOK API</button>
+            <button type="button" data-pipe-btn="local" aria-pressed="true">端侧本地引擎</button>
+            <button type="button" data-pipe-btn="byok" aria-pressed="false">自定义 API（BYOK）</button>
           </div>
           <span class="pipe-badge mono" id="pipe-badge" role="status" aria-live="polite"><i class="pb-dot"></i><span>0 B 上传</span></span>
         </div>
@@ -381,34 +366,30 @@
 
       <ol class="pipe-flow" aria-label="从麦克风到白板的数据管线">
         <li class="pf-node">
-          <span class="pf-step mono">01</span>
           <b>麦克风 / 系统音频</b>
           <small>本机环形缓冲采集</small>
         </li>
         <li class="pf-arrow" aria-hidden="true">→</li>
         <li class="pf-node">
-          <span class="pf-step mono">02</span>
-          <b>本地 ASR</b>
-          <small>端侧语音识别模型</small>
+          <b>端侧语音识别</b>
+          <small>本机实时转写</small>
         </li>
         <li class="pf-arrow" aria-hidden="true" id="pf-edge-label">→</li>
         <li class="pf-node pf-model" id="pf-model-node">
-          <span class="pf-step mono">03</span>
-          <b id="pf-model-title">Qwen3-4B (GBNF)</b>
-          <small id="pf-model-sub">Metal / Vulkan / CPU · 本机</small>
+          <b id="pf-model-title">端侧本地板书引擎</b>
+          <small id="pf-model-sub">Metal / GPU / CPU · 本机</small>
         </li>
         <li class="pf-arrow" aria-hidden="true">→</li>
         <li class="pf-node">
-          <span class="pf-step mono">04</span>
-          <b>GPUI 白板</b>
-          <small>原生笔迹渲染引擎</small>
+          <b>实时手绘白板</b>
+          <small>原生笔迹渲染</small>
         </li>
       </ol>
 
       <div class="pipe-metrics mono">
         <div><span>上传录音</span><b id="pm-audio">0 B</b></div>
         <div><span>出站连接</span><b id="pm-path">无（仅本机回环）</b></div>
-        <div><span>输出约束</span><b id="pm-guard">GBNF 语法锁</b></div>
+        <div><span>输出方式</span><b id="pm-guard">结构化画布约束</b></div>
         <div><span>数据形态</span><b id="pm-payload">仅留存内存</b></div>
       </div>
     </div>
@@ -417,11 +398,11 @@
   </div>
 </section>
 
-<!-- ———————— 粘性滚动叙事：一句话如何落成板书（plastichuman.org × ottoobjects.com） ———————— -->
+<!-- ———————— 粘性滚动叙事：一句话如何落笔 ———————— -->
 <section class="sec scrolly-sec" id="anatomy">
   <div class="wrap">
     <div class="scrolly-head" data-reveal>
-      <p class="kicker ch-kicker mono">04 // 单句解析 · FIG. 05 · (VI)</p>
+      <p class="kicker ch-kicker mono">一句话如何落笔</p>
       <h3>从一句话出口，到板书落笔。</h3>
       <p class="lede">每一句定稿发言都会依次走过四个本地环节——既清楚可核对，也跟得上现场节奏。</p>
     </div>
@@ -429,29 +410,29 @@
     <div class="scrolly-grid" id="scrolly-turn" data-step="0">
       <div class="scrolly-beats" role="tablist" aria-label="单句解析步骤">
         <button type="button" class="s-beat is-active" data-step-btn="0" role="tab" aria-selected="true">
-          <span class="sb-idx mono">01 // 原始语音</span>
+          <span class="sb-idx mono">开口原话</span>
           <h4>带着停顿与口语的自然发言</h4>
           <p>“嗯，不对，登录现在得先过 <b>API 网关</b>再转认证服务……”直接从麦克风或系统声音采集，不经云端机器人。</p>
           <span class="sb-meta mono">16 kHz PCM · 本机环形缓冲</span>
         </button>
 
         <button type="button" class="s-beat" data-step-btn="1" role="tab" aria-selected="false">
-          <span class="sb-idx mono">02 // 本地 ASR 与清洗</span>
+          <span class="sb-idx mono">端侧去噪</span>
           <h4>剔除回声、口吃与附和词</h4>
-          <p>端侧 SenseVoice / Whisper 实时转写；自动合并重复回声片段，无意义的“嗯、对”直接跳过，不触发白板改写。</p>
-          <span class="sb-meta mono">本地 ASR · 附和词零唤醒</span>
+          <p>端侧语音识别实时转写；自动合并重复回声片段，无意义的“嗯、对”直接跳过，不触发白板改写。</p>
+          <span class="sb-meta mono">端侧语音 · 附和词零唤醒</span>
         </button>
 
         <button type="button" class="s-beat" data-step-btn="2" role="tab" aria-selected="false">
-          <span class="sb-idx mono">03 // QWEN3-4B + GBNF</span>
-          <h4>受语法约束的本地图操作</h4>
-          <p>模型不输出散文，而是在 GBNF 语法掩码下生成严格指令——删掉旧连线，接入 API 网关节点。</p>
-          <span class="sb-meta mono">96.3% KV 缓存 · 1.000 指向命中</span>
+          <span class="sb-idx mono">结构化落笔</span>
+          <h4>受约束的本地图操作</h4>
+          <p>结构化板书引擎不输出散文，而是直接生成严格指令——删掉旧连线，接入 API 网关节点。</p>
+          <span class="sb-meta mono">低延迟 · 精准指代</span>
         </button>
 
         <button type="button" class="s-beat" data-step-btn="3" role="tab" aria-selected="false">
-          <span class="sb-idx mono">04 // 实时白板与溯源</span>
-          <h4>GPUI 原生落笔，保留来源页码</h4>
+          <span class="sb-idx mono">实时白板</span>
+          <h4>原生落笔，保留来源页码</h4>
           <p>画布即刻完成局部修订：旧连线以灰线划掉，新链路高亮呈现，并回链至对应发言与参考页码。</p>
           <span class="sb-meta mono">0 B 上传 · [p.3] 关联溯源</span>
         </button>
@@ -459,10 +440,9 @@
 
       <div class="scrolly-stage-col">
         <div class="scrolly-stage" aria-live="polite">
-          <i class="dt tl" aria-hidden="true"></i><i class="dt tr" aria-hidden="true"></i><i class="dt bl" aria-hidden="true"></i><i class="dt br" aria-hidden="true"></i>
           <div class="st-chrome mono">
-            <span>FIG. 05 — 发言 #14</span>
-            <span class="st-step-ind" id="st-step-ind">01 / 04</span>
+            <span>发言示例</span>
+            <span class="st-step-ind" id="st-step-ind">1 / 4</span>
           </div>
 
           <div class="st-viewport">
@@ -489,7 +469,7 @@
 
             <!-- Panel 1: Clean transcript -->
             <div class="st-panel" data-step-panel="1" aria-hidden="true">
-              <div class="st-label mono">清洗后转写 · SENSEVOICE / WHISPER</div>
+              <div class="st-label mono">清洗后转写 · 端侧语音识别</div>
               <div class="st-clean-list">
                 <div class="st-tok-row is-skip"><span class="mono">SKIP</span><s>“嗯，对，好”</s><small class="mono">附和词</small></div>
                 <div class="st-tok-row is-skip"><span class="mono">DEDUP</span><s>“登录现在… 登录现在”</s><small class="mono">回声片段</small></div>
@@ -498,22 +478,22 @@
               <div class="st-foot mono"><span>0 次远程请求</span><span>零唤醒过滤</span></div>
             </div>
 
-            <!-- Panel 2: Charcoal GBNF op stream -->
+            <!-- Panel 2: Charcoal board diff ops -->
             <div class="st-panel st-panel-dark" data-step-panel="2" aria-hidden="true">
-              <div class="st-label mono">GBNF 受约束指令流 · QWEN3-4B（本地）</div>
+              <div class="st-label mono">结构化指令流 · 端侧本地</div>
               <pre class="st-ops mono"><code><span class="op-del">X</span>  n2 <span class="op-dim">-&gt;</span> n3            <span class="op-com">// 移除旧直连边</span>
 <span class="op-add">E</span>  n2 <span class="op-dim">-&gt;</span> <span class="op-str">“API 网关”</span>    <span class="op-com">// 插入网关节点</span>
 <span class="op-add">E</span>  <span class="op-str">“API 网关”</span> <span class="op-dim">-&gt;</span> n3    <span class="op-com">// 重连认证服务</span></code></pre>
               <div class="st-kv mono">
-                <div><span>KV 缓存</span><b>96.3%</b></div>
-                <div><span>指向命中</span><b>1.000</b></div>
-                <div><span>约束</span><b>GBNF</b></div>
+                <div><span>上传录音</span><b>0 B</b></div>
+                <div><span>运行</span><b>本地</b></div>
+                <div><span>输出</span><b>结构化差异</b></div>
               </div>
             </div>
 
             <!-- Panel 3: Live SVG board update -->
             <div class="st-panel st-panel-board" data-step-panel="3" aria-hidden="true">
-              <div class="st-label mono">GPUI 白板 · 修订 #14</div>
+              <div class="st-label mono">实时白板 · 修订 #14</div>
               <svg class="st-graph" viewBox="0 0 380 156" role="img" aria-label="白板示意图：App 经由 API 网关连接到 Auth，旧的直连线被划掉">
                 <path d="M96 62 C156 16, 224 16, 284 62" fill="none" stroke="#b9b0a7" stroke-width="1.6" stroke-dasharray="5 5"/>
                 <path d="M182 32 L198 46 M198 32 L182 46" stroke="#8a8279" stroke-width="2" stroke-linecap="round"/>
@@ -561,7 +541,7 @@
       <span class="eco-tile"><svg class="ic"><use href="#i-ui-broadcast"/></svg></span>
     </div>
     <div class="sec-head center" data-reveal>
-      <p class="kicker ch-kicker mono">06 / 会议与模型兼容</p>
+      <p class="kicker ch-kicker mono">无缝融入</p>
       <h2 class="display"><span>你常用的会议工具，</span><em>它都听得到。</em></h2>
       <p class="lede">无需安装会议插件或拉入机器人。直接采集本机音频，按需接入自有模型，并导出为常用文档与视频格式。</p>
     </div>
@@ -640,7 +620,7 @@
 <section class="sec teaser" id="compare">
   <div class="wrap">
     <div class="sec-head" data-reveal>
-      <p class="kicker ch-kicker mono">07 / 横向对比</p>
+      <p class="kicker ch-kicker mono">对比</p>
       <h2 class="display"><span>多数会议 AI 在会后写纪要。</span><em>Alcyo 在会上就画出来。</em></h2>
     </div>
     <div class="teaser-grid" data-reveal>
@@ -690,11 +670,11 @@
   </div>
 </section>
 
-<!-- ———————— 下载：访客的系统排第一（crates/site/src/lib.rs），然后是第一次启动要下载的东西 ———————— -->
+<!-- ———————— 下载：访客的系统排第一，然后是第一次启动要下载的东西 ———————— -->
 <section class="sec download" id="download">
   <div class="wrap">
     <div class="sec-head center" data-reveal>
-      <p class="kicker ch-kicker mono">08 / 下载</p>
+      <p class="kicker ch-kicker mono">下载</p>
       <h2 class="display"><span>下载 Alcyo。</span><em>免费。</em></h2>
     </div>
     <div class="dl-body">

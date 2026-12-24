@@ -12,8 +12,8 @@
     <section>
       <h2>联网场景说明</h2>
       <ul>
-        <li><strong>下载模型。</strong>语音包、板书模型与视觉组件会通过 Alcyo 分发节点（models.alcyo.app，由 Cloudflare 托管）或 ModelScope 择优下载，并以 hf-mirror、Hugging Face 及 GitHub 作为备用源。与常规下载一样，上述服务商可获取你的 IP 地址。</li>
-        <li><strong>检查更新。</strong>应用会向托管于 GitHub 的发布地址读取小型版本元数据文件，GitHub 会记录你的 IP 地址。</li>
+        <li><strong>下载模型。</strong>语音包、板书模型与视觉组件通过 Alcyo 分发节点（models.alcyo.app，经由 Cloudflare 提供 CDN 分发）下载。与常规下载一样，分发节点可获取你的 IP 地址。</li>
+        <li><strong>检查更新。</strong>应用会向 Alcyo 更新服务器读取小型版本元数据文件，服务器会记录你的 IP 地址。</li>
         <li><strong>远程模型（仅在手动配置后启用）。</strong>启用后，转写文本与当前板书会直连发送至你指定的服务商或自建接口（若配置了代理则经由该代理转发），并适用该服务商的隐私政策。配置阶段应用会使用你的 API Key 拉取可用模型列表。未启用时不会发送任何数据，且任何情况下均不会上传录音。</li>
         <li><strong>导入 arXiv 论文。</strong>粘贴链接或编号时，应用直接从 arxiv.org 拉取对应 PDF 文件。</li>
         <li><strong>局域网共享（仅在手动开启后启用）。</strong>开启后，应用会将当前打开的会议板书与转写提供给同一局域网内输入了正确访问码的浏览器。该功能默认关闭，停止共享或切换会议后即刻失效；内容仅在局域网内流转，不会流出外网或发送给开发者，且不包含录音。由于该通道未启用加密，能嗅探局域网流量的人可能读取访问码与会议内容，请仅在可信网络中使用。</li>
@@ -22,7 +22,7 @@
     </section>
     <section>
       <h2>关于本网站</h2>
-      <p>本网站托管于 Cloudflare（alcyo.app）及 GitHub Pages，不设置 Cookie，不接入统计或广告脚本，也不从第三方域名加载任何字体或资源。Cloudflare 与 GitHub 可能依据各自的 <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare 隐私政策</a>和 <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub 隐私声明</a>留存包含 IP 地址在内的基础访问日志。</p>
+      <p>本网站部署于 alcyo.app（经由 Cloudflare 提供服务），不设置 Cookie，不接入统计或广告脚本，也不从第三方域名加载任何字体或资源。Cloudflare 可能依据 <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare 隐私政策</a>留存包含 IP 地址在内的基础访问日志。</p>
       <p>网页演示完全在你的浏览器本地运行，不对外发送任何数据。</p>
     </section>
     <section>

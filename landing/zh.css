@@ -22,7 +22,5 @@
 .doc section em { font-style: normal; color: var(--ink); }
 .foot-say, .honest-hd h3 { font-family: 'Alcyo Display', 'Alcyo Song', 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Source Han Serif SC', 'SimSun', serif; letter-spacing: 0; }
 .ht-oath, .foot-say em { font-family: 'Alcyo Display', 'Alcyo Kai', 'Kaiti SC', 'STKaiti', 'KaiTi', 'Noto Serif CJK SC', serif; letter-spacing: .01em; font-synthesis: none; }
-.spec-strip dt { letter-spacing: .06em; }
 .studio-title h3, .pipe-title h3 { letter-spacing: 0; }
 .paper-p, .side-note p, .pc-quote { line-height: 1.7; }
-.desk-rail a em { font-size: 11.5px; }

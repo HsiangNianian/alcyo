@@ -1,23 +1,10 @@
 <main id="top">
-<!-- ———————— floating drafting-desk chapter rail (wide viewports only) ———————— -->
-<nav class="desk-rail mono" id="desk-rail" aria-label="Page sections">
-  <a href="#scenes" data-rail="scenes" class="is-active"><span>01</span><em>Scenes</em></a>
-  <a href="#languages" data-rail="languages"><span>02</span><em>Languages</em></a>
-  <a href="#features" data-rail="features"><span>03</span><em>Studio</em></a>
-  <a href="#away" data-rail="away"><span>04</span><em>Away</em></a>
-  <a href="#local" data-rail="local"><span>05</span><em>Local</em></a>
-  <a href="#ecosystem" data-rail="ecosystem"><span>06</span><em>Tools</em></a>
-  <a href="#compare" data-rail="compare"><span>07</span><em>Compare</em></a>
-</nav>
-
 <!-- ———————— hero: the line and the downloads beside the live board ———————— -->
 <section class="hero hero-r">
-  <div class="draft-ticks" aria-hidden="true"><i class="dt tl"></i><i class="dt tr"></i><i class="dt bl"></i><i class="dt br"></i></div>
   <canvas class="field field-back" id="field-back" aria-hidden="true"></canvas>
   <canvas class="field" id="field" data-glyphs="{{ root }}field-words.bin" aria-hidden="true"></canvas>
   <div class="hero-in">
     <div class="hero-copy">
-      <p class="hero-stamp mono" aria-hidden="true">ALCYO // LOCAL-FIRST WHITEBOARD · RUST + GPUI</p>
       <a class="ver-pill mono" href="#download"><span class="dot green"></span>Alcyo v{{ version }}<span class="vp-sep">·</span><em>macOS, Windows &amp; Linux</em></a>
       <h1 class="display"><span>You talk.</span><em>It draws the meeting.</em></h1>
       <p class="sub">The whiteboard for meetings. It listens and draws as you go, directly on your machine—no cloud queue, no waiting for notes after the call.</p>
@@ -27,12 +14,12 @@
         <a class="btn ghost" href="{{ home }}#download"><svg class="ic"><use href="#i-windows-logo"/></svg><svg class="ic"><use href="#i-linux-logo"/></svg>Windows &amp; Linux</a>
       </div>
       <p class="hero-fine mono">Free to download · {{ ipad-short }}<span class="hero-try-wrap"> · <a class="hero-try" href="{{ root }}demo/">Try it in your browser</a></span></p>
-      <dl class="spec-strip mono" aria-label="Technical specifications">
-        <div><dt>Stack</dt><dd>Native Rust + GPUI</dd></div>
-        <div><dt>Model</dt><dd>Local Qwen3-4B (GBNF)</dd></div>
-        <div><dt>Network</dt><dd><i class="spec-dot"></i>0 B uploaded locally</dd></div>
-        <div><dt>Locale</dt><dd>11 Languages</dd></div>
-      </dl>
+      <p class="spec-strip mono" aria-label="Technical overview">
+        <span>Native Desktop &amp; iPad</span>
+        <span>On-Device Board Engine</span>
+        <span><i class="spec-dot"></i>0 B uploaded locally</span>
+        <span>11 Interface Languages</span>
+      </p>
     </div>
     <div class="hero-live" id="live">
       <div class="devices">
@@ -85,26 +72,25 @@
 <section class="sec scenes" id="scenes">
   <div class="wrap">
     <div class="sec-head" data-reveal>
-      <p class="kicker ch-kicker mono">01 / Scenes</p>
+      <p class="kicker ch-kicker mono">Scenes</p>
       <h2 class="display"><span>Made for meetings</span><em>that think out loud.</em></h2>
-      <svg class="ink-ul" viewBox="0 0 220 12" aria-hidden="true"><path d="M3 8.5C54 2.5 142 1.8 217 7.2"/></svg>
       <p class="lede">Small rooms, up to about eight people, where a shared picture helps more than minutes do.</p>
     </div>
     <div class="scene-row">
       <article class="scene" data-reveal>
-        <div class="scene-art"><span class="fig-tag mono" aria-hidden="true">FIG. 01 · (I)</span><svg class="bfig" data-board="scene-teach" viewBox="0 0 420 280" role="img" aria-label="A lesson-planning board: three steps of a fractions lesson, a circled common mistake and a to-do"></svg></div>
+        <div class="scene-art"><svg class="bfig" data-board="scene-teach" viewBox="0 0 420 280" role="img" aria-label="A lesson-planning board: three steps of a fractions lesson, a circled common mistake and a to-do"></svg></div>
         <p class="kicker mono">Teaching · <span lang="zh">教研</span></p>
         <h3>Lesson planning and teaching</h3>
         <p>Plan a unit with your colleagues, or teach with the board on the screen. Steps, timings and the mistake every class makes, written down as you say them.</p>
       </article>
       <article class="scene" data-reveal>
-        <div class="scene-art"><span class="fig-tag mono" aria-hidden="true">FIG. 02 · (II)</span><svg class="bfig" data-board="scene-eng" viewBox="0 0 420 280" role="img" aria-label="An engineering board: client, queue and worker, option A struck out, option B circled and ticked"></svg></div>
+        <div class="scene-art"><svg class="bfig" data-board="scene-eng" viewBox="0 0 420 280" role="img" aria-label="An engineering board: client, queue and worker, option A struck out, option B circled and ticked"></svg></div>
         <p class="kicker mono">Engineering</p>
         <h3>Brainstorms and design reviews</h3>
         <p>Talk through an architecture, two approaches or an algorithm. Boxes and arrows appear while you argue, and the option you drop is struck out.</p>
       </article>
       <article class="scene" data-reveal>
-        <div class="scene-art"><span class="fig-tag mono" aria-hidden="true">FIG. 03 · (III)</span><svg class="bfig" data-board="scene-plan" viewBox="0 0 420 280" role="img" aria-label="A planning board: three tasks with owners and dates, and a timeline with the launch circled"></svg></div>
+        <div class="scene-art"><svg class="bfig" data-board="scene-plan" viewBox="0 0 420 280" role="img" aria-label="A planning board: three tasks with owners and dates, and a timeline with the launch circled"></svg></div>
         <p class="kicker mono">Planning</p>
         <h3>Team planning</h3>
         <p>Who does what, by when. Each task lands with its owner and date, as a to-do you can tick off after the meeting.</p>
@@ -113,11 +99,11 @@
   </div>
 </section>
 
-<!-- ———————— languages: what it hears (crates/models voice packs, crates/audio), beside a mixed meeting and its board ———————— -->
+<!-- ———————— languages: what it hears, beside a mixed meeting and its board ———————— -->
 <section class="sec langs-sec" id="languages">
   <div class="wrap langs">
     <div class="langs-text" data-reveal>
-      <p class="kicker ch-kicker mono">02 / Languages</p>
+      <p class="kicker ch-kicker mono">Languages</p>
       <h2 class="display"><span>It hears the room</span><em>you actually have.</em></h2>
       <p class="lede">Pick the languages your meetings use the first time you open it. Change language from one sentence to the next, or drop English terms into Chinese, and the transcript keeps the words you used.</p>
       <ul class="lang-list">
@@ -145,13 +131,13 @@
       <div class="wrap cap-head-wrap">
         <div class="cap-head-row" data-reveal>
           <div class="sec-head">
-            <p class="kicker ch-kicker mono">03 / Capabilities</p>
+            <p class="kicker ch-kicker mono">What it does</p>
             <h2 class="display"><span>Draw, point, replay.</span><em>Then take it with you.</em></h2>
           </div>
           <div class="cap-controls" aria-label="Capability gallery controls">
             <div class="cap-ctrl-top">
               <span class="cap-cue mono" aria-hidden="true">Scroll ↓</span>
-              <span class="cap-count mono" id="cap-count" aria-live="polite">01 / 07</span>
+              <span class="cap-count mono" id="cap-count" aria-live="polite">1 / 7</span>
               <div class="cap-nav">
                 <button type="button" class="cap-arrow" id="cap-prev" aria-label="Previous capability" disabled>←</button>
                 <button type="button" class="cap-arrow" id="cap-next" aria-label="Next capability">→</button>
@@ -164,15 +150,15 @@
       <div class="cap-viewport" id="cap-viewport" role="region" aria-label="Capabilities horizontal gallery">
         <div class="does does-rail cap-track" id="cap-rail">
       <article class="do do-draw" data-reveal>
-        <div class="do-text"><span class="cap-idx mono">01</span><h3>It draws itself</h3><p>Each finished sentence becomes a title, a box, an arrow or a to-do. A grey draft follows whoever is speaking.</p></div>
+        <div class="do-text"><h3>It draws itself</h3><p>Each finished sentence becomes a title, a box, an arrow or a to-do. A grey draft follows whoever is speaking.</p></div>
         <div class="do-art board-bg"><svg class="bfig" data-board="fig-draws" viewBox="0 0 400 250" role="img" aria-label="Titles, boxes, arrows, to-dos and questions, with the grey draft of the sentence being said"></svg></div>
       </article>
       <article class="do do-who" data-reveal>
-        <div class="do-text"><span class="cap-idx mono">02</span><h3>Who said what</h3><p>Lines split automatically when the speaker changes. Saved voices are recognised by name, right beside the board.</p></div>
+        <div class="do-text"><h3>Who said what</h3><p>Lines split automatically when the speaker changes. Saved voices are recognised by name, right beside the board.</p></div>
         <div class="do-art shot-art"><img src="{{ root }}media/speakers-en.webp" width="960" height="540" alt="Alcyo desktop window showing the Speakers panel recognising Maya Chen and 李翔 by voice beside a handwritten pricing review board" loading="lazy" decoding="async"></div>
       </article>
       <article class="do do-loop" data-reveal>
-        <div class="do-text"><span class="cap-idx mono">03</span><h3>Point at the board with a loop</h3><p>Circle the things you mean, then say or type what should happen: connect them, star them, rename them, or move them to a new board.</p></div>
+        <div class="do-text"><h3>Point at the board with a loop</h3><p>Circle the things you mean, then say or type what should happen: connect them, star them, rename them, or move them to a new board.</p></div>
         <div class="do-art board-bg loop-stage">
           <div class="loop-canvas">
             <svg class="fig-sm" data-fig="figDraw" viewBox="0 0 400 240" aria-hidden="true"></svg>
@@ -183,13 +169,13 @@
         </div>
       </article>
       <article class="do do-replay" data-reveal>
-        <div class="do-text"><span class="cap-idx mono">04</span><h3>Replay and redraw</h3><p>Play the meeting back with its sound while the board redraws in step, and start a new board from any moment.</p></div>
+        <div class="do-text"><h3>Replay and redraw</h3><p>Play the meeting back with its sound while the board redraws in step, and start a new board from any moment.</p></div>
         <div class="do-art board-bg replay"><svg class="bfig" data-board="fig-replay" viewBox="0 0 400 210" role="img" aria-label="A board halfway through its replay"></svg>
           <div class="rbar"><span class="play"><svg viewBox="0 0 12 12"><path d="M3 2l7 4-7 4z"/></svg></span><span class="mono">1:04</span><span class="wf" aria-hidden="true"></span><span class="mono">3:12</span><span class="fork mono">New board from here</span></div>
         </div>
       </article>
       <article class="do do-take" data-reveal>
-        <div class="do-text"><span class="cap-idx mono">05</span><h3>Take the board anywhere</h3><p>Export an outline, image, PDF, or video with sound—or share a live read-only board link inside your local network.</p></div>
+        <div class="do-text"><h3>Take the board anywhere</h3><p>Export an outline, image, PDF, or video with sound—or share a live read-only board link inside your local network.</p></div>
         <div class="do-art soft take">
           <div class="files"><span>Markdown</span><span>PNG</span><span>SVG</span><span>GIF</span><span class="on">MP4</span><span>WebM</span><span>PDF</span><span>HTML</span></div>
           <div class="browser"><div class="addr"><i></i><span class="mono">192.168.1.24:4747</span></div><div class="code"><span>Access code</span><b class="mono">KM7Q2X</b></div></div>
@@ -197,7 +183,7 @@
       </article>
       <article class="doc-band cap-card cap-doc" data-reveal>
         <div class="doc-band-copy">
-          <span class="cap-idx mono">06 · Documents &amp; PDFs</span>
+          <p class="kicker mono">Documents &amp; PDFs</p>
           <h3>Drop a PDF, circle the table, keep talking.</h3>
           <p>Import papers, arXiv links, or screenshots onto the board. Highlight lines, crop key tables into reusable cards, and annotate beside the page.</p>
           <a class="more" href="{{ root }}guide/#import">How document import works<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
@@ -205,12 +191,11 @@
         <div class="shot-frame"><img src="{{ root }}media/import-en.webp" width="1280" height="720" alt="Alcyo desktop window showing an imported design document with CRDT circled in red, a cropped comparison table card, and handwritten notes beside it" loading="lazy" decoding="async"></div>
       </article>
 
-      <!-- ———————— 07: interactive Alcyo Paper Studio micro-workbench ———————— -->
+      <!-- ———————— interactive Alcyo Paper Studio micro-workbench ———————— -->
       <div class="studio-wb cap-card cap-studio" id="paper-studio" data-tint="paper" data-reveal>
-      <i class="dt tl" aria-hidden="true"></i><i class="dt tr" aria-hidden="true"></i><i class="dt bl" aria-hidden="true"></i><i class="dt br" aria-hidden="true"></i>
       <div class="studio-bar">
         <div class="studio-title">
-          <span class="kicker mono">07 // Paper Studio · FIG. 04 · (IV)</span>
+          <span class="kicker mono">Paper Studio</span>
           <h3>Read, cross-reference, and pin straight to the board.</h3>
         </div>
         <div class="studio-controls">
@@ -228,37 +213,37 @@
 
       <div class="studio-grid">
         <div class="paper-sheet" id="paper-sheet" data-active-ref="fig1">
-          <div class="paper-meta mono"><span>streaming-sketch-2026.pdf</span><span>p. 3 / 14</span></div>
-          <div class="paper-h">3. Constrained Grammar Decoding on Local GPUs</div>
+          <div class="paper-meta mono"><span>sparse-routing-2026.pdf</span><span>p. 3 / 14</span></div>
+          <div class="paper-h">3. Sparse MoE Routing Under Long Contexts</div>
           <p class="paper-p">
-            Rather than emitting unconstrained prose after a call ends, our pipeline compiles every finalized utterance into typed canvas actions
+            Rather than activating every feed-forward expert at each token step, our router dispatches tokens dynamically across a compact subset
             <button type="button" class="xref-chip" data-ref="cite12">[12]</button>.
-            Measured end-to-end latency stays predictable across desktop GPUs, as summarized in
+            Measured layer throughput improves steadily across batch sizes, as summarized in
             <button type="button" class="xref-chip is-active" data-ref="fig1">Fig. 1</button>.
           </p>
 
           <div class="paper-region" data-region="fig1">
-            <div class="region-hd mono"><span>Fig. 1 — Sentence-to-stroke latency budget</span><span>ms</span></div>
+            <div class="region-hd mono"><span>Fig. 1 — Layer throughput by routing policy</span><span>tok/s</span></div>
             <div class="mini-bars" aria-hidden="true">
-              <div class="mb-row"><span>ASR</span><i style="--w:34%"></i><b class="mono">190</b></div>
-              <div class="mb-row"><span>GBNF</span><i style="--w:56%" class="is-red"></i><b class="mono">310</b></div>
-              <div class="mb-row"><span>GPUI</span><i style="--w:14%"></i><b class="mono">6</b></div>
+              <div class="mb-row"><span>Dense</span><i style="--w:34%"></i><b class="mono">190</b></div>
+              <div class="mb-row"><span>MoE</span><i style="--w:64%" class="is-red"></i><b class="mono">360</b></div>
+              <div class="mb-row"><span>Attn</span><i style="--w:22%"></i><b class="mono">120</b></div>
             </div>
           </div>
 
           <p class="paper-p paper-p-sm">
-            Structured grammar masks prune invalid tokens at each step, tightening the decoding objective
+            Load-balancing penalties keep expert utilization even during attention shifts
             <button type="button" class="xref-chip" data-ref="eq2">Eq. (2)</button>:
           </p>
 
           <div class="paper-region paper-eq" data-region="eq2">
-            <span class="eq-tex">L(θ) = − ∑ log p<sub>θ</sub>(y<sub>t</sub> | y<sub>&lt;t</sub>, x, G)</span>
+            <span class="eq-tex">L(θ) = − ∑ log p<sub>θ</sub>(y<sub>t</sub> | y<sub>&lt;t</sub>, x) + α · B(r)</span>
             <span class="eq-no mono">(2)</span>
           </div>
 
           <div class="paper-region paper-cite" data-region="cite12">
             <span class="mono cite-no">[12]</span>
-            <span>Constrained decoding for live structured whiteboard actions, local Qwen3-4B GBNF runtime.</span>
+            <span>Sparse MoE routing and attention allocation for sustained long-context throughput.</span>
           </div>
 
           <div class="paper-status mono" id="studio-status" aria-live="polite">
@@ -271,15 +256,15 @@
 
           <button type="button" class="side-note" id="side-note-link">
             <span class="sn-hd mono"><i class="sn-pin"></i>[p.3] Side-linked note</span>
-            <p>Keep GBNF decoding local so audio never waits on a remote round-trip.</p>
+            <p>Check the Sparse MoE vs Dense throughput gap before our design review.</p>
             <span class="sn-jump mono">Jump to Fig. 1 ↵</span>
           </button>
 
           <div class="pin-slot" id="pin-slot" aria-live="polite">
             <div class="pin-empty mono">Click “Pin to board” to extract this excerpt</div>
             <article class="pinned-card" aria-hidden="true">
-              <div class="pc-top mono"><span class="pc-badge">Pinned · p. 3</span><span>Qwen3-4B</span></div>
-              <p class="pc-quote">“Typed canvas actions via GBNF grammar keep stroke rendering local and predictable.”</p>
+              <div class="pc-top mono"><span class="pc-badge">Pinned · p. 3</span><span>Sparse MoE</span></div>
+              <p class="pc-quote">“Dynamic routing raises throughput while keeping attention utilization balanced.”</p>
               <div class="pc-foot mono"><span>Linked: Fig. 1 · [12]</span><span class="pc-ok">Saved on board</span></div>
             </article>
           </div>
@@ -295,13 +280,13 @@
 <section class="sec away-sec" id="away">
   <div class="wrap">
     <div class="sec-head" data-reveal>
-      <p class="kicker ch-kicker mono">04 / Away from the window</p>
+      <p class="kicker ch-kicker mono">Away from the window</p>
       <h2 class="display"><span>Switch apps, lock the screen.</span><em>It keeps listening.</em></h2>
       <p class="lede">Share your screen or open the slides, and the board stays a glance away. On a computer it keeps the system awake while it listens, and only then.</p>
     </div>
     <div class="does">
       <article class="do do-float" data-reveal>
-        <div class="do-text"><span class="away-idx mono">(I) · FLOATING</span><h3>A floating board over the call</h3><p>Keep the live board, latest line, and Pause/Stop controls pinned above your call with ⌥⌘F (Ctrl+Alt+F).</p></div>
+        <div class="do-text"><h3>A floating board over the call</h3><p>Keep the live board, latest line, and Pause/Stop controls pinned above your call with ⌥⌘F (Ctrl+Alt+F).</p></div>
         <div class="do-art soft away-art" aria-hidden="true">
           <div class="call">
             <span class="tile"><i class="av p0">A</i></span><span class="tile"><i class="av p1">O</i></span><span class="tile"><i class="av p2">L</i></span><span class="tile"><i class="av p3">S</i></span>
@@ -315,7 +300,7 @@
         </div>
       </article>
       <article class="do do-tray" data-reveal>
-        <div class="do-text"><span class="away-idx mono">(II) · MENU BAR</span><h3>In the menu bar or tray</h3><p>Close the window mid-meeting and it keeps listening in the background—one click to pause, stop, or pop the board back up.</p></div>
+        <div class="do-text"><h3>In the menu bar or tray</h3><p>Close the window mid-meeting and it keeps listening in the background—one click to pause, stop, or pop the board back up.</p></div>
         <div class="do-art soft away-art" aria-hidden="true">
           <div class="tray">
             <div class="tray-bar"><svg class="sys-ic" viewBox="0 0 17 12"><path d="M8.5 11.2 6.2 8.6a3.3 3.3 0 0 1 4.6 0zM3.9 6.3a6.6 6.6 0 0 1 9.2 0l-1.2 1.3a4.9 4.9 0 0 0-6.8 0zM1.6 4a9.9 9.9 0 0 1 13.8 0l-1.2 1.2a8.2 8.2 0 0 0-11.4 0z"/></svg><svg class="sys-ic" viewBox="0 0 27 13"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="18" height="9" rx="2"/><path d="M25 4.5v4a2 2 0 0 0 0-4z" opacity=".4"/></svg><span class="tray-me"><svg viewBox="0 0 28 28"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><b></b></span><span class="mono">12:04</span></div>
@@ -324,7 +309,7 @@
         </div>
       </article>
       <article class="do do-pip" data-reveal>
-        <div class="do-text"><span class="away-idx mono">(III) · IPAD PIP</span><h3>Picture in Picture on iPad</h3><p>Float the live board over slides or calls with play and pause while you multitask.</p></div>
+        <div class="do-text"><h3>Picture in Picture on iPad</h3><p>Float the live board over slides or calls with play and pause while you multitask.</p></div>
         <div class="do-art soft away-art" aria-hidden="true">
           <div class="pad"><div class="pad-screen">
             <div class="slide"><span class="sl-k"></span><span class="sl-t"></span><div class="sl-cols"><div class="sl-tx"><i></i><i></i><i></i><i></i></div><div class="sl-ch"><i></i><i></i><i></i></div></div></div>
@@ -333,7 +318,7 @@
         </div>
       </article>
       <article class="do do-lock" data-reveal>
-        <div class="do-text"><span class="away-idx mono">(IV) · LOCK SCREEN</span><h3>A Live Activity on the Lock Screen</h3><p>See the meeting status, timer, and latest line at a glance, or toggle listening straight from Control Center.</p></div>
+        <div class="do-text"><h3>A Live Activity on the Lock Screen</h3><p>See the meeting status, timer, and latest line at a glance, or toggle listening straight from Control Center.</p></div>
         <div class="do-art away-art lock-art" aria-hidden="true">
           <div class="la-clock"><small>Wednesday, 2 December</small><span>10:14</span></div>
           <div class="la">
@@ -353,7 +338,7 @@
 <section class="sec privacy local" id="local">
   <div class="wrap">
     <div class="loc-head" data-reveal>
-      <div><p class="kicker ch-kicker mono">05 / Privacy</p><h2 class="display"><span>Your meeting</span><em>stays in the room.</em></h2></div>
+      <div><p class="kicker ch-kicker mono">Privacy</p><h2 class="display"><span>Your meeting</span><em>stays in the room.</em></h2></div>
       <p>Speech recognition and the board model run on your own computer.</p>
     </div>
     <div class="loc-grid" data-reveal>
@@ -363,17 +348,17 @@
       <div><span class="sq"><svg class="ic"><use href="#i-offline"/></svg></span><h3>Works offline</h3><p>Once the voice packs and the board model have downloaded, it runs without the internet.</p></div>
     </div>
 
-    <!-- ———————— interactive Local vs BYOK pipeline telemetry card ———————— -->
+    <!-- ———————— interactive On-Device vs BYOK pipeline telemetry card ———————— -->
     <div class="pipe-card" id="pipe-card" data-mode="local" data-reveal>
       <div class="pipe-head">
         <div class="pipe-title">
-          <span class="kicker mono">03 // Local Pipeline · Telemetry · (V)</span>
+          <span class="kicker mono">On-Device Engine</span>
           <h3>Trace where every byte goes.</h3>
         </div>
         <div class="pipe-toggle-wrap">
           <div class="pipe-toggle mono" role="group" aria-label="Inference mode">
-            <button type="button" data-pipe-btn="local" aria-pressed="true">Local Qwen3-4B</button>
-            <button type="button" data-pipe-btn="byok" aria-pressed="false">BYOK API</button>
+            <button type="button" data-pipe-btn="local" aria-pressed="true">On-Device Engine</button>
+            <button type="button" data-pipe-btn="byok" aria-pressed="false">Custom API (BYOK)</button>
           </div>
           <span class="pipe-badge mono" id="pipe-badge" role="status" aria-live="polite"><i class="pb-dot"></i><span>0 B uploaded</span></span>
         </div>
@@ -381,26 +366,22 @@
 
       <ol class="pipe-flow" aria-label="Audio to whiteboard pipeline">
         <li class="pf-node">
-          <span class="pf-step mono">01</span>
           <b>Mic / System Audio</b>
           <small>Local capture ring buffer</small>
         </li>
         <li class="pf-arrow" aria-hidden="true">→</li>
         <li class="pf-node">
-          <span class="pf-step mono">02</span>
-          <b>Local ASR</b>
-          <small>On-device speech model</small>
+          <b>On-Device Speech</b>
+          <small>Local speech recognition</small>
         </li>
         <li class="pf-arrow" aria-hidden="true" id="pf-edge-label">→</li>
         <li class="pf-node pf-model" id="pf-model-node">
-          <span class="pf-step mono">03</span>
-          <b id="pf-model-title">Qwen3-4B (GBNF)</b>
-          <small id="pf-model-sub">Metal / Vulkan / CPU · local</small>
+          <b id="pf-model-title">On-Device Board Engine</b>
+          <small id="pf-model-sub">Metal / GPU / CPU · local</small>
         </li>
         <li class="pf-arrow" aria-hidden="true">→</li>
         <li class="pf-node">
-          <span class="pf-step mono">04</span>
-          <b>GPUI Canvas</b>
+          <b>Live Canvas</b>
           <small>Native stroke compositor</small>
         </li>
       </ol>
@@ -408,7 +389,7 @@
       <div class="pipe-metrics mono">
         <div><span>Audio uploaded</span><b id="pm-audio">0 B</b></div>
         <div><span>Outbound path</span><b id="pm-path">None (loopback only)</b></div>
-        <div><span>Schema guard</span><b id="pm-guard">GBNF grammar lock</b></div>
+        <div><span>Board output</span><b id="pm-guard">Structured board engine</b></div>
         <div><span>Payload type</span><b id="pm-payload">In-memory only</b></div>
       </div>
     </div>
@@ -417,41 +398,41 @@
   </div>
 </section>
 
-<!-- ———————— sticky scrollytelling: anatomy of a turn (plastichuman.org × ottoobjects.com) ———————— -->
+<!-- ———————— sticky scrollytelling: how a turn becomes ink ———————— -->
 <section class="sec scrolly-sec" id="anatomy">
   <div class="wrap">
     <div class="scrolly-head" data-reveal>
-      <p class="kicker ch-kicker mono">04 // Anatomy of a Turn · FIG. 05 · (VI)</p>
+      <p class="kicker ch-kicker mono">How a turn becomes ink</p>
       <h3>From spoken sentence to drawn board.</h3>
       <p class="lede">Every finalized utterance moves through four local stages—clean enough to audit, fast enough to keep pace with a live room.</p>
     </div>
 
     <div class="scrolly-grid" id="scrolly-turn" data-step="0">
-      <div class="scrolly-beats" role="tablist" aria-label="Anatomy of a turn steps">
+      <div class="scrolly-beats" role="tablist" aria-label="How a turn becomes ink steps">
         <button type="button" class="s-beat is-active" data-step-btn="0" role="tab" aria-selected="true">
-          <span class="sb-idx mono">01 // SPOKEN TURN</span>
+          <span class="sb-idx mono">Spoken turn</span>
           <h4>Raw speech, fillers and all</h4>
           <p>“uh, actually route login through the API gateway first, then auth service…” Captured from your mic or system audio—never sent to a cloud bot.</p>
           <span class="sb-meta mono">16 kHz PCM · ring buffer</span>
         </button>
 
         <button type="button" class="s-beat" data-step-btn="1" role="tab" aria-selected="false">
-          <span class="sb-idx mono">02 // LOCAL ASR &amp; CLEANUP</span>
+          <span class="sb-idx mono">Speech cleanup</span>
           <h4>Echoes, stutters &amp; backchannels stripped</h4>
-          <p>On-device SenseVoice/Whisper transcribes locally. Echo deduplication merges overlapping turns, and filler nods skip board wakeup altogether.</p>
-          <span class="sb-meta mono">Local ASR · zero-wakeup skip</span>
+          <p>On-device speech recognition transcribes locally. Echo deduplication merges overlapping turns, and filler nods skip board wakeup altogether.</p>
+          <span class="sb-meta mono">Local speech · zero-wakeup skip</span>
         </button>
 
         <button type="button" class="s-beat" data-step-btn="2" role="tab" aria-selected="false">
-          <span class="sb-idx mono">03 // QWEN3-4B + GBNF</span>
-          <h4>Grammar-constrained local graph ops</h4>
-          <p>Instead of free-form prose, Qwen3-4B emits strict typed operations under a GBNF mask—deleting the stale edge and inserting the gateway hop.</p>
-          <span class="sb-meta mono">96.3% KV-cache · 1.000 pointing</span>
+          <span class="sb-idx mono">Board update</span>
+          <h4>Structured local graph ops</h4>
+          <p>Instead of free-form prose, the structured board engine emits strict typed operations—deleting the stale edge and inserting the gateway hop.</p>
+          <span class="sb-meta mono">Low latency · precise pointing</span>
         </button>
 
         <button type="button" class="s-beat" data-step-btn="3" role="tab" aria-selected="false">
-          <span class="sb-idx mono">04 // LIVE BOARD &amp; CITATIONS</span>
-          <h4>Native GPUI stroke with source lineage</h4>
+          <span class="sb-idx mono">Live canvas</span>
+          <h4>Native stroke with source lineage</h4>
           <p>The canvas updates immediately with the stale edge struck out in ink, linked back to the speaking turn and any referenced page.</p>
           <span class="sb-meta mono">0 B uploaded · [p.3] linked</span>
         </button>
@@ -459,10 +440,9 @@
 
       <div class="scrolly-stage-col">
         <div class="scrolly-stage" aria-live="polite">
-          <i class="dt tl" aria-hidden="true"></i><i class="dt tr" aria-hidden="true"></i><i class="dt bl" aria-hidden="true"></i><i class="dt br" aria-hidden="true"></i>
           <div class="st-chrome mono">
-            <span>FIG. 05 — TURN #14</span>
-            <span class="st-step-ind" id="st-step-ind">01 / 04</span>
+            <span>Turn preview</span>
+            <span class="st-step-ind" id="st-step-ind">1 / 4</span>
           </div>
 
           <div class="st-viewport">
@@ -489,7 +469,7 @@
 
             <!-- Panel 1: Clean transcript -->
             <div class="st-panel" data-step-panel="1" aria-hidden="true">
-              <div class="st-label mono">CLEANED TRANSCRIPT · SENSEVOICE / WHISPER</div>
+              <div class="st-label mono">CLEANED TRANSCRIPT · ON-DEVICE SPEECH</div>
               <div class="st-clean-list">
                 <div class="st-tok-row is-skip"><span class="mono">SKIP</span><s>“uh, yeah, mm-hmm”</s><small class="mono">backchannel</small></div>
                 <div class="st-tok-row is-skip"><span class="mono">DEDUP</span><s>“route login… route login”</s><small class="mono">echo span</small></div>
@@ -498,22 +478,22 @@
               <div class="st-foot mono"><span>0 remote calls</span><span>Wakeup gated</span></div>
             </div>
 
-            <!-- Panel 2: Charcoal GBNF op stream -->
+            <!-- Panel 2: Charcoal board diff ops -->
             <div class="st-panel st-panel-dark" data-step-panel="2" aria-hidden="true">
-              <div class="st-label mono">GBNF CONSTRAINED OPS · QWEN3-4B (LOCAL)</div>
+              <div class="st-label mono">STRUCTURED BOARD OPS · ON-DEVICE</div>
               <pre class="st-ops mono"><code><span class="op-del">X</span>  n2 <span class="op-dim">-&gt;</span> n3              <span class="op-com">// drop direct login edge</span>
 <span class="op-add">E</span>  n2 <span class="op-dim">-&gt;</span> <span class="op-str">“API gateway”</span>   <span class="op-com">// insert hop</span>
 <span class="op-add">E</span>  <span class="op-str">“API gateway”</span> <span class="op-dim">-&gt;</span> n3   <span class="op-com">// reconnect auth</span></code></pre>
               <div class="st-kv mono">
-                <div><span>KV-cache</span><b>96.3%</b></div>
-                <div><span>Pointing</span><b>1.000</b></div>
-                <div><span>Grammar</span><b>GBNF</b></div>
+                <div><span>Audio sent</span><b>0 B</b></div>
+                <div><span>Mode</span><b>Local</b></div>
+                <div><span>Output</span><b>Typed diff</b></div>
               </div>
             </div>
 
             <!-- Panel 3: Live SVG board update -->
             <div class="st-panel st-panel-board" data-step-panel="3" aria-hidden="true">
-              <div class="st-label mono">GPUI CANVAS · REVISION #14</div>
+              <div class="st-label mono">LIVE CANVAS · REVISION #14</div>
               <svg class="st-graph" viewBox="0 0 380 156" role="img" aria-label="Whiteboard graph showing App to API gateway to Auth with the old direct edge crossed out">
                 <!-- Old direct edge struck out -->
                 <path d="M96 62 C156 16, 224 16, 284 62" fill="none" stroke="#b9b0a7" stroke-width="1.6" stroke-dasharray="5 5"/>
@@ -565,7 +545,7 @@
       <span class="eco-tile"><svg class="ic"><use href="#i-ui-broadcast"/></svg></span>
     </div>
     <div class="sec-head center" data-reveal>
-      <p class="kicker ch-kicker mono">06 / Works with</p>
+      <p class="kicker ch-kicker mono">Works with</p>
       <h2 class="display"><span>Works with the tools</span><em>you already meet in.</em></h2>
       <p class="lede">No bot plugins, no IT approvals. Alcyo listens through your computer’s audio, plugs into optional AI providers, and exports everywhere.</p>
     </div>
@@ -644,7 +624,7 @@
 <section class="sec teaser" id="compare">
   <div class="wrap">
     <div class="sec-head" data-reveal>
-      <p class="kicker ch-kicker mono">07 / Compare</p>
+      <p class="kicker ch-kicker mono">Compare</p>
       <h2 class="display"><span>Most meeting AI writes notes after the call.</span><em>Alcyo draws during it.</em></h2>
     </div>
     <div class="teaser-grid" data-reveal>
@@ -698,11 +678,11 @@
   </div>
 </section>
 
-<!-- ———————— download: the visitor's system first (crates/site/src/lib.rs), then what the first start fetches ———————— -->
+<!-- ———————— download: the visitor's system first, then what the first start fetches ———————— -->
 <section class="sec download" id="download">
   <div class="wrap">
     <div class="sec-head center" data-reveal>
-      <p class="kicker ch-kicker mono">08 / Download</p>
+      <p class="kicker ch-kicker mono">Download</p>
       <h2 class="display"><span>Download Alcyo.</span><em>Free to download.</em></h2>
     </div>
     <div class="dl-body">

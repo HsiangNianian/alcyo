@@ -1294,10 +1294,6 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
   background-size: 180px 180px; }
 
-/* 2px ink reading progress line pinned to top edge */
-.ink-bar { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 60; pointer-events: none; transform-origin: 0 50%; transform: scaleX(0);
-  background: linear-gradient(90deg, var(--red2), var(--red) 60%, #ff7a55); will-change: transform; }
-
 /* Warm-copper 1px top hairline glow on dark privacy card */
 .privacy .wrap { position: relative; overflow: hidden; }
 .privacy .wrap::before { content: ''; position: absolute; left: 8%; right: 8%; top: 0; height: 1px; pointer-events: none;
@@ -1448,40 +1444,17 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 
 /* ———————— Creative drafting-desk redesign: chapter rail, spec strip, Paper Studio, pipeline telemetry ———————— */
 
-/* Hairline drafting-desk corner ticks */
-.draft-ticks { position: absolute; inset: 96px max(18px, calc((100% - 1280px) / 2)) 78px; pointer-events: none; z-index: 0; }
-.dt { position: absolute; width: 11px; height: 11px; pointer-events: none; opacity: .55; }
-.dt::before, .dt::after { content: ''; position: absolute; background: var(--ink3); }
-.dt::before { height: 1px; width: 11px; }
-.dt::after { width: 1px; height: 11px; }
-.dt.tl { left: 0; top: 0; } .dt.tl::before { top: 0; left: 0; } .dt.tl::after { top: 0; left: 0; }
-.dt.tr { right: 0; top: 0; } .dt.tr::before { top: 0; right: 0; } .dt.tr::after { top: 0; right: 0; }
-.dt.bl { left: 0; bottom: 0; } .dt.bl::before { bottom: 0; left: 0; } .dt.bl::after { bottom: 0; left: 0; }
-.dt.br { right: 0; bottom: 0; } .dt.br::before { bottom: 0; right: 0; } .dt.br::after { bottom: 0; right: 0; }
-@media (max-width: 900px) { .draft-ticks { display: none; } }
+/* Subtle layout spacing tokens (decorative ticks & rail removed) */
 
-/* Subtle floating section-index rail (01-07), visible only when viewport clears the column */
-.desk-rail { display: none; position: fixed; right: 20px; top: 50%; transform: translateY(-50%); z-index: 40; flex-direction: column; gap: 4px; padding: 10px 8px; border-radius: 14px; background: rgb(250 249 246 / .82); border: 1px solid rgb(214 208 199 / .85); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 12px 28px -20px rgb(20 18 16 / .32); }
-@media (min-width: 1420px) { .desk-rail { display: flex; } }
-.desk-rail a { display: flex; align-items: center; justify-content: flex-end; gap: 7px; padding: 4px 6px; border-radius: 8px; font-size: 10.5px; line-height: 1; text-decoration: none; color: var(--ink3); transition: color .18s var(--ed-ease), background-color .18s var(--ed-ease); }
-.desk-rail a span { font-variant-numeric: tabular-nums; letter-spacing: .04em; }
-.desk-rail a em { font-style: normal; font-family: var(--sans); font-size: 11px; max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; transition: max-width .24s var(--ed-ease), opacity .18s var(--ed-ease); }
-.desk-rail a::after { content: ''; width: 4px; height: 4px; border-radius: 50%; background: var(--line2); flex: none; transition: background-color .2s var(--ed-ease), transform .2s var(--ed-ease); }
-.desk-rail:hover a em, .desk-rail a.is-active em, .desk-rail a:focus-visible em { max-width: 68px; opacity: 1; }
-.desk-rail a:hover, .desk-rail a.is-active { color: var(--ink); background: rgb(20 18 16 / .04); }
-.desk-rail a.is-active span { color: var(--red2); font-weight: 600; }
-.desk-rail a.is-active::after { background: var(--red); transform: scale(1.35); }
-
-/* Hero native spec strip (winc.si precision) */
-.spec-strip { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 10px 26px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); max-width: 34em; }
-.spec-strip > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.spec-strip dt { font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink3); }
-.spec-strip dd { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--ink); white-space: nowrap; }
-.spec-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px rgb(31 157 99 / .16); flex: none; }
+/* Hero quiet metadata row (borderless, airy, middle-dot separated) */
+.spec-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 22px; font-size: 11.5px; color: var(--ink3); line-height: 1.5; max-width: 42em; }
+.spec-strip > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.spec-strip > span + span::before { content: '·'; color: var(--line2); margin-right: 6px; font-weight: 400; }
+.spec-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; }
 .js .hero .spec-strip { animation: fade-up .85s .54s var(--ed-ease) both; }
 @media (max-width: 520px) {
-  .spec-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
-  .spec-strip dd { font-size: 11px; white-space: normal; line-height: 1.3; }
+  .spec-strip { font-size: 11px; gap: 4px 10px; }
+  .spec-strip > span + span::before { margin-right: 4px; }
 }
 
 /* Viewport-triggered vermilion SVG underline reveal (pre-hidden before scroll) */
@@ -1638,14 +1611,14 @@ html.js:not(.still) .pipe-card.in .pipe-flow::after, html:not(.js) .pipe-flow::a
 .pipe-card[data-mode="byok"] #pf-edge-label { color: #ffd479; border-color: rgb(245 159 0 / .45); }
 
 /* Tactile staggered floating metric cells */
-.pipe-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin-top: 18px; border-top: 1px solid #2b2b2b; }
+.pipe-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 18px; border-top: 1px solid #2b2b2b; }
 .pipe-metrics > div { display: flex; flex-direction: column; gap: 4px; padding: 15px 16px 6px 0; transition: transform .36s var(--ed-ease), opacity .36s var(--ed-ease); }
 html.js:not(.still) .pipe-card:not(.in) .pipe-metrics > div { opacity: 0; transform: translateY(10px); }
 html.js:not(.still) .pipe-card.in .pipe-metrics > div:nth-child(2) { transition-delay: 70ms; }
 html.js:not(.still) .pipe-card.in .pipe-metrics > div:nth-child(3) { transition-delay: 140ms; }
 html.js:not(.still) .pipe-card.in .pipe-metrics > div:nth-child(4) { transition-delay: 210ms; }
 .pipe-metrics > div:hover { transform: translateY(-2px); }
-.pipe-metrics > div + div { padding-left: 16px; border-left: 1px solid #2b2b2b; }
+.pipe-metrics > div + div { padding-left: 0; border-left: 0; }
 .pipe-metrics span { font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: #837d77; }
 .pipe-metrics b { font-size: 12px; font-weight: 500; color: #f5f3ee; }
 .pipe-card[data-mode="local"] #pm-audio { color: #ff9c80; }
@@ -1774,7 +1747,6 @@ html.js #features .cap-track > [data-reveal] { opacity: 1; transform: none; }
 #features .does-rail .do-text { display: flex; flex-direction: column; gap: 5px; min-height: 92px; }
 #features .does-rail .do-text h3 { margin-bottom: 0; font-size: 19px; letter-spacing: -.016em; }
 #features .does-rail .do-text p { font-size: 14px; line-height: 1.52; }
-.cap-idx { font-size: 10px; letter-spacing: .12em; color: var(--red2); font-weight: 600; text-transform: uppercase; }
 #features .does-rail .do-art { height: clamp(210px, 32svh, 270px); flex: none; margin-top: auto; border-radius: 8px; border: 1px solid var(--line); }
 #features .does-rail .do-art.board-bg { height: clamp(210px, 32svh, 270px); padding: 14px; }
 #features .does-rail .do-art.board-bg > .bfig { max-height: calc(100% - 8px); }
@@ -1853,99 +1825,76 @@ html.js #features .cap-track > [data-reveal] { opacity: 1; transform: none; }
 }
 
 /* ———————— Full-Page Archival Drafting-Desk Elevation Pass (Hero → Footer) ———————— */
-/* 1. Razor-thin solid vermilion viewport progress line & hero catalog stamp + clip-path mask entrance */
-.ink-bar { background: var(--red); }
-.hero-stamp { font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--ink3); margin-bottom: 10px; }
+/* Quiet hero catalog stamp removed */
 .js .hero .display .l > span { animation: line-mask-up .95s var(--ed-ease) both; }
 .js .hero .display .l + .l > span { animation-delay: .11s; }
 @keyframes line-mask-up { from { transform: translateY(108%); clip-path: inset(0 0 100% 0); } to { transform: none; clip-path: inset(0 0 0 0); } }
 .js .hero .hero-stamp { animation: fade-up .7s .02s var(--ed-ease) both; }
 
-/* 2. 04 / Away from the window (#away): 1px shared-hairline 2×2 architectural matrix */
-#away .does { gap: 0; border: 1px solid var(--line2); border-radius: 10px; background: var(--card); overflow: hidden; }
-#away .do { grid-column: span 6; border: 0; border-radius: 0; box-shadow: none; background: var(--card); padding: 30px 30px 28px; }
-#away .do:nth-child(even) { border-left: 1px solid var(--line2); }
-#away .do:nth-child(n + 3) { border-top: 1px solid var(--line2); }
-#away .do:hover { transform: none; box-shadow: none; background: #fffdfb; }
-.away-idx { display: block; font-size: 10px; letter-spacing: .14em; color: var(--red2); font-weight: 600; margin-bottom: 8px; }
-#away .away-art { border-radius: 8px; border-color: var(--line); }
+/* 2. Away from the window (#away): calm, airy separated cards (no rigid cross-hair cage) */
+#away .does { gap: 20px; border: 0; border-radius: 0; background: transparent; overflow: visible; }
+#away .do { grid-column: span 6; border: 1px solid var(--line); border-radius: 14px; box-shadow: none; background: var(--card); padding: 28px 28px 26px; }
+#away .do:nth-child(even) { border-left: 1px solid var(--line); }
+#away .do:nth-child(n + 3) { border-top: 1px solid var(--line); }
+#away .do:hover { transform: translateY(-2px); box-shadow: 0 14px 28px -22px rgb(20 18 16 / .2); border-color: var(--line2); background: var(--card); }
+#away .away-art { border-radius: 10px; border-color: var(--line); }
 #away .fw, #away .tray-menu, #away .pip, #away .la { transition: transform .26s var(--ed-ease); }
-#away .do:hover .fw, #away .do:hover .pip { transform: translateY(-3px); }
+#away .do:hover .fw, #away .do:hover .pip { transform: translateY(-2px); }
 #away .do:hover .tray-menu { transform: translateY(2px); }
-#away .do:hover .la { transform: scale(1.015); }
+#away .do:hover .la { transform: scale(1.01); }
 @media (max-width: 1040px) {
-  #away .do { grid-column: 1 / -1; border-left: 0; }
-  #away .do + .do { border-top: 1px solid var(--line2); }
+  #away .do { grid-column: 1 / -1; }
 }
 @media (max-width: 680px) {
-  #away .do { padding: 22px 18px; }
+  #away .does { gap: 14px; }
+  #away .do { padding: 22px 18px; border-radius: 14px; }
 }
 
-/* 3. 06 / Works with (#ecosystem): curated archival protocol grid */
-#ecosystem .eco-card { border-radius: 8px; border-color: var(--line2); box-shadow: none; transition: border-color .2s var(--ed-ease), background-color .2s var(--ed-ease); }
-#ecosystem .eco-card:hover { transform: none; box-shadow: none; border-color: var(--ink3); background: #fffdfb; }
+/* 3. Works with (#ecosystem): clean archival protocol grid */
+#ecosystem .eco-card { border-radius: 12px; border-color: var(--line); box-shadow: none; transition: border-color .2s var(--ed-ease), background-color .2s var(--ed-ease); }
+#ecosystem .eco-card:hover { transform: none; box-shadow: none; border-color: var(--line2); background: #fffdfb; }
 #ecosystem .eco-tag { font-size: 9.5px; letter-spacing: .12em; color: var(--ink3); }
-#ecosystem .eco-tile { border-radius: 10px; box-shadow: none; border-color: var(--line2); }
+#ecosystem .eco-tile { border-radius: 12px; box-shadow: none; border-color: var(--line); }
 
-/* 4. 07 / Compare (#compare): investigative scorecard with vermilion top border on Alcyo */
-#compare .tbl-scroll { border-radius: 10px; border-color: var(--line2); }
-#compare .cmp thead th { font: 600 11.5px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; border-bottom: 1px solid var(--line2); }
-#compare .cmp thead th.us { border-top: 2px solid var(--red); color: var(--red2); background: #fdf3ef; }
+/* 4. Compare (#compare): clean scorecard without loud red top line */
+#compare .tbl-scroll { border-radius: 14px; border-color: var(--line); }
+#compare .cmp thead th { font: 600 11.5px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; border-bottom: 1px solid var(--line); }
+#compare .cmp thead th.us { border-top: 0; color: var(--red2); background: #fdf3ef; }
 
-/* 5. iPad Showcase (#ipad): archival hairline frame & crisp appearance toggle */
-#ipad .ipad-card { border-radius: 12px; border-color: var(--line2); box-shadow: none; }
+/* 5. iPad Showcase (#ipad): clean frame & crisp appearance toggle */
+#ipad .ipad-card { border-radius: 16px; border-color: var(--line); box-shadow: none; }
 #ipad .ipad-mode { border-radius: 8px; }
 #ipad .ipad-mode button { border-radius: 6px; font-family: var(--mono); font-size: 11px; letter-spacing: .03em; }
 
-/* 6. 08 / Download (#download): winc.si-style native download bench */
-#download .dl-card { border-radius: 10px; border-color: var(--line2); box-shadow: none; }
+/* 6. Download (#download): clean download bench without inner spec divider lines */
+#download .dl-card { border-radius: 14px; border-color: var(--line); box-shadow: none; }
 #download .dl-card.is-yours { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
-#download .dl-spec { gap: 0 18px; }
-#download .dl-spec dt, #download .dl-spec dd { padding: 8px 0; border-bottom: 1px solid var(--line); }
-#download .dl-spec dt:last-of-type, #download .dl-spec dd:last-of-type { border-bottom: 0; }
-#download .first { border-radius: 10px; border-color: var(--line2); box-shadow: none; }
-#download .dl-req { border-radius: 8px; border-color: var(--line2); }
+#download .dl-spec { gap: 8px 18px; border-top: 0; padding-top: 6px; }
+#download .dl-spec dt, #download .dl-spec dd { padding: 2px 0; border-bottom: 0; }
+#download .first { border-radius: 14px; border-color: var(--line); box-shadow: none; }
+#download .dl-req { border-radius: 10px; border-color: var(--line); }
 
-/* 7. FAQ (#faq): numbered broadsheet accordion (01.-05.) */
-#faq .qa { counter-reset: faq; border-top: 1px solid var(--line2); }
-#faq .qa details { counter-increment: faq; border-bottom: 1px solid var(--line2); padding: 20px 0; }
+/* 7. FAQ (#faq): calm unnumbered accordion with whisper-thin item separators only */
+#faq .qa { border-top: 0; }
+#faq .qa details { border-bottom: 1px solid rgb(227 222 214 / .75); padding: 20px 0; }
+#faq .qa details:last-of-type { border-bottom: 0; }
 #faq .qa summary { align-items: baseline; }
-#faq .qa summary::before { content: "0" counter(faq) "."; font: 600 12px/1 var(--mono); color: var(--red2); margin-right: 14px; flex: none; letter-spacing: .04em; }
 #faq .qa summary::after { margin-left: auto; transition: transform .24s var(--ed-ease), color .2s; }
 #faq .qa details[open] summary::after { transform: rotate(45deg); color: var(--red); }
-#faq .qa p { padding-left: 34px; }
+#faq .qa p { padding-left: 0; }
 
-/* ———————— Visual Beauty & Editorial Craft Polish Pass ———————— */
-/* 1. Cotton-paper grain strictly below fixed nav / interactive controls, zero network requests */
+/* ———————— Subtraction Pass: clean breathing space, zero extra divider lines ———————— */
 body { isolation: isolate; }
-body::before { z-index: 1; opacity: .026; }
+body::before { z-index: 1; opacity: .024; }
 header.nav { z-index: 50; }
-.ink-bar { z-index: 60; }
 main { position: relative; z-index: 2; }
-footer.foot { position: relative; z-index: 2; }
-
-/* Architectural section hairlines with subtle '+' registration marks at column edges */
-:is(#scenes, #languages, #away, #ecosystem, #compare, #download, #faq) > .wrap { position: relative; }
-:is(#scenes, #languages, #away, #ecosystem, #compare, #download, #faq) > .wrap::before {
-  content: ''; position: absolute; left: var(--gut); right: var(--gut); top: -44px; height: 1px;
-  background: var(--line); pointer-events: none;
-}
-:is(#scenes, #languages, #away, #ecosystem, #compare, #download, #faq) > .wrap::after {
-  content: '+'; position: absolute; left: calc(var(--gut) - 4px); top: -54px;
-  font: 400 12px/1 var(--mono); color: var(--line2); pointer-events: none;
-  text-shadow: calc(min(1176px, 100vw - 2 * var(--gut)) - 4px) 0 0 var(--line2);
-}
-@media (max-width: 1260px) {
-  :is(#scenes, #languages, #away, #ecosystem, #compare, #download, #faq) > .wrap::after { display: none; }
-}
-@media (max-width: 680px) {
-  :is(#scenes, #languages, #away, #ecosystem, #compare, #download, #faq) > .wrap::before { top: -28px; }
-}
+footer.foot { position: relative; z-index: 2; margin-top: 124px; padding: 82px 0 42px; }
+.foot-close { padding-bottom: 12px; border-bottom: 0; margin-bottom: 36px; }
 
 /* Top nav active link polish */
 .links a.cur::after { width: 14px; height: 2px; border-radius: 999px; bottom: -8px; transition: width .22s var(--ed-ease), opacity .22s var(--ed-ease); }
 
-/* 2. Hero studio halo, crisp bezel sheen, hairline-divided spec strip & editorial language specimen */
+/* Hero studio halo, crisp bezel sheen & editorial language specimen */
 .hero-live { position: relative; }
 .hero-live::before {
   content: ''; position: absolute; inset: -14% -10% -10% -10%; z-index: -1; pointer-events: none;
@@ -1954,19 +1903,13 @@ footer.foot { position: relative; z-index: 2; }
 .ipd-body { box-shadow: inset 0 1px 0 rgb(255 255 255 / .22), 0 0 0 .18cqw #9ea1a7, 0 0 0 .34cqw #d7d9dd, 0 0 0 .44cqw #a4a7ad, 0 6cqw 8cqw -3cqw rgb(20 18 16 / .52), 0 1.2cqw 2.4cqw -1cqw rgb(20 18 16 / .28); }
 .lid { box-shadow: inset 0 1px 0 rgb(255 255 255 / .18), 0 0 0 .16cqw #b9bcc2, inset 0 0 0 .1cqw #2a2a2e; }
 
-.spec-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; margin-top: 24px; padding: 0; border-top: 1px solid var(--line2); border-bottom: 1px solid var(--line2); max-width: 34em; }
-.spec-strip > div { padding: 10px 14px 10px 0; }
-.spec-strip > div:nth-child(even) { padding-left: 14px; border-left: 1px solid var(--line); }
-.spec-strip > div:nth-child(n + 3) { border-top: 1px solid var(--line); }
-
-.lang-list li { border-radius: 6px; border-color: var(--line2); background: var(--card); transition: border-color .2s var(--ed-ease), color .2s var(--ed-ease), transform .2s var(--ed-ease); }
+.lang-list li { border-radius: 8px; border-color: var(--line); background: var(--card); transition: border-color .2s var(--ed-ease), color .2s var(--ed-ease); }
 .lang-list li:hover { border-color: var(--red); color: var(--red2); }
 
-/* 3. Capabilities 7-card track: active highlight, right-edge warm-paper fade mask, fine dot-grid art */
-#features .does-rail > .do, #features .cap-doc, #features .cap-studio { transition: border-color .24s var(--ed-ease), background-color .24s var(--ed-ease); }
-#features .does-rail > .do.is-active, #features .cap-doc.is-active, #features .cap-studio.is-active { border-color: var(--ink3); border-top: 2px solid var(--red); background: #fffdfb; }
-#features .cap-card:not(.is-active) .cap-idx, #features .does-rail > .do:not(.is-active) .cap-idx { color: var(--ink3); }
-#features .cap-card.is-active .cap-idx, #features .does-rail > .do.is-active .cap-idx, #features .cap-studio.is-active .studio-title .kicker { color: var(--red); }
+/* Capabilities 7-card track: soft active focus, right-edge warm-paper fade mask, fine dot-grid art */
+#features .does-rail > .do, #features .cap-doc, #features .cap-studio { transition: border-color .24s var(--ed-ease), background-color .24s var(--ed-ease), box-shadow .24s var(--ed-ease); border-color: var(--line); border-radius: 14px; }
+#features .does-rail > .do.is-active, #features .cap-doc.is-active, #features .cap-studio.is-active { border-color: var(--line2); background: #fffdfb; box-shadow: 0 14px 32px -24px rgb(20 18 16 / .22); }
+#features .cap-studio.is-active .studio-title .kicker { color: var(--red); }
 #features .does-rail .do-art.board-bg { background-color: #fcfbf8; background-image: radial-gradient(circle, #d6cfc6 .9px, transparent 1.1px); background-size: 16px 16px; }
 @media (min-width: 900px) {
   #features .cap-viewport {
@@ -1975,7 +1918,7 @@ footer.foot { position: relative; z-index: 2; }
   }
 }
 
-/* 4. Precision hardware finish on charcoal instrument cards (#local & #anatomy) */
+/* Precision hardware finish on charcoal instrument cards (#local & #anatomy) */
 .pipe-card, .st-panel-dark {
   background-color: #181818;
   background-image: radial-gradient(circle, rgb(255 255 255 / .05) 1px, transparent 1.2px);
@@ -1993,7 +1936,7 @@ footer.foot { position: relative; z-index: 2; }
 .st-ops .op-str { color: #f3efe6; font-weight: 500; }
 .st-ops .op-dim { color: #7d7770; }
 
-/* 5. Tactile micro-polish & colophon finale */
+/* Subtle micro-polish */
 .btn.dark { position: relative; overflow: hidden; }
 .btn.dark::after {
   content: ''; position: absolute; inset: 0; pointer-events: none;
@@ -2003,10 +1946,9 @@ footer.foot { position: relative; z-index: 2; }
 .btn.dark:hover::after { transform: translateX(110%); }
 :is(.tint-seg button, .pipe-toggle button, .ipad-mode button, .eco-tabs button, .cap-arrow, .pin-btn):active { transform: scale(.985); transition-duration: .08s; }
 
-.final .frame { border-radius: 10px; background: var(--card); border: 1px solid var(--line2); }
+.final .frame { border-radius: 16px; background: var(--card); border: 1px solid var(--line); }
+.final .frame .corner { display: none; }
 .space-key { transition: transform .12s var(--ed-ease), box-shadow .12s var(--ed-ease), border-color .15s, background-color .15s; }
-footer.foot { margin-top: 124px; padding: 82px 0 42px; }
-.foot-close { padding-bottom: 34px; border-bottom: 1px solid var(--line); margin-bottom: 42px; }
 
 @media (prefers-reduced-motion: reduce) {
   .js .hero .hero-stamp { animation: none; opacity: 1; transform: none; }
@@ -2015,5 +1957,4 @@ footer.foot { margin-top: 124px; padding: 82px 0 42px; }
   .pipe-card[data-mode="local"] .pb-dot { animation: none !important; }
   .btn.dark::after { display: none; }
   :is(.tint-seg button, .pipe-toggle button, .ipad-mode button, .eco-tabs button, .cap-arrow, .pin-btn):active { scale: none; transform: none; }
-  .lang-list li:hover { transform: none; }
 }
