@@ -1,19 +1,37 @@
 <main id="top">
+<!-- ———————— floating drafting-desk chapter rail (wide viewports only) ———————— -->
+<nav class="desk-rail mono" id="desk-rail" aria-label="Page sections">
+  <a href="#scenes" data-rail="scenes" class="is-active"><span>01</span><em>Scenes</em></a>
+  <a href="#languages" data-rail="languages"><span>02</span><em>Languages</em></a>
+  <a href="#features" data-rail="features"><span>03</span><em>Studio</em></a>
+  <a href="#away" data-rail="away"><span>04</span><em>Away</em></a>
+  <a href="#local" data-rail="local"><span>05</span><em>Local</em></a>
+  <a href="#ecosystem" data-rail="ecosystem"><span>06</span><em>Tools</em></a>
+  <a href="#compare" data-rail="compare"><span>07</span><em>Compare</em></a>
+</nav>
+
 <!-- ———————— hero: the line and the downloads beside the live board ———————— -->
 <section class="hero hero-r">
+  <div class="draft-ticks" aria-hidden="true"><i class="dt tl"></i><i class="dt tr"></i><i class="dt bl"></i><i class="dt br"></i></div>
   <canvas class="field field-back" id="field-back" aria-hidden="true"></canvas>
   <canvas class="field" id="field" data-glyphs="{{ root }}field-words.bin" aria-hidden="true"></canvas>
   <div class="hero-in">
     <div class="hero-copy">
       <a class="ver-pill mono" href="#download"><span class="dot green"></span>Alcyo v{{ version }}<span class="vp-sep">·</span><em>macOS, Windows &amp; Linux</em></a>
       <h1 class="display"><span>You talk.</span><em>It draws the meeting.</em></h1>
-      <p class="sub">The whiteboard for meetings. It listens and draws as you go, on your own computer.</p>
+      <p class="sub">The whiteboard for meetings. It listens and draws as you go, directly on your machine—no cloud queue, no waiting for notes after the call.</p>
       <ul class="checks"><li>No account</li><li>No bot in the call</li><li>Audio stays on your computer</li></ul>
       <div class="get" id="get-hero">
         <a class="btn dark" href="{{ dl:macos }}"><svg class="ic"><use href="#i-apple-logo"/></svg>Download for macOS<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
         <a class="btn ghost" href="{{ home }}#download"><svg class="ic"><use href="#i-windows-logo"/></svg><svg class="ic"><use href="#i-linux-logo"/></svg>Windows &amp; Linux</a>
       </div>
       <p class="hero-fine mono">Free to download · {{ ipad-short }}<span class="hero-try-wrap"> · <a class="hero-try" href="{{ root }}demo/">Try it in your browser</a></span></p>
+      <dl class="spec-strip mono" aria-label="Technical specifications">
+        <div><dt>Stack</dt><dd>Native Rust + GPUI</dd></div>
+        <div><dt>Model</dt><dd>Local Qwen3-4B (GBNF)</dd></div>
+        <div><dt>Network</dt><dd><i class="spec-dot"></i>0 B uploaded locally</dd></div>
+        <div><dt>Locale</dt><dd>11 Languages</dd></div>
+      </dl>
     </div>
     <div class="hero-live" id="live">
       <div class="devices">
@@ -68,23 +86,24 @@
     <div class="sec-head" data-reveal>
       <p class="kicker ch-kicker mono">01 / Scenes</p>
       <h2 class="display"><span>Made for meetings</span><em>that think out loud.</em></h2>
+      <svg class="ink-ul" viewBox="0 0 220 12" aria-hidden="true"><path d="M3 8.5C54 2.5 142 1.8 217 7.2"/></svg>
       <p class="lede">Small rooms, up to about eight people, where a shared picture helps more than minutes do.</p>
     </div>
     <div class="scene-row">
       <article class="scene" data-reveal>
-        <div class="scene-art"><svg class="bfig" data-board="scene-teach" viewBox="0 0 420 280" role="img" aria-label="A lesson-planning board: three steps of a fractions lesson, a circled common mistake and a to-do"></svg></div>
+        <div class="scene-art"><span class="fig-tag mono" aria-hidden="true">FIG. 01</span><svg class="bfig" data-board="scene-teach" viewBox="0 0 420 280" role="img" aria-label="A lesson-planning board: three steps of a fractions lesson, a circled common mistake and a to-do"></svg></div>
         <p class="kicker mono">Teaching · <span lang="zh">教研</span></p>
         <h3>Lesson planning and teaching</h3>
         <p>Plan a unit with your colleagues, or teach with the board on the screen. Steps, timings and the mistake every class makes, written down as you say them.</p>
       </article>
       <article class="scene" data-reveal>
-        <div class="scene-art"><svg class="bfig" data-board="scene-eng" viewBox="0 0 420 280" role="img" aria-label="An engineering board: client, queue and worker, option A struck out, option B circled and ticked"></svg></div>
+        <div class="scene-art"><span class="fig-tag mono" aria-hidden="true">FIG. 02</span><svg class="bfig" data-board="scene-eng" viewBox="0 0 420 280" role="img" aria-label="An engineering board: client, queue and worker, option A struck out, option B circled and ticked"></svg></div>
         <p class="kicker mono">Engineering</p>
         <h3>Brainstorms and design reviews</h3>
         <p>Talk through an architecture, two approaches or an algorithm. Boxes and arrows appear while you argue, and the option you drop is struck out.</p>
       </article>
       <article class="scene" data-reveal>
-        <div class="scene-art"><svg class="bfig" data-board="scene-plan" viewBox="0 0 420 280" role="img" aria-label="A planning board: three tasks with owners and dates, and a timeline with the launch circled"></svg></div>
+        <div class="scene-art"><span class="fig-tag mono" aria-hidden="true">FIG. 03</span><svg class="bfig" data-board="scene-plan" viewBox="0 0 420 280" role="img" aria-label="A planning board: three tasks with owners and dates, and a timeline with the launch circled"></svg></div>
         <p class="kicker mono">Planning</p>
         <h3>Team planning</h3>
         <p>Who does what, by when. Each task lands with its owner and date, as a to-do you can tick off after the meeting.</p>
@@ -168,6 +187,88 @@
         <a class="more" href="{{ root }}guide/#import">How document import works<svg class="ic arrow"><use href="#i-arrow"/></svg></a>
       </div>
     </div>
+
+    <!-- ———————— interactive Alcyo Paper Studio micro-workbench ———————— -->
+    <div class="studio-wb" id="paper-studio" data-tint="paper" data-reveal>
+      <i class="dt tl" aria-hidden="true"></i><i class="dt tr" aria-hidden="true"></i><i class="dt bl" aria-hidden="true"></i><i class="dt br" aria-hidden="true"></i>
+      <div class="studio-bar">
+        <div class="studio-title">
+          <span class="kicker mono">02 // Paper Studio · FIG. 04</span>
+          <h3>Read, cross-reference, and pin straight to the board.</h3>
+        </div>
+        <div class="studio-controls">
+          <div class="tint-seg mono" role="group" aria-label="Paper tint">
+            <button type="button" data-tint-btn="paper" aria-pressed="true"><i class="sw-dot sw-paper"></i>Paper</button>
+            <button type="button" data-tint-btn="sepia" aria-pressed="false"><i class="sw-dot sw-sepia"></i>Sepia</button>
+            <button type="button" data-tint-btn="dim" aria-pressed="false"><i class="sw-dot sw-dim"></i>Dim</button>
+          </div>
+          <button type="button" class="pin-btn mono" id="studio-pin-btn" aria-pressed="false">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.8 2.2 13.8 6.2 12.1 7.9 10.6 7.1 7.4 10.3 8.1 11.8 6.4 13.5 4.2 11.3 1.7 13.8 2.2 11.3 4.7 8.8 2.5 6.6 4.2 4.9 5.7 5.6 8.9 2.4 8.1 0.9z"/></svg>
+            <span data-idle="Pin to board" data-done="Pinned · reset">Pin to board</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="studio-grid">
+        <div class="paper-sheet" id="paper-sheet" data-active-ref="fig1">
+          <div class="paper-meta mono"><span>streaming-sketch-2026.pdf</span><span>p. 3 / 14</span></div>
+          <div class="paper-h">3. Constrained Grammar Decoding on Local GPUs</div>
+          <p class="paper-p">
+            Rather than emitting unconstrained prose after a call ends, our pipeline compiles every finalized utterance into typed canvas actions
+            <button type="button" class="xref-chip" data-ref="cite12">[12]</button>.
+            Measured end-to-end latency stays predictable across desktop GPUs, as summarized in
+            <button type="button" class="xref-chip is-active" data-ref="fig1">Fig. 1</button>.
+          </p>
+
+          <div class="paper-region" data-region="fig1">
+            <div class="region-hd mono"><span>Fig. 1 — Sentence-to-stroke latency budget</span><span>ms</span></div>
+            <div class="mini-bars" aria-hidden="true">
+              <div class="mb-row"><span>ASR</span><i style="--w:34%"></i><b class="mono">190</b></div>
+              <div class="mb-row"><span>GBNF</span><i style="--w:56%" class="is-red"></i><b class="mono">310</b></div>
+              <div class="mb-row"><span>GPUI</span><i style="--w:14%"></i><b class="mono">6</b></div>
+            </div>
+          </div>
+
+          <p class="paper-p paper-p-sm">
+            Structured grammar masks prune invalid tokens at each step, tightening the decoding objective
+            <button type="button" class="xref-chip" data-ref="eq2">Eq. (2)</button>:
+          </p>
+
+          <div class="paper-region paper-eq" data-region="eq2">
+            <span class="eq-tex">L(θ) = − ∑ log p<sub>θ</sub>(y<sub>t</sub> | y<sub>&lt;t</sub>, x, G)</span>
+            <span class="eq-no mono">(2)</span>
+          </div>
+
+          <div class="paper-region paper-cite" data-region="cite12">
+            <span class="mono cite-no">[12]</span>
+            <span>Constrained decoding for live structured whiteboard actions, local Qwen3-4B GBNF runtime.</span>
+          </div>
+
+          <div class="paper-status mono" id="studio-status" aria-live="polite">
+            <i class="st-dot"></i><span>Fig. 1 highlighted · click any reference chip to inspect</span>
+          </div>
+        </div>
+
+        <div class="wb-lane board-bg" id="studio-wb-lane">
+          <div class="wb-lane-hd mono"><span>Whiteboard lane</span><span class="wb-count" id="wb-pin-count">0 pinned</span></div>
+
+          <button type="button" class="side-note" id="side-note-link">
+            <span class="sn-hd mono"><i class="sn-pin"></i>[p.3] Side-linked note</span>
+            <p>Keep GBNF decoding local so audio never waits on a remote round-trip.</p>
+            <span class="sn-jump mono">Jump to Fig. 1 ↵</span>
+          </button>
+
+          <div class="pin-slot" id="pin-slot" aria-live="polite">
+            <div class="pin-empty mono">Click “Pin to board” to extract this excerpt</div>
+            <article class="pinned-card" aria-hidden="true">
+              <div class="pc-top mono"><span class="pc-badge">Pinned · p. 3</span><span>Qwen3-4B</span></div>
+              <p class="pc-quote">“Typed canvas actions via GBNF grammar keep stroke rendering local and predictable.”</p>
+              <div class="pc-foot mono"><span>Linked: Fig. 1 · [12]</span><span class="pc-ok">Saved on board</span></div>
+            </article>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -242,6 +343,57 @@
       <div><span class="sq"><svg class="ic"><use href="#i-mic"/></svg></span><h3>Audio never leaves your computer</h3><p>Speech is recognised on the machine in front of you. Nothing is recorded to a server.</p></div>
       <div><span class="sq"><svg class="ic"><use href="#i-offline"/></svg></span><h3>Works offline</h3><p>Once the voice packs and the board model have downloaded, it runs without the internet.</p></div>
     </div>
+
+    <!-- ———————— interactive Local vs BYOK pipeline telemetry card ———————— -->
+    <div class="pipe-card" id="pipe-card" data-mode="local" data-reveal>
+      <div class="pipe-head">
+        <div class="pipe-title">
+          <span class="kicker mono">03 // Local Pipeline · Telemetry</span>
+          <h3>Trace where every byte goes.</h3>
+        </div>
+        <div class="pipe-toggle-wrap">
+          <div class="pipe-toggle mono" role="group" aria-label="Inference mode">
+            <button type="button" data-pipe-btn="local" aria-pressed="true">Local Qwen3-4B</button>
+            <button type="button" data-pipe-btn="byok" aria-pressed="false">BYOK API</button>
+          </div>
+          <span class="pipe-badge mono" id="pipe-badge" role="status" aria-live="polite"><i class="pb-dot"></i><span>0 B uploaded</span></span>
+        </div>
+      </div>
+
+      <ol class="pipe-flow" aria-label="Audio to whiteboard pipeline">
+        <li class="pf-node">
+          <span class="pf-step mono">01</span>
+          <b>Mic / System Audio</b>
+          <small>Local capture ring buffer</small>
+        </li>
+        <li class="pf-arrow" aria-hidden="true">→</li>
+        <li class="pf-node">
+          <span class="pf-step mono">02</span>
+          <b>Local ASR</b>
+          <small>On-device speech model</small>
+        </li>
+        <li class="pf-arrow" aria-hidden="true" id="pf-edge-label">→</li>
+        <li class="pf-node pf-model" id="pf-model-node">
+          <span class="pf-step mono">03</span>
+          <b id="pf-model-title">Qwen3-4B (GBNF)</b>
+          <small id="pf-model-sub">Metal / Vulkan / CPU · local</small>
+        </li>
+        <li class="pf-arrow" aria-hidden="true">→</li>
+        <li class="pf-node">
+          <span class="pf-step mono">04</span>
+          <b>GPUI Canvas</b>
+          <small>Native stroke compositor</small>
+        </li>
+      </ol>
+
+      <div class="pipe-metrics mono">
+        <div><span>Audio uploaded</span><b id="pm-audio">0 B</b></div>
+        <div><span>Outbound path</span><b id="pm-path">None (loopback only)</b></div>
+        <div><span>Schema guard</span><b id="pm-guard">GBNF grammar lock</b></div>
+        <div><span>Payload type</span><b id="pm-payload">In-memory only</b></div>
+      </div>
+    </div>
+
     <p class="loc-foot">The local model is the default. Want a bigger one? Connect OpenAI, Anthropic, Google Gemini, Mistral, xAI, Groq, OpenRouter, DeepSeek or any OpenAI-compatible endpoint in Settings. Only if you set it up, and it gets text, never audio, sent only to the provider you chose.</p>
   </div>
 </section>
