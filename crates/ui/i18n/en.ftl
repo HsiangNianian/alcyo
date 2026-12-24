@@ -1913,3 +1913,8 @@ reader-sc-search = Search / next / prev
 reader-sc-goto = Go to page
 reader-sc-jumps = Jump back / forward
 reader-sc-drawer = Outline & references
+
+# Reader v3 (v1.0.9)
+reader-matches = Hits
+reader-copied = Copied selection
+reader-sc-tools = Crop / mark / copy

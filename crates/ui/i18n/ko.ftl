@@ -1716,3 +1716,8 @@ reader-sc-search = 검색 / 다음 / 이전
 reader-sc-goto = 페이지 이동
 reader-sc-jumps = 이전 / 다음 위치
 reader-sc-drawer = 목차 및 참고문헌
+
+# Reader v3 (v1.0.9)
+reader-matches = 검색
+reader-copied = 선택 영역 복사됨
+reader-sc-tools = 자르기 / 표시 / 복사

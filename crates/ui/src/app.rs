@@ -8244,6 +8244,48 @@ impl Workbench {
                 self.sync_reader_overlays();
                 cx.notify();
             }
+            crate::reader::ReaderAction::ToggleCrop => {
+                if !self.editable() {
+                    return false;
+                }
+                let mut ink = self.ink.borrow_mut();
+                if ink.cropping {
+                    ink.stop_cropping();
+                } else {
+                    ink.put_tools_down();
+                    ink.cropping = true;
+                }
+                drop(ink);
+                cx.notify();
+            }
+            crate::reader::ReaderAction::ToggleMark => {
+                if !self.editable() {
+                    return false;
+                }
+                let mut ink = self.ink.borrow_mut();
+                if ink.marking {
+                    ink.stop_marking();
+                } else {
+                    ink.put_tools_down();
+                    ink.marking = true;
+                    ink.mark_look = None;
+                    ink.erase_part = None;
+                }
+                drop(ink);
+                cx.notify();
+            }
+            crate::reader::ReaderAction::YankSelection => {
+                let selected_text = self.ink.borrow().selected.as_ref().and_then(|id| {
+                    let n = self.live.graph.nodes.iter().find(|n| &n.id == id)?;
+                    let txt = n.extra.get("text").and_then(|v| v.as_str()).unwrap_or(&n.label);
+                    (!txt.is_empty()).then(|| txt.to_string())
+                });
+                if let Some(txt) = selected_text {
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(txt));
+                    self.notice = Some(t("reader-copied").into());
+                    cx.notify();
+                }
+            }
             crate::reader::ReaderAction::ZoomBy(factor) => self.zoom_by(factor, cx),
             crate::reader::ReaderAction::ResetZoom => self.reader_apply_fit_internal_and_notify(cx),
             crate::reader::ReaderAction::OpenSearch => self.reader_open_cmd(crate::reader::CmdMode::Search, window, cx),
@@ -8415,7 +8457,18 @@ impl Workbench {
                 })))
                 .child(Separator::vertical().h(px(14.)))
                 .child(pill_btn("reader-search-btn", "/".into(), !self.reader.query.is_empty()).on_click(cx.listener(|this, _, window, cx| this.reader_open_cmd(crate::reader::CmdMode::Search, window, cx))))
-                .when_some(hit_label, |d, lbl| d.child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().accent)).whitespace_nowrap().child(lbl)))
+                .when_some(hit_label, |d, lbl| {
+                    if self.reader.hits.is_empty() {
+                        d.child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().accent)).whitespace_nowrap().child(lbl))
+                    } else {
+                        let on = self.reader.drawer_open && self.reader.drawer_tab == crate::reader::DrawerTab::Matches;
+                        d.child(pill_btn("reader-hit-list", lbl, on).on_click(cx.listener(|this, _, _, cx| {
+                            this.reader.drawer_open = true;
+                            this.reader.drawer_tab = crate::reader::DrawerTab::Matches;
+                            cx.notify();
+                        })))
+                    }
+                })
                 .when(!self.reader.hits.is_empty(), |d| {
                     d.child(pill_btn("reader-hit-p", "‹".into(), false).on_click(cx.listener(|this, _, _, cx| this.reader_step_search(-1, cx))))
                         .child(pill_btn("reader-hit-n", "›".into(), false).on_click(cx.listener(|this, _, _, cx| this.reader_step_search(1, cx))))
@@ -8471,12 +8524,17 @@ impl Workbench {
             div()
                 .id(id)
                 .flex_1()
+                .min_w_0()
                 .h(px(30.))
+                .px(px(4.))
                 .flex()
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
                 .text_small()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
                 .map(|d| {
                     if on {
                         d.text_color(rgb(pal().text)).font_weight(gpui_kit::FontWeight::SEMIBOLD).border_b_2().border_color(rgb(pal().accent))
@@ -8584,12 +8642,58 @@ impl Workbench {
                         .into_any_element()
                 }
             }
+            crate::reader::DrawerTab::Matches => {
+                if self.reader.hits.is_empty() {
+                    div().p_3().text_small().text_color(rgb(pal().faint)).child(t("reader-no-matches")).into_any_element()
+                } else {
+                    let active_hit = self.reader.active_hit;
+                    div()
+                        .flex()
+                        .flex_col()
+                        .py_1()
+                        .children(self.reader.hits.iter().enumerate().map(|(i, hit)| {
+                            let active = i == active_hit;
+                            let dest = hit.board_idx;
+                            let first_rect = hit.rects.first().copied();
+                            let snippet = hit.snippet.clone();
+                            let page_lbl = format!("p.{}", hit.doc_page + 1);
+                            div()
+                                .id(("reader-match", i))
+                                .cursor_pointer()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .px(px(10.))
+                                .py(px(6.))
+                                .border_b_1()
+                                .border_color(rgb(pal().line))
+                                .map(|d| {
+                                    if active {
+                                        d.bg(rgb(pal().hover)).text_color(rgb(pal().text))
+                                    } else {
+                                        d.text_color(rgb(pal().muted)).hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                                    }
+                                })
+                                .child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().accent)).child(page_lbl))
+                                .child(div().text_meta().child(snippet))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.reader.active_hit = i;
+                                    this.reader_jump_to(dest, None, true, cx);
+                                    if let Some(rect) = first_rect {
+                                        this.reader_center_rect(rect, cx);
+                                    }
+                                    this.sync_reader_overlays();
+                                }))
+                        }))
+                        .into_any_element()
+                }
+            }
         };
         Some(
             div()
                 .id("reader-drawer")
                 .occlude()
-                .w(px(240.))
+                .w(px(268.))
                 .h_full()
                 .flex()
                 .flex_col()
@@ -8605,7 +8709,8 @@ impl Workbench {
                         .border_color(rgb(pal().line))
                         .child(tab_btn("reader-tab-outline", t("reader-outline"), crate::reader::DrawerTab::Outline))
                         .child(tab_btn("reader-tab-pages", t("reader-pages"), crate::reader::DrawerTab::Pages))
-                        .child(tab_btn("reader-tab-refs", t("reader-refs"), crate::reader::DrawerTab::Refs)),
+                        .child(tab_btn("reader-tab-refs", t("reader-refs"), crate::reader::DrawerTab::Refs))
+                        .child(tab_btn("reader-tab-matches", t("reader-matches"), crate::reader::DrawerTab::Matches)),
                 )
                 .child(div().id("reader-drawer-scroll").flex_1().min_h_0().overflow_y_scroll().child(body))
                 .into_any_element(),
@@ -10180,6 +10285,7 @@ impl Workbench {
                                 (t("reader-sc-goto"), ":"),
                                 (t("reader-sc-jumps"), "o / O"),
                                 (t("reader-sc-drawer"), "Tab"),
+                                (t("reader-sc-tools"), "c / x / y"),
                             ].into_iter().map(|(label, keys)| line(label.to_string(), Some(keys.to_string())))),
                     )
                     .child(
@@ -14085,6 +14191,19 @@ impl Workbench {
                         return;
                     }
                 }
+                // In dual-page mode, clicking the companion page advances focus to it.
+                if this.reader.mode == crate::reader::FitMode::DualPage {
+                    if let (Some(dx), Some((nb, _, nw, nh))) = (
+                        b.reader_dual_offset,
+                        b.page_next.as_ref().map(|(nb, _, w, h)| (*nb, (), *w, *h)),
+                    ) {
+                        if at[0] >= dx && at[0] <= dx + nw && at[1] >= 0.0 && at[1] <= nh {
+                            drop(b);
+                            this.reader_jump_to(nb, None, false, cx);
+                            return;
+                        }
+                    }
+                }
                 if let Some(id) = card.filter(|_| this.editable()) {
                     b.card_drag = Some((id, at, at));
                     return;
@@ -15692,6 +15811,7 @@ impl Workbench {
                     Some(n) => format!("{}▍", text.chars().take(n).collect::<String>()),
                     None => text,
                 };
+                let page_ref = if writing { None } else { crate::reader::parse_page_note_ref(&text) };
                 let note = if l["failed"].as_bool().unwrap_or(false) || last_waiting == Some(i) {
                     line_note(l, this.preparing.is_some())
                 } else {
@@ -15814,11 +15934,45 @@ impl Workbench {
                     })
                     // A name written the saved way says how it was heard; a missing stretch can be tried again (round 8).
                     .map(|d| {
-                        // The note on a name put right, and the Edited tag of a line changed by hand, share one line.
+                        // The note on a name put right, the Edited tag of a line changed by hand, and a `[p.N]`
+                        // jump pill share one line.
                         let tag = editable.then(|| this.edited_tag(i, cx)).flatten();
-                        match (this.names_note(l), tag) {
-                            (None, None) => d,
-                            (note, tag) => d.child(div().pl(px(if ipad { 32. } else { 28. })).pt(px(3.)).flex().flex_wrap().items_center().gap(px(10.)).when_some(note, |d, n| d.child(n)).when_some(tag, |d, t| d.child(t))),
+                        let page_pill = this.reader_doc_context().and_then(|(_, _, pages, _)| {
+                            let p = page_ref?;
+                            let dest = *pages.get(p - 1)?;
+                            Some(
+                                div()
+                                    .id(("line-page-ref", i))
+                                    .cursor_pointer()
+                                    .px(px(6.))
+                                    .py(px(1.))
+                                    .rounded(px(3.))
+                                    .bg(rgb(pal().paper))
+                                    .border_1()
+                                    .border_color(rgb(pal().line))
+                                    .font_family(theme::MONO)
+                                    .text_meta()
+                                    .text_color(rgb(pal().accent))
+                                    .hover(|d| d.bg(rgb(pal().hover)))
+                                    .child(format!("p.{p}"))
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                    .on_click(cx.listener(move |this, _, _, cx| this.reader_jump_to(dest, None, true, cx))),
+                            )
+                        });
+                        match (this.names_note(l), tag, page_pill) {
+                            (None, None, None) => d,
+                            (note, tag, page_pill) => d.child(
+                                div()
+                                    .pl(px(if ipad { 32. } else { 28. }))
+                                    .pt(px(3.))
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap(px(10.))
+                                    .when_some(page_pill, |d, p| d.child(p))
+                                    .when_some(note, |d, n| d.child(n))
+                                    .when_some(tag, |d, t| d.child(t)),
+                            ),
                         }
                     })
                     .when_some(this.missing_retry(i, l, cx), |d, retry| d.child(div().pl(px(if ipad { 32. } else { 28. })).child(retry)))

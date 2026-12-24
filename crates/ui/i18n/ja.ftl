@@ -1716,3 +1716,8 @@ reader-sc-search = 検索 / 次へ / 前へ
 reader-sc-goto = ページ移動
 reader-sc-jumps = 履歴で戻る / 進む
 reader-sc-drawer = 目次と参考文献
+
+# Reader v3 (v1.0.9)
+reader-matches = 一致
+reader-copied = 選択範囲をコピー
+reader-sc-tools = 切抜 / 印 / コピー
