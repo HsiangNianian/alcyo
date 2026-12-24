@@ -1725,6 +1725,8 @@ reader-copied = 已复制选中文本
 reader-sc-tools = 裁剪 / 标记 / 复制
 reader-filter-all = 全部
 reader-sc-studio = 钉选 / 讨论选中内容
+reader-pinned-card = 已钉选
+reader-pin-page = 钉选本页
 
 scene-paper = 论文科研
 scene-paper-name = 论文精读与科研

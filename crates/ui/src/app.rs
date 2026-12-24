@@ -151,6 +151,7 @@ const ZOOM_STEP: f32 = 1.25;
 const REMOTE_PRESETS: &[alcyo_agent::remote::Preset] = alcyo_agent::remote::PRESETS;
 /// The tool bar that floats over the board's lower edge: its height, and how far from the edge it floats.
 const TOOLS_H: f32 = 44.0;
+const READER_DRAWER_W: f32 = 308.0;
 const TOOLS_GAP: f32 = 16.0;
 /// The title bar's height, where the system does not put its own buttons in it.
 const BAR_H: f32 = 40.0;
@@ -7907,7 +7908,19 @@ impl Workbench {
     }
 
     /// Load or clear the companion page image and search highlights on `Ink` for the current reader state.
+    /// Keep desktop board insets clear of the Paper Studio drawer and bottom status bar.
+    fn reader_sync_insets(&mut self) {
+        if crate::platform::ipad_layout() {
+            return;
+        }
+        let reader_on = self.replay.is_none() && self.reader_doc_context().is_some();
+        let left = BOARD_MARGIN + if reader_on && self.reader.drawer_open { READER_DRAWER_W } else { 0.0 };
+        let bottom = BOARD_MARGIN + TOOLS_H + TOOLS_GAP + if reader_on { 36.0 } else { 0.0 };
+        self.ink.borrow_mut().set_insets([left, BOARD_MARGIN + 16.0, BOARD_MARGIN, bottom], None);
+    }
+
     fn sync_reader_overlays(&mut self) {
+        self.reader_sync_insets();
         let ctx = self.reader_doc_context();
         let Some((doc, _name, pages, pos)) = ctx else {
             self.reader.sync_doc(None);
@@ -7925,6 +7938,9 @@ impl Workbench {
         let cur_board = pages[pos];
         self.reader.mark_visited(cur_board);
         let next_board = (self.reader.mode == crate::reader::FitMode::DualPage).then(|| pages.get(pos + 1).copied()).flatten();
+        if let Some(nb) = next_board {
+            self.reader.mark_visited(nb);
+        }
         let cur_size = self.live.boards().get(cur_board).and_then(Graph::underlay);
 
         // Reuse cached companion image when already loaded for the same board index.
@@ -8002,6 +8018,7 @@ impl Workbench {
 
     /// Compute and apply the fit camera for the active `FitMode` without altering `mode`.
     fn reader_apply_fit_internal(&mut self) {
+        self.reader_sync_insets();
         let Some((_, _, pages, pos)) = self.reader_doc_context() else { return };
         let boards = self.live.boards();
         let Some(primary) = boards.get(pages[pos]).and_then(Graph::underlay) else { return };
@@ -8309,7 +8326,12 @@ impl Workbench {
                     (w > 0.0 && h > 0.0).then_some([x, y, w, h])
                 });
                 if let Some(r) = rect {
-                    self.cut_clip([r[0], r[1]], [r[0] + r[2], r[1] + r[3]], cx);
+                    if let Some(clip_id) = crate::reader::find_pinned_clip(&self.live.graph, r) {
+                        self.ink.borrow_mut().selected = Some(clip_id);
+                        cx.notify();
+                    } else {
+                        self.cut_clip([r[0], r[1]], [r[0] + r[2], r[1] + r[3]], cx);
+                    }
                 }
             }
             crate::reader::ReaderAction::DiscussSelection => {
@@ -8354,6 +8376,7 @@ impl Workbench {
             }
             crate::reader::ReaderAction::ToggleDrawer => {
                 self.reader.drawer_open = !self.reader.drawer_open;
+                self.reader_sync_insets();
                 cx.notify();
             }
             crate::reader::ReaderAction::Escape => {
@@ -8364,6 +8387,7 @@ impl Workbench {
                 }
                 if self.reader.drawer_open {
                     self.reader.drawer_open = false;
+                    self.reader_sync_insets();
                     cx.notify();
                     return true;
                 }
@@ -8396,6 +8420,17 @@ impl Workbench {
             let n = self.live.graph.nodes.iter().find(|n| &n.id == id && n.kind == alcyo_board::graph::Kind::Region)?;
             let txt = n.extra.get("text").and_then(|v| v.as_str()).unwrap_or(&n.label);
             (!txt.trim().is_empty()).then(|| txt.to_string())
+        });
+        let selected_region_rect = self.ink.borrow().selected.as_ref().and_then(|id| {
+            let n = self.live.graph.nodes.iter().find(|n| &n.id == id && n.kind == alcyo_board::graph::Kind::Region)?;
+            let at = n.extra.get("at")?;
+            let (x, y, w, h) = (
+                at.get("x")?.as_f64()? as f32,
+                at.get("y")?.as_f64()? as f32,
+                at.get("w")?.as_f64()? as f32,
+                at.get("h")?.as_f64()? as f32,
+            );
+            (w > 0.0 && h > 0.0).then_some([x, y, w, h])
         });
         let hit_label = if self.reader.query.is_empty() {
             None
@@ -8470,6 +8505,7 @@ impl Workbench {
                 .occlude()
                 .h(px(28.))
                 .max_w(gpui_kit::relative(0.94))
+                .overflow_hidden()
                 .px(px(8.))
                 .flex()
                 .items_center()
@@ -8481,6 +8517,7 @@ impl Workbench {
                 .shadow(theme::shadow(theme::Lift::Float))
                 .child(pill_btn("reader-drawer-toggle", t("reader-outline").into(), drawer_open).on_click(cx.listener(|this, _, _, cx| {
                     this.reader.drawer_open = !this.reader.drawer_open;
+                    this.reader_sync_insets();
                     cx.notify();
                 })))
                 .child(Separator::vertical().h(px(14.)))
@@ -8547,7 +8584,21 @@ impl Workbench {
                 })))
                 .when(self.editable(), |d| {
                     let discuss_text = selected_region_text.clone();
-                    d.when_some(discuss_text, |d, excerpt| {
+                    let pin_rect = selected_region_rect;
+                    d.when_some(pin_rect, |d, rect| {
+                        let existing_clip = crate::reader::find_pinned_clip(&self.live.graph, rect);
+                        let is_pinned = existing_clip.is_some();
+                        let label = t(if is_pinned { "reader-pinned-card" } else { "reader-pin-card" }).into();
+                        d.child(pill_btn("reader-pin-btn", label, is_pinned).on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(clip_id) = existing_clip.clone() {
+                                this.ink.borrow_mut().selected = Some(clip_id);
+                                cx.notify();
+                            } else {
+                                this.cut_clip([rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]], cx);
+                            }
+                        })))
+                    })
+                    .when_some(discuss_text, |d, excerpt| {
                         d.child(pill_btn("reader-discuss-btn", t("reader-discuss").into(), false).on_click(cx.listener(move |this, _, window, cx| {
                             this.panel = Panel::Transcript;
                             this.transcript_open = true;
@@ -8621,12 +8672,13 @@ impl Workbench {
                 if items.is_empty() {
                     div().p_3().text_small().text_color(rgb(pal().faint)).child(t("reader-no-outline")).into_any_element()
                 } else {
+                    let active_idx = crate::reader::active_outline_idx(&items, pos);
                     div()
                         .flex()
                         .flex_col()
                         .py_1()
                         .children(items.into_iter().enumerate().map(|(i, item)| {
-                            let active = item.doc_page == pos;
+                            let active = Some(i) == active_idx;
                             let dest = item.board_idx;
                             div()
                                 .id(("reader-outline", i))
@@ -8654,6 +8706,12 @@ impl Workbench {
                 } else {
                     let (n_fig, n_tab, n_eq) = crate::reader::visual_counts(&all_items);
                     let active_filter = self.reader.visual_filter;
+                    let page_unpinned: Vec<[f32; 4]> = all_items
+                        .iter()
+                        .filter(|item| item.doc_page == pos)
+                        .filter(|item| boards.get(item.board_idx).and_then(|g| crate::reader::find_pinned_clip(g, item.rect)).is_none())
+                        .map(|item| item.rect)
+                        .collect();
                     let items: Vec<_> = all_items
                         .into_iter()
                         .filter(|item| active_filter.is_none_or(|f| f == item.kind))
@@ -8700,7 +8758,33 @@ impl Workbench {
                                 .child(filter_pill("reader-vfilter-all", t("reader-filter-all").to_string(), None))
                                 .child(filter_pill("reader-vfilter-fig", format!("Fig ({n_fig})"), Some(crate::reader::VisualKind::Figure)))
                                 .child(filter_pill("reader-vfilter-tab", format!("Tab ({n_tab})"), Some(crate::reader::VisualKind::Table)))
-                                .child(filter_pill("reader-vfilter-eq", format!("Eq ({n_eq})"), Some(crate::reader::VisualKind::Equation))),
+                                .child(filter_pill("reader-vfilter-eq", format!("Eq ({n_eq})"), Some(crate::reader::VisualKind::Equation)))
+                                .when(editable && !page_unpinned.is_empty(), |d| {
+                                    let count = page_unpinned.len();
+                                    let batch = page_unpinned.clone();
+                                    d.child(
+                                        div()
+                                            .id("reader-pin-page-btn")
+                                            .cursor_pointer()
+                                            .ml_auto()
+                                            .px(px(6.))
+                                            .py(px(2.))
+                                            .rounded(px(3.))
+                                            .bg(rgb(pal().paper))
+                                            .border_1()
+                                            .border_color(rgb(pal().line))
+                                            .font_family(theme::MONO)
+                                            .text_meta()
+                                            .text_color(rgb(pal().accent))
+                                            .hover(|d| d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong)))
+                                            .child(format!("{} ({count})", t("reader-pin-page")))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                for rect in &batch {
+                                                    this.cut_clip([rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]], cx);
+                                                }
+                                            })),
+                                    )
+                                }),
                         )
                         .when(items.is_empty(), |d| {
                             d.child(div().p_3().text_small().text_color(rgb(pal().faint)).child(t("reader-no-visuals")))
@@ -8710,6 +8794,8 @@ impl Workbench {
                             let rect = item.rect;
                             let badge = item.kind.badge();
                             let page_lbl = format!("p.{}", item.doc_page + 1);
+                            let on_cur = item.doc_page == pos;
+                            let existing_clip = boards.get(item.board_idx).and_then(|g| crate::reader::find_pinned_clip(g, rect));
                             div()
                                 .id(("reader-visual", i))
                                 .cursor_pointer()
@@ -8722,8 +8808,13 @@ impl Workbench {
                                 .border_b_1()
                                 .border_color(rgb(pal().line))
                                 .text_meta()
-                                .text_color(rgb(pal().muted))
-                                .hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                                .map(|d| {
+                                    if on_cur {
+                                        d.bg(rgb(pal().hover)).text_color(rgb(pal().text))
+                                    } else {
+                                        d.text_color(rgb(pal().muted)).hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                                    }
+                                })
                                 .child(
                                     div()
                                         .flex_1()
@@ -8742,6 +8833,8 @@ impl Workbench {
                                         .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(item.label)),
                                 )
                                 .when(editable, |d| {
+                                    let is_pinned = existing_clip.is_some();
+                                    let clip_for_click = existing_clip.clone();
                                     d.child(
                                         div()
                                             .id(("reader-visual-pin", i))
@@ -8754,13 +8847,23 @@ impl Workbench {
                                             .border_1()
                                             .border_color(rgb(pal().line))
                                             .text_meta()
-                                            .text_color(rgb(pal().accent))
-                                            .hover(|d| d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong)))
-                                            .child(t("reader-pin-card"))
+                                            .map(|d| {
+                                                if is_pinned {
+                                                    d.text_color(rgb(pal().faint)).hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                                                } else {
+                                                    d.text_color(rgb(pal().accent)).hover(|d| d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong)))
+                                                }
+                                            })
+                                            .child(t(if is_pinned { "reader-pinned-card" } else { "reader-pin-card" }))
                                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.reader_jump_to(dest, None, true, cx);
-                                                this.cut_clip([rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]], cx);
+                                                if let Some(clip_id) = clip_for_click.clone() {
+                                                    this.ink.borrow_mut().selected = Some(clip_id);
+                                                    cx.notify();
+                                                } else {
+                                                    this.cut_clip([rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]], cx);
+                                                }
                                             })),
                                     )
                                 })
@@ -8920,7 +9023,7 @@ impl Workbench {
             div()
                 .id("reader-drawer")
                 .occlude()
-                .w(px(292.))
+                .w(px(READER_DRAWER_W))
                 .h_full()
                 .flex()
                 .flex_col()
@@ -15284,9 +15387,7 @@ impl Workbench {
         // On the iPad the board fills the screen, and what floats over it is set out in ipad.rs, which fits the board
         // between it once the transcript panel is settled for this frame (`ipad_screen`).
         let ipad = crate::platform::ipad_layout();
-        if !ipad {
-            self.ink.borrow_mut().set_insets([BOARD_MARGIN, BOARD_MARGIN + 16.0, BOARD_MARGIN, BOARD_MARGIN + TOOLS_H + TOOLS_GAP], None);
-        }
+        self.reader_sync_insets();
         let recording = self.pipeline.listening();
         let recorded = self.recorded();
         // Whether what was said has reached the board: the question to answer at a glance.

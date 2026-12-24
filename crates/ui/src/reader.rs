@@ -216,6 +216,41 @@ pub fn visual_counts(items: &[DocVisualItem]) -> (usize, usize, usize) {
     })
 }
 
+/// Find an existing `Kind::Clip` node on `graph` whose source crop overlaps `rect` with IoU >= 0.75.
+pub fn find_pinned_clip(graph: &Graph, rect: [f32; 4]) -> Option<String> {
+    let [rx, ry, rw, rh] = [f64::from(rect[0]), f64::from(rect[1]), f64::from(rect[2]), f64::from(rect[3])];
+    if rw <= 0.0 || rh <= 0.0 {
+        return None;
+    }
+    let ra = rw * rh;
+    for node in &graph.nodes {
+        if node.kind != Kind::Clip {
+            continue;
+        }
+        let Some(clip) = node.clip() else { continue };
+        if clip.w <= 0.0 || clip.h <= 0.0 {
+            continue;
+        }
+        let ix0 = clip.x.max(rx);
+        let iy0 = clip.y.max(ry);
+        let ix1 = (clip.x + clip.w).min(rx + rw);
+        let iy1 = (clip.y + clip.h).min(ry + rh);
+        let iw = (ix1 - ix0).max(0.0);
+        let ih = (iy1 - iy0).max(0.0);
+        let inter = iw * ih;
+        let union = clip.w * clip.h + ra - inter;
+        if union > 0.0 && inter / union >= 0.75 {
+            return Some(node.id.clone());
+        }
+    }
+    None
+}
+
+/// Index of the active outline entry for `cur_doc_page` (the last heading starting on or before it).
+pub fn active_outline_idx(items: &[DocOutlineItem], cur_doc_page: usize) -> Option<usize> {
+    items.iter().rposition(|item| item.doc_page <= cur_doc_page)
+}
+
 /// Build a compact side-linked note prefill referencing a region (`[p.N] 「excerpt」 `).
 pub fn format_discuss_prefill(doc_page_1based: usize, region_text: &str) -> String {
     let compact: String = region_text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -1512,5 +1547,42 @@ mod tests {
         assert!(digest.contains("Baseline 72.1 vs Ours 78.4"));
         assert!(digest.contains("## Notes"));
         assert!(digest.contains("[p.1] Strong routing gain"));
+    }
+
+    #[test]
+    fn find_pinned_clip_and_active_outline_idx() {
+        let make_clip = |id: &str, x: f64, y: f64, w: f64, h: f64| {
+            alcyo_board::graph::Ordered::new(alcyo_board::graph::NodeData {
+                id: id.into(),
+                label: "clip".into(),
+                aliases: vec![],
+                kind: Kind::Clip,
+                parent: None,
+                group: None,
+                marks: vec![],
+                icon: None,
+                ink: "ink".into(),
+                extra: [("clip".into(), json!({ "src": "p1.png", "pw": 900.0, "ph": 1200.0, "x": x, "y": y, "w": w, "h": h }))].into_iter().collect(),
+            })
+        };
+        let g = doc_page(1, vec![make_clip("c1", 100.0, 200.0, 300.0, 200.0)]);
+        assert_eq!(find_pinned_clip(&g, [100.0, 200.0, 300.0, 200.0]).as_deref(), Some("c1"));
+        // Slight jitter still matches (IoU > 0.75).
+        assert_eq!(find_pinned_clip(&g, [108.0, 206.0, 290.0, 194.0]).as_deref(), Some("c1"));
+        // Partial overlap or disjoint box does not match.
+        assert_eq!(find_pinned_clip(&g, [250.0, 200.0, 300.0, 200.0]), None);
+        assert_eq!(find_pinned_clip(&g, [500.0, 500.0, 100.0, 100.0]), None);
+
+        let outline = [
+            DocOutlineItem { title: "1 Intro".into(), doc_page: 1, board_idx: 1, level: 0 },
+            DocOutlineItem { title: "2 Method".into(), doc_page: 4, board_idx: 4, level: 0 },
+            DocOutlineItem { title: "3 Results".into(), doc_page: 7, board_idx: 7, level: 0 },
+        ];
+        assert_eq!(active_outline_idx(&[], 0), None);
+        assert_eq!(active_outline_idx(&outline, 0), None);
+        assert_eq!(active_outline_idx(&outline, 1), Some(0));
+        assert_eq!(active_outline_idx(&outline, 3), Some(0));
+        assert_eq!(active_outline_idx(&outline, 4), Some(1));
+        assert_eq!(active_outline_idx(&outline, 10), Some(2));
     }
 }
