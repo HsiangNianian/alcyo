@@ -1723,6 +1723,8 @@ reader-sc-drawer = 目录与参考文献
 reader-matches = 匹配
 reader-copied = 已复制选中文本
 reader-sc-tools = 裁剪 / 标记 / 复制
+reader-filter-all = 全部
+reader-sc-studio = 钉选 / 讨论选中内容
 
 scene-paper = 论文科研
 scene-paper-name = 论文精读与科研

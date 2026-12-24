@@ -1721,6 +1721,8 @@ reader-sc-drawer = 目次と参考文献
 reader-matches = 一致
 reader-copied = 選択範囲をコピー
 reader-sc-tools = 切抜 / 印 / コピー
+reader-filter-all = すべて
+reader-sc-studio = 選択をピン / 議論
 
 scene-paper = 論文・研究
 scene-paper-name = 論文精読・研究議論

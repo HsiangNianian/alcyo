@@ -1967,3 +1967,5 @@ scene-prod-tpl-3-topics = Checklist / Rollout / Actions
 scene-kind-journey = User flow & funnel
 scene-kind-p0 = P0 must-haves
 scene-kind-launch = Launch actions
+reader-filter-all = All
+reader-sc-studio = Pin / discuss selection

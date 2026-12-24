@@ -1937,6 +1937,8 @@ reader-sc-drawer = Plan et références
 reader-matches = Occ.
 reader-copied = Sélection copiée
 reader-sc-tools = Rogner / marquer / copier
+reader-filter-all = Tout
+reader-sc-studio = Épingler / discuter la sélection
 
 scene-paper = Recherche
 scene-paper-name = Recherche et articles

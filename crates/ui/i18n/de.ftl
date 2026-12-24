@@ -1930,6 +1930,8 @@ reader-sc-drawer = Gliederung & Literatur
 reader-matches = Treffer
 reader-copied = Auswahl kopiert
 reader-sc-tools = Zuschnitt / Mark. / Kopie
+reader-filter-all = Alle
+reader-sc-studio = Auswahl anpinnen / besprechen
 
 scene-paper = Forschung
 scene-paper-name = Forschung & Paper

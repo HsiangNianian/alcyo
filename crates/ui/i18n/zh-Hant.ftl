@@ -1725,6 +1725,8 @@ reader-sc-drawer = 目錄與參考文獻
 reader-matches = 相符
 reader-copied = 已複製選取文字
 reader-sc-tools = 裁切 / 標記 / 複製
+reader-filter-all = 全部
+reader-sc-studio = 釘選 / 討論選取內容
 
 scene-paper = 論文科研
 scene-paper-name = 論文精讀與科研

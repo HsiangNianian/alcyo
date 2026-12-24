@@ -207,6 +207,15 @@ pub fn extract_visuals(boards: &[Graph], doc_pages: &[usize]) -> Vec<DocVisualIt
     out
 }
 
+/// Return `(figures, tables, equations)` counts across extracted document visuals.
+pub fn visual_counts(items: &[DocVisualItem]) -> (usize, usize, usize) {
+    items.iter().fold((0, 0, 0), |(f, t, e), item| match item.kind {
+        VisualKind::Figure => (f + 1, t, e),
+        VisualKind::Table => (f, t + 1, e),
+        VisualKind::Equation => (f, t, e + 1),
+    })
+}
+
 /// Build a compact side-linked note prefill referencing a region (`[p.N] 「excerpt」 `).
 pub fn format_discuss_prefill(doc_page_1based: usize, region_text: &str) -> String {
     let compact: String = region_text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -291,6 +300,8 @@ pub enum ReaderAction {
     ToggleCrop,
     ToggleMark,
     YankSelection,
+    PinSelection,
+    DiscussSelection,
     ZoomBy(f32),
     ResetZoom,
     OpenSearch,
@@ -394,6 +405,8 @@ impl ReaderKeys {
             ("c", false) => ReaderAction::ToggleCrop,
             ("x", false) => ReaderAction::ToggleMark,
             ("y", false) => ReaderAction::YankSelection,
+            ("p", false) => ReaderAction::PinSelection,
+            ("e", false) => ReaderAction::DiscussSelection,
             ("+", _) | ("=", false) => ReaderAction::ZoomBy(READER_ZOOM_STEP.powi(count.min(10) as i32)),
             ("-", false) => ReaderAction::ZoomBy((1.0 / READER_ZOOM_STEP).powi(count.min(10) as i32)),
             ("0", false) => ReaderAction::ResetZoom,
@@ -1149,6 +1162,7 @@ pub struct ReaderState {
     pub cite_open: bool,
     pub visited_pages: HashSet<usize>,
     pub annotated_only: bool,
+    pub visual_filter: Option<VisualKind>,
 }
 
 impl ReaderState {
@@ -1167,6 +1181,7 @@ impl ReaderState {
         self.cite_open = false;
         self.visited_pages.clear();
         self.annotated_only = false;
+        self.visual_filter = None;
         if doc_id.is_none() {
             self.drawer_open = false;
         }
@@ -1280,6 +1295,8 @@ mod tests {
         assert_eq!(rk.handle_key("c", false, false, false, false), Some(ReaderAction::ToggleCrop));
         assert_eq!(rk.handle_key("x", false, false, false, false), Some(ReaderAction::ToggleMark));
         assert_eq!(rk.handle_key("y", false, false, false, false), Some(ReaderAction::YankSelection));
+        assert_eq!(rk.handle_key("p", false, false, false, false), Some(ReaderAction::PinSelection));
+        assert_eq!(rk.handle_key("e", false, false, false, false), Some(ReaderAction::DiscussSelection));
         assert_eq!(rk.handle_key("tab", false, false, false, false), Some(ReaderAction::ToggleDrawer));
         assert_eq!(rk.handle_key("/", false, false, false, false), Some(ReaderAction::OpenSearch));
         assert_eq!(rk.handle_key(":", true, false, false, false), Some(ReaderAction::OpenGoto));
@@ -1472,13 +1489,16 @@ mod tests {
         assert_eq!(visuals[0].kind, VisualKind::Figure);
         assert_eq!(visuals[1].kind, VisualKind::Table);
         assert_eq!(visuals[2].kind, VisualKind::Equation);
+        assert_eq!(visual_counts(&visuals), (1, 1, 1));
 
         let mut rs = ReaderState::default();
         rs.sync_doc(Some("doc1"));
         rs.mark_visited(0);
+        rs.visual_filter = Some(VisualKind::Table);
         assert_eq!(rs.progress(&[0, 1]), (1, 2));
         rs.sync_doc(Some("doc2"));
         assert_eq!(rs.progress(&[0, 1]), (0, 2));
+        assert_eq!(rs.visual_filter, None);
 
         let prefill = format_discuss_prefill(3, "  Table 1:  Ablation 「delta」 +1.4%  ");
         assert_eq!(prefill, "[p.3] 「Table 1: Ablation delta +1.4%」 ");

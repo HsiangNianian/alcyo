@@ -1978,6 +1978,8 @@ reader-sc-drawer = Оглавление и ссылки
 reader-matches = Поиск
 reader-copied = Выделение скопировано
 reader-sc-tools = Вырезка / пометка / копия
+reader-filter-all = Все
+reader-sc-studio = Закрепить / обсудить выделенное
 
 scene-paper = Наука
 scene-paper-name = Статьи и исследования

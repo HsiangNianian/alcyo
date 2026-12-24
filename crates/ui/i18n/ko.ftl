@@ -1721,6 +1721,8 @@ reader-sc-drawer = 목차 및 참고문헌
 reader-matches = 검색
 reader-copied = 선택 영역 복사됨
 reader-sc-tools = 자르기 / 표시 / 복사
+reader-filter-all = 전체
+reader-sc-studio = 선택 고정 / 토론
 
 scene-paper = 논문·연구
 scene-paper-name = 논문 읽기 및 연구
