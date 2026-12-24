@@ -158,13 +158,34 @@ fn strip_source_rules(system: &str, english: bool) -> String {
     out.join("\n")
 }
 
-/// Remove exact duplicate non-empty operation lines emitted in one turn while preserving order.
+/// Extract the first two `「...」` quoted arguments on an op line, if present.
+fn first_two_quoted(line: &str) -> Option<(&str, &str)> {
+    let (_, rest) = line.split_once('「')?;
+    let (first, after_first) = rest.split_once('」')?;
+    let (_, rest2) = after_first.split_once('「')?;
+    let (second, _) = rest2.split_once('」')?;
+    Some((first, second))
+}
+
+/// Remove exact duplicate non-empty operation lines and no-op self-edges/identity renames emitted in one turn,
+/// while preserving order.
 fn dedup_ops(ops: &str) -> String {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for line in ops.lines() {
         let key = line.trim();
-        if !key.is_empty() && seen.insert(key) {
+        if key.is_empty() {
+            continue;
+        }
+        // Drop no-op self-edges (`E 「X」 -> 「X」`) and identity renames (`R 「X」 -> 「X」` / `R 「X」 「X」`).
+        if key.starts_with("E ") || key.starts_with("R ") {
+            if let Some((a, b)) = first_two_quoted(key) {
+                if !a.is_empty() && a == b {
+                    continue;
+                }
+            }
+        }
+        if seen.insert(key) {
             out.push(line);
         }
     }
@@ -732,24 +753,52 @@ const FILLER_PHRASES: [&str; 32] = [
 ];
 const FILLER_PHRASES_KO: [&str; 10] = ["네", "응", "예", "맞아요", "알겠어요", "알겠습니다", "그렇죠", "감사합니다", "음", "어"];
 
-/// A line that only acknowledges or trails off, "嗯。", "对对对。", "啊。嗯后。", "Yeah.", "はい", "네": what a far
-/// microphone catches of a listener, or of a speaker cut off. It goes into the discussion the model reads with the next
-/// line, but is not worth a turn of its own. At most one other character may be left, the end of a word the recognizer
-/// cut off.
-pub fn backchannel(text: &str) -> bool {
-    let norm: String = text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
-    if FILLER_PHRASES.contains(&norm.as_str()) || FILLER_PHRASES_KO.contains(&norm.as_str()) {
+/// Detect 2–6 consecutive repetitions of a known Chinese filler char or 2–3 repetitions of a short filler token
+/// (with spaces/punctuation already stripped), without matching real content words.
+fn is_repeated_filler(norm: &str) -> bool {
+    const REPEAT_TOKENS: [&str; 21] = [
+        "好的", "对的", "是的", "收到", "明白", "谢谢", "行吧",
+        "yeah", "yes", "yep", "yup", "ok", "okay", "right", "sure", "uh", "um", "mm", "hmm", "oh", "ah",
+    ];
+    let chars: Vec<char> = norm.chars().collect();
+    if (2..=6).contains(&chars.len()) && FILLERS_ZH.contains(chars[0]) && chars.iter().all(|&c| c == chars[0]) {
         return true;
+    }
+    REPEAT_TOKENS.iter().any(|tok| {
+        (2..=3).any(|reps| norm.len() == tok.len() * reps && norm == tok.repeat(reps))
+    })
+}
+
+/// Returns `Some(stray_chars)` when a single clause contains only filler words/phrases, or `None` if it has content.
+fn backchannel_clause_left(text: &str) -> Option<usize> {
+    let norm: String = text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+    if norm.is_empty() || FILLER_PHRASES.contains(&norm.as_str()) || FILLER_PHRASES_KO.contains(&norm.as_str()) || is_repeated_filler(&norm) {
+        return Some(0);
     }
     let mut left = 0;
     for word in text.split(|c: char| !(c.is_alphanumeric() || c == '-' || c == '\'')).filter(|w| !w.is_empty()) {
         if word.is_ascii() {
             if !FILLERS_EN.contains(&word.to_lowercase().as_str()) {
-                return false;
+                return None;
             }
             continue;
         }
         left += word.chars().filter(|c| !FILLERS_ZH.contains(*c)).count();
+    }
+    Some(left)
+}
+
+/// A line that only acknowledges or trails off, "嗯。", "对对对。", "啊。嗯后。", "Yeah.", "はい", "네": what a far
+/// microphone catches of a listener, or of a speaker cut off. It goes into the discussion the model reads with the next
+/// line, but is not worth a turn of its own. At most one other character may be left, the end of a word the recognizer
+/// cut off.
+pub fn backchannel(text: &str) -> bool {
+    let mut left = 0usize;
+    for clause in text.split(['，', '。', '、', ',', '.', '！', '!', '？', '?', '；', ';', '\n']).map(str::trim).filter(|c| !c.is_empty()) {
+        match backchannel_clause_left(clause) {
+            Some(n) => left += n,
+            None => return false,
+        }
     }
     left <= 1
 }
@@ -3020,23 +3069,29 @@ impl Session {
                         let _ = drained.send(());
                         break 'groups;
                     };
-                    let busy = model.busy();
-                    // A line the local model was not there to answer, as when it was stopped under the request or ended, is
-                    // asked again once it is back, rather than failing: the lines wait meanwhile.
-                    let (provider, result) = model.ask(
-                        || meeting.load(Ordering::SeqCst) == current,
-                        |provider| {
-                            // Not asked, the first time or again, once another meeting has opened: the answer would be
-                            // dropped where it is written.
-                            if meeting.load(Ordering::SeqCst) != current {
-                                bail!("another meeting has opened");
-                            }
-                            // Nothing to draw (no turn): the lines only join the discussion.
-                            let chosen = guidance.lock().expect("guidance lock").unwrap_or_else(|| provider.default_guidance());
-                            propose_turns(provider, &seen, &recent, &said_turns, chosen, note.as_deref(), &terms, &cited)
-                        },
-                    );
-                    drop(busy);
+                    // Zero-wakeup short-circuit: never start or lock the 2.5GB local model for empty or backchannel-only batches.
+                    let skip_llm = turns::together(&said_turns).is_none_or(|next| next.pointing.is_empty() && backchannel(&next.text));
+                    let (provider, result) = if skip_llm {
+                        (None, Ok(Reply::default()))
+                    } else {
+                        let busy = model.busy();
+                        // A line the local model was not there to answer, as when it was stopped under the request or ended, is
+                        // asked again once it is back, rather than failing: the lines wait meanwhile.
+                        let (provider, result) = model.ask(
+                            || meeting.load(Ordering::SeqCst) == current,
+                            |provider| {
+                                // Not asked, the first time or again, once another meeting has opened: the answer would be
+                                // dropped where it is written.
+                                if meeting.load(Ordering::SeqCst) != current {
+                                    bail!("another meeting has opened");
+                                }
+                                let chosen = guidance.lock().expect("guidance lock").unwrap_or_else(|| provider.default_guidance());
+                                propose_turns(provider, &seen, &recent, &said_turns, chosen, note.as_deref(), &terms, &cited)
+                            },
+                        );
+                        drop(busy);
+                        (Some(provider), result)
+                    };
                     // The lock is held across the check, so a meeting cannot open between it and the write.
                     let mut board = graph.lock().expect("graph lock");
                     if meeting.load(Ordering::SeqCst) != current {
@@ -3072,10 +3127,10 @@ impl Session {
                     }
                     since += batch.len();
                     drop(held);
-                    if let Ok(Provider::Remote { .. }) = &provider {
+                    if let Some(Ok(Provider::Remote { .. })) = &provider {
                         if since >= CONSOLIDATE_EVERY && !consolidating.swap(true, Ordering::SeqCst) {
                             since = 0;
-                            let provider = provider.as_ref().expect("checked above").clone();
+                            let provider = provider.as_ref().expect("checked above").as_ref().expect("checked above").clone();
                             let (graph, history, meeting, updates, consolidating) = (graph.clone(), history.clone(), meeting.clone(), updates.clone(), consolidating.clone());
                             let (board_edits, glossary) = (board_edits.clone(), glossary.clone());
                             let owner = alcyo_diag::Owner::here();
@@ -4131,8 +4186,58 @@ mod tests {
 
     #[test]
     fn dedup_ops_removes_exact_duplicates_and_keeps_order() {
-        let raw = "T 「A」\nL 「A」 「x」\n\nL 「A」 「x」\nL 「A」 「y」\nT 「A」";
-        assert_eq!(dedup_ops(raw), "T 「A」\nL 「A」 「x」\nL 「A」 「y」");
+        let raw = "T 「A」\nL 「A」 「x」\n\nL 「A」 「x」\nL 「A」 「y」\nT 「A」\nE 「A」 -> 「A」\nR 「A」 -> 「A」\nR 「A」 「A」\nE 「A」 -> 「B」";
+        assert_eq!(dedup_ops(raw), "T 「A」\nL 「A」 「x」\nL 「A」 「y」\nE 「A」 -> 「B」");
+    }
+
+    #[test]
+    fn backchannel_catches_repeated_fillers_without_dropping_content() {
+        for s in ["嗯嗯嗯", "对对对对", "好好好", "对的对的对的", "yeahyeah", "ok ok", "okayokay", "right right"] {
+            assert!(backchannel(s), "expected backchannel for {s:?}");
+        }
+        for s in ["好好复习第三章", "OK, ship v1.0.8 tomorrow", "对的方案是方案B", "张伟负责接口"] {
+            assert!(!backchannel(s), "must not drop content line {s:?}");
+        }
+    }
+
+    #[test]
+    fn backchannel_only_turn_skips_calling_provider() {
+        let calls = Arc::new(Mutex::new(0usize));
+        let seen = calls.clone();
+        let scripted = Provider::Scripted(Arc::new(move |_| {
+            *seen.lock().unwrap() += 1;
+            Ok("-".into())
+        }));
+        let (said, said_rx) = channel();
+        let (ready_tx, ready_rx) = channel();
+        let (drained_tx, _drained) = channel();
+        let (updates_tx, updates) = channel();
+        let session = Session::start(Backend::Ready(scripted), None, said_rx, ready_tx, drained_tx, updates_tx);
+        ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let current = session.meeting();
+        said.send(Said {
+            id: Some("l1".into()),
+            line: Utterance { speaker: None, text: "嗯嗯嗯，对的对的。".into(), pointing: vec![] },
+            ended: Instant::now(),
+            asr_ms: Some(120),
+            meeting: current,
+            renames: session.renames_seen(),
+            span: Some((0.0, 1.0)),
+        }).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            match updates.recv_timeout(Duration::from_millis(200)) {
+                Ok(Update::Drawn { llm_ms, ops, .. }) => {
+                    assert_eq!(llm_ms, 0);
+                    assert!(ops.is_empty());
+                    assert_eq!(*calls.lock().unwrap(), 0, "backchannel-only turn must never wake or invoke the model");
+                    return;
+                }
+                Ok(_) => continue,
+                Err(_) => continue,
+            }
+        }
+        panic!("timed out waiting for skipped backchannel Update::Drawn");
     }
 
     #[test]

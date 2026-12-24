@@ -64,6 +64,12 @@ fn letters(text: &str) -> usize {
     text.chars().filter(|c| c.is_alphanumeric()).count()
 }
 
+/// Normalize text for consecutive ASR echo comparison (alphanumeric lowercase, 4..=60 chars).
+fn normalize_echo(text: &str) -> Option<String> {
+    let norm: String = text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+    (4..=60).contains(&norm.chars().count()).then_some(norm)
+}
+
 /// A line with nothing to draw: a filler, or what is left of a word, a stray letter or a full stop.
 pub fn nothing_to_draw(text: &str) -> bool {
     crate::backchannel(text) || letters(text) <= 1
@@ -116,6 +122,16 @@ impl<P: Piece> Assembler<P> {
         };
         if holding && (!same || paused) {
             out.extend(self.flush());
+        } else if holding && same && !paused {
+            // Suppress exact consecutive ASR echoes from the model turn while keeping them in the transcript.
+            let prev_echo = self.pending.iter().zip(&self.own).rev().find(|(_, o)| **o).and_then(|(p, _)| normalize_echo(&p.utterance().text));
+            let cur_echo = normalize_echo(&text);
+            if prev_echo.is_some() && prev_echo == cur_echo {
+                self.last_end = piece.span().map(|(_, end)| end);
+                self.pending.push(piece);
+                self.own.push(false);
+                return out;
+            }
         }
         self.last_end = piece.span().map(|(_, end)| end);
         self.pending.push(piece);
@@ -280,5 +296,15 @@ mod tests {
         assert_eq!(both.speaker, None);
         assert_eq!(both.text, "A：网关先调鉴权 B：这个划掉 typed");
         assert_eq!(both.pointing, ["n1", "n2"]);
+    }
+
+    #[test]
+    fn consecutive_asr_echo_kept_in_transcript_but_not_repeated_in_turn() {
+        let mut a = Assembler::default();
+        a.push(said("A", "今天讨论数据库迁移", 0.0, 2.0));
+        a.push(said("A", "今天讨论数据库迁移。", 2.2, 4.0));
+        let ready = a.flush().unwrap();
+        assert_eq!(ready.pieces.len(), 2, "transcript keeps both heard pieces");
+        assert_eq!(ready.turn.unwrap().text, "今天讨论数据库迁移", "model turn drops exact echo");
     }
 }
