@@ -1745,3 +1745,46 @@ html.js:not(.still) .pipe-card.in .pipe-metrics > div:nth-child(4) { transition-
   .st-tok-row { grid-template-columns: 46px minmax(0, 1fr); }
   .st-tok-row.is-skip small { display: none; }
 }
+
+/* ———————— 03 / Capabilities: Archival Horizontal Showcase Rail (scoped ONLY to #features) ———————— */
+#features .cap-head-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; margin-bottom: 34px; }
+#features .cap-head-row .sec-head { margin-bottom: 0; }
+.cap-controls { display: flex; flex-direction: column; gap: 10px; min-width: 164px; padding-bottom: 4px; }
+.cap-ctrl-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.cap-count { font-size: 11.5px; letter-spacing: .1em; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.cap-nav { display: inline-flex; gap: 6px; }
+.cap-arrow { appearance: none; display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line2); background: var(--card); color: var(--ink); font: 500 15px/1 var(--mono); cursor: pointer; transition: border-color .18s var(--ed-ease), background-color .18s var(--ed-ease), color .18s var(--ed-ease), opacity .18s; }
+.cap-arrow:hover:not(:disabled) { border-color: var(--ink); background: var(--ink); color: #fff; }
+.cap-arrow:disabled { opacity: .32; cursor: not-allowed; }
+.cap-progress { height: 2px; width: 100%; background: var(--line); overflow: hidden; }
+.cap-progress > i { display: block; height: 100%; width: 100%; background: var(--red); transform-origin: 0 50%; transform: scaleX(.2); transition: transform .2s var(--ed-ease); }
+
+#features .does-rail { display: flex; flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x mandatory; gap: 20px; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; padding: 2px 2px 10px; margin: 0 -2px 18px; }
+#features .does-rail::-webkit-scrollbar { display: none; }
+#features .does-rail > .do { flex: 0 0 clamp(340px, 38vw, 460px); scroll-snap-align: start; display: flex; flex-direction: column; grid-column: auto; gap: 18px; padding: 26px 26px 24px; border-radius: 10px; background: var(--card); border: 1px solid var(--line2); box-shadow: none; }
+#features .does-rail > .do:hover { border-color: var(--ink3); transform: none; box-shadow: none; }
+#features .does-rail .do-text { display: flex; flex-direction: column; gap: 6px; min-height: 112px; }
+#features .does-rail .do-text h3 { margin-bottom: 0; font-size: 20px; letter-spacing: -.016em; }
+#features .does-rail .do-text p { font-size: 14.5px; line-height: 1.58; }
+.cap-idx { font-size: 10.5px; letter-spacing: .12em; color: var(--red2); font-weight: 600; }
+#features .does-rail .do-art { height: 260px; flex: none; margin-top: auto; border-radius: 8px; border: 1px solid var(--line); }
+#features .does-rail .do-art.board-bg { height: 260px; }
+#features .does-rail .do-art.board-bg > .bfig { max-height: 224px; }
+#features .does-rail .do-art.board-bg.replay { height: 260px; padding: 14px 16px 68px !important; }
+#features .does-rail .do-art.board-bg.replay > .bfig { max-height: 174px; }
+#features .does-rail .do-art.shot-art { height: 260px; padding: 10px; }
+#features .does-rail .do-art.take { display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 18px; }
+#features .does-rail .take .files { max-width: none; gap: 6px; }
+#features .does-rail .take .files span { padding: 5px 9px; font-size: 11.5px; border-radius: 6px; }
+#features .does-rail .take .browser { max-width: 248px; }
+#features .does-rail .loop-pad { touch-action: none; }
+
+@media (max-width: 640px) {
+  #features .cap-head-row { margin-bottom: 22px; }
+  .cap-controls { width: 100%; }
+  #features .does-rail { gap: 14px; margin-bottom: 12px; }
+  #features .does-rail > .do { flex: 0 0 84vw; padding: 20px 18px 18px; gap: 14px; }
+  #features .does-rail .do-text { min-height: 0; }
+  #features .does-rail .do-art, #features .does-rail .do-art.board-bg, #features .does-rail .do-art.board-bg.replay, #features .does-rail .do-art.shot-art { height: 236px; }
+  #features .does-rail .do-art.shot-art { aspect-ratio: auto; }
+}

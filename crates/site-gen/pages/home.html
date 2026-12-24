@@ -140,21 +140,33 @@
 <!-- ———————— what it does: the features and the showcase, in one ———————— -->
 <section class="sec does-sec" id="features">
   <div class="wrap">
-    <div class="sec-head" data-reveal>
-      <p class="kicker ch-kicker mono">03 / Capabilities</p>
-      <h2 class="display"><span>Draw, point, replay.</span><em>Then take it with you.</em></h2>
+    <div class="cap-head-row" data-reveal>
+      <div class="sec-head">
+        <p class="kicker ch-kicker mono">03 / Capabilities</p>
+        <h2 class="display"><span>Draw, point, replay.</span><em>Then take it with you.</em></h2>
+      </div>
+      <div class="cap-controls" aria-label="Capability gallery controls">
+        <div class="cap-ctrl-top">
+          <span class="cap-count mono" id="cap-count" aria-live="polite">01 / 05</span>
+          <div class="cap-nav">
+            <button type="button" class="cap-arrow" id="cap-prev" aria-label="Previous capability" disabled>←</button>
+            <button type="button" class="cap-arrow" id="cap-next" aria-label="Next capability">→</button>
+          </div>
+        </div>
+        <div class="cap-progress" aria-hidden="true"><i id="cap-progress-bar"></i></div>
+      </div>
     </div>
-    <div class="does">
+    <div class="does does-rail" id="cap-rail" role="region" aria-label="Capabilities horizontal gallery">
       <article class="do do-draw" data-reveal>
-        <div class="do-text"><h3>It draws itself</h3><p>Each finished sentence becomes a title, a box, an arrow or a to-do. A grey draft follows whoever is speaking.</p></div>
+        <div class="do-text"><span class="cap-idx mono">01</span><h3>It draws itself</h3><p>Each finished sentence becomes a title, a box, an arrow or a to-do. A grey draft follows whoever is speaking.</p></div>
         <div class="do-art board-bg"><svg class="bfig" data-board="fig-draws" viewBox="0 0 400 250" role="img" aria-label="Titles, boxes, arrows, to-dos and questions, with the grey draft of the sentence being said"></svg></div>
       </article>
       <article class="do do-who" data-reveal>
-        <div class="do-text"><h3>Who said what</h3><p>Lines split automatically when the speaker changes. Saved voices are recognised by name, right beside the board.</p></div>
+        <div class="do-text"><span class="cap-idx mono">02</span><h3>Who said what</h3><p>Lines split automatically when the speaker changes. Saved voices are recognised by name, right beside the board.</p></div>
         <div class="do-art shot-art"><img src="{{ root }}media/speakers-en.webp" width="960" height="540" alt="Alcyo desktop window showing the Speakers panel recognising Maya Chen and 李翔 by voice beside a handwritten pricing review board" loading="lazy" decoding="async"></div>
       </article>
       <article class="do do-loop" data-reveal>
-        <div class="do-text"><h3>Point at the board with a loop</h3><p>Circle the things you mean, then say or type what should happen: connect them, star them, rename them, or move them to a new board. On iPad, tap a button on the card or type, and see a preview first.</p></div>
+        <div class="do-text"><span class="cap-idx mono">03</span><h3>Point at the board with a loop</h3><p>Circle the things you mean, then say or type what should happen: connect them, star them, rename them, or move them to a new board.</p></div>
         <div class="do-art board-bg loop-stage">
           <div class="loop-canvas">
             <svg class="fig-sm" data-fig="figDraw" viewBox="0 0 400 240" aria-hidden="true"></svg>
@@ -165,13 +177,13 @@
         </div>
       </article>
       <article class="do do-replay" data-reveal>
-        <div class="do-text"><h3>Replay and redraw</h3><p>Play the meeting back with its sound while the board redraws in step, and start a new board from any moment.</p></div>
+        <div class="do-text"><span class="cap-idx mono">04</span><h3>Replay and redraw</h3><p>Play the meeting back with its sound while the board redraws in step, and start a new board from any moment.</p></div>
         <div class="do-art board-bg replay"><svg class="bfig" data-board="fig-replay" viewBox="0 0 400 210" role="img" aria-label="A board halfway through its replay"></svg>
           <div class="rbar"><span class="play"><svg viewBox="0 0 12 12"><path d="M3 2l7 4-7 4z"/></svg></span><span class="mono">1:04</span><span class="wf" aria-hidden="true"></span><span class="mono">3:12</span><span class="fork mono">New board from here</span></div>
         </div>
       </article>
       <article class="do do-take" data-reveal>
-        <div class="do-text"><h3>Take the board anywhere</h3><p>Export an outline, an image, a PDF, or a video with sound that shows each board as it stood in the meeting. Or let the room follow along in a browser on your network.</p></div>
+        <div class="do-text"><span class="cap-idx mono">05</span><h3>Take the board anywhere</h3><p>Export an outline, image, PDF, or video with sound—or share a live read-only board link inside your local network.</p></div>
         <div class="do-art soft take">
           <div class="files"><span>Markdown</span><span>PNG</span><span>SVG</span><span>GIF</span><span class="on">MP4</span><span>WebM</span><span>PDF</span><span>HTML</span></div>
           <div class="browser"><div class="addr"><i></i><span class="mono">192.168.1.24:4747</span></div><div class="code"><span>Access code</span><b class="mono">KM7Q2X</b></div></div>

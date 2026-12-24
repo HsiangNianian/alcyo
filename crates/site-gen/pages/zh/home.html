@@ -140,21 +140,33 @@
 <!-- ———————— 功能 ———————— -->
 <section class="sec does-sec" id="features">
   <div class="wrap">
-    <div class="sec-head" data-reveal>
-      <p class="kicker ch-kicker mono">03 / 核心功能</p>
-      <h2 class="display"><span>能画，能圈，能回放。</span><em>散了会也带得走。</em></h2>
+    <div class="cap-head-row" data-reveal>
+      <div class="sec-head">
+        <p class="kicker ch-kicker mono">03 / 核心功能</p>
+        <h2 class="display"><span>能画，能圈，能回放。</span><em>散了会也带得走。</em></h2>
+      </div>
+      <div class="cap-controls" aria-label="功能画廊控制">
+        <div class="cap-ctrl-top">
+          <span class="cap-count mono" id="cap-count" aria-live="polite">01 / 05</span>
+          <div class="cap-nav">
+            <button type="button" class="cap-arrow" id="cap-prev" aria-label="上一项功能" disabled>←</button>
+            <button type="button" class="cap-arrow" id="cap-next" aria-label="下一项功能">→</button>
+          </div>
+        </div>
+        <div class="cap-progress" aria-hidden="true"><i id="cap-progress-bar"></i></div>
+      </div>
     </div>
-    <div class="does">
+    <div class="does does-rail" id="cap-rail" role="region" aria-label="核心功能横向画廊">
       <article class="do do-draw" data-reveal>
-        <div class="do-text"><h3>边说边成图</h3><p>每句话说完自动归纳为标题、方框、箭头或待办。发言过程中先以灰色草稿实时跟写，定稿后落笔成图。</p></div>
+        <div class="do-text"><span class="cap-idx mono">01</span><h3>边说边成图</h3><p>每句话说完自动归纳为标题、方框、箭头或待办。发言过程中先以灰色草稿实时跟写，定稿后落笔成图。</p></div>
         <div class="do-art board-bg"><svg class="bfig" data-board="fig-draws-zh" viewBox="0 0 400 250" role="img" aria-label="标题、方框、箭头、待办和问题，还有正在说的那句话的灰色草稿"></svg></div>
       </article>
       <article class="do do-who" data-reveal>
-        <div class="do-text"><h3>自动区分说话人</h3><p>换人发言时自动分段；录入过声纹的成员直接显示姓名，发言记录与白板内容保持同步。</p></div>
+        <div class="do-text"><span class="cap-idx mono">02</span><h3>自动区分说话人</h3><p>换人发言时自动分段；录入过声纹的成员直接显示姓名，发言记录与白板内容保持同步。</p></div>
         <div class="do-art shot-art"><img src="{{ root }}media/speakers-zh.webp" width="960" height="540" alt="Alcyo 桌面端界面：右侧说话人面板自动识别已录入声纹的参会者，左侧是实时生成的定价评审白板" loading="lazy" decoding="async"></div>
       </article>
       <article class="do do-loop" data-reveal>
-        <div class="do-text"><h3>圈选下达指令</h3><p>圈出画布上的内容，直接开口或打字说明要连线、标星、重命名，还是移到新白板。iPad 端支持点击快捷按钮，先预览再应用。</p></div>
+        <div class="do-text"><span class="cap-idx mono">03</span><h3>圈选下达指令</h3><p>圈出画布上的内容，直接开口或打字说明要连线、标星、重命名，还是移到新白板。</p></div>
         <div class="do-art board-bg loop-stage">
           <div class="loop-canvas">
             <svg class="fig-sm" data-fig="figDraw" data-script="zh" viewBox="0 0 400 240" aria-hidden="true"></svg>
@@ -165,13 +177,13 @@
         </div>
       </article>
       <article class="do do-replay" data-reveal>
-        <div class="do-text"><h3>音画同步回放</h3><p>配合原声重放整场讨论，板书按时间轴逐步还原；也能从任意时间点分叉出一块新白板。</p></div>
+        <div class="do-text"><span class="cap-idx mono">04</span><h3>音画同步回放</h3><p>配合原声重放整场讨论，板书按时间轴逐步还原；也能从任意时间点分叉出一块新白板。</p></div>
         <div class="do-art board-bg replay"><svg class="bfig" data-board="fig-replay-zh" viewBox="0 0 400 210" role="img" aria-label="回放到一半的板书"></svg>
           <div class="rbar"><span class="play"><svg viewBox="0 0 12 12"><path d="M3 2l7 4-7 4z"/></svg></span><span class="mono">1:04</span><span class="wf" aria-hidden="true"></span><span class="mono">3:12</span><span class="fork mono">从这里新建白板</span></div>
         </div>
       </article>
       <article class="do do-take" data-reveal>
-        <div class="do-text"><h3>多格式导出与共享</h3><p>可导出大纲、图片、PDF 或带原声的回放视频，完整保留会议当时的板书状态。也能通过局域网链接，让同场参会者用浏览器实时同步观看。</p></div>
+        <div class="do-text"><span class="cap-idx mono">05</span><h3>多格式导出与共享</h3><p>导出大纲、图片、PDF 或带原声回放视频；也能通过局域网链接让同场成员用浏览器同步跟看。</p></div>
         <div class="do-art soft take">
           <div class="files"><span>Markdown</span><span>PNG</span><span>SVG</span><span>GIF</span><span class="on">MP4</span><span>WebM</span><span>PDF</span><span>HTML</span></div>
           <div class="browser"><div class="addr"><i></i><span class="mono">192.168.1.24:4747</span></div><div class="code"><span>访问码</span><b class="mono">KM7Q2X</b></div></div>
