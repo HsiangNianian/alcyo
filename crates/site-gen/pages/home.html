@@ -398,6 +398,141 @@
   </div>
 </section>
 
+<!-- ———————— sticky scrollytelling: anatomy of a turn (plastichuman.org × ottoobjects.com) ———————— -->
+<section class="sec scrolly-sec" id="anatomy">
+  <div class="wrap">
+    <div class="scrolly-head" data-reveal>
+      <p class="kicker ch-kicker mono">04 // Anatomy of a Turn · FIG. 05 · (VI)</p>
+      <h3>From spoken sentence to drawn board.</h3>
+      <p class="lede">Every finalized utterance moves through four local stages—clean enough to audit, fast enough to keep pace with a live room.</p>
+    </div>
+
+    <div class="scrolly-grid" id="scrolly-turn" data-step="0">
+      <div class="scrolly-beats" role="tablist" aria-label="Anatomy of a turn steps">
+        <button type="button" class="s-beat is-active" data-step-btn="0" role="tab" aria-selected="true">
+          <span class="sb-idx mono">01 // SPOKEN TURN</span>
+          <h4>Raw speech, fillers and all</h4>
+          <p>“uh, actually route login through the API gateway first, then auth service…” Captured from your mic or system audio—never sent to a cloud bot.</p>
+          <span class="sb-meta mono">16 kHz PCM · ring buffer</span>
+        </button>
+
+        <button type="button" class="s-beat" data-step-btn="1" role="tab" aria-selected="false">
+          <span class="sb-idx mono">02 // LOCAL ASR &amp; CLEANUP</span>
+          <h4>Echoes, stutters &amp; backchannels stripped</h4>
+          <p>On-device SenseVoice/Whisper transcribes locally. Echo deduplication merges overlapping turns, and filler nods skip board wakeup altogether.</p>
+          <span class="sb-meta mono">Local ASR · zero-wakeup skip</span>
+        </button>
+
+        <button type="button" class="s-beat" data-step-btn="2" role="tab" aria-selected="false">
+          <span class="sb-idx mono">03 // QWEN3-4B + GBNF</span>
+          <h4>Grammar-constrained local graph ops</h4>
+          <p>Instead of free-form prose, Qwen3-4B emits strict typed operations under a GBNF mask—deleting the stale edge and inserting the gateway hop.</p>
+          <span class="sb-meta mono">96.3% KV-cache · 1.000 pointing</span>
+        </button>
+
+        <button type="button" class="s-beat" data-step-btn="3" role="tab" aria-selected="false">
+          <span class="sb-idx mono">04 // LIVE BOARD &amp; CITATIONS</span>
+          <h4>Native GPUI stroke with source lineage</h4>
+          <p>The canvas updates immediately with the stale edge struck out in ink, linked back to the speaking turn and any referenced page.</p>
+          <span class="sb-meta mono">0 B uploaded · [p.3] linked</span>
+        </button>
+      </div>
+
+      <div class="scrolly-stage-col">
+        <div class="scrolly-stage" aria-live="polite">
+          <i class="dt tl" aria-hidden="true"></i><i class="dt tr" aria-hidden="true"></i><i class="dt bl" aria-hidden="true"></i><i class="dt br" aria-hidden="true"></i>
+          <div class="st-chrome mono">
+            <span>FIG. 05 — TURN #14</span>
+            <span class="st-step-ind" id="st-step-ind">01 / 04</span>
+          </div>
+
+          <div class="st-viewport">
+            <!-- Panel 0: Waveform + raw speech -->
+            <div class="st-panel is-active" data-step-panel="0">
+              <div class="st-label mono">RAW AUDIO FRAME · 00:42.3</div>
+              <svg class="st-wave" viewBox="0 0 360 72" aria-hidden="true">
+                <g fill="none" stroke-linecap="round" stroke-width="2.6">
+                  <path stroke="#b9b0a7" d="M10 36v-4M20 36v-10M30 36v-6M40 36v-2M50 36v-16M60 36v-22"/>
+                  <path stroke="#dc4420" d="M72 36v-12M82 36v-26M92 36v-18M102 36v-28M112 36v-14M122 36v-24M132 36v-30M142 36v-18M152 36v-22M162 36v-12"/>
+                  <path stroke="#181818" d="M174 36v-20M184 36v-29M194 36v-16M204 36v-26M214 36v-12M224 36v-24M234 36v-18M244 36v-28M254 36v-14M264 36v-20"/>
+                  <path stroke="#b9b0a7" d="M276 36v-10M286 36v-6M296 36v-12M306 36v-4M316 36v-8M326 36v-3M336 36v-5M346 36v-2"/>
+                  <path stroke="#b9b0a7" d="M10 36v4M20 36v10M30 36v6M40 36v2M50 36v16M60 36v22"/>
+                  <path stroke="#dc4420" d="M72 36v12M82 36v26M92 36v18M102 36v28M112 36v14M122 36v24M132 36v30M142 36v18M152 36v22M162 36v12"/>
+                  <path stroke="#181818" d="M174 36v20M184 36v29M194 36v16M204 36v26M214 36v12M224 36v24M234 36v18M244 36v28M254 36v14M264 36v20"/>
+                  <path stroke="#b9b0a7" d="M276 36v10M286 36v6M296 36v12M306 36v4M316 36v8M326 36v3M336 36v5M346 36v2"/>
+                </g>
+              </svg>
+              <blockquote class="st-raw">
+                <mark class="is-filler">uh,</mark> actually <mark class="is-filler">like</mark> route login through the <b>API gateway</b> first, <mark class="is-filler">yeah</mark> then auth service…
+              </blockquote>
+              <div class="st-foot mono"><span>Mic + system audio</span><span>Local capture</span></div>
+            </div>
+
+            <!-- Panel 1: Clean transcript -->
+            <div class="st-panel" data-step-panel="1" aria-hidden="true">
+              <div class="st-label mono">CLEANED TRANSCRIPT · SENSEVOICE / WHISPER</div>
+              <div class="st-clean-list">
+                <div class="st-tok-row is-skip"><span class="mono">SKIP</span><s>“uh, yeah, mm-hmm”</s><small class="mono">backchannel</small></div>
+                <div class="st-tok-row is-skip"><span class="mono">DEDUP</span><s>“route login… route login”</s><small class="mono">echo span</small></div>
+                <div class="st-tok-row is-keep"><span class="mono">TURN</span><b>“Actually route login through the API gateway first, then auth service.”</b></div>
+              </div>
+              <div class="st-foot mono"><span>0 remote calls</span><span>Wakeup gated</span></div>
+            </div>
+
+            <!-- Panel 2: Charcoal GBNF op stream -->
+            <div class="st-panel st-panel-dark" data-step-panel="2" aria-hidden="true">
+              <div class="st-label mono">GBNF CONSTRAINED OPS · QWEN3-4B (LOCAL)</div>
+              <pre class="st-ops mono"><code><span class="op-del">X</span>  n2 <span class="op-dim">-&gt;</span> n3              <span class="op-com">// drop direct login edge</span>
+<span class="op-add">E</span>  n2 <span class="op-dim">-&gt;</span> “API gateway”   <span class="op-com">// insert hop</span>
+<span class="op-add">E</span>  “API gateway” <span class="op-dim">-&gt;</span> n3   <span class="op-com">// reconnect auth</span></code></pre>
+              <div class="st-kv mono">
+                <div><span>KV-cache</span><b>96.3%</b></div>
+                <div><span>Pointing</span><b>1.000</b></div>
+                <div><span>Grammar</span><b>GBNF</b></div>
+              </div>
+            </div>
+
+            <!-- Panel 3: Live SVG board update -->
+            <div class="st-panel st-panel-board" data-step-panel="3" aria-hidden="true">
+              <div class="st-label mono">GPUI CANVAS · REVISION #14</div>
+              <svg class="st-graph" viewBox="0 0 380 156" role="img" aria-label="Whiteboard graph showing App to API gateway to Auth with the old direct edge crossed out">
+                <!-- Old direct edge struck out -->
+                <path d="M96 62 C156 16, 224 16, 284 62" fill="none" stroke="#b9b0a7" stroke-width="1.6" stroke-dasharray="5 5"/>
+                <path d="M182 32 L198 46 M198 32 L182 46" stroke="#8a8279" stroke-width="2" stroke-linecap="round"/>
+                <text x="190" y="20" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#8a8279">X n2 -&gt; n3</text>
+                <!-- New routed edges -->
+                <path d="M96 86 L132 86" fill="none" stroke="#dc4420" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M126 81 L133 86 L126 91" fill="none" stroke="#dc4420" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M248 86 L284 86" fill="none" stroke="#dc4420" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M278 81 L285 86 L278 91" fill="none" stroke="#dc4420" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <!-- Nodes -->
+                <rect x="20" y="64" width="76" height="44" rx="6" fill="#fff" stroke="#181818" stroke-width="1.6"/>
+                <text x="58" y="90" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="13" font-weight="600" fill="#181818">App</text>
+                <rect x="136" y="60" width="108" height="52" rx="6" fill="#fdf1ec" stroke="#dc4420" stroke-width="2"/>
+                <text x="190" y="84" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="12.5" font-weight="600" fill="#b53716">API gateway</text>
+                <text x="190" y="100" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#b53716">NEW · REV 14</text>
+                <rect x="288" y="64" width="72" height="44" rx="6" fill="#fff" stroke="#181818" stroke-width="1.6"/>
+                <text x="324" y="90" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="13" font-weight="600" fill="#181818">Auth</text>
+                <!-- Citation chip -->
+                <rect x="136" y="126" width="108" height="22" rx="11" fill="#181818"/>
+                <text x="190" y="140.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#f5f3ee">Turn #14 · [p.3]</text>
+              </svg>
+              <div class="st-foot mono"><span>0 B uploaded</span><span>Source linked</span></div>
+            </div>
+          </div>
+
+          <div class="st-rail" aria-hidden="true">
+            <i class="is-active" data-step-dot="0"></i>
+            <i data-step-dot="1"></i>
+            <i data-step-dot="2"></i>
+            <i data-step-dot="3"></i>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- ———————— works with your tools: calls, optional models, import & export ———————— -->
 <section class="sec eco-sec" id="ecosystem">
   <div class="wrap">

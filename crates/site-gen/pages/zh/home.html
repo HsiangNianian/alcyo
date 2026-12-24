@@ -398,6 +398,137 @@
   </div>
 </section>
 
+<!-- ———————— 粘性滚动叙事：一句话如何落成板书（plastichuman.org × ottoobjects.com） ———————— -->
+<section class="sec scrolly-sec" id="anatomy">
+  <div class="wrap">
+    <div class="scrolly-head" data-reveal>
+      <p class="kicker ch-kicker mono">04 // 单句解析 · FIG. 05 · (VI)</p>
+      <h3>从一句话出口，到板书落笔。</h3>
+      <p class="lede">每一句定稿发言都会依次走过四个本地环节——既清楚可核对，也跟得上现场节奏。</p>
+    </div>
+
+    <div class="scrolly-grid" id="scrolly-turn" data-step="0">
+      <div class="scrolly-beats" role="tablist" aria-label="单句解析步骤">
+        <button type="button" class="s-beat is-active" data-step-btn="0" role="tab" aria-selected="true">
+          <span class="sb-idx mono">01 // 原始语音</span>
+          <h4>带着停顿与口语的自然发言</h4>
+          <p>“嗯，不对，登录现在得先过 <b>API 网关</b>再转认证服务……”直接从麦克风或系统声音采集，不经云端机器人。</p>
+          <span class="sb-meta mono">16 kHz PCM · 本机环形缓冲</span>
+        </button>
+
+        <button type="button" class="s-beat" data-step-btn="1" role="tab" aria-selected="false">
+          <span class="sb-idx mono">02 // 本地 ASR 与清洗</span>
+          <h4>剔除回声、口吃与附和词</h4>
+          <p>端侧 SenseVoice / Whisper 实时转写；自动合并重复回声片段，无意义的“嗯、对”直接跳过，不触发白板改写。</p>
+          <span class="sb-meta mono">本地 ASR · 附和词零唤醒</span>
+        </button>
+
+        <button type="button" class="s-beat" data-step-btn="2" role="tab" aria-selected="false">
+          <span class="sb-idx mono">03 // QWEN3-4B + GBNF</span>
+          <h4>受语法约束的本地图操作</h4>
+          <p>模型不输出散文，而是在 GBNF 语法掩码下生成严格指令——删掉旧连线，接入 API 网关节点。</p>
+          <span class="sb-meta mono">96.3% KV 缓存 · 1.000 指向命中</span>
+        </button>
+
+        <button type="button" class="s-beat" data-step-btn="3" role="tab" aria-selected="false">
+          <span class="sb-idx mono">04 // 实时白板与溯源</span>
+          <h4>GPUI 原生落笔，保留来源页码</h4>
+          <p>画布即刻完成局部修订：旧连线以灰线划掉，新链路高亮呈现，并回链至对应发言与参考页码。</p>
+          <span class="sb-meta mono">0 B 上传 · [p.3] 关联溯源</span>
+        </button>
+      </div>
+
+      <div class="scrolly-stage-col">
+        <div class="scrolly-stage" aria-live="polite">
+          <i class="dt tl" aria-hidden="true"></i><i class="dt tr" aria-hidden="true"></i><i class="dt bl" aria-hidden="true"></i><i class="dt br" aria-hidden="true"></i>
+          <div class="st-chrome mono">
+            <span>FIG. 05 — 发言 #14</span>
+            <span class="st-step-ind" id="st-step-ind">01 / 04</span>
+          </div>
+
+          <div class="st-viewport">
+            <!-- Panel 0: Waveform + raw speech -->
+            <div class="st-panel is-active" data-step-panel="0">
+              <div class="st-label mono">原始音频帧 · 00:42.3</div>
+              <svg class="st-wave" viewBox="0 0 360 72" aria-hidden="true">
+                <g fill="none" stroke-linecap="round" stroke-width="2.6">
+                  <path stroke="#b9b0a7" d="M10 36v-4M20 36v-10M30 36v-6M40 36v-2M50 36v-16M60 36v-22"/>
+                  <path stroke="#dc4420" d="M72 36v-12M82 36v-26M92 36v-18M102 36v-28M112 36v-14M122 36v-24M132 36v-30M142 36v-18M152 36v-22M162 36v-12"/>
+                  <path stroke="#181818" d="M174 36v-20M184 36v-29M194 36v-16M204 36v-26M214 36v-12M224 36v-24M234 36v-18M244 36v-28M254 36v-14M264 36v-20"/>
+                  <path stroke="#b9b0a7" d="M276 36v-10M286 36v-6M296 36v-12M306 36v-4M316 36v-8M326 36v-3M336 36v-5M346 36v-2"/>
+                  <path stroke="#b9b0a7" d="M10 36v4M20 36v10M30 36v6M40 36v2M50 36v16M60 36v22"/>
+                  <path stroke="#dc4420" d="M72 36v12M82 36v26M92 36v18M102 36v28M112 36v14M122 36v24M132 36v30M142 36v18M152 36v22M162 36v12"/>
+                  <path stroke="#181818" d="M174 36v20M184 36v29M194 36v16M204 36v26M214 36v12M224 36v24M234 36v18M244 36v28M254 36v14M264 36v20"/>
+                  <path stroke="#b9b0a7" d="M276 36v10M286 36v6M296 36v12M306 36v4M316 36v8M326 36v3M336 36v5M346 36v2"/>
+                </g>
+              </svg>
+              <blockquote class="st-raw">
+                <mark class="is-filler">嗯，</mark>不对，<mark class="is-filler">那个</mark>登录现在得先过 <b>API 网关</b>，<mark class="is-filler">对，</mark>再转认证服务……
+              </blockquote>
+              <div class="st-foot mono"><span>麦克风 + 系统音频</span><span>本地采集</span></div>
+            </div>
+
+            <!-- Panel 1: Clean transcript -->
+            <div class="st-panel" data-step-panel="1" aria-hidden="true">
+              <div class="st-label mono">清洗后转写 · SENSEVOICE / WHISPER</div>
+              <div class="st-clean-list">
+                <div class="st-tok-row is-skip"><span class="mono">SKIP</span><s>“嗯，对，好”</s><small class="mono">附和词</small></div>
+                <div class="st-tok-row is-skip"><span class="mono">DEDUP</span><s>“登录现在… 登录现在”</s><small class="mono">回声片段</small></div>
+                <div class="st-tok-row is-keep"><span class="mono">TURN</span><b>“登录现在得先过 API 网关，再转认证服务。”</b></div>
+              </div>
+              <div class="st-foot mono"><span>0 次远程请求</span><span>零唤醒过滤</span></div>
+            </div>
+
+            <!-- Panel 2: Charcoal GBNF op stream -->
+            <div class="st-panel st-panel-dark" data-step-panel="2" aria-hidden="true">
+              <div class="st-label mono">GBNF 受约束指令流 · QWEN3-4B（本地）</div>
+              <pre class="st-ops mono"><code><span class="op-del">X</span>  n2 <span class="op-dim">-&gt;</span> n3            <span class="op-com">// 移除旧直连边</span>
+<span class="op-add">E</span>  n2 <span class="op-dim">-&gt;</span> “API 网关”    <span class="op-com">// 插入网关节点</span>
+<span class="op-add">E</span>  “API 网关” <span class="op-dim">-&gt;</span> n3    <span class="op-com">// 重连认证服务</span></code></pre>
+              <div class="st-kv mono">
+                <div><span>KV 缓存</span><b>96.3%</b></div>
+                <div><span>指向命中</span><b>1.000</b></div>
+                <div><span>约束</span><b>GBNF</b></div>
+              </div>
+            </div>
+
+            <!-- Panel 3: Live SVG board update -->
+            <div class="st-panel st-panel-board" data-step-panel="3" aria-hidden="true">
+              <div class="st-label mono">GPUI 白板 · 修订 #14</div>
+              <svg class="st-graph" viewBox="0 0 380 156" role="img" aria-label="白板示意图：App 经由 API 网关连接到 Auth，旧的直连线被划掉">
+                <path d="M96 62 C156 16, 224 16, 284 62" fill="none" stroke="#b9b0a7" stroke-width="1.6" stroke-dasharray="5 5"/>
+                <path d="M182 32 L198 46 M198 32 L182 46" stroke="#8a8279" stroke-width="2" stroke-linecap="round"/>
+                <text x="190" y="20" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#8a8279">X n2 -&gt; n3</text>
+                <path d="M96 86 L132 86" fill="none" stroke="#dc4420" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M126 81 L133 86 L126 91" fill="none" stroke="#dc4420" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M248 86 L284 86" fill="none" stroke="#dc4420" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M278 81 L285 86 L278 91" fill="none" stroke="#dc4420" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <rect x="20" y="64" width="76" height="44" rx="6" fill="#fff" stroke="#181818" stroke-width="1.6"/>
+                <text x="58" y="90" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="13" font-weight="600" fill="#181818">App</text>
+                <rect x="136" y="60" width="108" height="52" rx="6" fill="#fdf1ec" stroke="#dc4420" stroke-width="2"/>
+                <text x="190" y="84" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="12.5" font-weight="600" fill="#b53716">API 网关</text>
+                <text x="190" y="100" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#b53716">新增 · REV 14</text>
+                <rect x="288" y="64" width="72" height="44" rx="6" fill="#fff" stroke="#181818" stroke-width="1.6"/>
+                <text x="324" y="90" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="13" font-weight="600" fill="#181818">Auth</text>
+                <rect x="136" y="126" width="108" height="22" rx="11" fill="#181818"/>
+                <text x="190" y="140.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#f5f3ee">发言 #14 · [p.3]</text>
+              </svg>
+              <div class="st-foot mono"><span>0 B 上传</span><span>已关联来源</span></div>
+            </div>
+          </div>
+
+          <div class="st-rail" aria-hidden="true">
+            <i class="is-active" data-step-dot="0"></i>
+            <i data-step-dot="1"></i>
+            <i data-step-dot="2"></i>
+            <i data-step-dot="3"></i>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- ———————— 生态兼容：会议软件、可选模型、导入与导出 ———————— -->
 <section class="sec eco-sec" id="ecosystem">
   <div class="wrap">
