@@ -1497,14 +1497,14 @@ html.js:not(.still) [data-reveal].in .ink-ul path { stroke-dashoffset: 0; }
 .do { transition: transform .26s var(--ed-ease), box-shadow .26s var(--ed-ease), border-color .2s; }
 .do:hover { transform: translateY(-2px); border-color: var(--line2); box-shadow: inset 0 1px 0 rgb(255 255 255 / .9), 0 16px 32px -24px rgb(20 18 16 / .24); }
 
-/* ———————— Interactive Alcyo Paper Studio Showcase ———————— */
-.studio-wb { position: relative; margin-top: 24px; padding: 30px 32px; border-radius: 16px; background: var(--card); border: 1px solid var(--line2); box-shadow: inset 0 1px 0 rgb(255 255 255 / .85), 0 18px 40px -28px rgb(20 18 16 / .2); }
-.studio-wb > .dt { opacity: .5; }
+/* ———————— Archival Drafting-Desk Minimalism (ottoobjects.com synthesis): material honesty, hairline rules, gallery spacing ———————— */
+.studio-wb { position: relative; margin-top: 34px; padding: 36px 38px; border-radius: 10px; background: var(--card); border: 1px solid var(--line2); box-shadow: none; }
+.studio-wb > .dt { opacity: .6; }
 .studio-wb > .dt.tl { left: 10px; top: 10px; }
 .studio-wb > .dt.tr { right: 10px; top: 10px; }
 .studio-wb > .dt.bl { left: 10px; bottom: 10px; }
 .studio-wb > .dt.br { right: 10px; bottom: 10px; }
-.studio-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; margin-bottom: 24px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.studio-bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; margin-bottom: 28px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
 .studio-title .kicker { color: var(--red2); display: block; margin-bottom: 6px; letter-spacing: .14em; }
 .studio-title h3 { font: 600 clamp(20px, 2vw, 25px)/1.22 var(--sans); letter-spacing: -.018em; color: var(--ink); }
 .studio-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
@@ -1531,10 +1531,10 @@ html.js:not(.still) [data-reveal].in .ink-ul path { stroke-dashoffset: 0; }
   --ps-bg: #fbfaf7; --ps-ink: #1a1714; --ps-ink2: #4b453e; --ps-muted: #766e65;
   --ps-rule: #e4dfd6; --ps-surface: #f2efe9; --ps-chip: #efeae2;
   --ps-hl: rgb(220 68 32 / .09); --ps-hl-line: #dc4420;
-  display: flex; flex-direction: column; gap: 12px; padding: 22px 24px 18px; border-radius: 16px;
+  display: flex; flex-direction: column; gap: 14px; padding: 24px 26px 20px; border-radius: 8px;
   background: var(--ps-bg); color: var(--ps-ink); border: 1px solid var(--ps-rule);
-  box-shadow: 0 16px 32px -24px rgb(20 18 16 / .28);
-  transition: background-color .32s var(--ed-ease), color .28s var(--ed-ease), border-color .28s var(--ed-ease);
+  box-shadow: none;
+  transition: background-color .34s var(--ed-ease), color .28s var(--ed-ease), border-color .28s var(--ed-ease);
 }
 .studio-wb[data-tint="sepia"] .paper-sheet {
   --ps-bg: #f4ebd8; --ps-ink: #2c2117; --ps-ink2: #574432; --ps-muted: #826d57;
@@ -1572,7 +1572,7 @@ html.js:not(.still) [data-reveal].in .ink-ul path { stroke-dashoffset: 0; }
 .st-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ps-hl-line); flex: none; }
 
 /* Adjacent whiteboard lane */
-.wb-lane { display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: 16px; border: 1px solid var(--line); }
+.wb-lane { display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: 8px; border: 1px solid var(--line); }
 .wb-lane-hd { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 11px; color: var(--ink3); text-transform: uppercase; letter-spacing: .06em; }
 .wb-count { padding: 3px 8px; border-radius: 999px; background: #fff; border: 1px solid var(--line); color: var(--ink2); text-transform: none; letter-spacing: .02em; transition: background-color .22s, color .22s, border-color .22s; }
 .studio-wb.is-pinned .wb-count { background: var(--red-soft); border-color: #f1d2c6; color: var(--red2); }
@@ -1587,9 +1587,9 @@ html.js:not(.still) [data-reveal].in .ink-ul path { stroke-dashoffset: 0; }
 .pin-slot { position: relative; flex: 1; min-height: 148px; display: grid; }
 .pin-slot > * { grid-area: 1 / 1; }
 .pin-empty { display: grid; place-items: center; text-align: center; padding: 16px; border-radius: 12px; border: 1px dashed var(--line2); background: rgb(255 255 255 / .45); color: var(--ink3); font-size: 11.5px; transition: opacity .2s var(--ed-ease); }
-.pinned-card { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 15px 16px; border-radius: 13px; background: #fff; border: 1px solid var(--ink); box-shadow: 0 18px 34px -20px rgb(20 18 16 / .42), inset 0 1px 0 #fff; opacity: 0; transform: translate(-18px, 6px) scale(.95) rotate(-1.2deg); pointer-events: none; transition: opacity .28s var(--ed-ease), transform .38s var(--ed-ease); }
+.pinned-card { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 16px 18px; border-radius: 8px; background: #fff; border: 1px solid var(--ink); box-shadow: none; opacity: 0; transform: translateY(10px); pointer-events: none; transition: opacity .28s var(--ed-ease), transform .36s var(--ed-ease); }
 .studio-wb.is-pinned .pin-empty { opacity: 0; pointer-events: none; }
-.studio-wb.is-pinned .pinned-card { opacity: 1; transform: translate(0, 0) scale(1) rotate(-.6deg); pointer-events: auto; }
+.studio-wb.is-pinned .pinned-card { opacity: 1; transform: translateY(0); pointer-events: auto; }
 .pc-top, .pc-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 10.5px; color: var(--ink3); }
 .pc-badge { padding: 2px 7px; border-radius: 5px; background: var(--red-soft); color: var(--red2); font-weight: 600; }
 .pc-quote { font: 500 13.5px/1.5 var(--sans); color: var(--ink); }
@@ -1599,14 +1599,14 @@ html.js:not(.still) [data-reveal].in .ink-ul path { stroke-dashoffset: 0; }
   .studio-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 680px) {
-  .studio-wb { padding: 18px; border-radius: 18px; }
+  .studio-wb { padding: 20px 18px; border-radius: 10px; margin-top: 24px; }
   .paper-sheet { padding: 16px 16px 14px; }
   .wb-lane { padding: 14px; }
 }
 
-/* ———————— Local Privacy & Pipeline Telemetry Card (charcoal instrument card: aonnoysengupta.com × winc.si) ———————— */
-.pipe-card { margin-top: 40px; padding: 28px 30px 26px; border-radius: 14px; background: #181818; border: 1px solid #2b2b2b; box-shadow: inset 0 1px 0 rgb(255 255 255 / .06), 0 24px 48px -32px rgb(0 0 0 / .65); }
-.pipe-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; margin-bottom: 22px; padding-bottom: 18px; border-bottom: 1px solid #2b2b2b; }
+/* ———————— Local Privacy & Pipeline Telemetry Card (archival charcoal instrument: ottoobjects × aonnoysengupta × winc.si) ———————— */
+.pipe-card { margin-top: 48px; padding: 34px 36px 30px; border-radius: 10px; background: #181818; border: 1px solid #2e2e2e; box-shadow: none; }
+.pipe-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; margin-bottom: 26px; padding-bottom: 20px; border-bottom: 1px solid #2b2b2b; }
 .pipe-title .kicker { color: #ff8c66; display: block; margin-bottom: 6px; letter-spacing: .14em; }
 .pipe-title h3 { font: 600 clamp(19px, 1.8vw, 22px)/1.25 var(--sans); color: #f5f3ee; letter-spacing: -.015em; }
 .pipe-toggle-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
