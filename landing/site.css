@@ -1375,15 +1375,6 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 .privacy .ch-kicker { color: #ff9c80; }
 .langs-text h2.display { margin-top: 0; }
 
-.honest { margin-top: 28px; padding-top: 28px; border-top: 1px solid var(--line2); }
-.honest-hd h3 { font: 900 clamp(22px, 2.2vw, 28px)/1.15 var(--display); letter-spacing: -.018em; margin-bottom: 20px; }
-.honest-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
-.honest-grid h4 { font: 600 15.5px/1.3 var(--sans); color: var(--ink); margin-bottom: 6px; }
-.honest-grid p { font-size: 14px; line-height: 1.6; color: var(--ink2); }
-@media (max-width: 860px) {
-  .honest-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-}
-
 .foot-close { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 16px 32px; margin-bottom: 44px; padding-top: 0; border-top: 0; }
 .foot-say { font: 900 clamp(26px, 3vw, 42px)/1.1 var(--display); letter-spacing: -.02em; color: var(--ink); }
 .foot-say em { font-style: italic; font-weight: 400; color: var(--red); }

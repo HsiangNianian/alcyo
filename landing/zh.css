@@ -20,7 +20,7 @@
 .doc > .tr-note { grid-column: 1 / -1; margin: -6px 0 6px; padding: 12px 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); font-size: 14.5px; color: var(--ink2); max-width: none; }
 .doc > .tr-note a { margin-left: 8px; }
 .doc section em { font-style: normal; color: var(--ink); }
-.foot-say, .honest-hd h3 { font-family: 'Alcyo Display', 'Alcyo Song', 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Source Han Serif SC', 'SimSun', serif; letter-spacing: 0; }
+.foot-say { font-family: 'Alcyo Display', 'Alcyo Song', 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Source Han Serif SC', 'SimSun', serif; letter-spacing: 0; }
 .ht-oath, .foot-say em { font-family: 'Alcyo Display', 'Alcyo Kai', 'Kaiti SC', 'STKaiti', 'KaiTi', 'Noto Serif CJK SC', serif; letter-spacing: .01em; font-synthesis: none; }
 .studio-title h3, .pipe-title h3 { letter-spacing: 0; }
 .paper-p, .side-note p, .pc-quote { line-height: 1.7; }
