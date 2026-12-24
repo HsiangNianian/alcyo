@@ -177,7 +177,20 @@ fn dedup_ops(ops: &str) -> String {
         if key.is_empty() {
             continue;
         }
-        // Drop no-op self-edges (`E 「X」 -> 「X」`) and identity renames (`R 「X」 -> 「X」` / `R 「X」 「X」`).
+        // Drop no-op self-edges (`E 「X」 -> 「X」`, `E n1 -> n1`) and identity renames (`R 「X」 -> 「X」` / `R 「X」 「X」`).
+        if key.starts_with("E ") {
+            let parsed = parse_ops(key);
+            if let [Op::E(Ref::Id(a), Ref::Id(b), _)] = parsed.as_slice() {
+                if a == b {
+                    continue;
+                }
+            }
+            if let [Op::E(Ref::Name(a), Ref::Name(b), _)] = parsed.as_slice() {
+                if !a.is_empty() && a == b {
+                    continue;
+                }
+            }
+        }
         if key.starts_with("E ") || key.starts_with("R ") {
             if let Some((a, b)) = first_two_quoted(key) {
                 if !a.is_empty() && a == b {
@@ -217,6 +230,16 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
         }
     };
     let mut kept = Vec::new();
+    let mut emitted_children: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+    let parent_norm_key = |r: &Ref| -> String {
+        match resolve(r) {
+            Some(id) => format!("id:{id}"),
+            None => match r {
+                Ref::Id(id) => format!("id:{id}"),
+                Ref::Name(name) => format!("nm:{}", board_norm_key(name)),
+            },
+        }
+    };
     for line in trimmed.lines() {
         let line_trim = line.trim();
         if line_trim.is_empty() {
@@ -229,10 +252,21 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
                     let key = board_norm_key(name);
                     graph.nodes.iter().any(|n| n.kind == Kind::Topic && board_norm_key(&n.label) == key)
                 }
-                Op::L(parent, text) => resolve(parent).is_some_and(|pid| {
+                Op::L(parent, text) => {
                     let key = board_norm_key(text);
-                    graph.nodes.iter().any(|n| n.kind == Kind::Item && n.parent.as_deref() == Some(pid) && board_norm_key(&n.label) == key)
-                }),
+                    let pk = parent_norm_key(parent);
+                    let bad_or_dup = resolve(parent).is_some_and(|pid| {
+                        let Some(pnode) = graph.nodes.iter().find(|n| n.id == pid) else { return false };
+                        if pnode.kind == Kind::Note {
+                            return true;
+                        }
+                        if board_norm_key(&pnode.label) == key {
+                            return true;
+                        }
+                        graph.nodes.iter().any(|n| matches!(n.kind, Kind::Item | Kind::Note) && n.parent.as_deref() == Some(pid) && board_norm_key(&n.label) == key)
+                    });
+                    bad_or_dup || !emitted_children.insert((pk, key))
+                }
                 Op::Attached(kind, parent, text) => {
                     let key = board_norm_key(text);
                     match parent {
@@ -242,9 +276,29 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
                         None => graph.nodes.iter().any(|n| n.kind == *kind && n.parent.is_none() && board_norm_key(&n.label) == key),
                     }
                 }
-                Op::K(parent, text) => resolve(parent).is_some_and(|pid| {
+                Op::K(parent, text) => {
                     let key = board_norm_key(text);
-                    graph.nodes.iter().any(|n| n.kind == Kind::Note && n.parent.as_deref() == Some(pid) && board_norm_key(&n.label) == key)
+                    let pk = parent_norm_key(parent);
+                    let bad_or_dup = resolve(parent).is_some_and(|pid| {
+                        let Some(pnode) = graph.nodes.iter().find(|n| n.id == pid) else { return false };
+                        if pnode.kind == Kind::Note {
+                            return true;
+                        }
+                        let pkey = board_norm_key(&pnode.label);
+                        if pkey == key || (key.chars().count() >= 4 && pkey.contains(&key)) {
+                            return true;
+                        }
+                        graph.nodes.iter().any(|n| matches!(n.kind, Kind::Item | Kind::Note) && n.parent.as_deref() == Some(pid) && board_norm_key(&n.label) == key)
+                    });
+                    bad_or_dup || !emitted_children.insert((pk, key))
+                }
+                Op::X(from, to) => match (resolve(from), resolve(to)) {
+                    (Some(fid), Some(tid)) => !graph.edges.iter().any(|e| e.from == fid && e.to == tid),
+                    _ => true,
+                },
+                Op::R(target, new_name) => resolve(target).is_some_and(|tid| {
+                    let key = board_norm_key(new_name);
+                    graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| board_norm_key(&n.label) == key)
                 }),
                 Op::M(target, mark, None) => resolve(target).is_some_and(|tid| {
                     graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| n.marks.iter().any(|m| m == mark))
@@ -4279,7 +4333,7 @@ mod tests {
 
     #[test]
     fn dedup_ops_removes_exact_duplicates_and_keeps_order() {
-        let raw = "T 「A」\nL 「A」 「x」\n\nL 「A」 「x」\nL 「A」 「y」\nT 「A」\nE 「A」 -> 「A」\nR 「A」 -> 「A」\nR 「A」 「A」\nE 「A」 -> 「B」";
+        let raw = "T 「A」\nL 「A」 「x」\n\nL 「A」 「x」\nL 「A」 「y」\nT 「A」\nE 「A」 -> 「A」\nE n1 -> n1\nE n1 -> n1 : 「loop」\nR 「A」 -> 「A」\nR 「A」 「A」\nE 「A」 -> 「B」";
         assert_eq!(dedup_ops(raw), "T 「A」\nL 「A」 「x」\nL 「A」 「y」\nE 「A」 -> 「B」");
     }
 
@@ -4321,6 +4375,33 @@ mod tests {
             prune_already_on_board(&mixed, &g),
             "L n1 「回滚预案」\nM n2 圈出 注 「关键」\nE n2 -> n5 : 「告警」"
         );
+
+        // v5 pipeline guards: ghost X, note-under-note, parent echo K, K duplicating Item, ID identity R, same-turn near-dup.
+        let v5_redundant = [
+            "X n1 -> n5",
+            "X n2 -> n99",
+            "K n4 「nested note」",
+            "L n4 「nested item」",
+            "K n2 「上线网关」",
+            "K n4 「需要灰度」",
+            "K n1 「上线网关」",
+            "R n2 「上线网关」",
+        ]
+        .join("\n");
+        assert_eq!(prune_already_on_board(&v5_redundant, &g), "-");
+
+        let v5_echo_and_keep = [
+            "K n4 「需要灰度」",
+            "X n2 -> n5",
+            "K n1 「灰度10%」",
+            "K n1 「灰度 10%！」",
+        ]
+        .join("\n");
+        assert_eq!(prune_already_on_board(&v5_echo_and_keep, &g), "X n2 -> n5\nK n1 「灰度10%」");
+
+        let mut g_long = Graph::default();
+        g_long.apply(&parse_ops("T 「发布」\nL 「发布」 「老年人需要大字体和简单界面」"));
+        assert_eq!(prune_already_on_board("K n2 「需要大字体和简单」", &g_long), "-");
     }
 
     #[test]

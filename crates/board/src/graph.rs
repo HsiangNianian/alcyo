@@ -1909,6 +1909,7 @@ const FOREIGN_RANGES: &str = "\\u1100-\\u11FF\\u2E80-\\u2FDF\\u3005-\\u3007\\u30
 
 fn grammar_local_with_name_limit(g: &Graph, max_ops: usize, name_max: usize) -> String {
     let ids: Vec<&str> = g.nodes.iter().map(|n| n.id.as_str()).collect();
+    let non_note_ids: Vec<&str> = g.nodes.iter().filter(|n| n.kind != Kind::Note).map(|n| n.id.as_str()).collect();
     let has_nodes = !ids.is_empty();
     let has_edges = !g.edges.is_empty();
     let existing_tree = has_nodes.then(|| id_tree(&ids));
@@ -1916,6 +1917,8 @@ fn grammar_local_with_name_limit(g: &Graph, max_ops: usize, name_max: usize) -> 
         Some(tree) => format!("ref ::= name | {tree}"),
         None => "ref ::= name".to_string(),
     };
+    let restrict_parents = non_note_ids.len() < ids.len();
+    let parent_ref_name = if restrict_parents { "parent_ref" } else { "ref" };
     let alt = |xs: &[&str]| xs.iter().map(|x| format!("\"{x}\"")).collect::<Vec<_>>().join(" | ");
     let has_source = g.nodes.iter().any(|n| matches!(n.kind, Kind::Region | Kind::Clip));
     let crop = g.nodes.iter().any(|n| n.kind == Kind::Region);
@@ -1944,15 +1947,22 @@ fn grammar_local_with_name_limit(g: &Graph, max_ops: usize, name_max: usize) -> 
         "e ::= \"E \" ref \" -> \" ref (\" : \" name)?".into(),
     ];
     if has_edges {
-        rules.push("x ::= \"X \" existing \" -> \" existing".into());
+        let mut edge_pairs: Vec<String> = g.edges.iter().map(|e| format!("\"{} -> {}\"", e.from, e.to)).collect();
+        edge_pairs.sort();
+        edge_pairs.dedup();
+        if edge_pairs.len() <= 64 {
+            rules.push(format!("x ::= \"X \" ({})", edge_pairs.join(" | ")));
+        } else {
+            rules.push("x ::= \"X \" existing \" -> \" existing".into());
+        }
     }
     rules.extend([
         "gr ::= \"G \" name (\" \" ref){1,6}".into(),
         "t ::= \"T \" name".into(),
-        "l ::= \"L \" ref \" \" name".into(),
+        format!("l ::= \"L \" {parent_ref_name} \" \" name"),
         "q ::= \"Q \" (ref \" \")? name".into(),
         "f ::= \"F \" (ref \" \")? name".into(),
-        "k ::= \"K \" ref \" \" name".into(),
+        format!("k ::= \"K \" {parent_ref_name} \" \" name"),
         m_rule,
         "quote ::= \"「\" [^「」\\n]{1,40} \"」\"".into(),
         format!("i ::= \"I \" ref \" \" ({})", alt(&ICONS)),
@@ -1969,6 +1979,14 @@ fn grammar_local_with_name_limit(g: &Graph, max_ops: usize, name_max: usize) -> 
         }
     }
     rules.push(reference);
+    if restrict_parents {
+        let parent_ref = if non_note_ids.is_empty() {
+            "parent_ref ::= name".to_string()
+        } else {
+            format!("parent_ref ::= name | {}", id_tree(&non_note_ids))
+        };
+        rules.push(parent_ref);
+    }
     rules.push(format!("name ::= \"「\" [^「」\\n]{{1,{name_max}}} \"」\""));
     if crop {
         rules.push("c ::= \"C \" ref (\" \" quote)?".into());
@@ -2212,8 +2230,18 @@ mod pen_tests {
 
         nodes_only.apply(&parse_ops("E n1 -> n2"));
         let g_edges = grammar_for_local_board_keeping(&nodes_only, 8, false, &[]);
-        assert!(g_edges.contains("x ::= \"X \" existing \" -> \" existing"));
+        assert!(g_edges.contains("x ::= \"X \" (\"n1 -> n2\")"), "exact edge rule expected: {g_edges}");
+        assert!(!g_edges.contains("n2 -> n1"), "absent reverse edge must not be allowed");
         assert!(g_edges.contains("op ::= e | x | "));
+        assert!(!g_edges.contains("parent_ref"), "no notes => keep shared ref rule");
+
+        // Adding a Note restricts K/L parents to non-Note IDs while existing keeps Note IDs for R/D/M.
+        nodes_only.apply(&parse_ops("K n2 「retry once」"));
+        let g_notes = grammar_for_local_board_keeping(&nodes_only, 8, false, &[]);
+        assert!(g_notes.contains("l ::= \"L \" parent_ref \" \" name"), "L must use parent_ref: {g_notes}");
+        assert!(g_notes.contains("k ::= \"K \" parent_ref \" \" name"), "K must use parent_ref: {g_notes}");
+        assert!(g_notes.contains("parent_ref ::= name | \"n\" (\"1\" | \"2\")"), "parent_ref must exclude n3 note: {g_notes}");
+        assert!(g_notes.contains("existing ::= \"n\" (\"1\" | \"2\" | \"3\")"), "existing must keep n3 note for R/D/M: {g_notes}");
     }
 
     #[test]
