@@ -996,7 +996,7 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
   .hero-r h1.display { font-size: 42px; }
   .hero-r .sub { font-size: 18px; margin: 20px 0 18px; }
   .checks { gap: 6px 18px; margin-bottom: 26px; font-size: 14.5px; }
-  .hero-fine { text-align: center; }
+  .hero-fine { text-align: left; }
   .hero .live-note { gap: 8px; font-size: 12px; }
 }
 
@@ -1437,15 +1437,14 @@ body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-i
 
 /* Subtle layout spacing tokens (decorative ticks & rail removed) */
 
-/* Hero quiet metadata row (borderless, airy, middle-dot separated) */
-.spec-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 22px; font-size: 11.5px; color: var(--ink3); line-height: 1.5; max-width: 42em; }
-.spec-strip > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.spec-strip > span + span::before { content: '·'; color: var(--line2); margin-right: 6px; font-weight: 400; }
-.spec-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: none; }
+/* Hero quiet metadata grid (flush 2×2 alignment, identical 5px dot markers, zero dangling middots) */
+.spec-strip { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); gap: 7px 28px; margin-top: 20px; font-size: 11px; color: var(--ink3); line-height: 1.45; opacity: .8; max-width: none; }
+.spec-strip > span { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.spec-strip > span:not(:has(.spec-dot))::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--line2); flex: none; }
+.spec-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--green); flex: none; }
 .js .hero .spec-strip { animation: fade-up .85s .54s var(--ed-ease) both; }
 @media (max-width: 520px) {
-  .spec-strip { font-size: 11px; gap: 4px 10px; }
-  .spec-strip > span + span::before { margin-right: 4px; }
+  .spec-strip { grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: 11px; }
 }
 
 /* Viewport-triggered vermilion SVG underline reveal (pre-hidden before scroll) */
@@ -2037,7 +2036,6 @@ footer.foot { position: relative; z-index: 2; margin-top: 124px; padding: 82px 0
 .ver-pill { background: rgb(255 255 255 / .5); border-color: var(--line); box-shadow: none; color: var(--ink2); font-size: 11.5px; }
 .checks { font-size: 14px; color: var(--ink2); opacity: .9; }
 .hero-fine { font-size: 11.5px; color: var(--ink3); opacity: .82; }
-.spec-strip { font-size: 11px; color: var(--ink3); opacity: .78; }
 #features .cap-controls { opacity: .82; }
 #features .cap-cue, #features .cap-count { color: var(--ink3); }
 #languages .lang-list .apple, #languages .lang-note { color: var(--ink3); opacity: .82; }
