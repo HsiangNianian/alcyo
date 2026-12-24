@@ -1918,7 +1918,7 @@ fn grammar_local_with_name_limit(g: &Graph, max_ops: usize, name_max: usize) -> 
         None => "ref ::= name".to_string(),
     };
     let restrict_parents = non_note_ids.len() < ids.len();
-    let parent_ref_name = if restrict_parents { "parent_ref" } else { "ref" };
+    let parent_ref_name = if restrict_parents { "parent-ref" } else { "ref" };
     let alt = |xs: &[&str]| xs.iter().map(|x| format!("\"{x}\"")).collect::<Vec<_>>().join(" | ");
     let has_source = g.nodes.iter().any(|n| matches!(n.kind, Kind::Region | Kind::Clip));
     let crop = g.nodes.iter().any(|n| n.kind == Kind::Region);
@@ -1981,9 +1981,9 @@ fn grammar_local_with_name_limit(g: &Graph, max_ops: usize, name_max: usize) -> 
     rules.push(reference);
     if restrict_parents {
         let parent_ref = if non_note_ids.is_empty() {
-            "parent_ref ::= name".to_string()
+            "parent-ref ::= name".to_string()
         } else {
-            format!("parent_ref ::= name | {}", id_tree(&non_note_ids))
+            format!("parent-ref ::= name | {}", id_tree(&non_note_ids))
         };
         rules.push(parent_ref);
     }
@@ -2233,15 +2233,21 @@ mod pen_tests {
         assert!(g_edges.contains("x ::= \"X \" (\"n1 -> n2\")"), "exact edge rule expected: {g_edges}");
         assert!(!g_edges.contains("n2 -> n1"), "absent reverse edge must not be allowed");
         assert!(g_edges.contains("op ::= e | x | "));
-        assert!(!g_edges.contains("parent_ref"), "no notes => keep shared ref rule");
+        assert!(!g_edges.contains("parent-ref"), "no notes => keep shared ref rule");
 
         // Adding a Note restricts K/L parents to non-Note IDs while existing keeps Note IDs for R/D/M.
         nodes_only.apply(&parse_ops("K n2 「retry once」"));
         let g_notes = grammar_for_local_board_keeping(&nodes_only, 8, false, &[]);
-        assert!(g_notes.contains("l ::= \"L \" parent_ref \" \" name"), "L must use parent_ref: {g_notes}");
-        assert!(g_notes.contains("k ::= \"K \" parent_ref \" \" name"), "K must use parent_ref: {g_notes}");
-        assert!(g_notes.contains("parent_ref ::= name | \"n\" (\"1\" | \"2\")"), "parent_ref must exclude n3 note: {g_notes}");
+        assert!(g_notes.contains("l ::= \"L \" parent-ref \" \" name"), "L must use parent-ref: {g_notes}");
+        assert!(g_notes.contains("k ::= \"K \" parent-ref \" \" name"), "K must use parent-ref: {g_notes}");
+        assert!(g_notes.contains("parent-ref ::= name | \"n\" (\"1\" | \"2\")"), "parent-ref must exclude n3 note: {g_notes}");
         assert!(g_notes.contains("existing ::= \"n\" (\"1\" | \"2\" | \"3\")"), "existing must keep n3 note for R/D/M: {g_notes}");
+        // GBNF rule names in llama.cpp allow only ASCII letters, digits, and hyphens (no underscores).
+        for line in g_notes.lines() {
+            if let Some((rule, _)) = line.split_once(" ::= ") {
+                assert!(rule.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'), "invalid GBNF rule name: {rule}");
+            }
+        }
     }
 
     #[test]
