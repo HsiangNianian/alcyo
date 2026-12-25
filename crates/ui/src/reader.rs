@@ -6,7 +6,7 @@
 
 use alcyo_board::graph::{Graph, Kind};
 use alcyo_board::spans::{rotate_point, RegionRow};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// Axis-aligned board-space bounding box for a page or dual-page spread.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,6 +99,15 @@ pub enum Align {
 pub enum CmdMode {
     Search,
     Goto,
+}
+
+/// Filter applied to the Paper Studio Pages drawer list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PagesFilter {
+    #[default]
+    All,
+    Annotated,
+    Starred,
 }
 
 /// Active tab inside the collapsible left reader drawer (`Tab`).
@@ -371,9 +380,102 @@ pub fn format_discuss_prefill(doc_page_1based: usize, region_text: &str) -> Stri
     format!("[p.{doc_page_1based}] 「{truncated}」 ")
 }
 
-/// Export a clean Markdown reading digest combining outline, marked passages, clips, and `[p.N]` notes.
-pub fn format_reading_digest(doc_name: &str, boards: &[Graph], doc_pages: &[usize], notes: &[(usize, String)]) -> String {
+/// Format a clean Markdown citation blockquote for pasting into notes or papers.
+pub fn format_cited_quote(doc_name: &str, doc_page_1based: usize, excerpt: &str) -> String {
+    let clean: String = excerpt.split_whitespace().collect::<Vec<_>>().join(" ");
+    let clean = clean.trim_matches('"').trim();
+    format!("> \"{clean}\" — {doc_name} (p.{doc_page_1based})")
+}
+
+/// Scan the document name and first two pages for `arXiv:YYMM.NNNNN` and `DOI: 10.xxxx/...` identifiers.
+pub fn extract_paper_identifiers(doc_name: &str, boards: &[Graph], doc_pages: &[usize]) -> Vec<(String, String)> {
+    let mut corpus = vec![doc_name.to_string()];
+    for &board_idx in doc_pages.iter().take(2) {
+        if let Some(graph) = boards.get(board_idx) {
+            for node in &graph.nodes {
+                if node.kind == Kind::Region {
+                    let txt = node.extra.get("text").and_then(|v| v.as_str()).unwrap_or(&node.label);
+                    corpus.push(txt.to_string());
+                }
+            }
+        }
+    }
+    let joined = corpus.join(" \n ");
+    let lower = joined.to_ascii_lowercase();
+    let mut found: Vec<(String, String)> = Vec::new();
+    let push_unique = |out: &mut Vec<(String, String)>, kind: &str, val: String| {
+        if !val.is_empty() && !out.iter().any(|(k, v)| k == kind && v.eq_ignore_ascii_case(&val)) {
+            out.push((kind.to_string(), val));
+        }
+    };
+
+    // arXiv:YYMM.NNNNN(vN)?
+    let mut start = 0;
+    while let Some(rel) = lower[start..].find("arxiv") {
+        let idx = start + rel + 5;
+        let rest = joined[idx..].trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '/' | '：'));
+        let id: String = rest.chars().take_while(|c| c.is_ascii_digit() || matches!(c, '.' | 'v' | 'V')).collect();
+        let trimmed = id.trim_end_matches('.');
+        let dot_ok = trimmed.split_once('.').is_some_and(|(a, b)| {
+            a.len() == 4
+                && a.chars().all(|c| c.is_ascii_digit())
+                && b.chars().take_while(|c| c.is_ascii_digit()).count() >= 4
+        });
+        if dot_ok {
+            push_unique(&mut found, "arXiv", trimmed.to_string());
+        }
+        start = idx;
+    }
+
+    // 10.xxxx/... DOI pattern
+    let mut dstart = 0;
+    while let Some(rel) = joined[dstart..].find("10.") {
+        let idx = dstart + rel;
+        let prev_ok = idx == 0
+            || !joined[..idx]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_ascii_alphanumeric());
+        if prev_ok {
+            let candidate: String = joined[idx..]
+                .chars()
+                .take_while(|c| !c.is_whitespace() && !matches!(c, ',' | ';' | ')' | ']' | '>' | '"' | '\'' | '。' | '，'))
+                .collect();
+            let candidate = candidate.trim_end_matches(['.', ':', ';']);
+            if let Some((prefix, suffix)) = candidate.split_once('/') {
+                let pnum = prefix.strip_prefix("10.").unwrap_or("");
+                if pnum.len() >= 4 && pnum.chars().all(|c| c.is_ascii_digit()) && !suffix.is_empty() {
+                    push_unique(&mut found, "DOI", candidate.to_string());
+                }
+            }
+        }
+        dstart = idx + 3;
+    }
+    found
+}
+
+/// Export a clean Markdown reading digest combining identifiers, bookmarked pages, outline,
+/// semantic highlights, clips, and `[p.N]` notes.
+pub fn format_reading_digest(
+    doc_name: &str,
+    boards: &[Graph],
+    doc_pages: &[usize],
+    notes: &[(usize, String)],
+    bookmarks: &BTreeSet<usize>,
+) -> String {
     let mut out = vec![format!("# {doc_name}")];
+    let ids = extract_paper_identifiers(doc_name, boards, doc_pages);
+    if !ids.is_empty() {
+        out.push(String::new());
+        let id_line = ids.iter().map(|(k, v)| format!("{k}: `{v}`")).collect::<Vec<_>>().join(" · ");
+        out.push(id_line);
+    }
+    if !bookmarks.is_empty() {
+        let pages_str = bookmarks.iter().map(|p| format!("p.{}", p + 1)).collect::<Vec<_>>().join(", ");
+        out.push(String::new());
+        out.push("## Bookmarked Pages".to_string());
+        out.push(format!("- ★ {pages_str}"));
+    }
     let outline = extract_outline(boards, doc_pages);
     if !outline.is_empty() {
         out.push(String::new());
@@ -440,8 +542,11 @@ pub enum ReaderAction {
     ToggleCrop,
     ToggleMark,
     YankSelection,
+    YankCitationQuote,
     PinSelection,
     DiscussSelection,
+    ToggleBookmark,
+    NextBookmark,
     ZoomBy(f32),
     ResetZoom,
     OpenSearch,
@@ -545,8 +650,11 @@ impl ReaderKeys {
             ("c", false) => ReaderAction::ToggleCrop,
             ("x", false) => ReaderAction::ToggleMark,
             ("y", false) => ReaderAction::YankSelection,
+            ("q", false) => ReaderAction::YankCitationQuote,
             ("p", false) => ReaderAction::PinSelection,
             ("e", false) => ReaderAction::DiscussSelection,
+            ("b", false) => ReaderAction::ToggleBookmark,
+            ("b", true) => ReaderAction::NextBookmark,
             ("+", _) | ("=", false) => ReaderAction::ZoomBy(READER_ZOOM_STEP.powi(count.min(10) as i32)),
             ("-", false) => ReaderAction::ZoomBy((1.0 / READER_ZOOM_STEP).powi(count.min(10) as i32)),
             ("0", false) => ReaderAction::ResetZoom,
@@ -1377,7 +1485,8 @@ pub struct ReaderState {
     pub keys: ReaderKeys,
     pub cite_open: bool,
     pub visited_pages: HashSet<usize>,
-    pub annotated_only: bool,
+    pub pages_filter: PagesFilter,
+    pub bookmarks: BTreeSet<usize>,
     pub visual_filter: Option<VisualKind>,
     pub study_filter: Option<StudyKind>,
     pub ref_usage_cursor: Option<(u32, usize)>,
@@ -1398,13 +1507,33 @@ impl ReaderState {
         self.keys.clear();
         self.cite_open = false;
         self.visited_pages.clear();
-        self.annotated_only = false;
+        self.pages_filter = PagesFilter::All;
+        self.bookmarks.clear();
         self.visual_filter = None;
         self.study_filter = None;
         self.ref_usage_cursor = None;
         if doc_id.is_none() {
             self.drawer_open = false;
         }
+    }
+
+    /// Toggle a page bookmark (0-based `doc_page`), returning `true` if now bookmarked.
+    pub fn toggle_bookmark(&mut self, doc_page: usize) -> bool {
+        if !self.bookmarks.remove(&doc_page) {
+            self.bookmarks.insert(doc_page);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn is_bookmarked(&self, doc_page: usize) -> bool {
+        self.bookmarks.contains(&doc_page)
+    }
+
+    /// Return the next bookmarked 0-based `doc_page` strictly after `cur_doc_page`, wrapping to the first.
+    pub fn next_bookmark(&self, cur_doc_page: usize) -> Option<usize> {
+        self.bookmarks.range((cur_doc_page + 1)..).next().copied().or_else(|| self.bookmarks.first().copied())
     }
 
     /// Record a document page board index as visited during this reading session.
@@ -1723,8 +1852,12 @@ mod tests {
         let prefill = format_discuss_prefill(3, "  Table 1:  Ablation 「delta」 +1.4%  ");
         assert_eq!(prefill, "[p.3] 「Table 1: Ablation delta +1.4%」 ");
 
-        let digest = format_reading_digest("Sparse MoE", &boards, &[0, 1], &[(1, "Strong routing gain".into())]);
+        let mut bms = BTreeSet::new();
+        bms.insert(1);
+        let digest = format_reading_digest("Sparse MoE", &boards, &[0, 1], &[(1, "Strong routing gain".into())], &bms);
         assert!(digest.contains("# Sparse MoE"));
+        assert!(digest.contains("## Bookmarked Pages"));
+        assert!(digest.contains("p.2"));
         assert!(digest.contains("## Outline"));
         assert!(digest.contains("## Highlights"));
         assert!(digest.contains("Architecture diagram"));
@@ -1732,6 +1865,48 @@ mod tests {
         assert!(digest.contains("Baseline 72.1 vs Ours 78.4"));
         assert!(digest.contains("## Notes"));
         assert!(digest.contains("[p.1] Strong routing gain"));
+    }
+
+    #[test]
+    fn bookmarks_cited_quotes_and_paper_identifiers() {
+        let mut keys = ReaderKeys::default();
+        assert_eq!(keys.handle_key("b", false, false, false, false), Some(ReaderAction::ToggleBookmark));
+        assert_eq!(keys.handle_key("b", true, false, false, false), Some(ReaderAction::NextBookmark));
+        assert_eq!(keys.handle_key("q", false, false, false, false), Some(ReaderAction::YankCitationQuote));
+
+        let mut rs = ReaderState::default();
+        rs.sync_doc(Some("paper-a"));
+        assert!(!rs.is_bookmarked(0));
+        assert!(rs.toggle_bookmark(2));
+        assert!(rs.toggle_bookmark(0));
+        assert_eq!(rs.next_bookmark(0), Some(2));
+        assert_eq!(rs.next_bookmark(2), Some(0));
+        assert!(!rs.toggle_bookmark(2));
+        assert_eq!(rs.next_bookmark(0), Some(0));
+        rs.pages_filter = PagesFilter::Starred;
+        rs.sync_doc(Some("paper-b"));
+        assert!(rs.bookmarks.is_empty());
+        assert_eq!(rs.pages_filter, PagesFilter::All);
+
+        assert_eq!(
+            format_cited_quote("Attention", 4, "  \"Self-attention  scales well\"  "),
+            "> \"Self-attention scales well\" — Attention (p.4)"
+        );
+
+        let p1 = doc_page(1, vec![
+            region_node("h1", "arXiv:2501.12345v2 DOI: 10.1145/1234567.8901234.", None, [20, 20, 300, 30], None),
+            region_node("h2", "See also arXiv:2501.12345v2", None, [20, 60, 300, 24], None),
+        ]);
+        let ids = extract_paper_identifiers("Test", &[p1], &[0]);
+        assert_eq!(
+            ids,
+            vec![
+                ("arXiv".to_string(), "2501.12345v2".to_string()),
+                ("DOI".to_string(), "10.1145/1234567.8901234".to_string()),
+            ]
+        );
+        let digest = format_reading_digest("Test", &[doc_page(1, vec![region_node("h1", "arXiv:2406.00001", None, [10, 10, 200, 20], None)])], &[0], &[], &BTreeSet::new());
+        assert!(digest.contains("arXiv: `2406.00001`"));
     }
 
     #[test]

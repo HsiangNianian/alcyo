@@ -8310,6 +8310,36 @@ impl Workbench {
                     cx.notify();
                 }
             }
+            crate::reader::ReaderAction::YankCitationQuote => {
+                let selected_text = self.ink.borrow().selected.as_ref().and_then(|id| {
+                    let n = self.live.graph.nodes.iter().find(|n| &n.id == id)?;
+                    let txt = n.extra.get("text").and_then(|v| v.as_str()).unwrap_or(&n.label);
+                    (!txt.trim().is_empty()).then(|| txt.to_string())
+                });
+                if let Some(txt) = selected_text {
+                    let (doc_name, page_num) = self.reader_doc_context().map(|(_, n, _, p)| (n, p + 1)).unwrap_or_else(|| ("Document".into(), 1));
+                    let quote = crate::reader::format_cited_quote(&doc_name, page_num, &txt);
+                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(quote));
+                    self.notice = Some(t("reader-quote-copied").into());
+                    cx.notify();
+                }
+            }
+            crate::reader::ReaderAction::ToggleBookmark => {
+                if let Some((_, _, _, cur_pos)) = self.reader_doc_context() {
+                    let added = self.reader.toggle_bookmark(cur_pos);
+                    self.notice = Some(t(if added { "reader-bookmarked" } else { "reader-unbookmarked" }).into());
+                    cx.notify();
+                }
+            }
+            crate::reader::ReaderAction::NextBookmark => {
+                if let Some((_, _, pages, cur_pos)) = self.reader_doc_context() {
+                    if let Some(next_pos) = self.reader.next_bookmark(cur_pos) {
+                        if let Some(&dest) = pages.get(next_pos) {
+                            self.reader_jump_to(dest, None, true, cx);
+                        }
+                    }
+                }
+            }
             crate::reader::ReaderAction::PinSelection => {
                 if !self.editable() {
                     return false;
@@ -8536,6 +8566,21 @@ impl Workbench {
                         .on_click(cx.listener(|this, _, window, cx| this.reader_open_cmd(crate::reader::CmdMode::Goto, window, cx))),
                 )
                 .child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(format!("{seen_pages}/{total_pages} · {zoom_pct}%")))
+                .child({
+                    let starred = self.reader.is_bookmarked(pos);
+                    let bm_count = self.reader.bookmarks.len();
+                    let label = match (starred, bm_count) {
+                        (true, n) if n > 1 => format!("★ {n}"),
+                        (true, _) => "★".to_string(),
+                        (false, n) if n > 0 => format!("☆ {n}"),
+                        (false, _) => "☆".to_string(),
+                    };
+                    pill_btn("reader-bookmark-btn", label, starred).on_click(cx.listener(move |this, _, _, cx| {
+                        let added = this.reader.toggle_bookmark(pos);
+                        this.notice = Some(t(if added { "reader-bookmarked" } else { "reader-unbookmarked" }).into());
+                        cx.notify();
+                    }))
+                })
                 .child(Separator::vertical().h(px(14.)))
                 .child(pill_btn("reader-fit-page", t("reader-fit-page").into(), cur_mode == crate::reader::FitMode::FitPage).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::FitPage, cx))))
                 .child(pill_btn("reader-fit-width", t("reader-fit-width").into(), cur_mode == crate::reader::FitMode::FitWidth).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::FitWidth, cx))))
@@ -8993,35 +9038,67 @@ impl Workbench {
                                         )
                                         .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(item.text)),
                                 )
-                                .when(editable && kind == crate::reader::StudyKind::Mark, |d| {
-                                    d.child(
-                                        div()
-                                            .id(("reader-study-discuss", i))
-                                            .flex_none()
-                                            .cursor_pointer()
-                                            .px(px(6.))
-                                            .py(px(2.))
-                                            .rounded(px(3.))
-                                            .bg(rgb(pal().paper))
-                                            .border_1()
-                                            .border_color(rgb(pal().line))
-                                            .text_meta()
-                                            .text_color(rgb(pal().accent))
-                                            .hover(|d| d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong)))
-                                            .child(t("reader-discuss"))
-                                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                            .on_click(cx.listener(move |this, _, window, cx| {
-                                                this.panel = Panel::Transcript;
-                                                this.transcript_open = true;
-                                                let prefill = crate::reader::format_discuss_prefill(page_num, &discuss_excerpt);
-                                                this.input.update(cx, |s, cx| {
-                                                    s.set_value(prefill.clone(), window, cx);
-                                                    s.focus(window, cx);
-                                                });
-                                                cx.notify();
-                                            })),
-                                    )
-                                })
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.))
+                                        .child({
+                                            let quote_doc = doc_name.clone();
+                                            let quote_text = discuss_excerpt.clone();
+                                            div()
+                                                .id(("reader-study-quote", i))
+                                                .flex_none()
+                                                .cursor_pointer()
+                                                .px(px(6.))
+                                                .py(px(2.))
+                                                .rounded(px(3.))
+                                                .bg(rgb(pal().paper))
+                                                .border_1()
+                                                .border_color(rgb(pal().line))
+                                                .text_meta()
+                                                .text_color(rgb(pal().muted))
+                                                .hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                                                .child(t("reader-copy-quote"))
+                                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let q = crate::reader::format_cited_quote(&quote_doc, page_num, &quote_text);
+                                                    cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(q));
+                                                    this.notice = Some(t("reader-quote-copied").into());
+                                                    cx.notify();
+                                                }))
+                                        })
+                                        .when(editable && kind == crate::reader::StudyKind::Mark, |d| {
+                                            d.child(
+                                                div()
+                                                    .id(("reader-study-discuss", i))
+                                                    .flex_none()
+                                                    .cursor_pointer()
+                                                    .px(px(6.))
+                                                    .py(px(2.))
+                                                    .rounded(px(3.))
+                                                    .bg(rgb(pal().paper))
+                                                    .border_1()
+                                                    .border_color(rgb(pal().line))
+                                                    .text_meta()
+                                                    .text_color(rgb(pal().accent))
+                                                    .hover(|d| d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong)))
+                                                    .child(t("reader-discuss"))
+                                                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                                        this.panel = Panel::Transcript;
+                                                        this.transcript_open = true;
+                                                        let prefill = crate::reader::format_discuss_prefill(page_num, &discuss_excerpt);
+                                                        this.input.update(cx, |s, cx| {
+                                                            s.set_value(prefill.clone(), window, cx);
+                                                            s.focus(window, cx);
+                                                        });
+                                                        cx.notify();
+                                                    })),
+                                            )
+                                        }),
+                                )
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.reader_jump_to(dest, None, true, cx);
                                     if let Some(r) = rect {
@@ -9037,11 +9114,40 @@ impl Workbench {
                 }
             }
             crate::reader::DrawerTab::Pages => {
-                let annotated_only = self.reader.annotated_only;
-                let list: Vec<_> = crate::reader::page_summaries(&boards, &pages)
+                let pf = self.reader.pages_filter;
+                let all_pages = crate::reader::page_summaries(&boards, &pages);
+                let n_ann = all_pages.iter().filter(|info| info.mark_count > 0 || info.annotation_count > 0).count();
+                let n_star = all_pages.iter().filter(|info| self.reader.is_bookmarked(info.doc_page)).count();
+                let list: Vec<_> = all_pages
                     .into_iter()
-                    .filter(|info| !annotated_only || info.mark_count > 0 || info.annotation_count > 0)
+                    .filter(|info| match pf {
+                        crate::reader::PagesFilter::All => true,
+                        crate::reader::PagesFilter::Annotated => info.mark_count > 0 || info.annotation_count > 0,
+                        crate::reader::PagesFilter::Starred => self.reader.is_bookmarked(info.doc_page),
+                    })
                     .collect();
+                let p_pill = |id: &'static str, label: String, mode: crate::reader::PagesFilter| {
+                    let on = pf == mode;
+                    div()
+                        .id(id)
+                        .cursor_pointer()
+                        .px(px(6.))
+                        .py(px(2.))
+                        .rounded(px(3.))
+                        .text_meta()
+                        .map(|d| {
+                            if on {
+                                d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong))
+                            } else {
+                                d.text_color(rgb(pal().muted)).hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                            }
+                        })
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.reader.pages_filter = mode;
+                            cx.notify();
+                        }))
+                };
                 div()
                     .flex()
                     .flex_col()
@@ -9053,33 +9159,17 @@ impl Workbench {
                             .border_b_1()
                             .border_color(rgb(pal().line))
                             .flex()
+                            .flex_wrap()
                             .items_center()
-                            .justify_end()
-                            .child(
-                                div()
-                                    .id("reader-pages-filter")
-                                    .cursor_pointer()
-                                    .px(px(6.))
-                                    .py(px(2.))
-                                    .rounded(px(3.))
-                                    .text_meta()
-                                    .map(|d| {
-                                        if annotated_only {
-                                            d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong))
-                                        } else {
-                                            d.text_color(rgb(pal().muted)).hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
-                                        }
-                                    })
-                                    .child(t("reader-annotated-only"))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.reader.annotated_only = !this.reader.annotated_only;
-                                        cx.notify();
-                                    })),
-                            ),
+                            .gap(px(4.))
+                            .child(p_pill("reader-pfilter-all", t("reader-filter-all").to_string(), crate::reader::PagesFilter::All))
+                            .child(p_pill("reader-pfilter-ann", format!("{} ({n_ann})", t("reader-annotated-only")), crate::reader::PagesFilter::Annotated))
+                            .child(p_pill("reader-pfilter-star", format!("★ {} ({n_star})", t("reader-filter-starred")), crate::reader::PagesFilter::Starred)),
                     )
                     .children(list.into_iter().enumerate().map(|(i, info)| {
                         let active = info.doc_page == pos;
                         let dest = info.board_idx;
+                        let starred = self.reader.is_bookmarked(info.doc_page);
                         let badge = match (info.mark_count, info.annotation_count) {
                             (0, 0) => None,
                             (m, a) => Some(format!("·{}", m + a)),
@@ -9102,6 +9192,7 @@ impl Workbench {
                                     .flex()
                                     .items_center()
                                     .gap_2()
+                                    .when(starred, |d| d.child(div().flex_none().text_meta().text_color(rgb(pal().accent)).child("★")))
                                     .child(div().flex_none().font_family(theme::MONO).text_meta().child(format!("p.{}", info.doc_page + 1)))
                                     .when_some(info.title_hint, |d, hint| d.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(rgb(pal().faint)).child(hint))),
                             )
@@ -9303,7 +9394,7 @@ impl Workbench {
                                 .child(t("reader-copy-digest"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let notes = this.reader_page_notes();
-                                    let md = crate::reader::format_reading_digest(&doc_name, &this.live.boards(), &pages, &notes);
+                                    let md = crate::reader::format_reading_digest(&doc_name, &this.live.boards(), &pages, &notes, &this.reader.bookmarks);
                                     cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(md));
                                     this.notice = Some(t("reader-digest-copied").into());
                                     cx.notify();
@@ -10933,6 +11024,7 @@ impl Workbench {
                                 (t("reader-sc-drawer"), "Tab"),
                                 (t("reader-sc-tools"), "c / x / y"),
                                 (t("reader-sc-studio"), "p / e"),
+                                (t("reader-sc-bookmarks"), "b / B / q"),
                             ].into_iter().map(|(label, keys)| line(label.to_string(), Some(keys.to_string())))),
                     )
                     .child(
