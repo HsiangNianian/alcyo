@@ -1947,14 +1947,7 @@ fn grammar_local_with_name_limit(g: &Graph, max_ops: usize, name_max: usize) -> 
         "e ::= \"E \" ref \" -> \" ref (\" : \" name)?".into(),
     ];
     if has_edges {
-        let mut edge_pairs: Vec<String> = g.edges.iter().map(|e| format!("\"{} -> {}\"", e.from, e.to)).collect();
-        edge_pairs.sort();
-        edge_pairs.dedup();
-        if edge_pairs.len() <= 64 {
-            rules.push(format!("x ::= \"X \" ({})", edge_pairs.join(" | ")));
-        } else {
-            rules.push("x ::= \"X \" existing \" -> \" existing".into());
-        }
+        rules.push("x ::= \"X \" existing \" -> \" existing".into());
     }
     rules.extend([
         "gr ::= \"G \" name (\" \" ref){1,6}".into(),
@@ -2230,8 +2223,7 @@ mod pen_tests {
 
         nodes_only.apply(&parse_ops("E n1 -> n2"));
         let g_edges = grammar_for_local_board_keeping(&nodes_only, 8, false, &[]);
-        assert!(g_edges.contains("x ::= \"X \" (\"n1 -> n2\")"), "exact edge rule expected: {g_edges}");
-        assert!(!g_edges.contains("n2 -> n1"), "absent reverse edge must not be allowed");
+        assert!(g_edges.contains("x ::= \"X \" existing \" -> \" existing"), "generic existing-node X rule expected: {g_edges}");
         assert!(g_edges.contains("op ::= e | x | "));
         assert!(!g_edges.contains("parent-ref"), "no notes => keep shared ref rule");
 

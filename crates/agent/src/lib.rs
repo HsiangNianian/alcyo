@@ -213,7 +213,27 @@ fn board_norm_key(s: &str) -> String {
         .collect()
 }
 
+/// Strip a leading "keep/retain/leave" (or Chinese "继续保留/保留/留着") directive from a label so pointing
+/// replies like `L n1 「Keep Canary rollout」` can be matched against existing sibling nodes.
+fn strip_keep_directive(text: &str) -> Option<&str> {
+    let t = text.trim();
+    for p in ["keep the ", "keep ", "retain ", "leave "] {
+        if t.len() >= p.len() && t.is_char_boundary(p.len()) && t[..p.len()].eq_ignore_ascii_case(p) {
+            let rest = t[p.len()..].trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '：' | '-' | '—')).trim();
+            return (!rest.is_empty()).then_some(rest);
+        }
+    }
+    for p in ["继续保留", "保留", "留着"] {
+        if let Some(rest) = t.strip_prefix(p) {
+            let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '：' | '-' | '—')).trim();
+            return (!rest.is_empty()).then_some(rest);
+        }
+    }
+    None
+}
+
 /// Drop operations that duplicate state already present on `graph` (topics, child items/questions/notes,
+/// keep-directive echoes of existing siblings, same-turn K shadows under Q, self-cancelling X+E pairs,
 /// identical bare marks, identical icons, and identical edges), returning `"-"` if every line was redundant.
 fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
     let trimmed = ops.trim();
@@ -229,8 +249,6 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
             }
         }
     };
-    let mut kept = Vec::new();
-    let mut emitted_children: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
     let parent_norm_key = |r: &Ref| -> String {
         match resolve(r) {
             Some(id) => format!("id:{id}"),
@@ -240,6 +258,30 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
             },
         }
     };
+    let mut emitted_q_parents: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut emitted_edge_pairs: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+    for line in trimmed.lines() {
+        let line_trim = line.trim();
+        if line_trim.is_empty() {
+            continue;
+        }
+        let parsed = parse_ops(line_trim);
+        if parsed.len() == 1 {
+            match &parsed[0] {
+                Op::Attached(Kind::Question, Some(p), _) => {
+                    emitted_q_parents.insert(parent_norm_key(p));
+                }
+                Op::E(from, to, _) => {
+                    if let (Some(fid), Some(tid)) = (resolve(from), resolve(to)) {
+                        emitted_edge_pairs.insert((fid.to_string(), tid.to_string()));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut kept = Vec::new();
+    let mut emitted_children: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
     for line in trimmed.lines() {
         let line_trim = line.trim();
         if line_trim.is_empty() {
@@ -254,16 +296,21 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
                 }
                 Op::L(parent, text) => {
                     let key = board_norm_key(text);
+                    let keep_key = strip_keep_directive(text).map(board_norm_key).filter(|k| !k.is_empty());
                     let pk = parent_norm_key(parent);
+                    let matches_node = |nlabel: &str| {
+                        let nk = board_norm_key(nlabel);
+                        nk == key || keep_key.as_deref() == Some(nk.as_str())
+                    };
                     let bad_or_dup = resolve(parent).is_some_and(|pid| {
                         let Some(pnode) = graph.nodes.iter().find(|n| n.id == pid) else { return false };
                         if pnode.kind == Kind::Note {
                             return true;
                         }
-                        if board_norm_key(&pnode.label) == key {
+                        if matches_node(&pnode.label) {
                             return true;
                         }
-                        graph.nodes.iter().any(|n| matches!(n.kind, Kind::Item | Kind::Note) && n.parent.as_deref() == Some(pid) && board_norm_key(&n.label) == key)
+                        graph.nodes.iter().any(|n| matches!(n.kind, Kind::Item | Kind::Note) && n.parent.as_deref() == Some(pid) && matches_node(&n.label))
                     });
                     bad_or_dup || !emitted_children.insert((pk, key))
                 }
@@ -278,22 +325,33 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
                 }
                 Op::K(parent, text) => {
                     let key = board_norm_key(text);
+                    let keep_key = strip_keep_directive(text).map(board_norm_key).filter(|k| !k.is_empty());
                     let pk = parent_norm_key(parent);
+                    let lower = text.to_ascii_lowercase();
+                    let q_shadow = emitted_q_parents.contains(&pk)
+                        && (text.contains('?') || text.contains('？') || lower.contains("open question") || text.contains("待确认") || text.contains("待定"));
+                    let matches_node = |nlabel: &str| {
+                        let nk = board_norm_key(nlabel);
+                        nk == key || keep_key.as_deref() == Some(nk.as_str())
+                    };
                     let bad_or_dup = resolve(parent).is_some_and(|pid| {
                         let Some(pnode) = graph.nodes.iter().find(|n| n.id == pid) else { return false };
                         if pnode.kind == Kind::Note {
                             return true;
                         }
                         let pkey = board_norm_key(&pnode.label);
-                        if pkey == key || (key.chars().count() >= 4 && pkey.contains(&key)) {
+                        if matches_node(&pnode.label) || (key.chars().count() >= 4 && pkey.contains(&key)) {
                             return true;
                         }
-                        graph.nodes.iter().any(|n| matches!(n.kind, Kind::Item | Kind::Note) && n.parent.as_deref() == Some(pid) && board_norm_key(&n.label) == key)
+                        graph.nodes.iter().any(|n| matches!(n.kind, Kind::Item | Kind::Note) && n.parent.as_deref() == Some(pid) && matches_node(&n.label))
                     });
-                    bad_or_dup || !emitted_children.insert((pk, key))
+                    q_shadow || bad_or_dup || !emitted_children.insert((pk, key))
                 }
                 Op::X(from, to) => match (resolve(from), resolve(to)) {
-                    (Some(fid), Some(tid)) => !graph.edges.iter().any(|e| e.from == fid && e.to == tid),
+                    (Some(fid), Some(tid)) => {
+                        !graph.edges.iter().any(|e| e.from == fid && e.to == tid)
+                            || emitted_edge_pairs.contains(&(fid.to_string(), tid.to_string()))
+                    }
                     _ => true,
                 },
                 Op::R(target, new_name) => resolve(target).is_some_and(|tid| {
@@ -4402,6 +4460,27 @@ mod tests {
         let mut g_long = Graph::default();
         g_long.apply(&parse_ops("T 「发布」\nL 「发布」 「老年人需要大字体和简单界面」"));
         assert_eq!(prune_already_on_board("K n2 「需要大字体和简单」", &g_long), "-");
+
+        // v6 pipeline guards: keep-directive echoes (EN & ZH), same-turn K shadow under Q, and self-cancelling X+E churn.
+        let mut g_en = Graph::default();
+        g_en.apply(&parse_ops(
+            "T 「Release plan」\nL n1 「Canary rollout」\nL n1 「Full rollout」\nL n1 「Release notes」\nE n2 -> n3 : 「then」",
+        ));
+        assert_eq!(prune_already_on_board("M n3 划掉\nL n1 「Keep Canary rollout」", &g_en), "M n3 划掉");
+        assert_eq!(prune_already_on_board("L n1 「Keep rollback rehearsal」", &g_en), "L n1 「Keep rollback rehearsal」");
+        assert_eq!(prune_already_on_board("K n1 「保留Canary rollout」", &g_en), "-");
+
+        assert_eq!(
+            prune_already_on_board("K n4 「Need screenshots? Open question」\nQ n4 「Do Release notes need screenshots?」\nK n4 「Owner is Maya」", &g_en),
+            "Q n4 「Do Release notes need screenshots?」\nK n4 「Owner is Maya」"
+        );
+        assert_eq!(
+            prune_already_on_board("X n2 -> n3\nE n2 -> n3 : 「calls」", &g_en),
+            "E n2 -> n3 : 「calls」"
+        );
+        assert_eq!(prune_already_on_board("X n2 -> n3", &g_en), "X n2 -> n3");
+        assert_eq!(prune_already_on_board("K n2 「继续保留灰度」", &g_long), "K n2 「继续保留灰度」");
+        assert_eq!(prune_already_on_board("K n1 「保留老年人需要大字体和简单界面」", &g_long), "-");
     }
 
     #[test]
