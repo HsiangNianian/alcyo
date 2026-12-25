@@ -31,14 +31,16 @@ pub const PAPER_MARGIN_MIN: f32 = 0.0;
 pub const PAPER_MARGIN_MAX: f32 = 1.2;
 pub const PAPER_MARGIN_STEP: f32 = 0.10;
 /// Frame padding around the bounded fixed-layout document sheet, in screen points.
-pub const STUDIO_PAD_X: f32 = 20.0;
-pub const STUDIO_PAD_Y: f32 = 24.0;
+pub const STUDIO_PAD_X: f32 = 16.0;
+pub const STUDIO_PAD_Y: f32 = 14.0;
+/// Vertical gap between consecutive pages in the Paper Studio continuous reading stack.
+pub const STUDIO_PAGE_GAP: f32 = 16.0;
 /// Preset left/right margin combinations: `(i18n_key, left_ratio, right_ratio)`.
 pub const MARGIN_PRESETS: [(&str, f32, f32); 4] = [
     ("reader-margin-none", 0.0, 0.0),
-    ("reader-margin-balanced", 0.30, 0.30),
-    ("reader-margin-study", 0.25, 0.60),
-    ("reader-margin-wide", 0.45, 0.80),
+    ("reader-margin-balanced", 0.15, 0.25),
+    ("reader-margin-study", 0.0, 0.75),
+    ("reader-margin-wide", 0.30, 0.60),
 ];
 
 /// User-customizable writable study margins flanking each imported document page.
@@ -50,7 +52,7 @@ pub struct PaperMargins {
 
 impl Default for PaperMargins {
     fn default() -> Self {
-        Self { left: 0.25, right: 0.60 }
+        Self { left: 0.15, right: 0.25 }
     }
 }
 
@@ -79,6 +81,99 @@ impl PaperMargins {
     pub fn matches(self, left: f32, right: f32) -> bool {
         (self.left - left).abs() < 0.01 && (self.right - right).abs() < 0.01
     }
+}
+
+/// Paper texture drawn on the writable left/right study margins of Paper Studio.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MarginPattern {
+    #[default]
+    Dots,
+    Ruled,
+    Blank,
+}
+
+impl MarginPattern {
+    pub const ALL: [Self; 3] = [Self::Dots, Self::Ruled, Self::Blank];
+
+    pub fn from_setting(s: &str) -> Self {
+        match s {
+            "ruled" => Self::Ruled,
+            "blank" => Self::Blank,
+            _ => Self::Dots,
+        }
+    }
+
+    pub fn as_setting(self) -> &'static str {
+        match self {
+            Self::Dots => "dots",
+            Self::Ruled => "ruled",
+            Self::Blank => "blank",
+        }
+    }
+
+    pub fn i18n_key(self) -> &'static str {
+        match self {
+            Self::Dots => "reader-pattern-dots",
+            Self::Ruled => "reader-pattern-ruled",
+            Self::Blank => "reader-pattern-blank",
+        }
+    }
+}
+
+/// Which outer edge of a Paper Studio margin wing is being dragged to resize.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarginEdge {
+    Left,
+    Right,
+}
+
+/// Hit-test the outer vertical resize edge of either writable margin wing in board coordinates.
+pub fn hit_margin_edge(board_x: f32, board_y: f32, sheet: &StudioSheet, k: f32) -> Option<MarginEdge> {
+    if k <= 0.0 || board_y < sheet.y0() || board_y > sheet.y1() {
+        return None;
+    }
+    let tol = 12.0 / k;
+    if sheet.left_w > 1.0 && (board_x - sheet.x0()).abs() <= tol {
+        Some(MarginEdge::Left)
+    } else if sheet.right_w > 1.0 && (board_x - sheet.x1()).abs() <= tol {
+        Some(MarginEdge::Right)
+    } else {
+        None
+    }
+}
+
+/// Compute the clamped, 5%-quantized margin ratio while dragging an outer study-margin edge.
+pub fn dragged_margin_ratio(edge: MarginEdge, board_x: f32, sheet: &StudioSheet) -> f32 {
+    let page_w = sheet.page_w.max(1.0);
+    let raw = match edge {
+        MarginEdge::Left => -board_x / page_w,
+        MarginEdge::Right => (board_x - sheet.spread_w) / page_w,
+    };
+    let clamped = if raw.is_finite() { raw.clamp(PAPER_MARGIN_MIN, PAPER_MARGIN_MAX) } else { 0.0 };
+    (clamped * 20.0).round() / 20.0
+}
+
+/// Hit-test the peeking previous/next page rectangles above and below the active sheet.
+/// Returns `Some(-1)` for the previous page, `Some(1)` for the next page.
+pub fn hit_peek_page(
+    board_x: f32,
+    board_y: f32,
+    sheet: &StudioSheet,
+    prev: Option<(f32, f32)>,
+    next: Option<(f32, f32)>,
+) -> Option<i32> {
+    if let Some((pw, ph)) = prev {
+        if board_x >= 0.0 && board_x <= pw && board_y >= -ph - STUDIO_PAGE_GAP && board_y <= -STUDIO_PAGE_GAP {
+            return Some(-1);
+        }
+    }
+    if let Some((nw, nh)) = next {
+        let top = sheet.height() + STUDIO_PAGE_GAP;
+        if board_x >= 0.0 && board_x <= nw && board_y >= top && board_y <= top + nh {
+            return Some(1);
+        }
+    }
+    None
 }
 
 /// Bounded fixed-layout reading & annotation sheet combining a document page (or dual spread)
@@ -170,7 +265,7 @@ pub fn fixed_fit_view(size: (f32, f32), insets: [f32; 4], clear_of: Option<[f32;
     let k_w = avail_w / sheet.width();
     let k_h = avail_h / sheet.height();
     let k = match mode {
-        FitMode::FitWidth => k_w,
+        FitMode::FitWidth => k_w.min(1.35),
         FitMode::FitPage | FitMode::DualPage => k_w.min(k_h),
     }
     .clamp(READER_MIN_ZOOM, READER_MAX_ZOOM);
@@ -1753,6 +1848,7 @@ pub struct ReaderState {
     pub tint: PaperTint,
     pub drawer_open: bool,
     pub margins_open: bool,
+    pub annotate_open: bool,
     pub drawer_tab: DrawerTab,
     pub cmd: Option<CmdMode>,
     pub query: String,
@@ -1791,6 +1887,12 @@ impl ReaderState {
         self.ref_usage_cursor = None;
         if doc_id.is_none() {
             self.drawer_open = false;
+            self.annotate_open = false;
+            self.margins_open = false;
+        } else {
+            self.mode = FitMode::FitWidth;
+            self.annotate_open = false;
+            self.margins_open = false;
         }
     }
 
@@ -2372,5 +2474,38 @@ mod tests {
         assert!(clear[0] + clear[2] <= 940.0 - 11.0, "stays left of transcript card: {clear:?}");
         let with_panel = fixed_fit_view(size, insets, Some([940.0, 70.0, 320.0, 760.0]), &sheet, FitMode::FitPage);
         assert!(with_panel.k < fit.k, "scales down cleanly to fit beside panel: {with_panel:?} vs {fit:?}");
+    }
+
+    #[test]
+    fn margin_pattern_round_trips_and_edge_drag_resizes_cleanly() {
+        for p in MarginPattern::ALL {
+            assert_eq!(MarginPattern::from_setting(p.as_setting()), p);
+        }
+        assert_eq!(MarginPattern::from_setting("unknown"), MarginPattern::Dots);
+
+        let sheet = StudioSheet::new((600.0, 800.0), None, PaperMargins { left: 0.25, right: 0.60 }, None);
+        assert_eq!(hit_margin_edge(-152.0, 400.0, &sheet, 1.0), Some(MarginEdge::Left));
+        assert_eq!(hit_margin_edge(965.0, 400.0, &sheet, 1.0), Some(MarginEdge::Right));
+        assert_eq!(hit_margin_edge(200.0, 400.0, &sheet, 1.0), None);
+        assert_eq!(hit_margin_edge(-150.0, -50.0, &sheet, 1.0), None, "outside vertical range");
+        assert_eq!(hit_margin_edge(-150.0, 400.0, &sheet, 0.0), None, "zero scale");
+
+        // Zero-width margin wing cannot be edge-dragged.
+        let no_left = StudioSheet::new((600.0, 800.0), None, PaperMargins { left: 0.0, right: 0.50 }, None);
+        assert_eq!(hit_margin_edge(0.0, 400.0, &no_left, 1.0), None);
+
+        // Ratios quantize to 0.05 increments and clamp cleanly to [PAPER_MARGIN_MIN, PAPER_MARGIN_MAX].
+        assert!((dragged_margin_ratio(MarginEdge::Left, -212.0, &sheet) - 0.35).abs() < 1e-4);
+        assert!((dragged_margin_ratio(MarginEdge::Right, 1085.0, &sheet) - 0.80).abs() < 1e-4);
+        assert_eq!(dragged_margin_ratio(MarginEdge::Left, 999.0, &sheet), PAPER_MARGIN_MIN);
+        assert_eq!(dragged_margin_ratio(MarginEdge::Right, 9999.0, &sheet), PAPER_MARGIN_MAX);
+
+        // Peeking adjacent pages above and below the active sheet are clickable.
+        let prev = Some((600.0, 800.0));
+        let next = Some((600.0, 800.0));
+        assert_eq!(hit_peek_page(100.0, -50.0, &sheet, prev, next), Some(-1));
+        assert_eq!(hit_peek_page(100.0, sheet.height() + STUDIO_PAGE_GAP + 20.0, &sheet, prev, next), Some(1));
+        assert_eq!(hit_peek_page(100.0, 400.0, &sheet, prev, next), None);
+        assert_eq!(hit_peek_page(-50.0, -50.0, &sheet, prev, next), None);
     }
 }
