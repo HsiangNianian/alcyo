@@ -81,6 +81,76 @@ impl PaperMargins {
     }
 }
 
+/// Paper texture drawn on the writable left/right study margins of Paper Studio.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MarginPattern {
+    #[default]
+    Dots,
+    Ruled,
+    Blank,
+}
+
+impl MarginPattern {
+    pub const ALL: [Self; 3] = [Self::Dots, Self::Ruled, Self::Blank];
+
+    pub fn from_setting(s: &str) -> Self {
+        match s {
+            "ruled" => Self::Ruled,
+            "blank" => Self::Blank,
+            _ => Self::Dots,
+        }
+    }
+
+    pub fn as_setting(self) -> &'static str {
+        match self {
+            Self::Dots => "dots",
+            Self::Ruled => "ruled",
+            Self::Blank => "blank",
+        }
+    }
+
+    pub fn i18n_key(self) -> &'static str {
+        match self {
+            Self::Dots => "reader-pattern-dots",
+            Self::Ruled => "reader-pattern-ruled",
+            Self::Blank => "reader-pattern-blank",
+        }
+    }
+}
+
+/// Which outer edge of a Paper Studio margin wing is being dragged to resize.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarginEdge {
+    Left,
+    Right,
+}
+
+/// Hit-test the outer vertical resize edge of either writable margin wing in board coordinates.
+pub fn hit_margin_edge(board_x: f32, board_y: f32, sheet: &StudioSheet, k: f32) -> Option<MarginEdge> {
+    if k <= 0.0 || board_y < sheet.y0() || board_y > sheet.y1() {
+        return None;
+    }
+    let tol = 12.0 / k;
+    if sheet.left_w > 1.0 && (board_x - sheet.x0()).abs() <= tol {
+        Some(MarginEdge::Left)
+    } else if sheet.right_w > 1.0 && (board_x - sheet.x1()).abs() <= tol {
+        Some(MarginEdge::Right)
+    } else {
+        None
+    }
+}
+
+/// Compute the clamped, 5%-quantized margin ratio while dragging an outer study-margin edge.
+pub fn dragged_margin_ratio(edge: MarginEdge, board_x: f32, sheet: &StudioSheet) -> f32 {
+    let page_w = sheet.page_w.max(1.0);
+    let raw = match edge {
+        MarginEdge::Left => -board_x / page_w,
+        MarginEdge::Right => (board_x - sheet.spread_w) / page_w,
+    };
+    let clamped = if raw.is_finite() { raw.clamp(PAPER_MARGIN_MIN, PAPER_MARGIN_MAX) } else { 0.0 };
+    (clamped * 20.0).round() / 20.0
+}
+
 /// Bounded fixed-layout reading & annotation sheet combining a document page (or dual spread)
 /// with customizable left and right writable study margins.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2372,5 +2442,30 @@ mod tests {
         assert!(clear[0] + clear[2] <= 940.0 - 11.0, "stays left of transcript card: {clear:?}");
         let with_panel = fixed_fit_view(size, insets, Some([940.0, 70.0, 320.0, 760.0]), &sheet, FitMode::FitPage);
         assert!(with_panel.k < fit.k, "scales down cleanly to fit beside panel: {with_panel:?} vs {fit:?}");
+    }
+
+    #[test]
+    fn margin_pattern_round_trips_and_edge_drag_resizes_cleanly() {
+        for p in MarginPattern::ALL {
+            assert_eq!(MarginPattern::from_setting(p.as_setting()), p);
+        }
+        assert_eq!(MarginPattern::from_setting("unknown"), MarginPattern::Dots);
+
+        let sheet = StudioSheet::new((600.0, 800.0), None, PaperMargins { left: 0.25, right: 0.60 }, None);
+        assert_eq!(hit_margin_edge(-152.0, 400.0, &sheet, 1.0), Some(MarginEdge::Left));
+        assert_eq!(hit_margin_edge(965.0, 400.0, &sheet, 1.0), Some(MarginEdge::Right));
+        assert_eq!(hit_margin_edge(200.0, 400.0, &sheet, 1.0), None);
+        assert_eq!(hit_margin_edge(-150.0, -50.0, &sheet, 1.0), None, "outside vertical range");
+        assert_eq!(hit_margin_edge(-150.0, 400.0, &sheet, 0.0), None, "zero scale");
+
+        // Zero-width margin wing cannot be edge-dragged.
+        let no_left = StudioSheet::new((600.0, 800.0), None, PaperMargins { left: 0.0, right: 0.50 }, None);
+        assert_eq!(hit_margin_edge(0.0, 400.0, &no_left, 1.0), None);
+
+        // Ratios quantize to 0.05 increments and clamp cleanly to [PAPER_MARGIN_MIN, PAPER_MARGIN_MAX].
+        assert!((dragged_margin_ratio(MarginEdge::Left, -212.0, &sheet) - 0.35).abs() < 1e-4);
+        assert!((dragged_margin_ratio(MarginEdge::Right, 1085.0, &sheet) - 0.80).abs() < 1e-4);
+        assert_eq!(dragged_margin_ratio(MarginEdge::Left, 999.0, &sheet), PAPER_MARGIN_MIN);
+        assert_eq!(dragged_margin_ratio(MarginEdge::Right, 9999.0, &sheet), PAPER_MARGIN_MAX);
     }
 }

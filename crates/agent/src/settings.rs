@@ -112,11 +112,13 @@ pub struct Settings {
     pub paper_margin_left: f32,
     /// Right writable study margin beside an imported document page, as a fraction of page width (0.0–1.2).
     pub paper_margin_right: f32,
+    /// Paper texture drawn on the writable left/right study margins: "dots", "ruled", or "blank".
+    pub paper_margin_pattern: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { base_url: String::new(), api_key: String::new(), model: String::new(), api: String::new(), enabled: false, diarize: true, recognise_people: true, turn_pages: false, glossary: String::new(), templates: vec![], system_speech: false, speech_language: "auto".into(), interface_language: "en".into(), appearance: "auto".into(), listen: "microphone".into(), input: String::new(), computer: String::new(), meeting_search: true, messy: 0.0, chinese_hand: DEFAULT_CHINESE_HAND.into(), latin_hand: "strokes".into(), board_mono: true, sidebar_hidden: false, minimap_hidden: false, minimap_at: None, folded_groups: vec![], shortcuts: vec![], proxy: "system".into(), proxy_url: String::new(), proxy_user: String::new(), proxy_password: String::new(), keep_audio: true, reduce_motion: false, fade_tools: true, keep_screen_on: true, pencil_only: true, float_on_leave: false, pencil_double_tap: "eraser".into(), pencil_squeeze: "tools".into(), onboarded: false, replay_muted: false, pen: Value::Null, panels: Value::Null, scenes: Value::Null, paper_margin_left: 0.25, paper_margin_right: 0.60 }
+        Self { base_url: String::new(), api_key: String::new(), model: String::new(), api: String::new(), enabled: false, diarize: true, recognise_people: true, turn_pages: false, glossary: String::new(), templates: vec![], system_speech: false, speech_language: "auto".into(), interface_language: "en".into(), appearance: "auto".into(), listen: "microphone".into(), input: String::new(), computer: String::new(), meeting_search: true, messy: 0.0, chinese_hand: DEFAULT_CHINESE_HAND.into(), latin_hand: "strokes".into(), board_mono: true, sidebar_hidden: false, minimap_hidden: false, minimap_at: None, folded_groups: vec![], shortcuts: vec![], proxy: "system".into(), proxy_url: String::new(), proxy_user: String::new(), proxy_password: String::new(), keep_audio: true, reduce_motion: false, fade_tools: true, keep_screen_on: true, pencil_only: true, float_on_leave: false, pencil_double_tap: "eraser".into(), pencil_squeeze: "tools".into(), onboarded: false, replay_muted: false, pen: Value::Null, panels: Value::Null, scenes: Value::Null, paper_margin_left: 0.25, paper_margin_right: 0.60, paper_margin_pattern: "dots".into() }
     }
 }
 
@@ -254,6 +256,7 @@ impl Settings {
             scenes: v["scenes"].clone(),
             paper_margin_left: v["paperMarginLeft"].as_f64().map_or(0.25, |m| m.clamp(0.0, 1.2) as f32),
             paper_margin_right: v["paperMarginRight"].as_f64().map_or(0.60, |m| m.clamp(0.0, 1.2) as f32),
+            paper_margin_pattern: v["paperMarginPattern"].as_str().filter(|p| matches!(*p, "dots" | "ruled" | "blank")).unwrap_or("dots").to_string(),
             folded_groups: v["foldedGroups"].as_array().map(|a| a.iter().filter_map(|g| g.as_str().map(str::to_string)).collect()).unwrap_or_default(),
         }
     }
@@ -266,6 +269,7 @@ impl Settings {
         saved["latinHand"] = json!(self.latin_hand);
         saved["paperMarginLeft"] = json!(self.paper_margin_left);
         saved["paperMarginRight"] = json!(self.paper_margin_right);
+        saved["paperMarginPattern"] = json!(self.paper_margin_pattern);
         let text = serde_json::to_string_pretty(&saved)?;
         let tmp = dir.join("remote.json.tmp");
         // Private from the first byte: the key must never sit in a file others can read.
@@ -424,7 +428,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("alcyo-settings-{}", std::process::id()));
         std::env::set_var("ALCYO_CONFIG", &dir);
-        let s = Settings { base_url: "https://x".into(), api_key: "sk-secret".into(), model: "m".into(), api: "anthropic".into(), enabled: true, diarize: false, recognise_people: false, turn_pages: true, glossary: "鉴权; API = A P I".into(), templates: vec![("Sprint review".into(), vec!["Done".into(), "Next".into()])], system_speech: true, speech_language: "ja-JP".into(), interface_language: "zh".into(), appearance: "dark".into(), listen: "both".into(), input: "pulse:mic".into(), computer: "pulse:sink.monitor".into(), meeting_search: false, messy: 0.25, chinese_hand: "liguofu".into(), latin_hand: "kalam".into(), board_mono: false, sidebar_hidden: true, minimap_hidden: true, minimap_at: Some((false, true, 24.0, 80.5)), folded_groups: vec!["earlier".into(), "pinned".into()], shortcuts: vec![("map".into(), "mod-shift-m".into()), ("tidy".into(), "mod-t".into())], proxy: "custom".into(), proxy_url: "socks5://127.0.0.1:7891".into(), proxy_user: "me".into(), proxy_password: "p@ss".into(), keep_audio: false, reduce_motion: true, fade_tools: false, keep_screen_on: false, pencil_only: false, float_on_leave: true, pencil_double_tap: "undo".into(), pencil_squeeze: "off".into(), onboarded: true, replay_muted: true, pen: json!({ "compact": true }), panels: json!({ "autoHide": true }), scenes: json!({ "default": "edu", "packs": { "edu": { "off": ["教研"], "own": ["韦达定理"], "people": 5 } } }), paper_margin_left: 0.35, paper_margin_right: 0.75 };
+        let s = Settings { base_url: "https://x".into(), api_key: "sk-secret".into(), model: "m".into(), api: "anthropic".into(), enabled: true, diarize: false, recognise_people: false, turn_pages: true, glossary: "鉴权; API = A P I".into(), templates: vec![("Sprint review".into(), vec!["Done".into(), "Next".into()])], system_speech: true, speech_language: "ja-JP".into(), interface_language: "zh".into(), appearance: "dark".into(), listen: "both".into(), input: "pulse:mic".into(), computer: "pulse:sink.monitor".into(), meeting_search: false, messy: 0.25, chinese_hand: "liguofu".into(), latin_hand: "kalam".into(), board_mono: false, sidebar_hidden: true, minimap_hidden: true, minimap_at: Some((false, true, 24.0, 80.5)), folded_groups: vec!["earlier".into(), "pinned".into()], shortcuts: vec![("map".into(), "mod-shift-m".into()), ("tidy".into(), "mod-t".into())], proxy: "custom".into(), proxy_url: "socks5://127.0.0.1:7891".into(), proxy_user: "me".into(), proxy_password: "p@ss".into(), keep_audio: false, reduce_motion: true, fade_tools: false, keep_screen_on: false, pencil_only: false, float_on_leave: true, pencil_double_tap: "undo".into(), pencil_squeeze: "off".into(), onboarded: true, replay_muted: true, pen: json!({ "compact": true }), panels: json!({ "autoHide": true }), scenes: json!({ "default": "edu", "packs": { "edu": { "off": ["教研"], "own": ["韦达定理"], "people": 5 } } }), paper_margin_left: 0.35, paper_margin_right: 0.75, paper_margin_pattern: "ruled".into() };
         s.save().unwrap();
         assert_eq!(Settings::load(), s);
         assert_eq!(fs::metadata(dir.join("remote.json")).unwrap().permissions().mode() & 0o777, 0o600);

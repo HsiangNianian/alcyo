@@ -1800,3 +1800,7 @@ reader-margin-none = 없음
 reader-margin-balanced = 균형
 reader-margin-study = 학습
 reader-margin-wide = 넓게
+reader-margin-pattern = 여백 용지
+reader-pattern-dots = 모눈 점
+reader-pattern-ruled = 줄노트
+reader-pattern-blank = 무지

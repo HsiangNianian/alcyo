@@ -2013,3 +2013,7 @@ reader-margin-none = Nessuno
 reader-margin-balanced = Bilanciato
 reader-margin-study = Studio
 reader-margin-wide = Ampio
+reader-margin-pattern = Carta margini
+reader-pattern-dots = Puntinato
+reader-pattern-ruled = A righe
+reader-pattern-blank = Bianco

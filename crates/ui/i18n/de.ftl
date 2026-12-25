@@ -2009,3 +2009,7 @@ reader-margin-none = Keine
 reader-margin-balanced = Ausgewogen
 reader-margin-study = Studium
 reader-margin-wide = Breit
+reader-margin-pattern = Randpapier
+reader-pattern-dots = Punkte
+reader-pattern-ruled = Liniert
+reader-pattern-blank = Blanko

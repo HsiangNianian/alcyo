@@ -2057,3 +2057,7 @@ reader-margin-none = Нет
 reader-margin-balanced = Баланс
 reader-margin-study = Учёба
 reader-margin-wide = Широкие
+reader-margin-pattern = Фон полей
+reader-pattern-dots = Точки
+reader-pattern-ruled = Линейка
+reader-pattern-blank = Чистый

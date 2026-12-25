@@ -1802,3 +1802,7 @@ reader-margin-none = 无
 reader-margin-balanced = 均衡
 reader-margin-study = 研读
 reader-margin-wide = 加宽
+reader-margin-pattern = 留白纸纹
+reader-pattern-dots = 点阵
+reader-pattern-ruled = 横线
+reader-pattern-blank = 空白

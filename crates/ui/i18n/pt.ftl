@@ -2012,3 +2012,7 @@ reader-margin-none = Nenhuma
 reader-margin-balanced = Equilibrada
 reader-margin-study = Estudo
 reader-margin-wide = Ampla
+reader-margin-pattern = Papel da margem
+reader-pattern-dots = Pontilhado
+reader-pattern-ruled = Pautado
+reader-pattern-blank = Em branco

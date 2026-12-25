@@ -1997,3 +1997,7 @@ reader-margin-none = None
 reader-margin-balanced = Balanced
 reader-margin-study = Study
 reader-margin-wide = Wide
+reader-margin-pattern = Margin paper
+reader-pattern-dots = Dots
+reader-pattern-ruled = Ruled
+reader-pattern-blank = Blank

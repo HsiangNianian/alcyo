@@ -2016,3 +2016,7 @@ reader-margin-none = Aucune
 reader-margin-balanced = Équilibré
 reader-margin-study = Étude
 reader-margin-wide = Large
+reader-margin-pattern = Papier des marges
+reader-pattern-dots = Points
+reader-pattern-ruled = Ligné
+reader-pattern-blank = Vierge

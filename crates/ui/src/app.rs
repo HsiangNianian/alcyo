@@ -996,6 +996,10 @@ struct Ink {
     reader_tint: crate::reader::PaperTint,
     /// User-customizable writable study margins flanking imported document pages.
     paper_margins: crate::reader::PaperMargins,
+    /// Paper texture rendered on the left/right writable study margins (`Dots` / `Ruled` / `Blank`).
+    paper_margin_pattern: crate::reader::MarginPattern,
+    /// Active outer-edge drag resizing either the left or right study margin.
+    margin_drag: Option<crate::reader::MarginEdge>,
     /// What the layout check wants the model to hear next time.
     hints: Option<String>,
     /// The content's extent, which the automatic view fits.
@@ -8069,6 +8073,17 @@ impl Workbench {
             right: self.form.saved.paper_margin_right,
         }
         .clamped();
+        ink.paper_margin_pattern = crate::reader::MarginPattern::from_setting(&self.form.saved.paper_margin_pattern);
+    }
+
+    /// Persist and apply the paper texture drawn on left/right study margins.
+    fn set_paper_margin_pattern(&mut self, pattern: crate::reader::MarginPattern, cx: &mut Context<Self>) {
+        self.form.saved.paper_margin_pattern = pattern.as_setting().to_string();
+        if let Err(e) = self.form.saved.save() {
+            self.form.note = Some(format!("{e:#}"));
+        }
+        self.ink.borrow_mut().paper_margin_pattern = pattern;
+        cx.notify();
     }
 
     /// Persist and apply customizable left/right writable study margins for Paper Studio pages.
@@ -8985,6 +9000,30 @@ impl Workbench {
                                 }))),
                         ),
                 )
+                .child(Separator::horizontal().w_full())
+                .child({
+                    let cur_pattern = crate::reader::MarginPattern::from_setting(&self.form.saved.paper_margin_pattern);
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_small().text_color(rgb(pal().muted)).child(t("reader-margin-pattern")))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.))
+                                .children(crate::reader::MarginPattern::ALL.into_iter().map(|pat| {
+                                    let id = match pat {
+                                        crate::reader::MarginPattern::Dots => "reader-pat-dots",
+                                        crate::reader::MarginPattern::Ruled => "reader-pat-ruled",
+                                        crate::reader::MarginPattern::Blank => "reader-pat-blank",
+                                    };
+                                    chip(id, t(pat.i18n_key()).into(), pat == cur_pattern)
+                                        .on_click(cx.listener(move |this, _, _, cx| this.set_paper_margin_pattern(pat, cx)))
+                                })),
+                        )
+                })
                 .child(Separator::horizontal().w_full())
                 .child(
                     div()
@@ -15321,12 +15360,35 @@ impl Workbench {
                     b.card_drag = Some((id, at, at));
                     return;
                 }
+                if let Some(sheet) = b.studio_sheet() {
+                    if let Some(edge) = crate::reader::hit_margin_edge(at[0], at[1], &sheet, b.shown().k) {
+                        b.margin_drag = Some(edge);
+                        return;
+                    }
+                }
                 let view = b.shown();
                 b.drag = Some((e.position, view));
             }))
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
                 let mut b = moved.borrow_mut();
-                // A release outside the window never arrives: the card is let go where it was.
+                // A release outside the window never arrives: the card or margin edge is let go where it was.
+                if b.margin_drag.is_some() && e.pressed_button != Some(MouseButton::Left) {
+                    b.margin_drag = None;
+                    cx.notify();
+                }
+                if let Some(edge) = b.margin_drag.filter(|_| e.pressed_button == Some(MouseButton::Left)) {
+                    if let Some(sheet) = b.studio_sheet() {
+                        let at = b.on_board(e.position);
+                        let ratio = crate::reader::dragged_margin_ratio(edge, at[0], &sheet);
+                        match edge {
+                            crate::reader::MarginEdge::Left => b.paper_margins.left = ratio,
+                            crate::reader::MarginEdge::Right => b.paper_margins.right = ratio,
+                        }
+                        b.clamp_if_studio();
+                        cx.notify();
+                    }
+                    return;
+                }
                 if b.card_drag.is_some() && e.pressed_button != Some(MouseButton::Left) {
                     b.card_drag = None;
                     cx.notify();
@@ -15379,6 +15441,14 @@ impl Workbench {
                     return;
                 }
                 if this.tool_up(cx) {
+                    return;
+                }
+                let resized = {
+                    let mut b = release.borrow_mut();
+                    b.margin_drag.take().map(|_| b.paper_margins)
+                };
+                if let Some(m) = resized {
+                    this.set_paper_margins(m.left, m.right, cx);
                     return;
                 }
                 let mut b = release.borrow_mut();
@@ -15611,17 +15681,34 @@ impl Workbench {
                                 let paint_wing = |window: &mut Window, wx: f32, ww: f32| {
                                     let wing = Bounds::new(origin + point(px(wx * v.k), px(0.)), size(px(ww * v.k), px(sheet.height() * v.k)));
                                     window.paint_quad(gpui_kit::fill(wing, margin_bg));
-                                    if !theme::mono() {
-                                        let step = (GRID * v.k).max(16.0);
-                                        let mut wy = wing.origin.y + px(step);
-                                        while wy < wing.origin.y + wing.size.height {
-                                            let mut wxp = wing.origin.x + px(step);
-                                            while wxp < wing.origin.x + wing.size.width {
-                                                window.paint_quad(gpui_kit::fill(Bounds::new(point(wxp - px(0.9), wy - px(0.9)), size(px(1.8), px(1.8))), dot));
-                                                wxp += px(step);
+                                    match state.paper_margin_pattern {
+                                        crate::reader::MarginPattern::Dots if !theme::mono() => {
+                                            let step = (GRID * v.k).max(16.0);
+                                            let mut wy = wing.origin.y + px(step);
+                                            while wy < wing.origin.y + wing.size.height {
+                                                let mut wxp = wing.origin.x + px(step);
+                                                while wxp < wing.origin.x + wing.size.width {
+                                                    window.paint_quad(gpui_kit::fill(Bounds::new(point(wxp - px(0.9), wy - px(0.9)), size(px(1.8), px(1.8))), dot));
+                                                    wxp += px(step);
+                                                }
+                                                wy += px(step);
                                             }
-                                            wy += px(step);
                                         }
+                                        crate::reader::MarginPattern::Ruled => {
+                                            let step = (28.0 * v.k).max(16.0);
+                                            let mut rule_color = divider;
+                                            rule_color.a *= 0.45;
+                                            let inset = (12.0 * v.k).min(ww * v.k * 0.2);
+                                            let rw = (ww * v.k - 2.0 * inset).max(0.0);
+                                            if rw > 4.0 {
+                                                let mut wy = wing.origin.y + px(step);
+                                                while wy < wing.origin.y + wing.size.height - px(4.0) {
+                                                    window.paint_quad(gpui_kit::fill(Bounds::new(point(wing.origin.x + px(inset), wy), size(px(rw), px(1.0))), rule_color));
+                                                    wy += px(step);
+                                                }
+                                            }
+                                        }
+                                        _ => {}
                                     }
                                     if let Some(tint) = paper_tint {
                                         window.paint_quad(gpui_kit::fill(wing, tint));
@@ -15659,6 +15746,21 @@ impl Workbench {
                                 if sheet.right_w > 1.0 {
                                     let line = Bounds::new(origin + point(px(sheet.spread_w * v.k), px(0.)), size(px(1.0), px(sheet.height() * v.k)));
                                     window.paint_quad(gpui_kit::fill(line, divider));
+                                }
+                                // Subtle outer-edge resize grip capsules for dragging left/right margin widths.
+                                let grip_h = 32.0;
+                                let grip_y = (sheet.height() * v.k - grip_h).max(0.0) / 2.0;
+                                if sheet.left_w > 1.0 {
+                                    let active = state.margin_drag == Some(crate::reader::MarginEdge::Left);
+                                    let c: Hsla = rgb(if active { pal().accent } else { pal().line }).into();
+                                    let grip = Bounds::new(origin + point(px(sheet.x0() * v.k - 1.5), px(grip_y)), size(px(3.0), px(grip_h)));
+                                    window.paint_quad(gpui_kit::fill(grip, c).corner_radii(px(1.5)));
+                                }
+                                if sheet.right_w > 1.0 {
+                                    let active = state.margin_drag == Some(crate::reader::MarginEdge::Right);
+                                    let c: Hsla = rgb(if active { pal().accent } else { pal().line }).into();
+                                    let grip = Bounds::new(origin + point(px(sheet.x1() * v.k - 1.5), px(grip_y)), size(px(3.0), px(grip_h)));
+                                    window.paint_quad(gpui_kit::fill(grip, c).corner_radii(px(1.5)));
                                 }
                             } else {
                                 // Faint dots under all the ink: enough to read as a sheet, too little to compete with it.
@@ -19561,6 +19663,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 reader_highlights_next: vec![],
                 reader_tint: crate::reader::PaperTint::Normal,
                 paper_margins: crate::reader::PaperMargins::default(),
+                paper_margin_pattern: crate::reader::MarginPattern::Dots,
+                margin_drag: None,
                 hints: None,
                 extent: BoardBounds::default(),
                 view: None,
@@ -19700,6 +19804,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 right: settings.paper_margin_right,
             }
             .clamped();
+            state.paper_margin_pattern = crate::reader::MarginPattern::from_setting(&settings.paper_margin_pattern);
             let history: Vec<Utterance> = live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
             alcyo_diag::set_meeting(Some(live.id()));
             pipeline.session().open(live.graph.clone(), history);

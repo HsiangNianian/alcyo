@@ -1800,3 +1800,7 @@ reader-margin-none = なし
 reader-margin-balanced = 均等
 reader-margin-study = 学習
 reader-margin-wide = 広め
+reader-margin-pattern = 余白の罫線
+reader-pattern-dots = ドット
+reader-pattern-ruled = 横罫
+reader-pattern-blank = 無地
