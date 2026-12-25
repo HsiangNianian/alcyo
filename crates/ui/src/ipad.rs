@@ -732,6 +732,8 @@ pub(super) struct Parts {
     /// The board in miniature, while zoomed in.
     pub minimap: Option<AnyElement>,
     pub zoomed_in: bool,
+    /// Transient visibility for zoom & "Back to latest" capsules (auto-hides after idle).
+    pub zoom_hud: bool,
     /// Lines waiting for the board, and those it could not draw.
     pub waiting: usize,
     pub not_drawn: Vec<usize>,
@@ -1636,7 +1638,7 @@ impl Workbench {
         };
         // A page over the board (Meetings, Settings) keeps the meeting's card for the way back, and nothing else.
         let page_open = parts.page.is_some();
-        let Parts { board, label_card, ground, welcome, welcome_place, tray, offers, notices, page, dialog, preparing, replay_bar, shortcuts, transcript, summary, speakers, minimap, zoomed_in, waiting, not_drawn } = parts;
+        let Parts { board, label_card, ground, welcome, welcome_place, tray, offers, notices, page, dialog, preparing, replay_bar, shortcuts, transcript, summary, speakers, minimap, zoomed_in, zoom_hud, waiting, not_drawn } = parts;
         // An import drawing as it goes is a replay too: no pens while it draws (round 8).
         let replaying = replay_bar.is_some() || self.open_import().is_some_and(|j| j.mode == crate::import_audio::Mode::DrawWhileImporting);
 
@@ -1733,7 +1735,13 @@ impl Workbench {
         let compact = matches!(f.mode, Mode::Compact { .. });
         // The meetings list, out, has the card's place at its head.
         let meeting_card = ((!compact || page_open) && self.ipad.sidebar.is_none()).then(|| self.ipad_meeting_card(&f, cx));
-        let status = (!page_open && !replaying && !compact && self.open_import().is_none()).then(|| if zoomed_in { Some((self.ipad_zoom_chip(&f, cx), self.ipad_top_slot(&f, ZOOM_CHIP_NEED, 32.0).0 + 32.0)) } else { self.ipad_status(&f, waiting, &not_drawn, cx) }).flatten();
+        let status = (!page_open && !replaying && !compact && self.open_import().is_none()).then(|| {
+            if zoomed_in {
+                zoom_hud.then(|| (self.ipad_zoom_chip(&f, cx), self.ipad_top_slot(&f, ZOOM_CHIP_NEED, 32.0).0 + 32.0))
+            } else {
+                self.ipad_status(&f, waiting, &not_drawn, cx)
+            }
+        }).flatten();
         let (status, status_bottom) = match status {
             Some((status, bottom)) => (Some(status), Some(bottom)),
             None => (None, None),
