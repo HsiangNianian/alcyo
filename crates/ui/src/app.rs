@@ -673,6 +673,12 @@ const GLIDE: Duration = Duration::from_millis(450);
 const SLIDE: Duration = Duration::from_millis(220);
 /// How long after the user last moved the view new ink waits before taking the view back to it.
 const READ_HOLD: Duration = Duration::from_secs(5);
+/// How long the zoom and "Back to latest" capsules stay visible after the last zoom or pan gesture.
+const ZOOM_HUD_HOLD: Duration = Duration::from_millis(2800);
+
+fn zoom_hud_visible_at(at: Option<Instant>, now: Instant) -> bool {
+    at.is_some_and(|t| now.saturating_duration_since(t) < ZOOM_HUD_HOLD)
+}
 /// Below this the whole board is too small to read: a 300-second meeting fit at 48% on a 1360×860 window, its notes
 /// specks (2026-12-18). The automatic view then follows what was just drawn instead, at [`READING_ZOOM`].
 const READABLE_ZOOM: f32 = 0.75;
@@ -1013,6 +1019,10 @@ struct Ink {
     panel_over: Option<Area>,
     dpr: f32,
     zoomed_at: Instant,
+    /// When the user last zoomed or panned interactively, to auto-hide transient zoom/follow capsules.
+    zoom_hud_at: Option<Instant>,
+    /// Last visibility state reported by `zoom_hud_tick`, so pump repaints when the timer expires.
+    zoom_hud_was_shown: bool,
     /// When the user last moved or zoomed the view by hand. Reading holds the view only for a while after.
     touched: Instant,
     /// Bumped when finished strokes are removed, which invalidates a rendering in progress.
@@ -1883,6 +1893,7 @@ impl Ink {
         self.reading = true;
         self.glide = None;
         self.touched = Instant::now();
+        self.touch_zoom_hud();
     }
 
     /// A thrown board coasts on, slowing as a list in iPadOS does. True while it still moves.
@@ -2310,6 +2321,27 @@ impl Ink {
         [left, top, (w - left - right).max(1.0), (h - top - bottom).max(1.0)]
     }
 
+    fn touch_zoom_hud(&mut self) {
+        self.zoom_hud_at = Some(Instant::now());
+        self.zoom_hud_was_shown = true;
+    }
+
+    fn clear_zoom_hud(&mut self) {
+        self.zoom_hud_at = None;
+        self.zoom_hud_was_shown = false;
+    }
+
+    fn zoom_hud_visible(&self) -> bool {
+        zoom_hud_visible_at(self.zoom_hud_at, Instant::now())
+    }
+
+    fn zoom_hud_tick(&mut self) -> bool {
+        let shown = self.zoom_hud_visible();
+        let changed = shown != self.zoom_hud_was_shown;
+        self.zoom_hud_was_shown = shown;
+        changed
+    }
+
     /// Zoom around a point on the canvas, as the current app does.
     fn zoom_at(&mut self, at: Point<Pixels>, factor: f32) {
         let at = [f32::from(at.x) - f32::from(self.canvas.origin.x), f32::from(at.y) - f32::from(self.canvas.origin.y)];
@@ -2318,6 +2350,7 @@ impl Ink {
         self.glide = None;
         self.zoomed_at = Instant::now();
         self.touched = Instant::now();
+        self.touch_zoom_hud();
     }
 
     /// Whether the view was moved off the board's ink, so there is something to go back to: none on a board
@@ -2361,6 +2394,7 @@ impl Ink {
         self.overview = false;
         self.view = latest_view(self.reads_by_hand(), self.fit().k, latest.as_ref(), self.free());
         self.zoomed_at = Instant::now();
+        self.clear_zoom_hud();
     }
 
     /// Back to the latest: the whole board, or on a long one drawn live, what was last written, readably, at once rather
@@ -2371,6 +2405,7 @@ impl Ink {
         self.overview = false;
         self.view = latest_view(self.auto_reads(), self.fit().k, self.changed.as_ref(), self.free());
         self.zoomed_at = Instant::now();
+        self.clear_zoom_hud();
     }
 
     /// The whole board, however small, until the user moves the view (Fit, Ctrl+0). The view it was asked from is kept
@@ -2384,6 +2419,7 @@ impl Ink {
         self.overview = true;
         self.view = None;
         self.zoomed_at = Instant::now();
+        self.clear_zoom_hud();
     }
 
     /// The view to go back to reading at, while the whole board is shown as asked: none once the view was moved.
@@ -2496,6 +2532,7 @@ impl Ink {
         self.glide = None;
         self.zoomed_at = Instant::now();
         self.touched = Instant::now();
+        self.touch_zoom_hud();
     }
 
     /// Render finished ink at the sharpness this view needs, off the UI thread. Until it arrives
@@ -5362,6 +5399,8 @@ impl Workbench {
         }
         // On the iPad, the bars step back a while after the last touch.
         changed |= crate::platform::ipad_layout() && self.form.saved.fade_tools && self.ipad.fade_changed(self.pipeline.listening());
+        // Transient zoom / "Back to latest" capsules auto-hide after ZOOM_HUD_HOLD of inactivity.
+        changed |= self.ink.borrow_mut().zoom_hud_tick();
         self.edit_tick(&mut changed, cx);
         // Once at launch: iPadOS ends an app whose microphone switch changes, so a return from Settings can be a launch.
         if !self.permission.looked_at_launch() {
@@ -14914,6 +14953,7 @@ impl Workbench {
                     b.reading = true;
                     b.glide = None;
                     b.touched = Instant::now();
+                    b.touch_zoom_hud();
                     cx.notify();
                     return;
                 }
@@ -14944,6 +14984,7 @@ impl Workbench {
                                 b.reading = true;
                                 b.glide = None;
                                 b.touched = Instant::now();
+                                b.touch_zoom_hud();
                             }
                         }
                         gpui_kit::TouchPhase::Ended | gpui_kit::TouchPhase::Cancelled => b.fingers.end(),
@@ -15040,6 +15081,7 @@ impl Workbench {
                     b.glide = None;
                     b.zoomed_at = Instant::now();
                     b.touched = Instant::now();
+                    b.touch_zoom_hud();
                     cx.notify();
                 }
             }))
@@ -16414,7 +16456,9 @@ impl Workbench {
         // What the board offers, at its upper corner: the way back to the newest ink, and a board the talk has moved to.
         let offer = |id: &'static str, tone: u32| float().id(id).h(px(28.)).px_2().cursor_pointer().text_small().whitespace_nowrap().text_color(rgb(tone)).hover(|d| d.border_color(rgb(pal().text)));
         // Following the talk is the usual state and goes unsaid; looking elsewhere offers the way back.
-        let offers_latest = away && self.replay.is_none();
+        // On the iPad, keep the "Back to latest" capsule transient alongside the zoom chip so it never stays stuck over content.
+        let zoom_hud = self.ink.borrow().zoom_hud_visible();
+        let offers_latest = away && self.replay.is_none() && (!ipad || zoom_hud);
         let page_offer = self.page_hint.clone().filter(|_| self.replay.is_none());
         let topic_offer = self.topic_hint.clone().filter(|_| self.replay.is_none() && self.editable());
         let offers_resume = resumable && self.replay.is_none();
@@ -18628,6 +18672,7 @@ impl Workbench {
                 transcript: transcript.into_any_element(),
                 minimap: minimap.map(IntoElement::into_any_element),
                 zoomed_in,
+                zoom_hud,
                 summary: summary_panel.map(IntoElement::into_any_element),
                 speakers: speakers_panel.map(IntoElement::into_any_element),
                 waiting,
@@ -19186,6 +19231,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 editing: false,
                 dpr: 1.0,
                 zoomed_at: Instant::now(),
+                zoom_hud_at: None,
+                zoom_hud_was_shown: false,
                 touched: Instant::now(),
                 generation: 0,
                 rebuilding: None,
@@ -22229,5 +22276,20 @@ mod tests {
         // A meeting named so on purpose keeps the name.
         assert_eq!(renamed_to("Budget", "未命名会议", "未命名会议"), Some("未命名会议".into()));
         assert_eq!(renamed_to("Budget", "Budget ", "未命名会议"), None);
+    }
+
+    #[test]
+    fn zoom_hud_auto_hides_after_hold_and_reappears_when_touched() {
+        use super::{zoom_hud_visible_at, ZOOM_HUD_HOLD};
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        assert!(!zoom_hud_visible_at(None, t0));
+        assert!(zoom_hud_visible_at(Some(t0), t0));
+        assert!(zoom_hud_visible_at(Some(t0), t0 + ZOOM_HUD_HOLD - Duration::from_millis(1)));
+        assert!(!zoom_hud_visible_at(Some(t0), t0 + ZOOM_HUD_HOLD));
+        assert!(!zoom_hud_visible_at(Some(t0), t0 + ZOOM_HUD_HOLD + Duration::from_secs(5)));
+        // Re-stamping after a new zoom/pan gesture restores visibility immediately.
+        let t1 = t0 + ZOOM_HUD_HOLD + Duration::from_secs(1);
+        assert!(zoom_hud_visible_at(Some(t1), t1));
     }
 }
