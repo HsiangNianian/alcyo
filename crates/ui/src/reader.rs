@@ -380,6 +380,87 @@ pub fn format_discuss_prefill(doc_page_1based: usize, region_text: &str) -> Stri
     format!("[p.{doc_page_1based}] 「{truncated}」 ")
 }
 
+/// Semantic mark cycle used by Paper Studio (`m` key): Highlight -> Key finding -> Focus -> Critique -> Clear.
+pub const SEMANTIC_MARKS: [&str; 4] = ["高亮", "星标", "圈出", "划掉"];
+
+/// Advance a region's semantic mark along `SEMANTIC_MARKS`, returning `None` to clear after the last tag.
+pub fn next_semantic_mark(current: &[String]) -> Option<&'static str> {
+    let idx = current.iter().find_map(|m| SEMANTIC_MARKS.iter().position(|s| s == m));
+    match idx {
+        None => Some(SEMANTIC_MARKS[0]),
+        Some(i) if i + 1 < SEMANTIC_MARKS.len() => Some(SEMANTIC_MARKS[i + 1]),
+        Some(_) => None,
+    }
+}
+
+/// Convert a paper's marked passages, clips, and `[p.N]` notes into deterministic, idempotent whiteboard ops
+/// targeting `target_graph`. Items whose text already appears on `target_graph` are skipped so repeat clicks
+/// never duplicate nodes.
+pub fn format_study_to_board_ops(
+    doc_name: &str,
+    boards: &[Graph],
+    doc_pages: &[usize],
+    notes: &[(usize, String)],
+    target_graph: &Graph,
+) -> String {
+    let items = extract_study_items(boards, doc_pages, notes);
+    if items.is_empty() {
+        return String::new();
+    }
+    let norm = |s: &str| {
+        s.chars()
+            .filter(|c| !c.is_whitespace() && !matches!(c, '「' | '」' | ',' | '，' | '.' | '。' | '!' | '！' | '?' | '？' | ':' | '：' | ';' | '；'))
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    let clean_label = |s: &str| -> String {
+        let joined = s.split_whitespace().collect::<Vec<_>>().join(" ").replace(['「', '」'], "");
+        if joined.chars().count() > 24 {
+            format!("{}…", joined.chars().take(23).collect::<String>())
+        } else {
+            joined
+        }
+    };
+    let topic_label = {
+        let base = clean_label(doc_name);
+        if base.is_empty() { "Paper notes".to_string() } else { base }
+    };
+    let topic_norm = norm(&topic_label);
+    let existing_topic = target_graph.nodes.iter().find(|n| n.kind == Kind::Topic && norm(&n.label) == topic_norm);
+    let existing_labels: HashSet<String> = target_graph.nodes.iter().map(|n| norm(&n.label)).collect();
+
+    let mut ops = Vec::new();
+    let mut item_ops = Vec::new();
+    let mut emitted_labels: HashSet<String> = HashSet::new();
+
+    for item in items {
+        let raw = item.text.trim();
+        if raw.is_empty() {
+            continue;
+        }
+        let body = format!("[p.{}] {}", item.doc_page + 1, clean_label(raw));
+        let key = norm(&body);
+        if key.is_empty() || existing_labels.contains(&key) || !emitted_labels.insert(key) {
+            continue;
+        }
+        item_ops.push(format!("L 「{topic_label}」 「{body}」"));
+        for mark in ["星标", "圈出", "划掉"] {
+            if item.badge.contains(mark) {
+                item_ops.push(format!("M 「{body}」 {mark}"));
+                break;
+            }
+        }
+    }
+    if item_ops.is_empty() {
+        return String::new();
+    }
+    if existing_topic.is_none() {
+        ops.push(format!("T 「{topic_label}」"));
+    }
+    ops.extend(item_ops);
+    ops.join("\n")
+}
+
 /// Format a clean Markdown citation blockquote for pasting into notes or papers.
 pub fn format_cited_quote(doc_name: &str, doc_page_1based: usize, excerpt: &str) -> String {
     let clean: String = excerpt.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -541,6 +622,7 @@ pub enum ReaderAction {
     CycleTint,
     ToggleCrop,
     ToggleMark,
+    CycleMarkTag,
     YankSelection,
     YankCitationQuote,
     PinSelection,
@@ -649,6 +731,7 @@ impl ReaderKeys {
             ("i", false) => ReaderAction::CycleTint,
             ("c", false) => ReaderAction::ToggleCrop,
             ("x", false) => ReaderAction::ToggleMark,
+            ("m", false) => ReaderAction::CycleMarkTag,
             ("y", false) => ReaderAction::YankSelection,
             ("q", false) => ReaderAction::YankCitationQuote,
             ("p", false) => ReaderAction::PinSelection,
@@ -1907,6 +1990,36 @@ mod tests {
         );
         let digest = format_reading_digest("Test", &[doc_page(1, vec![region_node("h1", "arXiv:2406.00001", None, [10, 10, 200, 20], None)])], &[0], &[], &BTreeSet::new());
         assert!(digest.contains("arXiv: `2406.00001`"));
+    }
+
+    #[test]
+    fn semantic_mark_cycle_and_study_to_board_ops_are_idempotent() {
+        let mut keys = ReaderKeys::default();
+        assert_eq!(keys.handle_key("m", false, false, false, false), Some(ReaderAction::CycleMarkTag));
+        assert_eq!(keys.handle_key("m", true, false, false, false), Some(ReaderAction::AlignPage(Align::Middle)));
+
+        assert_eq!(next_semantic_mark(&[]), Some("高亮"));
+        assert_eq!(next_semantic_mark(&["高亮".into()]), Some("星标"));
+        assert_eq!(next_semantic_mark(&["星标".into()]), Some("圈出"));
+        assert_eq!(next_semantic_mark(&["圈出".into()]), Some("划掉"));
+        assert_eq!(next_semantic_mark(&["划掉".into()]), None);
+
+        let mut p1 = doc_page(1, vec![
+            region_node("r1", "Key throughput result", None, [20, 20, 260, 24], None),
+        ]);
+        p1.nodes[0].marks.push("星标".into());
+        let boards = [p1];
+        let notes = vec![(1usize, "[p.1] Compare against dense".to_string())];
+        let mut target = Graph::default();
+        let ops = format_study_to_board_ops("Sparse MoE", &boards, &[0], &notes, &target);
+        assert!(ops.contains("T 「Sparse MoE」"), "{ops}");
+        assert!(ops.contains("L 「Sparse MoE」 「[p.1] Key throughput result」"), "{ops}");
+        assert!(ops.contains("M 「[p.1] Key throughput result」 星标"), "{ops}");
+        assert!(ops.contains("L 「Sparse MoE」 「[p.1] Compare against dense」"), "{ops}");
+
+        target.apply(&alcyo_board::graph::parse_ops(&ops));
+        let second = format_study_to_board_ops("Sparse MoE", &boards, &[0], &notes, &target);
+        assert!(second.is_empty(), "repeat synthesis must be idempotent, got: {second}");
     }
 
     #[test]

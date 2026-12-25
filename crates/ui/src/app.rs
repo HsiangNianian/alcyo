@@ -8298,6 +8298,32 @@ impl Workbench {
                 drop(ink);
                 cx.notify();
             }
+            crate::reader::ReaderAction::CycleMarkTag => {
+                if !self.editable() {
+                    return false;
+                }
+                let Some(sel_id) = self.ink.borrow().selected.clone() else { return false };
+                let Some(node_idx) = self.live.graph.nodes.iter().position(|n| n.id == sel_id && n.kind == alcyo_board::graph::Kind::Region) else { return false };
+                let next_mark = crate::reader::next_semantic_mark(&self.live.graph.nodes[node_idx].marks);
+                let mut graph = self.live.graph.clone();
+                if let Some(n) = graph.nodes.get_mut(node_idx) {
+                    n.marks.retain(|m| !crate::reader::SEMANTIC_MARKS.contains(&m.as_str()));
+                    if let Some(tag) = next_mark {
+                        n.marks.push(tag.to_string());
+                    }
+                }
+                self.next_batch += 1;
+                let mut ink = self.ink.borrow_mut();
+                ink.update(&graph, self.next_batch);
+                let memory = ink.board.snapshot();
+                drop(ink);
+                self.live.change_board(graph, memory);
+                self.notice = Some(match next_mark {
+                    Some(tag) => format!("{}: {tag}", t("reader-mark-updated")),
+                    None => t("reader-mark-cleared").into(),
+                });
+                cx.notify();
+            }
             crate::reader::ReaderAction::YankSelection => {
                 let selected_text = self.ink.borrow().selected.as_ref().and_then(|id| {
                     let n = self.live.graph.nodes.iter().find(|n| &n.id == id)?;
@@ -9378,6 +9404,40 @@ impl Workbench {
                         .flex()
                         .items_center()
                         .justify_end()
+                        .gap(px(6.))
+                        .when(editable, |d| {
+                            let synth_doc = doc_name.clone();
+                            let synth_pages = pages.clone();
+                            d.child(
+                                div()
+                                    .id("reader-send-to-board")
+                                    .cursor_pointer()
+                                    .px(px(8.))
+                                    .py(px(3.))
+                                    .rounded(px(3.))
+                                    .bg(rgb(pal().strong))
+                                    .text_meta()
+                                    .text_color(rgb(pal().on_strong))
+                                    .hover(|d| d.opacity(0.9))
+                                    .child(t("reader-send-to-board"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let notes = this.reader_page_notes();
+                                        let ops = crate::reader::format_study_to_board_ops(&synth_doc, &this.live.boards(), &synth_pages, &notes, &this.live.graph);
+                                        if !ops.is_empty() {
+                                            let mut graph = this.live.graph.clone();
+                                            graph.apply(&alcyo_board::graph::parse_ops(&ops));
+                                            this.next_batch += 1;
+                                            let mut ink = this.ink.borrow_mut();
+                                            ink.update(&graph, this.next_batch);
+                                            let memory = ink.board.snapshot();
+                                            drop(ink);
+                                            this.live.change_board(graph, memory);
+                                            this.notice = Some(t("reader-sent-to-board").into());
+                                            cx.notify();
+                                        }
+                                    })),
+                            )
+                        })
                         .child(
                             div()
                                 .id("reader-copy-digest")
@@ -11025,6 +11085,7 @@ impl Workbench {
                                 (t("reader-sc-tools"), "c / x / y"),
                                 (t("reader-sc-studio"), "p / e"),
                                 (t("reader-sc-bookmarks"), "b / B / q"),
+                                (t("reader-sc-semantic-mark"), "m"),
                             ].into_iter().map(|(label, keys)| line(label.to_string(), Some(keys.to_string())))),
                     )
                     .child(
