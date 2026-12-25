@@ -2001,3 +2001,5 @@ reader-margin-pattern = Margin paper
 reader-pattern-dots = Dots
 reader-pattern-ruled = Ruled
 reader-pattern-blank = Blank
+reader-layout-read = Read
+reader-layout-split = Split

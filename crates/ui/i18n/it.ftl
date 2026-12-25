@@ -2017,3 +2017,5 @@ reader-margin-pattern = Carta margini
 reader-pattern-dots = Puntinato
 reader-pattern-ruled = A righe
 reader-pattern-blank = Bianco
+reader-layout-read = Lettura
+reader-layout-split = Diviso

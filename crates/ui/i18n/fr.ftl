@@ -2020,3 +2020,5 @@ reader-margin-pattern = Papier des marges
 reader-pattern-dots = Points
 reader-pattern-ruled = Ligné
 reader-pattern-blank = Vierge
+reader-layout-read = Lecture
+reader-layout-split = Partagé

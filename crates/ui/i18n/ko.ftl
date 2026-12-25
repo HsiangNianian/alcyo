@@ -1804,3 +1804,5 @@ reader-margin-pattern = 여백 용지
 reader-pattern-dots = 모눈 점
 reader-pattern-ruled = 줄노트
 reader-pattern-blank = 무지
+reader-layout-read = 읽기
+reader-layout-split = 분할

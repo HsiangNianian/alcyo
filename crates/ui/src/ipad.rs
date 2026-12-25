@@ -23,6 +23,8 @@ const FADED: f32 = 0.3;
 pub(super) const TARGET: f32 = 44.0;
 /// The dock's height.
 pub(super) const DOCK_H: f32 = 60.0;
+/// Full-width docked editorial header height for iPad Paper Studio document mode.
+const STUDIO_TOPBAR_H: f32 = 46.0;
 /// The meeting's card at the top left.
 pub(super) const CARD_H: f32 = 52.0;
 /// The least room a notice along the top needs in the row of the bars; with less it goes under them.
@@ -850,6 +852,22 @@ impl Workbench {
     /// What floats over each side of the board on the iPad, for the board to fit between.
     pub(super) fn ipad_insets(&self, window: &Window) -> [f32; 4] {
         let f = Frame::of(window);
+        let in_studio = self.reader_doc_context().is_some()
+            && !matches!(self.panel, Panel::Library | Panel::Settings)
+            && self.replay.is_none()
+            && !matches!(f.mode, Mode::Compact { .. })
+            && self.open_import().is_none();
+        if in_studio {
+            let (rail_left, rail_right) = if self.reader.annotate_open { self.rail_room(&f) } else { (0.0, 0.0) };
+            let (panel_left, panel_right, _panel_bottom) = self.ipad_panel_room(&f);
+            let drawer_left = if self.reader.drawer_open { READER_DRAWER_W } else { 0.0 };
+            return [
+                drawer_left.max(rail_left).max(panel_left),
+                f.top() + STUDIO_TOPBAR_H,
+                panel_right.max(rail_right),
+                0.0,
+            ];
+        }
         match f.mode {
             Mode::Wide | Mode::Upright => {
                 // The rail, along a side, and the panel beside the board take their room from it.
@@ -1740,11 +1758,17 @@ impl Workbench {
         .size_full();
 
         let compact = matches!(f.mode, Mode::Compact { .. });
+        let studio_on = self.reader_doc_context().is_some() && !page_open && !replaying && !compact && self.open_import().is_none();
         // The meetings list, out, has the card's place at its head.
-        let meeting_card = ((!compact || page_open) && self.ipad.sidebar.is_none()).then(|| self.ipad_meeting_card(&f, cx));
+        let meeting_card = (!studio_on && (!compact || page_open) && self.ipad.sidebar.is_none()).then(|| self.ipad_meeting_card(&f, cx));
         let status = (!page_open && !replaying && !compact && self.open_import().is_none()).then(|| {
             if zoomed_in {
-                zoom_hud.then(|| (self.ipad_zoom_chip(&f, cx), self.ipad_top_slot(&f, ZOOM_CHIP_NEED, 32.0).0 + 32.0))
+                zoom_hud.then(|| {
+                    let top = if studio_on { f.top() + STUDIO_TOPBAR_H + 8.0 } else { self.ipad_top_slot(&f, ZOOM_CHIP_NEED, 32.0).0 };
+                    (self.ipad_zoom_chip(&f, studio_on, cx), top + 32.0)
+                })
+            } else if studio_on {
+                None
             } else {
                 self.ipad_status(&f, waiting, &not_drawn, cx)
             }
@@ -1753,9 +1777,9 @@ impl Workbench {
             Some((status, bottom)) => (Some(status), Some(bottom)),
             None => (None, None),
         };
-        let actions = (!page_open && !compact).then(|| self.ipad_actions(&f, cx));
-        let map_shown = minimap.is_some() && !page_open;
-        let rail_shown = !page_open && !replaying && !compact && self.editable();
+        let actions = (!studio_on && !page_open && !compact).then(|| self.ipad_actions(&f, cx));
+        let map_shown = !studio_on && minimap.is_some() && !page_open;
+        let rail_shown = !page_open && !replaying && !compact && self.editable() && (!studio_on || self.reader.annotate_open);
         if !rail_shown {
             self.ipad.rail.at = None;
         }
@@ -1777,7 +1801,7 @@ impl Workbench {
         let card = (!page_open).then(|| self.ipad_transcript(&f, transcript, summary, speakers, window, cx));
         // An import drawing as it goes takes the dock with its own replay bar (round 8).
         let replay_bar = self.import_bar(true, cx).or(replay_bar);
-        let dock = (!page_open).then(|| self.ipad_dock(&f, replay_bar, fading, window, cx));
+        let dock = (!studio_on && !page_open).then(|| self.ipad_dock(&f, replay_bar, fading, window, cx));
         let import_card = (!page_open).then(|| self.import_card(cx)).flatten();
         let import_pill = (!page_open && !compact).then(|| self.import_pill(cx)).flatten();
         let import_notice = (!page_open && !compact).then(|| self.import_notice(cx)).flatten();
@@ -1801,6 +1825,7 @@ impl Workbench {
         let notices_top = offers_top - 12.0;
 
         let reader_on = self.reader_doc_context().is_some() && !page_open && !replaying;
+        let studio_topbar = studio_on.then(|| self.ipad_studio_topbar(&f, listening, cx)).flatten();
         let reader_drawer = reader_on.then(|| self.reader_drawer(cx)).flatten();
         let reader_margins = reader_on.then(|| self.reader_margins_popover(cx)).flatten();
         div()
@@ -1845,20 +1870,26 @@ impl Workbench {
             .when_some((!page_open).then(|| self.ipad_edit_toast(f.dock_bottom() + DOCK_H + 14.0, (left_room, right_room), cx)).flatten(), |d, toast| d.child(toast))
             .when_some(status, |d, status| d.child(fade("ipad-fade-status", status)))
             .when_some(actions, |d, actions| d.child(fade("ipad-fade-actions", actions)))
+            .when_some(studio_topbar, |d, bar| d.child(bar))
             .when_some(reader_drawer, |d, drawer| {
+                let top = if studio_on { f.top() + STUDIO_TOPBAR_H } else { f.top() + 10.0 + CARD_H + 8.0 };
+                let bottom = if studio_on { 0.0 } else { f.dock_bottom() + DOCK_H + 14.0 };
+                let left = if studio_on { 0.0 } else { f.margin };
                 d.child(
                     div()
                         .absolute()
-                        .top(px(f.top() + 10.0 + CARD_H + 8.0))
-                        .bottom(px(f.dock_bottom() + DOCK_H + 14.0))
-                        .left(px(f.margin))
-                        .rounded(px(14.))
+                        .top(px(top))
+                        .bottom(px(bottom))
+                        .left(px(left))
+                        .when(!studio_on, |d| d.rounded(px(14.)))
                         .overflow_hidden()
                         .child(drawer),
                 )
             })
             .when_some(reader_margins, |d, pop| {
-                d.child(div().absolute().top(px(f.top() + 10.0 + CARD_H + 8.0)).right(px(f.margin)).child(pop))
+                let top = if studio_on { f.top() + STUDIO_TOPBAR_H + 8.0 } else { f.top() + 10.0 + CARD_H + 8.0 };
+                let right = if studio_on { 12.0 } else { f.margin };
+                d.child(div().absolute().top(px(top)).right(px(right)).child(pop))
             })
             .when_some(self.ipad_drop_ghost(), |d, ghost| d.child(ghost))
             .when_some(rail_pop, |d, pop| d.child(pop))
@@ -2224,10 +2255,14 @@ impl Workbench {
     }
 
     /// While zoomed in, the status pill gives way to how far, and how to come back.
-    fn ipad_zoom_chip(&self, f: &Frame, cx: &mut Context<Self>) -> gpui_kit::Div {
+    fn ipad_zoom_chip(&self, f: &Frame, studio_on: bool, cx: &mut Context<Self>) -> gpui_kit::Div {
         let k = self.ink.borrow().shown().k;
         let map_on = !self.form.saved.minimap_hidden;
-        let (top, left, right) = self.ipad_top_slot(f, ZOOM_CHIP_NEED, 32.0);
+        let (top, left, right) = if studio_on {
+            (f.top() + STUDIO_TOPBAR_H + 8.0, 12.0, 12.0)
+        } else {
+            self.ipad_top_slot(f, ZOOM_CHIP_NEED, 32.0)
+        };
         div().absolute().top(px(top)).left(px(left)).right(px(right)).flex().justify_center().child(arrive(
             "ipad-zoom-chip-in",
             glass(div(), false)
@@ -2246,24 +2281,26 @@ impl Workbench {
                 .child(icon("ipad/zoom").size(px(14.)))
                 .child(ta!("ipad-zoom-fit", percent = (k * 100.0).round() as i64))
                 .on_click(cx.listener(|this, _, _, cx| this.fit_board(cx)))
-                // The map comes and goes from here, while zoomed in.
-                .child(
-                    div()
-                        .id("ipad-map-toggle")
-                        .ml(px(4.))
-                        .mr(px(-8.))
-                        .size(px(28.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .when(map_on, |d| d.bg(soft(1.5)).text_color(rgb(pal().text)))
-                        .child(icon("map").size(px(13.)))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.toggle_map(cx);
-                        })),
-                ),
+                // The map comes and goes from here, while zoomed in (hidden in Paper Studio).
+                .when(!studio_on, |d| {
+                    d.child(
+                        div()
+                            .id("ipad-map-toggle")
+                            .ml(px(4.))
+                            .mr(px(-8.))
+                            .size(px(28.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .when(map_on, |d| d.bg(soft(1.5)).text_color(rgb(pal().text)))
+                            .child(icon("map").size(px(13.)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_map(cx);
+                            })),
+                    )
+                }),
             0.,
             -8.,
             0.,
@@ -2531,6 +2568,185 @@ impl Workbench {
         });
         let bottom = top + 32.0 + if details_open { 8.0 + TIDIED_DETAILS_H } else { 0.0 };
         Some((div().absolute().top(px(top)).left(px(left)).right(px(right)).flex().flex_col().items_center().gap(px(8.)).child(pill).children(details), bottom))
+    }
+
+    /// Sleek, full-width docked editorial header for Paper Studio document mode on iPad.
+    fn ipad_studio_topbar(&self, f: &Frame, listening: bool, cx: &mut Context<Self>) -> Option<gpui_kit::Stateful<gpui_kit::Div>> {
+        let (_doc, doc_name, pages, pos) = self.reader_doc_context()?;
+        let p = pal();
+        let m = crate::reader::PaperMargins {
+            left: self.form.saved.paper_margin_left,
+            right: self.form.saved.paper_margin_right,
+        }
+        .clamped();
+        let is_read = m.matches(0.15, 0.25);
+        let is_split = m.matches(0.0, 0.75);
+        let icon_btn = |id: &'static str, name: &str, on: bool| {
+            div()
+                .id(id)
+                .flex_none()
+                .size(px(32.))
+                .rounded(px(7.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .map(|d| {
+                    if on {
+                        d.bg(rgb(p.accent)).text_color(rgb(0xffffff))
+                    } else {
+                        d.text_color(rgb(p.text)).hover(|d| d.bg(soft(1.)))
+                    }
+                })
+                .child(icon(&format!("ipad/{name}")).size(px(18.)))
+        };
+        let seg_btn = |id: &'static str, label: &'static str, on: bool| {
+            div()
+                .id(id)
+                .flex_none()
+                .h(px(26.))
+                .px(px(10.))
+                .rounded(px(6.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .whitespace_nowrap()
+                .map(|d| {
+                    if on {
+                        d.bg(rgb(p.paper)).text_color(rgb(p.text)).font_weight(FontWeight::SEMIBOLD)
+                    } else {
+                        d.text_color(rgb(p.muted)).hover(|d| d.text_color(rgb(p.text)))
+                    }
+                })
+                .child(label)
+        };
+        let prev_page = (pos > 0).then(|| pages[pos - 1]);
+        let next_page = pages.get(pos + 1).copied();
+        let page_count = pages.len();
+        Some(
+            div()
+                .id("ipad-studio-topbar")
+                .occlude()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(f.top() + STUDIO_TOPBAR_H))
+                .pt(px(f.top()))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(8.))
+                .bg(rgb(p.surface))
+                .border_b_1()
+                .border_color(rgb(p.line))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .min_w_0()
+                        .flex_1()
+                        .child(icon_btn("studio-back", "chevron-left", self.ipad.sidebar.is_some()).on_click(cx.listener(|this, _, _, cx| {
+                            this.ipad_toggle_sidebar();
+                            cx.notify();
+                        })))
+                        .child(icon_btn("studio-drawer", "sidebar", self.reader.drawer_open).on_click(cx.listener(|this, _, _, cx| {
+                            this.reader.drawer_open = !this.reader.drawer_open;
+                            cx.notify();
+                        })))
+                        .child(div().max_w(px(170.)).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(p.text)).ml(px(4.)).child(doc_name))
+                        .child(rule().mx(px(4.)))
+                        .child(
+                            div()
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .gap(px(2.))
+                                .child(
+                                    icon_btn("studio-prev-page", "chevron-left", false)
+                                        .when(prev_page.is_none(), |d| d.opacity(0.3))
+                                        .when_some(prev_page, |d, nb| d.on_click(cx.listener(move |this, _, _, cx| this.reader_jump_to(nb, None, false, cx)))),
+                                )
+                                .child(div().px(px(4.)).font_family(theme::MONO).text_size(px(12.)).text_color(rgb(p.muted)).whitespace_nowrap().child(format!("{} / {page_count}", pos + 1)))
+                                .child(
+                                    icon_btn("studio-next-page", "chevron-right", false)
+                                        .when(next_page.is_none(), |d| d.opacity(0.3))
+                                        .when_some(next_page, |d, nb| d.on_click(cx.listener(move |this, _, _, cx| this.reader_jump_to(nb, None, false, cx)))),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .h(px(30.))
+                                .p(px(2.))
+                                .rounded(px(8.))
+                                .flex()
+                                .items_center()
+                                .bg(soft(0.75))
+                                .child(seg_btn("studio-mode-read", t("reader-layout-read"), is_read).on_click(cx.listener(|this, _, _, cx| this.set_paper_margins(0.15, 0.25, cx))))
+                                .child(seg_btn("studio-mode-split", t("reader-layout-split"), is_split).on_click(cx.listener(|this, _, _, cx| this.set_paper_margins(0.0, 0.75, cx)))),
+                        )
+                        .child(
+                            div()
+                                .id("studio-listen")
+                                .flex_none()
+                                .size(px(32.))
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .map(|d| if listening { d.bg(rgb(p.recording)).text_color(rgb(0xffffff)) } else { d.bg(soft(0.85)).text_color(rgb(p.text)).hover(|d| d.bg(soft(1.2))) })
+                                .child(icon("ipad/mic").size(px(16.)))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if this.ipad_sound_intro_first() {
+                                        cx.notify();
+                                    } else {
+                                        this.toggle_mic();
+                                        cx.notify();
+                                    }
+                                })),
+                        )
+                        .when(self.reader.annotate_open && self.editable(), |d| {
+                            d.child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(2.))
+                                    .child(icon_btn("studio-undo", "undo", false).when(!self.live.can_undo(), |d| d.opacity(0.3)).when(self.live.can_undo(), |d| d.on_click(cx.listener(|this, _, _, cx| this.step(false, cx)))))
+                                    .child(icon_btn("studio-redo", "redo", false).when(!self.live.can_redo(), |d| d.opacity(0.3)).when(self.live.can_redo(), |d| d.on_click(cx.listener(|this, _, _, cx| this.step(true, cx))))),
+                            )
+                        }),
+                )
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .child(icon_btn("studio-annotate", "pen", self.reader.annotate_open).on_click(cx.listener(|this, _, _, cx| {
+                            this.reader.annotate_open = !this.reader.annotate_open;
+                            cx.notify();
+                        })))
+                        .child(icon_btn("studio-margins", "sliders", self.reader.margins_open).on_click(cx.listener(|this, _, _, cx| {
+                            this.reader.margins_open = !this.reader.margins_open;
+                            cx.notify();
+                        })))
+                        .child(icon_btn("studio-export", "save", matches!(self.panel, Panel::Export | Panel::Diagnostics)).on_click(cx.listener(|this, _, _, cx| this.toggle_panel(Panel::Export, cx))))
+                        .child(rule().mx(px(2.)))
+                        .child(icon_btn("studio-transcript", "transcript", self.side_shown()).on_click(cx.listener(|this, _, _, cx| this.toggle_side(cx)))),
+                ),
+        )
     }
 
     /// What is done with the whole meeting, at the top right: replay, share live, export, and the transcript.

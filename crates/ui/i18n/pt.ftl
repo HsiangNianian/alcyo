@@ -2016,3 +2016,5 @@ reader-margin-pattern = Papel da margem
 reader-pattern-dots = Pontilhado
 reader-pattern-ruled = Pautado
 reader-pattern-blank = Em branco
+reader-layout-read = Ler
+reader-layout-split = Dividir

@@ -1804,3 +1804,5 @@ reader-margin-pattern = 余白の罫線
 reader-pattern-dots = ドット
 reader-pattern-ruled = 横罫
 reader-pattern-blank = 無地
+reader-layout-read = 閲覧
+reader-layout-split = 分割

@@ -2061,3 +2061,5 @@ reader-margin-pattern = Фон полей
 reader-pattern-dots = Точки
 reader-pattern-ruled = Линейка
 reader-pattern-blank = Чистый
+reader-layout-read = Чтение
+reader-layout-split = Экран 2

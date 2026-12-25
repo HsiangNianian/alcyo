@@ -1808,3 +1808,5 @@ reader-margin-pattern = 留白紙紋
 reader-pattern-dots = 點陣
 reader-pattern-ruled = 橫線
 reader-pattern-blank = 空白
+reader-layout-read = 閱讀
+reader-layout-split = 分欄

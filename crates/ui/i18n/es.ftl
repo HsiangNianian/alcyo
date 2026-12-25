@@ -2020,3 +2020,5 @@ reader-margin-pattern = Papel del margen
 reader-pattern-dots = Puntos
 reader-pattern-ruled = Rayado
 reader-pattern-blank = En blanco
+reader-layout-read = Leer
+reader-layout-split = Dividir

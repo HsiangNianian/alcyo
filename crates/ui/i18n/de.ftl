@@ -2013,3 +2013,5 @@ reader-margin-pattern = Randpapier
 reader-pattern-dots = Punkte
 reader-pattern-ruled = Liniert
 reader-pattern-blank = Blanko
+reader-layout-read = Lesen
+reader-layout-split = Teilen
