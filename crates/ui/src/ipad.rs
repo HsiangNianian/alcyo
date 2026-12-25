@@ -855,9 +855,10 @@ impl Workbench {
                 // The rail, along a side, and the panel beside the board take their room from it.
                 let (rail_left, rail_right) = self.rail_room(&f);
                 let (panel_left, panel_right, panel_bottom) = self.ipad_panel_room(&f);
+                let drawer_left = if self.reader.drawer_open && self.reader_doc_context().is_some() { f.margin + READER_DRAWER_W } else { 0.0 };
                 let dock_h = if f.mode == Mode::Upright { 64.0 } else { DOCK_H };
                 [
-                    f.margin.max(rail_left).max(panel_left) + BOARD_MARGIN,
+                    f.margin.max(rail_left).max(panel_left).max(drawer_left) + BOARD_MARGIN,
                     f.top() + 10.0 + CARD_H + BOARD_MARGIN,
                     f.margin.max(rail_right).max(panel_right) + BOARD_MARGIN,
                     (f.dock_bottom() + dock_h).max(panel_bottom) + BOARD_MARGIN,
@@ -958,19 +959,24 @@ impl Workbench {
 
     /// The bars along the top (the meeting's card, the model chip, the actions), which only a floating rail or the
     /// map can reach.
-    pub(super) fn ipad_bars(f: &Frame) -> Vec<rail::Rect> {
+    pub(super) fn ipad_bars_for(f: &Frame, reader_on: bool) -> Vec<rail::Rect> {
         let r = rail::Rect::new;
-        let actions = Self::ipad_actions_w(f);
+        let actions = Self::ipad_actions_w_for(f, reader_on);
         vec![r(f.top_left, f.top() + 10.0, 320.0, CARD_H), r(f.w / 2.0 - 120.0, f.top() + 14.0, 240.0, 40.0), r(f.w - f.margin - actions, f.top() + 10.0, actions, CARD_H)]
     }
 
     /// How wide the actions at the top right are (`ipad_actions`): its buttons, and the hairline before the
     /// transcript's where that is there. The transcript panel starts as wide, under it (TestFlight 0.36.1, item 6).
     pub(super) fn ipad_actions_w(f: &Frame) -> f32 {
+        Self::ipad_actions_w_for(f, false)
+    }
+
+    pub(super) fn ipad_actions_w_for(f: &Frame, reader_on: bool) -> f32 {
         let side = matches!(f.mode, Mode::Wide | Mode::Upright);
-        // Replay, share, present, (float, on the iPad), export; then the transcript's, after a hairline.
-        let buttons = 4 + usize::from(cfg!(target_os = "ios")) + usize::from(side);
-        panels::actions_w(buttons, usize::from(side))
+        // Replay, share, present, (float, on the iPad), export; (reader drawer + margins when viewing a doc); then the transcript's, after a hairline.
+        let reader_btns = if reader_on { 2 } else { 0 };
+        let buttons = 4 + usize::from(cfg!(target_os = "ios")) + reader_btns + usize::from(side);
+        panels::actions_w(buttons, usize::from(side) + usize::from(reader_on))
     }
 
     /// The screen as the transcript panel and the map see it: the dock as laid out, centred, the bars, the rail as
@@ -980,7 +986,8 @@ impl Workbench {
         let dock_w = self.ipad.rail.dock_w.get().max(200.0);
         let dock = rail::Rect::new((f.w - dock_w) / 2.0, f.h - f.dock_bottom() - dock_h, dock_w, dock_h);
         let rail_at = self.ipad.rail.at.as_ref().filter(|_| rail_shown).map(|(p, puck, _)| if self.ipad.pens.minimised { (puck.rect, true) } else { (p.rect, p.vertical) });
-        panels::Stage { w: f.w, h: f.h, top: f.top() + 10.0 + CARD_H + 6.0, dock, bars: Self::ipad_bars(f), rail: rail_at, map_shown, folded: !self.side_shown(), sheet_w: Self::ipad_actions_w(f), edge: f.margin }
+        let reader_on = self.reader_doc_context().is_some();
+        panels::Stage { w: f.w, h: f.h, top: f.top() + 10.0 + CARD_H + 6.0, dock, bars: Self::ipad_bars_for(f, reader_on), rail: rail_at, map_shown, folded: !self.side_shown(), sheet_w: Self::ipad_actions_w(f), edge: f.margin }
     }
 
     /// Settle the panel and the map for this frame: the layout this orientation and width keep (read when either
@@ -1793,6 +1800,9 @@ impl Workbench {
         // The notices place themselves 12 pt down, or under the offers when there are some.
         let notices_top = offers_top - 12.0;
 
+        let reader_on = self.reader_doc_context().is_some() && !page_open && !replaying;
+        let reader_drawer = reader_on.then(|| self.reader_drawer(cx)).flatten();
+        let reader_margins = reader_on.then(|| self.reader_margins_popover(cx)).flatten();
         div()
             .id("workbench")
             .track_focus(&self.focus)
@@ -1835,6 +1845,21 @@ impl Workbench {
             .when_some((!page_open).then(|| self.ipad_edit_toast(f.dock_bottom() + DOCK_H + 14.0, (left_room, right_room), cx)).flatten(), |d, toast| d.child(toast))
             .when_some(status, |d, status| d.child(fade("ipad-fade-status", status)))
             .when_some(actions, |d, actions| d.child(fade("ipad-fade-actions", actions)))
+            .when_some(reader_drawer, |d, drawer| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(f.top() + 10.0 + CARD_H + 8.0))
+                        .bottom(px(f.dock_bottom() + DOCK_H + 14.0))
+                        .left(px(f.margin))
+                        .rounded(px(14.))
+                        .overflow_hidden()
+                        .child(drawer),
+                )
+            })
+            .when_some(reader_margins, |d, pop| {
+                d.child(div().absolute().top(px(f.top() + 10.0 + CARD_H + 8.0)).right(px(f.margin)).child(pop))
+            })
             .when_some(self.ipad_drop_ghost(), |d, ghost| d.child(ghost))
             .when_some(rail_pop, |d, pop| d.child(pop))
             .when_some(moving_rail, |d, rail| d.child(div().absolute().inset_0().child(rail)))
@@ -2366,7 +2391,8 @@ impl Workbench {
         let compact = matches!(f.mode, Mode::Compact { .. });
         let page_open = matches!(self.panel, Panel::Library | Panel::Settings);
         let card_right = if self.ipad.sidebar.is_some() { Some(f.top_left + SIDEBAR_PANEL_W) } else { (!compact).then(|| f.top_left + self.ipad.card_w.get()) };
-        let actions_left = (!compact && !page_open).then(|| f.w - f.margin - Self::ipad_actions_w(f));
+        let reader_on = self.reader_doc_context().is_some();
+        let actions_left = (!compact && !page_open).then(|| f.w - f.margin - Self::ipad_actions_w_for(f, reader_on));
         // On the dock's line; on the board as seen when only that fits in the row of the bars.
         let on_dock = panels::top_row(f.w, band, self.ipad_centre(f), card_right, actions_left, need);
         let seen = panels::top_row(f.w, band, self.ipad_seen_centre(f), card_right, actions_left, need);
@@ -2540,6 +2566,17 @@ impl Workbench {
             // The board over other apps, in the system's floating window.
             .when(cfg!(target_os = "ios"), |d| d.child(round_button("ipad-float", "pip", self.floating()).on_click(cx.listener(|this, _, _, cx| this.float_pressed(cx)))))
             .child(round_button("ipad-export", "save", matches!(self.panel, Panel::Export | Panel::Diagnostics)).on_click(cx.listener(|this, _, _, cx| this.toggle_panel(Panel::Export, cx))))
+            .when(self.reader_doc_context().is_some(), |d| {
+                d.child(rule().mx(px(4.)))
+                    .child(round_button("ipad-reader-drawer", "sidebar", self.reader.drawer_open).on_click(cx.listener(|this, _, _, cx| {
+                        this.reader.drawer_open = !this.reader.drawer_open;
+                        cx.notify();
+                    })))
+                    .child(round_button("ipad-reader-margins", "sliders", self.reader.margins_open).on_click(cx.listener(|this, _, _, cx| {
+                        this.reader.margins_open = !this.reader.margins_open;
+                        cx.notify();
+                    })))
+            })
             .when(matches!(f.mode, Mode::Wide | Mode::Upright), |d| {
                 d.child(rule().mx(px(4.)))
                     .child(round_button("ipad-transcript", "transcript", false).when(self.side_shown(), |d| d.bg(soft(1.2))).on_click(cx.listener(|this, _, _, cx| this.toggle_side(cx))))

@@ -298,7 +298,7 @@ impl Workbench {
         if let Some(map) = self.ipad_map_place(f).filter(|_| map_shown) {
             zones.push(Zone { rect: map, floor: map.y > f.h / 2.0 });
         }
-        rail::Screen { w: f.w, h: f.h, top, zones, bars: Self::ipad_bars(f) }
+        rail::Screen { w: f.w, h: f.h, top, zones, bars: Self::ipad_bars_for(f, self.reader_doc_context().is_some()) }
     }
 
     /// How many tools the rail has now: crop joins them on an imported page.

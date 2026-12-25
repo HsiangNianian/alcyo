@@ -994,6 +994,8 @@ struct Ink {
     reader_highlights_next: Vec<(bool, [f32; 4])>,
     /// Paper reading tint (`i`: Normal / Sepia / Dim) painted over document pages.
     reader_tint: crate::reader::PaperTint,
+    /// User-customizable writable study margins flanking imported document pages.
+    paper_margins: crate::reader::PaperMargins,
     /// What the layout check wants the model to hear next time.
     hints: Option<String>,
     /// The content's extent, which the automatic view fits.
@@ -1828,8 +1830,14 @@ impl Ink {
     /// A press with a tool in hand starts its stroke: a mark, a crop, a circle. True when it did, so the
     /// board stays put. Shared by the mouse and, on the iPad, a finger.
     fn tool_down(&mut self, at: Point<Pixels>) -> bool {
-        let start = self.on_board(at);
+        let mut start = self.on_board(at);
         if self.marking {
+            if let Some(sheet) = self.studio_sheet() {
+                if !crate::reader::sheet_contains_with_slop(start, &sheet, 24.0) {
+                    return false;
+                }
+                start = crate::reader::clamp_point_to_sheet(start, &sheet);
+            }
             self.scribble = Some(vec![start]);
             self.scribble_clock = (Instant::now(), epoch_ms());
             self.scribble_times = vec![0.0];
@@ -1857,9 +1865,13 @@ impl Ink {
 
     /// The stroke a tool started goes on to `at`. True when there was one.
     fn tool_drag(&mut self, at: Point<Pixels>) -> bool {
-        let at = self.on_board(at);
+        let mut at = self.on_board(at);
         let k = self.shown().k;
+        let studio = self.studio_sheet();
         if let Some(line) = self.scribble.as_mut() {
+            if let Some(sheet) = studio {
+                at = crate::reader::clamp_point_to_sheet(at, &sheet);
+            }
             // Straightened by a hold: from where it began to the pen, wherever the pen goes now.
             if self.snapped {
                 line.truncate(1);
@@ -1894,6 +1906,7 @@ impl Ink {
         self.glide = None;
         self.touched = Instant::now();
         self.touch_zoom_hud();
+        self.clamp_if_studio();
     }
 
     /// A thrown board coasts on, slowing as a list in iPadOS does. True while it still moves.
@@ -2151,9 +2164,36 @@ impl Ink {
         self.shown().k > self.fit().k * 1.08
     }
 
-    /// Fit everything: never above actual size, so a small board is not blown up.
+    /// Bounded fixed-layout reading & annotation sheet when viewing an imported document page.
+    fn studio_sheet(&self) -> Option<crate::reader::StudioSheet> {
+        let primary = self.graph.as_ref().and_then(Graph::underlay)?;
+        self.page.as_ref()?;
+        let companion = self.page_next.as_ref().filter(|_| self.reader_dual_offset.is_some()).map(|(_, _, nw, nh)| (*nw as f64, *nh as f64));
+        let extent = (self.extent.x1 > self.extent.x0 && self.extent.y1 > self.extent.y0)
+            .then_some([self.extent.x0 as f32, self.extent.y0 as f32, self.extent.x1 as f32, self.extent.y1 as f32]);
+        Some(crate::reader::StudioSheet::new(primary, companion, self.paper_margins, extent))
+    }
+
+    /// Keep the active camera bounded inside the fixed-layout studio sheet when viewing a document page.
+    fn clamp_if_studio(&mut self) {
+        let Some(sheet) = self.studio_sheet() else { return };
+        let Some(v) = self.view else { return };
+        let size = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
+        if size.0 <= 1.0 || size.1 <= 1.0 {
+            return;
+        }
+        let rv = crate::reader::clamp_fixed_view(crate::reader::ReaderView { k: v.k, x: v.x, y: v.y }, size, self.insets, self.clear_of, &sheet);
+        self.view = Some(View { k: rv.k, x: rv.x, y: rv.y });
+    }
+
+    /// Fit everything: on an imported document page, fits the fixed-layout sheet (with left/right study margins).
     fn fit(&self) -> View {
-        fit_view((f32::from(self.canvas.size.width), f32::from(self.canvas.size.height)), self.insets, &self.extent, self.clear_of)
+        let size = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
+        if let Some(sheet) = self.studio_sheet() {
+            let rv = crate::reader::fixed_fit_view(size, self.insets, self.clear_of, &sheet, crate::reader::FitMode::FitPage);
+            return View { k: rv.k, x: rv.x, y: rv.y };
+        }
+        fit_view(size, self.insets, &self.extent, self.clear_of)
     }
 
     /// The controls float somewhere new: unless the user chose the view, fit the board between them (and clear of
@@ -2170,6 +2210,8 @@ impl Ink {
             if !self.reading && !reading_long {
                 self.glide = (!self.instant).then(|| (here, Instant::now()));
                 self.view = None;
+            } else {
+                self.clamp_if_studio();
             }
         }
     }
@@ -2351,6 +2393,7 @@ impl Ink {
         self.zoomed_at = Instant::now();
         self.touched = Instant::now();
         self.touch_zoom_hud();
+        self.clamp_if_studio();
     }
 
     /// Whether the view was moved off the board's ink, so there is something to go back to: none on a board
@@ -2533,6 +2576,7 @@ impl Ink {
         self.zoomed_at = Instant::now();
         self.touched = Instant::now();
         self.touch_zoom_hud();
+        self.clamp_if_studio();
     }
 
     /// Render finished ink at the sharpness this view needs, off the UI thread. Until it arrives
@@ -8020,6 +8064,30 @@ impl Workbench {
             .map(|nb| self.reader.hits_on_board(nb).into_iter().map(|(_, a, r)| (a, *r)).collect())
             .unwrap_or_default();
         ink.reader_tint = self.reader.tint;
+        ink.paper_margins = crate::reader::PaperMargins {
+            left: self.form.saved.paper_margin_left,
+            right: self.form.saved.paper_margin_right,
+        }
+        .clamped();
+    }
+
+    /// Persist and apply customizable left/right writable study margins for Paper Studio pages.
+    fn set_paper_margins(&mut self, left: f32, right: f32, cx: &mut Context<Self>) {
+        let m = crate::reader::PaperMargins { left, right }.clamped();
+        self.form.saved.paper_margin_left = m.left;
+        self.form.saved.paper_margin_right = m.right;
+        if let Err(e) = self.form.saved.save() {
+            self.form.note = Some(format!("{e:#}"));
+        }
+        {
+            let mut ink = self.ink.borrow_mut();
+            ink.paper_margins = m;
+            ink.glide_from_here();
+            ink.view = None;
+            ink.reading = false;
+        }
+        self.reader_apply_fit_internal();
+        cx.notify();
     }
 
     /// Snapshot current view for `JumpStack`.
@@ -8069,7 +8137,11 @@ impl Workbench {
         if size.0 <= 1.0 || size.1 <= 1.0 {
             return;
         }
-        let rv = crate::reader::reader_fit_view(size, ink.insets, primary, companion, self.reader.mode);
+        let rv = if let Some(sheet) = ink.studio_sheet() {
+            crate::reader::fixed_fit_view(size, ink.insets, ink.clear_of, &sheet, self.reader.mode)
+        } else {
+            crate::reader::reader_fit_view(size, ink.insets, primary, companion, self.reader.mode)
+        };
         ink.glide_from_here();
         ink.view = Some(View { k: rv.k, x: rv.x, y: rv.y });
         ink.reading = true;
@@ -8475,6 +8547,11 @@ impl Workbench {
                 cx.notify();
             }
             crate::reader::ReaderAction::Escape => {
+                if self.reader.margins_open {
+                    self.reader.margins_open = false;
+                    cx.notify();
+                    return true;
+                }
                 if self.reader.cite_open {
                     self.reader.cite_open = false;
                     cx.notify();
@@ -8655,6 +8732,18 @@ impl Workbench {
                     this.sync_reader_overlays();
                     cx.notify();
                 })))
+                .child({
+                    let m = crate::reader::PaperMargins {
+                        left: self.form.saved.paper_margin_left,
+                        right: self.form.saved.paper_margin_right,
+                    }
+                    .clamped();
+                    let label = format!("{} {}·{}%", t("reader-margins"), (m.left * 100.0).round() as i32, (m.right * 100.0).round() as i32);
+                    pill_btn("reader-margins-toggle", label, self.reader.margins_open).on_click(cx.listener(|this, _, _, cx| {
+                        this.reader.margins_open = !this.reader.margins_open;
+                        cx.notify();
+                    }))
+                })
                 .child(Separator::vertical().h(px(14.)))
                 .child(pill_btn("reader-search-btn", "/".into(), !self.reader.query.is_empty()).on_click(cx.listener(|this, _, window, cx| this.reader_open_cmd(crate::reader::CmdMode::Search, window, cx))))
                 .when_some(hit_label, |d, lbl| {
@@ -8736,6 +8825,187 @@ impl Workbench {
                 .into_any_element()
         };
         Some(bar)
+    }
+
+    /// Compact popover to customize left & right writable study margins and quick reading options.
+    fn reader_margins_popover(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        if !self.reader.margins_open || self.replay.is_some() {
+            return None;
+        }
+        let (_doc, _name, _pages, pos) = self.reader_doc_context()?;
+        let m = crate::reader::PaperMargins {
+            left: self.form.saved.paper_margin_left,
+            right: self.form.saved.paper_margin_right,
+        }
+        .clamped();
+        let cur_mode = self.reader.mode;
+        let cur_tint = self.reader.tint;
+        let starred = self.reader.is_bookmarked(pos);
+        let step_btn = |id: &'static str, sym: &'static str| {
+            div()
+                .id(id)
+                .cursor_pointer()
+                .size(px(26.))
+                .rounded(px(4.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgb(pal().paper))
+                .border_1()
+                .border_color(rgb(pal().line))
+                .text_ui()
+                .text_color(rgb(pal().text))
+                .hover(|d| d.bg(rgb(pal().hover)))
+                .child(sym)
+        };
+        let chip = |id: &'static str, label: String, on: bool| {
+            div()
+                .id(id)
+                .cursor_pointer()
+                .h(px(26.))
+                .px(px(8.))
+                .rounded(px(4.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_meta()
+                .whitespace_nowrap()
+                .map(|d| {
+                    if on {
+                        d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong))
+                    } else {
+                        d.bg(rgb(pal().paper)).border_1().border_color(rgb(pal().line)).text_color(rgb(pal().muted)).hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                    }
+                })
+                .child(label)
+        };
+        Some(
+            div()
+                .id("reader-margins-popover")
+                .occlude()
+                .w(px(276.))
+                .p(px(12.))
+                .flex()
+                .flex_col()
+                .gap(px(10.))
+                .bg(rgb(pal().surface))
+                .border_1()
+                .border_color(rgb(pal().line))
+                .rounded(px(8.))
+                .shadow(theme::shadow(theme::Lift::Float))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_ui().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(pal().text)).child(t("reader-margins-title")))
+                        .child(
+                            div()
+                                .id("reader-margins-close")
+                                .cursor_pointer()
+                                .size(px(22.))
+                                .rounded(px(4.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_color(rgb(pal().muted))
+                                .hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                                .child(icon("x").size(px(12.)))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.reader.margins_open = false;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(6.))
+                        .children(crate::reader::MARGIN_PRESETS.iter().enumerate().map(|(i, &(key, l, r))| {
+                            let active = m.matches(l, r);
+                            chip(
+                                match i {
+                                    0 => "reader-preset-none",
+                                    1 => "reader-preset-balanced",
+                                    2 => "reader-preset-study",
+                                    _ => "reader-preset-wide",
+                                },
+                                t(key).into(),
+                                active,
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| this.set_paper_margins(l, r, cx)))
+                        })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_small().text_color(rgb(pal().muted)).child(t("reader-margin-left")))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(step_btn("reader-left-minus", "−").on_click(cx.listener(|this, _, _, cx| {
+                                    let l = this.form.saved.paper_margin_left - crate::reader::PAPER_MARGIN_STEP;
+                                    let r = this.form.saved.paper_margin_right;
+                                    this.set_paper_margins(l, r, cx);
+                                })))
+                                .child(div().w(px(42.)).flex().justify_center().font_family(theme::MONO).text_small().text_color(rgb(pal().text)).child(format!("{}%", (m.left * 100.0).round() as i32)))
+                                .child(step_btn("reader-left-plus", "+").on_click(cx.listener(|this, _, _, cx| {
+                                    let l = this.form.saved.paper_margin_left + crate::reader::PAPER_MARGIN_STEP;
+                                    let r = this.form.saved.paper_margin_right;
+                                    this.set_paper_margins(l, r, cx);
+                                }))),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_small().text_color(rgb(pal().muted)).child(t("reader-margin-right")))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(step_btn("reader-right-minus", "−").on_click(cx.listener(|this, _, _, cx| {
+                                    let l = this.form.saved.paper_margin_left;
+                                    let r = this.form.saved.paper_margin_right - crate::reader::PAPER_MARGIN_STEP;
+                                    this.set_paper_margins(l, r, cx);
+                                })))
+                                .child(div().w(px(42.)).flex().justify_center().font_family(theme::MONO).text_small().text_color(rgb(pal().text)).child(format!("{}%", (m.right * 100.0).round() as i32)))
+                                .child(step_btn("reader-right-plus", "+").on_click(cx.listener(|this, _, _, cx| {
+                                    let l = this.form.saved.paper_margin_left;
+                                    let r = this.form.saved.paper_margin_right + crate::reader::PAPER_MARGIN_STEP;
+                                    this.set_paper_margins(l, r, cx);
+                                }))),
+                        ),
+                )
+                .child(Separator::horizontal().w_full())
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(chip("reader-pop-fit-page", t("reader-fit-page").into(), cur_mode == crate::reader::FitMode::FitPage).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::FitPage, cx))))
+                        .child(chip("reader-pop-fit-width", t("reader-fit-width").into(), cur_mode == crate::reader::FitMode::FitWidth).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::FitWidth, cx))))
+                        .child(chip("reader-pop-tint", t(cur_tint.i18n_key()).into(), cur_tint != crate::reader::PaperTint::Normal).on_click(cx.listener(|this, _, _, cx| {
+                            this.reader.tint = this.reader.tint.next();
+                            this.sync_reader_overlays();
+                            cx.notify();
+                        })))
+                        .child(chip("reader-pop-bookmark", if starred { "★" } else { "☆" }.into(), starred).on_click(cx.listener(move |this, _, _, cx| {
+                            let added = this.reader.toggle_bookmark(pos);
+                            this.notice = Some(t(if added { "reader-bookmarked" } else { "reader-unbookmarked" }).into());
+                            cx.notify();
+                        }))),
+                )
+                .into_any_element(),
+        )
     }
 
     /// Collect live `[p.N]` side-linked notes attached to this meeting.
@@ -14954,6 +15224,7 @@ impl Workbench {
                     b.glide = None;
                     b.touched = Instant::now();
                     b.touch_zoom_hud();
+                    b.clamp_if_studio();
                     cx.notify();
                     return;
                 }
@@ -14985,6 +15256,7 @@ impl Workbench {
                                 b.glide = None;
                                 b.touched = Instant::now();
                                 b.touch_zoom_hud();
+                                b.clamp_if_studio();
                             }
                         }
                         gpui_kit::TouchPhase::Ended | gpui_kit::TouchPhase::Cancelled => b.fingers.end(),
@@ -15082,6 +15354,7 @@ impl Workbench {
                     b.zoomed_at = Instant::now();
                     b.touched = Instant::now();
                     b.touch_zoom_hud();
+                    b.clamp_if_studio();
                     cx.notify();
                 }
             }))
@@ -15305,25 +15578,14 @@ impl Workbench {
                                     (marker, shown, marked)
                                 })
                                 .filter(|(_, shown, marked)| traced_in_view(view, under, shown, marked));
+                            // Fixed-layout Paper Studio desk + writable left/right study margins, or classic infinite dot grid.
+                            let studio = state.studio_sheet();
                             // The detail tier replaces the base rather than overlaying it, or
                             // the two copies of each stroke would thicken and blur together.
                             let tier = match &mut state.detail {
                                 Some((tier, cover)) if inside(view, *cover) => tier,
                                 _ => &mut state.base,
                             };
-                            // Faint dots under all the ink: enough to read as a sheet, too little to compete with it.
-                            // White paper is plain, as on the presenter: no dots under it.
-                            let dot: Hsla = rgb(pal().line).into();
-                            let mut gy = bounds.origin.y + px(GRID);
-                            while gy < bounds.origin.y + bounds.size.height && !theme::mono() {
-                                let mut gx = bounds.origin.x + px(GRID);
-                                while gx < bounds.origin.x + bounds.size.width {
-                                    window.paint_quad(gpui_kit::fill(Bounds::new(point(gx - px(1.), gy - px(1.)), size(px(2.), px(2.))), dot));
-                                    gx += px(GRID);
-                                }
-                                gy += px(GRID);
-                            }
-                            // Under everything, from the moment a replay reaches the page.
                             let paper_tint: Option<Hsla> = match state.reader_tint {
                                 crate::reader::PaperTint::Normal => None,
                                 crate::reader::PaperTint::Sepia => {
@@ -15337,23 +15599,98 @@ impl Workbench {
                                     Some(c)
                                 }
                             };
-                            if let Some((image, w, h)) = state.page.clone().filter(|_| state.graph.as_ref().is_some_and(|g| g.underlay().is_some())) {
-                                let area = Bounds::new(origin, size(px(w * v.k), px(h * v.k)));
-                                // A page lies on the board like paper on a desk.
-                                window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
-                                let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
-                                if let Some(tint) = paper_tint {
-                                    window.paint_quad(gpui_kit::fill(area, tint));
+                            if let Some(sheet) = studio {
+                                // Calm matte studio backdrop so the page + margins read as a fixed sheet on a desk.
+                                let desk: Hsla = rgb(if theme::is_dark() { 0x0e0f12 } else { 0xe8e6e1 }).into();
+                                window.paint_quad(gpui_kit::fill(bounds, desk));
+                                let sheet_area = Bounds::new(origin + point(px(sheet.x0() * v.k), px(sheet.y0() * v.k)), size(px(sheet.width() * v.k), px(sheet.height() * v.k)));
+                                window.paint_drop_shadows(sheet_area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
+                                let margin_bg: Hsla = rgb(theme::board().paper).into();
+                                let divider: Hsla = rgb(pal().line).into();
+                                let dot: Hsla = rgb(pal().line).into();
+                                let paint_wing = |window: &mut Window, wx: f32, ww: f32| {
+                                    let wing = Bounds::new(origin + point(px(wx * v.k), px(0.)), size(px(ww * v.k), px(sheet.height() * v.k)));
+                                    window.paint_quad(gpui_kit::fill(wing, margin_bg));
+                                    if !theme::mono() {
+                                        let step = (GRID * v.k).max(16.0);
+                                        let mut wy = wing.origin.y + px(step);
+                                        while wy < wing.origin.y + wing.size.height {
+                                            let mut wxp = wing.origin.x + px(step);
+                                            while wxp < wing.origin.x + wing.size.width {
+                                                window.paint_quad(gpui_kit::fill(Bounds::new(point(wxp - px(0.9), wy - px(0.9)), size(px(1.8), px(1.8))), dot));
+                                                wxp += px(step);
+                                            }
+                                            wy += px(step);
+                                        }
+                                    }
+                                    if let Some(tint) = paper_tint {
+                                        window.paint_quad(gpui_kit::fill(wing, tint));
+                                    }
+                                };
+                                // Left writable study margin wing.
+                                if sheet.left_w > 1.0 {
+                                    paint_wing(window, sheet.x0(), sheet.left_w);
                                 }
-                            }
-                            // Companion page in DualPage spread mode.
-                            if let (Some((_, image, nw, nh)), Some(dx)) = (state.page_next.clone(), state.reader_dual_offset) {
-                                let next_origin = origin + point(px(dx * v.k), px(0.));
-                                let area = Bounds::new(next_origin, size(px(nw * v.k), px(nh * v.k)));
-                                window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
-                                let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
-                                if let Some(tint) = paper_tint {
-                                    window.paint_quad(gpui_kit::fill(area, tint));
+                                // Right writable study margin wing.
+                                if sheet.right_w > 1.0 {
+                                    paint_wing(window, sheet.spread_w, sheet.right_w);
+                                }
+                                // PDF page(s) themselves.
+                                if let Some((image, w, h)) = state.page.clone() {
+                                    let area = Bounds::new(origin, size(px(w * v.k), px(h * v.k)));
+                                    let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
+                                    if let Some(tint) = paper_tint {
+                                        window.paint_quad(gpui_kit::fill(area, tint));
+                                    }
+                                }
+                                if let (Some((_, image, nw, nh)), Some(dx)) = (state.page_next.clone(), state.reader_dual_offset) {
+                                    let next_origin = origin + point(px(dx * v.k), px(0.));
+                                    let area = Bounds::new(next_origin, size(px(nw * v.k), px(nh * v.k)));
+                                    let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
+                                    if let Some(tint) = paper_tint {
+                                        window.paint_quad(gpui_kit::fill(area, tint));
+                                    }
+                                }
+                                // Crisp 1px hairlines marking the boundary between PDF page and writable margins.
+                                if sheet.left_w > 1.0 {
+                                    let line = Bounds::new(origin, size(px(1.0), px(sheet.height() * v.k)));
+                                    window.paint_quad(gpui_kit::fill(line, divider));
+                                }
+                                if sheet.right_w > 1.0 {
+                                    let line = Bounds::new(origin + point(px(sheet.spread_w * v.k), px(0.)), size(px(1.0), px(sheet.height() * v.k)));
+                                    window.paint_quad(gpui_kit::fill(line, divider));
+                                }
+                            } else {
+                                // Faint dots under all the ink: enough to read as a sheet, too little to compete with it.
+                                // White paper is plain, as on the presenter: no dots under it.
+                                let dot: Hsla = rgb(pal().line).into();
+                                let mut gy = bounds.origin.y + px(GRID);
+                                while gy < bounds.origin.y + bounds.size.height && !theme::mono() {
+                                    let mut gx = bounds.origin.x + px(GRID);
+                                    while gx < bounds.origin.x + bounds.size.width {
+                                        window.paint_quad(gpui_kit::fill(Bounds::new(point(gx - px(1.), gy - px(1.)), size(px(2.), px(2.))), dot));
+                                        gx += px(GRID);
+                                    }
+                                    gy += px(GRID);
+                                }
+                                if let Some((image, w, h)) = state.page.clone().filter(|_| state.graph.as_ref().is_some_and(|g| g.underlay().is_some())) {
+                                    let area = Bounds::new(origin, size(px(w * v.k), px(h * v.k)));
+                                    // A page lies on the board like paper on a desk.
+                                    window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
+                                    let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
+                                    if let Some(tint) = paper_tint {
+                                        window.paint_quad(gpui_kit::fill(area, tint));
+                                    }
+                                }
+                                // Companion page in DualPage spread mode.
+                                if let (Some((_, image, nw, nh)), Some(dx)) = (state.page_next.clone(), state.reader_dual_offset) {
+                                    let next_origin = origin + point(px(dx * v.k), px(0.));
+                                    let area = Bounds::new(next_origin, size(px(nw * v.k), px(nh * v.k)));
+                                    window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
+                                    let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
+                                    if let Some(tint) = paper_tint {
+                                        window.paint_quad(gpui_kit::fill(area, tint));
+                                    }
                                 }
                             }
                             // Active full-text search highlight rectangles over primary and companion pages.
@@ -18765,6 +19102,7 @@ impl Workbench {
             })
             .when_some(self.reader_drawer(cx), |d, drawer| d.child(div().absolute().top_0().bottom_0().left_0().child(drawer)))
             .when_some(self.reader_citations_popover(cx), |d, pop| d.child(div().absolute().bottom(px(above_tools + 36.0)).right(px(DOCK_EDGE)).child(pop)))
+            .when_some(self.reader_margins_popover(cx), |d, pop| d.child(div().absolute().bottom(px(above_tools + 36.0)).right(px(DOCK_EDGE)).child(pop)))
             .when_some(self.reader_status_bar(cx).filter(|_| circle_bar.is_none()), |d, bar| d.child(div().absolute().bottom(px(above_tools)).left_0().right_0().px(px(12.)).flex().justify_center().child(bar)))
             .when_some(circle_bar.filter(|_| !replaying), |d, bar| d.child(div().absolute().bottom(px(above_tools)).left_0().right_0().px(px(12.)).flex().justify_center().child(bar)))
             // One topic named, or a request typed, over the circle: the iPad's own alerts, sized to the board and over
@@ -19222,6 +19560,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 reader_highlights: vec![],
                 reader_highlights_next: vec![],
                 reader_tint: crate::reader::PaperTint::Normal,
+                paper_margins: crate::reader::PaperMargins::default(),
                 hints: None,
                 extent: BoardBounds::default(),
                 view: None,
@@ -19356,6 +19695,11 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         let build = move |prepared: Prepared, window: &mut Window, cx: &mut App| -> Entity<Workbench> {
             let Prepared { mut state, live, library, pinned, .. } = prepared;
             state.set_map(!settings.minimap_hidden);
+            state.paper_margins = crate::reader::PaperMargins {
+                left: settings.paper_margin_left,
+                right: settings.paper_margin_right,
+            }
+            .clamped();
             let history: Vec<Utterance> = live.history.iter().filter_map(|h| serde_json::from_value(h.clone()).ok()).collect();
             alcyo_diag::set_meeting(Some(live.id()));
             pipeline.session().open(live.graph.clone(), history);
