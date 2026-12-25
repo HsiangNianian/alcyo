@@ -26,6 +26,199 @@ pub const READER_ZOOM_STEP: f32 = 1.15;
 /// Smallest and largest zoom scales permitted by reader fit/zoom helpers.
 pub const READER_MIN_ZOOM: f32 = 0.15;
 pub const READER_MAX_ZOOM: f32 = 4.0;
+/// Customizable writable study margins beside each imported document page, as fractions of page width.
+pub const PAPER_MARGIN_MIN: f32 = 0.0;
+pub const PAPER_MARGIN_MAX: f32 = 1.2;
+pub const PAPER_MARGIN_STEP: f32 = 0.10;
+/// Frame padding around the bounded fixed-layout document sheet, in screen points.
+pub const STUDIO_PAD_X: f32 = 20.0;
+pub const STUDIO_PAD_Y: f32 = 24.0;
+/// Preset left/right margin combinations: `(i18n_key, left_ratio, right_ratio)`.
+pub const MARGIN_PRESETS: [(&str, f32, f32); 4] = [
+    ("reader-margin-none", 0.0, 0.0),
+    ("reader-margin-balanced", 0.30, 0.30),
+    ("reader-margin-study", 0.25, 0.60),
+    ("reader-margin-wide", 0.45, 0.80),
+];
+
+/// User-customizable writable study margins flanking each imported document page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaperMargins {
+    pub left: f32,
+    pub right: f32,
+}
+
+impl Default for PaperMargins {
+    fn default() -> Self {
+        Self { left: 0.25, right: 0.60 }
+    }
+}
+
+impl PaperMargins {
+    pub fn clamped(self) -> Self {
+        let round_step = |v: f32| {
+            if !v.is_finite() {
+                0.0
+            } else {
+                (v.clamp(PAPER_MARGIN_MIN, PAPER_MARGIN_MAX) * 20.0).round() / 20.0
+            }
+        };
+        Self { left: round_step(self.left), right: round_step(self.right) }
+    }
+
+    pub fn step_left(&mut self, delta: f32) {
+        self.left = self.clamped().left + delta;
+        *self = self.clamped();
+    }
+
+    pub fn step_right(&mut self, delta: f32) {
+        self.right = self.clamped().right + delta;
+        *self = self.clamped();
+    }
+
+    pub fn matches(self, left: f32, right: f32) -> bool {
+        (self.left - left).abs() < 0.01 && (self.right - right).abs() < 0.01
+    }
+}
+
+/// Bounded fixed-layout reading & annotation sheet combining a document page (or dual spread)
+/// with customizable left and right writable study margins.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StudioSheet {
+    pub page_w: f32,
+    pub page_h: f32,
+    pub spread_w: f32,
+    pub left_w: f32,
+    pub right_w: f32,
+    pub content_bottom: f32,
+}
+
+impl StudioSheet {
+    pub fn new(primary: (f64, f64), companion: Option<(f64, f64)>, margins: PaperMargins, extent: Option<[f32; 4]>) -> Self {
+        let page_w = primary.0.max(1.0) as f32;
+        let page_h = primary.1.max(1.0) as f32;
+        let spread_w = companion.map_or(page_w, |(nw, _)| page_w + DUAL_GUTTER + nw.max(1.0) as f32);
+        let base_h = companion.map_or(page_h, |(_, nh)| page_h.max(nh.max(1.0) as f32));
+        let m = margins.clamped();
+        let mut left_w = page_w * m.left;
+        let mut right_w = page_w * m.right;
+        let mut content_bottom = base_h;
+        if let Some(e) = extent {
+            let extra_left = (-e[0]).max(0.0);
+            if extra_left > 1.0 {
+                left_w = left_w.max((extra_left + 16.0).min(page_w * 1.5));
+            }
+            let extra_right = (e[2] - spread_w).max(0.0);
+            if extra_right > 1.0 {
+                right_w = right_w.max((extra_right + 16.0).min(page_w * 1.8));
+            }
+            if e[3] > base_h + 1.0 {
+                content_bottom = content_bottom.max(e[3] + 24.0);
+            }
+        }
+        Self { page_w, page_h, spread_w, left_w, right_w, content_bottom }
+    }
+
+    pub fn x0(&self) -> f32 {
+        -self.left_w
+    }
+
+    pub fn x1(&self) -> f32 {
+        self.spread_w + self.right_w
+    }
+
+    pub fn y0(&self) -> f32 {
+        0.0
+    }
+
+    pub fn y1(&self) -> f32 {
+        self.content_bottom
+    }
+
+    pub fn width(&self) -> f32 {
+        (self.x1() - self.x0()).max(1.0)
+    }
+
+    pub fn height(&self) -> f32 {
+        (self.y1() - self.y0()).max(1.0)
+    }
+}
+
+/// Effective free viewport `[left, top, width, height]` inside `insets` and clear of any tall
+/// docked floating panel (`clear_of`), such as the iPad Transcript side card.
+pub fn effective_free_rect(size: (f32, f32), insets: [f32; 4], clear_of: Option<[f32; 4]>) -> [f32; 4] {
+    let [mut left, top, mut right, bottom] = insets;
+    if let Some([cx, _cy, cw, ch]) = clear_of {
+        if ch > size.1 * 0.45 && cw > 0.0 {
+            if cx + cw / 2.0 >= size.0 / 2.0 {
+                right = right.max(size.0 - cx + 12.0);
+            } else {
+                left = left.max(cx + cw + 12.0);
+            }
+        }
+    }
+    let w = (size.0 - left - right).max(1.0);
+    let h = (size.1 - top - bottom).max(1.0);
+    [left, top, w, h]
+}
+
+/// Fit camera for the bounded fixed-layout `StudioSheet`.
+pub fn fixed_fit_view(size: (f32, f32), insets: [f32; 4], clear_of: Option<[f32; 4]>, sheet: &StudioSheet, mode: FitMode) -> ReaderView {
+    let [left, top, free_w, free_h] = effective_free_rect(size, insets, clear_of);
+    let avail_w = (free_w - 2.0 * STUDIO_PAD_X).max(1.0);
+    let avail_h = (free_h - 2.0 * STUDIO_PAD_Y).max(1.0);
+    let k_w = avail_w / sheet.width();
+    let k_h = avail_h / sheet.height();
+    let k = match mode {
+        FitMode::FitWidth => k_w,
+        FitMode::FitPage | FitMode::DualPage => k_w.min(k_h),
+    }
+    .clamp(READER_MIN_ZOOM, READER_MAX_ZOOM);
+    let x = (sheet.x0() + sheet.x1()) / 2.0 - (left + free_w / 2.0) / k;
+    let tall_notes = sheet.content_bottom > sheet.page_h * 1.25;
+    let y = if mode == FitMode::FitWidth || tall_notes || sheet.height() * k + 2.0 * STUDIO_PAD_Y > free_h {
+        sheet.y0() - (top + STUDIO_PAD_Y) / k
+    } else {
+        (sheet.y0() + sheet.y1()) / 2.0 - (top + free_h / 2.0) / k
+    };
+    ReaderView { k, x, y }
+}
+
+/// Clamp a camera view to the bounded `StudioSheet`, preventing shrinking into an infinite void
+/// or panning the document off-screen.
+pub fn clamp_fixed_view(v: ReaderView, size: (f32, f32), insets: [f32; 4], clear_of: Option<[f32; 4]>, sheet: &StudioSheet) -> ReaderView {
+    let [left, top, free_w, free_h] = effective_free_rect(size, insets, clear_of);
+    let min_k = fixed_fit_view(size, insets, clear_of, sheet, FitMode::FitPage).k;
+    let k = v.k.clamp(min_k, READER_MAX_ZOOM);
+    let x = if sheet.width() * k + 2.0 * STUDIO_PAD_X <= free_w {
+        (sheet.x0() + sheet.x1()) / 2.0 - (left + free_w / 2.0) / k
+    } else {
+        let min_x = sheet.x0() - (left + STUDIO_PAD_X) / k;
+        let max_x = sheet.x1() + STUDIO_PAD_X / k - (left + free_w) / k;
+        let (lo, hi) = if min_x <= max_x { (min_x, max_x) } else { (max_x, min_x) };
+        v.x.clamp(lo, hi)
+    };
+    let y = if sheet.height() * k + 2.0 * STUDIO_PAD_Y <= free_h {
+        (sheet.y0() + sheet.y1()) / 2.0 - (top + free_h / 2.0) / k
+    } else {
+        let min_y = sheet.y0() - (top + STUDIO_PAD_Y) / k;
+        let max_y = sheet.y1() + STUDIO_PAD_Y / k - (top + free_h) / k;
+        let (lo, hi) = if min_y <= max_y { (min_y, max_y) } else { (max_y, min_y) };
+        v.y.clamp(lo, hi)
+    };
+    ReaderView { k, x, y }
+}
+
+/// Clamp a board-space stroke point inside the document page + its left/right writable margins.
+pub fn clamp_point_to_sheet(pt: [f32; 2], sheet: &StudioSheet) -> [f32; 2] {
+    [pt[0].clamp(sheet.x0(), sheet.x1()), pt[1].clamp(sheet.y0(), sheet.y1())]
+}
+
+/// Whether a pointer press lands on the document page or its left/right study margins (with slop).
+pub fn sheet_contains_with_slop(pt: [f32; 2], sheet: &StudioSheet, slop: f32) -> bool {
+    pt[0] >= sheet.x0() - slop && pt[0] <= sheet.x1() + slop && pt[1] >= sheet.y0() - slop && pt[1] <= sheet.y1() + slop
+}
+
 /// Maximum number of locations kept in `JumpStack`.
 const MAX_JUMPS: usize = 64;
 
@@ -1559,6 +1752,7 @@ pub struct ReaderState {
     pub mode: FitMode,
     pub tint: PaperTint,
     pub drawer_open: bool,
+    pub margins_open: bool,
     pub drawer_tab: DrawerTab,
     pub cmd: Option<CmdMode>,
     pub query: String,
@@ -2127,5 +2321,56 @@ mod tests {
         rs.ref_usage_cursor = Some((2, 1));
         rs.sync_doc(Some("b"));
         assert_eq!(rs.ref_usage_cursor, None);
+    }
+
+    #[test]
+    fn paper_margins_clamp_step_and_studio_sheet_bounds() {
+        let mut m = PaperMargins { left: -0.5, right: 2.5 }.clamped();
+        assert_eq!((m.left, m.right), (PAPER_MARGIN_MIN, PAPER_MARGIN_MAX));
+        m.step_left(0.10);
+        m.step_right(-0.10);
+        assert!(m.matches(0.10, 1.10));
+
+        let sheet = StudioSheet::new((600.0, 800.0), None, PaperMargins { left: 0.25, right: 0.60 }, None);
+        assert!((sheet.x0() - -150.0).abs() < 1e-3);
+        assert!((sheet.x1() - 960.0).abs() < 1e-3);
+        assert!((sheet.width() - 1110.0).abs() < 1e-3);
+        assert!((sheet.height() - 800.0).abs() < 1e-3);
+
+        // AI notes extending right or downward expand the sheet gracefully.
+        let expanded = StudioSheet::new((600.0, 800.0), None, PaperMargins { left: 0.0, right: 0.0 }, Some([0.0, 0.0, 900.0, 1100.0]));
+        assert!(expanded.right_w >= 316.0);
+        assert!(expanded.content_bottom >= 1124.0);
+
+        // Point hit-testing & clamping include left/right margins and exclude the outer desk void.
+        assert!(sheet_contains_with_slop([-140.0, 100.0], &sheet, 0.0), "left margin is writable");
+        assert!(sheet_contains_with_slop([950.0, 100.0], &sheet, 0.0), "right margin is writable");
+        assert!(!sheet_contains_with_slop([-400.0, 100.0], &sheet, 24.0), "far outer void rejected");
+        assert_eq!(clamp_point_to_sheet([-500.0, 999.0], &sheet), [-150.0, 800.0]);
+    }
+
+    #[test]
+    fn fixed_fit_and_clamp_prevent_infinite_void_and_avoid_transcript_panel() {
+        let sheet = StudioSheet::new((600.0, 800.0), None, PaperMargins { left: 0.25, right: 0.60 }, None);
+        let size = (1280.0, 860.0);
+        let insets = [24.0, 64.0, 24.0, 80.0];
+        let fit = fixed_fit_view(size, insets, None, &sheet, FitMode::FitPage);
+        assert!(fit.k > 0.5, "sheet fits readably: {fit:?}");
+
+        // Zooming way out clamps back to fit scale (never shrinks into a tiny postage stamp).
+        let shrunk = clamp_fixed_view(ReaderView { k: 0.08, x: 5000.0, y: -5000.0 }, size, insets, None, &sheet);
+        assert!((shrunk.k - fit.k).abs() < 1e-4, "min zoom clamped to fit: {shrunk:?} vs {fit:?}");
+        assert!((shrunk.x - fit.x).abs() < 1e-2 && (shrunk.y - fit.y).abs() < 1e-2, "centered at fit scale");
+
+        // Zoomed in, panning far outside clamps cleanly to sheet edges.
+        let panned = clamp_fixed_view(ReaderView { k: 2.0, x: -9000.0, y: 9000.0 }, size, insets, None, &sheet);
+        assert!(panned.x >= sheet.x0() - (insets[0] + STUDIO_PAD_X) / 2.0 - 1.0);
+        assert!(panned.y <= sheet.y1() + STUDIO_PAD_Y / 2.0);
+
+        // With a tall right-side Transcript card, effective_free_rect shrinks to keep sheet uncovered.
+        let clear = effective_free_rect(size, insets, Some([940.0, 70.0, 320.0, 760.0]));
+        assert!(clear[0] + clear[2] <= 940.0 - 11.0, "stays left of transcript card: {clear:?}");
+        let with_panel = fixed_fit_view(size, insets, Some([940.0, 70.0, 320.0, 760.0]), &sheet, FitMode::FitPage);
+        assert!(with_panel.k < fit.k, "scales down cleanly to fit beside panel: {with_panel:?} vs {fit:?}");
     }
 }
