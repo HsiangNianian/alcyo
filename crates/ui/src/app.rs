@@ -2185,15 +2185,19 @@ impl Ink {
     }
 
     /// Keep the active camera bounded inside the fixed-layout studio sheet when viewing a document page.
-    fn clamp_if_studio(&mut self) {
-        let Some(sheet) = self.studio_sheet() else { return };
-        let Some(v) = self.view else { return };
+    /// Returns vertical overscroll in screen points (`> 0` past bottom edge, `< 0` past top edge).
+    fn clamp_if_studio(&mut self) -> f32 {
+        let Some(sheet) = self.studio_sheet() else { return 0.0 };
+        let Some(v) = self.view else { return 0.0 };
         let size = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
         if size.0 <= 1.0 || size.1 <= 1.0 {
-            return;
+            return 0.0;
         }
+        let raw_y = v.y;
         let rv = crate::reader::clamp_fixed_view(crate::reader::ReaderView { k: v.k, x: v.x, y: v.y }, size, self.insets, self.clear_of, &sheet);
+        let overscroll = (raw_y - rv.y) * rv.k;
         self.view = Some(View { k: rv.k, x: rv.x, y: rv.y });
+        overscroll
     }
 
     /// Fit everything: on an imported document page, fits the fixed-layout sheet (with left/right study margins).
@@ -8188,6 +8192,7 @@ impl Workbench {
         if from_board != board_idx {
             self.go_to_page(board_idx, cx);
         }
+        self.reader.overscroll.reset();
         self.reader.mark_visited(board_idx);
         if let Some(rv) = restore {
             let mut ink = self.ink.borrow_mut();
@@ -8659,6 +8664,65 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Shared floating Paper Studio `/` search and `:` page-goto command bar (Desktop + iPad).
+    pub(super) fn reader_cmd_bar(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let cmd = self.reader.cmd?;
+        let hit_label = if self.reader.query.is_empty() {
+            None
+        } else if self.reader.hits.is_empty() {
+            Some(t("reader-no-matches").to_string())
+        } else {
+            Some(format!("{}/{}", self.reader.active_hit + 1, self.reader.hits.len()))
+        };
+        let pill_btn = |id: &'static str, label: String, on: bool| {
+            div()
+                .id(id)
+                .cursor_pointer()
+                .h(px(22.))
+                .px(px(6.))
+                .flex()
+                .items_center()
+                .rounded(px(2.))
+                .text_meta()
+                .whitespace_nowrap()
+                .map(|d| {
+                    if on {
+                        d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong))
+                    } else {
+                        d.text_color(rgb(pal().muted)).hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                    }
+                })
+                .child(label)
+        };
+        let prefix = if cmd == crate::reader::CmdMode::Search { "/" } else { ":" };
+        Some(
+            div()
+                .id("reader-cmd-bar")
+                .occlude()
+                .h(px(34.))
+                .w(px(560.))
+                .max_w(gpui_kit::relative(0.92))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .bg(rgb(pal().surface))
+                .border_1()
+                .border_color(rgb(pal().accent))
+                .rounded(px(4.))
+                .shadow(theme::shadow(theme::Lift::Float))
+                .child(div().font_family(theme::MONO).text_ui().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(pal().accent)).child(prefix))
+                .child(div().flex_1().min_w_0().child(Input::new(&self.reader_input).small()))
+                .when_some(hit_label, |d, lbl| d.child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().muted)).whitespace_nowrap().child(lbl)))
+                .when(cmd == crate::reader::CmdMode::Search && !self.reader.hits.is_empty(), |d| {
+                    d.child(pill_btn("reader-hit-prev", "↑".into(), false).on_click(cx.listener(|this, _, _, cx| this.reader_step_search(-1, cx))))
+                        .child(pill_btn("reader-hit-next", "↓".into(), false).on_click(cx.listener(|this, _, _, cx| this.reader_step_search(1, cx))))
+                })
+                .child(pill_btn("reader-cmd-close", "Esc".into(), false).on_click(cx.listener(|this, _, window, cx| this.reader_close_cmd(window, cx))))
+                .into_any_element(),
+        )
+    }
+
     /// Slim bottom Paper Studio status / inline command bar shown only on document pages.
     fn reader_status_bar(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let (_doc, name, pages, pos) = self.reader_doc_context()?;
@@ -8724,32 +8788,8 @@ impl Workbench {
                 .child(label)
         };
 
-        let bar = if let Some(cmd) = self.reader.cmd {
-            let prefix = if cmd == crate::reader::CmdMode::Search { "/" } else { ":" };
-            div()
-                .id("reader-cmd-bar")
-                .occlude()
-                .h(px(34.))
-                .w(px(560.))
-                .max_w(gpui_kit::relative(0.92))
-                .px(px(8.))
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .bg(rgb(pal().surface))
-                .border_1()
-                .border_color(rgb(pal().accent))
-                .rounded(px(4.))
-                .shadow(theme::shadow(theme::Lift::Float))
-                .child(div().font_family(theme::MONO).text_ui().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(pal().accent)).child(prefix))
-                .child(div().flex_1().min_w_0().child(Input::new(&self.reader_input).small()))
-                .when_some(hit_label, |d, lbl| d.child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().muted)).whitespace_nowrap().child(lbl)))
-                .when(cmd == crate::reader::CmdMode::Search && !self.reader.hits.is_empty(), |d| {
-                    d.child(pill_btn("reader-hit-prev", "↑".into(), false).on_click(cx.listener(|this, _, _, cx| this.reader_step_search(-1, cx))))
-                        .child(pill_btn("reader-hit-next", "↓".into(), false).on_click(cx.listener(|this, _, _, cx| this.reader_step_search(1, cx))))
-                })
-                .child(pill_btn("reader-cmd-close", "Esc".into(), false).on_click(cx.listener(|this, _, window, cx| this.reader_close_cmd(window, cx))))
-                .into_any_element()
+        let bar = if let Some(cmd_bar) = self.reader_cmd_bar(cx) {
+            cmd_bar
         } else {
             div()
                 .id("reader-status-bar")
@@ -15336,18 +15376,35 @@ impl Workbench {
             // The board's own paper, white for white paper and black ink whatever the theme.
             .bg(rgb(theme::board().paper))
             .on_drop(cx.listener(|this, card: &TrayCard, window, cx| this.bring(&card.id, window.mouse_position(), cx)))
-            .on_scroll(cx.listener(move |_, e: &ScrollEvent, window, cx| {
+            .on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
                 // On the iPad a finger pans the board; two pinch it.
                 if on_ipad && e.source == gpui_kit::ScrollSource::Touch {
                     let d = e.delta.pixel_delta(window.line_height());
-                    let mut b = wheel.borrow_mut();
-                    let v = b.shown();
-                    b.view = Some(View { x: v.x - f32::from(d.x) / v.k, y: v.y - f32::from(d.y) / v.k, k: v.k });
-                    b.reading = true;
-                    b.glide = None;
-                    b.touched = Instant::now();
-                    b.touch_zoom_hud();
-                    b.clamp_if_studio();
+                    let overscroll = {
+                        let mut b = wheel.borrow_mut();
+                        let v = b.shown();
+                        b.view = Some(View { x: v.x - f32::from(d.x) / v.k, y: v.y - f32::from(d.y) / v.k, k: v.k });
+                        b.reading = true;
+                        b.glide = None;
+                        b.touched = Instant::now();
+                        b.touch_zoom_hud();
+                        b.clamp_if_studio()
+                    };
+                    if let Some(dir) = this.reader.overscroll.push(overscroll, Instant::now()) {
+                        if let Some((_, _, pages, pos)) = this.reader_doc_context() {
+                            let target = if dir > 0 {
+                                pages.get(pos + 1).copied()
+                            } else if pos > 0 {
+                                pages.get(pos - 1).copied()
+                            } else {
+                                None
+                            };
+                            if let Some(nb) = target {
+                                this.reader_jump_to(nb, None, false, cx);
+                                return;
+                            }
+                        }
+                    }
                     cx.notify();
                     return;
                 }
@@ -15819,6 +15876,8 @@ impl Workbench {
                                 if sheet.right_w > 1.0 {
                                     paint_wing(window, sheet.spread_w, sheet.right_w);
                                 }
+                                let mut peek_veil: gpui_kit::Hsla = rgb(if dark { 0x000000 } else { 0x0f172a }).into();
+                                peek_veil.a = if dark { 0.18 } else { 0.04 };
                                 // Peeking previous page above active sheet.
                                 if let Some((_, image, pw, ph)) = state.studio_prev.clone() {
                                     let py = -(ph + crate::reader::STUDIO_PAGE_GAP) * v.k;
@@ -15829,6 +15888,7 @@ impl Workbench {
                                     if let Some(tint) = paper_tint {
                                         window.paint_quad(gpui_kit::fill(area, tint));
                                     }
+                                    window.paint_quad(gpui_kit::fill(area, peek_veil));
                                     window.paint_quad(gpui_kit::outline(area, page_border, gpui_kit::BorderStyle::Solid));
                                 }
                                 // PDF page(s) themselves on crisp white paper.
@@ -15861,6 +15921,7 @@ impl Workbench {
                                     if let Some(tint) = paper_tint {
                                         window.paint_quad(gpui_kit::fill(area, tint));
                                     }
+                                    window.paint_quad(gpui_kit::fill(area, peek_veil));
                                     window.paint_quad(gpui_kit::outline(area, page_border, gpui_kit::BorderStyle::Solid));
                                 }
                                 // Ultra-delicate seam between PDF page and writable margins.
