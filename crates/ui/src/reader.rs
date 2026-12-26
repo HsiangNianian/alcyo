@@ -7,6 +7,7 @@
 use alcyo_board::graph::{Graph, Kind};
 use alcyo_board::spans::{rotate_point, RegionRow};
 use std::collections::{BTreeSet, HashSet};
+use std::time::{Duration, Instant};
 
 /// Axis-aligned board-space bounding box for a page or dual-page spread.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1863,6 +1864,58 @@ pub struct ReaderState {
     pub visual_filter: Option<VisualKind>,
     pub study_filter: Option<StudyKind>,
     pub ref_usage_cursor: Option<(u32, usize)>,
+    pub overscroll: OverscrollFlip,
+}
+
+/// Vertical overscroll distance (in screen points) past the clamped page edge required to flip pages.
+pub const OVERSCROLL_FLIP_THRESHOLD: f32 = 140.0;
+/// Cooldown after an overscroll page flip so inertia never skips multiple pages at once.
+pub const OVERSCROLL_FLIP_COOLDOWN: Duration = Duration::from_millis(450);
+
+/// Pure state machine turning deliberate vertical overscroll at a document edge into page flips.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OverscrollFlip {
+    accum: f32,
+    last_flip: Option<Instant>,
+    last_input: Option<Instant>,
+}
+
+impl OverscrollFlip {
+    /// Reset accumulated overscroll without clearing cooldown.
+    pub fn reset(&mut self) {
+        self.accum = 0.0;
+    }
+
+    /// Feed vertical overscroll in screen points (`> 0` past bottom edge, `< 0` past top edge).
+    /// Returns `Some(1)` for next page or `Some(-1)` for previous page once threshold is crossed.
+    pub fn push(&mut self, overscroll_px: f32, now: Instant) -> Option<i32> {
+        if overscroll_px.abs() < 0.5 {
+            self.accum = 0.0;
+            return None;
+        }
+        if self.last_flip.is_some_and(|t| now.saturating_duration_since(t) < OVERSCROLL_FLIP_COOLDOWN) {
+            self.accum = 0.0;
+            return None;
+        }
+        if self.last_input.is_some_and(|t| now.saturating_duration_since(t) > Duration::from_millis(320))
+            || self.accum * overscroll_px < 0.0
+        {
+            self.accum = 0.0;
+        }
+        self.last_input = Some(now);
+        self.accum += overscroll_px;
+        if self.accum >= OVERSCROLL_FLIP_THRESHOLD {
+            self.accum = 0.0;
+            self.last_flip = Some(now);
+            Some(1)
+        } else if self.accum <= -OVERSCROLL_FLIP_THRESHOLD {
+            self.accum = 0.0;
+            self.last_flip = Some(now);
+            Some(-1)
+        } else {
+            None
+        }
+    }
 }
 
 impl ReaderState {
@@ -1885,6 +1938,7 @@ impl ReaderState {
         self.visual_filter = None;
         self.study_filter = None;
         self.ref_usage_cursor = None;
+        self.overscroll.reset();
         if doc_id.is_none() {
             self.drawer_open = false;
             self.annotate_open = false;
@@ -2507,5 +2561,41 @@ mod tests {
         assert_eq!(hit_peek_page(100.0, sheet.height() + STUDIO_PAGE_GAP + 20.0, &sheet, prev, next), Some(1));
         assert_eq!(hit_peek_page(100.0, 400.0, &sheet, prev, next), None);
         assert_eq!(hit_peek_page(-50.0, -50.0, &sheet, prev, next), None);
+    }
+
+    #[test]
+    fn overscroll_flip_accumulates_respects_cooldown_and_resets() {
+        let t0 = Instant::now();
+        let mut f = OverscrollFlip::default();
+
+        // Accumulate positive overscroll to flip forward.
+        assert_eq!(f.push(60.0, t0), None);
+        assert_eq!(f.push(60.0, t0 + Duration::from_millis(50)), None);
+        assert_eq!(f.push(30.0, t0 + Duration::from_millis(100)), Some(1));
+
+        // Cooldown suppresses immediate repeat.
+        assert_eq!(f.push(200.0, t0 + Duration::from_millis(300)), None);
+
+        // After cooldown, negative overscroll flips backward.
+        let t1 = t0 + Duration::from_millis(600);
+        assert_eq!(f.push(-80.0, t1), None);
+        assert_eq!(f.push(-70.0, t1 + Duration::from_millis(40)), Some(-1));
+
+        // Reversing direction resets accumulator.
+        let t2 = t1 + Duration::from_millis(600);
+        assert_eq!(f.push(100.0, t2), None);
+        assert_eq!(f.push(-10.0, t2 + Duration::from_millis(20)), None);
+        assert_eq!(f.push(-100.0, t2 + Duration::from_millis(40)), None);
+
+        // Pausing >320ms resets accumulator.
+        let t3 = t2 + Duration::from_millis(600);
+        assert_eq!(f.push(100.0, t3), None);
+        assert_eq!(f.push(60.0, t3 + Duration::from_millis(400)), None);
+
+        // Non-boundary scroll (0.0) resets accumulator.
+        let t4 = t3 + Duration::from_millis(1000);
+        assert_eq!(f.push(100.0, t4), None);
+        assert_eq!(f.push(0.0, t4 + Duration::from_millis(20)), None);
+        assert_eq!(f.push(60.0, t4 + Duration::from_millis(40)), None);
     }
 }

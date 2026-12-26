@@ -1763,7 +1763,7 @@ impl Workbench {
         let meeting_card = (!studio_on && (!compact || page_open) && self.ipad.sidebar.is_none()).then(|| self.ipad_meeting_card(&f, cx));
         let status = (!page_open && !replaying && !compact && self.open_import().is_none()).then(|| {
             if zoomed_in {
-                zoom_hud.then(|| {
+                (zoom_hud && self.reader.cmd.is_none()).then(|| {
                     let top = if studio_on { f.top() + STUDIO_TOPBAR_H + 8.0 } else { self.ipad_top_slot(&f, ZOOM_CHIP_NEED, 32.0).0 };
                     (self.ipad_zoom_chip(&f, studio_on, cx), top + 32.0)
                 })
@@ -1826,6 +1826,7 @@ impl Workbench {
 
         let reader_on = self.reader_doc_context().is_some() && !page_open && !replaying;
         let studio_topbar = studio_on.then(|| self.ipad_studio_topbar(&f, listening, cx)).flatten();
+        let reader_cmd = (studio_on && self.reader.cmd.is_some()).then(|| self.reader_cmd_bar(cx)).flatten();
         let reader_drawer = reader_on.then(|| self.reader_drawer(cx)).flatten();
         let reader_margins = reader_on.then(|| self.reader_margins_popover(cx)).flatten();
         div()
@@ -1871,6 +1872,19 @@ impl Workbench {
             .when_some(status, |d, status| d.child(fade("ipad-fade-status", status)))
             .when_some(actions, |d, actions| d.child(fade("ipad-fade-actions", actions)))
             .when_some(studio_topbar, |d, bar| d.child(bar))
+            .when_some(reader_cmd, |d, bar| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(f.top() + STUDIO_TOPBAR_H + 8.0))
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .px(px(12.))
+                        .child(bar),
+                )
+            })
             .when_some(reader_drawer, |d, drawer| {
                 let top = if studio_on { f.top() + STUDIO_TOPBAR_H } else { f.top() + 10.0 + CARD_H + 8.0 };
                 let bottom = if studio_on { 0.0 } else { f.dock_bottom() + DOCK_H + 14.0 };
@@ -2671,7 +2685,34 @@ impl Workbench {
                                         .when(prev_page.is_none(), |d| d.opacity(0.3))
                                         .when_some(prev_page, |d, nb| d.on_click(cx.listener(move |this, _, _, cx| this.reader_jump_to(nb, None, false, cx)))),
                                 )
-                                .child(div().px(px(4.)).font_family(theme::MONO).text_size(px(12.)).text_color(rgb(p.muted)).whitespace_nowrap().child(format!("{} / {page_count}", pos + 1)))
+                                .child(
+                                    div()
+                                        .id("studio-page-goto")
+                                        .h(px(26.))
+                                        .px(px(6.))
+                                        .rounded(px(5.))
+                                        .flex()
+                                        .items_center()
+                                        .cursor_pointer()
+                                        .font_family(theme::MONO)
+                                        .text_size(px(12.))
+                                        .whitespace_nowrap()
+                                        .map(|d| {
+                                            if self.reader.cmd == Some(crate::reader::CmdMode::Goto) {
+                                                d.bg(rgb(p.accent)).text_color(rgb(0xffffff))
+                                            } else {
+                                                d.text_color(rgb(p.muted)).hover(|d| d.bg(soft(1.)).text_color(rgb(p.text)))
+                                            }
+                                        })
+                                        .child(format!("{} / {page_count}", pos + 1))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            if this.reader.cmd == Some(crate::reader::CmdMode::Goto) {
+                                                this.reader_close_cmd(window, cx);
+                                            } else {
+                                                this.reader_open_cmd(crate::reader::CmdMode::Goto, window, cx);
+                                            }
+                                        })),
+                                )
                                 .child(
                                     icon_btn("studio-next-page", "chevron-right", false)
                                         .when(next_page.is_none(), |d| d.opacity(0.3))
@@ -2734,6 +2775,13 @@ impl Workbench {
                         .flex()
                         .items_center()
                         .gap(px(4.))
+                        .child(icon_btn("studio-search", "search", self.reader.cmd == Some(crate::reader::CmdMode::Search)).on_click(cx.listener(|this, _, window, cx| {
+                            if this.reader.cmd == Some(crate::reader::CmdMode::Search) {
+                                this.reader_close_cmd(window, cx);
+                            } else {
+                                this.reader_open_cmd(crate::reader::CmdMode::Search, window, cx);
+                            }
+                        })))
                         .child(icon_btn("studio-annotate", "pen", self.reader.annotate_open).on_click(cx.listener(|this, _, _, cx| {
                             this.reader.annotate_open = !this.reader.annotate_open;
                             cx.notify();
