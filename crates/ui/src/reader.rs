@@ -258,8 +258,15 @@ pub fn effective_free_rect(size: (f32, f32), insets: [f32; 4], clear_of: Option<
     [left, top, w, h]
 }
 
-/// Fit camera for the bounded fixed-layout `StudioSheet`.
-pub fn fixed_fit_view(size: (f32, f32), insets: [f32; 4], clear_of: Option<[f32; 4]>, sheet: &StudioSheet, mode: FitMode) -> ReaderView {
+/// Which vertical edge of a fixed-layout document page to align to when landing on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageEdge {
+    Top,
+    Bottom,
+}
+
+/// Fit camera for the bounded fixed-layout `StudioSheet`, aligned to `edge` when taller than the viewport.
+pub fn fixed_fit_view_at(size: (f32, f32), insets: [f32; 4], clear_of: Option<[f32; 4]>, sheet: &StudioSheet, mode: FitMode, edge: PageEdge) -> ReaderView {
     let [left, top, free_w, free_h] = effective_free_rect(size, insets, clear_of);
     let avail_w = (free_w - 2.0 * STUDIO_PAD_X).max(1.0);
     let avail_h = (free_h - 2.0 * STUDIO_PAD_Y).max(1.0);
@@ -272,12 +279,23 @@ pub fn fixed_fit_view(size: (f32, f32), insets: [f32; 4], clear_of: Option<[f32;
     .clamp(READER_MIN_ZOOM, READER_MAX_ZOOM);
     let x = (sheet.x0() + sheet.x1()) / 2.0 - (left + free_w / 2.0) / k;
     let tall_notes = sheet.content_bottom > sheet.page_h * 1.25;
-    let y = if mode == FitMode::FitWidth || tall_notes || sheet.height() * k + 2.0 * STUDIO_PAD_Y > free_h {
+    let taller_than_view = sheet.height() * k + 2.0 * STUDIO_PAD_Y > free_h;
+    let y = if taller_than_view {
+        match edge {
+            PageEdge::Top => sheet.y0() - (top + STUDIO_PAD_Y) / k,
+            PageEdge::Bottom => sheet.y1() + STUDIO_PAD_Y / k - (top + free_h) / k,
+        }
+    } else if mode == FitMode::FitWidth || tall_notes {
         sheet.y0() - (top + STUDIO_PAD_Y) / k
     } else {
         (sheet.y0() + sheet.y1()) / 2.0 - (top + free_h / 2.0) / k
     };
     ReaderView { k, x, y }
+}
+
+/// Fit camera for the bounded fixed-layout `StudioSheet`.
+pub fn fixed_fit_view(size: (f32, f32), insets: [f32; 4], clear_of: Option<[f32; 4]>, sheet: &StudioSheet, mode: FitMode) -> ReaderView {
+    fixed_fit_view_at(size, insets, clear_of, sheet, mode, PageEdge::Top)
 }
 
 /// Clamp a camera view to the bounded `StudioSheet`, preventing shrinking into an infinite void
@@ -2597,5 +2615,25 @@ mod tests {
         assert_eq!(f.push(100.0, t4), None);
         assert_eq!(f.push(0.0, t4 + Duration::from_millis(20)), None);
         assert_eq!(f.push(60.0, t4 + Duration::from_millis(40)), None);
+    }
+
+    #[test]
+    fn fixed_fit_view_bottom_lands_at_bottom_clamp_edge() {
+        let sheet = StudioSheet::new((600.0, 900.0), None, PaperMargins { left: 0.15, right: 0.25 }, None);
+        let size = (1024.0, 640.0);
+        let insets = [0.0, 46.0, 0.0, 0.0];
+
+        let top_v = fixed_fit_view_at(size, insets, None, &sheet, FitMode::FitWidth, PageEdge::Top);
+        let bot_v = fixed_fit_view_at(size, insets, None, &sheet, FitMode::FitWidth, PageEdge::Bottom);
+        assert!(bot_v.y > top_v.y, "bottom entry must sit lower than top entry: {bot_v:?} vs {top_v:?}");
+        assert!((bot_v.k - top_v.k).abs() < 1e-6);
+        assert!((bot_v.x - top_v.x).abs() < 1e-6);
+
+        let clamped = clamp_fixed_view(bot_v, size, insets, None, &sheet);
+        assert!((clamped.y - bot_v.y).abs() < 1e-3, "bottom entry must match clamp edge: {clamped:?} vs {bot_v:?}");
+
+        let fit_top = fixed_fit_view(size, insets, None, &sheet, FitMode::FitPage);
+        let fit_bot = fixed_fit_view_at(size, insets, None, &sheet, FitMode::FitPage, PageEdge::Bottom);
+        assert_eq!(fit_top, fit_bot, "when sheet fits within viewport, edge alignment is unchanged");
     }
 }

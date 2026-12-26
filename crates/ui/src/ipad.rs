@@ -2639,6 +2639,7 @@ impl Workbench {
         let prev_page = (pos > 0).then(|| pages[pos - 1]);
         let next_page = pages.get(pos + 1).copied();
         let page_count = pages.len();
+        let progress = if page_count > 0 { (pos + 1) as f32 / page_count as f32 } else { 0.0 };
         Some(
             div()
                 .id("ipad-studio-topbar")
@@ -2793,7 +2794,19 @@ impl Workbench {
                         .child(icon_btn("studio-export", "save", matches!(self.panel, Panel::Export | Panel::Diagnostics)).on_click(cx.listener(|this, _, _, cx| this.toggle_panel(Panel::Export, cx))))
                         .child(rule().mx(px(2.)))
                         .child(icon_btn("studio-transcript", "transcript", self.side_shown()).on_click(cx.listener(|this, _, _, cx| this.toggle_side(cx)))),
-                ),
+                )
+                .when(page_count > 1, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .bottom_0()
+                            .left_0()
+                            .h(px(2.))
+                            .w(gpui_kit::relative(progress))
+                            .bg(rgb(p.accent))
+                            .opacity(0.65),
+                    )
+                }),
         )
     }
 
