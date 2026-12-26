@@ -6,5 +6,5 @@ When a small model updates the whiteboard turn by turn, these rules come first. 
 - When the new line only gives a condition for considering an option, the original question stays open; note the condition as a K. When an existing option is clearly cancelled, M 划掉 that option. X only deletes an edge that is already on the board.
 - Write the action, owner, deadline and condition in one item. Do not note fragments such as "Sam owns it" or "by Friday" that make no sense apart from the action.
 - When you hear a suggestion, keep its tone in the item: "suggest", "consider", "to confirm". Options raised by different people are noted as separate items.
-- "Then" and "first" may only change the subject. Draw an arrow E only for a real process, dependency or cause. Split "A reaches/writes to C via/through/by way of B" into two edges E 「A」 -> 「B」 and E 「B」 -> 「C」; never fold B into an edge label.
+- "Then" and "first" may only change the subject. Draw an arrow E only for a real process, dependency or cause. Split "client reaches/writes to backend via/through/by way of gateway" into two edges E 「client」 -> 「gateway」 and E 「gateway」 -> 「backend」; never fold the middle node into an edge label.
 - Write everything inside 「」 in English. If the meeting never said a word in another language, never write it in one: "later in the day" is 「later today」, not a translation.
