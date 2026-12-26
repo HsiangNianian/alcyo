@@ -8207,8 +8207,8 @@ impl Workbench {
         cx.notify();
     }
 
-    /// Compute and apply the fit camera for the active `FitMode` without altering `mode`.
-    fn reader_apply_fit_internal(&mut self) {
+    /// Compute and apply the fit camera for the active `FitMode` without altering `mode`, aligning to `edge`.
+    fn reader_apply_fit_edge(&mut self, edge: crate::reader::PageEdge) {
         self.reader_sync_insets();
         let Some((_, _, pages, pos)) = self.reader_doc_context() else { return };
         let boards = self.live.boards();
@@ -8222,7 +8222,7 @@ impl Workbench {
             return;
         }
         let rv = if let Some(sheet) = ink.studio_sheet() {
-            crate::reader::fixed_fit_view(size, ink.insets, ink.clear_of, &sheet, self.reader.mode)
+            crate::reader::fixed_fit_view_at(size, ink.insets, ink.clear_of, &sheet, self.reader.mode, edge)
         } else {
             crate::reader::reader_fit_view(size, ink.insets, primary, companion, self.reader.mode)
         };
@@ -8230,6 +8230,30 @@ impl Workbench {
         ink.view = Some(View { k: rv.k, x: rv.x, y: rv.y });
         ink.reading = true;
         ink.touched = Instant::now();
+    }
+
+    /// Compute and apply the fit camera for the active `FitMode` without altering `mode`.
+    fn reader_apply_fit_internal(&mut self) {
+        self.reader_apply_fit_edge(crate::reader::PageEdge::Top);
+    }
+
+    /// Flip to the adjacent document page after deliberate vertical overscroll, landing at the bottom edge when going back.
+    fn reader_flip_by_overscroll(&mut self, dir: i32, cx: &mut Context<Self>) -> bool {
+        let Some((_, _, pages, pos)) = self.reader_doc_context() else { return false };
+        let target = if dir > 0 {
+            pages.get(pos + 1).copied()
+        } else if dir < 0 && pos > 0 {
+            pages.get(pos - 1).copied()
+        } else {
+            None
+        };
+        let Some(nb) = target else { return false };
+        self.reader_jump_to(nb, None, false, cx);
+        if dir < 0 {
+            self.reader_apply_fit_edge(crate::reader::PageEdge::Bottom);
+            cx.notify();
+        }
+        true
     }
 
     fn reader_set_fit(&mut self, mode: crate::reader::FitMode, cx: &mut Context<Self>) {
@@ -15377,8 +15401,10 @@ impl Workbench {
             .bg(rgb(theme::board().paper))
             .on_drop(cx.listener(|this, card: &TrayCard, window, cx| this.bring(&card.id, window.mouse_position(), cx)))
             .on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
-                // On the iPad a finger pans the board; two pinch it.
-                if on_ipad && e.source == gpui_kit::ScrollSource::Touch {
+                // On the iPad a finger pans the board; on desktop Paper Studio plain wheel/trackpad scrolls the page (Ctrl/Cmd+wheel zooms).
+                let ipad_touch_pan = on_ipad && e.source == gpui_kit::ScrollSource::Touch;
+                let desktop_studio_scroll = !on_ipad && !(e.modifiers.control || e.modifiers.platform) && wheel.borrow().studio_sheet().is_some();
+                if ipad_touch_pan || desktop_studio_scroll {
                     let d = e.delta.pixel_delta(window.line_height());
                     let overscroll = {
                         let mut b = wheel.borrow_mut();
@@ -15391,18 +15417,8 @@ impl Workbench {
                         b.clamp_if_studio()
                     };
                     if let Some(dir) = this.reader.overscroll.push(overscroll, Instant::now()) {
-                        if let Some((_, _, pages, pos)) = this.reader_doc_context() {
-                            let target = if dir > 0 {
-                                pages.get(pos + 1).copied()
-                            } else if pos > 0 {
-                                pages.get(pos - 1).copied()
-                            } else {
-                                None
-                            };
-                            if let Some(nb) = target {
-                                this.reader_jump_to(nb, None, false, cx);
-                                return;
-                            }
+                        if this.reader_flip_by_overscroll(dir, cx) {
+                            return;
                         }
                     }
                     cx.notify();
