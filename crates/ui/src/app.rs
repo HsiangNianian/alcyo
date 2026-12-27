@@ -8291,16 +8291,23 @@ impl Workbench {
         }
     }
 
-    /// Toggle a page bookmark on the current Paper Studio page and persist it per document.
-    fn reader_toggle_bookmark(&mut self, cx: &mut Context<Self>) {
-        let Some((doc, _, _, pos)) = self.reader_doc_context() else { return };
-        let added = self.reader.toggle_bookmark(pos);
+    /// Toggle a page bookmark on `doc_page` (0-based within active document) and persist it per document.
+    fn reader_toggle_bookmark_page(&mut self, doc_page: usize, cx: &mut Context<Self>) {
+        let Some((doc, _, _, _)) = self.reader_doc_context() else { return };
+        let added = self.reader.toggle_bookmark(doc_page);
         self.form.saved.set_paper_bookmarks(&doc, &self.reader.bookmarks);
         if let Err(e) = self.form.saved.save() {
             self.form.note = Some(format!("{e:#}"));
         }
         self.notice = Some(t(if added { "reader-bookmarked" } else { "reader-unbookmarked" }).into());
         cx.notify();
+    }
+
+    /// Toggle a page bookmark on the current Paper Studio page and persist it per document.
+    fn reader_toggle_bookmark(&mut self, cx: &mut Context<Self>) {
+        if let Some((_, _, _, pos)) = self.reader_doc_context() {
+            self.reader_toggle_bookmark_page(pos, cx);
+        }
     }
 
     fn reader_set_fit(&mut self, mode: crate::reader::FitMode, cx: &mut Context<Self>) {
@@ -9724,6 +9731,7 @@ impl Workbench {
                     )
                     .children(list.into_iter().enumerate().map(|(i, info)| {
                         let active = info.doc_page == pos;
+                        let doc_page = info.doc_page;
                         let dest = info.board_idx;
                         let starred = self.reader.is_bookmarked(info.doc_page);
                         let badge = match (info.mark_count, info.annotation_count) {
@@ -9748,7 +9756,23 @@ impl Workbench {
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .when(starred, |d| d.child(div().flex_none().text_meta().text_color(rgb(pal().accent)).child("★")))
+                                    .child(
+                                        div()
+                                            .id(("reader-page-star", i))
+                                            .flex_none()
+                                            .px(px(2.))
+                                            .rounded(px(3.))
+                                            .cursor_pointer()
+                                            .text_meta()
+                                            .text_color(rgb(if starred { pal().accent } else { pal().faint }))
+                                            .hover(|d| d.bg(rgb(pal().surface)).text_color(rgb(pal().accent)))
+                                            .child(if starred { "★" } else { "☆" })
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.reader_toggle_bookmark_page(doc_page, cx);
+                                            })),
+                                    )
                                     .child(div().flex_none().font_family(theme::MONO).text_meta().child(format!("p.{}", info.doc_page + 1)))
                                     .when_some(info.title_hint, |d, hint| d.child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(rgb(pal().faint)).child(hint))),
                             )
