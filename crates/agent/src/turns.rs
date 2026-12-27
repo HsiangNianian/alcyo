@@ -70,9 +70,84 @@ fn normalize_echo(text: &str) -> Option<String> {
     (4..=60).contains(&norm.chars().count()).then_some(norm)
 }
 
-/// A line with nothing to draw: a filler, or what is left of a word, a stray letter or a full stop.
+/// Catch pure non-speech ASR tags (e.g. `[音乐]`, `[Applause]`, `(silence)`), music-note-only lines,
+/// and non-numeric single-character repetition hallucination loops (e.g. `啊啊啊啊`, `kkkkk`).
+fn is_asr_noise_or_loop(text: &str) -> bool {
+    let t = text.trim();
+    if t.is_empty() {
+        return false;
+    }
+    if t.chars().filter(|c| !c.is_whitespace()).all(|c| matches!(c, '♪' | '♫' | '🎵' | '🎶' | '.' | '…' | '·' | '-' | '~')) {
+        return true;
+    }
+    const TAGS: &[&str] = &[
+        "music", "applause", "laughter", "laugh", "silence", "noise", "inaudible", "blank_audio",
+        "blank audio", "cough", "sigh", "music playing", "background music",
+        "音乐", "掌声", "笑声", "静音", "噪音", "背景音", "咳嗽", "叹气",
+    ];
+    let inner = t
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .filter(|s| !s.contains(']'))
+        .or_else(|| t.strip_prefix('(').and_then(|s| s.strip_suffix(')')).filter(|s| !s.contains(')')))
+        .or_else(|| t.strip_prefix('（').and_then(|s| s.strip_suffix('）')).filter(|s| !s.contains('）')))
+        .or_else(|| t.strip_prefix('【').and_then(|s| s.strip_suffix('】')).filter(|s| !s.contains('】')));
+    if let Some(tag) = inner {
+        let lower = tag.trim().to_lowercase();
+        if TAGS.contains(&lower.as_str()) {
+            return true;
+        }
+    }
+    let alnum: Vec<char> = t.chars().filter(|c| c.is_alphanumeric()).collect();
+    if alnum.len() >= 4 && !alnum.iter().any(|c| c.is_ascii_digit()) {
+        let first = alnum[0].to_lowercase().next().unwrap_or(alnum[0]);
+        if alnum.iter().all(|c| c.to_lowercase().next() == Some(first)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Trim a conservative chunk-boundary stutter overlap between the end of `acc` and start of `next`.
+/// For CJK/non-ASCII overlaps, matches `>= 2` chars; for pure ASCII, requires `>= 4` chars on whole-word boundaries.
+fn trim_boundary_overlap<'a>(acc: &str, next: &'a str) -> &'a str {
+    let tail: Vec<char> = acc.trim_end_matches(|c: char| matches!(c, '，' | '。' | ',' | '.' | '、' | ' ' | '…')).chars().collect();
+    let head = next.trim_start();
+    let head_chars: Vec<(usize, char)> = head.char_indices().collect();
+    let max_k = tail.len().min(head_chars.len()).min(12);
+    for k in (2..=max_k).rev() {
+        let tail_slice = &tail[tail.len() - k..];
+        let head_slice = &head_chars[..k];
+        let matched = tail_slice
+            .iter()
+            .zip(head_slice.iter())
+            .all(|(a, (_, b))| a.to_lowercase().eq(b.to_lowercase()));
+        if !matched {
+            continue;
+        }
+        let has_non_ascii = tail_slice.iter().any(|c| !c.is_ascii());
+        if !has_non_ascii {
+            if k < 4 {
+                continue;
+            }
+            let tail_start_ok = tail.len() == k || !tail[tail.len() - k - 1].is_alphanumeric();
+            let head_end_ok = head_chars.len() == k || !head_chars[k].1.is_alphanumeric();
+            if !(tail_start_ok && head_end_ok) {
+                continue;
+            }
+        }
+        let byte_end = if k < head_chars.len() { head_chars[k].0 } else { head.len() };
+        let rest = head[byte_end..].trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '，' | ',' | '、'));
+        if !rest.is_empty() {
+            return rest;
+        }
+    }
+    head
+}
+
+/// A line with nothing to draw: a filler, what is left of a word, a stray letter/punctuation, or ASR noise/loop.
 pub fn nothing_to_draw(text: &str) -> bool {
-    crate::backchannel(text) || letters(text) <= 1
+    crate::backchannel(text) || letters(text) <= 1 || is_asr_noise_or_loop(text)
 }
 
 impl<P: Piece> Assembler<P> {
@@ -160,11 +235,16 @@ impl<P: Piece> Assembler<P> {
         let turn = words.first().map(|first| {
             let mut text = String::new();
             for w in &words {
+                let piece_text = if text.is_empty() {
+                    w.text.trim()
+                } else {
+                    trim_boundary_overlap(&text, w.text.trim())
+                };
                 // Pieces of Chinese or Japanese run on; a Latin word needs its space.
-                if text.chars().last().is_some_and(|c| c.is_ascii_alphanumeric() || c == '.' || c == ',') && w.text.starts_with(|c: char| c.is_ascii_alphanumeric()) {
+                if text.chars().last().is_some_and(|c| c.is_ascii_alphanumeric() || c == '.' || c == ',') && piece_text.starts_with(|c: char| c.is_ascii_alphanumeric()) {
                     text.push(' ');
                 }
-                text.push_str(w.text.trim());
+                text.push_str(piece_text);
             }
             let mut pointing: Vec<String> = vec![];
             for id in words.iter().flat_map(|w| &w.pointing) {
@@ -332,5 +412,33 @@ mod tests {
         let ready = a.flush().unwrap();
         assert_eq!(ready.pieces.len(), 2, "transcript keeps both pieces");
         assert_eq!(ready.turn.unwrap().text, "我们周五上线新网关");
+    }
+
+    #[test]
+    fn asr_noise_tags_and_loops_ignored_without_dropping_real_speech() {
+        for noise in ["[音乐]", "[Applause]", "(silence)", "（笑声）", "♪ ♫", "啊啊啊啊", "kkkkk"] {
+            assert!(nothing_to_draw(noise), "should ignore ASR noise/loop: {noise:?}");
+        }
+        for keep in ["[p.2] 看这里", "(重要) 改用限流", "20000", "上线网关"] {
+            assert!(!nothing_to_draw(keep), "must keep real content: {keep:?}");
+        }
+    }
+
+    #[test]
+    fn flush_trims_chunk_boundary_overlaps_safely() {
+        let mut zh = Assembler::default();
+        zh.push(said("A", "先部署到网关。", 0.0, 1.5));
+        zh.push(said("A", "网关再接限流", 1.7, 2.8));
+        assert_eq!(zh.flush().unwrap().turn.unwrap().text, "先部署到网关。再接限流");
+
+        let mut en = Assembler::default();
+        en.push(said("A", "deploy to gateway", 0.0, 1.5));
+        en.push(said("A", "gateway for billing", 1.7, 2.8));
+        assert_eq!(en.flush().unwrap().turn.unwrap().text, "deploy to gateway for billing");
+
+        let mut partial = Assembler::default();
+        partial.push(said("A", "update state", 0.0, 1.5));
+        partial.push(said("A", "statement now", 1.7, 2.8));
+        assert_eq!(partial.flush().unwrap().turn.unwrap().text, "update state statement now");
     }
 }
