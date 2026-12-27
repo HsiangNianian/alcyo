@@ -1031,8 +1031,10 @@ impl ReaderKeys {
             ("h", true) => ReaderAction::AlignPage(Align::Top),
             ("m", true) => ReaderAction::AlignPage(Align::Middle),
             ("l", true) => ReaderAction::AlignPage(Align::Bottom),
-            ("j", true) | ("]", false) | ("pagedown", false) => ReaderAction::NextPage(count),
-            ("k", true) | ("[", false) | ("pageup", false) => ReaderAction::PrevPage(count),
+            ("j", true) | ("right", true) | ("]", false) | ("pagedown", false) => ReaderAction::NextPage(count),
+            ("k", true) | ("left", true) | ("[", false) | ("pageup", false) => ReaderAction::PrevPage(count),
+            ("home", false) => ReaderAction::GotoFirstPage,
+            ("end", false) => ReaderAction::GotoLastPage,
             ("g", false) => {
                 // Keep count for `<count>gg` if the user typed digits first.
                 if count > 1 {
@@ -2659,5 +2661,16 @@ mod tests {
             assert_eq!(PaperTint::from_setting(tint.as_setting()), tint);
         }
         assert_eq!(PaperTint::from_setting("unknown"), PaperTint::Normal);
+    }
+
+    #[test]
+    fn reader_keys_supports_home_end_and_shift_arrows() {
+        let mut keys = ReaderKeys::default();
+        assert_eq!(keys.handle_key("home", false, false, false, false), Some(ReaderAction::GotoFirstPage));
+        assert_eq!(keys.handle_key("end", false, false, false, false), Some(ReaderAction::GotoLastPage));
+        assert_eq!(keys.handle_key("right", true, false, false, false), Some(ReaderAction::NextPage(1)));
+        assert_eq!(keys.handle_key("left", true, false, false, false), Some(ReaderAction::PrevPage(1)));
+        assert_eq!(keys.handle_key("3", false, false, false, false), None);
+        assert_eq!(keys.handle_key("right", true, false, false, false), Some(ReaderAction::NextPage(3)));
     }
 }
