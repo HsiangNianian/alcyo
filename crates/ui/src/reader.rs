@@ -391,6 +391,22 @@ impl PaperTint {
             Self::Dim => "reader-paper-dim",
         }
     }
+
+    pub fn as_setting(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Sepia => "sepia",
+            Self::Dim => "dim",
+        }
+    }
+
+    pub fn from_setting(s: &str) -> Self {
+        match s {
+            "sepia" => Self::Sepia,
+            "dim" => Self::Dim,
+            _ => Self::Normal,
+        }
+    }
 }
 
 /// Vertical alignment targets for `H` / `M` / `L`.
@@ -2635,5 +2651,13 @@ mod tests {
         let fit_top = fixed_fit_view(size, insets, None, &sheet, FitMode::FitPage);
         let fit_bot = fixed_fit_view_at(size, insets, None, &sheet, FitMode::FitPage, PageEdge::Bottom);
         assert_eq!(fit_top, fit_bot, "when sheet fits within viewport, edge alignment is unchanged");
+    }
+
+    #[test]
+    fn paper_tint_setting_round_trips() {
+        for tint in [PaperTint::Normal, PaperTint::Sepia, PaperTint::Dim] {
+            assert_eq!(PaperTint::from_setting(tint.as_setting()), tint);
+        }
+        assert_eq!(PaperTint::from_setting("unknown"), PaperTint::Normal);
     }
 }
