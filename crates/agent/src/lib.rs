@@ -1557,7 +1557,7 @@ fn keep_action_details(ops: &str, said: &str, graph: &Graph) -> String {
                 let named = |name: &str, other: &str| heard_whole(said, name) || adds_spoken_detail(other, name, said);
                 if codes("R ") == 1
                     && codes("D ") == 0
-                    && ops.lines().any(|l| l.trim_start().starts_with("M ") && matches!(parse_ops(l).pop(), Some(Op::M(Ref::Id(m), mark, None)) if m == id && mark == "划掉"))
+                    && ops.lines().any(|l| l.trim_start().starts_with("M ") && matches!(parse_ops(l).pop(), Some(Op::M(Ref::Id(m), mark, None)) | Some(Op::Said(Ref::Id(m), mark, _)) if m == id && mark == "划掉"))
                     && graph.nodes.iter().any(|n| n.id != id && n.parent == old.parent && n.kind == Kind::Item && n.label == label)
                     && named(&old.label, &label)
                     && !named(&label, &old.label)
@@ -1586,7 +1586,12 @@ fn keep_action_details(ops: &str, said: &str, graph: &Graph) -> String {
                 }
             }
             if old.label.chars().count() >= 10 && label.chars().count() * 2 < old.label.chars().count() {
-                Some(format!("K {id} 「更新：{label}」"))
+                let english = board_is_english(
+                    &[],
+                    &Utterance { speaker: None, text: format!("{said} {}", old.label), pointing: vec![] },
+                );
+                let prefix = if english { "Update: " } else { "更新：" };
+                Some(format!("K {id} 「{prefix}{label}」"))
             } else {
                 Some(line.to_string())
             }
@@ -4597,6 +4602,28 @@ mod tests {
             extra: Default::default(),
         }));
         assert_eq!(marks_said("M 「Fig 1」 圈出 注 「核心图」", "看这一段", &doc, &[]), "M 「Fig 1」 圈出 注 「核心图」");
+    }
+
+    #[test]
+    fn keep_action_details_respects_language_and_op_said_strike() {
+        let mut en = Graph::default();
+        en.apply(&parse_ops("T 「Release」\nL n1 「Ship gateway rollout with Alice on Friday」"));
+        assert_eq!(
+            keep_action_details("R n2 「Tuesday」", "keep everything else unchanged, Tuesday", &en),
+            "K n2 「Update: Tuesday」"
+        );
+
+        let mut zh = Graph::default();
+        zh.apply(&parse_ops("T 「发布」\nL n1 「周五小王负责网关灰度上线」"));
+        assert_eq!(
+            keep_action_details("R n2 「周二」", "其他照旧，周二", &zh),
+            "K n2 「更新：周二」"
+        );
+
+        let mut choices = Graph::default();
+        choices.apply(&parse_ops("T 「客服系统」\nL n1 「方案一：自建」\nL n1 「方案二：买 SaaS」"));
+        let ops = "M n2 划掉 注 「不选」\nR n2 「方案二：买 SaaS」";
+        assert_eq!(keep_action_details(ops, "方案一：自建先不做了", &choices), "M n2 划掉 注 「不选」");
     }
 
     #[test]
