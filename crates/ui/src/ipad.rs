@@ -2705,7 +2705,11 @@ impl Workbench {
                                                 d.text_color(rgb(p.muted)).hover(|d| d.bg(soft(1.)).text_color(rgb(p.text)))
                                             }
                                         })
-                                        .child(format!("{} / {page_count}", pos + 1))
+                                        .child(if self.reader.is_bookmarked(pos) {
+                                            format!("★ {} / {page_count}", pos + 1)
+                                        } else {
+                                            format!("{} / {page_count}", pos + 1)
+                                        })
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             if this.reader.cmd == Some(crate::reader::CmdMode::Goto) {
                                                 this.reader_close_cmd(window, cx);
