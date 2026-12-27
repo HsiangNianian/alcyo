@@ -8303,6 +8303,21 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Clear all saved bookmarks for the active Paper Studio document and persist the update.
+    fn reader_clear_bookmarks(&mut self, cx: &mut Context<Self>) {
+        let Some((doc, _, _, _)) = self.reader_doc_context() else { return };
+        if self.reader.bookmarks.is_empty() {
+            return;
+        }
+        self.reader.bookmarks.clear();
+        self.form.saved.set_paper_bookmarks(&doc, &self.reader.bookmarks);
+        if let Err(e) = self.form.saved.save() {
+            self.form.note = Some(format!("{e:#}"));
+        }
+        self.notice = Some(t("reader-unbookmarked").into());
+        cx.notify();
+    }
+
     /// Toggle a page bookmark on the current Paper Studio page and persist it per document.
     fn reader_toggle_bookmark(&mut self, cx: &mut Context<Self>) {
         if let Some((_, _, _, pos)) = self.reader_doc_context() {
@@ -9727,8 +9742,29 @@ impl Workbench {
                             .gap(px(4.))
                             .child(p_pill("reader-pfilter-all", t("reader-filter-all").to_string(), crate::reader::PagesFilter::All))
                             .child(p_pill("reader-pfilter-ann", format!("{} ({n_ann})", t("reader-annotated-only")), crate::reader::PagesFilter::Annotated))
-                            .child(p_pill("reader-pfilter-star", format!("★ {} ({n_star})", t("reader-filter-starred")), crate::reader::PagesFilter::Starred)),
+                            .child(p_pill("reader-pfilter-star", format!("★ {} ({n_star})", t("reader-filter-starred")), crate::reader::PagesFilter::Starred))
+                            .when(pf == crate::reader::PagesFilter::Starred && n_star > 0, |d| {
+                                d.child(
+                                    div()
+                                        .id("reader-clear-bookmarks")
+                                        .cursor_pointer()
+                                        .px(px(5.))
+                                        .py(px(2.))
+                                        .rounded(px(3.))
+                                        .text_meta()
+                                        .text_color(rgb(pal().faint))
+                                        .hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().accent)))
+                                        .child("×")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.reader_clear_bookmarks(cx);
+                                        })),
+                                )
+                            }),
                     )
+                    .when(list.is_empty(), |d| {
+                        let empty = if pf == crate::reader::PagesFilter::Annotated { t("reader-no-notes") } else { t("reader-no-matches") };
+                        d.child(div().p_3().text_small().text_color(rgb(pal().faint)).child(empty))
+                    })
                     .children(list.into_iter().enumerate().map(|(i, info)| {
                         let active = info.doc_page == pos;
                         let doc_page = info.doc_page;
@@ -11631,8 +11667,8 @@ impl Workbench {
                             .flex_col()
                             .child(div().pb_1().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(t("reader-shortcuts-heading")))
                             .children([
-                                (t("reader-sc-scroll"), "j / k · d / u"),
-                                (t("reader-sc-pages"), "J / K · gg / G"),
+                                (t("reader-sc-scroll"), "j / k · ↑ / ↓ · d / u · Space"),
+                                (t("reader-sc-pages"), "J / K · Shift+←/→ · Home / End"),
                                 (t("reader-sc-fit"), "a / s / D"),
                                 (t("reader-sc-tint"), "i"),
                                 (t("reader-sc-search"), "/ · Ctrl+F · n / N"),
