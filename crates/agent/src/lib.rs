@@ -245,7 +245,11 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
             Ref::Id(id) => graph.nodes.iter().find(|n| &n.id == id).map(|n| n.id.as_str()),
             Ref::Name(name) => {
                 let key = board_norm_key(name);
-                graph.nodes.iter().find(|n| board_norm_key(&n.label) == key).map(|n| n.id.as_str())
+                graph
+                    .nodes
+                    .iter()
+                    .find(|n| board_norm_key(&n.label) == key || n.aliases.iter().any(|a| board_norm_key(a) == key))
+                    .map(|n| n.id.as_str())
             }
         }
     };
@@ -282,6 +286,9 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
     }
     let mut kept = Vec::new();
     let mut emitted_children: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+    let mut emitted_topics: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut emitted_edges: std::collections::HashSet<(String, String, Option<String>)> = std::collections::HashSet::new();
+    let mut created_in_turn: std::collections::HashSet<String> = std::collections::HashSet::new();
     for line in trimmed.lines() {
         let line_trim = line.trim();
         if line_trim.is_empty() {
@@ -292,7 +299,10 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
             let redundant = match &parsed[0] {
                 Op::T(name) => {
                     let key = board_norm_key(name);
-                    graph.nodes.iter().any(|n| n.kind == Kind::Topic && board_norm_key(&n.label) == key)
+                    let on_board = graph.nodes.iter().any(|n| {
+                        n.kind == Kind::Topic && (board_norm_key(&n.label) == key || n.aliases.iter().any(|a| board_norm_key(a) == key))
+                    });
+                    on_board || !emitted_topics.insert(key)
                 }
                 Op::L(parent, text) => {
                     let key = board_norm_key(text);
@@ -364,17 +374,64 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
                 Op::I(target, icon) => resolve(target).is_some_and(|tid| {
                     graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| n.icon.as_deref() == Some(icon.as_str()))
                 }),
-                Op::E(from, to, label) => match (resolve(from), resolve(to)) {
-                    (Some(fid), Some(tid)) => {
+                Op::E(from, to, label) => {
+                    let self_loop = match (resolve(from), resolve(to)) {
+                        (Some(fid), Some(tid)) => fid == tid,
+                        _ => match (from, to) {
+                            (Ref::Name(a), Ref::Name(b)) => !a.is_empty() && board_norm_key(a) == board_norm_key(b),
+                            _ => false,
+                        },
+                    };
+                    if self_loop {
+                        true
+                    } else {
                         let lbl = label.as_deref().map(board_norm_key);
-                        graph.edges.iter().any(|e| e.from == fid && e.to == tid && e.label.as_deref().map(board_norm_key) == lbl)
+                        let on_board = match (resolve(from), resolve(to)) {
+                            (Some(fid), Some(tid)) => graph.edges.iter().any(|e| e.from == fid && e.to == tid && e.label.as_deref().map(board_norm_key) == lbl),
+                            _ => false,
+                        };
+                        let fk = parent_norm_key(from);
+                        let tk = parent_norm_key(to);
+                        on_board || !emitted_edges.insert((fk, tk, lbl))
                     }
-                    _ => false,
-                },
+                }
+                Op::A(target, alias) => resolve(target).is_some_and(|tid| {
+                    let key = board_norm_key(alias);
+                    graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| {
+                        board_norm_key(&n.label) == key || n.aliases.iter().any(|a| board_norm_key(a) == key)
+                    })
+                }),
+                Op::D(target) => {
+                    resolve(target).is_none()
+                        && match target {
+                            Ref::Name(n) => !created_in_turn.contains(&board_norm_key(n)),
+                            Ref::Id(_) => true,
+                        }
+                }
                 _ => false,
             };
             if redundant {
                 continue;
+            }
+            match &parsed[0] {
+                Op::N(name) | Op::T(name) => {
+                    created_in_turn.insert(board_norm_key(name));
+                }
+                Op::L(_, text) | Op::K(_, text) | Op::Attached(_, _, text) => {
+                    created_in_turn.insert(board_norm_key(text));
+                }
+                Op::E(from, to, _) => {
+                    if let Ref::Name(n) = from {
+                        created_in_turn.insert(board_norm_key(n));
+                    }
+                    if let Ref::Name(n) = to {
+                        created_in_turn.insert(board_norm_key(n));
+                    }
+                }
+                Op::R(_, new_name) => {
+                    created_in_turn.insert(board_norm_key(new_name));
+                }
+                _ => {}
             }
         }
         kept.push(line_trim);
@@ -4481,6 +4538,27 @@ mod tests {
         assert_eq!(prune_already_on_board("X n2 -> n3", &g_en), "X n2 -> n3");
         assert_eq!(prune_already_on_board("K n2 「继续保留灰度」", &g_long), "K n2 「继续保留灰度」");
         assert_eq!(prune_already_on_board("K n1 「保留老年人需要大字体和简单界面」", &g_long), "-");
+    }
+
+    #[test]
+    fn prune_already_on_board_v10_aliases_intraturn_dups_and_phantom_deletes() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「API 网关」\nA n1 「网关层」\nT 「后端」\nE n1 -> n2 : 「转发」"));
+
+        // Alias-aware duplicate topic, duplicate alias, and resolved self-loop via alias.
+        let alias_dups = "T 「网关层」\nA n1 「网关层」\nA n1 「API网关」\nE n1 -> 「网关层」";
+        assert_eq!(prune_already_on_board(alias_dups, &g), "-");
+
+        // Intra-turn duplicate topic & duplicate edge pruned while distinct edges stay.
+        let intra = "T 「鉴权」\nT 「鉴权。」\nE 「鉴权」 -> 「后端」\nE 「鉴权」 -> 「后端」\nE 「后端」 -> 「鉴权」";
+        assert_eq!(
+            prune_already_on_board(intra, &g),
+            "T 「鉴权」\nE 「鉴权」 -> 「后端」\nE 「后端」 -> 「鉴权」"
+        );
+
+        // Phantom delete dropped; on-board delete and same-turn created delete kept.
+        let deletes = "D 「不存在」\nD n99\nD n2\nT 「临时」\nD 「临时」";
+        assert_eq!(prune_already_on_board(deletes, &g), "D n2\nT 「临时」\nD 「临时」");
     }
 
     #[test]
