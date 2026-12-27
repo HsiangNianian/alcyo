@@ -1077,15 +1077,22 @@ fn marks_said(ops: &str, said: &str, graph: &Graph, pointing: &[String]) -> Stri
             if !line.trim_start().starts_with("M ") {
                 return true;
             }
-            let Some(Op::M(target, mark, _)) = parse_ops(line).pop() else { return false };
-            let on_page = graph.nodes.iter().any(|n| {
-                matches!(n.kind, Kind::Region | Kind::Clip)
-                    && match &target {
-                        Ref::Id(id) => n.id == *id,
-                        Ref::Name(name) => n.label == *name || n.aliases.contains(name),
-                    }
-            });
-            let pointed = matches!(&target, Ref::Id(id) if pointing.iter().any(|p| p == id));
+            let (target, mark) = match parse_ops(line).pop() {
+                Some(Op::M(target, mark, _)) | Some(Op::Said(target, mark, _)) => (target, mark),
+                _ => return false,
+            };
+            let matches_node = |n: &alcyo_board::graph::Ordered<alcyo_board::graph::NodeData>| match &target {
+                Ref::Id(id) => n.id == *id,
+                Ref::Name(name) => {
+                    let key = board_norm_key(name);
+                    board_norm_key(&n.label) == key || n.aliases.iter().any(|a| board_norm_key(a) == key)
+                }
+            };
+            let on_page = graph.nodes.iter().any(|n| matches!(n.kind, Kind::Region | Kind::Clip) && matches_node(n));
+            let pointed = match &target {
+                Ref::Id(id) => pointing.iter().any(|p| p == id),
+                Ref::Name(_) => graph.nodes.iter().any(|n| pointing.iter().any(|p| p == &n.id) && matches_node(n)),
+            };
             on_page || pointed || if mark == "划掉" { drops } else { stresses }
         })
         .collect::<Vec<_>>()
@@ -4559,6 +4566,37 @@ mod tests {
         // Phantom delete dropped; on-board delete and same-turn created delete kept.
         let deletes = "D 「不存在」\nD n99\nD n2\nT 「临时」\nD 「临时」";
         assert_eq!(prune_already_on_board(deletes, &g), "D n2\nT 「临时」\nD 「临时」");
+    }
+
+    #[test]
+    fn marks_said_preserves_op_said_and_name_ref_pointing() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「发布计划」\nL n1 「灰度发布」\nA n2 「灰度」"));
+
+        // Op::Said preserved when stressed or pointed, dropped when ungrounded without cues.
+        assert_eq!(marks_said("M n2 圈出 注 「关键」", "这是重点", &g, &[]), "M n2 圈出 注 「关键」");
+        assert_eq!(marks_said("M n2 圈出 注 「就是它」", "看这个", &g, &["n2".into()]), "M n2 圈出 注 「就是它」");
+        assert_eq!(marks_said("M n2 圈出 注 「随便」", "普通陈述一下", &g, &[]), "");
+
+        // Ref::Name pointing matches node label or alias.
+        assert_eq!(marks_said("M 「灰度」 划掉", "这个先这样", &g, &["n2".into()]), "M 「灰度」 划掉");
+        assert_eq!(marks_said("M 「灰度」 划掉", "普通陈述一下", &g, &[]), "");
+
+        // Document region/clip keeps Op::Said even without cue words.
+        let mut doc = Graph::default();
+        doc.nodes.push(alcyo_board::graph::Ordered::new(alcyo_board::graph::NodeData {
+            id: "r1".into(),
+            label: "Figure 1".into(),
+            aliases: vec!["Fig 1".into()],
+            kind: Kind::Region,
+            parent: None,
+            group: None,
+            marks: vec![],
+            icon: None,
+            ink: "ink".into(),
+            extra: Default::default(),
+        }));
+        assert_eq!(marks_said("M 「Fig 1」 圈出 注 「核心图」", "看这一段", &doc, &[]), "M 「Fig 1」 圈出 注 「核心图」");
     }
 
     #[test]
