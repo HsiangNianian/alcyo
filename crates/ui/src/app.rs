@@ -8040,7 +8040,13 @@ impl Workbench {
             ink.reader_tint = crate::reader::PaperTint::Normal;
             return;
         };
+        let switched = self.reader.doc_id.as_deref() != Some(doc.as_str());
         self.reader.sync_doc(Some(&doc));
+        if switched {
+            if let Some(saved) = self.form.saved.paper_bookmarks.get(&doc) {
+                self.reader.bookmarks = saved.iter().copied().collect();
+            }
+        }
         let cur_board = pages[pos];
         self.reader.mark_visited(cur_board);
         let next_board = (self.reader.mode == crate::reader::FitMode::DualPage).then(|| pages.get(pos + 1).copied()).flatten();
@@ -8254,6 +8260,18 @@ impl Workbench {
             cx.notify();
         }
         true
+    }
+
+    /// Toggle a page bookmark on the current Paper Studio page and persist it per document.
+    fn reader_toggle_bookmark(&mut self, cx: &mut Context<Self>) {
+        let Some((doc, _, _, pos)) = self.reader_doc_context() else { return };
+        let added = self.reader.toggle_bookmark(pos);
+        self.form.saved.set_paper_bookmarks(&doc, &self.reader.bookmarks);
+        if let Err(e) = self.form.saved.save() {
+            self.form.note = Some(format!("{e:#}"));
+        }
+        self.notice = Some(t(if added { "reader-bookmarked" } else { "reader-unbookmarked" }).into());
+        cx.notify();
     }
 
     fn reader_set_fit(&mut self, mode: crate::reader::FitMode, cx: &mut Context<Self>) {
@@ -8570,11 +8588,7 @@ impl Workbench {
                 }
             }
             crate::reader::ReaderAction::ToggleBookmark => {
-                if let Some((_, _, _, cur_pos)) = self.reader_doc_context() {
-                    let added = self.reader.toggle_bookmark(cur_pos);
-                    self.notice = Some(t(if added { "reader-bookmarked" } else { "reader-unbookmarked" }).into());
-                    cx.notify();
-                }
+                self.reader_toggle_bookmark(cx);
             }
             crate::reader::ReaderAction::NextBookmark => {
                 if let Some((_, _, pages, cur_pos)) = self.reader_doc_context() {
@@ -8861,9 +8875,7 @@ impl Workbench {
                         (false, _) => "☆".to_string(),
                     };
                     pill_btn("reader-bookmark-btn", label, starred).on_click(cx.listener(move |this, _, _, cx| {
-                        let added = this.reader.toggle_bookmark(pos);
-                        this.notice = Some(t(if added { "reader-bookmarked" } else { "reader-unbookmarked" }).into());
-                        cx.notify();
+                        this.reader_toggle_bookmark(cx);
                     }))
                 })
                 .child(Separator::vertical().h(px(14.)))
@@ -9183,9 +9195,7 @@ impl Workbench {
                             cx.notify();
                         })))
                         .child(chip("reader-pop-bookmark", if starred { "★" } else { "☆" }.into(), starred).on_click(cx.listener(move |this, _, _, cx| {
-                            let added = this.reader.toggle_bookmark(pos);
-                            this.notice = Some(t(if added { "reader-bookmarked" } else { "reader-unbookmarked" }).into());
-                            cx.notify();
+                            this.reader_toggle_bookmark(cx);
                         }))),
                 )
                 .into_any_element(),
@@ -15477,6 +15487,17 @@ impl Workbench {
                 // A press on a clip card takes hold of the card rather than the board.
                 let at = b.on_board(e.position);
                 let card = b.clips.iter().find(|(r, _)| f64::from(at[0]) >= r.x && f64::from(at[0]) <= r.x + r.w && f64::from(at[1]) >= r.y && f64::from(at[1]) <= r.y + r.h).map(|(r, _)| r.id.clone());
+                // In Paper Studio, double-tap/double-click on the sheet toggles cleanly between FitWidth and FitPage.
+                if e.click_count >= 2 && card.is_none() && b.studio_sheet().is_some() {
+                    let next_mode = if this.reader.mode == crate::reader::FitMode::FitPage {
+                        crate::reader::FitMode::FitWidth
+                    } else {
+                        crate::reader::FitMode::FitPage
+                    };
+                    drop(b);
+                    this.reader_set_fit(next_mode, cx);
+                    return;
+                }
                 // On the iPad a double tap with a finger on the board fits it, or, fitted, shows it at actual
                 // size around the tap.
                 if on_ipad && e.click_count >= 2 && card.is_none() {
