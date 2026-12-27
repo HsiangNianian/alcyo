@@ -7976,14 +7976,17 @@ impl Workbench {
 
     /// Open an imported document's first page, remembering the board it was opened from.
     fn open_document(&mut self, doc: &str, cx: &mut Context<Self>) {
-        let Some(&first) = self.live.document_pages(doc).first() else {
+        let pages = self.live.document_pages(doc);
+        let Some(&first) = pages.first() else {
             self.notice = Some(t("this-document-s-pages-are").into());
             cx.notify();
             return;
         };
+        let saved_pos = self.form.saved.paper_last_page.get(doc).copied().unwrap_or(0);
+        let target = pages.get(saved_pos).copied().unwrap_or(first);
         let from = self.live.page();
-        self.go_to_page(first, cx);
-        if self.live.page() == first {
+        self.go_to_page(target, cx);
+        if self.live.page() == target {
             self.trail = Some((from, doc.to_string()));
             if !self.pipeline.listening() {
                 self.transcript_open = false;
@@ -8046,6 +8049,10 @@ impl Workbench {
             if let Some(saved) = self.form.saved.paper_bookmarks.get(&doc) {
                 self.reader.bookmarks = saved.iter().copied().collect();
             }
+        }
+        if self.form.saved.paper_last_page.get(&doc).copied().unwrap_or(0) != pos {
+            self.form.saved.set_paper_last_page(&doc, pos);
+            let _ = self.form.saved.save();
         }
         let cur_board = pages[pos];
         self.reader.mark_visited(cur_board);
@@ -8260,6 +8267,28 @@ impl Workbench {
             cx.notify();
         }
         true
+    }
+
+    /// Cycle Paper Studio page tint and persist it across launches.
+    fn reader_cycle_tint(&mut self, cx: &mut Context<Self>) {
+        self.reader.tint = self.reader.tint.next();
+        self.form.saved.paper_tint = self.reader.tint.as_setting().to_string();
+        if let Err(e) = self.form.saved.save() {
+            self.form.note = Some(format!("{e:#}"));
+        }
+        self.sync_reader_overlays();
+        cx.notify();
+    }
+
+    /// Jump forward to the next bookmarked page in the active Paper Studio document.
+    fn reader_next_bookmark(&mut self, cx: &mut Context<Self>) {
+        if let Some((_, _, pages, cur_pos)) = self.reader_doc_context() {
+            if let Some(next_pos) = self.reader.next_bookmark(cur_pos) {
+                if let Some(&dest) = pages.get(next_pos) {
+                    self.reader_jump_to(dest, None, true, cx);
+                }
+            }
+        }
     }
 
     /// Toggle a page bookmark on the current Paper Studio page and persist it per document.
@@ -8501,9 +8530,7 @@ impl Workbench {
                 self.reader_set_fit(next, cx);
             }
             crate::reader::ReaderAction::CycleTint => {
-                self.reader.tint = self.reader.tint.next();
-                self.sync_reader_overlays();
-                cx.notify();
+                self.reader_cycle_tint(cx);
             }
             crate::reader::ReaderAction::ToggleCrop => {
                 if !self.editable() {
@@ -8591,13 +8618,7 @@ impl Workbench {
                 self.reader_toggle_bookmark(cx);
             }
             crate::reader::ReaderAction::NextBookmark => {
-                if let Some((_, _, pages, cur_pos)) = self.reader_doc_context() {
-                    if let Some(next_pos) = self.reader.next_bookmark(cur_pos) {
-                        if let Some(&dest) = pages.get(next_pos) {
-                            self.reader_jump_to(dest, None, true, cx);
-                        }
-                    }
-                }
+                self.reader_next_bookmark(cx);
             }
             crate::reader::ReaderAction::PinSelection => {
                 if !self.editable() {
@@ -8878,6 +8899,11 @@ impl Workbench {
                         this.reader_toggle_bookmark(cx);
                     }))
                 })
+                .when(!self.reader.bookmarks.is_empty(), |d| {
+                    d.child(pill_btn("reader-bookmark-next", "→".into(), false).on_click(cx.listener(|this, _, _, cx| {
+                        this.reader_next_bookmark(cx);
+                    })))
+                })
                 .child(Separator::vertical().h(px(14.)))
                 .child({
                     let m = crate::reader::PaperMargins {
@@ -8900,9 +8926,7 @@ impl Workbench {
                 .child(pill_btn("reader-fit-width", t("reader-fit-width").into(), cur_mode == crate::reader::FitMode::FitWidth).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::FitWidth, cx))))
                 .child(pill_btn("reader-dual", t("reader-dual").into(), cur_mode == crate::reader::FitMode::DualPage).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::DualPage, cx))))
                 .child(pill_btn("reader-tint", t(cur_tint.i18n_key()).into(), cur_tint != crate::reader::PaperTint::Normal).on_click(cx.listener(|this, _, _, cx| {
-                    this.reader.tint = this.reader.tint.next();
-                    this.sync_reader_overlays();
-                    cx.notify();
+                    this.reader_cycle_tint(cx);
                 })))
                 .child({
                     let m = crate::reader::PaperMargins {
@@ -9190,13 +9214,16 @@ impl Workbench {
                         .child(chip("reader-pop-fit-page", t("reader-fit-page").into(), cur_mode == crate::reader::FitMode::FitPage).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::FitPage, cx))))
                         .child(chip("reader-pop-fit-width", t("reader-fit-width").into(), cur_mode == crate::reader::FitMode::FitWidth).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::FitWidth, cx))))
                         .child(chip("reader-pop-tint", t(cur_tint.i18n_key()).into(), cur_tint != crate::reader::PaperTint::Normal).on_click(cx.listener(|this, _, _, cx| {
-                            this.reader.tint = this.reader.tint.next();
-                            this.sync_reader_overlays();
-                            cx.notify();
+                            this.reader_cycle_tint(cx);
                         })))
                         .child(chip("reader-pop-bookmark", if starred { "★" } else { "☆" }.into(), starred).on_click(cx.listener(move |this, _, _, cx| {
                             this.reader_toggle_bookmark(cx);
-                        }))),
+                        })))
+                        .when(!self.reader.bookmarks.is_empty(), |d| {
+                            d.child(chip("reader-pop-next-bookmark", "★→".into(), false).on_click(cx.listener(|this, _, _, cx| {
+                                this.reader_next_bookmark(cx);
+                            })))
+                        }),
                 )
                 .into_any_element(),
         )
@@ -20298,7 +20325,11 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     store,
                     tray: inbox.as_ref().map(|i| tray_of(i, i.cards())).unwrap_or_default(),
                     trail: None,
-                    reader: crate::reader::ReaderState::default(),
+                    reader: {
+                        let mut reader = crate::reader::ReaderState::default();
+                        reader.tint = crate::reader::PaperTint::from_setting(&settings.paper_tint);
+                        reader
+                    },
                     reader_input,
                     keeping: None,
                     welcome_line: None,
