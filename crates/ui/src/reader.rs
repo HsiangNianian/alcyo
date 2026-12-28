@@ -128,18 +128,56 @@ pub enum MarginEdge {
     Right,
 }
 
-/// Hit-test the outer vertical resize edge of either writable margin wing in board coordinates.
-pub fn hit_margin_edge(board_x: f32, board_y: f32, sheet: &StudioSheet, k: f32) -> Option<MarginEdge> {
+/// Hit-test the outer vertical resize edge of either writable margin wing in board coordinates
+/// with an explicit screen-point hit tolerance.
+pub fn hit_margin_edge_with_tol(board_x: f32, board_y: f32, sheet: &StudioSheet, k: f32, screen_tol: f32) -> Option<MarginEdge> {
     if k <= 0.0 || board_y < sheet.y0() || board_y > sheet.y1() {
         return None;
     }
-    let tol = 12.0 / k;
+    let tol = screen_tol / k;
     if sheet.left_w > 1.0 && (board_x - sheet.x0()).abs() <= tol {
         Some(MarginEdge::Left)
     } else if sheet.right_w > 1.0 && (board_x - sheet.x1()).abs() <= tol {
         Some(MarginEdge::Right)
     } else {
         None
+    }
+}
+
+/// Hit-test the outer vertical resize edge of either writable margin wing in board coordinates.
+pub fn hit_margin_edge(board_x: f32, board_y: f32, sheet: &StudioSheet, k: f32) -> Option<MarginEdge> {
+    hit_margin_edge_with_tol(board_x, board_y, sheet, k, 12.0)
+}
+
+/// Rewrite hardcoded Chinese figure/table/equation prefixes (`图 `, `表 `, `公式 `) to the active UI language.
+pub fn localize_visual_label(label: &str, fig_lbl: &str, tab_lbl: &str, eq_lbl: &str, chinese: bool) -> String {
+    let rewritten = if let Some(rest) = label.strip_prefix("图 ") {
+        format!("{fig_lbl} {rest}")
+    } else if let Some(rest) = label.strip_prefix("表 ") {
+        format!("{tab_lbl} {rest}")
+    } else if let Some(rest) = label.strip_prefix("公式 ") {
+        format!("{eq_lbl} {rest}")
+    } else {
+        label.to_string()
+    };
+    if chinese {
+        rewritten
+    } else {
+        rewritten.replace('：', ": ")
+    }
+}
+
+/// Decide whether a finished touch pan gesture in Paper Studio should flip to the previous (`-1`) or next (`+1`) page.
+pub fn swipe_page_dir(dx: f32, dy: f32, vx: f32, vy: f32, at_left_edge: bool, at_right_edge: bool) -> Option<i32> {
+    let horizontal = (dx.abs() >= 72.0 && dx.abs() > dy.abs() * 1.6) || (vx.abs() >= 480.0 && vx.abs() > vy.abs() * 1.6);
+    if !horizontal {
+        return None;
+    }
+    let go_next = if dx.abs() >= 12.0 { dx < 0.0 } else { vx < 0.0 };
+    if go_next {
+        at_right_edge.then_some(1)
+    } else {
+        at_left_edge.then_some(-1)
     }
 }
 
@@ -2613,6 +2651,34 @@ mod tests {
         assert_eq!(hit_peek_page(100.0, sheet.height() + STUDIO_PAGE_GAP + 20.0, &sheet, prev, next), Some(1));
         assert_eq!(hit_peek_page(100.0, 400.0, &sheet, prev, next), None);
         assert_eq!(hit_peek_page(-50.0, -50.0, &sheet, prev, next), None);
+    }
+
+    #[test]
+    fn hit_margin_edge_with_tol_supports_wider_touch_targets() {
+        let sheet = StudioSheet::new((600.0, 800.0), None, PaperMargins { left: 0.25, right: 0.60 }, None);
+        assert_eq!(hit_margin_edge(-174.0, 400.0, &sheet, 1.0), None);
+        assert_eq!(hit_margin_edge_with_tol(-174.0, 400.0, &sheet, 1.0, 28.0), Some(MarginEdge::Left));
+        assert_eq!(hit_margin_edge_with_tol(984.0, 400.0, &sheet, 1.0, 28.0), Some(MarginEdge::Right));
+    }
+
+    #[test]
+    fn localize_visual_label_rewrites_chinese_prefixes_outside_chinese_ui() {
+        assert_eq!(localize_visual_label("图 1：Overview", "Fig", "Tab", "Eq", false), "Fig 1: Overview");
+        assert_eq!(localize_visual_label("表 2：Metrics", "Fig", "Tab", "Eq", false), "Tab 2: Metrics");
+        assert_eq!(localize_visual_label("公式 (3)", "Fig", "Tab", "Eq", false), "Eq (3)");
+        assert_eq!(localize_visual_label("Figure 9: Results", "Fig", "Tab", "Eq", false), "Figure 9: Results");
+        assert_eq!(localize_visual_label("图 1：总览", "图", "表", "公式", true), "图 1：总览");
+    }
+
+    #[test]
+    fn swipe_page_dir_handles_horizontal_swipes_edges_and_vertical_scrolls() {
+        assert_eq!(swipe_page_dir(-120.0, 10.0, -200.0, 0.0, true, true), Some(1));
+        assert_eq!(swipe_page_dir(120.0, -15.0, 200.0, 0.0, true, true), Some(-1));
+        assert_eq!(swipe_page_dir(-120.0, 10.0, -600.0, 0.0, true, false), None);
+        assert_eq!(swipe_page_dir(120.0, 10.0, 600.0, 0.0, false, true), None);
+        assert_eq!(swipe_page_dir(-40.0, -140.0, -100.0, -500.0, true, true), None);
+        assert_eq!(swipe_page_dir(-8.0, 0.0, -600.0, 10.0, true, true), Some(1));
+        assert_eq!(swipe_page_dir(8.0, 0.0, 600.0, 10.0, true, true), Some(-1));
     }
 
     #[test]

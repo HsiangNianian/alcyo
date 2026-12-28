@@ -1817,3 +1817,7 @@ about-sec-software = 开源软件与运行库
 about-sec-fonts = 字体与笔迹数据
 about-sensevoice-author = 阿里巴巴集团 FunAudioLLM / FunASR 团队
 about-model-license-link = 模型协议及商用说明
+
+reader-fig = 图
+reader-tab = 表
+reader-eq = 公式
