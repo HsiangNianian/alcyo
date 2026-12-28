@@ -1955,6 +1955,22 @@ impl OverscrollFlip {
 }
 
 impl ReaderState {
+    /// Toggle the margins/options popover, keeping it mutually exclusive with citations.
+    pub fn toggle_margins(&mut self) {
+        self.margins_open = !self.margins_open;
+        if self.margins_open {
+            self.cite_open = false;
+        }
+    }
+
+    /// Toggle the citations/cross-references popover, keeping it mutually exclusive with margins.
+    pub fn toggle_citations(&mut self) {
+        self.cite_open = !self.cite_open;
+        if self.cite_open {
+            self.margins_open = false;
+        }
+    }
+
     /// Keep search/jump state scoped to the active document; resets cleanly on switching documents.
     pub fn sync_doc(&mut self, doc_id: Option<&str>) {
         if self.doc_id.as_deref() == doc_id {
@@ -2672,5 +2688,29 @@ mod tests {
         assert_eq!(keys.handle_key("left", true, false, false, false), Some(ReaderAction::PrevPage(1)));
         assert_eq!(keys.handle_key("3", false, false, false, false), None);
         assert_eq!(keys.handle_key("right", true, false, false, false), Some(ReaderAction::NextPage(3)));
+    }
+
+    #[test]
+    fn toggle_margins_and_citations_are_mutually_exclusive() {
+        let mut s = ReaderState::default();
+        assert!(!s.margins_open && !s.cite_open);
+
+        s.toggle_margins();
+        assert!(s.margins_open && !s.cite_open);
+
+        s.toggle_citations();
+        assert!(!s.margins_open && s.cite_open);
+
+        s.toggle_margins();
+        assert!(s.margins_open && !s.cite_open);
+
+        s.toggle_margins();
+        assert!(!s.margins_open && !s.cite_open);
+
+        s.toggle_citations();
+        assert!(!s.margins_open && s.cite_open);
+
+        s.toggle_citations();
+        assert!(!s.margins_open && !s.cite_open);
     }
 }

@@ -8291,6 +8291,16 @@ impl Workbench {
         }
     }
 
+    pub(super) fn reader_toggle_margins(&mut self, cx: &mut Context<Self>) {
+        self.reader.toggle_margins();
+        cx.notify();
+    }
+
+    pub(super) fn reader_toggle_citations(&mut self, cx: &mut Context<Self>) {
+        self.reader.toggle_citations();
+        cx.notify();
+    }
+
     fn reader_jump_back(&mut self, cx: &mut Context<Self>) {
         let (cb, cv) = (self.live.page(), self.reader_current_view());
         if let Some((dest, view)) = self.reader.jumps.back(cb, cv) {
@@ -8972,8 +8982,7 @@ impl Workbench {
                     .clamped();
                     let label = format!("{} {}·{}%", t("reader-margins"), (m.left * 100.0).round() as i32, (m.right * 100.0).round() as i32);
                     pill_btn("reader-margins-toggle", label, self.reader.margins_open).on_click(cx.listener(|this, _, _, cx| {
-                        this.reader.margins_open = !this.reader.margins_open;
-                        cx.notify();
+                        this.reader_toggle_margins(cx);
                     }))
                 })
                 .child(Separator::vertical().h(px(14.)))
@@ -9000,8 +9009,7 @@ impl Workbench {
                         .when(can_fwd, |d| d.child(pill_btn("reader-jump-fwd", "→".into(), false).on_click(cx.listener(|this, _, _, cx| this.reader_jump_forward(cx)))))
                 })
                 .child(pill_btn("reader-cites-btn", t("reader-citations").into(), cite_open).on_click(cx.listener(|this, _, _, cx| {
-                    this.reader.cite_open = !this.reader.cite_open;
-                    cx.notify();
+                    this.reader_toggle_citations(cx);
                 })))
                 .when(self.editable(), |d| {
                     let discuss_text = selected_region_text.clone();
@@ -9278,7 +9286,10 @@ impl Workbench {
                         })
                         .when(self.reader.jumps.can_forward(), |d| {
                             d.child(chip("reader-pop-jump-fwd", "→".into(), false).on_click(cx.listener(|this, _, _, cx| this.reader_jump_forward(cx))))
-                        }),
+                        })
+                        .child(chip("reader-pop-cites", t("reader-citations").into(), self.reader.cite_open).on_click(cx.listener(|this, _, _, cx| {
+                            this.reader_toggle_citations(cx);
+                        }))),
                 )
                 .into_any_element(),
         )
@@ -10089,7 +10100,7 @@ impl Workbench {
     }
 
     /// Popover listing citations `[12]` and figure/table cross-references found in the selected region.
-    fn reader_citations_popover(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+    pub(super) fn reader_citations_popover(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         if !self.reader.cite_open {
             return None;
         }
@@ -10159,8 +10170,24 @@ impl Workbench {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .children(refs.into_iter().take(20).map(|r| {
-                    div().p(px(6.)).rounded(px(2.)).bg(rgb(pal().paper)).text_meta().text_color(rgb(pal().muted)).child(format!("[{}] {}", r.number, r.text))
+                .children(refs.into_iter().take(20).enumerate().map(|(i, r)| {
+                    let copy_str = format!("[{}] {}", r.number, r.text);
+                    let display = copy_str.clone();
+                    div()
+                        .id(("reader-ref-item", i))
+                        .cursor_pointer()
+                        .p(px(6.))
+                        .rounded(px(2.))
+                        .bg(rgb(pal().paper))
+                        .hover(|d| d.bg(rgb(pal().hover)))
+                        .text_meta()
+                        .text_color(rgb(pal().muted))
+                        .child(display)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copy_str.clone()));
+                            this.notice = Some(t("reader-copied").into());
+                            cx.notify();
+                        }))
                 }))
                 .into_any_element()
         };
@@ -10168,7 +10195,7 @@ impl Workbench {
             div()
                 .id("reader-citations")
                 .occlude()
-                .w(px(360.))
+                .w(px(320.))
                 .max_h(px(260.))
                 .p_2()
                 .flex()

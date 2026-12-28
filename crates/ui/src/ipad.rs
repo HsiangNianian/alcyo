@@ -1829,6 +1829,7 @@ impl Workbench {
         let reader_cmd = (studio_on && self.reader.cmd.is_some()).then(|| self.reader_cmd_bar(cx)).flatten();
         let reader_drawer = reader_on.then(|| self.reader_drawer(cx)).flatten();
         let reader_margins = reader_on.then(|| self.reader_margins_popover(cx)).flatten();
+        let reader_cites = reader_on.then(|| self.reader_citations_popover(cx)).flatten();
         div()
             .id("workbench")
             .track_focus(&self.focus)
@@ -1901,6 +1902,11 @@ impl Workbench {
                 )
             })
             .when_some(reader_margins, |d, pop| {
+                let top = if studio_on { f.top() + STUDIO_TOPBAR_H + 8.0 } else { f.top() + 10.0 + CARD_H + 8.0 };
+                let right = if studio_on { 12.0 } else { f.margin };
+                d.child(div().absolute().top(px(top)).right(px(right)).child(pop))
+            })
+            .when_some(reader_cites, |d, pop| {
                 let top = if studio_on { f.top() + STUDIO_TOPBAR_H + 8.0 } else { f.top() + 10.0 + CARD_H + 8.0 };
                 let right = if studio_on { 12.0 } else { f.margin };
                 d.child(div().absolute().top(px(top)).right(px(right)).child(pop))
@@ -2798,8 +2804,7 @@ impl Workbench {
                             cx.notify();
                         })))
                         .child(icon_btn("studio-margins", "sliders", self.reader.margins_open).on_click(cx.listener(|this, _, _, cx| {
-                            this.reader.margins_open = !this.reader.margins_open;
-                            cx.notify();
+                            this.reader_toggle_margins(cx);
                         })))
                         .child(icon_btn("studio-export", "save", matches!(self.panel, Panel::Export | Panel::Diagnostics)).on_click(cx.listener(|this, _, _, cx| this.toggle_panel(Panel::Export, cx))))
                         .child(rule().mx(px(2.)))
