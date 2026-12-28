@@ -2,7 +2,7 @@
   <section class="demo-head wrap">
     <h1 class="display"><span>Two real meetings,</span><em>drawn as they are said.</em></h1>
     <p class="sub">An English and a Chinese meeting, played with their recordings in your browser by the same board code the app runs: each line is heard, the model’s recorded reply is applied, and the board is laid out and written stroke by stroke. Turn the sound on to listen along.</p>
-    <div class="get"><a class="btn dark" href="{{ home }}#download">Get the app<svg class="ic arrow"><use href="#i-arrow"/></svg></a><span class="hint-note"><span class="dot green"></span>Nothing here leaves your browser</span></div>
+    <div class="get"><a class="btn dark" href="{{ home }}#download">Get the app<svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a><span class="hint-note"><span class="dot green"></span>Nothing here leaves your browser</span></div>
   </section>
   <section class="wrap demo-stage">
 <!-- The app's window as it is: meetings on the left, the board in the middle with its tools floating over it,
@@ -11,49 +11,49 @@
     <div class="window" role="region" aria-label="The Alcyo window replaying a sample meeting">
       <div class="titlebar">
         <!-- Puts the sidebar away or brings it back, as the app's does; a narrow window keeps it over the board. -->
-        <button class="ico" id="sidebar-toggle" aria-label="Show or hide the sample meetings" aria-controls="sidebar"><svg class="side-open" aria-hidden="true" viewBox="0 0 64 64"><rect x="5" y="9" width="54" height="46" fill="none" stroke="currentColor" stroke-width="6" /><path d="M24 9v46" stroke="currentColor" stroke-width="6" /></svg><svg class="side-shut" aria-hidden="true" viewBox="0 0 64 64"><rect x="5" y="9" width="54" height="46" fill="none" stroke="currentColor" stroke-width="6" /><rect x="5" y="9" width="21" height="46" fill="currentColor" /></svg></button>
+        <button type="button" class="ico" id="sidebar-toggle" aria-label="Show or hide the sample meetings" aria-controls="sidebar"><svg class="side-open" aria-hidden="true" viewBox="0 0 64 64"><rect x="5" y="9" width="54" height="46" fill="none" stroke="currentColor" stroke-width="6" /><path d="M24 9v46" stroke="currentColor" stroke-width="6" /></svg><svg class="side-shut" aria-hidden="true" viewBox="0 0 64 64"><rect x="5" y="9" width="54" height="46" fill="none" stroke="currentColor" stroke-width="6" /><rect x="5" y="9" width="21" height="46" fill="currentColor" /></svg></button>
         <span class="name" id="title">Release checklist</span>
         <span class="chip state" id="state">Listening</span>
         <span class="chip">Sample, not saved</span>
         <span class="bar-end">
-          <button class="bar-btn" id="replay" title="Watch the board grow again (Ctrl+Shift+R)"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill-rule="evenodd" fill="currentColor" d="M5 32a27 27 0 1 0 54 0a27 27 0 1 0 -54 0ZM28.0 15.0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM38.0 18.2a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM44.2 26.7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM44.2 37.3a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM38.0 45.8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM28.0 49.0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM18.0 45.8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM11.8 37.3a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM27 32a5 5 0 1 0 10 0a5 5 0 1 0 -10 0Z" /></svg><span>Replay</span></button>
-          <span class="bar-btn idle" title="In the app: let others on your network watch the meeting live" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="7" fill="currentColor" /><path d="M21 21a15.5 15.5 0 0 0 0 22 M43 21a15.5 15.5 0 0 1 0 22 M12 12a28 28 0 0 0 0 40 M52 12a28 28 0 0 1 0 40" fill="none" stroke="currentColor" stroke-width="6" /></svg><span>Share</span></span>
-          <span class="bar-btn idle" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M6 34v22h52V34" fill="none" stroke="currentColor" stroke-width="6" /><rect x="28" y="20" width="8" height="24" fill="currentColor" /><path d="M17 22 L32 4 L47 22Z" fill="currentColor" /></svg>Export</span>
+          <button type="button" class="bar-btn" id="replay" title="Watch the board grow again (Ctrl+Shift+R)"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill-rule="evenodd" fill="currentColor" d="M5 32a27 27 0 1 0 54 0a27 27 0 1 0 -54 0ZM28.0 15.0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM38.0 18.2a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM44.2 26.7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM44.2 37.3a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM38.0 45.8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM28.0 49.0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM18.0 45.8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM11.8 37.3a4 4 0 1 0 8 0a4 4 0 1 0 -8 0ZM27 32a5 5 0 1 0 10 0a5 5 0 1 0 -10 0Z" /></svg><span>Replay</span></button>
+          <span class="bar-btn idle" title="In the app: let others on your network watch the meeting live" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="7" fill="currentColor" /><path d="M21 21a15.5 15.5 0 0 0 0 22 M43 21a15.5 15.5 0 0 1 0 22 M12 12a28 28 0 0 0 0 40 M52 12a28 28 0 0 1 0 40" fill="none" stroke="currentColor" stroke-width="6" /></svg><span>Share</span></span>
+          <span class="bar-btn idle" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 34v22h52V34" fill="none" stroke="currentColor" stroke-width="6" /><rect x="28" y="20" width="8" height="24" fill="currentColor" /><path d="M17 22 L32 4 L47 22Z" fill="currentColor" /></svg>Export</span>
           <span class="sep" aria-hidden="true"></span>
-          <span class="ico side-panel" aria-hidden="true"><svg viewBox="0 0 64 64"><rect x="5" y="9" width="54" height="46" fill="none" stroke="currentColor" stroke-width="6" /><path d="M40 9v46" stroke="currentColor" stroke-width="6" /></svg></span>
+          <span class="ico side-panel" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="5" y="9" width="54" height="46" fill="none" stroke="currentColor" stroke-width="6" /><path d="M40 9v46" stroke="currentColor" stroke-width="6" /></svg></span>
         </span>
       </div>
       <div class="body">
         <nav class="sidebar" id="sidebar" aria-label="Sample meetings">
-          <span class="new" aria-hidden="true"><svg viewBox="0 0 64 64"><path fill="currentColor" d="M27 8h10v19h19v10H37v19H27V37H8V27h19z" /></svg>New meeting</span>
-          <span class="nav" aria-hidden="true"><svg viewBox="0 0 64 64"><circle cx="27" cy="27" r="18" fill="none" stroke="currentColor" stroke-width="7" /><path d="M40 40 L57 57" stroke="currentColor" stroke-width="9" /></svg>Search<small>Ctrl K</small></span>
-          <span class="nav" aria-hidden="true"><svg viewBox="0 0 64 64"><rect x="18" y="5" width="40" height="42" fill="none" stroke="currentColor" stroke-width="6" /><rect x="6" y="18" width="40" height="41" fill="currentColor" /></svg>All meetings</span>
-          <span class="nav" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M6 34v22h52V34" fill="none" stroke="currentColor" stroke-width="6" /><rect x="28" y="3" width="8" height="24" fill="currentColor" /><path d="M17 24 L32 42 L47 24Z" fill="currentColor" /></svg>Import</span>
+          <span class="new" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M27 8h10v19h19v10H37v19H27V37H8V27h19z" /></svg>New meeting</span>
+          <span class="nav" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="27" cy="27" r="18" fill="none" stroke="currentColor" stroke-width="7" /><path d="M40 40 L57 57" stroke="currentColor" stroke-width="9" /></svg>Search<small>Ctrl K</small></span>
+          <span class="nav" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="18" y="5" width="40" height="42" fill="none" stroke="currentColor" stroke-width="6" /><rect x="6" y="18" width="40" height="41" fill="currentColor" /></svg>All meetings</span>
+          <span class="nav" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 34v22h52V34" fill="none" stroke="currentColor" stroke-width="6" /><rect x="28" y="3" width="8" height="24" fill="currentColor" /><path d="M17 24 L32 42 L47 24Z" fill="currentColor" /></svg>Import</span>
           <span class="group">samples <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M8 20 L56 20 L32 50Z" fill="currentColor" /></svg></span>
           <div class="meetings" id="sample-list"></div>
           <p class="note">These are samples. They are not saved, and nothing you do here leaves your browser.</p>
-          <span class="nav foot" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M14 4v56M32 4v56M50 4v56" stroke="currentColor" stroke-width="5" /><rect x="5" y="36" width="18" height="11" fill="currentColor" /><rect x="23" y="12" width="18" height="11" fill="currentColor" /><rect x="41" y="27" width="18" height="11" fill="currentColor" /></svg>Settings<small id="version"></small></span>
+          <span class="nav foot" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M14 4v56M32 4v56M50 4v56" stroke="currentColor" stroke-width="5" /><rect x="5" y="36" width="18" height="11" fill="currentColor" /><rect x="23" y="12" width="18" height="11" fill="currentColor" /><rect x="41" y="27" width="18" height="11" fill="currentColor" /></svg>Settings<small id="version"></small></span>
         </nav>
         <div class="canvas">
-          <svg class="board" id="board" preserveAspectRatio="xMidYMid meet"></svg>
-          <button class="float latest" id="latest">Back to the latest</button>
+          <svg class="board" id="board" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Sample meeting whiteboard"></svg>
+          <button type="button" class="float latest" id="latest">Back to the latest</button>
           <div class="float zoom" role="group" aria-label="Zoom">
-            <button id="zoom-out" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="27" width="48" height="10" fill="currentColor" /></svg></button>
-            <button class="pct" id="zoom" title="Fit the board">100%</button>
-            <button id="zoom-in" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M27 8h10v19h19v10H37v19H27V37H8V27h19z" /></svg></button>
+            <button type="button" id="zoom-out" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="27" width="48" height="10" fill="currentColor" /></svg></button>
+            <button type="button" class="pct" id="zoom" title="Fit the board">100%</button>
+            <button type="button" id="zoom-in" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M27 8h10v19h19v10H37v19H27V37H8V27h19z" /></svg></button>
             <span class="map idle" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="5" y="9" width="54" height="46" fill="none" stroke="currentColor" stroke-width="6" /><rect x="28" y="28" width="22" height="18" fill="currentColor" /></svg></span>
           </div>
           <div class="float tools">
-            <button class="listen on" id="listen"><span class="rec" aria-hidden="true"></span><span id="listen-label">Pause</span><span class="level" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><kbd>Space</kbd></button>
-            <button class="tool sound" id="sound"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M8 24H20L34 10V54L20 40H8Z" fill="currentColor" /><path class="waves" d="M42 22Q50 32 42 42M48 14Q62 32 48 50" fill="none" stroke="currentColor" stroke-width="5" /><path class="mute" d="M42 24L58 40M58 24L42 40" fill="none" stroke="currentColor" stroke-width="5" /></svg><span id="sound-label">Sound off</span></button>
-            <span class="tool idle" aria-hidden="true"><svg viewBox="0 0 64 64"><ellipse cx="34" cy="24" rx="24" ry="16" fill="none" stroke="currentColor" stroke-width="6" /><rect x="8" y="47" width="12" height="12" fill="currentColor" /></svg><span>Circle</span></span>
+            <button type="button" class="listen on" id="listen"><span class="rec" aria-hidden="true"></span><span id="listen-label">Pause</span><span class="level" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><kbd>Space</kbd></button>
+            <button type="button" class="tool sound" id="sound"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M8 24H20L34 10V54L20 40H8Z" fill="currentColor" /><path class="waves" d="M42 22Q50 32 42 42M48 14Q62 32 48 50" fill="none" stroke="currentColor" stroke-width="5" /><path class="mute" d="M42 24L58 40M58 24L42 40" fill="none" stroke="currentColor" stroke-width="5" /></svg><span id="sound-label">Sound off</span></button>
+            <span class="tool idle" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="34" cy="24" rx="24" ry="16" fill="none" stroke="currentColor" stroke-width="6" /><rect x="8" y="47" width="12" height="12" fill="currentColor" /></svg><span>Circle</span></span>
             <span class="sep" aria-hidden="true"></span>
-            <span class="tool icon idle" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M22 22H40a13 13 0 0 1 0 26H16" fill="none" stroke="currentColor" stroke-width="7" /><path d="M26 7 L8 22 L26 37Z" fill="currentColor" /></svg></span>
-            <span class="tool icon idle off" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M42 22H24a13 13 0 0 0 0 26H48" fill="none" stroke="currentColor" stroke-width="7" /><path d="M38 7 L56 22 L38 37Z" fill="currentColor" /></svg></span>
-            <span class="tool icon idle" aria-hidden="true"><svg viewBox="0 0 64 64"><rect x="6" y="6" width="22" height="22" fill="currentColor" /><rect x="36" y="6" width="22" height="22" fill="currentColor" /><rect x="6" y="36" width="22" height="22" fill="currentColor" /><rect x="39" y="39" width="16" height="16" fill="none" stroke="currentColor" stroke-width="6" /></svg></span>
+            <span class="tool icon idle" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M22 22H40a13 13 0 0 1 0 26H16" fill="none" stroke="currentColor" stroke-width="7" /><path d="M26 7 L8 22 L26 37Z" fill="currentColor" /></svg></span>
+            <span class="tool icon idle off" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M42 22H24a13 13 0 0 0 0 26H48" fill="none" stroke="currentColor" stroke-width="7" /><path d="M38 7 L56 22 L38 37Z" fill="currentColor" /></svg></span>
+            <span class="tool icon idle" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="6" width="22" height="22" fill="currentColor" /><rect x="36" y="6" width="22" height="22" fill="currentColor" /><rect x="6" y="36" width="22" height="22" fill="currentColor" /><rect x="39" y="39" width="16" height="16" fill="none" stroke="currentColor" stroke-width="6" /></svg></span>
           </div>
         </div>
-        <aside class="side">
+        <aside class="side" aria-label="Transcript panel">
           <div class="tabs"><span class="tab on" title="Transcript"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 8h52v37H27L15 56V45H6z" fill="none" stroke="currentColor" stroke-width="6" /><path fill="currentColor" d="M16 19h32v6H16z M16 30h22v6H16z" /></svg></span><span class="tab" title="Summary"><svg viewBox="0 0 64 64" aria-hidden="true"><path fill="currentColor" d="M6 9h52v7H6z M6 23h52v7H6z M6 37h52v7H6z M6 51h30v7H6z" /></svg></span><span class="tab" title="Speakers"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="22" cy="22" r="13" fill="currentColor" /><path d="M2 60a20 18 0 0 1 40 0z" fill="currentColor" /><circle cx="47" cy="19" r="9" fill="none" stroke="currentColor" stroke-width="5" /><path d="M35 45a14 13 0 0 1 27 0" fill="none" stroke="currentColor" stroke-width="5" /></svg></span></div>
           <ol class="lines" id="lines"></ol>
           <!-- Whose recording and transcript these are, under the transcript, while a recorded meeting plays. -->
@@ -67,8 +67,8 @@
     </div>
   </section>
   <section class="wrap demo-notes">
-    <article class="mini"><span class="sq"><svg class="ic"><use href="#i-waveform"/></svg></span><h2>Real recordings</h2><p>Meeting audio from open corpora, with their transcripts. Press <b>Sound</b> to hear it.</p></article>
-    <article class="mini"><span class="sq"><svg class="ic"><use href="#i-chip"/></svg></span><h2>The app’s own board</h2><p>Layout, handwriting and marks come from the same Rust code the desktop and iPad apps run.</p></article>
-    <article class="mini"><span class="sq"><svg class="ic"><use href="#i-mic"/></svg></span><h2>Live in the app</h2><p>Here the replies were recorded. In the app the board model answers live, from your own voice, on your computer.</p></article>
+    <article class="mini"><span class="sq"><svg class="ic" aria-hidden="true"><use href="#i-waveform"/></svg></span><h2>Real recordings</h2><p>Meeting audio from public research corpora, with their transcripts. Press <b>Sound</b> to hear it.</p></article>
+    <article class="mini"><span class="sq"><svg class="ic" aria-hidden="true"><use href="#i-chip"/></svg></span><h2>The app’s own board</h2><p>Layout, handwriting and marks come from the same native board engine the desktop and iPad apps run.</p></article>
+    <article class="mini"><span class="sq"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg></span><h2>Live in the app</h2><p>Here the replies were recorded. In the app the board model answers live, from your own voice, on your computer.</p></article>
   </section>
 </main>
