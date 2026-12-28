@@ -2640,6 +2640,7 @@ impl Workbench {
         let next_page = pages.get(pos + 1).copied();
         let page_count = pages.len();
         let progress = if page_count > 0 { (pos + 1) as f32 / page_count as f32 } else { 0.0 };
+        let (show_title, show_mode_toggle) = studio_topbar_layout((f.w - f.top_left).max(0.0));
         Some(
             div()
                 .id("ipad-studio-topbar")
@@ -2650,7 +2651,8 @@ impl Workbench {
                 .right_0()
                 .h(px(f.top() + STUDIO_TOPBAR_H))
                 .pt(px(f.top()))
-                .px(px(10.))
+                .pl(px(10.0 + f.top_left))
+                .pr(px(10.0))
                 .flex()
                 .items_center()
                 .justify_between()
@@ -2673,8 +2675,10 @@ impl Workbench {
                             this.reader.drawer_open = !this.reader.drawer_open;
                             cx.notify();
                         })))
-                        .child(div().max_w(px(170.)).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(p.text)).ml(px(4.)).child(doc_name))
-                        .child(rule().mx(px(4.)))
+                        .when(show_title, |d| {
+                            d.child(div().max_w(px(170.)).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(13.5)).font_weight(FontWeight::MEDIUM).text_color(rgb(p.text)).ml(px(4.)).child(doc_name))
+                                .child(rule().mx(px(4.)))
+                        })
                         .child(
                             div()
                                 .flex_none()
@@ -2731,17 +2735,19 @@ impl Workbench {
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .child(
-                            div()
-                                .h(px(30.))
-                                .p(px(2.))
-                                .rounded(px(8.))
-                                .flex()
-                                .items_center()
-                                .bg(soft(0.75))
-                                .child(seg_btn("studio-mode-read", t("reader-layout-read"), is_read).on_click(cx.listener(|this, _, _, cx| this.set_paper_margins(0.15, 0.25, cx))))
-                                .child(seg_btn("studio-mode-split", t("reader-layout-split"), is_split).on_click(cx.listener(|this, _, _, cx| this.set_paper_margins(0.0, 0.75, cx)))),
-                        )
+                        .when(show_mode_toggle, |d| {
+                            d.child(
+                                div()
+                                    .h(px(30.))
+                                    .p(px(2.))
+                                    .rounded(px(8.))
+                                    .flex()
+                                    .items_center()
+                                    .bg(soft(0.75))
+                                    .child(seg_btn("studio-mode-read", t("reader-layout-read"), is_read).on_click(cx.listener(|this, _, _, cx| this.set_paper_margins(0.15, 0.25, cx))))
+                                    .child(seg_btn("studio-mode-split", t("reader-layout-split"), is_split).on_click(cx.listener(|this, _, _, cx| this.set_paper_margins(0.0, 0.75, cx)))),
+                            )
+                        })
                         .child(
                             div()
                                 .id("studio-listen")
@@ -3287,9 +3293,14 @@ fn dashes(pb: &mut PathBuilder, points: &[Point<Pixels>]) {
     }
 }
 
+/// Returns `(show_title, show_mode_toggle)` for the iPad Paper Studio top bar given available width.
+pub(super) fn studio_topbar_layout(avail_w: f32) -> (bool, bool) {
+    (avail_w >= 880.0, avail_w >= 700.0)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{alert_room, compact_bottom, holds_words, keyboard_covers, keyboard_settling, keyboard_shown, lines_say, pages_said, says, sheet_detents, sheet_rest, welcome_band, welcome_clear_of, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, KEYBOARD_SETTLES, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
+    use super::{alert_room, compact_bottom, holds_words, keyboard_covers, keyboard_settling, keyboard_shown, lines_say, pages_said, says, sheet_detents, sheet_rest, studio_topbar_layout, welcome_band, welcome_clear_of, words_found, AlertRoom, WelcomeBand, COMPACT_BOARD_LEAST, DETENTS, KEYBOARD_SETTLES, LISTEN_SETTLE, listen_press_counts, WELCOME_DROP_FROM, WELCOME_KEYS_FROM};
     use std::time::Duration;
 
     /// The iPad mini across (1133 x 744, the home indicator 20 deep): the keyboard up, as told and as guided; put away
@@ -3605,5 +3616,15 @@ mod tests {
         lines[48]["deleted"] = serde_json::json!(true);
         lines[100] = serde_json::json!({ "text": "改过的", "heard": { "text": "第048项 原话" } });
         assert_eq!(words_found(&lines, [], "第048项").0, Some(100), "deleted: not there; as heard, where it was said");
+    }
+
+    #[test]
+    fn studio_topbar_layout_adapts_for_landscape_portrait_and_narrow() {
+        assert_eq!(studio_topbar_layout(1024.0), (true, true));
+        assert_eq!(studio_topbar_layout(880.0), (true, true));
+        assert_eq!(studio_topbar_layout(834.0), (false, true));
+        assert_eq!(studio_topbar_layout(700.0), (false, true));
+        assert_eq!(studio_topbar_layout(699.0), (false, false));
+        assert_eq!(studio_topbar_layout(500.0), (false, false));
     }
 }
