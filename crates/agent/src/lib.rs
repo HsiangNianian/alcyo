@@ -1244,7 +1244,7 @@ fn grounded_attachments(ops: &str, said: &str, graph: &Graph) -> String {
                 Some(Cow::Owned(format!("L {} 「{total}」", place(target)?)))
             }
             Some(Op::L(target, label)) => {
-                if contradicts_range(&label) || matches!(label.to_ascii_lowercase().as_str(), "待定" | "待确认" | "未决定" | "tbd" | "undecided") {
+                if contradicts_range(&label) || is_bare_placeholder(&label) {
                     return None;
                 }
                 match unsaid_done(&label, said)? {
@@ -1253,7 +1253,7 @@ fn grounded_attachments(ops: &str, said: &str, graph: &Graph) -> String {
                 }
             }
             Some(Op::K(target, label)) => {
-                if contradicts_range(&label) {
+                if contradicts_range(&label) || is_bare_placeholder(&label) {
                     return None;
                 }
                 match unsaid_done(&label, said)? {
@@ -1302,6 +1302,15 @@ fn grounded_attachments(ops: &str, said: &str, graph: &Graph) -> String {
         }
     }
     out.join("\n")
+}
+
+/// Bare placeholders carry no substantive content for an item or note.
+fn is_bare_placeholder(label: &str) -> bool {
+    let trimmed = label.trim().trim_end_matches(['。', '.', '！', '!', '？', '?', '…']).trim();
+    matches!(
+        trimmed.to_ascii_lowercase().as_str(),
+        "待定" | "待确认" | "未决定" | "待讨论" | "tbd" | "undecided" | "to be decided" | "to be confirmed"
+    )
 }
 
 /// Letters and digits only, lowercased, for comparing what is written with what was said.
@@ -4196,6 +4205,23 @@ mod tests {
         assert_eq!(grounded_attachments(claim, "不是已同步，活动日程还要改。", &g), "L n1 「活动日程」");
         assert_eq!(grounded_attachments(claim, "活动日程还没同步了吧。", &g), "L n1 「活动日程」");
         assert_eq!(grounded_attachments(claim, "活动日程已同步，雨天方案还没同步。", &g), claim);
+    }
+
+    #[test]
+    fn grounded_attachments_drops_bare_placeholder_items_and_notes() {
+        let g = Graph::default();
+        assert!(grounded_attachments("L n1 「待定。」", "预算还没定。", &g).is_empty());
+        assert!(grounded_attachments("K n2 「TBD.」", "Pricing is undecided.", &g).is_empty());
+        assert!(grounded_attachments("K n2 「to be confirmed」", "Need to check later.", &g).is_empty());
+        assert!(grounded_attachments("K n2 「待讨论」", "这个之后再讨论。", &g).is_empty());
+        assert_eq!(
+            grounded_attachments("K n2 「预算待定，先按5万估」", "预算待定，先按5万估。", &g),
+            "K n2 「预算待定，先按5万估」"
+        );
+        assert_eq!(
+            grounded_attachments("L n1 「Pricing TBD until Friday review」", "Pricing TBD until Friday review.", &g),
+            "L n1 「Pricing TBD until Friday review」"
+        );
     }
 
     /// A topic renamed to only when or where it is keeps its name, with the detail under it; a new title said as
