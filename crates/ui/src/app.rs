@@ -844,10 +844,28 @@ fn desktop_map_position(
 struct TouchPan {
     from: Point<Pixels>,
     view: View,
+    pane: crate::reader::SplitPane,
     /// Recent positions and when, for the speed it is let go at.
     trail: VecDeque<(Instant, Point<Pixels>)>,
     /// It went further than a tap's slop: it is a pan, not a tap.
     moved: bool,
+}
+
+/// Any draggable board element (clip, topic, item, note, question, formula, diagram node).
+struct ElementDrag {
+    id: String,
+    rect: Rect,
+    from: [f32; 2],
+    to: [f32; 2],
+    pane: crate::reader::SplitPane,
+    moved: bool,
+}
+
+/// An active crop marquee on the PDF page, optionally pulled straight into the workspace.
+struct LiveCrop {
+    from: [f32; 2],
+    to: [f32; 2],
+    pull_to: Option<([f32; 2], crate::reader::SplitPane)>,
 }
 
 /// How far a touch may wander and still be a tap, as GPUI's own recognizer has it.
@@ -1064,14 +1082,23 @@ struct Ink {
     adding: bool,
     /// Dragging cuts a box out of the imported page rather than moving the board.
     cropping: bool,
-    /// The box being dragged out, from where it started to where the pointer is, in board coordinates.
-    crop: Option<([f32; 2], [f32; 2])>,
+    /// The box being dragged out, and optional pull target when dragged directly onto the workspace.
+    crop: Option<LiveCrop>,
     /// The clips on the board: each card where the layout put it, and what it was cut from.
     clips: Vec<(Rect, Clip)>,
     /// The page pictures clips are cut from, by the name the meeting stores them under; None if one could not be read.
     clip_images: HashMap<String, Option<Arc<RenderImage>>>,
-    /// A clip card being dragged: which, where it was taken hold of and where the pointer is now, on the board.
-    card_drag: Option<(String, [f32; 2], [f32; 2])>,
+    /// An element being dragged on the board or across the split divider.
+    element_drag: Option<ElementDrag>,
+    /// Split document (left) + independent infinite workspace (right) mode.
+    split_workspace: bool,
+    split_ratio: f32,
+    splitter_drag: bool,
+    ws_view: Option<View>,
+    ws_zoom_hud_at: Option<Instant>,
+    ws_zoom_hud_was_shown: bool,
+    ws_fling: Option<([f32; 2], Instant)>,
+    active_pane: crate::reader::SplitPane,
     /// There is an inbox to drop a card into.
     inbox_ready: bool,
     /// The next update moves ink straight to its new place instead of sliding it there, as when a card is
@@ -1820,11 +1847,145 @@ impl Ink {
         (shown.map(area).collect(), marked.chain(labels).collect())
     }
 
+    /// Split pane geometry when independent infinite workspace mode is active beside an imported page.
+    fn split_layout(&self) -> Option<crate::reader::SplitLayout> {
+        if !self.split_workspace || self.page.is_none() || self.graph.as_ref().is_none_or(|g| g.underlay().is_none()) {
+            return None;
+        }
+        let w = f32::from(self.canvas.size.width);
+        if w < 420.0 {
+            return None;
+        }
+        Some(crate::reader::SplitLayout::compute(f32::from(self.canvas.origin.x), w, self.split_ratio))
+    }
+
+    fn pdf_viewport_size(&self) -> (f32, f32) {
+        let h = f32::from(self.canvas.size.height);
+        match self.split_layout() {
+            Some(sl) => (sl.pdf_w, h),
+            None => (f32::from(self.canvas.size.width), h),
+        }
+    }
+
+    fn pane_at(&self, pos: Point<Pixels>) -> crate::reader::SplitPane {
+        self.split_layout().map_or(crate::reader::SplitPane::Pdf, |sl| sl.pane_at(f32::from(pos.x)))
+    }
+
+    fn ws_rects(&self) -> Vec<[f32; 4]> {
+        let mut rects = Vec::new();
+        for (r, _) in &self.clips {
+            rects.push([r.x as f32, r.y as f32, r.w as f32, r.h as f32]);
+        }
+        if let Some(g) = &self.graph {
+            for t in &self.targets {
+                let is_region = g.nodes.iter().any(|n| n.id == t.id && n.kind == Kind::Region);
+                if !is_region {
+                    rects.push([t.x as f32, t.y as f32, t.w as f32, t.h as f32]);
+                }
+            }
+        }
+        rects
+    }
+
+    fn ws_shown(&self) -> View {
+        if let Some(v) = self.ws_view {
+            return v;
+        }
+        let pdf_size = self.graph.as_ref().and_then(Graph::underlay).unwrap_or((600.0, 800.0));
+        let ws_size = self
+            .split_layout()
+            .map_or((f32::from(self.canvas.size.width), f32::from(self.canvas.size.height)), |sl| (sl.ws_w, f32::from(self.canvas.size.height)));
+        let rv = crate::reader::initial_workspace_view(pdf_size, ws_size, &self.ws_rects());
+        View { k: rv.k, x: rv.x, y: rv.y }
+    }
+
+    fn ws_zoom_at(&mut self, at: Point<Pixels>, factor: f32) {
+        let Some(sl) = self.split_layout() else { return };
+        let local = [f32::from(at.x) - sl.ws_x, f32::from(at.y) - f32::from(self.canvas.origin.y)];
+        let cur = self.ws_shown();
+        let next = crate::reader::zoomed_ws(crate::reader::ReaderView { k: cur.k, x: cur.x, y: cur.y }, local, factor);
+        self.ws_view = Some(View { k: next.k, x: next.x, y: next.y });
+        self.ws_zoom_hud_at = Some(Instant::now());
+        self.ws_zoom_hud_was_shown = true;
+        self.ws_fling = None;
+    }
+
+    fn ws_pan_from(&mut self, from: View, d: Point<Pixels>) {
+        self.ws_view = Some(View { x: from.x - f32::from(d.x) / from.k, y: from.y - f32::from(d.y) / from.k, k: from.k });
+        self.ws_zoom_hud_at = Some(Instant::now());
+        self.ws_zoom_hud_was_shown = true;
+    }
+
+    fn ws_coast(&mut self) -> bool {
+        let Some((v, last)) = self.ws_fling else { return false };
+        let now = Instant::now();
+        let dt = (now - last).as_secs_f32().min(0.05);
+        let keep = FLING_DECAY.powf(dt * 1000.0);
+        let next = [v[0] * keep, v[1] * keep];
+        let from = self.ws_shown();
+        self.ws_pan_from(from, point(px((v[0] + next[0]) / 2.0 * dt), px((v[1] + next[1]) / 2.0 * dt)));
+        self.ws_fling = (next[0].hypot(next[1]) > 20.0).then_some((next, now));
+        self.ws_fling.is_some()
+    }
+
+    fn ws_zoom_hud_visible(&self) -> bool {
+        zoom_hud_visible_at(self.ws_zoom_hud_at, Instant::now())
+    }
+
+    fn board_at_in(&self, at: Point<Pixels>, pane: crate::reader::SplitPane) -> [f32; 2] {
+        if pane == crate::reader::SplitPane::Workspace {
+            if let Some(sl) = self.split_layout() {
+                let ws = self.ws_shown();
+                return [
+                    ws.x + (f32::from(at.x) - sl.ws_x) / ws.k,
+                    ws.y + (f32::from(at.y) - f32::from(self.canvas.origin.y)) / ws.k,
+                ];
+            }
+        }
+        self.on_board(at)
+    }
+
+    fn draggable_at(&self, pt: [f32; 2]) -> Option<(String, Rect)> {
+        if let Some((r, _)) = self
+            .clips
+            .iter()
+            .find(|(r, _)| f64::from(pt[0]) >= r.x && f64::from(pt[0]) <= r.x + r.w && f64::from(pt[1]) >= r.y && f64::from(pt[1]) <= r.y + r.h)
+        {
+            return Some((r.id.clone(), r.clone()));
+        }
+        let id = pick_at(&self.targets, &self.formulas, f64::from(pt[0]), f64::from(pt[1]))?;
+        let g = self.graph.as_ref()?;
+        let node = g.nodes.iter().find(|n| n.id == id)?;
+        if node.kind == Kind::Region {
+            return None;
+        }
+        // Dragging a bullet inside a topic moves the whole topic block cleanly.
+        if let Some(parent_id) = node.parent.as_deref() {
+            if let Some(parent) = g.nodes.iter().find(|n| n.id == parent_id && n.kind == Kind::Topic) {
+                if let Some(head_rect) = self.targets.iter().find(|r| r.id == parent.id) {
+                    let mut x0 = head_rect.x;
+                    let mut y0 = head_rect.y;
+                    let mut x1 = head_rect.x + head_rect.w;
+                    let mut y1 = head_rect.y + head_rect.h;
+                    for child in g.nodes.iter().filter(|n| n.parent.as_deref() == Some(parent_id)) {
+                        if let Some(cr) = self.targets.iter().find(|r| r.id == child.id) {
+                            x0 = x0.min(cr.x);
+                            y0 = y0.min(cr.y);
+                            x1 = x1.max(cr.x + cr.w);
+                            y1 = y1.max(cr.y + cr.h);
+                        }
+                    }
+                    return Some((parent.id.clone(), Rect { id: parent.id.clone(), x: x0, y: y0, w: x1 - x0, h: y1 - y0 }));
+                }
+            }
+        }
+        let rect = self.targets.iter().find(|r| r.id == id)?.clone();
+        Some((id, rect))
+    }
+
     /// A click rather than a drag: select what is under the pointer, or clear the selection.
-    fn click(&mut self, at: Point<Pixels>) {
-        let v = self.shown();
-        let x = v.x + (f32::from(at.x) - f32::from(self.canvas.origin.x)) / v.k;
-        let y = v.y + (f32::from(at.y) - f32::from(self.canvas.origin.y)) / v.k;
+    fn click_in(&mut self, at: Point<Pixels>, pane: crate::reader::SplitPane) {
+        let [x, y] = self.board_at_in(at, pane);
         self.selected = pick_at(&self.targets, &self.formulas, f64::from(x), f64::from(y));
         self.selected_at = self.selected.as_ref().map(|_| (f64::from(x), f64::from(y)));
         self.mark_unit = MarkUnit::Block;
@@ -1839,13 +2000,17 @@ impl Ink {
     /// A press with a tool in hand starts its stroke: a mark, a crop, a circle. True when it did, so the
     /// board stays put. Shared by the mouse and, on the iPad, a finger.
     fn tool_down(&mut self, at: Point<Pixels>) -> bool {
-        let mut start = self.on_board(at);
+        let pane = self.pane_at(at);
+        self.active_pane = pane;
+        let mut start = self.board_at_in(at, pane);
         if self.marking {
-            if let Some(sheet) = self.studio_sheet() {
-                if !crate::reader::sheet_contains_with_slop(start, &sheet, 24.0) {
-                    return false;
+            if pane == crate::reader::SplitPane::Pdf {
+                if let Some(sheet) = self.studio_sheet() {
+                    if !crate::reader::sheet_contains_with_slop(start, &sheet, 24.0) {
+                        return false;
+                    }
+                    start = crate::reader::clamp_point_to_sheet(start, &sheet);
                 }
-                start = crate::reader::clamp_point_to_sheet(start, &sheet);
             }
             self.scribble = Some(vec![start]);
             self.scribble_clock = (Instant::now(), epoch_ms());
@@ -1853,7 +2018,9 @@ impl Ink {
             self.hold = Some((start, Instant::now()));
             self.snapped = false;
         } else if self.cropping {
-            self.crop = Some((start, start));
+            let pdf_start = self.on_board(at);
+            self.active_pane = crate::reader::SplitPane::Pdf;
+            self.crop = Some(LiveCrop { from: pdf_start, to: pdf_start, pull_to: None });
         } else if self.circling {
             // One circle at a time on the iPad, with its card; a new one replaces it, unless it is added to.
             if ipad_circle_edit::circle_starts_afresh(crate::platform::ipad_layout(), self.adding) {
@@ -1874,36 +2041,62 @@ impl Ink {
 
     /// The stroke a tool started goes on to `at`. True when there was one.
     fn tool_drag(&mut self, at: Point<Pixels>) -> bool {
-        let at = self.on_board(at);
-        let k = self.shown().k;
-        let studio = self.studio_sheet();
+        let pane = self.active_pane;
+        let board_at = self.board_at_in(at, pane);
+        let k = if pane == crate::reader::SplitPane::Workspace && self.split_layout().is_some() { self.ws_shown().k } else { self.shown().k };
+        let studio = (pane == crate::reader::SplitPane::Pdf).then(|| self.studio_sheet()).flatten();
         if let Some(line) = self.scribble.as_mut() {
             if let Some(sheet) = studio {
-                if !crate::reader::sheet_contains_with_slop(at, &sheet, 0.0) {
+                if !crate::reader::sheet_contains_with_slop(board_at, &sheet, 0.0) {
                     return true;
                 }
             }
             // Straightened by a hold: from where it began to the pen, wherever the pen goes now.
             if self.snapped {
                 line.truncate(1);
-                line.push(at);
+                line.push(board_at);
                 self.scribble_times.truncate(1);
                 self.scribble_times.push(self.scribble_clock.0.elapsed().as_secs_f64() * 1000.0);
                 return true;
             }
             // Moving on from a rest starts the wait for the next one.
-            if self.hold.is_none_or(|(p, _)| (p[0] - at[0]).hypot(p[1] - at[1]) * k > SNAP_STILL) {
-                self.hold = Some((at, Instant::now()));
+            if self.hold.is_none_or(|(p, _)| (p[0] - board_at[0]).hypot(p[1] - board_at[1]) * k > SNAP_STILL) {
+                self.hold = Some((board_at, Instant::now()));
             }
             // A point every couple of screen pixels is plenty, and keeps a long line light.
-            if line.last().is_none_or(|p| (p[0] - at[0]).hypot(p[1] - at[1]) * k >= 2.0) {
-                line.push(at);
+            if line.last().is_none_or(|p| (p[0] - board_at[0]).hypot(p[1] - board_at[1]) * k >= 2.0) {
+                line.push(board_at);
                 self.scribble_times.push(self.scribble_clock.0.elapsed().as_secs_f64() * 1000.0);
             }
-        } else if let Some((_, end)) = self.crop.as_mut() {
-            *end = at;
+        } else if self.crop.is_some() {
+            let cur_pane = self.pane_at(at);
+            let pdf_pt = self.on_board(at);
+            let ws_pt = self.board_at_in(at, cur_pane);
+            let has_split = self.split_layout().is_some();
+            let underlay = self.graph.as_ref().and_then(Graph::underlay);
+            if let Some(crop) = self.crop.as_mut() {
+                if let Some((pw, ph)) = underlay {
+                    let pulled_out = (has_split && cur_pane == crate::reader::SplitPane::Workspace)
+                        || (!has_split && (pdf_pt[0] > pw as f32 + 8.0 || pdf_pt[0] < -8.0));
+                    let cx0 = f64::from(crop.from[0].min(crop.to[0])).max(0.0);
+                    let cy0 = f64::from(crop.from[1].min(crop.to[1])).max(0.0);
+                    let cx1 = f64::from(crop.from[0].max(crop.to[0])).min(pw);
+                    let cy1 = f64::from(crop.from[1].max(crop.to[1])).min(ph);
+                    let valid = cx1 - cx0 >= CLIP_MIN && cy1 - cy0 >= CLIP_MIN;
+                    if pulled_out && valid {
+                        crop.to = [crop.to[0].clamp(0.0, pw as f32), crop.to[1].clamp(0.0, ph as f32)];
+                        crop.pull_to = Some((ws_pt, cur_pane));
+                    } else if crop.pull_to.is_none() {
+                        crop.to = pdf_pt;
+                    } else {
+                        crop.pull_to = Some((ws_pt, cur_pane));
+                    }
+                } else {
+                    crop.to = pdf_pt;
+                }
+            }
         } else if let Some(shape) = self.drawing.as_mut() {
-            shape.push(at);
+            shape.push(board_at);
         } else {
             return false;
         }
@@ -2032,12 +2225,26 @@ impl Ink {
     fn toolbar_at(&self, below: f32) -> Option<(f32, f32)> {
         let id = self.selected.as_ref()?;
         let t = self.target_of(id)?;
-        let v = self.shown();
+        let (v, ox_shift, avail_w) = match self.split_layout() {
+            Some(sl) => {
+                let is_region = self.graph.as_ref().is_some_and(|g| g.nodes.iter().any(|n| &n.id == id && n.kind == Kind::Region));
+                if is_region {
+                    (self.shown(), 0.0, sl.pdf_w)
+                } else {
+                    (self.ws_shown(), sl.ws_x - f32::from(self.canvas.origin.x), sl.ws_w)
+                }
+            }
+            None => (self.shown(), 0.0, f32::from(self.canvas.size.width)),
+        };
         let (w, h) = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
-        let x = (t.x as f32 - v.x) * v.k;
+        let x = ox_shift + (t.x as f32 - v.x) * v.k;
         let node = ((t.y as f32 - v.y) * v.k, (t.y as f32 + t.h as f32 - v.y) * v.k);
         let ipad = crate::platform::ipad_layout();
-        let (left, right) = bar_span(w, self.insets, ipad);
+        let (left, right) = if self.split_layout().is_some() {
+            (ox_shift + 8.0, (ox_shift + avail_w - 8.0).min(w - 8.0))
+        } else {
+            bar_span(w, self.insets, ipad)
+        };
         let (width, height) = match self.editing {
             true if ipad => (ipad_edit_card(right - left + 16.0).0, IPAD_EDIT_H),
             true => (TOOLBAR_W_EDITING, TOOLBAR_H),
@@ -2135,8 +2342,10 @@ impl Ink {
         self.circled_cut = 0;
         self.crop = None;
         self.scribble = None;
-        self.card_drag = None;
+        self.element_drag = None;
+        self.splitter_drag = false;
         self.fling = None;
+        self.ws_fling = None;
         self.touch_pan = None;
         self.instant = true;
         self.show_hand(None);
@@ -2180,6 +2389,9 @@ impl Ink {
         let primary = self.graph.as_ref().and_then(Graph::underlay)?;
         self.page.as_ref()?;
         let companion = self.page_next.as_ref().filter(|_| self.reader_dual_offset.is_some()).map(|(_, _, nw, nh)| (*nw as f64, *nh as f64));
+        if self.split_layout().is_some() {
+            return Some(crate::reader::StudioSheet::new(primary, companion, crate::reader::PaperMargins { left: 0.0, right: 0.0 }, None));
+        }
         let extent = (self.extent.x1 > self.extent.x0 && self.extent.y1 > self.extent.y0)
             .then_some([self.extent.x0 as f32, self.extent.y0 as f32, self.extent.x1 as f32, self.extent.y1 as f32]);
         Some(crate::reader::StudioSheet::new(primary, companion, self.paper_margins, extent))
@@ -2190,7 +2402,7 @@ impl Ink {
     fn clamp_if_studio(&mut self) -> f32 {
         let Some(sheet) = self.studio_sheet() else { return 0.0 };
         let Some(v) = self.view else { return 0.0 };
-        let size = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
+        let size = self.pdf_viewport_size();
         if size.0 <= 1.0 || size.1 <= 1.0 {
             return 0.0;
         }
@@ -2203,7 +2415,7 @@ impl Ink {
 
     /// Fit everything: on an imported document page, fits the fixed-layout sheet (with left/right study margins).
     fn fit(&self) -> View {
-        let size = (f32::from(self.canvas.size.width), f32::from(self.canvas.size.height));
+        let size = self.pdf_viewport_size();
         if let Some(sheet) = self.studio_sheet() {
             let rv = crate::reader::fixed_fit_view(size, self.insets, self.clear_of, &sheet, crate::reader::FitMode::FitPage);
             return View { k: rv.k, x: rv.x, y: rv.y };
@@ -2396,7 +2608,10 @@ impl Ink {
         let shown = self.zoom_hud_visible();
         let changed = shown != self.zoom_hud_was_shown;
         self.zoom_hud_was_shown = shown;
-        changed
+        let ws_shown = self.ws_zoom_hud_visible();
+        let ws_changed = ws_shown != self.ws_zoom_hud_was_shown;
+        self.ws_zoom_hud_was_shown = ws_shown;
+        changed || ws_changed
     }
 
     /// Zoom around a point on the canvas, as the current app does.
@@ -8263,6 +8478,33 @@ impl Workbench {
         {
             let mut ink = self.ink.borrow_mut();
             ink.paper_margins = m;
+            ink.split_workspace = false;
+            ink.splitter_drag = false;
+            ink.glide_from_here();
+            ink.view = None;
+            ink.reading = false;
+        }
+        self.reader_apply_fit_internal();
+        cx.notify();
+    }
+
+    /// Toggle Split mode: left bounded PDF reader | draggable divider | right independent infinite workspace.
+    fn set_split_workspace(&mut self, on: bool, cx: &mut Context<Self>) {
+        {
+            let mut ink = self.ink.borrow_mut();
+            ink.split_workspace = on;
+            ink.splitter_drag = false;
+            ink.margin_drag = None;
+            if on {
+                if ink.ws_view.is_none() {
+                    let initial = ink.ws_shown();
+                    ink.ws_view = Some(initial);
+                }
+                ink.ws_zoom_hud_at = Some(Instant::now());
+                ink.ws_zoom_hud_was_shown = true;
+            } else if ink.paper_margins.left <= 0.01 && ink.paper_margins.right <= 0.01 {
+                ink.paper_margins = crate::reader::PaperMargins { left: 0.15, right: 0.25 };
+            }
             ink.glide_from_here();
             ink.view = None;
             ink.reading = false;
@@ -8315,7 +8557,7 @@ impl Workbench {
             .then(|| pages.get(pos + 1).and_then(|&nb| boards.get(nb)).and_then(Graph::underlay))
             .flatten();
         let mut ink = self.ink.borrow_mut();
-        let size = (f32::from(ink.canvas.size.width), f32::from(ink.canvas.size.height));
+        let size = ink.pdf_viewport_size();
         if size.0 <= 1.0 || size.1 <= 1.0 {
             return;
         }
@@ -8459,7 +8701,7 @@ impl Workbench {
     /// Center the camera on a board-space rectangle (e.g. an active search hit or citation target).
     fn reader_center_rect(&mut self, rect: [f32; 4], cx: &mut Context<Self>) {
         let mut ink = self.ink.borrow_mut();
-        let size = (f32::from(ink.canvas.size.width), f32::from(ink.canvas.size.height));
+        let size = ink.pdf_viewport_size();
         let [left, top, right, bottom] = ink.insets;
         let free_w = (size.0 - left - right).max(1.0);
         let free_h = (size.1 - top - bottom).max(1.0);
@@ -8628,7 +8870,7 @@ impl Workbench {
                 let bounds = crate::reader::spread_bounds(primary, companion, self.reader.mode);
                 let mut ink = self.ink.borrow_mut();
                 let cur = ink.shown();
-                let size = (f32::from(ink.canvas.size.width), f32::from(ink.canvas.size.height));
+                let size = ink.pdf_viewport_size();
                 let next = crate::reader::align_view(crate::reader::ReaderView { k: cur.k, x: cur.x, y: cur.y }, size, ink.insets, &bounds, align);
                 ink.glide_from_here();
                 ink.view = Some(View { k: next.k, x: next.x, y: next.y });
@@ -9119,20 +9361,17 @@ impl Workbench {
                 })
                 .child(Separator::vertical().h(px(14.)))
                 .child({
+                    let is_split = self.ink.borrow().split_workspace;
                     let m = crate::reader::PaperMargins {
                         left: self.form.saved.paper_margin_left,
                         right: self.form.saved.paper_margin_right,
                     }
                     .clamped();
-                    pill_btn("reader-layout-read", t("reader-layout-read").into(), m.matches(0.15, 0.25)).on_click(cx.listener(|this, _, _, cx| this.set_paper_margins(0.15, 0.25, cx)))
+                    pill_btn("reader-layout-read", t("reader-layout-read").into(), !is_split && m.matches(0.15, 0.25)).on_click(cx.listener(|this, _, _, cx| this.set_paper_margins(0.15, 0.25, cx)))
                 })
                 .child({
-                    let m = crate::reader::PaperMargins {
-                        left: self.form.saved.paper_margin_left,
-                        right: self.form.saved.paper_margin_right,
-                    }
-                    .clamped();
-                    pill_btn("reader-layout-split", t("reader-layout-split").into(), m.matches(0.0, 0.75)).on_click(cx.listener(|this, _, _, cx| this.set_paper_margins(0.0, 0.75, cx)))
+                    let is_split = self.ink.borrow().split_workspace;
+                    pill_btn("reader-layout-split", t("reader-layout-split").into(), is_split).on_click(cx.listener(|this, _, _, cx| this.set_split_workspace(true, cx)))
                 })
                 .child(Separator::vertical().h(px(14.)))
                 .child(pill_btn("reader-fit-page", t("reader-fit-page").into(), cur_mode == crate::reader::FitMode::FitPage).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::FitPage, cx))))
@@ -10868,9 +11107,13 @@ impl Workbench {
         cx.notify();
     }
 
-    /// Cut the box between two board points out of the imported page, and put it on the board as a clip card
-    /// carrying the text printed inside it. Too small a box is taken as a slip and ignored.
+    /// Cut the box between two board points out of the imported page, placing it cleanly beside the source
+    /// passage or centered at `drop_at` if pulled directly into the workspace.
     fn cut_clip(&mut self, from: [f32; 2], to: [f32; 2], cx: &mut Context<Self>) {
+        self.cut_clip_at(from, to, None, cx);
+    }
+
+    fn cut_clip_at(&mut self, from: [f32; 2], to: [f32; 2], drop_at: Option<[f64; 2]>, cx: &mut Context<Self>) {
         self.ink.borrow_mut().stop_cropping();
         cx.notify();
         if !self.editable() {
@@ -10899,15 +11142,26 @@ impl Workbench {
             n if n > CLIP_LABEL => format!("{}…", text.chars().take(CLIP_LABEL).collect::<String>()),
             _ => text.clone(),
         };
-        let (graph, id) = self.session().add_clip(&label, &text, &clip);
+        let (card_w, card_h) = clip.card_size();
+        let occupied: Vec<[f64; 4]> = self.ink.borrow().clips.iter().map(|(r, _)| [r.x, r.y, r.w, r.h]).collect();
+        let [px, py] = match drop_at {
+            Some([dx, dy]) => [dx - card_w / 2.0, dy - card_h / 2.0],
+            None => crate::reader::smart_clip_drop(pw, y0, card_w, card_h, &occupied),
+        };
+        let (_, id) = self.session().add_clip(&label, &text, &clip);
+        let graph = self.session().place(&id, px, py);
         self.next_batch += 1;
         let mut ink = self.ink.borrow_mut();
+        ink.jump = true;
         ink.update(&graph, self.next_batch);
         ink.selected = Some(id);
         ink.selected_at = None;
         let memory = ink.board.snapshot();
         drop(ink);
         self.live.change_board(graph, memory);
+        if crate::platform::ipad_layout() {
+            self.rail_take(ipad_rail::Tool::Hand);
+        }
     }
 
     /// Put a line drawn by hand on the board. On a clip it is kept on the clip; on the page it stays where it
@@ -10929,8 +11183,9 @@ impl Workbench {
             return true;
         }
         let cut = self.ink.borrow_mut().crop.take();
-        if let Some((from, to)) = cut {
-            self.cut_clip(from, to, cx);
+        if let Some(live) = cut {
+            let drop_at = live.pull_to.map(|(pt, _)| [f64::from(pt[0]), f64::from(pt[1])]);
+            self.cut_clip_at(live.from, live.to, drop_at, cx);
             return true;
         }
         let mut b = self.ink.borrow_mut();
@@ -11020,14 +11275,13 @@ impl Workbench {
         self.live.change_board(graph, memory);
     }
 
-    /// Leave a clip card where it was dragged: moved by `by` from where the layout had it. Only that card moves.
-    fn move_card(&mut self, id: &str, by: [f32; 2], cx: &mut Context<Self>) {
+    /// Leave any dragged board element (clip, topic, note, item, formula, diagram node) at `to`.
+    fn move_element(&mut self, id: &str, to: [f64; 2], cx: &mut Context<Self>) {
         cx.notify();
         if !self.editable() {
             return;
         }
-        let Some(card) = self.ink.borrow().clips.iter().find(|(r, _)| r.id == id).map(|(r, _)| r.clone()) else { return };
-        let graph = self.session().place(id, card.x + f64::from(by[0]), card.y + f64::from(by[1]));
+        let graph = self.session().place(id, to[0], to[1]);
         self.next_batch += 1;
         let mut ink = self.ink.borrow_mut();
         ink.jump = true;
@@ -15765,6 +16019,20 @@ impl Workbench {
             .bg(rgb(theme::board().paper))
             .on_drop(cx.listener(|this, card: &TrayCard, window, cx| this.bring(&card.id, window.mouse_position(), cx)))
             .on_scroll(cx.listener(move |this, e: &ScrollEvent, window, cx| {
+                // Independent infinite workspace pan/zoom when scrolling inside the right split pane.
+                if wheel.borrow().pane_at(e.position) == crate::reader::SplitPane::Workspace && wheel.borrow().split_layout().is_some() {
+                    if e.modifiers.control || e.modifiers.platform {
+                        let dy = f32::from(e.delta.pixel_delta(window.line_height()).y);
+                        wheel.borrow_mut().ws_zoom_at(e.position, (dy * 0.002).exp());
+                    } else {
+                        let d = e.delta.pixel_delta(window.line_height());
+                        let mut b = wheel.borrow_mut();
+                        let v = b.ws_shown();
+                        b.ws_pan_from(v, d);
+                    }
+                    cx.notify();
+                    return;
+                }
                 // On the iPad a finger pans the board; on desktop Paper Studio plain wheel/trackpad scrolls the page (Ctrl/Cmd+wheel zooms).
                 let ipad_touch_pan = on_ipad && e.source == gpui_kit::ScrollSource::Touch;
                 let desktop_studio_scroll = !on_ipad && !(e.modifiers.control || e.modifiers.platform) && wheel.borrow().studio_sheet().is_some();
@@ -15805,18 +16073,28 @@ impl Workbench {
                         b.fingers.end();
                         return;
                     }
+                    if matches!(e.phase, gpui_kit::TouchPhase::Started) {
+                        b.active_pane = b.pane_at(e.position);
+                    }
+                    let in_ws = b.active_pane == crate::reader::SplitPane::Workspace && b.split_layout().is_some();
                     b.fling = None;
+                    b.ws_fling = None;
                     match e.phase {
                         gpui_kit::TouchPhase::Started => b.fingers.start(e.position),
                         gpui_kit::TouchPhase::Moved => {
                             if let Some(d) = b.fingers.step(e.position) {
-                                let v = b.shown();
-                                b.view = Some(View { x: v.x - f32::from(d.x) / v.k, y: v.y - f32::from(d.y) / v.k, k: v.k });
-                                b.reading = true;
-                                b.glide = None;
-                                b.touched = Instant::now();
-                                b.touch_zoom_hud();
-                                b.clamp_if_studio();
+                                if in_ws {
+                                    let v = b.ws_shown();
+                                    b.ws_pan_from(v, d);
+                                } else {
+                                    let v = b.shown();
+                                    b.view = Some(View { x: v.x - f32::from(d.x) / v.k, y: v.y - f32::from(d.y) / v.k, k: v.k });
+                                    b.reading = true;
+                                    b.glide = None;
+                                    b.touched = Instant::now();
+                                    b.touch_zoom_hud();
+                                    b.clamp_if_studio();
+                                }
                             }
                         }
                         gpui_kit::TouchPhase::Ended | gpui_kit::TouchPhase::Cancelled => b.fingers.end(),
@@ -15824,7 +16102,11 @@ impl Workbench {
                     if e.delta != 0.0 {
                         // About the fingers' centroid as last followed.
                         let about = b.fingers.at().unwrap_or(e.position);
-                        b.zoom_at(about, (1.0 + e.delta).max(0.2));
+                        if in_ws {
+                            b.ws_zoom_at(about, (1.0 + e.delta).max(0.2));
+                        } else {
+                            b.zoom_at(about, (1.0 + e.delta).max(0.2));
+                        }
                     }
                     cx.notify();
                 }))
@@ -15833,24 +16115,53 @@ impl Workbench {
                 window.focus(&this.focus, cx);
                 let mut b = press.borrow_mut();
                 b.fling = None;
-                // Give Paper Studio margin resize handles priority before pen/lasso so Pencil & mouse never ink over them.
-                let at = b.on_board(e.position);
-                if let Some(sheet) = b.studio_sheet() {
-                    let tol = if on_ipad { 28.0 } else { 14.0 };
-                    if let Some(edge) = crate::reader::hit_margin_edge_with_tol(at[0], at[1], &sheet, b.shown().k, tol) {
-                        b.margin_drag = Some(edge);
+                b.ws_fling = None;
+                // 1. Split divider handle takes highest priority.
+                if let Some(sl) = b.split_layout() {
+                    let tol = if on_ipad { 28.0 } else { 12.0 };
+                    if sl.hit_divider(f32::from(e.position.x), tol) {
+                        b.splitter_drag = true;
                         return;
                     }
                 }
-                // On the iPad only the Pencil draws with the tool in hand, unless fingers may mark too; with the
+                let pane = b.pane_at(e.position);
+                let at = b.board_at_in(e.position, pane);
+                // 2. Give Paper Studio margin resize handles priority before pen/lasso when not in split mode.
+                if !b.split_workspace {
+                    if let Some(sheet) = b.studio_sheet() {
+                        let tol = if on_ipad { 28.0 } else { 14.0 };
+                        if let Some(edge) = crate::reader::hit_margin_edge_with_tol(at[0], at[1], &sheet, b.shown().k, tol) {
+                            b.margin_drag = Some(edge);
+                            return;
+                        }
+                    }
+                }
+                // 3. On the iPad only the Pencil draws with the tool in hand, unless fingers may mark too; with the
                 // Hand, neither does.
                 if draws() && b.tool_down(e.position) {
                     return;
                 }
-                // A press on a clip card takes hold of the card rather than the board.
-                let card = b.clips.iter().find(|(r, _)| f64::from(at[0]) >= r.x && f64::from(at[0]) <= r.x + r.w && f64::from(at[1]) >= r.y && f64::from(at[1]) <= r.y + r.h).map(|(r, _)| r.id.clone());
+                // 4. Hit-test any draggable board element (clip, topic, item, note, question, formula, diagram node).
+                let draggable = b.draggable_at(at);
+                // Double-click/tap on empty workspace toggles fit-content / 100% zoom.
+                if e.click_count >= 2 && draggable.is_none() && pane == crate::reader::SplitPane::Workspace && b.split_layout().is_some() {
+                    let k = b.ws_shown().k;
+                    if (k - 1.0).abs() < 0.08 {
+                        let pdf_size = b.graph.as_ref().and_then(Graph::underlay).unwrap_or((600.0, 800.0));
+                        let ws_size = b.split_layout().map_or((500.0, 700.0), |sl| (sl.ws_w, f32::from(b.canvas.size.height)));
+                        let rv = crate::reader::initial_workspace_view(pdf_size, ws_size, &b.ws_rects());
+                        b.ws_view = Some(View { k: rv.k, x: rv.x, y: rv.y });
+                        b.ws_zoom_hud_at = Some(Instant::now());
+                        b.ws_zoom_hud_was_shown = true;
+                    } else {
+                        b.ws_zoom_at(e.position, 1.0 / k);
+                    }
+                    drop(b);
+                    cx.notify();
+                    return;
+                }
                 // In Paper Studio, double-tap/double-click on the sheet toggles cleanly between FitWidth and FitPage.
-                if e.click_count >= 2 && card.is_none() && b.studio_sheet().is_some() {
+                if e.click_count >= 2 && draggable.is_none() && pane == crate::reader::SplitPane::Pdf && b.studio_sheet().is_some() {
                     let next_mode = if this.reader.mode == crate::reader::FitMode::FitPage {
                         crate::reader::FitMode::FitWidth
                     } else {
@@ -15862,7 +16173,7 @@ impl Workbench {
                 }
                 // On the iPad a double tap with a finger on the board fits it, or, fitted, shows it at actual
                 // size around the tap.
-                if on_ipad && e.click_count >= 2 && card.is_none() {
+                if on_ipad && e.click_count >= 2 && draggable.is_none() {
                     let (k, fit) = (b.shown().k, b.fit().k);
                     if (k - fit).abs() / fit < 0.05 && fit < 0.95 {
                         b.zoom_at(e.position, 1.0 / k);
@@ -15876,7 +16187,7 @@ impl Workbench {
                 }
                 // A double click on a document's card opens it.
                 if e.click_count >= 2 {
-                    let doc = card.as_ref().and_then(|id| b.graph.as_ref()?.nodes.iter().find(|n| &n.id == id)?.opens().map(str::to_string));
+                    let doc = draggable.as_ref().and_then(|(id, _)| b.graph.as_ref()?.nodes.iter().find(|n| &n.id == id)?.opens().map(str::to_string));
                     if let Some(doc) = doc {
                         drop(b);
                         this.open_document(&doc, cx);
@@ -15884,7 +16195,7 @@ impl Workbench {
                     }
                 }
                 // In dual-page mode, clicking the companion page advances focus to it.
-                if this.reader.mode == crate::reader::FitMode::DualPage {
+                if pane == crate::reader::SplitPane::Pdf && this.reader.mode == crate::reader::FitMode::DualPage {
                     if let (Some(dx), Some((nb, _, nw, nh))) = (
                         b.reader_dual_offset,
                         b.page_next.as_ref().map(|(nb, _, w, h)| (*nb, (), *w, *h)),
@@ -15896,27 +16207,42 @@ impl Workbench {
                         }
                     }
                 }
-                if let Some(id) = card.filter(|_| this.editable()) {
-                    b.card_drag = Some((id, at, at));
+                if let Some((id, rect)) = draggable.filter(|_| this.editable()) {
+                    b.element_drag = Some(ElementDrag { id, rect, from: at, to: at, pane, moved: false });
                     return;
                 }
-                if let Some(sheet) = b.studio_sheet() {
-                    let prev_info = b.studio_prev.as_ref().map(|(nb, _, w, h)| (*nb, (*w, *h)));
-                    let next_info = b.studio_next.as_ref().map(|(nb, _, w, h)| (*nb, (*w, *h)));
-                    if let Some(dir) = crate::reader::hit_peek_page(at[0], at[1], &sheet, prev_info.map(|(_, s)| s), next_info.map(|(_, s)| s)) {
-                        let dest = if dir < 0 { prev_info.map(|(nb, _)| nb) } else { next_info.map(|(nb, _)| nb) };
-                        if let Some(nb) = dest {
-                            drop(b);
-                            this.reader_jump_to(nb, None, false, cx);
-                            return;
+                if pane == crate::reader::SplitPane::Pdf {
+                    if let Some(sheet) = b.studio_sheet() {
+                        let prev_info = b.studio_prev.as_ref().map(|(nb, _, w, h)| (*nb, (*w, *h)));
+                        let next_info = b.studio_next.as_ref().map(|(nb, _, w, h)| (*nb, (*w, *h)));
+                        if let Some(dir) = crate::reader::hit_peek_page(at[0], at[1], &sheet, prev_info.map(|(_, s)| s), next_info.map(|(_, s)| s)) {
+                            let dest = if dir < 0 { prev_info.map(|(nb, _)| nb) } else { next_info.map(|(nb, _)| nb) };
+                            if let Some(nb) = dest {
+                                drop(b);
+                                this.reader_jump_to(nb, None, false, cx);
+                                return;
+                            }
                         }
                     }
                 }
-                let view = b.shown();
+                b.active_pane = pane;
+                let view = if pane == crate::reader::SplitPane::Workspace && b.split_layout().is_some() { b.ws_shown() } else { b.shown() };
                 b.drag = Some((e.position, view));
             }))
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
                 let mut b = moved.borrow_mut();
+                if b.splitter_drag && e.pressed_button != Some(MouseButton::Left) {
+                    b.splitter_drag = false;
+                    cx.notify();
+                }
+                if b.splitter_drag && e.pressed_button == Some(MouseButton::Left) {
+                    let ox = f32::from(b.canvas.origin.x);
+                    let w = f32::from(b.canvas.size.width);
+                    b.split_ratio = crate::reader::SplitLayout::dragged_ratio(ox, w, f32::from(e.position.x));
+                    b.clamp_if_studio();
+                    cx.notify();
+                    return;
+                }
                 // A release outside the window never arrives: the card or margin edge is let go where it was.
                 if b.margin_drag.is_some() && e.pressed_button != Some(MouseButton::Left) {
                     b.margin_drag = None;
@@ -15935,14 +16261,18 @@ impl Workbench {
                     }
                     return;
                 }
-                if b.card_drag.is_some() && e.pressed_button != Some(MouseButton::Left) {
-                    b.card_drag = None;
+                if b.element_drag.is_some() && e.pressed_button != Some(MouseButton::Left) {
+                    b.element_drag = None;
                     cx.notify();
                 }
-                if b.card_drag.is_some() && e.pressed_button == Some(MouseButton::Left) {
-                    let at = b.on_board(e.position);
-                    if let Some((_, _, to)) = b.card_drag.as_mut() {
-                        *to = at;
+                if b.element_drag.is_some() && e.pressed_button == Some(MouseButton::Left) {
+                    let to_pane = b.pane_at(e.position);
+                    let at = b.board_at_in(e.position, to_pane);
+                    let k = if to_pane == crate::reader::SplitPane::Workspace && b.split_layout().is_some() { b.ws_shown().k } else { b.shown().k };
+                    if let Some(drag) = b.element_drag.as_mut() {
+                        drag.moved |= (at[0] - drag.from[0]).hypot(at[1] - drag.from[1]) * k >= CLICK_SLOP;
+                        drag.to = at;
+                        drag.pane = to_pane;
                     }
                     cx.notify();
                     return;
@@ -15956,33 +16286,43 @@ impl Workbench {
                 }
                 if let Some((from, view)) = b.drag.filter(|_| e.pressed_button == Some(MouseButton::Left)) {
                     let d = e.position - from;
-                    b.view = Some(View { x: view.x - f32::from(d.x) / view.k, y: view.y - f32::from(d.y) / view.k, k: view.k });
-                    b.reading = true;
-                    b.glide = None;
-                    b.zoomed_at = Instant::now();
-                    b.touched = Instant::now();
-                    b.touch_zoom_hud();
-                    b.clamp_if_studio();
+                    if b.active_pane == crate::reader::SplitPane::Workspace && b.split_layout().is_some() {
+                        b.ws_pan_from(view, d);
+                    } else {
+                        b.view = Some(View { x: view.x - f32::from(d.x) / view.k, y: view.y - f32::from(d.y) / view.k, k: view.k });
+                        b.reading = true;
+                        b.glide = None;
+                        b.zoomed_at = Instant::now();
+                        b.touched = Instant::now();
+                        b.touch_zoom_hud();
+                        b.clamp_if_studio();
+                    }
                     cx.notify();
                 }
             }))
             .on_mouse_up(MouseButton::Left, cx.listener(move |this, e: &MouseUpEvent, _, cx| {
-                let held = release.borrow_mut().card_drag.take();
-                if let Some((id, from, to)) = held {
-                    let (k, left) = {
+                if release.borrow_mut().splitter_drag {
+                    release.borrow_mut().splitter_drag = false;
+                    cx.notify();
+                    return;
+                }
+                let held = release.borrow_mut().element_drag.take();
+                if let Some(drag) = held {
+                    let (is_clip, left) = {
                         let b = release.borrow();
-                        (b.shown().k, f32::from(b.canvas.origin.x))
+                        (b.clips.iter().any(|(r, _)| r.id == drag.id), f32::from(b.canvas.origin.x))
                     };
-                    // Let go at the left edge, the card goes into the inbox: a copy, or itself with Alt held.
-                    if this.inbox.is_some() && f32::from(e.position.x) - left < TRAY_ZONE {
-                        this.tuck(&id, e.modifiers.alt, cx);
+                    // Let go at the left edge, a clip card goes into the inbox: a copy, or itself with Alt held.
+                    if is_clip && drag.pane == crate::reader::SplitPane::Pdf && this.inbox.is_some() && f32::from(e.position.x) - left < TRAY_ZONE {
+                        this.tuck(&drag.id, e.modifiers.alt, cx);
                         return;
                     }
-                    if (to[0] - from[0]).hypot(to[1] - from[1]) * k < CLICK_SLOP {
-                        release.borrow_mut().click(e.position);
+                    if !drag.moved {
+                        release.borrow_mut().click_in(e.position, drag.pane);
                         cx.notify();
                     } else {
-                        this.move_card(&id, [to[0] - from[0], to[1] - from[1]], cx);
+                        let dest = [drag.rect.x + f64::from(drag.to[0] - drag.from[0]), drag.rect.y + f64::from(drag.to[1] - drag.from[1])];
+                        this.move_element(&drag.id, dest, cx);
                     }
                     return;
                 }
@@ -16001,7 +16341,8 @@ impl Workbench {
                 if let Some((from, _)) = b.drag.take() {
                     let d = e.position - from;
                     if f32::from(d.x).hypot(f32::from(d.y)) < CLICK_SLOP {
-                        b.click(e.position);
+                        let pane = b.active_pane;
+                        b.click_in(e.position, pane);
                         cx.notify();
                     }
                 }
@@ -16039,6 +16380,7 @@ impl Workbench {
                                 gpui_kit::TouchPhase::Started => {
                                     let mut b = touch_ink.borrow_mut();
                                     b.fling = None;
+                                    b.ws_fling = None;
                                     // Only a drag that starts on the board itself, not on what floats over it.
                                     if !(bounds.contains(&e.start_position) && hitbox.is_hovered_at(e.start_position, window)) {
                                         return;
@@ -16048,33 +16390,62 @@ impl Workbench {
                                     if crate::platform::touch_is_pencil() && crate::scribble::claims(e.start_position, window) {
                                         return;
                                     }
-                                    // Margin resize handles take priority over both finger pan and Apple Pencil ink.
-                                    if let Some(sheet) = b.studio_sheet() {
-                                        let at = b.on_board(e.start_position);
-                                        if let Some(edge) = crate::reader::hit_margin_edge_with_tol(at[0], at[1], &sheet, b.shown().k, 28.0) {
-                                            b.margin_drag = Some(edge);
+                                    // 1. Split divider handle takes top priority on touch and Pencil.
+                                    if let Some(sl) = b.split_layout() {
+                                        if sl.hit_divider(f32::from(e.start_position.x), 28.0) {
+                                            b.splitter_drag = true;
                                             window.prevent_default();
                                             window.refresh();
                                             return;
                                         }
                                     }
-                                    // A finger pans unless fingers may mark; the Pencil draws the tool in hand, and
-                                    // with the Hand both move the board.
+                                    // 2. Margin resize handles take priority over both finger pan and Apple Pencil ink.
+                                    if !b.split_workspace {
+                                        if let Some(sheet) = b.studio_sheet() {
+                                            let at = b.on_board(e.start_position);
+                                            if let Some(edge) = crate::reader::hit_margin_edge_with_tol(at[0], at[1], &sheet, b.shown().k, 28.0) {
+                                                b.margin_drag = Some(edge);
+                                                window.prevent_default();
+                                                window.refresh();
+                                                return;
+                                            }
+                                        }
+                                    }
+                                    // 3. A finger pans unless fingers may mark; the Pencil draws the tool in hand, and
+                                    // with the Hand both move elements or pan.
                                     if draws() && b.tool_down(e.start_position) {
                                         b.tool_drag(e.position);
                                         window.prevent_default();
                                         window.refresh();
                                         return;
                                     }
-                                    // Nothing to draw with: the touch moves the board, in any direction, rather than
-                                    // being left to GPUI's pan, which keeps to one axis. A touch that never goes
-                                    // further than a tap is handed back as a tap when it lifts.
-                                    let view = b.shown();
-                                    b.touch_pan = Some(TouchPan { from: e.start_position, view, trail: VecDeque::from([(Instant::now(), e.position)]), moved: false });
+                                    // 4. Touching any draggable board element picks it up directly for free dragging.
+                                    let pane = b.pane_at(e.start_position);
+                                    let at = b.board_at_in(e.start_position, pane);
+                                    let can_edit = touch_this.upgrade().is_some_and(|ent| ent.read(cx).editable());
+                                    if can_edit {
+                                        if let Some((id, rect)) = b.draggable_at(at) {
+                                            b.element_drag = Some(ElementDrag { id, rect, from: at, to: at, pane, moved: false });
+                                            window.prevent_default();
+                                            window.refresh();
+                                            return;
+                                        }
+                                    }
+                                    // 5. Nothing to draw or drag: pan the active pane freely.
+                                    let view = if pane == crate::reader::SplitPane::Workspace && b.split_layout().is_some() { b.ws_shown() } else { b.shown() };
+                                    b.touch_pan = Some(TouchPan { from: e.start_position, view, pane, trail: VecDeque::from([(Instant::now(), e.position)]), moved: false });
                                     window.prevent_default();
                                 }
                                 gpui_kit::TouchPhase::Moved => {
                                     let mut b = touch_ink.borrow_mut();
+                                    if b.splitter_drag {
+                                        let ox = f32::from(b.canvas.origin.x);
+                                        let w = f32::from(b.canvas.size.width);
+                                        b.split_ratio = crate::reader::SplitLayout::dragged_ratio(ox, w, f32::from(e.position.x));
+                                        b.clamp_if_studio();
+                                        window.refresh();
+                                        return;
+                                    }
                                     if let Some(edge) = b.margin_drag {
                                         if let Some(sheet) = b.studio_sheet() {
                                             let at = b.on_board(e.position);
@@ -16088,6 +16459,18 @@ impl Workbench {
                                         }
                                         return;
                                     }
+                                    if b.element_drag.is_some() {
+                                        let to_pane = b.pane_at(e.position);
+                                        let at = b.board_at_in(e.position, to_pane);
+                                        let k = if to_pane == crate::reader::SplitPane::Workspace && b.split_layout().is_some() { b.ws_shown().k } else { b.shown().k };
+                                        if let Some(drag) = b.element_drag.as_mut() {
+                                            drag.moved |= (at[0] - drag.from[0]).hypot(at[1] - drag.from[1]) * k > TAP_SLOP;
+                                            drag.to = at;
+                                            drag.pane = to_pane;
+                                        }
+                                        window.refresh();
+                                        return;
+                                    }
                                     if let Some(pan) = b.touch_pan.as_mut() {
                                         let d = e.position - pan.from;
                                         pan.moved |= f32::from(d.x).hypot(f32::from(d.y)) > TAP_SLOP;
@@ -16095,16 +16478,20 @@ impl Workbench {
                                         while pan.trail.len() > 2 && pan.trail.front().is_some_and(|(t, _)| t.elapsed() > Duration::from_millis(100)) {
                                             pan.trail.pop_front();
                                         }
-                                        let (moved, from) = (pan.moved, pan.view);
+                                        let (moved, from, pane) = (pan.moved, pan.view, pan.pane);
                                         if moved {
-                                            let overscroll = b.pan_from(from, d);
-                                            if overscroll != 0.0 {
-                                                drop(b);
-                                                let _ = touch_this.update(cx, |this, cx| {
-                                                    if let Some(dir) = this.reader.overscroll.push(overscroll, Instant::now()) {
-                                                        this.reader_flip_by_overscroll(dir, cx);
-                                                    }
-                                                });
+                                            if pane == crate::reader::SplitPane::Workspace && b.split_layout().is_some() {
+                                                b.ws_pan_from(from, d);
+                                            } else {
+                                                let overscroll = b.pan_from(from, d);
+                                                if overscroll != 0.0 {
+                                                    drop(b);
+                                                    let _ = touch_this.update(cx, |this, cx| {
+                                                        if let Some(dir) = this.reader.overscroll.push(overscroll, Instant::now()) {
+                                                            this.reader_flip_by_overscroll(dir, cx);
+                                                        }
+                                                    });
+                                                }
                                             }
                                             window.refresh();
                                         }
@@ -16118,12 +16505,28 @@ impl Workbench {
                                     }
                                 }
                                 gpui_kit::TouchPhase::Ended => {
+                                    if touch_ink.borrow_mut().splitter_drag {
+                                        touch_ink.borrow_mut().splitter_drag = false;
+                                        window.refresh();
+                                        return;
+                                    }
                                     let finished_margin = {
                                         let mut b = touch_ink.borrow_mut();
                                         b.margin_drag.take().map(|_| b.paper_margins)
                                     };
                                     if let Some(m) = finished_margin {
                                         let _ = touch_this.update(cx, |this, cx| this.set_paper_margins(m.left, m.right, cx));
+                                        window.refresh();
+                                        return;
+                                    }
+                                    let held = touch_ink.borrow_mut().element_drag.take();
+                                    if let Some(drag) = held {
+                                        if !drag.moved {
+                                            touch_ink.borrow_mut().click_in(e.position, drag.pane);
+                                        } else {
+                                            let dest = [drag.rect.x + f64::from(drag.to[0] - drag.from[0]), drag.rect.y + f64::from(drag.to[1] - drag.from[1])];
+                                            let _ = touch_this.update(cx, |this, cx| this.move_element(&drag.id, dest, cx));
+                                        }
                                         window.refresh();
                                         return;
                                     }
@@ -16139,10 +16542,19 @@ impl Workbench {
                                                     vy = f32::from(p1.y - p0.y) / dt;
                                                 }
                                             }
+                                            if pan.pane == crate::reader::SplitPane::Workspace {
+                                                let speed = vx.hypot(vy).min(6000.0);
+                                                if speed > 150.0 {
+                                                    let k = speed / vx.hypot(vy);
+                                                    touch_ink.borrow_mut().ws_fling = Some(([vx * k, vy * k], Instant::now()));
+                                                }
+                                                window.refresh();
+                                                return;
+                                            }
                                             let swipe_dir = {
                                                 let b = touch_ink.borrow();
                                                 b.studio_sheet().and_then(|sheet| {
-                                                    let size = (f32::from(b.canvas.size.width), f32::from(b.canvas.size.height));
+                                                    let size = b.pdf_viewport_size();
                                                     let probe_left = crate::reader::clamp_fixed_view(
                                                         crate::reader::ReaderView { k: pan.view.k, x: pan.view.x - 10_000.0, y: pan.view.y },
                                                         size,
@@ -16208,6 +16620,8 @@ impl Workbench {
                                     let mut b = touch_ink.borrow_mut();
                                     b.touch_pan = None;
                                     b.margin_drag = None;
+                                    b.splitter_drag = false;
+                                    b.element_drag = None;
                                     let line = b.scribble.clone().filter(|_| b.mark_tool == ERASER);
                                     b.drop_stroke();
                                     drop(b);
@@ -16220,7 +16634,7 @@ impl Workbench {
                             }
                         });
                         let mut b = ink.borrow_mut();
-                        if b.coast() {
+                        if b.coast() | b.ws_coast() {
                             window.request_animation_frame();
                         }
                         // What floats over the board is sized by it: a new size is drawn once more to fit it.
@@ -16268,6 +16682,7 @@ impl Workbench {
                                     (marker, shown, marked)
                                 })
                                 .filter(|(_, shown, marked)| traced_in_view(view, under, shown, marked));
+                            let split_info = state.split_layout().map(|sl| (sl, state.ws_shown()));
                             // Fixed-layout Paper Studio desk + writable left/right study margins, or classic infinite dot grid.
                             let studio = state.studio_sheet();
                             // The detail tier replaces the base rather than overlaying it, or
@@ -16289,6 +16704,264 @@ impl Workbench {
                                     Some(c)
                                 }
                             };
+                            if let Some((sl, ws)) = split_info {
+                                let dark = theme::is_dark();
+                                let pdf_bounds = Bounds::new(bounds.origin, size(px(sl.pdf_w), bounds.size.height));
+                                let ws_bounds = Bounds::new(point(px(sl.ws_x), bounds.origin.y), size(px(sl.ws_w), bounds.size.height));
+                                let ws_origin = ws_bounds.origin + point(px(-ws.x * ws.k), px(-ws.y * ws.k));
+                                // --- Left pane: bounded PDF document reader ---
+                                window.with_content_mask(Some(gpui_kit::ContentMask { bounds: pdf_bounds }), |window| {
+                                    let desk: Hsla = rgb(if dark { 0x14161b } else { 0xeff2f6 }).into();
+                                    let page_border: Hsla = rgb(if dark { 0x2a2f3a } else { 0xdce2ea }).into();
+                                    window.paint_quad(gpui_kit::fill(pdf_bounds, desk));
+                                    let mut peek_veil: Hsla = rgb(if dark { 0x000000 } else { 0x0f172a }).into();
+                                    peek_veil.a = if dark { 0.18 } else { 0.04 };
+                                    if let Some(sheet) = studio {
+                                        if let Some((_, image, pw, ph)) = state.studio_prev.clone() {
+                                            let py = -(ph + crate::reader::STUDIO_PAGE_GAP) * v.k;
+                                            let area = Bounds::new(origin + point(px(0.), px(py)), size(px(pw * v.k), px(ph * v.k)));
+                                            window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
+                                            window.paint_quad(gpui_kit::fill(area, rgb(0xffffff)));
+                                            let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
+                                            if let Some(tint) = paper_tint { window.paint_quad(gpui_kit::fill(area, tint)); }
+                                            window.paint_quad(gpui_kit::fill(area, peek_veil));
+                                            window.paint_quad(gpui_kit::outline(area, page_border, gpui_kit::BorderStyle::Solid));
+                                        }
+                                        if let Some((image, w, h)) = state.page.clone() {
+                                            let area = Bounds::new(origin, size(px(w * v.k), px(h * v.k)));
+                                            window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
+                                            window.paint_quad(gpui_kit::fill(area, rgb(0xffffff)));
+                                            let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
+                                            if let Some(tint) = paper_tint { window.paint_quad(gpui_kit::fill(area, tint)); }
+                                            window.paint_quad(gpui_kit::outline(area, page_border, gpui_kit::BorderStyle::Solid));
+                                            let ink_mask = area.intersect(&pdf_bounds);
+                                            window.with_content_mask(Some(gpui_kit::ContentMask { bounds: ink_mask }), |window| {
+                                                tier.under.paint(window, origin, v.k, Some(ink_mask));
+                                                tier.layer.paint(window, origin, v.k, Some(ink_mask));
+                                            });
+                                        }
+                                        if let (Some((_, image, nw, nh)), Some(dx)) = (state.page_next.clone(), state.reader_dual_offset) {
+                                            let area = Bounds::new(origin + point(px(dx * v.k), px(0.)), size(px(nw * v.k), px(nh * v.k)));
+                                            window.paint_quad(gpui_kit::fill(area, rgb(0xffffff)));
+                                            let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
+                                            if let Some(tint) = paper_tint { window.paint_quad(gpui_kit::fill(area, tint)); }
+                                            window.paint_quad(gpui_kit::outline(area, page_border, gpui_kit::BorderStyle::Solid));
+                                        }
+                                        if let Some((_, image, nw, nh)) = state.studio_next.clone() {
+                                            let ny = (sheet.height() + crate::reader::STUDIO_PAGE_GAP) * v.k;
+                                            let area = Bounds::new(origin + point(px(0.), px(ny)), size(px(nw * v.k), px(nh * v.k)));
+                                            window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
+                                            window.paint_quad(gpui_kit::fill(area, rgb(0xffffff)));
+                                            let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
+                                            if let Some(tint) = paper_tint { window.paint_quad(gpui_kit::fill(area, tint)); }
+                                            window.paint_quad(gpui_kit::fill(area, peek_veil));
+                                            window.paint_quad(gpui_kit::outline(area, page_border, gpui_kit::BorderStyle::Solid));
+                                        }
+                                    }
+                                    for (is_active, r) in &state.reader_highlights {
+                                        let area = Bounds::new(origin + point(px(r[0] * v.k), px(r[1] * v.k)), size(px(r[2] * v.k), px(r[3] * v.k)));
+                                        let mut fill: Hsla = rgb(if *is_active { 0xf97316 } else { 0xf59e0b }).into();
+                                        fill.a = if *is_active { 0.42 } else { 0.24 };
+                                        window.paint_quad(gpui_kit::fill(area, fill));
+                                        if *is_active {
+                                            let mut edge: Hsla = rgb(0xea580c).into();
+                                            edge.a = 0.9;
+                                            window.paint_quad(gpui_kit::outline(area, edge, gpui_kit::BorderStyle::Solid));
+                                        }
+                                    }
+                                    if let Some(dx) = state.reader_dual_offset {
+                                        for (is_active, r) in &state.reader_highlights_next {
+                                            let area = Bounds::new(origin + point(px((r[0] + dx) * v.k), px(r[1] * v.k)), size(px(r[2] * v.k), px(r[3] * v.k)));
+                                            let mut fill: Hsla = rgb(if *is_active { 0xf97316 } else { 0xf59e0b }).into();
+                                            fill.a = if *is_active { 0.42 } else { 0.24 };
+                                            window.paint_quad(gpui_kit::fill(area, fill));
+                                        }
+                                    }
+                                    // Crop marquee on the PDF page + selected clip source rectangle.
+                                    let source = state.selected.as_ref().and_then(|id| state.clips.iter().find(|(r, _)| &r.id == id)).map(|(_, c)| c).filter(|c| c.src.is_empty() || state.page_src.as_ref() == Some(&c.src)).map(|c| ([c.x as f32, c.y as f32], [(c.x + c.w) as f32, (c.y + c.h) as f32]));
+                                    for (from, to) in state.crop.iter().map(|c| (c.from, c.to)).chain(source.into_iter()) {
+                                        let (x0, y0) = (from[0].min(to[0]), from[1].min(to[1]));
+                                        let (x1, y1) = (from[0].max(to[0]), from[1].max(to[1]));
+                                        let area = Bounds::new(origin + point(px(x0 * v.k), px(y0 * v.k)), size(px((x1 - x0) * v.k), px((y1 - y0) * v.k)));
+                                        let mut tint: Hsla = rgb(pal().accent).into();
+                                        tint.a = 0.12;
+                                        let mut edge: Hsla = rgb(pal().accent).into();
+                                        edge.a = 0.9;
+                                        window.paint_quad(gpui_kit::fill(area, tint).border_widths(px(2.)).border_color(edge));
+                                    }
+                                    // Live stroke drawn on the PDF pane.
+                                    if state.active_pane == crate::reader::SplitPane::Pdf {
+                                        if let Some(line) = state.scribble.as_ref().filter(|l| l.len() > 1) {
+                                            let at = |p: &[f32; 2]| origin + point(px(p[0] * v.k), px(p[1] * v.k));
+                                            let (color, alpha, width) = state.mark_look.map_or_else(|| annotation_look(state.mark_tool), |l| (l.color, l.alpha, l.width));
+                                            let shape = outline(&alcyo_board::pen::hand(line, width, !alcyo_board::graph::is_pen(state.mark_tool)), 1.0);
+                                            let mut pb = fill_builder();
+                                            if let Some(first) = shape.first() {
+                                                pb.move_to(at(first));
+                                                shape[1..].iter().for_each(|p| pb.line_to(at(p)));
+                                                pb.close();
+                                            }
+                                            if let Ok(path) = pb.build() {
+                                                let mut ink: Hsla = rgb(pal().ink(color)).into();
+                                                ink.a = alpha;
+                                                window.paint_path(path, Background::from(ink));
+                                            }
+                                        }
+                                    }
+                                });
+                                // Precompute selected outline before the masked closure borrows `tier` mutably.
+                                let ws_chosen = state.selected.as_deref().and_then(|id| {
+                                    let is_region = state.graph.as_ref().is_some_and(|g| g.nodes.iter().any(|n| n.id == id && n.kind == Kind::Region));
+                                    if is_region { None } else { chosen_outline(outlines_choice, state.circling, !state.pointed.is_empty(), chosen_area(&state.targets, &state.formulas, id)) }
+                                });
+                                // --- Right pane: independent infinite workspace (3%-400% zoom, unclamped pan) ---
+                                window.with_content_mask(Some(gpui_kit::ContentMask { bounds: ws_bounds }), |window| {
+                                    let ws_bg: Hsla = rgb(if dark { 0x161920 } else { 0xf4f6f9 }).into();
+                                    window.paint_quad(gpui_kit::fill(ws_bounds, ws_bg));
+                                    // Adaptive world-aligned dot grid that stays crisp down to 3% zoom.
+                                    if !theme::mono() {
+                                        let step_world = crate::reader::adaptive_grid_step(ws.k, GRID);
+                                        let dot: Hsla = rgb(pal().line).into();
+                                        let start_x = (ws.x / step_world).floor() * step_world;
+                                        let start_y = (ws.y / step_world).floor() * step_world;
+                                        let end_x = ws.x + sl.ws_w / ws.k + step_world;
+                                        let end_y = ws.y + f32::from(ws_bounds.size.height) / ws.k + step_world;
+                                        let mut gy = start_y;
+                                        while gy < end_y {
+                                            let sy = ws_origin.y + px(gy * ws.k);
+                                            if sy >= ws_bounds.origin.y && sy <= ws_bounds.origin.y + ws_bounds.size.height {
+                                                let mut gx = start_x;
+                                                while gx < end_x {
+                                                    let sx = ws_origin.x + px(gx * ws.k);
+                                                    if sx >= ws_bounds.origin.x && sx <= ws_bounds.origin.x + ws_bounds.size.width {
+                                                        window.paint_quad(gpui_kit::fill(Bounds::new(point(sx - px(1.), sy - px(1.)), size(px(2.), px(2.))), dot));
+                                                    }
+                                                    gx += step_world;
+                                                }
+                                            }
+                                            gy += step_world;
+                                        }
+                                    }
+                                    // Render clips in independent workspace coordinates.
+                                    for (card, clip) in &state.clips {
+                                        let src = if clip.src.is_empty() { state.page_src.as_ref() } else { Some(&clip.src) };
+                                        let Some(Some(image)) = src.and_then(|src| state.clip_images.get(src).cloned()) else { continue };
+                                        let at = |x: f64, y: f64| ws_origin + point(px(x as f32 * ws.k), px(y as f32 * ws.k));
+                                        let card_area = Bounds::new(at(card.x, card.y), size(px(card.w as f32 * ws.k), px(card.h as f32 * ws.k)));
+                                        let k = card.w / clip.w;
+                                        let whole = Bounds::new(at(card.x - clip.x * k, card.y - clip.y * k), size(px((clip.pw * k) as f32 * ws.k), px((clip.ph * k) as f32 * ws.k)));
+                                        window.paint_drop_shadows(card_area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
+                                        let mask = card_area.intersect(&ws_bounds);
+                                        window.with_content_mask(Some(gpui_kit::ContentMask { bounds: mask }), |window| {
+                                            let _ = window.paint_image(whole, whole, gpui_kit::Corners::default(), image, 0, false);
+                                        });
+                                    }
+                                    // Render workspace ink (masking out PDF page origin area if overlapping).
+                                    tier.under.paint(window, ws_origin, ws.k, Some(ws_bounds));
+                                    tier.layer.paint(window, ws_origin, ws.k, Some(ws_bounds));
+                                    // Drag preview for ANY element dragged inside or dropped into the workspace.
+                                    if let Some(drag) = state.element_drag.as_ref().filter(|d| d.moved) {
+                                        let (dx, dy) = (f64::from(drag.to[0] - drag.from[0]), f64::from(drag.to[1] - drag.from[1]));
+                                        let at = |x: f64, y: f64| ws_origin + point(px(x as f32 * ws.k), px(y as f32 * ws.k));
+                                        let old_area = Bounds::new(at(drag.rect.x - 6.0, drag.rect.y - 6.0), size(px((drag.rect.w + 12.0) as f32 * ws.k), px((drag.rect.h + 12.0) as f32 * ws.k)));
+                                        let mut veil: Hsla = ws_bg;
+                                        veil.a = 0.72;
+                                        window.paint_quad(gpui_kit::fill(old_area, veil));
+                                        let area = Bounds::new(at(drag.rect.x + dx, drag.rect.y + dy), size(px(drag.rect.w as f32 * ws.k), px(drag.rect.h as f32 * ws.k)));
+                                        if let Some((card, clip)) = state.clips.iter().find(|(r, _)| r.id == drag.id) {
+                                            let src = if clip.src.is_empty() { state.page_src.as_ref() } else { Some(&clip.src) };
+                                            if let Some(Some(image)) = src.and_then(|src| state.clip_images.get(src).cloned()) {
+                                                let k = card.w / clip.w;
+                                                let whole = Bounds::new(at(card.x + dx - clip.x * k, card.y + dy - clip.y * k), size(px((clip.pw * k) as f32 * ws.k), px((clip.ph * k) as f32 * ws.k)));
+                                                window.with_content_mask(Some(gpui_kit::ContentMask { bounds: area.intersect(&ws_bounds) }), |window| {
+                                                    let _ = window.paint_image(whole, whole, gpui_kit::Corners::default(), image, 0, false);
+                                                });
+                                            }
+                                        } else {
+                                            let mut tint: Hsla = rgb(pal().accent).into();
+                                            tint.a = 0.08;
+                                            window.paint_quad(gpui_kit::fill(area, tint).corner_radii(px(6.)));
+                                        }
+                                        let mut edge: Hsla = rgb(pal().accent).into();
+                                        edge.a = 0.9;
+                                        window.paint_quad(gpui_kit::outline(area, edge, gpui_kit::BorderStyle::Solid));
+                                    }
+                                    // Floating cropped clip preview card while pulling a crop from PDF into workspace.
+                                    if let Some(crop) = state.crop.as_ref() {
+                                        if let (Some((pt, _)), Some((pw, ph)), Some(src)) = (crop.pull_to, state.graph.as_ref().and_then(Graph::underlay), state.page_src.as_ref()) {
+                                            let (x0, y0) = (f64::from(crop.from[0].min(crop.to[0])).max(0.0), f64::from(crop.from[1].min(crop.to[1])).max(0.0));
+                                            let (x1, y1) = (f64::from(crop.from[0].max(crop.to[0])).min(pw), f64::from(crop.from[1].max(crop.to[1])).min(ph));
+                                            if x1 - x0 >= CLIP_MIN && y1 - y0 >= CLIP_MIN {
+                                                let clip = Clip { src: src.clone(), pw, ph, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+                                                let (cw, ch) = clip.card_size();
+                                                let cx = f64::from(pt[0]) - cw / 2.0;
+                                                let cy = f64::from(pt[1]) - ch / 2.0;
+                                                let at = |x: f64, y: f64| ws_origin + point(px(x as f32 * ws.k), px(y as f32 * ws.k));
+                                                let area = Bounds::new(at(cx, cy), size(px(cw as f32 * ws.k), px(ch as f32 * ws.k)));
+                                                window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
+                                                if let Some(Some(image)) = state.clip_images.get(src).cloned() {
+                                                    let k = cw / clip.w;
+                                                    let whole = Bounds::new(at(cx - clip.x * k, cy - clip.y * k), size(px((clip.pw * k) as f32 * ws.k), px((clip.ph * k) as f32 * ws.k)));
+                                                    window.with_content_mask(Some(gpui_kit::ContentMask { bounds: area.intersect(&ws_bounds) }), |window| {
+                                                        let _ = window.paint_image(whole, whole, gpui_kit::Corners::default(), image, 0, false);
+                                                    });
+                                                }
+                                                let mut edge: Hsla = rgb(pal().accent).into();
+                                                edge.a = 0.92;
+                                                window.paint_quad(gpui_kit::outline(area, edge, gpui_kit::BorderStyle::Solid));
+                                            }
+                                        }
+                                    }
+                                    if let Some([x, y, w, h]) = ws_chosen {
+                                        let area = Bounds::new(ws_origin + point(px(x * ws.k), px(y * ws.k)), size(px(w * ws.k), px(h * ws.k)));
+                                        let mut edge: Hsla = rgb(pal().accent).into();
+                                        edge.a = 0.9;
+                                        let mut tint: Hsla = rgb(pal().accent).into();
+                                        tint.a = 0.06;
+                                        window.paint_quad(gpui_kit::outline(area, edge, gpui_kit::BorderStyle::Dashed).border_widths(px(1.5)).corner_radii(px(6.)).background(tint));
+                                    }
+                                });
+                                if on_ipad {
+                                    window.with_content_mask(Some(gpui_kit::ContentMask { bounds: ws_bounds }), |window| {
+                                        ipad::paint_circles(state, ws_origin, ws.k, window);
+                                    });
+                                }
+                                if state.active_pane == crate::reader::SplitPane::Workspace {
+                                    if let Some(line) = state.scribble.as_ref().filter(|l| l.len() > 1) {
+                                        let at = |p: &[f32; 2]| ws_origin + point(px(p[0] * ws.k), px(p[1] * ws.k));
+                                        let (color, alpha, width) = state.mark_look.map_or_else(|| annotation_look(state.mark_tool), |l| (l.color, l.alpha, l.width));
+                                        let shape = outline(&alcyo_board::pen::hand(line, width, !alcyo_board::graph::is_pen(state.mark_tool)), 1.0);
+                                        let mut pb = fill_builder();
+                                        if let Some(first) = shape.first() {
+                                            pb.move_to(at(first));
+                                            shape[1..].iter().for_each(|p| pb.line_to(at(p)));
+                                            pb.close();
+                                        }
+                                        if let Ok(path) = pb.build() {
+                                            let mut ink: Hsla = rgb(pal().ink(color)).into();
+                                            ink.a = alpha;
+                                            window.with_content_mask(Some(gpui_kit::ContentMask { bounds: ws_bounds }), |window| {
+                                                window.paint_path(path, Background::from(ink));
+                                            });
+                                        }
+                                    }
+                                }
+                                // --- Center draggable splitter divider + circular pill handle ---
+                                let div_line_color: Hsla = rgb(if state.splitter_drag { pal().accent } else { pal().line }).into();
+                                window.paint_quad(gpui_kit::fill(Bounds::new(point(px(sl.divider_x - 0.5), bounds.origin.y), size(px(1.5), bounds.size.height)), div_line_color));
+                                let handle_sz = 28.0;
+                                let hy = f32::from(bounds.origin.y) + (f32::from(bounds.size.height) - handle_sz) / 2.0;
+                                let handle = Bounds::new(point(px(sl.divider_x - handle_sz / 2.0), px(hy)), size(px(handle_sz), px(handle_sz)));
+                                window.paint_drop_shadows(handle, gpui_kit::Corners::all(px(handle_sz / 2.0)), &theme::shadow(theme::Lift::Float));
+                                let hbg: Hsla = rgb(if dark { 0x242934 } else { 0xffffff }).into();
+                                let hbd: Hsla = rgb(if state.splitter_drag { pal().accent } else { pal().line }).into();
+                                window.paint_quad(gpui_kit::fill(handle, hbg).corner_radii(px(handle_sz / 2.0)).border_widths(px(1.)).border_color(hbd));
+                                let tick: Hsla = rgb(if state.splitter_drag { pal().accent } else { pal().muted }).into();
+                                let cx_h = sl.divider_x;
+                                let cy_h = hy + handle_sz / 2.0;
+                                window.paint_quad(gpui_kit::fill(Bounds::new(point(px(cx_h - 3.5), px(cy_h - 5.0)), size(px(1.5), px(10.0))), tick));
+                                window.paint_quad(gpui_kit::fill(Bounds::new(point(px(cx_h + 2.0), px(cy_h - 5.0)), size(px(1.5), px(10.0))), tick));
+                            } else {
                             if let Some(sheet) = studio {
                                 // Crisp cool-neutral editorial studio desk backdrop.
                                 let dark = theme::is_dark();
@@ -16491,38 +17164,43 @@ impl Workbench {
                             }
                             tier.under.paint(window, origin, v.k, Some(bounds));
                             tier.layer.paint(window, origin, v.k, Some(bounds));
-                            // A card on its way somewhere: where it was is veiled, so one card is seen moving, and its
-                            // picture is where it would land, edged in the accent.
-                            if let Some(card) = state.card_drag.as_ref().filter(|(_, from, to)| from != to).and_then(|(id, _, _)| state.clips.iter().find(|(r, _)| &r.id == id)).map(|(r, _)| r.clone()) {
+                            // An element on its way somewhere: where it was is veiled, and its preview tracks the pointer.
+                            if let Some(drag) = state.element_drag.as_ref().filter(|d| d.moved) {
+                                let (dx, dy) = (f64::from(drag.to[0] - drag.from[0]), f64::from(drag.to[1] - drag.from[1]));
                                 let room = 8.0;
-                                let at = origin + point(px((card.x - room) as f32 * v.k), px((card.y - room) as f32 * v.k));
+                                let at = origin + point(px((drag.rect.x - room) as f32 * v.k), px((drag.rect.y - room) as f32 * v.k));
                                 let mut veil: Hsla = rgb(pal().paper).into();
                                 veil.a = 0.8;
-                                window.paint_quad(gpui_kit::fill(Bounds::new(at, size(px((card.w + 2.0 * room) as f32 * v.k), px((card.h + 2.0 * room) as f32 * v.k))), veil));
-                            }
-                            // Near the left edge, the strip that takes the card into the inbox lights up.
-                            if let Some((_, _, to)) = state.card_drag.as_ref().filter(|_| state.inbox_ready) {
-                                let x = f32::from(origin.x) + to[0] * v.k;
-                                let near = x - f32::from(bounds.origin.x) < TRAY_ZONE;
-                                let mut tint: Hsla = rgb(pal().accent).into();
-                                tint.a = if near { 0.12 } else { 0.04 };
-                                window.paint_quad(gpui_kit::fill(Bounds::new(bounds.origin, size(px(TRAY_ZONE), bounds.size.height)), tint));
-                                if near {
-                                    let mut edge: Hsla = rgb(pal().accent).into();
-                                    edge.a = 0.7;
-                                    window.paint_quad(gpui_kit::fill(Bounds::new(bounds.origin + point(px(TRAY_ZONE - 2.0), px(0.)), size(px(2.), bounds.size.height)), edge));
+                                window.paint_quad(gpui_kit::fill(Bounds::new(at, size(px((drag.rect.w + 2.0 * room) as f32 * v.k), px((drag.rect.h + 2.0 * room) as f32 * v.k))), veil));
+                                // Near the left edge, the strip that takes a clip card into the inbox lights up.
+                                let is_clip = state.clips.iter().any(|(r, _)| r.id == drag.id);
+                                if is_clip && state.inbox_ready {
+                                    let x = f32::from(origin.x) + drag.to[0] * v.k;
+                                    let near = x - f32::from(bounds.origin.x) < TRAY_ZONE;
+                                    let mut tint: Hsla = rgb(pal().accent).into();
+                                    tint.a = if near { 0.12 } else { 0.04 };
+                                    window.paint_quad(gpui_kit::fill(Bounds::new(bounds.origin, size(px(TRAY_ZONE), bounds.size.height)), tint));
+                                    if near {
+                                        let mut edge: Hsla = rgb(pal().accent).into();
+                                        edge.a = 0.7;
+                                        window.paint_quad(gpui_kit::fill(Bounds::new(bounds.origin + point(px(TRAY_ZONE - 2.0), px(0.)), size(px(2.), bounds.size.height)), edge));
+                                    }
                                 }
-                            }
-                            if let Some((card, clip, dx, dy)) = state.card_drag.as_ref().and_then(|(id, from, to)| state.clips.iter().find(|(r, _)| &r.id == id).map(|(r, c)| (r, c, f64::from(to[0] - from[0]), f64::from(to[1] - from[1])))) {
-                                let at = |x: f64, y: f64| origin + point(px(x as f32 * v.k), px(y as f32 * v.k));
-                                let area = Bounds::new(at(card.x + dx, card.y + dy), size(px(card.w as f32 * v.k), px(card.h as f32 * v.k)));
-                                let src = if clip.src.is_empty() { state.page_src.as_ref() } else { Some(&clip.src) };
-                                if let Some(Some(image)) = src.and_then(|src| state.clip_images.get(src).cloned()) {
-                                    let k = card.w / clip.w;
-                                    let whole = Bounds::new(at(card.x + dx - clip.x * k, card.y + dy - clip.y * k), size(px((clip.pw * k) as f32 * v.k), px((clip.ph * k) as f32 * v.k)));
-                                    window.with_content_mask(Some(gpui_kit::ContentMask { bounds: area.intersect(&bounds) }), |window| {
-                                        let _ = window.paint_image(whole, whole, gpui_kit::Corners::default(), image, 0, false);
-                                    });
+                                let to_pt = |x: f64, y: f64| origin + point(px(x as f32 * v.k), px(y as f32 * v.k));
+                                let area = Bounds::new(to_pt(drag.rect.x + dx, drag.rect.y + dy), size(px(drag.rect.w as f32 * v.k), px(drag.rect.h as f32 * v.k)));
+                                if let Some((card, clip)) = state.clips.iter().find(|(r, _)| r.id == drag.id) {
+                                    let src = if clip.src.is_empty() { state.page_src.as_ref() } else { Some(&clip.src) };
+                                    if let Some(Some(image)) = src.and_then(|src| state.clip_images.get(src).cloned()) {
+                                        let k = card.w / clip.w;
+                                        let whole = Bounds::new(to_pt(card.x + dx - clip.x * k, card.y + dy - clip.y * k), size(px((clip.pw * k) as f32 * v.k), px((clip.ph * k) as f32 * v.k)));
+                                        window.with_content_mask(Some(gpui_kit::ContentMask { bounds: area.intersect(&bounds) }), |window| {
+                                            let _ = window.paint_image(whole, whole, gpui_kit::Corners::default(), image, 0, false);
+                                        });
+                                    }
+                                } else {
+                                    let mut tint: Hsla = rgb(pal().accent).into();
+                                    tint.a = 0.08;
+                                    window.paint_quad(gpui_kit::fill(area, tint).corner_radii(px(6.)));
                                 }
                                 let mut edge: Hsla = rgb(pal().accent).into();
                                 edge.a = 0.9;
@@ -16622,7 +17300,7 @@ impl Workbench {
                             }
                             // The box being cut, and where the selected clip was cut from when its page is under the board.
                             let source = b.selected.as_ref().and_then(|id| b.clips.iter().find(|(r, _)| &r.id == id)).map(|(_, c)| c).filter(|c| c.src.is_empty() || b.page_src.as_ref() == Some(&c.src)).map(|c| ([c.x as f32, c.y as f32], [(c.x + c.w) as f32, (c.y + c.h) as f32]));
-                            for (from, to) in b.crop.iter().chain(source.iter()) {
+                            for (from, to) in b.crop.iter().map(|c| (c.from, c.to)).chain(source.into_iter()) {
                                 let (x0, y0) = (from[0].min(to[0]), from[1].min(to[1]));
                                 let (x1, y1) = (from[0].max(to[0]), from[1].max(to[1]));
                                 let area = Bounds::new(origin + point(px(x0 * v.k), px(y0 * v.k)), size(px((x1 - x0) * v.k), px((y1 - y0) * v.k)));
@@ -16631,6 +17309,31 @@ impl Workbench {
                                 let mut edge: Hsla = rgb(pal().accent).into();
                                 edge.a = 0.9;
                                 window.paint_quad(gpui_kit::fill(area, tint).border_widths(px(2.)).border_color(edge));
+                            }
+                            if let Some(crop) = b.crop.as_ref() {
+                                if let (Some((pt, _)), Some((pw, ph)), Some(src)) = (crop.pull_to, b.graph.as_ref().and_then(Graph::underlay), b.page_src.as_ref()) {
+                                    let (x0, y0) = (f64::from(crop.from[0].min(crop.to[0])).max(0.0), f64::from(crop.from[1].min(crop.to[1])).max(0.0));
+                                    let (x1, y1) = (f64::from(crop.from[0].max(crop.to[0])).min(pw), f64::from(crop.from[1].max(crop.to[1])).min(ph));
+                                    if x1 - x0 >= CLIP_MIN && y1 - y0 >= CLIP_MIN {
+                                        let clip = Clip { src: src.clone(), pw, ph, x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+                                        let (cw, ch) = clip.card_size();
+                                        let cx = f64::from(pt[0]) - cw / 2.0;
+                                        let cy = f64::from(pt[1]) - ch / 2.0;
+                                        let at = |x: f64, y: f64| origin + point(px(x as f32 * v.k), px(y as f32 * v.k));
+                                        let area = Bounds::new(at(cx, cy), size(px(cw as f32 * v.k), px(ch as f32 * v.k)));
+                                        window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
+                                        if let Some(Some(image)) = b.clip_images.get(src).cloned() {
+                                            let k = cw / clip.w;
+                                            let whole = Bounds::new(at(cx - clip.x * k, cy - clip.y * k), size(px((clip.pw * k) as f32 * v.k), px((clip.ph * k) as f32 * v.k)));
+                                            window.with_content_mask(Some(gpui_kit::ContentMask { bounds: area.intersect(&bounds) }), |window| {
+                                                let _ = window.paint_image(whole, whole, gpui_kit::Corners::default(), image, 0, false);
+                                            });
+                                        }
+                                        let mut edge: Hsla = rgb(pal().accent).into();
+                                        edge.a = 0.92;
+                                        window.paint_quad(gpui_kit::outline(area, edge, gpui_kit::BorderStyle::Solid));
+                                    }
+                                }
                             }
                             // The line being drawn, in its tool's colour, until it joins the board: the very shape it
                             // will have there (pen::hand), so lifting the pen changes nothing.
@@ -16712,11 +17415,42 @@ impl Workbench {
                                     window.paint_path(path, Background::from(color(front.style)));
                                 }
                             }
+                            }
                         });
                         b.note_frame(started.elapsed(), uploads_before);
                     },
                 )
                 .size_full(),
+            )
+            .when_some(
+                {
+                    let b = self.ink.borrow();
+                    b.split_layout()
+                        .filter(|_| b.ws_zoom_hud_visible())
+                        .map(|sl| (sl, (b.ws_shown().k * 100.0).round().max(1.0) as i32))
+                },
+                |d, (sl, pct)| {
+                    let mut pill_bg: Hsla = rgb(0x1f242c).into();
+                    pill_bg.a = 0.78;
+                    d.child(
+                        div()
+                            .id("ws-zoom-hud")
+                            .absolute()
+                            .left(px(sl.ws_x - f32::from(self.ink.borrow().canvas.origin.x) + sl.ws_w / 2.0 - 28.0))
+                            .top(px(f32::from(self.ink.borrow().canvas.size.height) / 2.0 - 14.0))
+                            .w(px(56.))
+                            .h(px(28.))
+                            .rounded(px(8.))
+                            .bg(pill_bg)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .font_family(theme::MONO)
+                            .text_size(px(12.))
+                            .text_color(rgb(0xffffff))
+                            .child(format!("{pct} %")),
+                    )
+                },
             );
         let speakers = self.live.speakers();
         self.ink.borrow_mut().trace = self.traced_speaker().map(|who| (who.clone(), speaker_marker(&speakers, who)));
@@ -20463,7 +21197,15 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 pointed: vec![],
                 cropping: false,
                 crop: None,
-                card_drag: None,
+                element_drag: None,
+                split_workspace: false,
+                split_ratio: crate::reader::SPLIT_RATIO_DEFAULT,
+                splitter_drag: false,
+                ws_view: None,
+                ws_zoom_hud_at: None,
+                ws_zoom_hud_was_shown: false,
+                ws_fling: None,
+                active_pane: crate::reader::SplitPane::Pdf,
                 inbox_ready: false,
                 jump: false,
                 marking: false,

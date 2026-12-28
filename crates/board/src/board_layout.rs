@@ -730,23 +730,40 @@ impl StableLayout {
     pub fn layout(&mut self, g: &Graph, first: &mut dyn FnMut(&Graph, &[String]) -> Diagram) -> Layout {
         let order = |id: &str| g.nodes.iter().position(|n| n.id == id).expect("node exists");
         let ids: Vec<String> = g.nodes.iter().filter(|n| is_diagram(g, n)).map(|n| n.id.clone()).collect();
-        let loose: Vec<&Node> = g
+        let all_loose: Vec<&Node> = g
             .nodes
             .iter()
             // A note on a clip goes with the loose notes, naming the clip, as a card has no margin of its own.
             .filter(|n| is_attach(n) && !formula_in_box(g, n) && (!has_parent(g, n) || n.parent.as_ref().is_some_and(|p| ids.contains(p) || g.nodes.iter().any(|o| &o.id == p && o.kind == Kind::Clip))))
             .collect();
+        let (placed_loose, loose): (Vec<&Node>, Vec<&Node>) = all_loose.into_iter().partition(|n| n.placed().is_some());
         // An imported page holds the top left, its text stays where it is printed, and notes on that
         // text go in a margin to its right.
         let page = g.underlay().map(|(w, h)| Rect { id: PAGE.into(), x: 0.0, y: 0.0, w: w + PAGE_MARGIN, h });
         let pins: Vec<&Node> = g.nodes.iter().filter(|n| n.kind == Kind::Region && n.at().is_some()).collect();
-        let on_pins: Vec<&Node> = g.nodes.iter().filter(|n| is_attach(n) && n.parent.as_ref().is_some_and(|p| pins.iter().any(|x| &x.id == p))).collect();
+        let all_on_pins: Vec<&Node> = g.nodes.iter().filter(|n| is_attach(n) && n.parent.as_ref().is_some_and(|p| pins.iter().any(|x| &x.id == p))).collect();
+        let (placed_on_pins, on_pins): (Vec<&Node>, Vec<&Node>) = all_on_pins.into_iter().partition(|n| n.placed().is_some());
         let mut slots = vec![];
+        let mut held_regions: Vec<Region> = vec![];
         for n in &g.nodes {
             if is_head(g, n) {
-                let r = topic_region(g, n);
-                slots.push(Slot { key: r.rect.id.clone(), at: order(&n.id), x0: 0.0, y0: 0.0, w: r.rect.w, h: r.rect.h, region: Some(r) });
+                let mut r = topic_region(g, n);
+                if let Some([x, y]) = n.placed() {
+                    r.rect.x = x;
+                    r.rect.y = y;
+                    held_regions.push(r);
+                } else {
+                    slots.push(Slot { key: r.rect.id.clone(), at: order(&n.id), x0: 0.0, y0: 0.0, w: r.rect.w, h: r.rect.h, region: Some(r) });
+                }
             }
+        }
+        // Any loose or pin-attached note dragged by hand breaks out into its own placed region.
+        for n in placed_loose.into_iter().chain(placed_on_pins.into_iter()) {
+            let Some([x, y]) = n.placed() else { continue };
+            let row = Row::new(&n.id, prefix_for(n, 1, 0), n.label.clone(), 0.0, 0.0, SMALL, n.kind == Kind::Formula);
+            let pre = if row.prefix.is_empty() { 0.0 } else { 30.0 };
+            let rect = Rect { id: n.id.clone(), x, y, w: row.w + pre, h: row.size + 8.0 + row.extra() };
+            held_regions.push(Region { rect, head: None, title: None, rows: vec![row], links: vec![] });
         }
         // A card dragged somewhere stays there, as the page does; the others are placed like regions.
         let mut held: Vec<Rect> = vec![];
@@ -776,7 +793,7 @@ impl StableLayout {
         self.box_at.retain(|k, _| slots.iter().any(|s| &s.key == k));
 
         // Remembered regions return to their place, pushed down if an earlier one has grown over them.
-        let mut placed: Vec<Rect> = page.iter().cloned().chain(held.iter().cloned()).collect();
+        let mut placed: Vec<Rect> = page.iter().cloned().chain(held.iter().cloned()).chain(held_regions.iter().map(|r| r.rect.clone())).collect();
         let mut origin: HashMap<String, (f64, f64)> = HashMap::new();
         for s in &slots {
             let mut bx = if let Some(&(x, y)) = self.region_at.get(&s.key) {
@@ -805,6 +822,19 @@ impl StableLayout {
             out.anchors.insert(card.id.clone(), card.clone());
             out.clips.push(card);
         }
+        for r in held_regions {
+            let (px, py) = (r.rect.x, r.rect.y);
+            let anchor = match (&r.title, r.links.is_empty()) {
+                (Some(t), false) => Rect { id: r.rect.id.clone(), x: px, y: py, w: t.w + t.x, h: TITLE },
+                _ => r.rect.clone(),
+            };
+            out.anchors.insert(r.rect.id.clone(), anchor);
+            for row in &r.rows {
+                let pre = if row.prefix.is_empty() { 0.0 } else { 30.0 };
+                out.anchors.insert(row.id.clone(), Rect { id: row.id.clone(), x: px + row.x, y: py + row.y, w: row.w + pre, h: row.size + 8.0 + row.extra() });
+            }
+            out.regions.push(r);
+        }
         for s in slots {
             let (px, py) = origin[&s.key];
             if let Some(mut r) = s.region {
@@ -825,21 +855,75 @@ impl StableLayout {
                 out.anchors.insert(s.key.clone(), card.clone());
                 out.clips.push(card);
             } else if let Some(mut d) = dia.take() {
-                let frame = Rect { id: DIAGRAM.into(), x: px + d.x0, y: py + d.y0, w: d.w, h: d.h };
+                let mut pinned = std::collections::HashSet::new();
                 for b in &mut d.nodes {
                     b.x += px;
                     b.y += py;
-                    out.anchors.insert(b.id.clone(), b.clone());
-                }
-                for (b, _) in &mut d.groups {
-                    b.x += px;
-                    b.y += py;
-                }
-                for e in &mut d.edges {
-                    for p in &mut e.points {
-                        p[0] += px;
-                        p[1] += py;
+                    if let Some([x, y]) = g.nodes.iter().find(|n| n.id == b.id).and_then(|n| n.placed()) {
+                        b.x = x;
+                        b.y = y;
+                        pinned.insert(b.id.clone());
                     }
+                }
+                let frame = if pinned.is_empty() {
+                    for (b, _) in &mut d.groups {
+                        b.x += px;
+                        b.y += py;
+                    }
+                    for e in &mut d.edges {
+                        for p in &mut e.points {
+                            p[0] += px;
+                            p[1] += py;
+                        }
+                    }
+                    Rect { id: DIAGRAM.into(), x: px + d.x0, y: py + d.y0, w: d.w, h: d.h }
+                } else {
+                    for (b, _) in &mut d.groups {
+                        let members: Vec<&Rect> = d.nodes.iter().filter(|n| g.nodes.iter().any(|gn| gn.id == n.id && gn.group.as_ref() == Some(&b.id))).collect();
+                        if let (Some(first), false) = (members.first(), members.is_empty()) {
+                            let gx0 = members.iter().map(|m| m.x).fold(first.x, f64::min) - 24.0;
+                            let gy0 = members.iter().map(|m| m.y).fold(first.y, f64::min) - 44.0;
+                            let gx1 = members.iter().map(|m| m.x + m.w).fold(first.x + first.w, f64::max) + 24.0;
+                            let gy1 = members.iter().map(|m| m.y + m.h).fold(first.y + first.h, f64::max) + 24.0;
+                            b.x = gx0;
+                            b.y = gy0;
+                            b.w = gx1 - gx0;
+                            b.h = gy1 - gy0;
+                        } else {
+                            b.x += px;
+                            b.y += py;
+                        }
+                    }
+                    for e in &mut d.edges {
+                        if pinned.contains(&e.from) || pinned.contains(&e.to) {
+                            let rest: Vec<Rect> = d.nodes.iter().filter(|b| b.id != e.from && b.id != e.to).cloned().collect();
+                            if let (Some(a), Some(b)) = (d.nodes.iter().find(|n| n.id == e.from), d.nodes.iter().find(|n| n.id == e.to)) {
+                                e.points = route(a, b, &rest);
+                            }
+                        } else {
+                            for p in &mut e.points {
+                                p[0] += px;
+                                p[1] += py;
+                            }
+                        }
+                    }
+                    let (mut fx0, mut fy0, mut fx1, mut fy1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+                    for b in d.nodes.iter().chain(d.groups.iter().map(|(b, _)| b)) {
+                        fx0 = fx0.min(b.x);
+                        fy0 = fy0.min(b.y);
+                        fx1 = fx1.max(b.x + b.w);
+                        fy1 = fy1.max(b.y + b.h);
+                    }
+                    for p in d.edges.iter().flat_map(|e| e.points.iter()) {
+                        fx0 = fx0.min(p[0]);
+                        fy0 = fy0.min(p[1]);
+                        fx1 = fx1.max(p[0]);
+                        fy1 = fy1.max(p[1]);
+                    }
+                    Rect { id: DIAGRAM.into(), x: fx0, y: fy0, w: fx1 - fx0, h: fy1 - fy0 }
+                };
+                for b in &d.nodes {
+                    out.anchors.insert(b.id.clone(), b.clone());
                 }
                 out.diagram = Some((frame, d));
             }
@@ -1297,5 +1381,53 @@ mod clip_tests {
     fn a_small_clip_is_enlarged_at_most_twice() {
         let clip = Clip { src: String::new(), pw: 800.0, ph: 1000.0, x: 0.0, y: 0.0, w: 40.0, h: 20.0 };
         assert_eq!(clip.card_size(), (80.0, 40.0));
+    }
+
+    #[test]
+    fn placed_topic_stays_at_dropped_position() {
+        let mut g = Graph::default();
+        g.apply(&crate::graph::parse_ops("T 「Alpha」\n- 「One」\nT 「Beta」"));
+        let alpha = g.nodes.iter().find(|n| n.label == "Alpha").unwrap().id.clone();
+        g.place(&alpha, 640.0, 420.0);
+        let l = StableLayout::default().layout(&g, &mut crate::sugiyama::first_diagram);
+        let r = l.regions.iter().find(|r| r.rect.id == alpha).expect("alpha region");
+        assert_eq!((r.rect.x, r.rect.y), (640.0, 420.0));
+        let beta = g.nodes.iter().find(|n| n.label == "Beta").unwrap().id.clone();
+        let rb = l.regions.iter().find(|r| r.rect.id == beta).expect("beta region");
+        assert!(!overlaps(&r.rect, &rb.rect, 0.0), "other region avoids placed topic");
+    }
+
+    #[test]
+    fn placed_loose_note_breaks_out_to_dropped_position() {
+        let mut g = Graph::default();
+        let first_node: Node = serde_json::from_value(serde_json::json!({ "id": "n1", "kind": "note", "label": "First" })).unwrap();
+        let moved_node: Node = serde_json::from_value(serde_json::json!({ "id": "n2", "kind": "note", "label": "Moved" })).unwrap();
+        g.nodes.push(first_node);
+        g.nodes.push(moved_node);
+        g.place("n2", 720.0, 510.0);
+        let l = StableLayout::default().layout(&g, &mut crate::sugiyama::first_diagram);
+        let anchor = l.anchors.get("n2").expect("moved anchor");
+        assert_eq!((anchor.x, anchor.y), (720.0, 510.0));
+        assert!(l.regions.iter().any(|r| r.rect.id == "n2"), "standalone region for moved note");
+        assert!(l.anchors.contains_key("n1"), "other loose note remains laid out");
+    }
+
+    #[test]
+    fn placed_diagram_node_moves_and_reroutes_edge() {
+        let mut g = Graph::default();
+        g.apply(&crate::graph::parse_ops("B 「Client」\nB 「Server」\nE Client -> Server"));
+        let srv = g.nodes.iter().find(|n| n.label == "Server").unwrap().id.clone();
+        let cli = g.nodes.iter().find(|n| n.label == "Client").unwrap().id.clone();
+        let before = StableLayout::default().layout(&g, &mut crate::sugiyama::first_diagram);
+        let (_, bd) = before.diagram.as_ref().unwrap();
+        let before_end = *bd.edges[0].points.last().unwrap();
+        g.place(&srv, 900.0, 350.0);
+        let after = StableLayout::default().layout(&g, &mut crate::sugiyama::first_diagram);
+        let (_, ad) = after.diagram.as_ref().unwrap();
+        let moved = ad.nodes.iter().find(|n| n.id == srv).unwrap();
+        assert_eq!((moved.x, moved.y), (900.0, 350.0));
+        let after_end = *ad.edges[0].points.last().unwrap();
+        assert!(after_end != before_end && after_end[0] >= 899.0, "edge rerouted to moved node: {before_end:?} -> {after_end:?}");
+        assert!(after.anchors.contains_key(&cli));
     }
 }

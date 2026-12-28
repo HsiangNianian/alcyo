@@ -371,6 +371,128 @@ pub fn sheet_contains_with_slop(pt: [f32; 2], sheet: &StudioSheet, slop: f32) ->
     pt[0] >= sheet.x0() - slop && pt[0] <= sheet.x1() + slop && pt[1] >= sheet.y0() - slop && pt[1] <= sheet.y1() + slop
 }
 
+/// Independent infinite workspace zoom limits (3% to 400%).
+pub const WS_MIN_ZOOM: f32 = 0.03;
+pub const WS_MAX_ZOOM: f32 = 4.0;
+pub const SPLIT_RATIO_MIN: f32 = 0.28;
+pub const SPLIT_RATIO_MAX: f32 = 0.76;
+pub const SPLIT_RATIO_DEFAULT: f32 = 0.52;
+
+/// Which pane of the split document + workspace view owns a point or gesture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SplitPane {
+    #[default]
+    Pdf,
+    Workspace,
+}
+
+/// Horizontal split geometry for the document pane (left) and infinite workspace (right).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SplitLayout {
+    pub pdf_x: f32,
+    pub pdf_w: f32,
+    pub ws_x: f32,
+    pub ws_w: f32,
+    pub divider_x: f32,
+}
+
+impl SplitLayout {
+    /// Compute split geometry across `total_w` starting at `origin_x`, clamping pane widths cleanly.
+    pub fn compute(origin_x: f32, total_w: f32, ratio: f32) -> Self {
+        let clamped_ratio = ratio.clamp(SPLIT_RATIO_MIN, SPLIT_RATIO_MAX);
+        let mut pdf_w = total_w * clamped_ratio;
+        if total_w >= 400.0 {
+            pdf_w = pdf_w.clamp(180.0, total_w - 180.0);
+        }
+        let pdf_x = origin_x;
+        let divider_x = origin_x + pdf_w;
+        let ws_x = divider_x;
+        let ws_w = (total_w - pdf_w).max(0.0);
+        Self { pdf_x, pdf_w, ws_x, ws_w, divider_x }
+    }
+
+    pub fn pane_at(&self, screen_x: f32) -> SplitPane {
+        if screen_x >= self.divider_x {
+            SplitPane::Workspace
+        } else {
+            SplitPane::Pdf
+        }
+    }
+
+    pub fn hit_divider(&self, screen_x: f32, tol: f32) -> bool {
+        (screen_x - self.divider_x).abs() <= tol
+    }
+
+    pub fn dragged_ratio(origin_x: f32, total_w: f32, screen_x: f32) -> f32 {
+        if total_w <= 1.0 {
+            return SPLIT_RATIO_DEFAULT;
+        }
+        ((screen_x - origin_x) / total_w).clamp(SPLIT_RATIO_MIN, SPLIT_RATIO_MAX)
+    }
+}
+
+/// Zoom an unconstrained infinite-workspace camera around `local_at` (pixels from workspace origin).
+pub fn zoomed_ws(v: ReaderView, local_at: [f32; 2], factor: f32) -> ReaderView {
+    let k = (v.k * factor).clamp(WS_MIN_ZOOM, WS_MAX_ZOOM);
+    let wx = v.x + local_at[0] / v.k;
+    let wy = v.y + local_at[1] / v.k;
+    ReaderView { k, x: wx - local_at[0] / k, y: wy - local_at[1] / k }
+}
+
+/// Adaptive grid spacing in world units so dot grids remain legible from 3% to 400% zoom.
+pub fn adaptive_grid_step(k: f32, base: f32) -> f32 {
+    let mut step = base.max(1.0);
+    let eff = k.max(0.001);
+    for _ in 0..16 {
+        if step * eff >= 18.0 {
+            break;
+        }
+        step *= 2.0;
+    }
+    step
+}
+
+/// Initial camera for the independent infinite workspace beside a document page.
+pub fn initial_workspace_view(pdf_size: (f64, f64), ws_size: (f32, f32), ws_rects: &[[f32; 4]]) -> ReaderView {
+    if !ws_rects.is_empty() && ws_size.0 > 40.0 && ws_size.1 > 40.0 {
+        let mut x0 = f32::MAX;
+        let mut y0 = f32::MAX;
+        let mut x1 = f32::MIN;
+        let mut y1 = f32::MIN;
+        for r in ws_rects {
+            x0 = x0.min(r[0]);
+            y0 = y0.min(r[1]);
+            x1 = x1.max(r[0] + r[2]);
+            y1 = y1.max(r[1] + r[3]);
+        }
+        let pad = 32.0;
+        let bw = (x1 - x0).max(1.0);
+        let bh = (y1 - y0).max(1.0);
+        let kx = (ws_size.0 - 2.0 * pad).max(1.0) / bw;
+        let ky = (ws_size.1 - 2.0 * pad).max(1.0) / bh;
+        let k = kx.min(ky).clamp(0.15, 1.0);
+        let cx = (x0 + x1) / 2.0;
+        let cy = (y0 + y1) / 2.0;
+        return ReaderView { k, x: cx - ws_size.0 / (2.0 * k), y: cy - ws_size.1 / (2.0 * k) };
+    }
+    ReaderView { k: 0.85, x: pdf_size.0 as f32 + 32.0, y: -24.0 }
+}
+
+/// Choose a clean non-overlapping margin spot beside `pdf_w` at `crop_y0` for a newly cut clip.
+pub fn smart_clip_drop(pdf_w: f64, crop_y0: f64, card_w: f64, card_h: f64, occupied: &[[f64; 4]]) -> [f64; 2] {
+    let x = pdf_w + 36.0;
+    let mut y = crop_y0.max(0.0);
+    let gap = 16.0;
+    for _ in 0..30 {
+        let hit = occupied.iter().find(|r| x < r[0] + r[2] + gap && x + card_w + gap > r[0] && y < r[1] + r[3] + gap && y + card_h + gap > r[1]);
+        match hit {
+            Some(r) => y = r[1] + r[3] + gap,
+            None => break,
+        }
+    }
+    [x, y]
+}
+
 /// Maximum number of locations kept in `JumpStack`.
 const MAX_JUMPS: usize = 64;
 
@@ -2778,5 +2900,65 @@ mod tests {
 
         s.toggle_citations();
         assert!(!s.margins_open && !s.cite_open);
+    }
+
+    #[test]
+    fn split_layout_clamps_and_routes_panes() {
+        let sl = SplitLayout::compute(100.0, 1000.0, 0.52);
+        assert!((sl.pdf_x - 100.0).abs() < 1e-4);
+        assert!((sl.pdf_w - 520.0).abs() < 1e-4);
+        assert!((sl.divider_x - 620.0).abs() < 1e-4);
+        assert!((sl.ws_x - 620.0).abs() < 1e-4);
+        assert!((sl.ws_w - 480.0).abs() < 1e-4);
+        assert_eq!(sl.pane_at(619.0), SplitPane::Pdf);
+        assert_eq!(sl.pane_at(620.0), SplitPane::Workspace);
+        assert!(sl.hit_divider(628.0, 12.0));
+        assert!(!sl.hit_divider(640.0, 12.0));
+        assert_eq!(SplitLayout::dragged_ratio(100.0, 1000.0, 100.0), SPLIT_RATIO_MIN);
+        assert_eq!(SplitLayout::dragged_ratio(100.0, 1000.0, 1100.0), SPLIT_RATIO_MAX);
+        let narrow = SplitLayout::compute(0.0, 420.0, 0.1);
+        assert!(narrow.pdf_w >= 180.0 && narrow.ws_w >= 180.0);
+    }
+
+    #[test]
+    fn zoomed_ws_clamps_range_and_preserves_anchor() {
+        let v = ReaderView { k: 1.0, x: 100.0, y: 200.0 };
+        let anchor = [200.0, 150.0];
+        let z_in = zoomed_ws(v, anchor, 10.0);
+        assert!((z_in.k - WS_MAX_ZOOM).abs() < 1e-6);
+        let before = (v.x + anchor[0] / v.k, v.y + anchor[1] / v.k);
+        let after = (z_in.x + anchor[0] / z_in.k, z_in.y + anchor[1] / z_in.k);
+        assert!((before.0 - after.0).abs() < 1e-3 && (before.1 - after.1).abs() < 1e-3);
+        let z_out = zoomed_ws(v, anchor, 0.001);
+        assert!((z_out.k - WS_MIN_ZOOM).abs() < 1e-6);
+    }
+
+    #[test]
+    fn adaptive_grid_step_stays_legible_down_to_3_percent() {
+        assert_eq!(adaptive_grid_step(1.0, 24.0), 24.0);
+        assert_eq!(adaptive_grid_step(0.25, 24.0), 96.0);
+        let step_3 = adaptive_grid_step(0.03, 24.0);
+        assert!(step_3 * 0.03 >= 18.0 && step_3 * 0.03 < 36.0, "step_3={step_3}");
+    }
+
+    #[test]
+    fn initial_workspace_view_fits_content_or_sits_beside_pdf() {
+        let empty = initial_workspace_view((600.0, 800.0), (500.0, 700.0), &[]);
+        assert!((empty.k - 0.85).abs() < 1e-5);
+        assert!((empty.x - 632.0).abs() < 1e-4);
+        let populated = initial_workspace_view((600.0, 800.0), (500.0, 700.0), &[[700.0, 100.0, 200.0, 150.0], [900.0, 400.0, 250.0, 100.0]]);
+        assert!(populated.k >= 0.15 && populated.k <= 1.0);
+        let cx = populated.x + 250.0 / populated.k;
+        let cy = populated.y + 350.0 / populated.k;
+        assert!((cx - 925.0).abs() < 1.0 && (cy - 300.0).abs() < 1.0);
+    }
+
+    #[test]
+    fn smart_clip_drop_avoids_overlaps() {
+        let p0 = smart_clip_drop(600.0, 120.0, 240.0, 90.0, &[]);
+        assert_eq!(p0, [636.0, 120.0]);
+        let occupied = [[636.0, 120.0, 240.0, 90.0], [636.0, 226.0, 240.0, 60.0]];
+        let p1 = smart_clip_drop(600.0, 140.0, 240.0, 90.0, &occupied);
+        assert_eq!(p1, [636.0, 302.0]);
     }
 }

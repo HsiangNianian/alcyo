@@ -2599,8 +2599,8 @@ impl Workbench {
             right: self.form.saved.paper_margin_right,
         }
         .clamped();
-        let is_read = m.matches(0.15, 0.25);
-        let is_split = m.matches(0.0, 0.75);
+        let is_split = self.ink.borrow().split_workspace;
+        let is_read = !is_split && m.matches(0.15, 0.25);
         let icon_btn = |id: &'static str, name: &str, on: bool| {
             div()
                 .id(id)
@@ -2751,7 +2751,7 @@ impl Workbench {
                                     .items_center()
                                     .bg(soft(0.75))
                                     .child(seg_btn("studio-mode-read", t("reader-layout-read"), is_read).on_click(cx.listener(|this, _, _, cx| this.set_paper_margins(0.15, 0.25, cx))))
-                                    .child(seg_btn("studio-mode-split", t("reader-layout-split"), is_split).on_click(cx.listener(|this, _, _, cx| this.set_paper_margins(0.0, 0.75, cx)))),
+                                    .child(seg_btn("studio-mode-split", t("reader-layout-split"), is_split).on_click(cx.listener(|this, _, _, cx| this.set_split_workspace(true, cx)))),
                             )
                         })
                         .child(

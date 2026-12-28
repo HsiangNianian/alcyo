@@ -378,9 +378,9 @@ impl Graph {
         }
     }
 
-    /// Put a clip card where it was dragged to; the layout keeps it there and places everything else around it.
+    /// Put any non-region board element where it was dragged to; the layout keeps it there and places everything else around it.
     pub fn place(&mut self, id: &str, x: f64, y: f64) {
-        if let Some(i) = self.index(id).filter(|&i| self.nodes[i].kind == Kind::Clip) {
+        if let Some(i) = self.index(id).filter(|&i| self.nodes[i].kind != Kind::Region) {
             self.nodes[i].extra.insert("placed".into(), json!({ "x": x.round(), "y": y.round() }));
         }
     }
@@ -1289,7 +1289,7 @@ impl NodeData {
         self.extra.get("opens").and_then(Value::as_str)
     }
 
-    /// Where a clip card was put by hand, its top left corner on the board, if it was.
+    /// Where an element was put by hand, its top left corner on the board, if it was.
     pub fn placed(&self) -> Option<[f64; 2]> {
         let at = self.extra.get("placed")?;
         Some([at["x"].as_f64()?, at["y"].as_f64()?])
@@ -3083,6 +3083,30 @@ mod tests {
         let mut g = Graph::default();
         g.apply(&parse_ops("E n99 -> n98\nM n7 划掉\nZ 「怪」\n「只有名字」\nM 「无」 不存在的标记"));
         assert!(g.nodes.is_empty() && g.edges.is_empty());
+    }
+
+    #[test]
+    fn place_supports_all_non_region_kinds() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("T 「Topic」\nQ 「Question」\nF 「a + b = c」\nB 「Box」"));
+        let item: Node = serde_json::from_value(json!({ "id": "item1", "kind": "item", "label": "Item" })).unwrap();
+        let note: Node = serde_json::from_value(json!({ "id": "note1", "kind": "note", "label": "Note" })).unwrap();
+        g.nodes.push(item);
+        g.nodes.push(note);
+        let clip = Clip { src: "p.jpg".into(), pw: 600.0, ph: 800.0, x: 10.0, y: 10.0, w: 100.0, h: 50.0 };
+        let clip_id = g.add_clip("Clip", "hi", &clip);
+        let region_id = "r1".to_string();
+        let region: Node = serde_json::from_value(json!({ "id": region_id, "kind": "region", "label": "Box" })).unwrap();
+        g.nodes.push(region);
+        let non_regions: Vec<String> = g.nodes.iter().filter(|n| n.kind != Kind::Region).map(|n| n.id.clone()).collect();
+        assert!(non_regions.contains(&clip_id) && non_regions.len() == 6, "got {:?}", non_regions);
+        for (idx, id) in non_regions.iter().enumerate() {
+            let (x, y) = (120.0 + idx as f64 * 40.0, 200.0 + idx as f64 * 25.0);
+            g.place(id, x, y);
+            assert_eq!(g.nodes.iter().find(|n| &n.id == id).unwrap().placed(), Some([x, y]), "id {id}");
+        }
+        g.place(&region_id, 999.0, 999.0);
+        assert_eq!(g.nodes.iter().find(|n| n.id == region_id).unwrap().placed(), None, "Region ignores place()");
     }
 }
 
