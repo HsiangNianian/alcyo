@@ -513,15 +513,16 @@ fn render(page: &Page, bundled_head: &str, bundled_body: &str, assets: &Assets) 
             version(ZH_CSS)
         );
     }
-    let nav_script = r#"<script>(function(){var n=document.getElementById('nav'),f=function(){n.classList.toggle('solid',scrollY>24)};f();addEventListener('scroll',f,{passive:true});var b=document.getElementById('nav-menu-btn'),d=document.getElementById('nav-drawer');if(b&&d){var c=function(o){n.classList.toggle('open',o);b.setAttribute('aria-expanded',String(o))};b.addEventListener('click',function(){c(!n.classList.contains('open'))});d.querySelectorAll('a').forEach(function(a){a.addEventListener('click',function(){c(false)})});addEventListener('keydown',function(e){if(e.key==='Escape')c(false)})}})()</script>"#;
+    let nav_script = r#"<script>(function(){var n=document.getElementById('nav');if(!n)return;var s=null,q=false,u=function(){q=false;var v=scrollY>24;if(v!==s){s=v;n.classList.toggle('solid',v)}};u();addEventListener('scroll',function(){if(!q){q=true;requestAnimationFrame(u)}},{passive:true});var b=document.getElementById('nav-menu-btn'),d=document.getElementById('nav-drawer');if(b&&d){var c=function(o){n.classList.toggle('open',o);b.setAttribute('aria-expanded',String(o))};b.addEventListener('click',function(){c(!n.classList.contains('open'))});d.addEventListener('click',function(e){if(e.target.closest('a'))c(false)});document.addEventListener('click',function(e){if(n.classList.contains('open')&&!n.contains(e.target))c(false)});addEventListener('keydown',function(e){if(e.key==='Escape'&&n.classList.contains('open')){c(false);b.focus()}})}})()</script>"#;
     let reveal_script = if base(page).is_empty() {
-        r##"
-<script>(function(){var zh=document.documentElement.lang.startsWith('zh'),r=document.querySelectorAll('[data-reveal]'),all=function(){r.forEach(function(e){e.classList.add('in')})};if(document.documentElement.classList.contains('still')||matchMedia('(prefers-reduced-motion:reduce)').matches||!('IntersectionObserver' in window)){all()}else{var io=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){x.target.classList.add('in');io.unobserve(x.target)}})},{rootMargin:'0px 0px -4% 0px'});r.forEach(function(e){if(e.getBoundingClientRect().top<innerHeight)e.classList.add('in');else io.observe(e)});addEventListener('TrunkApplicationStartupFailed',all)}document.querySelectorAll('.ipad img').forEach(function(i){var s=function(){i.classList.add('ld')};if(i.complete&&i.naturalWidth>0)s();else{i.addEventListener('load',s,{once:true});i.addEventListener('error',s,{once:true})}});var ic=document.querySelector('.ipad-card');if(ic){var mb=ic.querySelectorAll('.ipad-mode button');mb.forEach(function(btn){btn.addEventListener('click',function(){var dark=btn.getAttribute('data-mode')==='dark';ic.classList.toggle('is-dark',dark);mb.forEach(function(o){o.setAttribute('aria-pressed',String(o===btn))})})})}var ab=document.getElementById('hero-audio-btn'),au=document.getElementById('hero-audio');if(ab&&au){var tx=ab.querySelector('.ab-tx'),tm=ab.querySelector('.ab-tm'),bars=ab.querySelectorAll('.ab-eq i'),binsIdx=[2,5,9,14,20],ac=null,an=null,bins=null,eqRaf=0,fmt=function(s){s=Math.floor(s||0);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')},stopEq=function(){if(eqRaf){cancelAnimationFrame(eqRaf);eqRaf=0}bars.forEach(function(i){i.style.setProperty('--lv','.24')})},tickEq=function(){if(au.paused||!an){stopEq();return}an.getByteFrequencyData(bins);for(var i=0;i<bars.length;i++){var v=(bins[binsIdx[i]]||0)/255;bars[i].style.setProperty('--lv',(0.22+v*0.78).toFixed(3))}eqRaf=requestAnimationFrame(tickEq)},ensureEq=function(){if(an||ab.hasAttribute('data-fallback'))return;try{var AC=window.AudioContext||window.webkitAudioContext;if(!AC)throw 0;ac=new AC();var src=ac.createMediaElementSource(au);an=ac.createAnalyser();an.fftSize=64;an.smoothingTimeConstant=0.72;src.connect(an);an.connect(ac.destination);bins=new Uint8Array(an.frequencyBinCount)}catch(e){ab.setAttribute('data-fallback','1')}},set=function(p){ab.classList.toggle('playing',p);ab.setAttribute('aria-pressed',String(p));if(tx)tx.textContent=tx.getAttribute(p?'data-pause':'data-play');if(p){if(ac&&ac.state==='suspended')ac.resume().catch(function(){});if(an){cancelAnimationFrame(eqRaf);eqRaf=requestAnimationFrame(tickEq)}}else{stopEq()}};ab.addEventListener('click',function(){if(au.paused){ensureEq();au.play().then(function(){set(true)}).catch(function(){set(false)})}else{au.pause();set(false)}});au.addEventListener('timeupdate',function(){if(tm)tm.textContent=fmt(au.currentTime)});au.addEventListener('ended',function(){au.currentTime=0;set(false);if(tm)tm.textContent='0:00'})}var lp=document.getElementById('loop-pad'),lr=document.getElementById('loop-reply'),lh=document.getElementById('loop-hint');if(lp&&lr){var lpath=lp.querySelector('.user-loop'),drawing=false,pts=[],pt=function(e){var rc=lp.getBoundingClientRect();return[(e.clientX-rc.left)*400/Math.max(1,rc.width),(e.clientY-rc.top)*240/Math.max(1,rc.height)]},setD=function(ps){if(!lpath)return;if(!ps.length){lpath.setAttribute('d','');return}var d='M'+ps[0][0].toFixed(1)+' '+ps[0][1].toFixed(1);for(var i=1;i<ps.length;i++)d+=' L'+ps[i][0].toFixed(1)+' '+ps[i][1].toFixed(1);lpath.setAttribute('d',d)},finish=function(){if(!drawing)return;drawing=false;if(pts.length<2){setD([]);lr.classList.remove('show');if(lh)lh.textContent=lh.getAttribute('data-idle');return}var minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;pts.forEach(function(p){if(p[0]<minX)minX=p[0];if(p[0]>maxX)maxX=p[0];if(p[1]<minY)minY=p[1];if(p[1]>maxY)maxY=p[1]});var w=maxX-minX,h=maxY-minY,cx=(minX+maxX)/2;if(Math.max(w,h)<18){setD([]);lr.classList.remove('show');if(lh)lh.textContent=lh.getAttribute('data-idle');return}var msg;if(minX<155&&maxX>245){msg=zh?'↔ 已将「内测」与「发布」连线':'↔ Beta + Launch linked'}else if(cx<195){msg=zh?'✓ 已锁定「内测」· 11 月 20 日':'✓ Beta locked · Nov 20'}else{msg=zh?'★ 已标星「发布」为重点':'★ Launch starred as priority'}lr.textContent=msg;lr.classList.add('show');if(lh)lh.textContent=lh.getAttribute('data-done')};lp.addEventListener('pointerdown',function(e){if(e.button&&e.button!==0)return;e.preventDefault();drawing=true;pts=[pt(e)];setD(pts);lr.classList.remove('show');if(lp.setPointerCapture)try{lp.setPointerCapture(e.pointerId)}catch(err){}});lp.addEventListener('pointermove',function(e){if(!drawing)return;var p=pt(e),last=pts[pts.length-1];if(Math.hypot(p[0]-last[0],p[1]-last[1])>2.5){pts.push(p);setD(pts)}});lp.addEventListener('pointerup',finish);lp.addEventListener('pointercancel',finish)}var sk=document.getElementById('space-egg'),es=document.getElementById('egg-stage'),el=document.getElementById('egg-line'),fin=document.querySelector('.final');if(sk&&es&&el){var lines=zh?['★ 周五前发布 v1.0','□ 林芳负责发布说明','内测 → 反馈 → 正式发布']:['★ Ship v1.0 this Friday','□ Ana takes the launch post','Beta → Feedback → Launch'],ei=0,et=0,pt2=0,fireEgg=function(){el.textContent=lines[ei%lines.length];ei++;sk.classList.add('pressed');clearTimeout(pt2);pt2=setTimeout(function(){sk.classList.remove('pressed')},180);es.classList.add('on');es.setAttribute('aria-hidden','false');clearTimeout(et);et=setTimeout(function(){es.classList.remove('on');es.setAttribute('aria-hidden','true')},4500)};sk.addEventListener('click',fireEgg);es.addEventListener('click',function(){clearTimeout(et);es.classList.remove('on');es.setAttribute('aria-hidden','true')});addEventListener('keydown',function(e){if(e.key==='Escape'&&es.classList.contains('on')){clearTimeout(et);es.classList.remove('on');es.setAttribute('aria-hidden','true');return}if(e.code!=='Space'||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;var a=document.activeElement;if(a&&(/^(INPUT|TEXTAREA|SELECT|BUTTON|A|DETAILS|SUMMARY)$/.test(a.tagName)||a.isContentEditable))return;if(!fin)return;var rc=fin.getBoundingClientRect();if(rc.top<innerHeight&&rc.bottom>80){e.preventDefault();fireEgg()}})}var ecoBtns=document.querySelectorAll('.eco-tabs button[data-eco]'),ecoCards=document.querySelectorAll('.eco-card[data-cat]');if(ecoBtns.length&&ecoCards.length){ecoBtns.forEach(function(btn){btn.addEventListener('click',function(){var cat=btn.getAttribute('data-eco');ecoBtns.forEach(function(o){o.setAttribute('aria-pressed',String(o===btn))});ecoCards.forEach(function(card){card.classList.toggle('is-hidden',cat!=='all'&&card.getAttribute('data-cat')!==cat)})})})}var ps=document.getElementById('paper-studio');if(ps){var tBtns=ps.querySelectorAll('[data-tint-btn]'),rChips=ps.querySelectorAll('.xref-chip[data-ref]'),regions=ps.querySelectorAll('.paper-region[data-region]'),st=document.getElementById('studio-status'),pinBtn=document.getElementById('studio-pin-btn'),pinCnt=document.getElementById('wb-pin-count'),snLink=document.getElementById('side-note-link'),stText=zh?{cite12:'已高亮 [12] · 长上下文稀疏路由与注意力分配',fig1:'已高亮 Fig. 1 · 不同路由策略的吞吐对比',eq2:'已高亮 Eq. (2) · 负载均衡约束目标函数'}:{cite12:'Citation [12] highlighted · Long-context sparse routing & attention',fig1:'Fig. 1 highlighted · Layer throughput by routing policy',eq2:'Eq. (2) highlighted · Load-balanced routing objective'},pickRef=function(id){rChips.forEach(function(c){c.classList.toggle('is-active',c.getAttribute('data-ref')===id)});regions.forEach(function(rg){rg.classList.toggle('is-hot',rg.getAttribute('data-region')===id)});if(st&&stText[id]){var sp=st.querySelector('span');if(sp)sp.textContent=stText[id]}};tBtns.forEach(function(b){b.addEventListener('click',function(){var t=b.getAttribute('data-tint-btn');ps.setAttribute('data-tint',t);tBtns.forEach(function(o){o.setAttribute('aria-pressed',String(o===b))})})});rChips.forEach(function(c){c.addEventListener('click',function(){pickRef(c.getAttribute('data-ref'))})});if(snLink){snLink.addEventListener('click',function(){pickRef('fig1')})}pickRef('fig1');if(pinBtn){var pCard=ps.querySelector('.pinned-card');pinBtn.addEventListener('click',function(){var pinned=ps.classList.toggle('is-pinned');pinBtn.setAttribute('aria-pressed',String(pinned));if(pCard)pCard.setAttribute('aria-hidden',String(!pinned));var sp=pinBtn.querySelector('span');if(sp)sp.textContent=sp.getAttribute(pinned?'data-done':'data-idle');if(pinCnt)pinCnt.textContent=zh?(pinned?'已钉 1 张':'已钉 0 张'):(pinned?'1 pinned':'0 pinned')})}}var pc=document.getElementById('pipe-card');if(pc){var pBtns=pc.querySelectorAll('[data-pipe-btn]'),pBadge=document.getElementById('pipe-badge'),pmTitle=document.getElementById('pf-model-title'),pmSub=document.getElementById('pf-model-sub'),pmPath=document.getElementById('pm-path'),pmGuard=document.getElementById('pm-guard'),pmPayload=document.getElementById('pm-payload'),pMode={local:zh?{b:'0 B 上传',t:'端侧本地板书引擎',s:'Metal / GPU / CPU · 本机',p:'无（仅本机回环）',g:'结构化画布约束',d:'仅留存内存'}:{b:'0 B uploaded',t:'On-Device Board Engine',s:'Metal / GPU / CPU · local',p:'None (loopback only)',g:'Structured board engine',d:'In-memory only'},byok:zh?{b:'加密直连你的 API Key',t:'自定义 API（BYOK）',s:'仅传文本 · 不传录音',p:'TLS 1.3 直连所选服务商',g:'结构化输出校验',d:'仅转写文本与板书'}:{b:'Encrypted direct request to your key',t:'Custom API (BYOK)',s:'Text only · no audio',p:'Direct HTTPS (TLS 1.3)',g:'Structured output check',d:'Transcript text only'}};pBtns.forEach(function(b){b.addEventListener('click',function(){var m=b.getAttribute('data-pipe-btn'),cfg=pMode[m]||pMode.local;pc.setAttribute('data-mode',m);pBtns.forEach(function(o){o.setAttribute('aria-pressed',String(o===b))});if(pBadge){var bs=pBadge.querySelector('span');if(bs)bs.textContent=cfg.b}if(pmTitle)pmTitle.textContent=cfg.t;if(pmSub)pmSub.textContent=cfg.s;if(pmPath)pmPath.textContent=cfg.p;if(pmGuard)pmGuard.textContent=cfg.g;if(pmPayload)pmPayload.textContent=cfg.d})})}var sc=document.getElementById('scrolly-turn');if(sc){var sBtns=sc.querySelectorAll('[data-step-btn]'),sPanels=sc.querySelectorAll('[data-step-panel]'),sDots=sc.querySelectorAll('[data-step-dot]'),sInd=document.getElementById('st-step-ind'),setStep=function(i){var idx=Math.max(0,Math.min(3,Number(i)||0));sc.setAttribute('data-step',String(idx));sBtns.forEach(function(b){var on=Number(b.getAttribute('data-step-btn'))===idx;b.classList.toggle('is-active',on);b.setAttribute('aria-selected',String(on))});sPanels.forEach(function(p){var on=Number(p.getAttribute('data-step-panel'))===idx;p.classList.toggle('is-active',on);p.setAttribute('aria-hidden',String(!on))});sDots.forEach(function(d){d.classList.toggle('is-active',Number(d.getAttribute('data-step-dot'))===idx)});if(sInd)sInd.textContent=(idx+1)+' / 4'};sBtns.forEach(function(b){b.addEventListener('click',function(){setStep(b.getAttribute('data-step-btn'))})});if('IntersectionObserver' in window){var sio=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting)setStep(x.target.getAttribute('data-step-btn'))})},{rootMargin:'-36% 0px -46% 0px'});sBtns.forEach(function(b){sio.observe(b)})}}var rail=document.getElementById('cap-rail'),runway=document.getElementById('cap-runway'),sticky=document.getElementById('cap-sticky'),vp=document.getElementById('cap-viewport');if(rail&&runway&&sticky&&vp){var rPrev=document.getElementById('cap-prev'),rNext=document.getElementById('cap-next'),rCnt=document.getElementById('cap-count'),rBar=document.getElementById('cap-progress-bar'),rCards=Array.prototype.slice.call(rail.children),rN=rCards.length,rm=matchMedia('(prefers-reduced-motion:reduce)').matches,isDesk=function(){return innerWidth>=900&&!rm&&!document.documentElement.classList.contains('still')},maxTx=0,curIdx=0,raf=0,updateUI=function(tx,mx){var p=mx>0?Math.min(1,Math.max(0,tx/mx)):0,best=0,bestD=1e9;rCards.forEach(function(c,i){var d=Math.abs(c.offsetLeft-tx);if(d<bestD){bestD=d;best=i}});if(mx>0&&tx>=mx-8)best=rN-1;curIdx=best;rCards.forEach(function(c,i){c.classList.toggle('is-active',i===best)});if(rCnt)rCnt.textContent=(best+1)+' / '+rN;if(rBar)rBar.style.transform='scaleX('+Math.max(1/Math.max(1,rN),p).toFixed(3)+')';if(rPrev)rPrev.disabled=tx<=4;if(rNext)rNext.disabled=tx>=mx-4},drawScroll=function(){raf=0;if(!isDesk()){rail.style.transform='';var mx=Math.max(0,vp.scrollWidth-vp.clientWidth);updateUI(vp.scrollLeft,mx);return}var rc=runway.getBoundingClientRect(),tx=Math.min(maxTx,Math.max(0,-rc.top));rail.style.transform='translate3d('+(-tx.toFixed(2))+'px,0,0)';updateUI(tx,maxTx)},reqDraw=function(){if(!raf)raf=requestAnimationFrame(drawScroll)},measure=function(){if(!isDesk()){runway.style.height='';rail.style.transform='';maxTx=0;drawScroll();return}var padL=parseFloat(getComputedStyle(vp).paddingLeft)||0;maxTx=Math.max(0,rail.scrollWidth-(vp.clientWidth-padL));runway.style.height=Math.ceil(sticky.offsetHeight+maxTx)+'px';drawScroll()},goCard=function(dir){var target=Math.min(rN-1,Math.max(0,curIdx+dir));if(!isDesk()){var step=rCards[0]?rCards[0].getBoundingClientRect().width+14:320;vp.scrollBy({left:dir*step,behavior:rm?'auto':'smooth'});return}var runTop=window.scrollY+runway.getBoundingClientRect().top,off=Math.min(maxTx,Math.max(0,rCards[target].offsetLeft));window.scrollTo({top:runTop+off,behavior:'smooth'})};if(rPrev)rPrev.addEventListener('click',function(){goCard(-1)});if(rNext)rNext.addEventListener('click',function(){goCard(1)});addEventListener('scroll',reqDraw,{passive:true});addEventListener('resize',measure,{passive:true});vp.addEventListener('scroll',reqDraw,{passive:true});addEventListener('load',measure,{once:true});if('ResizeObserver' in window){var ro=new ResizeObserver(measure);ro.observe(rail);ro.observe(vp)}measure()}if('IntersectionObserver' in window){var navLinks=document.querySelectorAll('header.nav .links a[href*="#"]'),secs=['scenes','languages','features','away','local','ecosystem','compare','download'].map(function(id){return document.getElementById(id)}).filter(Boolean);if(navLinks.length&&secs.length){var spy=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){var id=x.target.id;navLinks.forEach(function(a){a.classList.toggle('cur',a.getAttribute('href').endsWith('#'+id))})}})},{rootMargin:'-28% 0px -60% 0px'});secs.forEach(function(s){spy.observe(s)})}}})()</script>"##
+        concat!("<script>", include_str!("../pages/home.js"), "</script>")
     } else {
         ""
     };
     let css_version = version(SITE_CSS);
     let content = headline_lines(&dated(page, fill(page, page.content, assets)));
+    let page_loader = r#"<div class="page-loader" id="page-loader" aria-hidden="true"><div class="pl-mark"><svg class="pl-svg" viewBox="0 0 28 28" width="68" height="68" fill="none"><path class="pl-guide" d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/><path class="pl-stroke" pathLength="100" d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><span class="pl-word">Alcyo</span></div></div>
+<script>(function(){var el=document.getElementById('page-loader');if(!el)return;var rm=document.documentElement.classList.contains('still')||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);if(rm){el.remove();return}var t0=Date.now(),gone=false,done=function(){if(gone)return;gone=true;el.classList.add('is-done');var end=function(){el.remove()};el.addEventListener('transitionend',end,{once:true});setTimeout(end,450)},kick=function(){setTimeout(done,Math.max(0,760-(Date.now()-t0)))};if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',kick,{once:true})}else{kick()}setTimeout(done,1400)})()</script>"#;
     format!(
         r##"<!doctype html>
 <html lang="{lang}">
@@ -533,6 +534,7 @@ fn render(page: &Page, bundled_head: &str, bundled_body: &str, assets: &Assets) 
   <meta name="description" content="{description}">
   {social}
   <meta name="theme-color" content="#f5f3ee">
+  <noscript><style>.page-loader{{display:none!important}}</style></noscript>
   <link rel="icon" href="{prefix}favicon.ico" sizes="48x48">
   <link rel="icon" href="{prefix}favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="{prefix}apple-touch-icon.png">
@@ -542,6 +544,7 @@ fn render(page: &Page, bundled_head: &str, bundled_body: &str, assets: &Assets) 
   {bundled_head}
 </head>
 <body class="page-{kind}">
+{page_loader}
 {SPRITE}
 {nav}
 {content}
@@ -558,6 +561,90 @@ fn render(page: &Page, bundled_head: &str, bundled_body: &str, assets: &Assets) 
         kind = if base(page).is_empty() { "home" } else { base(page) },
         nav = fill(page, if page.lang == Lang::Zh { include_str!("../pages/zh/nav.html") } else { include_str!("../pages/nav.html") }, assets),
         footer = fill(page, if page.lang == Lang::Zh { include_str!("../pages/zh/footer.html") } else { include_str!("../pages/footer.html") }, assets),
+    )
+}
+
+fn render_not_found(lang: Lang, assets: &Assets) -> String {
+    let (title, description, raw_content, raw_nav, raw_footer, home_href, lang_sw, zh_assets) = match lang {
+        Lang::En => (
+            "Page not found — Alcyo",
+            "This page is not on the board. Return to the Alcyo homepage or try the browser demo.",
+            include_str!("../pages/404.html"),
+            include_str!("../pages/nav.html"),
+            include_str!("../pages/footer.html"),
+            "/",
+            r#"<div class="lang-sw" role="group" aria-label="Language"><a href="/404.html" lang="en" data-lang="en" aria-current="page">EN</a><a href="/zh/404.html" lang="zh-CN" hreflang="zh-CN" data-lang="zh-CN">中文</a></div>"#,
+            String::new(),
+        ),
+        Lang::Zh => (
+            "页面未找到 — Alcyo",
+            "你要访问的页面不在这块白板里，可以回到首页或体验浏览器演示。",
+            include_str!("../pages/zh/404.html"),
+            include_str!("../pages/zh/nav.html"),
+            include_str!("../pages/zh/footer.html"),
+            "/zh/",
+            r#"<div class="lang-sw" role="group" aria-label="语言"><a href="/404.html" lang="en" hreflang="en" data-lang="en">EN</a><a href="/zh/404.html" lang="zh-CN" data-lang="zh-CN" aria-current="page">中文</a></div>"#,
+            format!(
+                r#"
+  <link rel="preload" href="/fonts/zh-song-subset.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/zh-kai-subset.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/zh.css?v={}">"#,
+                version(ZH_CSS)
+            ),
+        ),
+    };
+    let fill_abs = |text: &str| {
+        let mut out = text
+            .replace("{{ root }}", "/")
+            .replace("{{ home }}", home_href)
+            .replace("{{ lang-switch }}", lang_sw)
+            .replace("{{ version }}", env!("CARGO_PKG_VERSION"));
+        for (key, url) in DOWNLOADS {
+            out = out.replace(&format!("{{{{ dl:{key} }}}}"), url);
+        }
+        out = fill_listing(&out, APP_STORE, lang).replace("{{ board-model }}", &board_model_size());
+        fill_sizes(&out, assets)
+    };
+    let nav_script = r#"<script>(function(){var n=document.getElementById('nav');if(!n)return;var s=null,q=false,u=function(){q=false;var v=scrollY>24;if(v!==s){s=v;n.classList.toggle('solid',v)}};u();addEventListener('scroll',function(){if(!q){q=true;requestAnimationFrame(u)}},{passive:true});var b=document.getElementById('nav-menu-btn'),d=document.getElementById('nav-drawer');if(b&&d){var c=function(o){n.classList.toggle('open',o);b.setAttribute('aria-expanded',String(o))};b.addEventListener('click',function(){c(!n.classList.contains('open'))});d.addEventListener('click',function(e){if(e.target.closest('a'))c(false)});document.addEventListener('click',function(e){if(n.classList.contains('open')&&!n.contains(e.target))c(false)});addEventListener('keydown',function(e){if(e.key==='Escape'&&n.classList.contains('open')){c(false);b.focus()}})}})()</script>"#;
+    let page_loader = r#"<div class="page-loader" id="page-loader" aria-hidden="true"><div class="pl-mark"><svg class="pl-svg" viewBox="0 0 28 28" width="68" height="68" fill="none"><path class="pl-guide" d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/><path class="pl-stroke" pathLength="100" d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><span class="pl-word">Alcyo</span></div></div>
+<script>(function(){var el=document.getElementById('page-loader');if(!el)return;var rm=document.documentElement.classList.contains('still')||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);if(rm){el.remove();return}var t0=Date.now(),gone=false,done=function(){if(gone)return;gone=true;el.classList.add('is-done');var end=function(){el.remove()};el.addEventListener('transitionend',end,{once:true});setTimeout(end,450)},kick=function(){setTimeout(done,Math.max(0,760-(Date.now()-t0)))};if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',kick,{once:true})}else{kick()}setTimeout(done,1400)})()</script>"#;
+    let css_version = version(SITE_CSS);
+    let content = headline_lines(&fill_abs(raw_content));
+    format!(
+        r##"<!doctype html>
+<html lang="{lang_code}">
+<head>
+  <meta charset="UTF-8">
+  <script>(function(c){{c.add('js');if(/[?&]t=/.test(location.search))c.add('still')}})(document.documentElement.classList)</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{title}</title>
+  <meta name="description" content="{description}">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f5f3ee">
+  <noscript><style>.page-loader{{display:none!important}}</style></noscript>
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="preload" href="/fonts/alcyo-display-black.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/alcyo-display-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/dm-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/site.css?v={css_version}">{zh_assets}
+</head>
+<body class="page-404">
+{page_loader}
+{SPRITE}
+{nav}
+{content}
+{footer}
+{nav_script}
+</body>
+</html>
+"##,
+        lang_code = lang.code(),
+        title = escape(title),
+        description = escape(description),
+        nav = fill_abs(raw_nav),
+        footer = fill_abs(raw_footer),
     )
 }
 
@@ -593,6 +680,10 @@ fn generate(staging: &Path, entry: &Path, assets: &Assets) -> io::Result<()> {
             let html = if base(page).is_empty() { render(page, &one_down(head), &one_down(body), assets) } else { render(page, "", "", assets) };
             fs::write(dir.join("index.html"), html)?;
         }
+        fs::write(staging.join("404.html"), render_not_found(Lang::En, assets))?;
+        let zh_dir = staging.join("zh");
+        fs::create_dir_all(&zh_dir)?;
+        fs::write(zh_dir.join("404.html"), render_not_found(Lang::Zh, assets))?;
     }
     Ok(())
 }
@@ -771,6 +862,45 @@ mod tests {
     }
 
     #[test]
+    fn home_studio_controls_match_their_targets() {
+        for page in PAGES.iter().filter(|p| base(p).is_empty()) {
+            let html = page.content;
+            let (_, features) = html.split_once(r#"id="features""#).unwrap();
+            let (gallery, next) = features.split_once("</section>").unwrap();
+            assert_eq!(gallery.matches("<article ").count(), 6, "{} gallery has 6 cards", page.slug);
+            assert!(gallery.contains(">1 / 6</span>"), "{} gallery starts at 1 / 6", page.slug);
+            let (_, studio) = next.split_once("<section ").unwrap();
+            assert!(studio.contains(r#"id="paper-studio-section""#), "{} keeps paper-studio standalone", page.slug);
+            for id in ["fig1", "eq2", "cite12"] {
+                assert!(html.contains(&format!(r#"data-ref="{id}" aria-controls="paper-{id}""#)), "{} ref {id}", page.slug);
+                assert!(html.contains(&format!(r#"id="paper-{id}" data-region="{id}""#)), "{} region {id}", page.slug);
+            }
+            for step in 0..4 {
+                assert_eq!(html.matches(&format!(r#"aria-controls="stage-{step}""#)).count(), 2, "{} stage-{step} controls", page.slug);
+                assert!(html.contains(&format!(r#"id="stage-{step}" data-step-panel="{step}""#)), "{} stage-{step} panel", page.slug);
+            }
+            // Interactive DOM hooks consumed by home.js.
+            for hook in [
+                "hero-audio", "hero-audio-btn", "clip-cap",
+                "loop-pad", "loop-reply", "loop-hint",
+                "paper-studio", "paper-sheet", "studio-pin-btn", "side-note-link", "pin-slot", "wb-pin-count",
+                "pipe-card", "pipe-badge", "scrolly-turn", "st-step-ind",
+                "cap-rail", "cap-runway", "cap-sticky", "cap-viewport", "cap-prev", "cap-next", "cap-count", "cap-progress-bar",
+                "space-egg", "egg-stage", "egg-line",
+            ] {
+                assert!(html.contains(&format!(r#"id="{hook}""#)), "{} missing #{hook}", page.slug);
+            }
+            for attr in [
+                r#"data-tint-btn="paper""#, r#"data-tint-btn="sepia""#, r#"data-tint-btn="dim""#,
+                r#"data-margin="left""#, r#"data-margin="right""#,
+                r#"data-pipe-btn="local""#, r#"data-pipe-btn="byok""#,
+            ] {
+                assert!(html.contains(attr), "{} missing {attr}", page.slug);
+            }
+        }
+    }
+
+    #[test]
     fn the_chinese_documents_are_translations_of_the_english_ones() {
         let page = |slug: &str| render(PAGES.iter().find(|p| p.slug == slug).unwrap(), "", "", &Assets::new());
         for (zh, en) in [("zh/faq", "faq"), ("zh/privacy", "privacy"), ("zh/terms", "terms"), ("zh/compare", "compare")] {
@@ -788,15 +918,26 @@ mod tests {
             assert!(html.contains(&note), "{zh} says the English governs");
             assert!(html.find(&note) < html.find("<aside>"));
         }
-        // Closed-source commercial scrub: no internal stack/crate/model leaks across public pages.
-        let (en_h, zh_h, en_t, zh_t) = (page(""), page("zh"), page("terms"), page("zh/terms"));
-        for leak in ["crates.io/crates/", "RUST + GPUI", "alcyo-site-gen", "Zathura", "zathura", "FIG. 0", "draft-ticks", "08 / Download"] {
-            assert!(!en_h.contains(leak) && !zh_h.contains(leak) && !en_t.contains(leak) && !zh_t.contains(leak), "leak found: {leak}");
-        }
-        for tech in ["GPUI", "GBNF", "llama.cpp", "sherpa-onnx", "Qwen3-4B"] {
-            assert!(!en_h.contains(tech) && !zh_h.contains(tech) && !en_t.contains(tech) && !zh_t.contains(tech), "internal tech found: {tech}");
+        // Closed-source commercial scrub: no internal stack/crate/model leaks or banned copy across public pages.
+        for p in &PAGES {
+            if p.slug == "how" {
+                continue;
+            }
+            let rendered = render(p, "", "", &Assets::new());
+            for leak in [
+                "crates.io/crates/", "RUST + GPUI", "alcyo-site-gen",
+                "Zathura", "zathura", "Zotero", "MarginNote", "LiquidText",
+                "FIG. 0", "draft-ticks", "08 / Download",
+                "你们的会，留在这间屋里", "免费使用，规则清楚",
+            ] {
+                assert!(!rendered.contains(leak), "leak found on {}: {leak}", p.slug);
+            }
+            for tech in ["GPUI", "GBNF", "llama.cpp", "sherpa-onnx", "Qwen3-4B"] {
+                assert!(!rendered.contains(tech), "internal tech found on {}: {tech}", p.slug);
+            }
         }
         // The terms show proprietary notice and matching web font & demo media rows in EN and ZH.
+        let (en_t, zh_t) = (page("terms"), page("zh/terms"));
         assert!(en_t.contains("Third-Party Notices") && zh_t.contains("Third-Party Notices"));
         assert_eq!(zh_t.matches("<tr>").count(), en_t.matches("<tr>").count());
         assert_eq!(page("zh/compare").matches("<tr").count(), page("compare").matches("<tr").count());
@@ -825,7 +966,9 @@ mod tests {
                 }
                 rest = &rest[start + 1..];
             }
-            let red_lines = page.content.split(r#"<p class="claim"#).skip(1).chain(page.content.split(r#"<div class="cmp-cta">"#).skip(1));
+            let red_lines = page.content.split(r#"<p class="claim"#).skip(1)
+                .chain(page.content.split(r#"<p class="ht-oath">"#).skip(1))
+                .chain(page.content.split(r#"<div class="cmp-cta">"#).skip(1));
             for line in red_lines {
                 for c in line[..line.find("</p>").unwrap_or(line.len())].chars().filter(cjk) {
                     assert!(kai.contains(c), "{c} in a red line of {} is not in the Kai subset", page.slug);
@@ -895,5 +1038,39 @@ mod tests {
             escape("A & B <\"board\">"),
             "A &amp; B &lt;&quot;board&quot;&gt;"
         );
+    }
+
+    #[test]
+    fn not_found_pages_and_logo_loader_are_rendered() {
+        let home = render(&PAGES[0], "", "", &Assets::new());
+        let zh_home = render(PAGES.iter().find(|p| p.slug == "zh").unwrap(), "", "", &Assets::new());
+        for html in [&home, &zh_home] {
+            assert!(html.contains(r#"id="page-loader""#) && html.contains(r#"class="pl-stroke""#));
+            assert!(html.contains("M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"));
+            assert!(html.contains(r#"<noscript><style>.page-loader{display:none!important}</style></noscript>"#));
+        }
+        let nf_en = render_not_found(Lang::En, &Assets::new());
+        let nf_zh = render_not_found(Lang::Zh, &Assets::new());
+        assert!(nf_en.contains(r#"href="/site.css?v="#) && nf_en.contains(r#"id="nf-path""#) && nf_en.contains(r#"id="nf-redraw""#));
+        assert!(nf_zh.contains(r#"href="/zh.css?v="#) && nf_zh.contains(r#"id="nf-path""#) && nf_zh.contains(r#"你要见的，"#) && nf_zh.contains(r#"不在这块白板里。"#));
+        assert!(nf_en.contains(r#"<meta name="robots" content="noindex">"#) && nf_zh.contains(r#"<meta name="robots" content="noindex">"#));
+        let fonts: std::collections::HashMap<&str, std::collections::HashSet<char>> = include_str!("../zh-fonts.txt")
+            .lines()
+            .filter_map(|l| l.split_once(' '))
+            .map(|(k, v)| (k, v.chars().collect()))
+            .collect();
+        for ch in "你要见的，".chars() {
+            assert!(fonts["song"].contains(&ch), "missing song glyph: {ch}");
+        }
+        for ch in "不在这块白板里。".chars() {
+            assert!(fonts["kai"].contains(&ch), "missing kai glyph: {ch}");
+        }
+        for html in [&nf_en, &nf_zh] {
+            assert!(html.contains(r#"id="page-loader""#));
+            let lower = html.to_ascii_lowercase();
+            for bad in ["#fafafa", "#0d0d0f", "#f4f4f6", "zotero", "zathura", "marginnote", "liquidtext", "rust + gpui", "location.replace"] {
+                assert!(!lower.contains(bad), "unexpected token in 404: {bad}");
+            }
+        }
     }
 }

@@ -1,0 +1,66 @@
+<main>
+<section class="nf-sec" aria-label="页面未找到">
+  <div class="wrap nf-grid">
+    <div class="nf-copy">
+      <div class="nf-badges mono">
+        <span class="nf-code">404</span>
+        <span class="nf-sep" aria-hidden="true">·</span>
+        <span>页面未找到</span>
+      </div>
+      <h1 class="display"><span>你要见的，</span><em>不在这块白板里。</em></h1>
+      <p class="nf-lede">地址 <code class="nf-path mono" id="nf-path">/zh/…</code> 没有对应的页面，可能链接已移动，或者路径输入有误。</p>
+      <div class="nf-actions">
+        <a class="btn dark" href="/zh/">回到首页<svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="btn ghost" href="/demo/">体验网页演示</a>
+      </div>
+      <nav class="nf-links mono" aria-label="常用页面">
+        <a href="/zh/guide/">使用指南</a>
+        <a href="/zh/compare/">横向对比</a>
+        <a href="/zh/faq/">常见问题</a>
+        <a href="/zh/#download">下载客户端</a>
+      </nav>
+    </div>
+
+    <div class="nf-board" id="nf-board" aria-label="白板草图：404 已划掉并指向首页">
+      <div class="nf-chrome mono">
+        <span class="nf-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>alcyo · 404</span>
+        <button type="button" class="nf-redraw" id="nf-redraw">重画</button>
+      </div>
+      <div class="nf-canvas board-bg">
+        <svg class="nf-svg" viewBox="0 0 420 270" role="img" aria-label="请求地址连向 404 的箭头被划掉，改指回首页">
+          <!-- URL node -->
+          <rect class="nf-draw nf-box" pathLength="100" x="28" y="46" width="96" height="46" rx="10"/>
+          <text class="nf-label mono" x="76" y="74" text-anchor="middle">URL</text>
+
+          <!-- Dashed crossed-out path to 404 -->
+          <path class="nf-draw nf-dash" pathLength="100" d="M124 69 C168 69, 178 134, 214 134"/>
+          <g class="nf-strike" aria-hidden="true">
+            <path class="nf-draw nf-x" pathLength="100" d="M161 95 L177 111"/>
+            <path class="nf-draw nf-x" pathLength="100" d="M177 95 L161 111"/>
+          </g>
+
+          <!-- 404 box + vermilion hand loop -->
+          <rect class="nf-draw nf-box nf-box-miss" pathLength="100" x="218" y="106" width="112" height="56" rx="12"/>
+          <text class="nf-num mono" x="274" y="142" text-anchor="middle">404</text>
+          <path class="nf-draw nf-loop" pathLength="100" d="M206 122 C210 92, 336 88, 342 132 C346 168, 224 182, 208 148 C201 134, 214 106, 240 100"/>
+
+          <!-- Redirect arrow to Home -->
+          <path class="nf-draw nf-route" pathLength="100" d="M76 92 C76 196, 128 214, 250 214"/>
+          <path class="nf-draw nf-route-head" pathLength="100" d="M242 208 L252 214 L242 220"/>
+
+          <!-- Home node (clickable) -->
+          <a href="/zh/" class="nf-home-node" aria-label="返回 Alcyo 中文首页">
+            <rect class="nf-draw nf-box-home" pathLength="100" x="256" y="192" width="128" height="46" rx="11"/>
+            <text class="nf-home-txt" x="320" y="220" text-anchor="middle">首页  /zh/</text>
+          </a>
+
+          <!-- Margin note -->
+          <text class="nf-note" x="86" y="232">换条路走</text>
+        </svg>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+<script>(function(){var p=document.getElementById('nf-path');if(p){try{p.textContent=decodeURIComponent(location.pathname||'/zh/')}catch(_){p.textContent=location.pathname||'/zh/'}}var b=document.getElementById('nf-board'),r=document.getElementById('nf-redraw');if(b&&r){r.addEventListener('click',function(){b.classList.remove('is-replay');void b.offsetWidth;b.classList.add('is-replay')})}})()</script>

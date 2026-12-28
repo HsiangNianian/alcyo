@@ -15,7 +15,7 @@
         <tr><th scope="row">Transcribes without internet</th><td class="us"><b>Yes</b><sup><a href="#n3">3</a></sup></td><td>Records offline, transcribes later</td><td>Not stated</td><td>No</td><td>Not stated</td><td>Records offline (iPhone), transcribes later</td><td><b>Yes</b></td></tr>
         <tr><th scope="row">Bot joins your call</th><td class="us"><b>No</b></td><td>Optional</td><td>Optional</td><td><b>No</b></td><td>On Windows; optional on Mac (beta)</td><td>Optional</td><td><b>No</b></td></tr>
         <tr class="grp"><th scope="row">Desktop apps</th><td class="us">macOS, Windows, <b>Linux</b></td><td>macOS, Windows, web</td><td>macOS, Windows, web</td><td>macOS, Windows</td><td>macOS, Windows</td><td>macOS, Windows, web</td><td>macOS</td></tr>
-        <tr><th scope="row">Phone apps</th><td class="us">No (iPad in beta)</td><td><b>iOS, Android</b></td><td><b>iOS, Android</b></td><td><b>iOS, Android</b></td><td><b>iOS</b></td><td><b>iOS, Android, Apple Watch</b></td><td>No</td></tr>
+        <tr><th scope="row">Phone apps</th><td class="us">No (iPad in TestFlight)</td><td><b>iOS, Android</b></td><td><b>iOS, Android</b></td><td><b>iOS, Android</b></td><td><b>iOS</b></td><td><b>iOS, Android, Apple Watch</b></td><td>No</td></tr>
         <tr><th scope="row">Transcription languages</th><td class="us">3 with dedicated models (Chinese, English, Japanese)<sup><a href="#n4">4</a></sup></td><td><b>17</b></td><td><b>100+</b></td><td><b>31</b></td><td><b>7+</b><sup><a href="#n5">5</a></sup></td><td><b>100+</b></td><td><b>100</b></td></tr>
         <tr><th scope="row">CRM, Slack and Notion integrations</th><td class="us">No</td><td><b>Yes</b></td><td><b>Yes</b></td><td><b>Yes</b></td><td><b>Yes</b></td><td><b>Yes</b></td><td><b>Notion, Zapier</b></td></tr>
         <tr><th scope="row">Price</th><td class="us"><b>Free to download</b></td><td>Free plan; Pro $8.33/mo</td><td>Free plan; Pro $10/mo</td><td>Free plan; Business $14/mo</td><td>Free plan; Premium $16/mo</td><td>Free plan; Premium $9.99/mo</td><td>Free tier; Pro €64 one-time</td></tr>
@@ -40,8 +40,8 @@
     </div>
   </div>
 
-  <section class="sources">
-    <h2>Sources <span class="mono">accessed 2 December 2026</span></h2>
+  <section class="sources" aria-labelledby="sources-h">
+    <h2 id="sources-h">Sources <span class="mono">accessed 2 December 2026</span></h2>
     <dl>
       <dt>Alcyo</dt><dd><a href="{{ root }}faq/">alcyo.app/faq</a> · <a href="{{ root }}privacy/">alcyo.app/privacy</a></dd>
       <dt>Otter.ai</dt><dd><a href="https://otter.ai/pricing">pricing</a> · <a href="https://otter.ai/desktop">desktop</a> · <a href="https://otter.ai/privacy-security">privacy and security</a> · <a href="https://otter.ai/integrations">integrations</a> · <a href="https://otter.ai/blog/otter-ai-announces-its-biggest-multilingual-leap-yet-27-new-languages-and-multilingual-capabilities">languages</a> · <a href="https://help.otter.ai/hc/en-us/articles/44008744581271-Record-with-Otter-offline-or-without-an-internet-connection">offline recording</a></dd>
@@ -56,6 +56,6 @@
 
   <div class="cmp-cta">
     <p>See it draw before you download.</p>
-    <div class="get"><a class="btn dark" href="{{ home }}#download">Download Alcyo<svg class="ic arrow"><use href="#i-arrow"/></svg></a><a class="btn ghost" href="{{ root }}demo/">Watch it draw</a></div>
+    <div class="get"><a class="btn dark" href="{{ home }}#download">Download Alcyo<svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a><a class="btn ghost" href="{{ root }}demo/">Watch it draw</a></div>
   </div>
 </main>
