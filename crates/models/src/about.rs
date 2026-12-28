@@ -63,8 +63,8 @@ pub static EMBEDDING_GEMMA: About = About {
 };
 pub static SENSE_VOICE: About = About {
     name: "SenseVoiceSmall",
-    page: "https://huggingface.co/FunAudioLLM/SenseVoiceSmall",
-    terms: Terms::Stated { name: "FunASR Model License 1.1", url: "https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE" },
+    page: "https://modelscope.cn/models/iic/SenseVoiceSmall",
+    terms: Terms::Stated { name: "SenseVoice Model License", url: "https://github.com/QwenAudio/SenseVoice/blob/main/MODEL_LICENSE.md" },
     conversion: Some(Conversion { url: "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17", terms: None }),
 };
 /// The streaming Chinese zipformer that drafts while someone speaks: the original weights' page states no terms; the

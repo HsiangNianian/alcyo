@@ -2121,6 +2121,7 @@ impl Workbench {
 
     /// Get ready to record someone's voice (`None`: the person being added), in a sheet of its own or in place.
     pub(super) fn start_recorder(&mut self, person: Option<String>, sheet: bool, adding: bool, cx: &mut Context<Self>) {
+        self.stop_speech_probe();
         if self.pipeline.listening() {
             self.info = Some(t("ppl-stop-listening-first").to_string());
             cx.notify();

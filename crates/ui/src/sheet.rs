@@ -56,6 +56,8 @@ pub(super) struct Sheet {
     drag: Option<(f32, f32)>,
     /// The glossary's own page is open over the Speech tab.
     glossary: bool,
+    /// The third-party licenses & model terms page is open over the About tab.
+    licenses: bool,
     /// The last check of the remote model, for which settings, and one under way.
     probe: Option<(String, Result<u128, String>)>,
     probing: Option<String>,
@@ -86,7 +88,15 @@ pub(super) struct Sheet {
 
 impl Sheet {
     pub(super) fn new() -> Self {
-        Self { open: false, sinking: None, under_library: false, drag: None, glossary: false, probe: None, probing: None, awake: false, typing_key: false, menu: None, test: None, testing: false, width: SHEET_W, listing: false, scrolls: Default::default(), top: 0.0, moved: 0.0, seen_bottom: 0.0, revealed: None }
+        Self { open: false, sinking: None, under_library: false, drag: None, glossary: false, licenses: false, probe: None, probing: None, awake: false, typing_key: false, menu: None, test: None, testing: false, width: SHEET_W, listing: false, scrolls: Default::default(), top: 0.0, moved: 0.0, seen_bottom: 0.0, revealed: None }
+    }
+
+    pub(super) fn is_listing(&self) -> bool {
+        self.listing
+    }
+
+    pub(super) fn is_glossary(&self) -> bool {
+        self.glossary
     }
 
     /// What shows once the sheet is put away: the page it was opened over.
@@ -334,7 +344,7 @@ pub(super) fn pill_button(id: impl Into<ElementId>, text: &str, accent: bool, gl
         .font_weight(FontWeight::SEMIBOLD)
         .whitespace_nowrap()
         .cursor_pointer()
-        .map(|d| if accent { d.bg(accent_soft()).text_color(rgb(pal().accent)) } else { d.bg(fill(1.)).text_color(rgb(pal().text)) })
+        .map(|d| if accent { d.bg(accent_soft()).text_color(rgb(pal().accent)).hover(|d| d.opacity(0.84)) } else { d.bg(fill(1.)).text_color(rgb(pal().text)).hover(|d| d.bg(fill(1.45))) })
         .active(|d| d.opacity(0.7))
         .when_some(glyph, |d, glyph| d.child(icon(&format!("ipad/{glyph}")).size(px(15.))))
         .child(text.to_string())
@@ -523,11 +533,13 @@ impl Workbench {
             self.sheet.sinking = Some(Instant::now());
             self.sheet.drag = None;
             self.sheet.glossary = false;
+            self.sheet.licenses = false;
             self.sheet.typing_key = false;
             self.sheet.menu = None;
             self.sheet.listing = false;
         }
         self.sheet.open = open;
+        self.sync_speech_probe(cx);
         if self.sheet.sinking.is_some_and(|at| at.elapsed() >= SINK_FOR) {
             self.sheet.sinking = None;
         }
@@ -618,7 +630,9 @@ impl Workbench {
         if saves_on_close(self.remote_chosen(), &typed, &self.form.saved) {
             self.save_settings(window, cx);
         }
+        self.sheet.licenses = false;
         self.panel = self.sheet.after_closing();
+        self.sync_speech_probe(cx);
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -839,6 +853,7 @@ impl Workbench {
             .flex()
             .items_center()
             .cursor_pointer()
+            .hover(|d| d.opacity(0.88))
             .active(|d| d.opacity(0.8))
             .child(div().h(px(40.)).flex().items_center().px(px(18.)).rounded_full().bg(rgb(pal().accent)).text_color(rgb(on_accent())).text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(t("done")))
             .on_click(cx.listener(|this, _, window, cx| this.close_sheet(window, cx)))
@@ -924,20 +939,27 @@ impl Workbench {
                 .text_size(px(15.5))
                 .font_weight(FontWeight::MEDIUM)
                 .cursor_pointer()
+                .hover(|d| d.bg(fill(0.55)))
                 .child(div().flex_none().size(px(30.)).flex().items_center().justify_center().rounded(px(8.)).bg(rgb(color)).text_color(rgb(0xff_ff_ff)).child(icon(&format!("ipad/{glyph}")).size(px(18.))))
                 .child(text)
-                .when(tab == SettingsTab::Scenes, |d| d.child(div().flex_1()).child(div().px(px(6.)).py(px(1.)).rounded(px(5.)).bg(tint(0x3b_5b_db, if theme::is_dark() { 0.3 } else { 0.12 })).text_color(rgb(if theme::is_dark() { 0x9f_b4_ff } else { 0x3b_5b_db })).map(|d| if crate::i18n::chinese() { d.text_size(px(11.)).font_weight(FontWeight::SEMIBOLD) } else { d.font_family(theme::MONO).text_size(px(9.5)) }).child(t("ppl-new-badge"))))
-                .when(compact, |d| d.when(tab != SettingsTab::Scenes, |d| d.child(div().flex_1())).child(chevron("chevron-right")))
+                .when(tab == SettingsTab::Scenes && !self.form.saved.scenes_seen, |d| d.child(div().flex_1()).child(div().px(px(6.)).py(px(1.)).rounded(px(5.)).bg(tint(0x3b_5b_db, if theme::is_dark() { 0.3 } else { 0.12 })).text_color(rgb(if theme::is_dark() { 0x9f_b4_ff } else { 0x3b_5b_db })).map(|d| if crate::i18n::chinese() { d.text_size(px(11.)).font_weight(FontWeight::SEMIBOLD) } else { d.font_family(theme::MONO).text_size(px(9.5)) }).child(t("ppl-new-badge"))))
+                .when(compact, |d| d.when(!(tab == SettingsTab::Scenes && !self.form.saved.scenes_seen), |d| d.child(div().flex_1())).child(chevron("chevron-right")))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if this.settings_tab != tab {
                         this.leave_page(window, cx);
                     }
                     this.settings_tab = tab;
+                    if tab == SettingsTab::Scenes && !this.form.saved.scenes_seen {
+                        this.form.saved.scenes_seen = true;
+                        let _ = this.form.saved.save();
+                    }
                     this.sheet.listing = false;
                     this.people.open = None;
                     this.scenes.ipad_pack = None;
                     this.sheet.glossary = false;
+                    this.sheet.licenses = false;
                     this.sheet.menu = None;
+                    this.sync_speech_probe(cx);
                     cx.notify();
                 }))
         }));
@@ -983,15 +1005,17 @@ impl Workbench {
     fn sheet_body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.settings_tab;
         let glossary = self.sheet.glossary && tab == SettingsTab::Speech;
+        let licenses = self.sheet.licenses && tab == SettingsTab::About;
         let person = (tab == SettingsTab::People).then(|| self.people.open.as_deref().and_then(|id| self.people.all.get(id)).map(|p| p.name.clone())).flatten();
         let pack = self.scenes.ipad_pack.filter(|_| tab == SettingsTab::Scenes);
-        let sub_page = glossary || person.is_some() || pack.is_some();
+        let sub_page = glossary || licenses || person.is_some() || pack.is_some();
         // In one column a tab has the way back to the tabs where the tabs would be beside it.
         let compact = compact(self.sheet.width);
         let to_tabs = compact && !sub_page;
-        let back_to = if glossary { t("speech") } else if pack.is_some() { t("scene-tab") } else { t("ppl-people") };
+        let back_to = if glossary { t("speech") } else if licenses { t("about") } else if pack.is_some() { t("scene-tab") } else { t("ppl-people") };
         let title = match tab {
             _ if glossary => t("ipad-glossary"),
+            _ if licenses => t("about-third-party"),
             SettingsTab::Scenes => pack.map_or(t("scene-tab"), scenes_ui::full),
             SettingsTab::People => person.as_deref().unwrap_or(t("ppl-people")),
             SettingsTab::Model => t("board-model"),
@@ -1023,15 +1047,18 @@ impl Workbench {
                         .text_color(rgb(pal().accent))
                         .text_size(px(15.))
                         .cursor_pointer()
+                        .hover(|d| d.opacity(0.75))
                         .child(icon("ipad/chevron-left").size(px(22.)))
                         .child(back_to)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.leave_page(window, cx);
                             this.sheet.glossary = false;
+                            this.sheet.licenses = false;
                             this.scenes.ipad_pack = None;
                             this.people.open = None;
                             this.people.editing = false;
                             this.people.recorder = None;
+                            this.sync_speech_probe(cx);
                             cx.notify();
                         })),
                 )
@@ -1052,6 +1079,7 @@ impl Workbench {
                         .text_color(rgb(pal().accent))
                         .text_size(px(15.))
                         .cursor_pointer()
+                        .hover(|d| d.opacity(0.75))
                         .child(div().flex_none().child(icon("ipad/chevron-left").size(px(22.))))
                         .child(div().min_w_0().overflow_hidden().text_ellipsis().child(t("settings")))
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -1059,6 +1087,7 @@ impl Workbench {
                             // is put away.
                             this.leave_page(window, cx);
                             this.sheet.listing = true;
+                            this.sync_speech_probe(cx);
                             cx.notify();
                         })),
                 )
@@ -1072,6 +1101,7 @@ impl Workbench {
         let header = self.grip(header, cx);
         let content: Vec<AnyElement> = match tab {
             _ if glossary => self.sheet_glossary(cx),
+            _ if licenses => self.sheet_licenses(cx),
             SettingsTab::Model => self.sheet_model(cx),
             SettingsTab::Speech => self.sheet_speech(cx),
             SettingsTab::General => self.sheet_general(window, cx),
@@ -1081,7 +1111,7 @@ impl Workbench {
             SettingsTab::People => self.sheet_people(cx),
             SettingsTab::Scenes => self.sheet_scenes(cx),
         };
-        let page = if glossary { "glossary".to_string() } else if let Some(pack) = pack { format!("scene-{}", pack.id()) } else if let Some(id) = self.people.open.clone().filter(|_| tab == SettingsTab::People) { format!("person-{id}") } else { format!("{}", tab as u8) };
+        let page = if glossary { "glossary".to_string() } else if licenses { "licenses".to_string() } else if let Some(pack) = pack { format!("scene-{}", pack.id()) } else if let Some(id) = self.people.open.clone().filter(|_| tab == SettingsTab::People) { format!("person-{id}") } else { format!("{}", tab as u8) };
         // Another tab's settings slide in a little from below and fade in, a tab at a time.
         let scroll = self.sheet.scrolls.entry(page.clone()).or_default().clone();
         self.reveal_field(&page, &scroll, window, cx);
@@ -1408,9 +1438,8 @@ impl Workbench {
                 .child(div().px(px(4.)).child(self.model_facts("model-facts-ipad-board", super::model_facts::board_facts(), cx)))
                 .into_any_element(),
         );
-        // What the graphics compiled, model by model as found on disk, each to clear by itself, or all at once.
+        // What the graphics compiled, model by model as found on disk, each to clear by itself.
         let entries = self.compile_cache_view();
-        let clearable = entries.iter().any(|(_, _, used)| !used);
         let rows: Vec<AnyElement> = if entries.is_empty() {
             vec![row().min_h(px(52.)).child(div().flex_1().text_size(px(13.5)).text_color(rgb(p.faint)).child(t("compile-cache-empty"))).into_any_element()]
         } else {
@@ -1422,7 +1451,7 @@ impl Workbench {
                     let right: AnyElement = if used {
                         div().flex_none().text_size(px(13.5)).text_color(rgb(p.faint)).child(t("compile-cache-in-use")).into_any_element()
                     } else {
-                        pill_button(name("ipad-clear-cache", i), t("compile-cache-clear"), false, None).on_click(cx.listener(move |this, _, _, cx| this.clear_compile_cache(Some(kind.clone()), cx))).into_any_element()
+                        pill_button(name("ipad-clear-cache", i), t("compile-cache-clear"), false, None).on_click(cx.listener(move |this, _, _, cx| this.clear_compile_cache(kind.clone(), cx))).into_any_element()
                     };
                     row()
                         .min_h(px(58.))
@@ -1441,13 +1470,12 @@ impl Workbench {
                 })
                 .collect()
         };
-        let clear_all = clearable.then(|| pill_button("ipad-clear-cache-all", t("compile-cache-clear-all"), false, None).h(px(28.)).font(theme::interface_font()).on_click(cx.listener(|this, _, _, cx| this.clear_compile_cache(None, cx))).into_any_element());
         out.push(
             div()
                 .flex()
                 .flex_col()
                 .gap(px(8.))
-                .child(label(t("compile-cache"), clear_all))
+                .child(label(t("compile-cache"), None))
                 .child(group(rows))
                 .child(div().px(px(4.)).text_size(px(12.5)).line_height(gpui_kit::relative(1.4)).text_color(rgb(p.faint)).child(t("compile-cache-hint")))
                 .into_any_element(),
@@ -1467,7 +1495,7 @@ impl Workbench {
             row()
                 .id(id)
                 .min_h(px(64.))
-                .when(enabled, |d| d.cursor_pointer())
+                .when(enabled, |d| d.cursor_pointer().hover(|d| d.bg(fill(0.45))))
                 .when(!enabled, |d| d.opacity(0.4))
                 .child(radio(on, 24.))
                 .child(titled(title, Some(hint.to_string())))
@@ -1500,12 +1528,12 @@ impl Workbench {
         let languages = speech_languages(system);
         let shown = languages.iter().find(|(code, _)| *code == language).map_or_else(|| language.clone(), |(_, said)| said.clone());
         let listening = self.pipeline.listening();
-        let level = if listening { self.level } else { 0.0 };
-        // The microphone's level, live while listening.
+        let active = listening || self.speech_probe.is_some();
+        let level = if listening { self.level } else { self.speech_probe_level };
+        // The microphone's level, live on Settings › Speech or while listening.
         let meter = div().flex_none().flex().items_center().gap(px(2.5)).h(px(16.)).children([5.0_f32, 10., 15., 8., 11.].into_iter().enumerate().map(|(i, tall)| {
-            // At rest the bars keep their shape, faint, as the microphone is not being heard.
-            let h = if listening { (3.0 + tall * (0.25 + 0.75 * level) * (0.7 + 0.3 * ((i as f32) * 1.9 + level * 6.0).sin().abs())).min(16.) } else { tall };
-            div().w(px(3.)).h(px(h)).rounded(px(2.)).bg(rgb(p.recording)).when(!listening, |d| d.opacity(0.45))
+            let h = if active { (3.0 + tall * (0.25 + 0.75 * level) * (0.7 + 0.3 * ((i as f32) * 1.9 + level * 6.0).sin().abs())).min(16.) } else { tall };
+            div().w(px(3.)).h(px(h)).rounded(px(2.)).bg(rgb(p.recording)).when(!active, |d| d.opacity(0.45))
         }));
         let devices = group(vec![
             row()
@@ -2037,7 +2065,133 @@ impl Workbench {
             );
         }
         out.push(group(rows).into_any_element());
+        out.push(
+            group(vec![row()
+                .id("ipad-about-licenses")
+                .min_h(px(58.))
+                .cursor_pointer()
+                .hover(|d| d.bg(fill(0.45)))
+                .child(titled(t("about-third-party"), Some(t("about-third-party-sub").to_string())))
+                .child(chevron("chevron-right"))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.sheet.licenses = true;
+                    cx.notify();
+                }))
+                .into_any_element()])
+            .into_any_element(),
+        );
+        out.push(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(label(t("about-acknowledgments"), None))
+                .child(group(vec![row()
+                    .min_h(px(64.))
+                    .child(titled(&super::model_facts::ACKNOWLEDGMENTS.join(", "), Some(t("about-acknowledgments-note").to_string())))
+                    .into_any_element()]))
+                .into_any_element(),
+        );
         out
+    }
+
+    /// Third-party software, AI models, fonts, and acknowledgments pushed under About.
+    fn sheet_licenses(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let p = pal();
+        let link = |id: String, text: String, url: &'static str, cx: &mut Context<Self>| {
+            div()
+                .id(ElementId::Name(id.into()))
+                .min_h(px(34.))
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .text_size(px(13.5))
+                .text_color(rgb(p.accent))
+                .hover(|d| d.opacity(0.72))
+                .child(format!("{text} ↗"))
+                .on_click(cx.listener(move |_, _, _, cx| cx.open_url(url)))
+        };
+        let model_rows: Vec<AnyElement> = super::model_facts::speech_facts()
+            .into_iter()
+            .chain(super::model_facts::board_facts())
+            .enumerate()
+            .map(|(i, f)| {
+                let a = f.about;
+                let is_sv = a.name == "SenseVoiceSmall";
+                row()
+                    .min_h(px(58.))
+                    .items_start()
+                    .py(px(12.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(div().text_size(px(15.)).font_weight(FontWeight::MEDIUM).text_color(rgb(p.text)).child(a.name))
+                            .when(is_sv, |d| {
+                                d.child(div().text_size(px(12.5)).text_color(rgb(p.muted)).child(t("about-sensevoice-author")))
+                                    .child(link(format!("ipad-sv-page-{i}"), "ModelScope".into(), super::model_facts::SENSE_VOICE_URL, cx))
+                                    .child(link(format!("ipad-sv-lic-{i}"), t("about-model-license-link").into(), super::model_facts::SENSE_VOICE_LICENSE_URL, cx))
+                            })
+                            .when(!is_sv, |d| {
+                                d.child(link(format!("ipad-mod-page-{i}"), t("model-facts-page").into(), a.page, cx))
+                                    .map(|d| match a.terms {
+                                        alcyo_models::about::Terms::Stated { name, url } => d.child(link(format!("ipad-mod-terms-{i}"), ta!("model-facts-terms", terms = name), url, cx)),
+                                        alcyo_models::about::Terms::NotStated => d.child(div().text_size(px(12.5)).text_color(rgb(p.faint)).child(t("model-facts-terms-none"))),
+                                    })
+                            })
+                            .when_some(a.conversion, |d, c| {
+                                d.child(link(format!("ipad-mod-conv-{i}"), t("model-facts-converted").into(), c.url, cx))
+                                    .when_some(c.terms, |d, (name, url)| d.child(link(format!("ipad-mod-ct-{i}"), ta!("model-facts-converted-terms", terms = name), url, cx)))
+                            }),
+                    )
+                    .into_any_element()
+            })
+            .collect();
+        let sw_rows: Vec<AnyElement> = super::model_facts::OPEN_SOURCE_SOFTWARE
+            .iter()
+            .enumerate()
+            .map(|(i, item)| {
+                row()
+                    .id(ElementId::Name(format!("ipad-sw-{i}").into()))
+                    .min_h(px(48.))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(fill(0.45)))
+                    .child(div().flex_1().min_w_0().text_size(px(15.)).text_color(rgb(p.text)).child(item.name))
+                    .child(div().flex_none().font_family(theme::MONO).text_size(px(12.)).text_color(rgb(p.faint)).child(item.license))
+                    .child(div().flex_none().text_size(px(13.)).text_color(rgb(p.accent)).child("↗"))
+                    .on_click(cx.listener(move |_, _, _, cx| cx.open_url(item.url)))
+                    .into_any_element()
+            })
+            .collect();
+        let font_rows: Vec<AnyElement> = super::model_facts::FONTS_AND_DATA
+            .iter()
+            .enumerate()
+            .map(|(i, item)| {
+                row()
+                    .id(ElementId::Name(format!("ipad-font-{i}").into()))
+                    .min_h(px(48.))
+                    .cursor_pointer()
+                    .hover(|d| d.bg(fill(0.45)))
+                    .child(div().flex_1().min_w_0().text_size(px(15.)).text_color(rgb(p.text)).child(item.name))
+                    .child(div().flex_none().font_family(theme::MONO).text_size(px(12.)).text_color(rgb(p.faint)).child(item.license))
+                    .child(div().flex_none().text_size(px(13.)).text_color(rgb(p.accent)).child("↗"))
+                    .on_click(cx.listener(move |_, _, _, cx| cx.open_url(item.url)))
+                    .into_any_element()
+            })
+            .collect();
+        let ack_rows: Vec<AnyElement> = super::model_facts::ACKNOWLEDGMENTS
+            .iter()
+            .map(|name| row().min_h(px(46.)).child(div().flex_1().text_size(px(15.)).font_weight(FontWeight::MEDIUM).child(*name)).into_any_element())
+            .collect();
+        vec![
+            div().flex().flex_col().gap(px(8.)).child(label(t("about-sec-models"), None)).child(group(model_rows)).into_any_element(),
+            div().flex().flex_col().gap(px(8.)).child(label(t("about-sec-software"), None)).child(group(sw_rows)).into_any_element(),
+            div().flex().flex_col().gap(px(8.)).child(label(t("about-sec-fonts"), None)).child(group(font_rows)).into_any_element(),
+            div().flex().flex_col().gap(px(8.)).child(label(t("about-acknowledgments"), None)).child(group(ack_rows)).child(div().px(px(4.)).text_size(px(12.5)).text_color(rgb(p.faint)).child(t("about-acknowledgments-note"))).into_any_element(),
+        ]
     }
 }
 
@@ -2125,6 +2279,7 @@ impl Workbench {
                 row()
                     .id("ipad-scene-all")
                     .cursor_pointer()
+                    .hover(|d| d.bg(fill(0.45)))
                     .child(div().flex_1().child(ta!("scene-all-terms", n = all)))
                     .child(chevron("chevron-right"))
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -2136,7 +2291,19 @@ impl Workbench {
         }
         term_rows.push(
             row()
-                .child(div().flex_1().min_w_0().child(crate::scribble::field(&self.scenes.name, Input::new(&self.scenes.name))))
+                .gap(px(10.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h(px(36.))
+                        .px(px(12.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(10.))
+                        .bg(ipad_dialogs::well())
+                        .child(div().flex_1().min_w_0().text_size(px(15.)).child(crate::scribble::field(&self.scenes.name, Input::new(&self.scenes.name).appearance(false)))),
+                )
                 .child(pill_button("ipad-scene-add", t("scene-add-term"), true, Some("plus")).on_click(cx.listener(move |this, _, window, cx| this.add_scene_term(scene, window, cx))))
                 .into_any_element(),
         );

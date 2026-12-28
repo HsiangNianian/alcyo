@@ -7,6 +7,44 @@ use super::*;
 use alcyo_models::about::{facts_of_model, facts_of_voice, Facts, Terms};
 use gpui_kit::{AnyElement, ElementId};
 
+/// A third-party open-source component, font, or dataset credited on the Licenses page.
+#[derive(Clone, Copy)]
+pub(super) struct ThirdPartyItem {
+    pub name: &'static str,
+    pub license: &'static str,
+    pub url: &'static str,
+}
+
+pub(super) const ACKNOWLEDGMENTS: &[&str] = &["Zhifu Gao", "Ruyang Jiang", "Zaining Li"];
+pub(super) const SENSE_VOICE_URL: &str = "https://modelscope.cn/models/iic/SenseVoiceSmall";
+pub(super) const SENSE_VOICE_LICENSE_URL: &str = "https://github.com/QwenAudio/SenseVoice/blob/main/MODEL_LICENSE.md";
+
+pub(super) const OPEN_SOURCE_SOFTWARE: &[ThirdPartyItem] = &[
+    ThirdPartyItem { name: "llama.cpp", license: "MIT", url: "https://github.com/ggml-org/llama.cpp" },
+    ThirdPartyItem { name: "sherpa-onnx", license: "Apache-2.0", url: "https://github.com/k2-fsa/sherpa-onnx" },
+    ThirdPartyItem { name: "ONNX Runtime", license: "MIT", url: "https://github.com/microsoft/onnxruntime" },
+    ThirdPartyItem { name: "PDFium", license: "Apache-2.0 / BSD-3-Clause", url: "https://pdfium.googlesource.com/pdfium/" },
+    ThirdPartyItem { name: "GPUI", license: "Apache-2.0", url: "https://github.com/zed-industries/zed" },
+    ThirdPartyItem { name: "Phosphor Icons", license: "MIT", url: "https://phosphoricons.com" },
+];
+
+pub(super) const FONTS_AND_DATA: &[ThirdPartyItem] = &[
+    ThirdPartyItem { name: "Excalifont", license: "SIL OFL 1.1", url: "https://plus.excalidraw.com/excalifont" },
+    ThirdPartyItem { name: "LXGW WenKai", license: "SIL OFL 1.1", url: "https://github.com/lxgw/LxgwWenKai" },
+    ThirdPartyItem { name: "LXGW Marker Gothic", license: "SIL OFL 1.1", url: "https://github.com/lxgw/LxgwMarkerGothic" },
+    ThirdPartyItem { name: "Xiaolai", license: "SIL OFL 1.1", url: "https://github.com/lxgw/kose-font" },
+    ThirdPartyItem { name: "Shouji", license: "SIL OFL 1.1", url: "https://github.com/lxgw/LxgwWenKai" },
+    ThirdPartyItem { name: "Patrick Hand", license: "SIL OFL 1.1", url: "https://github.com/google/fonts/tree/main/ofl/patrickhand" },
+    ThirdPartyItem { name: "Kalam", license: "SIL OFL 1.1", url: "https://github.com/google/fonts/tree/main/ofl/kalam" },
+    ThirdPartyItem { name: "Yozai", license: "SIL OFL 1.1", url: "https://github.com/lxgw/yozai-font" },
+    ThirdPartyItem { name: "Zhi Mang Xing", license: "SIL OFL 1.1", url: "https://github.com/google/fonts/tree/main/ofl/zhimangxing" },
+    ThirdPartyItem { name: "Cascadia Code", license: "SIL OFL 1.1", url: "https://github.com/microsoft/cascadia-code" },
+    ThirdPartyItem { name: "Hershey Text", license: "MIT", url: "https://github.com/evil-mad/AxiDraw-Internal" },
+    ThirdPartyItem { name: "CMUdict", license: "BSD-2-Clause", url: "https://github.com/cmusphinx/cmudict" },
+    ThirdPartyItem { name: "KanjiVG", license: "CC BY-SA 3.0", url: "https://kanjivg.tagaini.net" },
+    ThirdPartyItem { name: "KANJIDIC2", license: "CC BY-SA 4.0", url: "https://www.edrdg.org/wiki/KANJIDIC_Project.html" },
+];
+
 /// Every speech model, the voice detector among them, and meeting search, which come up where speech is set up.
 pub(super) fn speech_facts() -> Vec<Facts> {
     let mut facts = facts_of_voice(&alcyo_models::voice::files());
@@ -53,6 +91,7 @@ impl Workbench {
             .cursor_pointer()
             .text_size(px(size))
             .text_color(rgb(p.accent))
+            .hover(|d| d.opacity(0.75))
             .child(icon(if open { "chevron-down" } else { "chevron-right" }).size(px(13.)))
             .child(t("model-facts"))
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -67,6 +106,7 @@ impl Workbench {
                 .min_h(px(if touch { 44. } else { 20. }))
                 .cursor_pointer()
                 .text_color(rgb(p.accent))
+                .hover(|d| d.opacity(0.72))
                 .child(format!("{label} ↗"))
                 .on_click(cx.listener(move |_, _, _, cx| cx.open_url(url)))
         };
