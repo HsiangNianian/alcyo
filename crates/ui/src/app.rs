@@ -8291,6 +8291,20 @@ impl Workbench {
         }
     }
 
+    fn reader_jump_back(&mut self, cx: &mut Context<Self>) {
+        let (cb, cv) = (self.live.page(), self.reader_current_view());
+        if let Some((dest, view)) = self.reader.jumps.back(cb, cv) {
+            self.reader_jump_to(dest, view, false, cx);
+        }
+    }
+
+    fn reader_jump_forward(&mut self, cx: &mut Context<Self>) {
+        let (cb, cv) = (self.live.page(), self.reader_current_view());
+        if let Some((dest, view)) = self.reader.jumps.forward(cb, cv) {
+            self.reader_jump_to(dest, view, false, cx);
+        }
+    }
+
     /// Toggle a page bookmark on `doc_page` (0-based within active document) and persist it per document.
     fn reader_toggle_bookmark_page(&mut self, doc_page: usize, cx: &mut Context<Self>) {
         let Some((doc, _, _, _)) = self.reader_doc_context() else { return };
@@ -8982,18 +8996,8 @@ impl Workbench {
                 })
                 .when(can_back || can_fwd, |d| {
                     d.child(Separator::vertical().h(px(14.)))
-                        .when(can_back, |d| d.child(pill_btn("reader-jump-back", "←".into(), false).on_click(cx.listener(|this, _, _, cx| {
-                            let (cb, cv) = (this.live.page(), this.reader_current_view());
-                            if let Some((dest, view)) = this.reader.jumps.back(cb, cv) {
-                                this.reader_jump_to(dest, view, false, cx);
-                            }
-                        }))))
-                        .when(can_fwd, |d| d.child(pill_btn("reader-jump-fwd", "→".into(), false).on_click(cx.listener(|this, _, _, cx| {
-                            let (cb, cv) = (this.live.page(), this.reader_current_view());
-                            if let Some((dest, view)) = this.reader.jumps.forward(cb, cv) {
-                                this.reader_jump_to(dest, view, false, cx);
-                            }
-                        }))))
+                        .when(can_back, |d| d.child(pill_btn("reader-jump-back", "←".into(), false).on_click(cx.listener(|this, _, _, cx| this.reader_jump_back(cx)))))
+                        .when(can_fwd, |d| d.child(pill_btn("reader-jump-fwd", "→".into(), false).on_click(cx.listener(|this, _, _, cx| this.reader_jump_forward(cx)))))
                 })
                 .child(pill_btn("reader-cites-btn", t("reader-citations").into(), cite_open).on_click(cx.listener(|this, _, _, cx| {
                     this.reader.cite_open = !this.reader.cite_open;
@@ -9050,7 +9054,7 @@ impl Workbench {
         if !self.reader.margins_open || self.replay.is_some() {
             return None;
         }
-        let (_doc, _name, _pages, pos) = self.reader_doc_context()?;
+        let (_doc, _name, pages, pos) = self.reader_doc_context()?;
         let m = crate::reader::PaperMargins {
             left: self.form.saved.paper_margin_left,
             right: self.form.saved.paper_margin_right,
@@ -9167,15 +9171,21 @@ impl Workbench {
                                 .items_center()
                                 .gap(px(6.))
                                 .child(step_btn("reader-left-minus", "−").on_click(cx.listener(|this, _, _, cx| {
-                                    let l = this.form.saved.paper_margin_left - crate::reader::PAPER_MARGIN_STEP;
-                                    let r = this.form.saved.paper_margin_right;
-                                    this.set_paper_margins(l, r, cx);
+                                    let mut m = crate::reader::PaperMargins {
+                                        left: this.form.saved.paper_margin_left,
+                                        right: this.form.saved.paper_margin_right,
+                                    };
+                                    m.step_left(-crate::reader::PAPER_MARGIN_STEP);
+                                    this.set_paper_margins(m.left, m.right, cx);
                                 })))
                                 .child(div().w(px(42.)).flex().justify_center().font_family(theme::MONO).text_small().text_color(rgb(pal().text)).child(format!("{}%", (m.left * 100.0).round() as i32)))
                                 .child(step_btn("reader-left-plus", "+").on_click(cx.listener(|this, _, _, cx| {
-                                    let l = this.form.saved.paper_margin_left + crate::reader::PAPER_MARGIN_STEP;
-                                    let r = this.form.saved.paper_margin_right;
-                                    this.set_paper_margins(l, r, cx);
+                                    let mut m = crate::reader::PaperMargins {
+                                        left: this.form.saved.paper_margin_left,
+                                        right: this.form.saved.paper_margin_right,
+                                    };
+                                    m.step_left(crate::reader::PAPER_MARGIN_STEP);
+                                    this.set_paper_margins(m.left, m.right, cx);
                                 }))),
                         ),
                 )
@@ -9191,15 +9201,21 @@ impl Workbench {
                                 .items_center()
                                 .gap(px(6.))
                                 .child(step_btn("reader-right-minus", "−").on_click(cx.listener(|this, _, _, cx| {
-                                    let l = this.form.saved.paper_margin_left;
-                                    let r = this.form.saved.paper_margin_right - crate::reader::PAPER_MARGIN_STEP;
-                                    this.set_paper_margins(l, r, cx);
+                                    let mut m = crate::reader::PaperMargins {
+                                        left: this.form.saved.paper_margin_left,
+                                        right: this.form.saved.paper_margin_right,
+                                    };
+                                    m.step_right(-crate::reader::PAPER_MARGIN_STEP);
+                                    this.set_paper_margins(m.left, m.right, cx);
                                 })))
                                 .child(div().w(px(42.)).flex().justify_center().font_family(theme::MONO).text_small().text_color(rgb(pal().text)).child(format!("{}%", (m.right * 100.0).round() as i32)))
                                 .child(step_btn("reader-right-plus", "+").on_click(cx.listener(|this, _, _, cx| {
-                                    let l = this.form.saved.paper_margin_left;
-                                    let r = this.form.saved.paper_margin_right + crate::reader::PAPER_MARGIN_STEP;
-                                    this.set_paper_margins(l, r, cx);
+                                    let mut m = crate::reader::PaperMargins {
+                                        left: this.form.saved.paper_margin_left,
+                                        right: this.form.saved.paper_margin_right,
+                                    };
+                                    m.step_right(crate::reader::PAPER_MARGIN_STEP);
+                                    this.set_paper_margins(m.left, m.right, cx);
                                 }))),
                         ),
                 )
@@ -9231,10 +9247,21 @@ impl Workbench {
                 .child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .items_center()
                         .gap(px(6.))
                         .child(chip("reader-pop-fit-page", t("reader-fit-page").into(), cur_mode == crate::reader::FitMode::FitPage).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::FitPage, cx))))
                         .child(chip("reader-pop-fit-width", t("reader-fit-width").into(), cur_mode == crate::reader::FitMode::FitWidth).on_click(cx.listener(|this, _, _, cx| this.reader_set_fit(crate::reader::FitMode::FitWidth, cx))))
+                        .when(pages.len() > 1, |d| {
+                            d.child(chip("reader-pop-dual", t("reader-dual").into(), cur_mode == crate::reader::FitMode::DualPage).on_click(cx.listener(|this, _, _, cx| {
+                                let next = if this.reader.mode == crate::reader::FitMode::DualPage {
+                                    crate::reader::FitMode::FitWidth
+                                } else {
+                                    crate::reader::FitMode::DualPage
+                                };
+                                this.reader_set_fit(next, cx);
+                            })))
+                        })
                         .child(chip("reader-pop-tint", t(cur_tint.i18n_key()).into(), cur_tint != crate::reader::PaperTint::Normal).on_click(cx.listener(|this, _, _, cx| {
                             this.reader_cycle_tint(cx);
                         })))
@@ -9245,6 +9272,12 @@ impl Workbench {
                             d.child(chip("reader-pop-next-bookmark", "★→".into(), false).on_click(cx.listener(|this, _, _, cx| {
                                 this.reader_next_bookmark(cx);
                             })))
+                        })
+                        .when(self.reader.jumps.can_back(), |d| {
+                            d.child(chip("reader-pop-jump-back", "←".into(), false).on_click(cx.listener(|this, _, _, cx| this.reader_jump_back(cx))))
+                        })
+                        .when(self.reader.jumps.can_forward(), |d| {
+                            d.child(chip("reader-pop-jump-fwd", "→".into(), false).on_click(cx.listener(|this, _, _, cx| this.reader_jump_forward(cx))))
                         }),
                 )
                 .into_any_element(),
