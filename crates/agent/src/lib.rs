@@ -285,9 +285,13 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
         }
     }
     let mut kept = Vec::new();
+    let mut emitted_nodes: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut emitted_children: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
     let mut emitted_topics: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut emitted_edges: std::collections::HashSet<(String, String, Option<String>)> = std::collections::HashSet::new();
+    let mut emitted_attached: std::collections::HashSet<(std::mem::Discriminant<Kind>, Option<String>, String)> = std::collections::HashSet::new();
+    let mut emitted_marks: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+    let mut emitted_aliases: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
     let mut created_in_turn: std::collections::HashSet<String> = std::collections::HashSet::new();
     for line in trimmed.lines() {
         let line_trim = line.trim();
@@ -297,6 +301,13 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
         let parsed = parse_ops(line_trim);
         if parsed.len() == 1 {
             let redundant = match &parsed[0] {
+                Op::N(name) => {
+                    let key = board_norm_key(name);
+                    let on_board = graph.nodes.iter().any(|n| {
+                        board_norm_key(&n.label) == key || n.aliases.iter().any(|a| board_norm_key(a) == key)
+                    });
+                    on_board || !emitted_nodes.insert(key)
+                }
                 Op::T(name) => {
                     let key = board_norm_key(name);
                     let on_board = graph.nodes.iter().any(|n| {
@@ -326,12 +337,13 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
                 }
                 Op::Attached(kind, parent, text) => {
                     let key = board_norm_key(text);
-                    match parent {
+                    let on_board = match parent {
                         Some(p) => resolve(p).is_some_and(|pid| {
                             graph.nodes.iter().any(|n| n.kind == *kind && n.parent.as_deref() == Some(pid) && board_norm_key(&n.label) == key)
                         }),
                         None => graph.nodes.iter().any(|n| n.kind == *kind && n.parent.is_none() && board_norm_key(&n.label) == key),
-                    }
+                    };
+                    on_board || !emitted_attached.insert((std::mem::discriminant(kind), parent.as_ref().map(&parent_norm_key), key))
                 }
                 Op::K(parent, text) => {
                     let key = board_norm_key(text);
@@ -368,9 +380,12 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
                     let key = board_norm_key(new_name);
                     graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| board_norm_key(&n.label) == key)
                 }),
-                Op::M(target, mark, None) => resolve(target).is_some_and(|tid| {
-                    graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| n.marks.iter().any(|m| m == mark))
-                }),
+                Op::M(target, mark, None) => {
+                    let on_board = resolve(target).is_some_and(|tid| {
+                        graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| n.marks.iter().any(|m| m == mark))
+                    });
+                    on_board || !emitted_marks.insert((parent_norm_key(target), mark.clone()))
+                }
                 Op::I(target, icon) => resolve(target).is_some_and(|tid| {
                     graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| n.icon.as_deref() == Some(icon.as_str()))
                 }),
@@ -395,12 +410,15 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
                         on_board || !emitted_edges.insert((fk, tk, lbl))
                     }
                 }
-                Op::A(target, alias) => resolve(target).is_some_and(|tid| {
+                Op::A(target, alias) => {
                     let key = board_norm_key(alias);
-                    graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| {
-                        board_norm_key(&n.label) == key || n.aliases.iter().any(|a| board_norm_key(a) == key)
-                    })
-                }),
+                    let on_board = resolve(target).is_some_and(|tid| {
+                        graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| {
+                            board_norm_key(&n.label) == key || n.aliases.iter().any(|a| board_norm_key(a) == key)
+                        })
+                    });
+                    on_board || !emitted_aliases.insert((parent_norm_key(target), key))
+                }
                 Op::D(target) => {
                     resolve(target).is_none()
                         && match target {
@@ -4597,6 +4615,35 @@ mod tests {
         // Phantom delete dropped; on-board delete and same-turn created delete kept.
         let deletes = "D 「不存在」\nD n99\nD n2\nT 「临时」\nD 「临时」";
         assert_eq!(prune_already_on_board(deletes, &g), "D n2\nT 「临时」\nD 「临时」");
+    }
+
+    #[test]
+    fn prune_already_on_board_v15_nodes_attached_marks_and_aliases() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("N 「API Gateway」\nA n1 「网关层」\nT 「发布」"));
+
+        // Existing node (by label or alias) dropped; intra-turn normalized duplicates collapsed; distinct node and Op::T promotion kept.
+        let ops = [
+            "N 「API Gateway」",
+            "N 「网关层」",
+            "N 「Auth Service」",
+            "N 「auth service.」",
+            "T 「API Gateway」",
+            "Q n2 「谁负责？」",
+            "Q n2 「谁负责?」",
+            "F n2 「x = 1」",
+            "F n2 「x = 1」",
+            "M n2 星标",
+            "M n2 星标",
+            "M n2 圈出 注 「关键」",
+            "A n2 「上线」",
+            "A n2 「上线。」",
+        ]
+        .join("\n");
+        assert_eq!(
+            prune_already_on_board(&ops, &g),
+            "N 「Auth Service」\nT 「API Gateway」\nQ n2 「谁负责？」\nF n2 「x = 1」\nM n2 星标\nM n2 圈出 注 「关键」\nA n2 「上线」"
+        );
     }
 
     #[test]
