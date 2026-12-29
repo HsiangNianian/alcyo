@@ -3640,6 +3640,19 @@ fn scroll_list() -> gpui_kit::ListState {
     gpui_kit::ListState::new(0, gpui_kit::ListAlignment::Top, px(240.))
 }
 
+/// Background microphone activity probe shown in Settings › Speech without sending audio to any meeting.
+pub(super) struct SpeechProbe {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(not(test))]
+    level: Arc<std::sync::atomic::AtomicU32>,
+}
+
+impl Drop for SpeechProbe {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 struct Workbench {
     /// Saved people, and the dialogs and sheets about them (people_ui.rs).
     people: people_ui::PeopleUi,
@@ -3940,6 +3953,8 @@ struct Workbench {
     /// Replies since the topic was offered; left alone, the offer goes.
     topic_hint_age: u8,
     level: f32,
+    pub(super) speech_probe: Option<SpeechProbe>,
+    pub(super) speech_probe_level: f32,
     next_batch: u64,
     /// The eraser's drag under way, rubbing out as it goes.
     rubbing: Option<Rubbing>,
@@ -4935,6 +4950,7 @@ impl Workbench {
         }
         self.draft = None;
         if !was_listening {
+            self.stop_speech_probe();
             self.tail_stays();
         }
         let path = if was_listening { None } else { self.keep_for_listening() };
@@ -7613,12 +7629,12 @@ impl Workbench {
         }
     }
 
-    /// Clear one entry of the compile cache, or all of them (`None`), leaving what the running model uses: a model's
-    /// next start compiles again what was cleared.
-    pub(crate) fn clear_compile_cache(&mut self, which: Option<compile_cache::Kind>, cx: &mut Context<Self>) {
+    /// Clear one entry of the compile cache, leaving what the running model uses: a model's next start compiles
+    /// again what was cleared.
+    pub(crate) fn clear_compile_cache(&mut self, which: compile_cache::Kind, cx: &mut Context<Self>) {
         let mut kept = vec![];
         for (entry, name, used) in self.compile_cache_view() {
-            if which.as_ref().is_some_and(|kind| *kind != entry.kind) {
+            if which != entry.kind {
                 continue;
             }
             if used {
@@ -7637,6 +7653,74 @@ impl Workbench {
             None => None,
         };
         self.storage_changed(cx);
+    }
+
+    pub(super) fn stop_speech_probe(&mut self) {
+        self.speech_probe = None;
+        self.speech_probe_level = 0.0;
+    }
+
+    /// Keep a local-only microphone level meter running on Settings › Speech (never sent to any meeting).
+    pub(super) fn sync_speech_probe(&mut self, cx: &mut Context<Self>) {
+        let on_speech = if crate::platform::ipad_layout() {
+            self.panel == Panel::Settings && self.settings_tab == SettingsTab::Speech && !self.sheet.is_listing() && !self.sheet.is_glossary()
+        } else {
+            self.panel == Panel::Settings && self.settings_tab == SettingsTab::Speech
+        };
+        let want = on_speech && !self.pipeline.listening() && self.people.recorder.is_none();
+        if !want {
+            self.stop_speech_probe();
+            return;
+        }
+        if self.speech_probe.is_some() {
+            return;
+        }
+        #[cfg(not(test))]
+        {
+            if std::env::var_os("ALCYO_NO_MIC_PROBE").is_some() {
+                return;
+            }
+            let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let level = Arc::new(std::sync::atomic::AtomicU32::new(0));
+            self.speech_probe = Some(SpeechProbe { stop: stop.clone(), level: level.clone() });
+            let mut sources = self.sources();
+            sources.listen = alcyo_audio::Listen::Microphone;
+            let (stop_cap, level_cap) = (stop.clone(), level.clone());
+            std::thread::spawn(move || {
+                let (tx, rx) = std::sync::mpsc::channel::<Vec<f32>>();
+                let meter = std::thread::spawn(move || {
+                    while let Ok(piece) = rx.recv() {
+                        let peak = piece.iter().fold(0.0_f32, |m, x| m.max(x.abs()));
+                        level_cap.store(alcyo_audio::loudness(peak).to_bits(), std::sync::atomic::Ordering::Relaxed);
+                    }
+                    level_cap.store(0, std::sync::atomic::Ordering::Relaxed);
+                });
+                let _ = alcyo_audio::capture(&stop_cap, &tx, &sources, |_| {});
+                drop(tx);
+                let _ = meter.join();
+            });
+            cx.spawn(async move |this, cx| loop {
+                cx.background_executor().timer(Duration::from_millis(80)).await;
+                let more = this
+                    .update(cx, |this, cx| {
+                        let Some(probe) = this.speech_probe.as_ref() else { return false };
+                        if probe.stop.load(std::sync::atomic::Ordering::Relaxed) {
+                            return false;
+                        }
+                        let raw = f32::from_bits(probe.level.load(std::sync::atomic::Ordering::Relaxed));
+                        this.speech_probe_level = raw.max(this.speech_probe_level * 0.85);
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !more {
+                    break;
+                }
+            })
+            .detach();
+        }
+        #[cfg(test)]
+        let _ = cx;
     }
 
     /// The side panel as at a launch: out, on the transcript, and on the iPad laid out afresh (`side_at_start`).
@@ -8817,7 +8901,7 @@ impl Workbench {
                 .rounded(px(4.))
                 .shadow(theme::shadow(theme::Lift::Float))
                 .child(div().font_family(theme::MONO).text_ui().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(pal().accent)).child(prefix))
-                .child(div().flex_1().min_w_0().child(Input::new(&self.reader_input).small()))
+                .child(div().flex_1().min_w_0().child(crate::scribble::field(&self.reader_input, Input::new(&self.reader_input).small())))
                 .when_some(hit_label, |d, lbl| d.child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().muted)).whitespace_nowrap().child(lbl)))
                 .when(cmd == crate::reader::CmdMode::Search && !self.reader.hits.is_empty(), |d| {
                     d.child(pill_btn("reader-hit-prev", "↑".into(), false).on_click(cx.listener(|this, _, _, cx| this.reader_step_search(-1, cx))))
@@ -12035,6 +12119,7 @@ impl Workbench {
             self.inputs = alcyo_audio::microphones();
             self.outputs = alcyo_audio::computer_sounds();
         }
+        self.sync_speech_probe(cx);
         if self.panel == Panel::Diagnostics {
             self.diag_opened(cx);
         }
@@ -18640,11 +18725,117 @@ impl Workbench {
                             .into_any_element(),
                     );
                 }
+                let acks = div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .px_4()
+                    .py_3()
+                    .child(div().text_ui().font_weight(gpui_kit::FontWeight::MEDIUM).child(model_facts::ACKNOWLEDGMENTS.join(", ")))
+                    .child(div().text_small().text_color(rgb(pal().muted)).child(t("about-acknowledgments-note")));
+                let licenses_open = self.model_facts_open == Some("about-licenses-desktop");
+                let license_link = |key: String, label: String, url: &'static str, cx: &mut Context<Self>| {
+                    div()
+                        .id(gpui_kit::ElementId::Name(key.into()))
+                        .cursor_pointer()
+                        .text_small()
+                        .text_color(rgb(pal().accent))
+                        .hover(|d| d.opacity(0.75))
+                        .child(format!("{label} ↗"))
+                        .on_click(cx.listener(move |_, _, _, cx| cx.open_url(url)))
+                };
+                let mut license_rows: Vec<gpui_kit::AnyElement> = vec![
+                    div()
+                        .id("about-licenses-desktop")
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px_4()
+                        .py_3()
+                        .hover(|d| d.bg(rgb(pal().hover)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(div().text_ui().child(t("about-third-party")))
+                                .child(div().text_small().text_color(rgb(pal().muted)).child(t("about-third-party-sub"))),
+                        )
+                        .child(icon(if licenses_open { "chevron-down" } else { "chevron-right" }).size(px(14.)).text_color(rgb(pal().faint)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.model_facts_open = if licenses_open { None } else { Some("about-licenses-desktop") };
+                            cx.notify();
+                        }))
+                        .into_any_element(),
+                ];
+                if licenses_open {
+                    let model_list: Vec<gpui_kit::AnyElement> = model_facts::speech_facts()
+                        .into_iter()
+                        .chain(model_facts::board_facts())
+                        .enumerate()
+                        .map(|(i, f)| {
+                            let a = f.about;
+                            let is_sv = a.name == "SenseVoiceSmall";
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .px_4()
+                                .py_2()
+                                .child(div().text_small().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(rgb(pal().text)).child(a.name))
+                                .when(is_sv, |d| {
+                                    d.child(div().text_small().text_color(rgb(pal().muted)).child(t("about-sensevoice-author")))
+                                        .child(license_link(format!("desk-sv-page-{i}"), "ModelScope".into(), model_facts::SENSE_VOICE_URL, cx))
+                                        .child(license_link(format!("desk-sv-lic-{i}"), t("about-model-license-link").into(), model_facts::SENSE_VOICE_LICENSE_URL, cx))
+                                })
+                                .when(!is_sv, |d| {
+                                    d.child(license_link(format!("desk-mod-page-{i}"), t("model-facts-page").into(), a.page, cx))
+                                        .map(|d| match a.terms {
+                                            alcyo_models::about::Terms::Stated { name, url } => d.child(license_link(format!("desk-mod-terms-{i}"), ta!("model-facts-terms", terms = name), url, cx)),
+                                            alcyo_models::about::Terms::NotStated => d,
+                                        })
+                                })
+                                .when_some(a.conversion, |d, c| d.child(license_link(format!("desk-mod-conv-{i}"), t("model-facts-converted").into(), c.url, cx)))
+                                .into_any_element()
+                        })
+                        .collect();
+                    license_rows.push(div().px_4().pt_2().text_meta().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(pal().muted)).child(t("about-sec-models")).into_any_element());
+                    license_rows.extend(model_list);
+                    license_rows.push(div().px_4().pt_3().text_meta().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(pal().muted)).child(t("about-sec-software")).into_any_element());
+                    license_rows.extend(model_facts::OPEN_SOURCE_SOFTWARE.iter().enumerate().map(|(i, item)| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .px_4()
+                            .py_1()
+                            .child(license_link(format!("desk-sw-{i}"), item.name.into(), item.url, cx))
+                            .child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(item.license))
+                            .into_any_element()
+                    }));
+                    license_rows.push(div().px_4().pt_3().text_meta().font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(rgb(pal().muted)).child(t("about-sec-fonts")).into_any_element());
+                    license_rows.extend(model_facts::FONTS_AND_DATA.iter().enumerate().map(|(i, item)| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .px_4()
+                            .py_1()
+                            .child(license_link(format!("desk-font-{i}"), item.name.into(), item.url, cx))
+                            .child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(item.license))
+                            .into_any_element()
+                    }));
+                }
                 div()
                     .flex()
                     .flex_col()
                     .child(section(None, vec![app.into_any_element()]))
                     .when(!storage.is_empty(), |d| d.child(section(Some(t("on-this-computer-2")), storage)))
+                    .child(section(Some(t("about-acknowledgments")), vec![acks.into_any_element()]))
+                    .child(section(Some(t("about-third-party")), license_rows))
                     .into_any_element()
             }
         };
@@ -18699,16 +18890,21 @@ impl Workbench {
                             .map(|d| if on { d.font_weight(gpui_kit::FontWeight::MEDIUM) } else { d.text_color(rgb(pal().muted)).hover(|d| d.text_color(rgb(pal().text))) })
                             .child(label)
                             // Scenes are new (#389), and say so as the demo does.
-                            .when(t == SettingsTab::Scenes, |d| {
+                            .when(t == SettingsTab::Scenes && !self.form.saved.scenes_seen, |d| {
                                 let mut soft: gpui_kit::Hsla = rgb(pal().accent).into();
                                 soft.a = if theme::is_dark() { 0.22 } else { 0.1 };
                                 d.child(div().px(px(5.)).py(px(1.)).rounded(px(2.)).bg(soft).text_color(rgb(pal().accent)).map(|d| if crate::i18n::chinese() { d.text_size(px(10.5)) } else { d.font_family(theme::MONO).text_size(px(9.5)) }).child(crate::i18n::t("ppl-new-badge")))
                             })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.settings_tab = t;
+                                if t == SettingsTab::Scenes && !this.form.saved.scenes_seen {
+                                    this.form.saved.scenes_seen = true;
+                                    let _ = this.form.saved.save();
+                                }
                                 this.scenes.open = None;
                                 this.recording_keys = None;
                                 this.keys_note = None;
+                                this.sync_speech_probe(cx);
                                 cx.notify();
                             }))
                     })))
@@ -20601,6 +20797,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     topics_offered: Default::default(),
                     topic_hint_age: 0,
                     level: 0.0,
+                    speech_probe: None,
+                    speech_probe_level: 0.0,
                     next_batch: 0,
                     rubbing: None,
                     exit_when_done,
