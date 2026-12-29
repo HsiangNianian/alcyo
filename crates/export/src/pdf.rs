@@ -8,19 +8,12 @@ use crate::{Doc, Output};
 use anyhow::{anyhow, Result};
 use alcyo_board::compose::PAPER;
 use fontdb::{Database, Family, Query, Weight};
-use krilla::blend::BlendMode;
-use krilla::color::rgb;
-use krilla::geom::{PathBuilder, Point, Size, Transform};
-use krilla::image::Image;
-use krilla::metadata::Metadata;
-use krilla::num::NormalizedF32;
-use krilla::page::PageSettings;
-use krilla::paint::{Fill, FillRule};
-use krilla::surface::Surface;
-use krilla::text::{Font, TextDirection};
-use krilla::Document;
+use image::{ColorType, ImageDecoder};
 use std::collections::HashMap;
 use std::sync::Arc;
+use zpdf_font::system::SubstituteHints;
+use zpdf_font::FontProvider;
+use zpdf_writer::{BlendMode, DocumentBuilder, ImageData, PageHandle, PathPaintOptions, PathSegment, PathStyle, ShapedTextOptions, TextDirection};
 
 /// A4 landscape, in points.
 const WIDTH: f32 = 841.89;
@@ -43,8 +36,7 @@ const MUTED: u32 = 0x6b_6b_6b;
 const FAMILIES: [&str; 8] = ["PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", "Noto Sans SC", "Source Han Sans CN", "WenQuanYi Micro Hei", "Hiragino Sans GB"];
 
 struct Face {
-    font: Font,
-    data: Arc<Vec<u8>>,
+    data: Arc<[u8]>,
     index: u32,
 }
 
@@ -64,36 +56,35 @@ struct Fonts {
     bold: Vec<usize>,
     /// Character and weight, to which face has it and its width.
     known: HashMap<(char, bool), Option<(usize, f32)>>,
+    /// Memory-only zpdf font provider populated strictly from `faces` in priority order.
+    provider: FontProvider,
+    /// Preferred system font families not yet queried from `db`, loaded lazily on demand.
+    pending_system: bool,
 }
 
 impl Fonts {
-    /// The built-in fonts first, then the system's.
+    /// The built-in fonts first, then the system's (loaded lazily when a character is missing from built-ins).
     fn system() -> Self {
         let mut fonts = Self::built_in();
-        fonts.db.load_system_fonts();
-        let names: Vec<Family> = FAMILIES.iter().map(|n| Family::Name(n)).chain([Family::SansSerif]).collect();
-        for family in names {
-            for (weight, bold) in [(Weight::NORMAL, false), (Weight::BOLD, true)] {
-                let found = fonts.db.query(&Query { families: &[family], weight, ..Query::default() });
-                if let Some(index) = found.and_then(|id| fonts.load(id)) {
-                    let list = if bold { &mut fonts.bold } else { &mut fonts.regular };
-                    if !list.contains(&index) {
-                        list.push(index);
-                    }
-                }
-            }
-        }
+        fonts.pending_system = true;
         fonts
     }
 
     /// Only the fonts built into the program: what a computer without any Chinese, Japanese or Korean font
     /// still has, and so what the summary and transcript are always written in.
     fn built_in() -> Self {
-        let mut fonts = Self { db: Database::new(), faces: vec![], regular: vec![], bold: vec![], known: HashMap::new() };
+        let mut fonts = Self {
+            db: Database::new(),
+            faces: vec![],
+            regular: vec![],
+            bold: vec![],
+            known: HashMap::new(),
+            provider: FontProvider::memory_only(),
+            pending_system: false,
+        };
         for built in [&alcyo_fonts::CJK_REGULAR, &alcyo_fonts::CJK_BOLD] {
-            let data = Arc::new(built.bytes.to_vec());
-            if let Some(font) = Font::new(data.clone().into(), 0) {
-                fonts.faces.push(Face { font, data, index: 0 });
+            let data: Arc<[u8]> = Arc::from(built.bytes);
+            if fonts.register_face(data, 0).is_some() {
                 let index = fonts.faces.len() - 1;
                 if built.bold { fonts.bold.push(index) } else { fonts.regular.push(index) }
             }
@@ -101,28 +92,62 @@ impl Fonts {
         fonts
     }
 
-    fn load(&mut self, id: fontdb::ID) -> Option<usize> {
-        let (data, index) = self.db.with_face_data(id, |data, index| (Arc::new(data.to_vec()), index))?;
-        if let Some(known) = self.faces.iter().position(|f| f.index == index && f.data == data) {
+    fn ensure_system_loaded(&mut self) {
+        if !self.pending_system {
+            return;
+        }
+        self.pending_system = false;
+        self.db.load_system_fonts();
+        let names: Vec<Family> = FAMILIES.iter().map(|n| Family::Name(n)).chain([Family::SansSerif]).collect();
+        for family in names {
+            for (weight, bold) in [(Weight::NORMAL, false), (Weight::BOLD, true)] {
+                let found = self.db.query(&Query { families: &[family], weight, ..Query::default() });
+                if let Some(index) = found.and_then(|id| self.load(id)) {
+                    let list = if bold { &mut self.bold } else { &mut self.regular };
+                    if !list.contains(&index) {
+                        list.push(index);
+                    }
+                }
+            }
+        }
+    }
+
+    fn register_face(&mut self, data: Arc<[u8]>, index: u32) -> Option<usize> {
+        if let Some(known) = self.faces.iter().position(|f| f.index == index && (Arc::ptr_eq(&f.data, &data) || f.data.as_ref() == data.as_ref())) {
             return Some(known);
         }
-        let font = Font::new(data.clone().into(), index)?;
-        self.faces.push(Face { font, data, index });
+        // Validate that ttf_parser and zpdf's FontProvider both accept this face before recording it.
+        ttf_parser::Face::parse(&data, index).ok()?;
+        self.provider.register(Arc::clone(&data), index).ok()?;
+        self.faces.push(Face { data, index });
         Some(self.faces.len() - 1)
+    }
+
+    fn load(&mut self, id: fontdb::ID) -> Option<usize> {
+        let (data, index) = self.db.with_face_data(id, |data, index| (Arc::<[u8]>::from(data), index))?;
+        self.register_face(data, index)
     }
 
     fn is_empty(&self) -> bool {
         self.faces.is_empty()
     }
 
+    fn find_loaded(&self, c: char, bold: bool) -> Option<(usize, f32)> {
+        let (first, second) = if bold { (&self.bold, &self.regular) } else { (&self.regular, &self.bold) };
+        first.iter().chain(second).copied().find_map(|i| self.faces[i].advance(c).map(|a| (i, a)))
+    }
+
     fn pick(&mut self, c: char, bold: bool) -> Option<(usize, f32)> {
         if let Some(known) = self.known.get(&(c, bold)) {
             return *known;
         }
-        let order = if bold { self.bold.iter().chain(&self.regular) } else { self.regular.iter().chain(&self.bold) };
-        let mut found = order.copied().find_map(|i| self.faces[i].advance(c).map(|a| (i, a)));
+        let mut found = self.find_loaded(c, bold);
         if found.is_none() && !c.is_whitespace() {
-            found = self.search_everything(c);
+            self.ensure_system_loaded();
+            found = self.find_loaded(c, bold);
+            if found.is_none() {
+                found = self.search_everything(c);
+            }
         }
         self.known.insert((c, bold), found);
         found
@@ -134,8 +159,11 @@ impl Fonts {
         for id in ids {
             let has = self.db.with_face_data(id, |data, index| ttf_parser::Face::parse(data, index).ok().and_then(|f| f.glyph_index(c)).is_some_and(|g| g.0 != 0));
             if has == Some(true) {
-                let index = self.load(id)?;
-                return self.faces[index].advance(c).map(|a| (index, a));
+                if let Some(index) = self.load(id) {
+                    if let Some(adv) = self.faces[index].advance(c) {
+                        return Some((index, adv));
+                    }
+                }
             }
         }
         None
@@ -146,34 +174,82 @@ impl Fonts {
     }
 }
 
-fn fill(rgb_value: u32, alpha: f32) -> Fill {
-    let [_, r, g, b] = rgb_value.to_be_bytes();
-    Fill { paint: rgb::Color::new(r, g, b).into(), opacity: NormalizedF32::new(alpha.clamp(0.0, 1.0)).unwrap_or(NormalizedF32::ONE), rule: FillRule::NonZero }
+/// Convert top-down page coordinate to standard PDF bottom-up coordinate.
+fn pdf_y(y_down: f64) -> f64 {
+    f64::from(HEIGHT) - y_down
 }
 
-/// Draw a line of text in runs: a font at a time, and Latin apart from Chinese, which keeps shaping simple.
-fn draw(surface: &mut Surface, fonts: &mut Fonts, text: &str, x: f32, y: f32, size: f32, bold: bool, color: u32) {
-    surface.set_fill(Some(fill(color, 1.0)));
-    let mut runs: Vec<(Option<usize>, bool, String, f32)> = vec![];
+fn rgb_f64(rgb_value: u32) -> (f64, f64, f64) {
+    let [_, r, g, b] = rgb_value.to_be_bytes();
+    (f64::from(r) / 255.0, f64::from(g) / 255.0, f64::from(b) / 255.0)
+}
+
+fn fill_style(rgb_value: u32) -> PathStyle {
+    PathStyle { stroke: None, fill: Some(rgb_f64(rgb_value)), line_width: 0.0 }
+}
+
+fn is_variation_selector(c: char) -> bool {
+    matches!(c as u32, 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
+}
+
+fn is_bidi_or_joiner(c: char) -> bool {
+    matches!(c as u32, 0x061C | 0x200C | 0x200D | 0x200E | 0x200F | 0x202A..=0x202E | 0x2066..=0x2069)
+}
+
+/// Draw a line of text using OpenType shaping and Unicode BiDi layout (`zpdf-writer`).
+/// Characters that no loaded font covers are skipped with a fallback advance, matching the
+/// previous exporter's resilience on exotic symbols.
+#[allow(clippy::too_many_arguments)]
+fn draw(document: &mut DocumentBuilder, page: PageHandle, fonts: &mut Fonts, text: &str, x: f32, y: f32, size: f32, bold: bool, color: u32) {
+    if text.is_empty() || fonts.is_empty() {
+        return;
+    }
+    let hints = SubstituteHints { bold, ..SubstituteHints::default() };
+    let options = ShapedTextOptions { direction: TextDirection::Auto };
+    let rgb = rgb_f64(color);
+    let baseline = pdf_y(f64::from(y));
+    let mut at = f64::from(x);
+    let mut chunk = String::new();
+    let mut has_base = false;
+
+    let flush = |document: &mut DocumentBuilder, provider: &FontProvider, chunk: &mut String, at: &mut f64| {
+        if chunk.is_empty() {
+            return;
+        }
+        if let Ok(adv) = document.add_shaped_text_with_fonts(page, chunk, *at, baseline, provider, hints, f64::from(size), rgb, options) {
+            *at += adv;
+        }
+        chunk.clear();
+    };
+
     for c in text.chars() {
-        let picked = fonts.pick(c, bold);
-        let (face, advance) = picked.map_or((None, 0.5), |(i, a)| (Some(i), a));
-        match runs.last_mut() {
-            // A space joins the run it is in, whatever the font says about it.
-            Some(run) if (run.0 == face && run.1 == c.is_ascii()) || (c == ' ' && run.0.is_some()) => {
-                run.2.push(c);
-                run.3 += advance;
+        if is_bidi_or_joiner(c) {
+            chunk.push(c);
+            has_base = false;
+            continue;
+        }
+        if is_variation_selector(c) {
+            if has_base {
+                chunk.push(c);
+                has_base = false;
             }
-            _ => runs.push((face, c.is_ascii(), c.to_string(), advance)),
+            continue;
+        }
+        let covered = fonts.pick(c, bold).is_some()
+            && fonts
+                .provider
+                .resolve_character(zpdf_font::FontCharacter { character: c, variation_selector: None }, hints)
+                .is_some();
+        if covered {
+            chunk.push(c);
+            has_base = true;
+        } else {
+            flush(document, &fonts.provider, &mut chunk, &mut at);
+            has_base = false;
+            at += 0.5 * f64::from(size);
         }
     }
-    let mut at = x;
-    for (face, _, run, advance) in runs {
-        if let Some(face) = face {
-            surface.draw_text(Point::from_xy(at, y), fonts.faces[face].font.clone(), size, &run, false, TextDirection::Auto);
-        }
-        at += advance * size;
-    }
+    flush(document, &fonts.provider, &mut chunk, &mut at);
 }
 
 /// Fit text into a width, breaking Latin at spaces and anything else anywhere.
@@ -284,7 +360,7 @@ fn rows_of(doc: &Doc) -> Vec<Row> {
     out
 }
 
-fn header(surface: &mut Surface, fonts: &mut Fonts, title: &str, right: &str) {
+fn header(document: &mut DocumentBuilder, page: PageHandle, fonts: &mut Fonts, title: &str, right: &str) {
     if fonts.is_empty() {
         return;
     }
@@ -300,8 +376,8 @@ fn header(surface: &mut Surface, fonts: &mut Fonts, title: &str, right: &str) {
         }
         shown.push(c);
     }
-    draw(surface, fonts, &shown, MARGIN, HEADER_Y, HEADER_SIZE, false, MUTED);
-    draw(surface, fonts, right, WIDTH - MARGIN - right_width, HEADER_Y, HEADER_SIZE, false, MUTED);
+    draw(document, page, fonts, &shown, MARGIN, HEADER_Y, HEADER_SIZE, false, MUTED);
+    draw(document, page, fonts, right, WIDTH - MARGIN - right_width, HEADER_Y, HEADER_SIZE, false, MUTED);
 }
 
 /// The pages' paper: the boards' own, white for white paper and black ink, or the usual one with no board.
@@ -309,118 +385,131 @@ fn sheet(boards: &[Drawn]) -> u32 {
     boards.first().map_or(PAPER, |b| b.paper)
 }
 
-fn paper(surface: &mut Surface, rgb: u32) {
-    let mut path = PathBuilder::new();
-    path.move_to(0.0, 0.0);
-    path.line_to(WIDTH, 0.0);
-    path.line_to(WIDTH, HEIGHT);
-    path.line_to(0.0, HEIGHT);
-    path.close();
-    if let Some(path) = path.finish() {
-        surface.set_fill(Some(fill(rgb, 1.0)));
-        surface.draw_path(&path);
+fn paper(document: &mut DocumentBuilder, page: PageHandle, rgb: u32) {
+    let _ = document.add_path(
+        page,
+        vec![PathSegment::Rect { x: 0.0, y: 0.0, width: f64::from(WIDTH), height: f64::from(HEIGHT) }],
+        fill_style(rgb),
+    );
+}
+
+/// Pass 1- or 3-component JPEGs straight through as DCTDecode; decode PNG/WebP/GIF or CMYK JPEGs into
+/// Flate-compressed RGB8 or RGBA8 (with `/SMask` for alpha).
+fn image_data_of(page: &Page) -> Option<ImageData> {
+    if page.image.mime == "image/jpeg" {
+        if let Ok(decoder) = image::codecs::jpeg::JpegDecoder::new(std::io::Cursor::new(&page.image.bytes)) {
+            let (width, height) = decoder.dimensions();
+            let components = match decoder.color_type() {
+                ColorType::L8 => Some(1),
+                ColorType::Rgb8 => Some(3),
+                _ => None,
+            };
+            if let (Some(components), true) = (components, width > 0 && height > 0) {
+                return Some(ImageData::Jpeg { data: page.image.bytes.clone(), width, height, components });
+            }
+        }
+    }
+    let picture = image::load_from_memory(&page.image.bytes).ok()?;
+    if picture.color().has_alpha() {
+        let rgba = picture.to_rgba8();
+        Some(ImageData::Rgba8 { width: rgba.width(), height: rgba.height(), pixels: rgba.into_raw() })
+    } else {
+        let rgb = picture.to_rgb8();
+        Some(ImageData::Rgb8 { width: rgb.width(), height: rgb.height(), pixels: rgb.into_raw() })
     }
 }
 
-/// JPEG and PNG go in as they are; anything else is converted first.
-fn draw_page(surface: &mut Surface, page: &Page) {
-    let data = |bytes: Vec<u8>| krilla::Data::from(Arc::new(bytes));
-    let image = match page.image.mime.as_str() {
-        "image/jpeg" => Image::from_jpeg(data(page.image.bytes.clone()), true),
-        "image/png" => Image::from_png(data(page.image.bytes.clone()), true),
-        _ => image::load_from_memory(&page.image.bytes).map_err(|e| e.to_string()).and_then(|picture| {
-            let mut png = std::io::Cursor::new(vec![]);
-            picture.write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
-            Image::from_png(data(png.into_inner()), true)
-        }),
-    };
-    // A page that cannot be read costs the file its picture, not the marks on it.
-    let Ok(image) = image else { return };
-    if let Some(size) = Size::from_wh(page.w as f32, page.h as f32) {
-        surface.draw_image(image, size);
+/// Draw a board image placed at top-left `(x_page, top_page)` in top-down page points.
+fn draw_image(document: &mut DocumentBuilder, page_handle: PageHandle, page: &Page, x_page: f64, top_page: f64, width: f64, height: f64) {
+    if !(width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0) {
+        return;
     }
+    // A page that cannot be read costs the file its picture, not the marks on it.
+    let Some(data) = image_data_of(page) else { return };
+    let _ = document.add_image(page_handle, data, x_page, pdf_y(top_page + height), width, height);
 }
 
 /// The board, as large as fits under the header and centred.
-fn draw_board(surface: &mut Surface, board: &Drawn) {
+fn draw_board(document: &mut DocumentBuilder, page_handle: PageHandle, board: &Drawn) {
     let (x, y, w, h) = board.frame(BOARD_PADDING);
-    let (w_room, h_room) = (WIDTH - 2.0 * BOARD_SIDE, HEIGHT - BOARD_TOP - BOARD_BOTTOM);
-    let k = (w_room / w as f32).min(h_room / h as f32);
-    let left = (WIDTH - w as f32 * k) / 2.0;
-    let top = BOARD_TOP + (h_room - h as f32 * k) / 2.0;
-    surface.push_transform(&Transform::from_row(k, 0.0, 0.0, k, left - x as f32 * k, top - y as f32 * k));
-    let paint = |surface: &mut Surface, under: bool| {
-        for stroke in board.strokes.iter().filter(|s| s.style.under == under) {
-            let Some((first, rest)) = stroke.outline.split_first() else { continue };
-            let mut path = PathBuilder::new();
-            path.move_to(first[0], first[1]);
-            for p in rest {
-                path.line_to(p[0], p[1]);
-            }
-            path.close();
-            if let Some(path) = path.finish() {
-                surface.set_fill(Some(fill(stroke.style.rgb, stroke.style.alpha)));
-                surface.draw_path(&path);
-            }
-        }
-    };
+    let (w_room, h_room) = (f64::from(WIDTH - 2.0 * BOARD_SIDE), f64::from(HEIGHT - BOARD_TOP - BOARD_BOTTOM));
+    let k = (w_room / w).min(h_room / h);
+    let left = (f64::from(WIDTH) - w * k) / 2.0;
+    let top = f64::from(BOARD_TOP) + (h_room - h * k) / 2.0;
+    let tx = left - x * k;
+    let ty = top - y * k;
+
     if let Some(page) = &board.page {
-        draw_page(surface, page);
+        draw_image(document, page_handle, page, tx, ty, page.w * k, page.h * k);
     }
     for p in &board.pictures {
-        surface.push_transform(&Transform::from_translate(p.x as f32, p.y as f32));
-        draw_page(surface, &Page { image: p.image.clone(), w: p.w, h: p.h });
-        surface.pop();
+        draw_image(document, page_handle, &Page { image: p.image.clone(), w: p.w, h: p.h }, tx + p.x * k, ty + p.y * k, p.w * k, p.h * k);
     }
-    surface.push_blend_mode(BlendMode::Multiply);
-    paint(surface, true);
-    surface.pop();
-    paint(surface, false);
-    surface.pop();
+
+    let mut paint = |under: bool, blend: BlendMode| {
+        for stroke in board.strokes.iter().filter(|s| s.style.under == under) {
+            let Some((first, rest)) = stroke.outline.split_first() else { continue };
+            let mut segments = Vec::with_capacity(stroke.outline.len() + 1);
+            segments.push(PathSegment::MoveTo { x: tx + f64::from(first[0]) * k, y: pdf_y(ty + f64::from(first[1]) * k) });
+            for pt in rest {
+                segments.push(PathSegment::LineTo { x: tx + f64::from(pt[0]) * k, y: pdf_y(ty + f64::from(pt[1]) * k) });
+            }
+            segments.push(PathSegment::Close);
+            let alpha = f64::from(stroke.style.alpha.clamp(0.0, 1.0));
+            let options = PathPaintOptions::new().with_fill_opacity(alpha).with_blend_mode(blend);
+            let _ = document.add_path_with_options(page_handle, segments, fill_style(stroke.style.rgb), options);
+        }
+    };
+    paint(true, BlendMode::Multiply);
+    paint(false, BlendMode::Normal);
 }
 
-fn draw_lead(surface: &mut Surface, fonts: &mut Fonts, lead: Lead, x: f32, baseline: f32, size: f32) {
+fn draw_lead(document: &mut DocumentBuilder, page: PageHandle, fonts: &mut Fonts, lead: Lead, x: f32, baseline: f32, size: f32) {
     match lead {
         Lead::Nothing => {}
-        Lead::Bullet => draw(surface, fonts, "•", x, baseline, size, false, INK),
+        Lead::Bullet => draw(document, page, fonts, "•", x, baseline, size, false, INK),
         Lead::Open | Lead::Done => {
+            let x = f64::from(x);
+            let baseline = f64::from(baseline);
+            let size = f64::from(size);
             let side = size * 0.8;
             let top = baseline - side + size * 0.04;
-            let mut outer = PathBuilder::new();
-            outer.move_to(x, top);
-            outer.line_to(x + side, top);
-            outer.line_to(x + side, top + side);
-            outer.line_to(x, top + side);
-            outer.close();
+            let pt = |px: f64, py: f64| (px, pdf_y(py));
+            let mut outer = vec![
+                PathSegment::MoveTo { x: pt(x, top).0, y: pt(x, top).1 },
+                PathSegment::LineTo { x: pt(x + side, top).0, y: pt(x + side, top).1 },
+                PathSegment::LineTo { x: pt(x + side, top + side).0, y: pt(x + side, top + side).1 },
+                PathSegment::LineTo { x: pt(x, top + side).0, y: pt(x, top + side).1 },
+                PathSegment::Close,
+            ];
             let line = size * 0.09;
             if lead == Lead::Open {
-                // A square with a square hole.
-                outer.move_to(x + line, top + line);
-                outer.line_to(x + line, top + side - line);
-                outer.line_to(x + side - line, top + side - line);
-                outer.line_to(x + side - line, top + line);
-                outer.close();
-                if let Some(path) = outer.finish() {
-                    surface.set_fill(Some(fill(MUTED, 1.0)));
-                    surface.draw_path(&path);
-                }
+                // A square with a square hole (opposite winding for nonzero fill).
+                outer.extend([
+                    PathSegment::MoveTo { x: pt(x + line, top + line).0, y: pt(x + line, top + line).1 },
+                    PathSegment::LineTo { x: pt(x + line, top + side - line).0, y: pt(x + line, top + side - line).1 },
+                    PathSegment::LineTo { x: pt(x + side - line, top + side - line).0, y: pt(x + side - line, top + side - line).1 },
+                    PathSegment::LineTo { x: pt(x + side - line, top + line).0, y: pt(x + side - line, top + line).1 },
+                    PathSegment::Close,
+                ]);
+                let _ = document.add_path(page, outer, fill_style(MUTED));
             } else {
-                if let Some(path) = outer.finish() {
-                    surface.set_fill(Some(fill(0x28_61_43, 1.0)));
-                    surface.draw_path(&path);
+                let _ = document.add_path(page, outer, fill_style(0x28_61_43));
+                let tick_pts = [
+                    pt(x + side * 0.2, top + side * 0.5),
+                    pt(x + side * 0.42, top + side * 0.72),
+                    pt(x + side * 0.82, top + side * 0.26),
+                    pt(x + side * 0.72, top + side * 0.18),
+                    pt(x + side * 0.42, top + side * 0.52),
+                    pt(x + side * 0.3, top + side * 0.4),
+                ];
+                let mut tick = Vec::with_capacity(tick_pts.len() + 1);
+                tick.push(PathSegment::MoveTo { x: tick_pts[0].0, y: tick_pts[0].1 });
+                for &(tx, ty) in &tick_pts[1..] {
+                    tick.push(PathSegment::LineTo { x: tx, y: ty });
                 }
-                let mut tick = PathBuilder::new();
-                tick.move_to(x + side * 0.2, top + side * 0.5);
-                tick.line_to(x + side * 0.42, top + side * 0.72);
-                tick.line_to(x + side * 0.82, top + side * 0.26);
-                tick.line_to(x + side * 0.72, top + side * 0.18);
-                tick.line_to(x + side * 0.42, top + side * 0.52);
-                tick.line_to(x + side * 0.3, top + side * 0.4);
-                tick.close();
-                if let Some(path) = tick.finish() {
-                    surface.set_fill(Some(fill(0xff_ff_ff, 1.0)));
-                    surface.draw_path(&path);
-                }
+                tick.push(PathSegment::Close);
+                let _ = document.add_path(page, tick, fill_style(0xff_ff_ff));
             }
         }
     }
@@ -431,26 +520,27 @@ pub fn pdf(doc: &Doc, boards: &[Drawn]) -> Result<Output> {
 }
 
 fn pdf_with(doc: &Doc, boards: &[Drawn], mut fonts: Fonts) -> Result<Output> {
-    let mut document = Document::new();
-    document.set_metadata(Metadata::new().title(doc.title.clone()).creator("Alcyo".to_string()));
-    let settings = || PageSettings::from_wh(WIDTH, HEIGHT).ok_or_else(|| anyhow!("bad page size"));
+    let mut document = DocumentBuilder::new();
+    if !doc.title.is_empty() {
+        document.set_title(doc.title.clone());
+    }
+    document.set_creator("Alcyo");
     let shown: Vec<(usize, &Drawn)> = boards.iter().enumerate().filter(|(_, b)| !b.strokes.is_empty() || b.page.is_some()).collect();
     // Every page on the boards' paper, so white paper and black ink is white throughout.
     let sheet = sheet(boards);
+    let mut pages_added = 0usize;
     for (index, board) in &shown {
-        let mut page = document.start_page_with(settings()?);
-        let mut surface = page.surface();
-        paper(&mut surface, sheet);
+        let page = document.add_page(f64::from(WIDTH), f64::from(HEIGHT));
+        pages_added += 1;
+        paper(&mut document, page, sheet);
         let label = match (boards.len() > 1, doc.english) {
             (true, true) => format!("Board {}", index + 1),
             (true, false) => format!("第 {} 张板", index + 1),
             (false, true) => "Board".to_string(),
             (false, false) => "板书".to_string(),
         };
-        header(&mut surface, &mut fonts, &doc.title, &label);
-        draw_board(&mut surface, board);
-        surface.finish();
-        page.finish();
+        header(&mut document, page, &mut fonts, &doc.title, &label);
+        draw_board(&mut document, page, board);
     }
 
     let has_text = !doc.summary.trim().is_empty() || !doc.lines.is_empty();
@@ -459,9 +549,9 @@ fn pdf_with(doc: &Doc, boards: &[Drawn], mut fonts: Fonts) -> Result<Output> {
         let rows = rows_of(doc);
         let continued = |n: u32| if doc.english { format!("Transcript {n}") } else { format!("会议记录 {n}") };
         let mut number = 1;
-        let mut page = document.start_page_with(settings()?);
-        let mut surface = page.surface();
-        paper(&mut surface, sheet);
+        let mut page = document.add_page(f64::from(WIDTH), f64::from(HEIGHT));
+        pages_added += 1;
+        paper(&mut document, page, sheet);
         let mut y = MARGIN;
         for row in rows {
             let room = WIDTH - 2.0 * MARGIN - row.indent - if row.lead == Lead::Nothing { 0.0 } else { row.size * 1.2 };
@@ -470,29 +560,30 @@ fn pdf_with(doc: &Doc, boards: &[Drawn], mut fonts: Fonts) -> Result<Output> {
             for (i, text) in wrapped.iter().enumerate() {
                 let height = row.size * LINE_HEIGHT;
                 if y + height > HEIGHT - MARGIN {
-                    surface.finish();
-                    page.finish();
                     number += 1;
-                    page = document.start_page_with(settings()?);
-                    surface = page.surface();
-                    paper(&mut surface, sheet);
-                    header(&mut surface, &mut fonts, &doc.title, &continued(number));
+                    page = document.add_page(f64::from(WIDTH), f64::from(HEIGHT));
+                    pages_added += 1;
+                    paper(&mut document, page, sheet);
+                    header(&mut document, page, &mut fonts, &doc.title, &continued(number));
                     y = TEXT_TOP;
                 }
                 let baseline = y + row.size * 1.15;
                 let left = MARGIN + row.indent;
                 if i == 0 {
-                    draw_lead(&mut surface, &mut fonts, row.lead, left, baseline, row.size);
+                    draw_lead(&mut document, page, &mut fonts, row.lead, left, baseline, row.size);
                 }
                 let text_x = left + if row.lead == Lead::Nothing { 0.0 } else { row.size * 1.2 };
-                draw(&mut surface, &mut fonts, text, text_x, baseline, row.size, row.bold, row.color);
+                draw(&mut document, page, &mut fonts, text, text_x, baseline, row.size, row.bold, row.color);
                 y += height;
             }
         }
-        surface.finish();
-        page.finish();
     }
-    let bytes = document.finish().map_err(|e| anyhow!("could not write the PDF: {e:?}"))?;
+    // Many PDF viewers (including Apple PDFKit / Preview) refuse 0-page documents; emit one blank sheet when empty.
+    if pages_added == 0 {
+        let page = document.add_page(f64::from(WIDTH), f64::from(HEIGHT));
+        paper(&mut document, page, sheet);
+    }
+    let bytes = document.build().map_err(|e| anyhow!("could not write the PDF: {e:?}"))?;
     Ok(Output { bytes, text_left_out })
 }
 
@@ -567,7 +658,15 @@ mod tests {
         let out = pdf_with(&written, &[], Fonts::built_in()).unwrap();
         assert!(out.bytes.starts_with(b"%PDF"));
         // Text is written in the font, its outlines embedded, rather than left out as with no font at all.
-        let none = Fonts { db: Database::new(), faces: vec![], regular: vec![], bold: vec![], known: HashMap::new() };
+        let none = Fonts {
+            db: Database::new(),
+            faces: vec![],
+            regular: vec![],
+            bold: vec![],
+            known: HashMap::new(),
+            provider: FontProvider::memory_only(),
+            pending_system: false,
+        };
         let bare = pdf_with(&written, &[], none).unwrap();
         assert!(out.bytes.len() > bare.bytes.len() + 4_000, "{} against {} bytes without a font", out.bytes.len(), bare.bytes.len());
     }
@@ -582,5 +681,83 @@ mod tests {
         let rows = wrap(&mut fonts, chinese, 60.0, 10.0, false);
         assert_eq!(rows.concat(), chinese);
         assert_eq!(wrap(&mut fonts, "", 60.0, 10.0, false), [""]);
+    }
+
+    #[test]
+    fn exported_pdf_preserves_metadata_text_pagination_multiply_and_transparent_images() {
+        use crate::ink::{Picture, Shape};
+        use alcyo_board::compose::Style;
+        use alcyo_meetings::PageImage;
+
+        let mut drawn = board("E 「用户」 -> 「网关」");
+        // JPEG underlay
+        let mut rgb = image::RgbImage::new(32, 24);
+        for p in rgb.pixels_mut() {
+            *p = image::Rgb([220, 230, 245]);
+        }
+        let mut jpg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 80)
+            .encode(&rgb, 32, 24, image::ExtendedColorType::Rgb8)
+            .unwrap();
+        drawn.page = Some(Page { image: PageImage { mime: "image/jpeg".into(), bytes: jpg }, w: 200.0, h: 150.0 });
+
+        // Transparent RGBA PNG picture
+        let mut rgba = image::RgbaImage::new(24, 24);
+        for (x, y, p) in rgba.enumerate_pixels_mut() {
+            *p = if (6..18).contains(&x) && (6..18).contains(&y) { image::Rgba([30, 90, 220, 150]) } else { image::Rgba([0, 0, 0, 0]) };
+        }
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(rgba).write_to(&mut png, image::ImageFormat::Png).unwrap();
+        drawn.pictures.push(Picture { image: PageImage { mime: "image/png".into(), bytes: png.into_inner() }, x: 40.0, y: 30.0, w: 80.0, h: 80.0 });
+
+        // Highlighter stroke with Multiply blend
+        drawn.strokes.push(Shape {
+            outline: vec![[10.0, 20.0], [160.0, 20.0], [160.0, 50.0], [10.0, 50.0]],
+            style: Style { rgb: 0xff_eb_3b, alpha: 0.45, under: true },
+        });
+
+        // 45 lines to force multi-page pagination plus multilingual + uncovered symbol resilience.
+        let mut meeting = doc(45);
+        meeting.title = "架构评审 · Review".into();
+        meeting.summary = "### 待办\n- [ ] 写接口\n- [x] 定方案\n- 日本語・한국어・Русский".into();
+        let out = pdf_with(&meeting, &[drawn], Fonts::built_in()).unwrap();
+        assert!(!out.text_left_out);
+
+        let parsed = zpdf_document::PdfDocument::open(out.bytes.clone()).unwrap();
+        assert!(parsed.page_count() >= 3, "expected board + >=2 paginated text pages, got {}", parsed.page_count());
+        let info = parsed.info().expect("PDF /Info dictionary");
+        assert_eq!(info.title.as_deref(), Some("架构评审 · Review"));
+        assert_eq!(info.creator.as_deref(), Some("Alcyo"));
+
+        // Verify Multiply ExtGState and transparent image SMask are emitted in the PDF.
+        let raw = String::from_utf8_lossy(&out.bytes);
+        assert!(raw.contains("/Multiply"), "highlighter Multiply blend mode missing");
+        assert!(raw.contains("/SMask"), "transparent PNG SMask missing");
+        assert!(raw.contains("/DCTDecode"), "JPEG passthrough DCTDecode missing");
+
+        // Verify selectable / extractable multilingual text on summary & continued transcript pages.
+        let extract = |idx: usize| -> String {
+            let page = parsed.page(idx).unwrap();
+            let content = parsed.page_content_bytes(&page).unwrap();
+            let mut fonts = parsed.load_page_fonts(&page);
+            let mut spans = Vec::new();
+            let _ = zpdf_content::interpreter::ContentInterpreter::new(page.effective_box())
+                .with_document(parsed.file(), &page.resources)
+                .with_fonts(&mut fonts)
+                .with_text_sink(&mut spans)
+                .interpret(&content);
+            zpdf_content::text::spans_to_text(spans, 2.0)
+        };
+        let p2 = extract(1);
+        assert!(p2.contains("架构评审") && p2.contains("写接口") && p2.contains("日本語") && p2.contains("한국어") && p2.contains("Русский"), "page 2 text: {p2}");
+        let p3 = extract(2);
+        assert!(p3.contains("会议记录 2") && p3.contains("第 44 句"), "page 3 text: {p3}");
+
+        // Verify an empty meeting emits a 1-page PDF (openable by Apple Preview / PDFKit).
+        let mut empty = doc(0);
+        empty.summary.clear();
+        let empty_out = pdf(&empty, &[]).unwrap();
+        let parsed_empty = zpdf_document::PdfDocument::open(empty_out.bytes).unwrap();
+        assert_eq!(parsed_empty.page_count(), 1);
     }
 }
