@@ -67,10 +67,6 @@ framework=$(find target -path "*SherpaOnnxC.xcframework/ios-arm64/SherpaOnnxC.fr
 [ -n "$framework" ] || { echo "no SherpaOnnxC.framework for the device: did sherpa-onnx-sys download it?" >&2; exit 1; }
 cp -R "$framework" "$app/Frameworks/"
 install_name_tool -add_rpath @executable_path/Frameworks "$app/alcyo" 2>/dev/null || true
-# PDFium, which reads an imported PDF, is a framework too: the program opens it from Frameworks when a PDF is read
-# (crates/import/src/pdf.rs). Without it every PDF import failed at once on the iPad.
-target/release/alcyo-tools fetch pdfium ios-device-arm64
-cp -R target/pdfium-ios/pdfium.framework "$app/Frameworks/"
 
 # The icon, compiled by actool from the 1024 px one.
 icons=$(mktemp -d)
@@ -135,7 +131,6 @@ copy_search "$lib/search"
 cp LICENSE assets/licenses/* crates/fonts/files/OFL-*.txt assets/hanzi/ARPHICPL.TXT "$lib/licenses/"
 # Shouji is built into the program; its license goes with it (and is shown in Settings).
 test -f "$lib/licenses/handwritten-shouji-OFL.txt" || { echo "missing Shouji license" >&2; exit 1; }
-cp target/pdfium-ios/LICENSE "$lib/licenses/pdfium-LICENSE"
 
 # Only the program and the frameworks are code. codesign takes any other file marked executable, or
 # carrying extended attributes, for code it must sign, and refuses the app.
@@ -210,7 +205,6 @@ PY
   # Inside out: the extension and the frameworks, then the app that holds them.
   codesign --force --sign "$identity" --timestamp=none --entitlements "$work/extension-entitlements.plist" "$appex"
   codesign --force --sign "$identity" --timestamp=none "$app/Frameworks/SherpaOnnxC.framework"
-  codesign --force --sign "$identity" --timestamp=none "$app/Frameworks/pdfium.framework"
   if ! codesign --force --sign "$identity" --timestamp=none --entitlements "$work/entitlements.plist" --verbose=4 "$app"; then
     # Why codesign took a resource for code: its type and attributes, and the bundle's top level.
     echo "--- signing the app failed; what is at its top level:" >&2

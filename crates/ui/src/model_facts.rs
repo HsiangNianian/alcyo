@@ -23,7 +23,7 @@ pub(super) const OPEN_SOURCE_SOFTWARE: &[ThirdPartyItem] = &[
     ThirdPartyItem { name: "llama.cpp", license: "MIT", url: "https://github.com/ggml-org/llama.cpp" },
     ThirdPartyItem { name: "sherpa-onnx", license: "Apache-2.0", url: "https://github.com/k2-fsa/sherpa-onnx" },
     ThirdPartyItem { name: "ONNX Runtime", license: "MIT", url: "https://github.com/microsoft/onnxruntime" },
-    ThirdPartyItem { name: "PDFium", license: "Apache-2.0 / BSD-3-Clause", url: "https://pdfium.googlesource.com/pdfium/" },
+    ThirdPartyItem { name: "zpdf", license: "MIT", url: "https://github.com/Xero-Team/zpdf" },
     ThirdPartyItem { name: "GPUI", license: "Apache-2.0", url: "https://github.com/zed-industries/zed" },
     ThirdPartyItem { name: "Phosphor Icons", license: "MIT", url: "https://phosphoricons.com" },
 ];
