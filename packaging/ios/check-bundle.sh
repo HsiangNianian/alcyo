@@ -16,6 +16,7 @@ fail() { echo "::error::$*"; failed=1; }
 get() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Info.plist" 2>/dev/null || true; }
 
 [ -d "$appex" ] || { echo "::error::no PlugIns/AlcyoWidgets.appex in the app"; exit 1; }
+[ ! -e "$app/Frameworks/pdfium.framework" ] || fail "unexpected legacy pdfium.framework in Frameworks"
 echo "--- the app's top level, and the extension's"
 ls "$app"
 ls -R "$appex" | head -40

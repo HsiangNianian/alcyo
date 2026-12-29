@@ -219,6 +219,7 @@ else
   signed=0
 fi
 
+rm -f "target/package/$name.ipa"
 (cd "$out" && zip -qry "../$name.ipa" Payload)
 rm -rf "$out"
 ls -lh "target/package/$name.ipa"

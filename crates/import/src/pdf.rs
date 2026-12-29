@@ -3,7 +3,7 @@
 
 use crate::paper::{analyze_page, BlockKind, PaperArea, PaperState, TextPiece};
 use crate::regions::{page_graph, utf16_len, Area};
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, Result};
 use alcyo_board::graph::{parse_ops, Graph};
 use alcyo_board::spans::rotate_point;
 use image::codecs::jpeg::JpegEncoder;
@@ -24,10 +24,27 @@ const JPEG_QUALITY: u8 = 88;
 const MAX_WORKERS: usize = 2;
 #[cfg(not(target_os = "ios"))]
 const MAX_WORKERS: usize = 4;
-const HYPHEN_AT_LINE_END: char = '\u{2}';
 const SOFT_HYPHEN: char = '\u{00AD}';
 /// The most boards made from one file, as each keeps a picture.
 pub const MAX_PAGES: usize = 40;
+
+fn import_parse_limits() -> zpdf::ParseLimits {
+    let mut limits = zpdf::ParseLimits::default();
+    #[cfg(target_os = "ios")]
+    {
+        limits.max_page_pixels = 24_000_000;
+        limits.max_image_cache_bytes = 256 * 1024 * 1024;
+        limits.max_softmask_cache_bytes = 128 * 1024 * 1024;
+        limits.max_object_cache_bytes = 128 * 1024 * 1024;
+        limits.max_objstm_cache_bytes = 64 * 1024 * 1024;
+        limits.max_font_cache_bytes = 96 * 1024 * 1024;
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        limits.max_page_pixels = 36_000_000;
+    }
+    limits
+}
 
 static ONLY_REFERENCES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(References|Bibliography|参考文献)").expect("valid"));
 static NOT_SECTIONS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^(Abstract|摘要|References|Bibliography|参考文献)").expect("valid"));
@@ -102,32 +119,20 @@ pub struct PageText {
     pub pieces: Vec<TextPiece>,
 }
 
-/// A run of characters is one piece while it keeps going in one direction at one size.
-struct Run {
+struct Cluster {
     text: String,
     angle: f64,
     size: f64,
-    /// Along the text's own direction.
-    start: f64,
-    end: f64,
+    pen_start: f64,
+    pen_end: f64,
+    box_start: f64,
+    box_end: f64,
+    min_y: f64,
+    max_y: f64,
     baseline: f64,
-}
-
-impl Run {
-    fn finish(self, out: &mut Vec<TextPiece>) {
-        if self.text.trim().is_empty() {
-            return;
-        }
-        let angle = (self.angle != 0.0).then_some(self.angle);
-        out.push(TextPiece {
-            text: self.text,
-            x: self.start,
-            y: self.baseline - self.size,
-            w: (self.end - self.start).max(0.1),
-            h: self.size,
-            angle,
-        });
-    }
+    order: usize,
+    break_before: bool,
+    is_space: bool,
 }
 
 fn is_cjk_char(c: char) -> bool {
@@ -150,7 +155,7 @@ fn direction_angle(dx: f64, dy: f64) -> f64 {
     }
     // PDF user space is y-up, board space is y-down.
     let mut angle = (-dy).atan2(dx);
-    if (angle + std::f64::consts::PI).abs() < 1e-5 {
+    if (angle.abs() - std::f64::consts::PI).abs() < 1e-5 {
         angle = std::f64::consts::PI;
     }
     let rounded = (angle * 1e6).round() / 1e6;
@@ -161,105 +166,22 @@ fn direction_angle(dx: f64, dy: f64) -> f64 {
     }
 }
 
-fn clean_pdf_text(raw: &str) -> String {
-    raw.chars()
-        .map(|c| if c == HYPHEN_AT_LINE_END || c == SOFT_HYPHEN { '-' } else { c })
-        .collect()
-}
-
-fn push_segment(
-    run: &mut Option<Run>,
-    pieces: &mut Vec<TextPiece>,
-    segment: &str,
-    angle: f64,
-    size: f64,
-    local: [f64; 2],
-    far: f64,
-) {
-    if segment.is_empty() {
-        return;
+fn normalize_soft_hyphens(s: &str) -> String {
+    if !s.contains(SOFT_HYPHEN) {
+        return s.to_string();
     }
-    if run.is_none() && segment.trim().is_empty() {
-        return;
-    }
-    let carries = run.as_ref().is_some_and(|r| {
-        r.angle == angle
-            && (r.size - size).abs() < r.size * 0.05
-            && (r.baseline - local[1]).abs() < size * 0.2
-            && local[0] - r.end < size * 0.95
-            && local[0] > r.start - size * 0.5
-    });
-    if !carries {
-        if let Some(done) = run.take() {
-            done.finish(pieces);
-        }
-        if segment.trim().is_empty() {
-            return;
+    let trimmed = s.trim_end();
+    let trailing_soft = trimmed.ends_with(SOFT_HYPHEN);
+    let mut out = String::with_capacity(trimmed.len());
+    for ch in trimmed.chars() {
+        if ch != SOFT_HYPHEN {
+            out.push(ch);
         }
     }
-    match run {
-        Some(r) => {
-            let prev_char = r.text.chars().next_back();
-            let next_char = segment.chars().next();
-            if let (Some(prev), Some(next)) = (prev_char, next_char) {
-                if !prev.is_whitespace() && !next.is_whitespace() {
-                    let gap = local[0] - r.end;
-                    let threshold = if is_cjk_char(prev) && is_cjk_char(next) {
-                        size * 0.45
-                    } else {
-                        size * 0.18
-                    };
-                    if gap > threshold {
-                        r.text.push(' ');
-                    }
-                }
-            }
-            r.text.push_str(segment);
-            r.end = r.end.max(far);
-        }
-        None => {
-            *run = Some(Run {
-                text: segment.to_string(),
-                angle,
-                size,
-                start: local[0],
-                end: far.max(local[0]),
-                baseline: local[1],
-            });
-        }
+    if trailing_soft {
+        out.push('-');
     }
-}
-
-fn push_text_with_controls(
-    run: &mut Option<Run>,
-    pieces: &mut Vec<TextPiece>,
-    text: &str,
-    angle: f64,
-    size: f64,
-    local: [f64; 2],
-    far: f64,
-) {
-    let cleaned = clean_pdf_text(text);
-    if !cleaned.chars().any(char::is_control) {
-        push_segment(run, pieces, &cleaned, angle, size, local, far);
-        return;
-    }
-    let mut start = None;
-    for (idx, ch) in cleaned.char_indices() {
-        if ch.is_control() {
-            if let Some(s) = start.take() {
-                push_segment(run, pieces, &cleaned[s..idx], angle, size, local, far);
-            }
-            if let Some(done) = run.take() {
-                done.finish(pieces);
-            }
-        } else if start.is_none() {
-            start = Some(idx);
-        }
-    }
-    if let Some(s) = start {
-        push_segment(run, pieces, &cleaned[s..], angle, size, local, far);
-    }
+    out
 }
 
 fn cluster_direction(cluster: &[&zpdf::TextGlyph]) -> (f64, f64) {
@@ -281,26 +203,238 @@ fn cluster_direction(cluster: &[&zpdf::TextGlyph]) -> (f64, f64) {
     (1.0, 0.0)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn push_clusters_with_controls(
+    out: &mut Vec<Cluster>,
+    text: &str,
+    angle: f64,
+    size: f64,
+    pen_start: f64,
+    pen_end: f64,
+    box_start: f64,
+    box_end: f64,
+    min_y: f64,
+    max_y: f64,
+    baseline: f64,
+    next_break: &mut bool,
+) {
+    let mut seg_start = None;
+    for (idx, ch) in text.char_indices() {
+        if ch.is_control() {
+            if let Some(s) = seg_start.take() {
+                let seg = &text[s..idx];
+                let order = out.len();
+                out.push(Cluster {
+                    is_space: seg.trim().is_empty(),
+                    text: seg.to_string(),
+                    angle,
+                    size,
+                    pen_start,
+                    pen_end,
+                    box_start,
+                    box_end,
+                    min_y,
+                    max_y,
+                    baseline,
+                    order,
+                    break_before: std::mem::take(next_break),
+                });
+            }
+            *next_break = true;
+        } else if seg_start.is_none() {
+            seg_start = Some(idx);
+        }
+    }
+    if let Some(s) = seg_start {
+        let seg = &text[s..];
+        let order = out.len();
+        out.push(Cluster {
+            is_space: seg.trim().is_empty(),
+            text: seg.to_string(),
+            angle,
+            size,
+            pen_start,
+            pen_end,
+            box_start,
+            box_end,
+            min_y,
+            max_y,
+            baseline,
+            order,
+            break_before: std::mem::take(next_break),
+        });
+    }
+}
+
+fn is_ref_bracket_run(run: &[Cluster]) -> bool {
+    let mut buf = String::new();
+    for c in run {
+        buf.push_str(&c.text);
+    }
+    let trimmed = buf.trim();
+    if trimmed.len() < 3 || trimmed.len() > 5 || !trimmed.starts_with('[') || !trimmed.ends_with(']') {
+        return false;
+    }
+    trimmed[1..trimmed.len() - 1].bytes().all(|b| b.is_ascii_digit())
+}
+
+fn median_f64(values: &mut [f64]) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    values.sort_by(f64::total_cmp);
+    Some(values[values.len() / 2])
+}
+
+fn finish_cluster_run(run: &[Cluster], angle: f64, size: f64, pieces: &mut Vec<TextPiece>) {
+    let start_idx = run.iter().position(|c| !c.is_space);
+    let end_idx = run.iter().rposition(|c| !c.is_space);
+    let (Some(lo), Some(hi)) = (start_idx, end_idx) else {
+        return;
+    };
+    let slice = &run[lo..=hi];
+
+    // Estimate average horizontal glyph width to handle Tz compression/expansion cleanly.
+    let mut char_widths: Vec<f64> = slice
+        .iter()
+        .filter(|c| !c.is_space)
+        .filter_map(|c| {
+            let count = c.text.chars().count().max(1) as f64;
+            let w = (c.pen_end - c.pen_start) / count;
+            (w.is_finite() && w > size * 0.05).then_some(w)
+        })
+        .collect();
+    let avg_char_width = median_f64(&mut char_widths)
+        .unwrap_or(size * 0.5)
+        .clamp(size * 0.12, size * 1.3);
+
+    // Estimate steady character tracking (Tc) shared across adjacent non-space glyphs in this run.
+    let mut inter_gaps: Vec<f64> = Vec::new();
+    for pair in slice.windows(2) {
+        let (a, b) = (&pair[0], &pair[1]);
+        if !a.is_space
+            && !b.is_space
+            && !a.text.ends_with(char::is_whitespace)
+            && !b.text.starts_with(char::is_whitespace)
+        {
+            inter_gaps.push((b.pen_start - a.pen_end).max(0.0));
+        }
+    }
+    let tracking = if inter_gaps.len() >= 3 {
+        inter_gaps.sort_by(f64::total_cmp);
+        let base = inter_gaps[inter_gaps.len() * 3 / 10];
+        if base > size * 0.05 && base <= avg_char_width * 0.75 {
+            let tol = (base * 0.25).max(size * 0.04);
+            let clustered = inter_gaps.iter().filter(|&&g| (g - base).abs() <= tol).count();
+            if clustered * 10 >= inter_gaps.len() * 6 {
+                base
+            } else {
+                0.0
+            }
+        } else {
+            0.0
+        }
+    } else {
+        0.0
+    };
+
+    let mut text = String::new();
+    let mut box_start = f64::INFINITY;
+    let mut box_end = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    let mut prev_pen_end = slice[0].pen_start;
+    let mut prev_was_space = false;
+
+    for (idx, c) in slice.iter().enumerate() {
+        if c.is_space {
+            if !text.ends_with(' ') {
+                text.push(' ');
+            }
+            prev_pen_end = prev_pen_end.max(c.pen_end);
+            prev_was_space = true;
+            continue;
+        }
+        if idx > 0 && !prev_was_space {
+            let prev_char = text.chars().next_back();
+            let next_char = c.text.chars().next();
+            if let (Some(prev), Some(next)) = (prev_char, next_char) {
+                if !prev.is_whitespace() && !next.is_whitespace() {
+                    let effective_gap = (c.pen_start - prev_pen_end) - tracking;
+                    let threshold = if is_cjk_char(prev) && is_cjk_char(next) {
+                        (avg_char_width.min(size) * 0.45).max(size * 0.18)
+                    } else {
+                        (avg_char_width * 0.32).clamp(size * 0.07, size * 0.145)
+                    };
+                    if effective_gap > threshold {
+                        text.push(' ');
+                    }
+                }
+            }
+        }
+        text.push_str(&c.text);
+        prev_pen_end = prev_pen_end.max(c.pen_end);
+        box_start = box_start.min(c.box_start);
+        box_end = box_end.max(c.box_end);
+        min_y = min_y.min(c.min_y);
+        max_y = max_y.max(c.max_y);
+        prev_was_space = false;
+    }
+
+    let text = normalize_soft_hyphens(&text);
+    if text.trim().is_empty() || !box_start.is_finite() || !box_end.is_finite() || !min_y.is_finite() || !max_y.is_finite() {
+        return;
+    }
+    let angle = (angle != 0.0).then_some(angle);
+    pieces.push(TextPiece {
+        text,
+        x: box_start,
+        y: min_y,
+        w: (box_end - box_start).max(0.1),
+        h: (max_y - min_y).max(0.1),
+        angle,
+    });
+}
+
 fn spans_to_pieces(spans: &[zpdf::TextSpan], page_rect: zpdf::Rect, scale: f64) -> Vec<TextPiece> {
     let to_board = |p: zpdf::Point| -> [f64; 2] { [(p.x - page_rect.x0) * scale, (page_rect.y1 - p.y) * scale] };
-    let mut pieces = vec![];
-    let mut run: Option<Run> = None;
+    let mut clusters: Vec<Cluster> = Vec::new();
+    let mut next_break = false;
 
     for span in spans {
         if span.text.is_empty() || !span.size.is_finite() || span.size <= 0.0 {
             continue;
         }
-        let size = f64::from(span.size) * scale;
-        if !size.is_finite() || size <= 0.0 {
+        let span_size = f64::from(span.size) * scale;
+        if !span_size.is_finite() || span_size <= 0.0 {
             continue;
         }
         if span.glyphs.is_empty() {
+            if !span.x.is_finite() || !span.y.is_finite() || !span.advance.is_finite() || span.advance.abs() <= 1e-6 {
+                continue;
+            }
             let angle = if span.advance < 0.0 { direction_angle(-1.0, 0.0) } else { 0.0 };
             let origin = to_board(zpdf::Point::new(span.x, span.y));
             let end = to_board(zpdf::Point::new(span.x + span.advance, span.y));
             let local = rotate_point(origin, -angle);
-            let far = rotate_point(end, -angle)[0].max(local[0]);
-            push_text_with_controls(&mut run, &mut pieces, &span.text, angle, size, local, far);
+            let far = rotate_point(end, -angle)[0];
+            if !local[0].is_finite() || !local[1].is_finite() || !far.is_finite() || (far - local[0]) <= 1e-4 {
+                continue;
+            }
+            push_clusters_with_controls(
+                &mut clusters,
+                &span.text,
+                angle,
+                span_size,
+                local[0],
+                far,
+                local[0],
+                far,
+                local[1] - span_size,
+                local[1],
+                local[1],
+                &mut next_break,
+            );
             continue;
         }
 
@@ -327,27 +461,147 @@ fn spans_to_pieces(spans: &[zpdf::TextSpan], page_rect: zpdf::Rect, scale: f64) 
             }
             let (dx, dy) = cluster_direction(&cluster);
             let angle = direction_angle(dx, dy);
-            let local = rotate_point(to_board(cluster[0].origin), -angle);
-            let mut far = local[0];
+            let origin_local = rotate_point(to_board(cluster[0].origin), -angle);
+            if !origin_local[0].is_finite() || !origin_local[1].is_finite() {
+                continue;
+            }
+            let mut adv_max_x = origin_local[0];
+            let mut q_min_x = f64::INFINITY;
+            let mut q_max_x = f64::NEG_INFINITY;
+            let mut q_min_y = f64::INFINITY;
+            let mut q_max_y = f64::NEG_INFINITY;
             for g in &cluster {
                 let adv_end = zpdf::Point::new(g.origin.x + g.advance.x, g.origin.y + g.advance.y);
-                far = far.max(rotate_point(to_board(adv_end), -angle)[0]);
+                let adv_local = rotate_point(to_board(adv_end), -angle);
+                if adv_local[0].is_finite() {
+                    adv_max_x = adv_max_x.max(adv_local[0]);
+                }
                 for corner in g.quad {
-                    far = far.max(rotate_point(to_board(corner), -angle)[0]);
+                    let c = rotate_point(to_board(corner), -angle);
+                    if c[0].is_finite() && c[1].is_finite() {
+                        q_min_x = q_min_x.min(c[0]);
+                        q_max_x = q_max_x.max(c[0]);
+                        q_min_y = q_min_y.min(c[1]);
+                        q_max_y = q_max_y.max(c[1]);
+                    }
                 }
             }
-            push_text_with_controls(&mut run, &mut pieces, cluster_text, angle, size, local, far);
+            let (min_y, max_y, eff_size) = if q_min_y.is_finite() && q_max_y.is_finite() && (q_max_y - q_min_y) > 0.1 {
+                (q_min_y, q_max_y, q_max_y - q_min_y)
+            } else {
+                (origin_local[1] - span_size, origin_local[1], span_size)
+            };
+            let box_start = if q_min_x.is_finite() { q_min_x.min(origin_local[0]) } else { origin_local[0] };
+            let box_end = if q_max_x.is_finite() { q_max_x.max(adv_max_x) } else { adv_max_x };
+            push_clusters_with_controls(
+                &mut clusters,
+                cluster_text,
+                angle,
+                eff_size,
+                origin_local[0],
+                adv_max_x,
+                box_start,
+                box_end,
+                min_y,
+                max_y,
+                origin_local[1],
+                &mut next_break,
+            );
         }
     }
 
-    if let Some(done) = run.take() {
-        done.finish(&mut pieces);
+    // Group clusters by (angle, size, baseline, vertical side) so out-of-order glyphs and
+    // overprinted faux-bold runs are normalized into reading order before piece assembly.
+    struct LineGroup {
+        angle: f64,
+        size: f64,
+        baseline: f64,
+        min_y: f64,
+        clusters: Vec<Cluster>,
+    }
+
+    let mut groups: Vec<LineGroup> = Vec::new();
+    for c in clusters {
+        let found = groups.iter_mut().rev().find(|g| {
+            g.angle == c.angle
+                && (g.size - c.size).abs() < g.size * 0.05
+                && (g.baseline - c.baseline).abs() < c.size * 0.2
+                && (g.min_y - c.min_y).abs() < c.size * 0.35
+        });
+        if let Some(g) = found {
+            g.clusters.push(c);
+        } else {
+            groups.push(LineGroup {
+                angle: c.angle,
+                size: c.size,
+                baseline: c.baseline,
+                min_y: c.min_y,
+                clusters: vec![c],
+            });
+        }
+    }
+
+    let mut pieces = Vec::new();
+    for mut g in groups {
+        g.clusters.sort_by(|a, b| a.pen_start.total_cmp(&b.pen_start).then(a.order.cmp(&b.order)));
+
+        // Deduplicate overprinted faux-bold glyphs (same text, same baseline, strong horizontal overlap).
+        let mut deduped: Vec<Cluster> = Vec::with_capacity(g.clusters.len());
+        for c in g.clusters {
+            if let Some(prev) = deduped.last_mut() {
+                if !c.is_space
+                    && prev.text == c.text
+                    && (c.size - prev.size).abs() <= prev.size * 0.1
+                    && (c.baseline - prev.baseline).abs() <= prev.size * 0.25
+                {
+                    let prev_w = (prev.pen_end - prev.pen_start).max(0.0);
+                    let curr_w = (c.pen_end - c.pen_start).max(0.0);
+                    let min_w = prev_w.min(curr_w);
+                    let overlap = prev.pen_end.min(c.pen_end) - prev.pen_start.max(c.pen_start);
+                    let is_overprint = (min_w > 0.0 && overlap >= min_w * 0.5)
+                        || (min_w <= 1e-4 && (c.pen_start - prev.pen_start).abs() <= c.size * 0.15);
+                    if is_overprint {
+                        prev.box_start = prev.box_start.min(c.box_start);
+                        prev.box_end = prev.box_end.max(c.box_end);
+                        prev.min_y = prev.min_y.min(c.min_y);
+                        prev.max_y = prev.max_y.max(c.max_y);
+                        continue;
+                    }
+                }
+            }
+            deduped.push(c);
+        }
+
+        // Partition into contiguous runs; allow a slightly wider gap right after "[1]" reference numbers
+        // so hanging-indent labels keep a space before the author name.
+        let mut current: Vec<Cluster> = Vec::new();
+        let mut run_pen_end = 0.0_f64;
+        for c in deduped {
+            let split = if current.is_empty() {
+                false
+            } else if c.break_before {
+                true
+            } else {
+                let gap = c.pen_start - run_pen_end;
+                let limit = if is_ref_bracket_run(&current) { g.size * 1.5 } else { g.size * 0.95 };
+                gap >= limit
+            };
+            if split {
+                finish_cluster_run(&current, g.angle, g.size, &mut pieces);
+                current.clear();
+            }
+            run_pen_end = if current.is_empty() { c.pen_end } else { run_pen_end.max(c.pen_end) };
+            current.push(c);
+        }
+        if !current.is_empty() {
+            finish_cluster_run(&current, g.angle, g.size, &mut pieces);
+        }
     }
     pieces
 }
 
 fn open_zpdf(bytes: Arc<[u8]>, english: bool) -> Result<zpdf::PdfDocument> {
-    let doc = zpdf::PdfDocument::open(bytes).map_err(|e| match e {
+    let doc = zpdf::PdfDocument::open_with_limits(bytes, import_parse_limits()).map_err(|e| match e {
         zpdf::Error::PasswordRequired | zpdf::Error::WrongPassword => {
             anyhow!(if english {
                 "This PDF is password-protected; remove the password and import it again"
@@ -376,12 +630,97 @@ fn open_zpdf(bytes: Arc<[u8]>, english: bool) -> Result<zpdf::PdfDocument> {
                 "PDF 打不开：文件损坏了，或者其实不是 PDF"
             })
         }
-        other => anyhow!("{}{other}", if english { "Can't open the PDF: " } else { "PDF 打不开：" }),
+        zpdf::Error::RecursionLimit(_) | zpdf::Error::StreamSizeLimit(_) | zpdf::Error::StringLengthLimit(_) => {
+            anyhow!(if english {
+                "Can't open the PDF: the file exceeds safety limits"
+            } else {
+                "PDF 打不开：文件超出了安全限制"
+            })
+        }
+        zpdf::Error::StreamDecode(_) | zpdf::Error::UnsupportedFilter(_) => {
+            anyhow!(if english {
+                "Can't open the PDF: its compressed data is damaged or unsupported"
+            } else {
+                "PDF 打不开：文件的压缩数据已损坏或不受支持"
+            })
+        }
+        _ => anyhow!(if english {
+            "Can't open the PDF"
+        } else {
+            "PDF 打不开"
+        }),
     })?;
     Ok(doc.with_font_provider(Arc::clone(&FONT_PROVIDER)))
 }
 
-fn page_render_geometry(page: &zpdf::PdfPage, renderer: &zpdf::cpu::CpuRenderer<'_>) -> Option<(zpdf::Rect, f32, Option<f32>)> {
+fn check_page_diagnostics(diag: &zpdf::ProcessingDiagnostics, page_number: usize, text_only: bool, english: bool) -> Result<()> {
+    if diag.time_limit_reached {
+        bail!(page_timeout_message(page_number, english));
+    }
+    if diag.resource_limit_reached {
+        bail!(if english {
+            format!("Page {page_number} exceeded PDF processing limits")
+        } else {
+            format!("第 {page_number} 页超出了 PDF 处理限制")
+        });
+    }
+    if diag.decode_failures > 0 {
+        bail!(if english {
+            format!("Page {page_number} has damaged or unreadable content")
+        } else {
+            format!("第 {page_number} 页的内容已损坏或无法读取")
+        });
+    }
+    if !text_only && diag.missing_glyph_outlines > 0 {
+        bail!(if english {
+            format!("Page {page_number} uses a font whose glyphs could not be rendered")
+        } else {
+            format!("第 {page_number} 页包含无法渲染字形的字体")
+        });
+    }
+    Ok(())
+}
+
+fn page_timeout_message(page_number: usize, english: bool) -> String {
+    if english {
+        format!("Page {page_number} took too long to render")
+    } else {
+        format!("第 {page_number} 页渲染超时")
+    }
+}
+
+fn page_unusable_message(page_number: usize, english: bool) -> String {
+    if english {
+        format!("Page {page_number} could not produce a valid image. Crop the page or adjust its dimensions, then import the PDF again.")
+    } else {
+        format!("第 {page_number} 页无法生成有效的图片。请裁剪页面或调整页面尺寸后重新导入。")
+    }
+}
+
+fn fit_render_scale(rect: zpdf::Rect, renderer: &zpdf::cpu::CpuRenderer<'_>) -> Option<(f32, Option<f32>)> {
+    let (shown_w, shown_h) = (rect.width(), rect.height());
+    if !shown_w.is_finite() || !shown_h.is_finite() || shown_w <= 0.0 || shown_h <= 0.0 {
+        return None;
+    }
+    let max_side = f64::from(u16::MAX);
+    let mut render_scale = (f64::from(PICTURE_WIDTH) / shown_w).min(max_side / shown_h).min(max_side / shown_w) as f32;
+    if !render_scale.is_finite() || render_scale <= 0.0 {
+        return None;
+    }
+    // CpuRenderer::begin_page rounds dimensions up with ceil(); nudge down by ULPs so width never exceeds
+    // PICTURE_WIDTH and neither side exceeds JPEG's u16::MAX limit.
+    while ((shown_w * f64::from(render_scale)).ceil() as u64 > PICTURE_WIDTH as u64
+        || (shown_h * f64::from(render_scale)).ceil() as u64 > u64::from(u16::MAX))
+        && render_scale.to_bits() > 1
+    {
+        render_scale = f32::from_bits(render_scale.to_bits() - 1);
+    }
+    let projected = zpdf::Rect::new(0.0, 0.0, shown_w, shown_h);
+    let raster_scale = renderer.raster_scale(projected, render_scale);
+    Some((render_scale, raster_scale))
+}
+
+fn page_projected_rect(page: &zpdf::PdfPage) -> Option<zpdf::Rect> {
     let box_rect = page.effective_box();
     let unit = if page.user_unit.is_finite() && page.user_unit > 0.0 && page.user_unit <= 75_000.0 {
         page.user_unit
@@ -394,17 +733,7 @@ fn page_render_geometry(page: &zpdf::PdfPage, renderer: &zpdf::cpu::CpuRenderer<
     if !shown_w.is_finite() || !shown_h.is_finite() || shown_w <= 0.0 || shown_h <= 0.0 {
         return None;
     }
-    let mut render_scale = (f64::from(PICTURE_WIDTH) / shown_w) as f32;
-    if !render_scale.is_finite() || render_scale <= 0.0 {
-        return None;
-    }
-    // CpuRenderer::begin_page rounds width up with ceil(); nudge down by ULPs if exact division overshoots by 1 px.
-    while (shown_w * f64::from(render_scale)).ceil() as u64 > PICTURE_WIDTH as u64 && render_scale.to_bits() > 1 {
-        render_scale = f32::from_bits(render_scale.to_bits() - 1);
-    }
-    let projected = zpdf::Rect::new(0.0, 0.0, shown_w, shown_h);
-    let raster_scale = renderer.raster_scale(projected, render_scale);
-    Some((box_rect, render_scale, raster_scale))
+    Some(zpdf::Rect::new(0.0, 0.0, shown_w, shown_h))
 }
 
 fn interpret_page_for_import(
@@ -414,23 +743,26 @@ fn interpret_page_for_import(
     colors: &mut zpdf::IccCache,
     raster_scale: Option<f32>,
     text_only: bool,
+    english: bool,
 ) -> Result<(zpdf::DisplayList, zpdf::FontCache, zpdf::ImageCache, Vec<zpdf::TextSpan>)> {
-    let (content, mut diagnostics) = doc.page_content_with_diagnostics(page)?;
+    let number = index + 1;
+    let (content, diagnostics) = doc.page_content_with_diagnostics(page).map_err(|_| {
+        anyhow!(if english {
+            format!("Page {number} has damaged or unreadable content")
+        } else {
+            format!("第 {number} 页的内容已损坏或无法读取")
+        })
+    })?;
     let mut fonts = doc.load_page_fonts(page);
     let mut images = zpdf::ImageCache::new();
-    let annotations = if text_only {
-        Vec::new()
-    } else {
-        let annots = doc.page_annotations(page);
-        diagnostics.malformed_content = diagnostics
-            .malformed_content
-            .saturating_add(page.annots.len().saturating_sub(annots.len()).min(u32::MAX as usize) as u32);
-        annots
-    };
+    // Keep annotation appearance text out of body-text extraction so stamps/notes do not mask scanned pages.
+    let annotations = if text_only { Vec::new() } else { doc.page_annotations(page) };
     let layers = doc.oc_config();
     let output_intent = zpdf::output_intent_cmyk_profile(doc.file(), doc.page_output_intents(page), &doc.output_intents(), colors);
     let mut spans = Vec::new();
+    let limits = import_parse_limits();
     let mut interpreter = zpdf::ContentInterpreter::new(page.effective_box())
+        .with_limits(&limits)
         .with_page_rotation(page.rotate)
         .with_page_user_unit(page.user_unit)
         .with_document(doc.file(), &page.resources)
@@ -438,17 +770,13 @@ fn interpret_page_for_import(
         .with_shared_fonts(doc)
         .with_images(&mut images)
         .with_colors(colors)
-        .with_annotations(&annotations)
-        .with_text_sink(&mut spans)
-        .with_text_geometry(true);
-    if let Some(layers) = &layers {
-        interpreter = interpreter.with_optional_content(layers);
-    }
-    if let Some(profile) = output_intent {
-        interpreter = interpreter.with_output_intent_cmyk(profile);
-    }
+        .with_annotations(&annotations);
     if text_only {
-        interpreter = interpreter.with_skip_images(true).with_skip_type3_painting(true);
+        interpreter = interpreter
+            .with_text_sink(&mut spans)
+            .with_text_geometry(true)
+            .with_skip_images(true)
+            .with_skip_type3_painting(true);
     } else if let Some(scale) = raster_scale {
         interpreter = interpreter
             .with_image_downscale(scale)
@@ -456,14 +784,16 @@ fn interpret_page_for_import(
             .with_shading_scale(scale)
             .with_mask_upsample_scale(scale);
     }
+    if let Some(layers) = &layers {
+        interpreter = interpreter.with_optional_content(layers);
+    }
+    if let Some(profile) = output_intent {
+        interpreter = interpreter.with_output_intent_cmyk(profile);
+    }
     let (display_list, mut stats) = interpreter.interpret_with_stats(&content);
     stats.diagnostics.merge(diagnostics);
     stats.diagnostics.set_page(index);
-    if text_only {
-        stats.diagnostics.ensure_text_complete()?;
-    } else {
-        stats.diagnostics.ensure_complete()?;
-    }
+    check_page_diagnostics(&stats.diagnostics, number, text_only, english)?;
     Ok((display_list, fonts, images, spans))
 }
 
@@ -475,7 +805,7 @@ pub fn read_text(bytes: &[u8]) -> Result<Vec<PageText>> {
     let mut out = Vec::with_capacity(total);
     for i in 0..total {
         let page = document.page(i)?;
-        let (display_list, _, _, spans) = interpret_page_for_import(&document, &page, i, &mut colors, None, true)?;
+        let (display_list, _, _, spans) = interpret_page_for_import(&document, &page, i, &mut colors, None, true, true)?;
         let rect = display_list.page_rect;
         if !rect.width().is_finite() || !rect.height().is_finite() || rect.width() <= 0.0 || rect.height() <= 0.0 {
             bail!("Page {} has invalid dimensions", i + 1);
@@ -516,12 +846,17 @@ fn extract_bookmarks(document: &zpdf::PdfDocument) -> Vec<(String, u32, u8)> {
     out
 }
 
-struct RenderedPageWork {
+struct KeptPagePlan {
     index: usize,
     height: f64,
-    pieces: Vec<TextPiece>,
+    areas: Vec<PaperArea>,
+    is_scanned: bool,
+}
+
+struct RenderedImageWork {
     jpeg: Vec<u8>,
     pw: usize,
+    ph: usize,
     ink: Option<[f64; 4]>,
 }
 
@@ -536,247 +871,451 @@ fn compact_rgba_to_rgb_in_place(rgba: &mut Vec<u8>, pixels: usize) {
     rgba.truncate(pixels * 3);
 }
 
-fn process_zpdf_page(
+fn render_zpdf_page(
     document: &zpdf::PdfDocument,
     i: usize,
+    need_ink: bool,
     english: bool,
+    cancel: &AtomicBool,
     colors: &mut zpdf::IccCache,
     probe_renderer: &zpdf::cpu::CpuRenderer<'_>,
-) -> Result<RenderedPageWork> {
+) -> Result<RenderedImageWork> {
+    if cancel.load(Ordering::Relaxed) {
+        bail!("cancelled");
+    }
     let number = i + 1;
-    let unusable = || {
-        if english {
-            format!("Page {number} could not produce a valid image. Crop the page or adjust its dimensions, then import the PDF again.")
-        } else {
-            format!("第 {number} 页无法生成有效的图片。请裁剪页面或调整页面尺寸后重新导入。")
-        }
-    };
-    let page = document.page(i).map_err(|_| anyhow!(unusable()))?;
-    let (_, render_scale, raster_scale) = page_render_geometry(&page, probe_renderer).ok_or_else(|| anyhow!(unusable()))?;
-    let (display_list, fonts, images, spans) = interpret_page_for_import(document, &page, i, colors, raster_scale, false)
-        .with_context(|| if english { format!("reading page {number}") } else { format!("读取第 {number} 页") })?;
-    let rect = display_list.page_rect;
-    if !rect.width().is_finite() || !rect.height().is_finite() || rect.width() <= 0.0 || rect.height() <= 0.0 {
-        bail!(unusable());
+    let page = document.page(i).map_err(|_| anyhow!(page_unusable_message(number, english)))?;
+    let projected = page_projected_rect(&page).ok_or_else(|| anyhow!(page_unusable_message(number, english)))?;
+    let (_, raster_scale) = fit_render_scale(projected, probe_renderer).ok_or_else(|| anyhow!(page_unusable_message(number, english)))?;
+    if cancel.load(Ordering::Relaxed) {
+        bail!("cancelled");
     }
-    let scale = WIDTH / rect.width();
-    let height = rect.height() * scale;
-    let pieces = spans_to_pieces(&spans, rect, scale);
-    let mut renderer = zpdf::cpu::CpuRenderer::new().with_fonts(&fonts).with_images(&images);
-    let mut rendered = renderer.render_display_list(&display_list, render_scale).map_err(|_| anyhow!(unusable()))?;
+    let (display_list, fonts, images, _) = interpret_page_for_import(document, &page, i, colors, raster_scale, false, english)?;
+    let (render_scale, _) =
+        fit_render_scale(display_list.page_rect, probe_renderer).ok_or_else(|| anyhow!(page_unusable_message(number, english)))?;
+    if cancel.load(Ordering::Relaxed) {
+        bail!("cancelled");
+    }
+    let limits = import_parse_limits();
+    let mut renderer = zpdf::cpu::CpuRenderer::new()
+        .with_limits(&limits)
+        .with_fonts(&fonts)
+        .with_images(&images);
+    let mut rendered = renderer
+        .render_display_list(&display_list, render_scale)
+        .map_err(|_| anyhow!(page_unusable_message(number, english)))?;
+    if renderer.is_over_budget() {
+        bail!(page_timeout_message(number, english));
+    }
     let (pw, ph) = (rendered.width as usize, rendered.height as usize);
-    if pw == 0 || ph == 0 || rendered.data.len() < pw * ph * 4 {
-        bail!(unusable());
+    if pw == 0 || ph == 0 || pw > usize::from(u16::MAX) || ph > usize::from(u16::MAX) || rendered.data.len() < pw * ph * 4 {
+        bail!(page_unusable_message(number, english));
     }
-    let ink = ink_box(&rendered.data, pw, ph);
+    if cancel.load(Ordering::Relaxed) {
+        bail!("cancelled");
+    }
+    let ink = if need_ink { ink_box(&rendered.data, pw, ph) } else { None };
     compact_rgba_to_rgb_in_place(&mut rendered.data, pw * ph);
-    let mut jpeg = Vec::with_capacity(pw * ph / 8);
+    let mut jpeg = Vec::with_capacity((pw * ph / 32).min(512 * 1024));
     JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY)
         .encode(&rendered.data, pw as u32, ph as u32, image::ExtendedColorType::Rgb8)
-        .context("encoding the page")?;
-    Ok(RenderedPageWork { index: i, height, pieces, jpeg, pw, ink })
+        .map_err(|_| {
+            anyhow!(if english {
+                format!("Page {number} could not be encoded as JPEG")
+            } else {
+                format!("第 {number} 页无法编码为 JPEG 图片")
+            })
+        })?;
+    jpeg.shrink_to_fit();
+    Ok(RenderedImageWork { jpeg, pw, ph, ink })
+}
+
+fn assemble_kept_page(plan: KeptPagePlan, rendered: RenderedImageWork, english: bool) -> NewPage {
+    let number = plan.index + 1;
+    let mut areas = plan.areas;
+    if plan.is_scanned {
+        if let Some(b) = rendered.ink {
+            let sx = WIDTH / rendered.pw as f64;
+            let sy = plan.height / rendered.ph as f64;
+            let name = if english { format!("Figure on page {number}") } else { format!("第 {number} 页的图") };
+            areas.push(PaperArea {
+                kind: BlockKind::Figure,
+                area: Area { name: Some(name), x: b[0] * sx, y: b[1] * sy, w: b[2] * sx, h: b[3] * sy, ..Area::default() },
+            });
+        }
+    }
+    let plain: Vec<Area> = areas
+        .into_iter()
+        .map(|mut a| {
+            if matches!(a.kind, BlockKind::Figure | BlockKind::Table | BlockKind::Equation | BlockKind::Heading) {
+                a.area.role = Some(a.kind.name().to_string());
+            }
+            a.area
+        })
+        .collect();
+    NewPage { graph: page_graph(WIDTH, plan.height, Some(number as u32), &plain), jpeg: rendered.jpeg }
+}
+
+/// Panic-safe bounded parallel runner with sliding-window backpressure and deterministic
+/// earliest-slot error reporting.
+fn run_parallel_slots<W, T, Init, Work>(
+    slot_count: usize,
+    workers: usize,
+    cancel: &AtomicBool,
+    mut on_ready: impl FnMut(usize, T) -> Result<()>,
+    init_worker: Init,
+    work_fn: Work,
+) -> Result<()>
+where
+    T: Send,
+    Init: Fn() -> Result<W> + Sync,
+    Work: Fn(&mut W, usize) -> Result<T> + Sync,
+{
+    struct PanicGuard<'a, T> {
+        slot: Option<usize>,
+        completed: bool,
+        abort: &'a AtomicBool,
+        res_tx: &'a std::sync::mpsc::Sender<(Option<usize>, Result<T>)>,
+    }
+    impl<T> Drop for PanicGuard<'_, T> {
+        fn drop(&mut self) {
+            if !self.completed {
+                self.abort.store(true, Ordering::Relaxed);
+                let msg = match self.slot {
+                    Some(slot) => format!("PDF worker panicked on page {}", slot + 1),
+                    None => "PDF worker panicked during startup".to_string(),
+                };
+                let _ = self.res_tx.send((self.slot, Err(anyhow!(msg))));
+            }
+        }
+    }
+
+    let mut next_submit = 0usize;
+    let mut next_commit = 0usize;
+    let mut in_flight = 0usize;
+    let mut buffered: std::collections::BTreeMap<usize, T> = std::collections::BTreeMap::new();
+    let mut earliest_err: Option<(usize, anyhow::Error)> = None;
+    let mut cancelled = false;
+    let abort = AtomicBool::new(false);
+    let max_window = (workers * 2).max(2);
+
+    std::thread::scope(|scope| {
+        let (job_tx, job_rx) = std::sync::mpsc::channel::<usize>();
+        let job_rx = Arc::new(std::sync::Mutex::new(job_rx));
+        let (res_tx, res_rx) = std::sync::mpsc::channel::<(Option<usize>, Result<T>)>();
+
+        for _ in 0..workers {
+            let job_rx = Arc::clone(&job_rx);
+            let res_tx = res_tx.clone();
+            let abort = &abort;
+            let init_worker = &init_worker;
+            let work_fn = &work_fn;
+            scope.spawn(move || {
+                let mut init_guard = PanicGuard { slot: None, completed: false, abort, res_tx: &res_tx };
+                let mut state = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(init_worker)) {
+                    Ok(Ok(s)) => {
+                        init_guard.completed = true;
+                        s
+                    }
+                    Ok(Err(e)) => {
+                        abort.store(true, Ordering::Relaxed);
+                        let _ = res_tx.send((None, Err(e)));
+                        init_guard.completed = true;
+                        return;
+                    }
+                    Err(_) => {
+                        return;
+                    }
+                };
+                loop {
+                    if abort.load(Ordering::Relaxed) || cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let slot = {
+                        let Ok(guard) = job_rx.lock() else { break };
+                        guard.recv().ok()
+                    };
+                    let Some(slot) = slot else { break };
+                    let mut guard = PanicGuard { slot: Some(slot), completed: false, abort, res_tx: &res_tx };
+                    let res = if cancel.load(Ordering::Relaxed) {
+                        Err(anyhow!("cancelled"))
+                    } else if abort.load(Ordering::Relaxed) {
+                        Err(anyhow!("aborted"))
+                    } else {
+                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work_fn(&mut state, slot))) {
+                            Ok(r) => r,
+                            Err(_) => Err(anyhow!("PDF worker panicked on page {}", slot + 1)),
+                        }
+                    };
+                    let send_ok = res_tx.send((Some(slot), res)).is_ok();
+                    guard.completed = true;
+                    if !send_ok {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(res_tx);
+
+        while next_commit < slot_count {
+            if cancel.load(Ordering::Relaxed) {
+                cancelled = true;
+                abort.store(true, Ordering::Relaxed);
+                break;
+            }
+            if let Some((err_slot, _)) = earliest_err {
+                if next_commit >= err_slot {
+                    abort.store(true, Ordering::Relaxed);
+                    break;
+                }
+            }
+            let submit_limit = earliest_err.as_ref().map_or(slot_count, |(err_slot, _)| *err_slot);
+            while in_flight < workers && (in_flight + buffered.len()) < max_window && next_submit < submit_limit {
+                if job_tx.send(next_submit).is_err() {
+                    break;
+                }
+                next_submit += 1;
+                in_flight += 1;
+            }
+            if in_flight == 0 {
+                while let Ok((slot, res)) = res_rx.try_recv() {
+                    if let Err(e) = res {
+                        let key = slot.unwrap_or(0);
+                        if earliest_err.as_ref().is_none_or(|(prev, _)| key < *prev) {
+                            earliest_err = Some((key, e));
+                        }
+                    }
+                }
+                break;
+            }
+            match res_rx.recv() {
+                Ok((Some(slot), Ok(item))) => {
+                    in_flight -= 1;
+                    buffered.insert(slot, item);
+                    while next_commit < slot_count {
+                        if let Some((err_slot, _)) = earliest_err {
+                            if next_commit >= err_slot {
+                                break;
+                            }
+                        }
+                        let Some(item) = buffered.remove(&next_commit) else {
+                            break;
+                        };
+                        if cancel.load(Ordering::Relaxed) {
+                            cancelled = true;
+                            abort.store(true, Ordering::Relaxed);
+                            break;
+                        }
+                        if let Err(e) = on_ready(next_commit, item) {
+                            earliest_err = Some((next_commit, e));
+                            abort.store(true, Ordering::Relaxed);
+                            break;
+                        }
+                        next_commit += 1;
+                    }
+                    if cancelled {
+                        break;
+                    }
+                }
+                Ok((slot, Err(e))) => {
+                    if slot.is_some() {
+                        in_flight = in_flight.saturating_sub(1);
+                    }
+                    if cancel.load(Ordering::Relaxed) {
+                        cancelled = true;
+                        abort.store(true, Ordering::Relaxed);
+                        break;
+                    }
+                    let key = slot.unwrap_or(0);
+                    if earliest_err.as_ref().is_none_or(|(prev, _)| key < *prev) {
+                        earliest_err = Some((key, e));
+                    }
+                    if let Some((err_slot, _)) = earliest_err {
+                        if next_commit >= err_slot {
+                            abort.store(true, Ordering::Relaxed);
+                            break;
+                        }
+                    }
+                }
+                Ok((None, Ok(_))) => {}
+                Err(_) => break,
+            }
+        }
+        abort.store(true, Ordering::Relaxed);
+        drop(job_tx);
+    });
+
+    if cancelled || cancel.load(Ordering::Relaxed) {
+        bail!("cancelled");
+    }
+    if let Some((_, err)) = earliest_err {
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn default_worker_count() -> usize {
+    std::thread::available_parallelism().map_or(1, usize::from).clamp(1, MAX_WORKERS)
+}
+
+fn effective_worker_count(kept_plans: &[KeptPagePlan], max_workers: usize) -> usize {
+    let base = max_workers.clamp(1, MAX_WORKERS).min(kept_plans.len().max(1));
+    let max_aspect = kept_plans.iter().map(|p| p.height / WIDTH).fold(0.0_f64, f64::max);
+    #[cfg(target_os = "ios")]
+    {
+        if max_aspect > 2.5 {
+            1
+        } else {
+            base
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        if max_aspect > 5.0 {
+            1
+        } else if max_aspect > 3.0 {
+            base.min(2)
+        } else {
+            base
+        }
+    }
 }
 
 pub fn import_pdf(bytes: &[u8], english: bool, cancel: &AtomicBool, progress: &mut dyn FnMut(usize, usize)) -> Result<PdfImport> {
+    import_pdf_with_workers(bytes, english, cancel, progress, default_worker_count())
+}
+
+fn import_pdf_with_workers(
+    bytes: &[u8],
+    english: bool,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(usize, usize),
+    max_workers: usize,
+) -> Result<PdfImport> {
+    if cancel.load(Ordering::Relaxed) {
+        bail!("cancelled");
+    }
     let shared_bytes = Arc::<[u8]>::from(bytes);
     let document = open_zpdf(Arc::clone(&shared_bytes), english)?;
     let total = document.page_count();
+    if total == 0 {
+        bail!(if english {
+            "This PDF has no pages"
+        } else {
+            "这个 PDF 没有页面"
+        });
+    }
     let mut title = document
         .info()
         .and_then(|info| info.title)
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty());
     let bookmarks = extract_bookmarks(&document);
-    let mut pages: Vec<NewPage> = vec![];
+
+    // Stage 1: fast sequential text-only analysis (no annotations, no image decode/render).
+    // Skips references-only pages before any visual work and keeps annotation text out of OCR detection.
+    let mut kept_plans: Vec<KeptPagePlan> = Vec::new();
     let (mut scanned, mut refs_skipped, mut captions, mut read) = (0, 0, 0, 0);
     let mut scanned_pages = vec![];
     let mut state = PaperState::default();
     let mut headings: Vec<String> = vec![];
     let mut reference_text: Vec<String> = vec![];
-
-    let mut commit_work = |work: RenderedPageWork, title: &mut Option<String>, pages: &mut Vec<NewPage>| {
-        let number = work.index + 1;
-        if work.index == 0 && title.is_none() {
-            *title = title_from_page(&work.pieces);
-        }
-        let was_in_refs = state.in_refs;
-        let analysis = analyze_page(&work.pieces, WIDTH, work.height, &mut state);
-        let mut areas: Vec<PaperArea> = analysis.areas;
-        headings.extend(analysis.headings.into_iter().filter(|h| !NOT_SECTIONS.is_match(h)));
-        captions += areas.iter().filter(|a| matches!(a.kind, BlockKind::Figure | BlockKind::Table)).count();
-        reference_text.extend(areas.iter().filter(|a| a.kind == BlockKind::Reference).map(|a| a.area.text.clone()));
-        // A page of nothing but references gets no board: nobody needs to turn past them.
-        let refs_only = !areas.is_empty()
-            && areas
-                .iter()
-                .all(|a| a.kind == BlockKind::Reference || (a.kind == BlockKind::Heading && ONLY_REFERENCES.is_match(&a.area.text)));
-        if refs_only && (was_in_refs || state.in_refs) && !pages.is_empty() {
-            refs_skipped += 1;
-            return;
-        }
-        // No text layer: where anything is drawn counts as one block, so it can still be pointed at.
-        if areas.is_empty() {
-            scanned += 1;
-            scanned_pages.push(pages.len());
-            if let Some(b) = work.ink {
-                let k = WIDTH / work.pw as f64;
-                let name = if english { format!("Figure on page {number}") } else { format!("第 {number} 页的图") };
-                areas.push(PaperArea {
-                    kind: BlockKind::Figure,
-                    area: Area { name: Some(name), x: b[0] * k, y: b[1] * k, w: b[2] * k, h: b[3] * k, ..Area::default() },
-                });
-            }
-        }
-        let plain: Vec<Area> = areas
-            .into_iter()
-            .map(|mut a| {
-                if matches!(a.kind, BlockKind::Figure | BlockKind::Table | BlockKind::Equation | BlockKind::Heading) {
-                    a.area.role = Some(a.kind.name().to_string());
-                }
-                a.area
-            })
-            .collect();
-        pages.push(NewPage { graph: page_graph(WIDTH, work.height, Some(number as u32), &plain), jpeg: work.jpeg });
-    };
-
-    let workers = std::thread::available_parallelism().map_or(1, usize::from).clamp(1, MAX_WORKERS);
-    if total <= 1 || workers == 1 {
+    {
         let mut colors = zpdf::IccCache::new();
-        let probe_renderer = zpdf::cpu::CpuRenderer::new();
         for i in 0..total {
-            if pages.len() >= MAX_PAGES {
+            if kept_plans.len() >= MAX_PAGES {
                 break;
             }
             if cancel.load(Ordering::Relaxed) {
                 bail!("cancelled");
             }
-            progress(i, total);
+            let number = i + 1;
+            let page = document.page(i).map_err(|_| anyhow!(page_unusable_message(number, english)))?;
+            let (display_list, _, _, spans) = interpret_page_for_import(&document, &page, i, &mut colors, None, true, english)?;
+            let rect = display_list.page_rect;
+            if !rect.width().is_finite() || !rect.height().is_finite() || rect.width() <= 0.0 || rect.height() <= 0.0 {
+                bail!(page_unusable_message(number, english));
+            }
+            let scale = WIDTH / rect.width();
+            let height = rect.height() * scale;
+            let pieces = spans_to_pieces(&spans, rect, scale);
             read = i + 1;
-            let work = process_zpdf_page(&document, i, english, &mut colors, &probe_renderer)?;
-            commit_work(work, &mut title, &mut pages);
+            if i == 0 && title.is_none() {
+                title = title_from_page(&pieces);
+            }
+            let was_in_refs = state.in_refs;
+            let analysis = analyze_page(&pieces, WIDTH, height, &mut state);
+            let areas: Vec<PaperArea> = analysis.areas;
+            headings.extend(analysis.headings.into_iter().filter(|h| !NOT_SECTIONS.is_match(h)));
+            captions += areas.iter().filter(|a| matches!(a.kind, BlockKind::Figure | BlockKind::Table)).count();
+            reference_text.extend(areas.iter().filter(|a| a.kind == BlockKind::Reference).map(|a| a.area.text.clone()));
+            let refs_only = !areas.is_empty()
+                && areas
+                    .iter()
+                    .all(|a| a.kind == BlockKind::Reference || (a.kind == BlockKind::Heading && ONLY_REFERENCES.is_match(&a.area.text)));
+            if refs_only && (was_in_refs || state.in_refs) && !kept_plans.is_empty() {
+                refs_skipped += 1;
+                continue;
+            }
+            let is_scanned = areas.is_empty();
+            if is_scanned {
+                scanned += 1;
+                scanned_pages.push(kept_plans.len());
+            }
+            kept_plans.push(KeptPagePlan { index: i, height, areas, is_scanned });
+        }
+    }
+
+    // Stage 2: bounded parallel visual render over kept pages only.
+    let workers = effective_worker_count(&kept_plans, max_workers);
+    let mut pages: Vec<NewPage> = Vec::with_capacity(kept_plans.len());
+    if kept_plans.len() <= 1 || workers == 1 {
+        let mut colors = zpdf::IccCache::new();
+        let limits = import_parse_limits();
+        let probe_renderer = zpdf::cpu::CpuRenderer::new().with_limits(&limits);
+        for plan in kept_plans {
+            if cancel.load(Ordering::Relaxed) {
+                bail!("cancelled");
+            }
+            progress(plan.index, total);
+            if cancel.load(Ordering::Relaxed) {
+                bail!("cancelled");
+            }
+            let rendered = render_zpdf_page(&document, plan.index, plan.is_scanned, english, cancel, &mut colors, &probe_renderer)?;
+            pages.push(assemble_kept_page(plan, rendered, english));
         }
     } else {
-        // Bounded sliding-window worker pool: preserves exact page ordering, MAX_PAGES/unread counts, and cancel.
         drop(document);
-        let mut next_submit = 0usize;
-        let mut next_commit = 0usize;
-        let mut in_flight = 0usize;
-        let mut buffered: std::collections::BTreeMap<usize, RenderedPageWork> = std::collections::BTreeMap::new();
-        let mut first_err: Option<anyhow::Error> = None;
-        let abort = AtomicBool::new(false);
-
-        std::thread::scope(|scope| {
-            let (job_tx, job_rx) = std::sync::mpsc::channel::<usize>();
-            let job_rx = Arc::new(std::sync::Mutex::new(job_rx));
-            let (res_tx, res_rx) = std::sync::mpsc::channel::<Result<RenderedPageWork>>();
-
-            for _ in 0..workers {
-                let job_rx = Arc::clone(&job_rx);
-                let res_tx = res_tx.clone();
-                let bytes_ref = Arc::clone(&shared_bytes);
-                let abort = &abort;
-                scope.spawn(move || {
-                    let worker_doc = match open_zpdf(bytes_ref, english) {
-                        Ok(doc) => doc,
-                        Err(e) => {
-                            abort.store(true, Ordering::Relaxed);
-                            let _ = res_tx.send(Err(e));
-                            return;
-                        }
-                    };
-                    let mut colors = zpdf::IccCache::new();
-                    let probe = zpdf::cpu::CpuRenderer::new();
-                    loop {
-                        if abort.load(Ordering::Relaxed) {
-                            break;
-                        }
-                        let page_idx = {
-                            let Ok(guard) = job_rx.lock() else { break };
-                            guard.recv().ok()
-                        };
-                        let Some(page_idx) = page_idx else { break };
-                        if abort.load(Ordering::Relaxed) {
-                            break;
-                        }
-                        if cancel.load(Ordering::Relaxed) {
-                            abort.store(true, Ordering::Relaxed);
-                            let _ = res_tx.send(Err(anyhow!("cancelled")));
-                            break;
-                        }
-                        let res = process_zpdf_page(&worker_doc, page_idx, english, &mut colors, &probe);
-                        let failed = res.is_err();
-                        if failed {
-                            abort.store(true, Ordering::Relaxed);
-                        }
-                        if res_tx.send(res).is_err() || failed {
-                            break;
-                        }
-                    }
-                });
-            }
-            drop(res_tx);
-
-            while next_commit < total && pages.len() < MAX_PAGES {
+        let plan_meta: Vec<(usize, bool)> = kept_plans.iter().map(|p| (p.index, p.is_scanned)).collect();
+        let mut plan_slots: Vec<Option<KeptPagePlan>> = kept_plans.into_iter().map(Some).collect();
+        let bytes_for_workers = Arc::clone(&shared_bytes);
+        let plan_meta_ref = &plan_meta;
+        let pages_out = &mut pages;
+        run_parallel_slots(
+            plan_slots.len(),
+            workers,
+            cancel,
+            |slot, rendered| {
+                let plan = plan_slots[slot].take().expect("slot committed once");
+                progress(plan.index, total);
                 if cancel.load(Ordering::Relaxed) {
-                    abort.store(true, Ordering::Relaxed);
-                    first_err = Some(anyhow!("cancelled"));
-                    break;
+                    bail!("cancelled");
                 }
-                let budget = MAX_PAGES - pages.len();
-                while in_flight < workers && (in_flight + buffered.len()) < budget && next_submit < total {
-                    if job_tx.send(next_submit).is_err() {
-                        break;
-                    }
-                    next_submit += 1;
-                    in_flight += 1;
-                }
-                if in_flight == 0 {
-                    // Drain any error reported by workers that exited before receiving a job.
-                    while let Ok(res) = res_rx.try_recv() {
-                        if let Err(e) = res {
-                            first_err = Some(e);
-                            break;
-                        }
-                    }
-                    break;
-                }
-                match res_rx.recv() {
-                    Ok(Ok(work)) => {
-                        in_flight -= 1;
-                        buffered.insert(work.index, work);
-                        while pages.len() < MAX_PAGES {
-                            let Some(work) = buffered.remove(&next_commit) else {
-                                break;
-                            };
-                            if cancel.load(Ordering::Relaxed) {
-                                abort.store(true, Ordering::Relaxed);
-                                first_err = Some(anyhow!("cancelled"));
-                                break;
-                            }
-                            progress(next_commit, total);
-                            read = next_commit + 1;
-                            commit_work(work, &mut title, &mut pages);
-                            next_commit += 1;
-                        }
-                        if first_err.is_some() {
-                            break;
-                        }
-                    }
-                    Ok(Err(e)) => {
-                        abort.store(true, Ordering::Relaxed);
-                        first_err = Some(e);
-                        break;
-                    }
-                    Err(_) => break,
-                }
-            }
-            abort.store(true, Ordering::Relaxed);
-            drop(job_tx);
-        });
-
-        if let Some(err) = first_err {
-            return Err(err);
-        }
+                pages_out.push(assemble_kept_page(plan, rendered, english));
+                Ok(())
+            },
+            || {
+                let doc = open_zpdf(Arc::clone(&bytes_for_workers), english)?;
+                let colors = zpdf::IccCache::new();
+                Ok((doc, colors))
+            },
+            |(worker_doc, colors), slot| {
+                let (page_idx, need_ink) = plan_meta_ref[slot];
+                let limits = import_parse_limits();
+                let probe = zpdf::cpu::CpuRenderer::new().with_limits(&limits);
+                render_zpdf_page(worker_doc, page_idx, need_ink, english, cancel, colors, &probe)
+            },
+        )?;
     }
 
     if cancel.load(Ordering::Relaxed) {
@@ -874,7 +1413,7 @@ fn title_from_page(pieces: &[TextPiece]) -> Option<String> {
     (4..=120).contains(&utf16_len(&text)).then_some(text)
 }
 
-static ENTRY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|\s)(?:\[(\d{1,3})\]|(\d{1,3})\.)\s+").expect("valid"));
+static ENTRY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|\s)(?:\[(\d{1,3})\]\s*|(\d{1,3})\.\s+)").expect("valid"));
 
 /// Reference entries by their number: "[12] A. Author. Title." or "12. A. Author. Title.", split where
 /// a block holds several. Author–year lists have no numbers and are left out.
@@ -1313,5 +1852,230 @@ mod tests {
         let imported = import_pdf(&bytes, true, &AtomicBool::new(false), &mut |done, total| seen.push((done, total))).unwrap();
         assert_eq!(imported.pages.len(), 2);
         assert_eq!(seen, vec![(0, 2), (1, 2), (2, 2)]);
+    }
+
+    #[test]
+    fn worker_panic_and_earliest_error_are_handled_deterministically() {
+        let cancel = AtomicBool::new(false);
+        let panic_res = run_parallel_slots(
+            6,
+            4,
+            &cancel,
+            |_, _: usize| Ok(()),
+            || Ok(()),
+            |_, slot| {
+                if slot == 2 {
+                    panic!("simulated worker crash");
+                }
+                Ok(slot)
+            },
+        );
+        let err = panic_res.expect_err("panicking worker must return an error instead of deadlocking");
+        assert!(format!("{err}").contains("panicked"), "{err}");
+
+        let order_res = run_parallel_slots(
+            4,
+            4,
+            &cancel,
+            |_, _: usize| Ok(()),
+            || Ok(()),
+            |_, slot| match slot {
+                1 => {
+                    std::thread::sleep(std::time::Duration::from_millis(30));
+                    Err(anyhow!("page 2 failed"))
+                }
+                3 => Err(anyhow!("page 4 failed")),
+                _ => Ok(slot),
+            },
+        );
+        let err = order_res.expect_err("failing slots must return an error");
+        assert_eq!(format!("{err}"), "page 2 failed");
+
+        let bytes = pdf(
+            300,
+            400,
+            0,
+            None,
+            &[vec![(40, 300, "One")], vec![(40, 300, "Two")], vec![(40, 300, "Three")]],
+        );
+        let single = import_pdf_with_workers(&bytes, true, &cancel, &mut |_, _| {}, 1).unwrap();
+        let multi = import_pdf_with_workers(&bytes, true, &cancel, &mut |_, _| {}, 4).unwrap();
+        assert_eq!(single.pages.len(), multi.pages.len());
+        for (a, b) in single.pages.iter().zip(multi.pages.iter()) {
+            assert_eq!(a.graph.describe(), b.graph.describe());
+            assert_eq!(a.graph.underlay(), b.graph.underlay());
+        }
+    }
+
+    #[test]
+    fn zero_page_pdf_fails_clearly() {
+        let empty = raw_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 0 /Kids [] >>",
+        ]);
+        let en = import_pdf(&empty, true, &AtomicBool::new(false), &mut |_, _| {}).err().unwrap();
+        assert!(format!("{en}").contains("no pages"), "{en}");
+        let zh = import_pdf(&empty, false, &AtomicBool::new(false), &mut |_, _| {}).err().unwrap();
+        assert!(format!("{zh}").contains("没有页面"), "{zh}");
+    }
+
+    #[test]
+    fn hidden_annotation_and_nonfatal_diagnostics_do_not_reject_valid_pdf() {
+        let stream = "q /NoSuchExtGState gs Q\nBT /F1 12 Tf 72 700 Td (Clean body text survives minor PDF quirks.) Tj ET\n";
+        let bytes = raw_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [6 0 R] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+            &format!("<< /Length {} >>\nstream\n{stream}endstream", stream.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            // Hidden link annotation lacking /Rect.
+            "<< /Type /Annot /Subtype /Link /F 2 >>",
+        ]);
+        let imported = run(&bytes).unwrap();
+        assert_eq!(imported.pages.len(), 1);
+        assert!(imported.pages[0].graph.describe().contains("Clean body text survives"));
+    }
+
+    #[test]
+    fn annotation_text_does_not_mask_scanned_page_detection() {
+        // Scanned page with a drawn rectangle (no body text) and a Stamp annotation whose appearance draws "Approved".
+        let page_stream = "0 0 0 rg 100 500 180 120 re f\n";
+        let ap_stream = "BT /F1 14 Tf 4 8 Td (Approved) Tj ET\n";
+        let bytes = raw_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [6 0 R] /Contents 4 0 R >>",
+            &format!("<< /Length {} >>\nstream\n{page_stream}endstream", page_stream.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            "<< /Type /Annot /Subtype /Stamp /Rect [100 660 220 700] /AP << /N 7 0 R >> >>",
+            &format!(
+                "<< /Type /XObject /Subtype /Form /BBox [0 0 120 40] /Resources << /Font << /F1 5 0 R >> >> /Length {} >>\nstream\n{ap_stream}endstream",
+                ap_stream.len()
+            ),
+        ]);
+        let imported = run(&bytes).unwrap();
+        assert_eq!((imported.scanned, imported.scanned_pages.clone()), (1, vec![0]));
+        assert_ne!(imported.title.as_deref(), Some("Approved"));
+        let pic = image::load_from_memory(&imported.pages[0].jpeg).unwrap();
+        assert!(dark_inside(&pic, [0.0, 0.0, 900.0, 1200.0]) > 500);
+    }
+
+    #[test]
+    fn refs_only_page_with_damaged_image_is_skipped_before_rendering() {
+        let p1 = "BT /F1 12 Tf 72 720 Td (1. Introduction) Tj ET\n\
+                  BT /F1 10 Tf 72 690 Td (Body paragraph describing the paper.) Tj ET\n\
+                  BT /F1 12 Tf 72 650 Td (2. Method) Tj ET\n\
+                  BT /F1 10 Tf 72 620 Td (Figure 1. Architecture overview.) Tj ET\n";
+        // Page 2 is references-only AND invokes a broken FlateDecode image XObject.
+        let p2 = "q 100 0 0 100 72 500 cm /ImBad Do Q\n\
+                  BT /F1 12 Tf 72 720 Td (References) Tj ET\n\
+                  BT /F1 10 Tf 72 690 Td ([1] A. Author. Reference title. 2025.) Tj ET\n";
+        let bytes = raw_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
+            &format!("<< /Length {} >>\nstream\n{p1}endstream", p1.len()),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> /XObject << /ImBad 8 0 R >> >> /Contents 6 0 R >>",
+            &format!("<< /Length {} >>\nstream\n{p2}endstream", p2.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            "<< /Type /XObject /Subtype /Image /Width 10 /Height 10 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length 10 >>\nstream\nbadzlibdat\nendstream",
+        ]);
+        let imported = run(&bytes).unwrap();
+        assert_eq!(imported.pages.len(), 1);
+        assert_eq!(imported.refs_skipped, 1);
+        assert_eq!(imported.references.len(), 1);
+        assert_eq!(imported.references[0].0, 1);
+    }
+
+    #[test]
+    fn tracking_tz_and_wide_reference_indents_are_preserved() {
+        let p1 = "BT /F1 12 Tf 2.5 Tc 72 720 Td (1. Introduction) Tj ET\n\
+                  BT /F1 10 Tf 0 Tc 72 690 Td [(left) -155 (right)] TJ ET\n\
+                  BT /F1 10 Tf 50 Tz 72 660 Td [(left) -250 (right)] TJ ET\n\
+                  BT /F1 12 Tf 100 Tz 2.5 Tc 72 620 Td (2. Method) Tj ET\n\
+                  BT /F1 10 Tf 0 Tc 72 590 Td (Figure 1. Overview.) Tj ET\n";
+        let p2 = "BT /F1 12 Tf 2.5 Tc 72 720 Td (References) Tj ET\n\
+                  BT /F1 12 Tf 0 Tc 72 690 Td [([1]) -1100 (Smith et al. Paper title.)] TJ ET\n";
+        let bytes = raw_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
+            &format!("<< /Length {} >>\nstream\n{p1}endstream", p1.len()),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>",
+            &format!("<< /Length {} >>\nstream\n{p2}endstream", p2.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ]);
+        let texts = read_text(&bytes).unwrap();
+        let p1_joined: String = texts[0].pieces.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join(" | ");
+        assert!(p1_joined.contains("1. Introduction"), "{p1_joined}");
+        assert!(p1_joined.matches("left right").count() >= 2, "both -155 TJ and 50 Tz -250 TJ should keep a space: {p1_joined}");
+        let p2_joined: String = texts[1].pieces.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join(" | ");
+        assert!(p2_joined.contains("References"), "tracking must not split References: {p2_joined}");
+
+        let imported = run(&bytes).unwrap();
+        assert!(imported.paper);
+        assert_eq!(imported.refs_skipped, 1);
+        assert_eq!(imported.references, vec![(1, "Smith et al. Paper title.".to_string())]);
+    }
+
+    #[test]
+    fn faux_bold_overprint_and_out_of_order_glyphs_are_normalized() {
+        let stream = "BT /F1 12 Tf 72 700 Td (Hello References) Tj 0.2 0 Td (Hello References) Tj ET\n\
+                      BT /F1 12 Tf 72 660 Td (A) Tj 16 0 Td (C) Tj -8 0 Td (B) Tj ET\n";
+        let bytes = raw_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+            &format!("<< /Length {} >>\nstream\n{stream}endstream", stream.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ]);
+        let texts = read_text(&bytes).unwrap();
+        let all: Vec<&str> = texts[0].pieces.iter().map(|p| p.text.as_str()).collect();
+        assert!(all.contains(&"Hello References"), "faux-bold must deduplicate while keeping double-l: {all:?}");
+        assert!(all.iter().any(|t| *t == "ABC" || *t == "A B C"), "out-of-order glyphs must sort left-to-right: {all:?}");
+    }
+
+    #[test]
+    fn mirrored_and_stretched_text_aligns_with_ink_and_helpers_are_symmetric() {
+        assert_eq!(direction_angle(-1.0, 1e-8), direction_angle(-1.0, -1e-8));
+        assert_eq!(normalize_soft_hyphens("auto\u{00AD}mation"), "automation");
+        assert_eq!(normalize_soft_hyphens("automa\u{00AD}"), "automa-");
+
+        let stream = "BT /F1 12 Tf 1 0 0 -1 100 500 Tm (Mirrored line) Tj ET\n";
+        let bytes = raw_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+            &format!("<< /Length {} >>\nstream\n{stream}endstream", stream.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ]);
+        let imported = run(&bytes).unwrap();
+        let page = &imported.pages[0];
+        let block = page.graph.nodes.iter().find(|n| n.kind == alcyo_board::graph::Kind::Region).expect("mirrored text region");
+        let pic = image::load_from_memory(&page.jpeg).unwrap();
+        let inside = dark_inside(&pic, block.at().unwrap());
+        let total = dark_inside(&pic, [0.0, 0.0, 900.0, 1200.0]);
+        assert!(total > 200);
+        assert!(f64::from(inside) > f64::from(total) * 0.75, "mirrored box {at:?} missed ink ({inside}/{total})", at = block.at());
+    }
+
+    #[test]
+    fn tall_page_fits_jpeg_bounds_and_aligns_scanned_ink_box() {
+        // 100x10000 pt tall scanned page with a dark block near the bottom (y = 500..900 in PDF user space).
+        let stream = "0 0 0 rg 20 500 60 400 re f\n";
+        let bytes = raw_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 10000] /Contents 4 0 R >>",
+            &format!("<< /Length {} >>\nstream\n{stream}endstream", stream.len()),
+        ]);
+        let imported = run(&bytes).unwrap();
+        assert_eq!((imported.pages.len(), imported.scanned), (1, 1));
+        let pic = image::load_from_memory(&imported.pages[0].jpeg).unwrap();
+        assert!(pic.width() >= 1 && pic.width() <= u32::from(u16::MAX));
+        assert!(pic.height() >= 1 && pic.height() <= u32::from(u16::MAX));
+        let at = imported.pages[0].graph.nodes[0].at().expect("scanned ink box");
+        // PDF y=500..900 on a 10000pt tall page is board y = (10000 - 900) * 9 .. (10000 - 500) * 9 = 81900..85500.
+        assert!((at[1] - 81_900.0).abs() < 1500.0, "tall page scanned ink box y drifted: {at:?}");
     }
 }
