@@ -2031,3 +2031,4 @@ about-model-license-link = Licença do modelo e termos comerciais
 reader-fig = Fig.
 reader-tab = Tab.
 reader-eq = Eq.
+ipad-present = Apresentar

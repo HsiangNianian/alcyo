@@ -1819,3 +1819,4 @@ about-model-license-link = 모델 라이선스 및 상업적 이용 안내
 reader-fig = 그림
 reader-tab = 표
 reader-eq = 수식
+ipad-present = 발표

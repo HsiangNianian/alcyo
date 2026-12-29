@@ -1821,3 +1821,4 @@ about-model-license-link = 模型协议及商用说明
 reader-fig = 图
 reader-tab = 表
 reader-eq = 公式
+ipad-present = 演示

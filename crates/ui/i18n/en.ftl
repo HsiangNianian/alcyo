@@ -2016,3 +2016,4 @@ about-model-license-link = Model License & Commercial Terms
 reader-fig = Fig
 reader-tab = Tab
 reader-eq = Eq
+ipad-present = Present

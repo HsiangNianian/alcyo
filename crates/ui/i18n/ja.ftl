@@ -1819,3 +1819,4 @@ about-model-license-link = モデルライセンスと商用利用条件
 reader-fig = 図
 reader-tab = 表
 reader-eq = 式
+ipad-present = プレゼン
