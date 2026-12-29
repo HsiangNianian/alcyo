@@ -860,7 +860,7 @@ impl Workbench {
         if in_studio {
             let (rail_left, rail_right) = if self.reader.annotate_open { self.rail_room(&f) } else { (0.0, 0.0) };
             let (panel_left, panel_right, _panel_bottom) = self.ipad_panel_room(&f);
-            let drawer_left = if self.reader.drawer_open { READER_DRAWER_W } else { 0.0 };
+            let drawer_left = if self.reader.drawer_open { IPAD_READER_DRAWER_W } else { 0.0 };
             return [
                 drawer_left.max(rail_left).max(panel_left),
                 f.top() + STUDIO_TOPBAR_H,
@@ -873,7 +873,7 @@ impl Workbench {
                 // The rail, along a side, and the panel beside the board take their room from it.
                 let (rail_left, rail_right) = self.rail_room(&f);
                 let (panel_left, panel_right, panel_bottom) = self.ipad_panel_room(&f);
-                let drawer_left = if self.reader.drawer_open && self.reader_doc_context().is_some() { f.margin + READER_DRAWER_W } else { 0.0 };
+                let drawer_left = if self.reader.drawer_open && self.reader_doc_context().is_some() { f.margin + IPAD_READER_DRAWER_W } else { 0.0 };
                 let dock_h = if f.mode == Mode::Upright { 64.0 } else { DOCK_H };
                 [
                     f.margin.max(rail_left).max(panel_left).max(drawer_left) + BOARD_MARGIN,

@@ -14,10 +14,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::LazyLock;
 
-/// A page's width on the board. The picture has twice that, to stay clear when zoomed.
+/// A page's width on the board. The picture is rendered high-resolution so zoomed-in PDFs stay sharp.
 const WIDTH: f64 = 900.0;
-const PICTURE_WIDTH: i32 = 1800;
-const JPEG_QUALITY: u8 = 82;
+#[cfg(target_os = "ios")]
+const PICTURE_WIDTH: i32 = 2800;
+#[cfg(not(target_os = "ios"))]
+const PICTURE_WIDTH: i32 = 3600;
+const JPEG_QUALITY: u8 = 88;
 const HYPHEN_AT_LINE_END: char = '\u{2}';
 /// The most boards made from one file, as each keeps a picture.
 pub const MAX_PAGES: usize = 40;
@@ -455,8 +458,9 @@ mod tests {
     }
 
     fn dark_inside(picture: &image::DynamicImage, area: [f64; 4]) -> u32 {
-        // The picture has twice the board's pixels.
-        let [x, y, w, h] = area.map(|v| (v * 2.0).max(0.0) as u32);
+        // Picture pixels scale from board coordinates (WIDTH) to PICTURE_WIDTH.
+        let scale = picture.width() as f64 / WIDTH;
+        let [x, y, w, h] = area.map(|v| (v * scale).max(0.0) as u32);
         let mut dark = 0;
         for py in y..(y + h).min(picture.height()) {
             for px in x..(x + w).min(picture.width()) {
@@ -528,7 +532,7 @@ mod tests {
         assert_eq!(imported.pages[1].graph.underlay(), Some((900.0, 1200.0)));
         assert!(!imported.paper);
         assert_eq!(&imported.pages[0].jpeg[..2], &[0xff, 0xd8]);
-        assert_eq!(image::load_from_memory(&imported.pages[0].jpeg).unwrap().width(), 1800);
+        assert_eq!(image::load_from_memory(&imported.pages[0].jpeg).unwrap().width(), PICTURE_WIDTH as u32);
     }
 
     #[test]

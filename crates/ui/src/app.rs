@@ -152,6 +152,7 @@ const REMOTE_PRESETS: &[alcyo_agent::remote::Preset] = alcyo_agent::remote::PRES
 /// The tool bar that floats over the board's lower edge: its height, and how far from the edge it floats.
 const TOOLS_H: f32 = 44.0;
 const READER_DRAWER_W: f32 = 308.0;
+pub(super) const IPAD_READER_DRAWER_W: f32 = 304.0;
 const TOOLS_GAP: f32 = 16.0;
 /// The title bar's height, where the system does not put its own buttons in it.
 const BAR_H: f32 = 40.0;
@@ -1910,13 +1911,13 @@ impl Ink {
     }
 
     /// Move the view by a touch's travel, `d` in screen points, from the view `from`.
-    fn pan_from(&mut self, from: View, d: Point<Pixels>) {
+    fn pan_from(&mut self, from: View, d: Point<Pixels>) -> f32 {
         self.view = Some(View { x: from.x - f32::from(d.x) / from.k, y: from.y - f32::from(d.y) / from.k, k: from.k });
         self.reading = true;
         self.glide = None;
         self.touched = Instant::now();
         self.touch_zoom_hud();
-        self.clamp_if_studio();
+        self.clamp_if_studio()
     }
 
     /// A thrown board coasts on, slowing as a list in iPadOS does. True while it still moves.
@@ -8353,6 +8354,21 @@ impl Workbench {
         true
     }
 
+    /// Flip to the adjacent document page via horizontal finger swipe, landing cleanly at the top edge.
+    fn reader_flip_by_swipe(&mut self, dir: i32, cx: &mut Context<Self>) -> bool {
+        let Some((_, _, pages, pos)) = self.reader_doc_context() else { return false };
+        let target = if dir > 0 {
+            pages.get(pos + 1).copied()
+        } else if dir < 0 && pos > 0 {
+            pages.get(pos - 1).copied()
+        } else {
+            None
+        };
+        let Some(nb) = target else { return false };
+        self.reader_jump_to(nb, None, false, cx);
+        true
+    }
+
     /// Cycle Paper Studio page tint and persist it across launches.
     fn reader_cycle_tint(&mut self, cx: &mut Context<Self>) {
         self.reader.tint = self.reader.tint.next();
@@ -8856,6 +8872,7 @@ impl Workbench {
     /// Shared floating Paper Studio `/` search and `:` page-goto command bar (Desktop + iPad).
     pub(super) fn reader_cmd_bar(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let cmd = self.reader.cmd?;
+        let ipad = crate::platform::ipad_layout();
         let hit_label = if self.reader.query.is_empty() {
             None
         } else if self.reader.hits.is_empty() {
@@ -8863,6 +8880,72 @@ impl Workbench {
         } else {
             Some(format!("{}/{}", self.reader.active_hit + 1, self.reader.hits.len()))
         };
+        if ipad {
+            let p = pal();
+            let glyph = if cmd == crate::reader::CmdMode::Search { "ipad/search" } else { "ipad/sidebar" };
+            let step_btn = |id: &'static str, sym: &'static str| {
+                div()
+                    .id(id)
+                    .flex_none()
+                    .cursor_pointer()
+                    .size(px(32.))
+                    .rounded(px(8.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(16.))
+                    .text_color(rgb(p.text))
+                    .hover(|d| d.bg(rgb(p.hover)))
+                    .active(|d| d.opacity(0.65))
+                    .child(sym)
+            };
+            return Some(
+                div()
+                    .id("reader-cmd-bar")
+                    .occlude()
+                    .h(px(44.))
+                    .w(px(500.))
+                    .max_w(gpui_kit::relative(0.92))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .bg(rgb(p.surface))
+                    .border_1()
+                    .border_color(rgb(p.line))
+                    .rounded(px(14.))
+                    .shadow(theme::shadow(theme::Lift::Float))
+                    .child(div().flex_none().text_color(rgb(p.accent)).child(icon(glyph).size(px(17.))))
+                    .child(div().flex_1().min_w_0().text_size(px(15.)).child(crate::scribble::field(&self.reader_input, Input::new(&self.reader_input).appearance(false))))
+                    .when_some(hit_label, |d, lbl| d.child(div().flex_none().font_family(theme::MONO).text_meta().text_color(rgb(p.muted)).whitespace_nowrap().child(lbl)))
+                    .when(cmd == crate::reader::CmdMode::Search && !self.reader.hits.is_empty(), |d| {
+                        d.child(step_btn("reader-hit-prev", "‹").on_click(cx.listener(|this, _, _, cx| this.reader_step_search(-1, cx))))
+                            .child(step_btn("reader-hit-next", "›").on_click(cx.listener(|this, _, _, cx| this.reader_step_search(1, cx))))
+                    })
+                    .child(
+                        div()
+                            .id("reader-cmd-close")
+                            .flex_none()
+                            .cursor_pointer()
+                            .h(px(30.))
+                            .px(px(12.))
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(rgb(p.strong))
+                            .text_color(rgb(p.on_strong))
+                            .text_size(px(13.))
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .whitespace_nowrap()
+                            .hover(|d| d.opacity(0.85))
+                            .active(|d| d.opacity(0.7))
+                            .child(t("done"))
+                            .on_click(cx.listener(|this, _, window, cx| this.reader_close_cmd(window, cx))),
+                    )
+                    .into_any_element(),
+            );
+        }
         let pill_btn = |id: &'static str, label: String, on: bool| {
             div()
                 .id(id)
@@ -9402,27 +9485,37 @@ impl Workbench {
         let boards = self.live.boards();
         let tab = self.reader.drawer_tab;
         let editable = self.editable();
+        let ipad = crate::platform::ipad_layout();
+        let drawer_w = if ipad { IPAD_READER_DRAWER_W } else { READER_DRAWER_W };
         let tab_btn = |id: &'static str, label: &'static str, target: crate::reader::DrawerTab| {
             let on = tab == target;
             div()
                 .id(id)
-                .flex_1()
-                .min_w_0()
-                .h(px(30.))
-                .px(px(4.))
+                .flex_none()
+                .h(px(if ipad { 32. } else { 30. }))
+                .px(px(if ipad { 10. } else { 7. }))
                 .flex()
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .text_small()
-                .overflow_hidden()
                 .whitespace_nowrap()
-                .text_ellipsis()
                 .map(|d| {
-                    if on {
-                        d.text_color(rgb(pal().text)).font_weight(gpui_kit::FontWeight::SEMIBOLD).border_b_2().border_color(rgb(pal().accent))
+                    if ipad {
+                        d.rounded(px(8.)).text_size(px(13.)).map(|d| {
+                            if on {
+                                d.bg(rgb(pal().strong)).text_color(rgb(pal().on_strong)).font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            } else {
+                                d.text_color(rgb(pal().muted)).hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                            }
+                        })
                     } else {
-                        d.text_color(rgb(pal().muted)).hover(|d| d.text_color(rgb(pal().text)))
+                        d.text_small().map(|d| {
+                            if on {
+                                d.text_color(rgb(pal().text)).font_weight(gpui_kit::FontWeight::SEMIBOLD).border_b_2().border_color(rgb(pal().accent))
+                            } else {
+                                d.text_color(rgb(pal().muted)).hover(|d| d.text_color(rgb(pal().text)))
+                            }
+                        })
                     }
                 })
                 .child(label)
@@ -9521,9 +9614,9 @@ impl Workbench {
                                 .items_center()
                                 .gap(px(4.))
                                 .child(filter_pill("reader-vfilter-all", t("reader-filter-all").to_string(), None))
-                                .child(filter_pill("reader-vfilter-fig", format!("Fig ({n_fig})"), Some(crate::reader::VisualKind::Figure)))
-                                .child(filter_pill("reader-vfilter-tab", format!("Tab ({n_tab})"), Some(crate::reader::VisualKind::Table)))
-                                .child(filter_pill("reader-vfilter-eq", format!("Eq ({n_eq})"), Some(crate::reader::VisualKind::Equation)))
+                                .child(filter_pill("reader-vfilter-fig", format!("{} ({n_fig})", t("reader-fig")), Some(crate::reader::VisualKind::Figure)))
+                                .child(filter_pill("reader-vfilter-tab", format!("{} ({n_tab})", t("reader-tab")), Some(crate::reader::VisualKind::Table)))
+                                .child(filter_pill("reader-vfilter-eq", format!("{} ({n_eq})", t("reader-eq")), Some(crate::reader::VisualKind::Equation)))
                                 .when(editable && !page_unpinned.is_empty(), |d| {
                                     let count = page_unpinned.len();
                                     let batch = page_unpinned.clone();
@@ -9557,21 +9650,27 @@ impl Workbench {
                         .children(items.into_iter().enumerate().map(|(i, item)| {
                             let dest = item.board_idx;
                             let rect = item.rect;
-                            let badge = item.kind.badge();
+                            let badge = match item.kind {
+                                crate::reader::VisualKind::Figure => t("reader-fig"),
+                                crate::reader::VisualKind::Table => t("reader-tab"),
+                                crate::reader::VisualKind::Equation => t("reader-eq"),
+                            };
+                            let display_label = crate::reader::localize_visual_label(&item.label, t("reader-fig"), t("reader-tab"), t("reader-eq"), crate::i18n::chinese());
                             let page_lbl = format!("p.{}", item.doc_page + 1);
                             let on_cur = item.doc_page == pos;
                             let existing_clip = boards.get(item.board_idx).and_then(|g| crate::reader::find_pinned_clip(g, rect));
                             div()
                                 .id(("reader-visual", i))
                                 .cursor_pointer()
+                                .min_h(px(if ipad { 48. } else { 0. }))
                                 .flex()
                                 .items_center()
                                 .justify_between()
                                 .gap(px(6.))
+                                .when(ipad, |d| d.mx(px(8.)).my(px(2.)).rounded(px(10.)))
                                 .px(px(10.))
-                                .py(px(6.))
-                                .border_b_1()
-                                .border_color(rgb(pal().line))
+                                .py(px(if ipad { 8. } else { 6. }))
+                                .when(!ipad, |d| d.border_b_1().border_color(rgb(pal().line)))
                                 .text_meta()
                                 .map(|d| {
                                     if on_cur {
@@ -9595,7 +9694,7 @@ impl Workbench {
                                                 .child(div().px(px(4.)).rounded(px(2.)).bg(rgb(pal().paper)).font_family(theme::MONO).text_color(rgb(pal().accent)).child(badge))
                                                 .child(div().font_family(theme::MONO).text_color(rgb(pal().faint)).child(page_lbl)),
                                         )
-                                        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(item.label)),
+                                        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(display_label)),
                                 )
                                 .when(editable, |d| {
                                     let is_pinned = existing_clip.is_some();
@@ -9708,17 +9807,28 @@ impl Workbench {
                             let page_lbl = format!("p.{page_num}");
                             let on_cur = item.doc_page == pos;
                             let discuss_excerpt = item.text.clone();
+                            let study_badge = match kind {
+                                crate::reader::StudyKind::Mark => item
+                                    .badge
+                                    .split(", ")
+                                    .map(crate::i18n::mark_name)
+                                    .collect::<Vec<_>>()
+                                    .join(", "),
+                                crate::reader::StudyKind::Clip => t("reader-study-clips").to_string(),
+                                crate::reader::StudyKind::Note => t("reader-study-notes").to_string(),
+                            };
                             div()
                                 .id(("reader-study-item", i))
                                 .cursor_pointer()
+                                .min_h(px(if ipad { 48. } else { 0. }))
                                 .flex()
                                 .items_center()
                                 .justify_between()
                                 .gap(px(6.))
+                                .when(ipad, |d| d.mx(px(8.)).my(px(2.)).rounded(px(10.)))
                                 .px(px(10.))
-                                .py(px(6.))
-                                .border_b_1()
-                                .border_color(rgb(pal().line))
+                                .py(px(if ipad { 8. } else { 6. }))
+                                .when(!ipad, |d| d.border_b_1().border_color(rgb(pal().line)))
                                 .text_meta()
                                 .map(|d| {
                                     if on_cur {
@@ -9739,7 +9849,7 @@ impl Workbench {
                                                 .flex()
                                                 .items_center()
                                                 .gap(px(6.))
-                                                .child(div().px(px(4.)).rounded(px(2.)).bg(rgb(pal().paper)).font_family(theme::MONO).text_color(rgb(pal().accent)).child(item.badge))
+                                                .child(div().px(px(4.)).rounded(px(2.)).bg(rgb(pal().paper)).font_family(theme::MONO).text_color(rgb(pal().accent)).child(study_badge))
                                                 .child(div().font_family(theme::MONO).text_color(rgb(pal().faint)).child(page_lbl)),
                                         )
                                         .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(item.text)),
@@ -10083,7 +10193,7 @@ impl Workbench {
             div()
                 .id("reader-drawer")
                 .occlude()
-                .w(px(READER_DRAWER_W))
+                .w(px(drawer_w))
                 .h_full()
                 .flex()
                 .flex_col()
@@ -10093,8 +10203,12 @@ impl Workbench {
                 .shadow(theme::shadow(theme::Lift::Float))
                 .child(
                     div()
+                        .id("reader-drawer-tabs")
+                        .flex_none()
+                        .overflow_x_scroll()
                         .flex()
                         .items_center()
+                        .when(ipad, |d| d.px(px(8.)).py(px(6.)).gap(px(4.)))
                         .border_b_1()
                         .border_color(rgb(pal().line))
                         .child(tab_btn("reader-tab-outline", t("reader-outline"), crate::reader::DrawerTab::Outline))
@@ -10116,13 +10230,13 @@ impl Workbench {
                     div()
                         .flex_none()
                         .px(px(10.))
-                        .py(px(6.))
+                        .py(px(if ipad { 10. } else { 6. }))
                         .border_t_1()
                         .border_color(rgb(pal().line))
                         .flex()
                         .items_center()
-                        .justify_end()
-                        .gap(px(6.))
+                        .when(!ipad, |d| d.justify_end())
+                        .gap(px(if ipad { 8. } else { 6. }))
                         .when(editable, |d| {
                             let synth_doc = doc_name.clone();
                             let synth_pages = pages.clone();
@@ -10130,13 +10244,17 @@ impl Workbench {
                                 div()
                                     .id("reader-send-to-board")
                                     .cursor_pointer()
-                                    .px(px(8.))
-                                    .py(px(3.))
-                                    .rounded(px(3.))
+                                    .map(|d| {
+                                        if ipad {
+                                            d.flex_1().h(px(36.)).px(px(14.)).rounded_full().flex().items_center().justify_center().text_size(px(13.)).font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                        } else {
+                                            d.px(px(8.)).py(px(3.)).rounded(px(3.)).text_meta()
+                                        }
+                                    })
                                     .bg(rgb(pal().strong))
-                                    .text_meta()
                                     .text_color(rgb(pal().on_strong))
-                                    .hover(|d| d.opacity(0.9))
+                                    .whitespace_nowrap()
+                                    .hover(|d| d.opacity(0.88))
                                     .child(t("reader-send-to-board"))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         let notes = this.reader_page_notes();
@@ -10160,14 +10278,18 @@ impl Workbench {
                             div()
                                 .id("reader-copy-digest")
                                 .cursor_pointer()
-                                .px(px(8.))
-                                .py(px(3.))
-                                .rounded(px(3.))
+                                .map(|d| {
+                                    if ipad {
+                                        d.flex_1().h(px(36.)).px(px(14.)).rounded_full().flex().items_center().justify_center().text_size(px(13.)).font_weight(gpui_kit::FontWeight::MEDIUM)
+                                    } else {
+                                        d.px(px(8.)).py(px(3.)).rounded(px(3.)).text_meta()
+                                    }
+                                })
                                 .bg(rgb(pal().paper))
                                 .border_1()
                                 .border_color(rgb(pal().line))
-                                .text_meta()
                                 .text_color(rgb(pal().text))
+                                .whitespace_nowrap()
                                 .hover(|d| d.bg(rgb(pal().hover)))
                                 .child(t("reader-copy-digest"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
@@ -15711,13 +15833,21 @@ impl Workbench {
                 window.focus(&this.focus, cx);
                 let mut b = press.borrow_mut();
                 b.fling = None;
+                // Give Paper Studio margin resize handles priority before pen/lasso so Pencil & mouse never ink over them.
+                let at = b.on_board(e.position);
+                if let Some(sheet) = b.studio_sheet() {
+                    let tol = if on_ipad { 28.0 } else { 14.0 };
+                    if let Some(edge) = crate::reader::hit_margin_edge_with_tol(at[0], at[1], &sheet, b.shown().k, tol) {
+                        b.margin_drag = Some(edge);
+                        return;
+                    }
+                }
                 // On the iPad only the Pencil draws with the tool in hand, unless fingers may mark too; with the
                 // Hand, neither does.
                 if draws() && b.tool_down(e.position) {
                     return;
                 }
                 // A press on a clip card takes hold of the card rather than the board.
-                let at = b.on_board(e.position);
                 let card = b.clips.iter().find(|(r, _)| f64::from(at[0]) >= r.x && f64::from(at[0]) <= r.x + r.w && f64::from(at[1]) >= r.y && f64::from(at[1]) <= r.y + r.h).map(|(r, _)| r.id.clone());
                 // In Paper Studio, double-tap/double-click on the sheet toggles cleanly between FitWidth and FitPage.
                 if e.click_count >= 2 && card.is_none() && b.studio_sheet().is_some() {
@@ -15780,10 +15910,6 @@ impl Workbench {
                             this.reader_jump_to(nb, None, false, cx);
                             return;
                         }
-                    }
-                    if let Some(edge) = crate::reader::hit_margin_edge(at[0], at[1], &sheet, b.shown().k) {
-                        b.margin_drag = Some(edge);
-                        return;
                     }
                 }
                 let view = b.shown();
@@ -15922,6 +16048,16 @@ impl Workbench {
                                     if crate::platform::touch_is_pencil() && crate::scribble::claims(e.start_position, window) {
                                         return;
                                     }
+                                    // Margin resize handles take priority over both finger pan and Apple Pencil ink.
+                                    if let Some(sheet) = b.studio_sheet() {
+                                        let at = b.on_board(e.start_position);
+                                        if let Some(edge) = crate::reader::hit_margin_edge_with_tol(at[0], at[1], &sheet, b.shown().k, 28.0) {
+                                            b.margin_drag = Some(edge);
+                                            window.prevent_default();
+                                            window.refresh();
+                                            return;
+                                        }
+                                    }
                                     // A finger pans unless fingers may mark; the Pencil draws the tool in hand, and
                                     // with the Hand both move the board.
                                     if draws() && b.tool_down(e.start_position) {
@@ -15939,6 +16075,19 @@ impl Workbench {
                                 }
                                 gpui_kit::TouchPhase::Moved => {
                                     let mut b = touch_ink.borrow_mut();
+                                    if let Some(edge) = b.margin_drag {
+                                        if let Some(sheet) = b.studio_sheet() {
+                                            let at = b.on_board(e.position);
+                                            let ratio = crate::reader::dragged_margin_ratio(edge, at[0], &sheet);
+                                            match edge {
+                                                crate::reader::MarginEdge::Left => b.paper_margins.left = ratio,
+                                                crate::reader::MarginEdge::Right => b.paper_margins.right = ratio,
+                                            }
+                                            b.clamp_if_studio();
+                                            window.refresh();
+                                        }
+                                        return;
+                                    }
                                     if let Some(pan) = b.touch_pan.as_mut() {
                                         let d = e.position - pan.from;
                                         pan.moved |= f32::from(d.x).hypot(f32::from(d.y)) > TAP_SLOP;
@@ -15948,7 +16097,15 @@ impl Workbench {
                                         }
                                         let (moved, from) = (pan.moved, pan.view);
                                         if moved {
-                                            b.pan_from(from, d);
+                                            let overscroll = b.pan_from(from, d);
+                                            if overscroll != 0.0 {
+                                                drop(b);
+                                                let _ = touch_this.update(cx, |this, cx| {
+                                                    if let Some(dir) = this.reader.overscroll.push(overscroll, Instant::now()) {
+                                                        this.reader_flip_by_overscroll(dir, cx);
+                                                    }
+                                                });
+                                            }
                                             window.refresh();
                                         }
                                         return;
@@ -15961,21 +16118,63 @@ impl Workbench {
                                     }
                                 }
                                 gpui_kit::TouchPhase::Ended => {
+                                    let finished_margin = {
+                                        let mut b = touch_ink.borrow_mut();
+                                        b.margin_drag.take().map(|_| b.paper_margins)
+                                    };
+                                    if let Some(m) = finished_margin {
+                                        let _ = touch_this.update(cx, |this, cx| this.set_paper_margins(m.left, m.right, cx));
+                                        window.refresh();
+                                        return;
+                                    }
                                     let pan = touch_ink.borrow_mut().touch_pan.take();
                                     match pan {
                                         Some(pan) if pan.moved => {
-                                            // Let go moving: the board is thrown on, unless the touch had stopped first.
                                             let (first, last) = (pan.trail.front().copied(), pan.trail.back().copied());
+                                            let (mut vx, mut vy) = (0.0_f32, 0.0_f32);
                                             if let (Some((t0, p0)), Some((t1, p1))) = (first, last) {
                                                 let dt = (t1 - t0).as_secs_f32();
                                                 if dt > 0.005 && t1.elapsed() < Duration::from_millis(60) {
-                                                    let v = [f32::from(p1.x - p0.x) / dt, f32::from(p1.y - p0.y) / dt];
-                                                    let speed = v[0].hypot(v[1]).min(6000.0);
-                                                    if speed > 150.0 {
-                                                        let k = speed / v[0].hypot(v[1]);
-                                                        touch_ink.borrow_mut().fling = Some(([v[0] * k, v[1] * k], Instant::now()));
-                                                    }
+                                                    vx = f32::from(p1.x - p0.x) / dt;
+                                                    vy = f32::from(p1.y - p0.y) / dt;
                                                 }
+                                            }
+                                            let swipe_dir = {
+                                                let b = touch_ink.borrow();
+                                                b.studio_sheet().and_then(|sheet| {
+                                                    let size = (f32::from(b.canvas.size.width), f32::from(b.canvas.size.height));
+                                                    let probe_left = crate::reader::clamp_fixed_view(
+                                                        crate::reader::ReaderView { k: pan.view.k, x: pan.view.x - 10_000.0, y: pan.view.y },
+                                                        size,
+                                                        b.insets,
+                                                        b.clear_of,
+                                                        &sheet,
+                                                    );
+                                                    let probe_right = crate::reader::clamp_fixed_view(
+                                                        crate::reader::ReaderView { k: pan.view.k, x: pan.view.x + 10_000.0, y: pan.view.y },
+                                                        size,
+                                                        b.insets,
+                                                        b.clear_of,
+                                                        &sheet,
+                                                    );
+                                                    let at_left_edge = (pan.view.x - probe_left.x) * pan.view.k <= 16.0;
+                                                    let at_right_edge = (probe_right.x - pan.view.x) * pan.view.k <= 16.0;
+                                                    let dx = f32::from(e.position.x - pan.from.x);
+                                                    let dy = f32::from(e.position.y - pan.from.y);
+                                                    crate::reader::swipe_page_dir(dx, dy, vx, vy, at_left_edge, at_right_edge)
+                                                })
+                                            };
+                                            if let Some(dir) = swipe_dir {
+                                                touch_ink.borrow_mut().fling = None;
+                                                let _ = touch_this.update(cx, |this, cx| this.reader_flip_by_swipe(dir, cx));
+                                                window.refresh();
+                                                return;
+                                            }
+                                            // Let go moving: the board is thrown on, unless the touch had stopped first.
+                                            let speed = vx.hypot(vy).min(6000.0);
+                                            if speed > 150.0 {
+                                                let k = speed / vx.hypot(vy);
+                                                touch_ink.borrow_mut().fling = Some(([vx * k, vy * k], Instant::now()));
                                             }
                                             window.refresh();
                                         }
@@ -16008,6 +16207,7 @@ impl Workbench {
                                 gpui_kit::TouchPhase::Cancelled => {
                                     let mut b = touch_ink.borrow_mut();
                                     b.touch_pan = None;
+                                    b.margin_drag = None;
                                     let line = b.scribble.clone().filter(|_| b.mark_tool == ERASER);
                                     b.drop_stroke();
                                     drop(b);

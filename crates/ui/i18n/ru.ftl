@@ -2072,3 +2072,7 @@ about-sec-software = ПО с открытым исходным кодом
 about-sec-fonts = Шрифты и данные штрихов
 about-sensevoice-author = Команда FunAudioLLM / FunASR, Alibaba Group
 about-model-license-link = Лицензия модели и коммерческие условия
+
+reader-fig = Рис.
+reader-tab = Табл.
+reader-eq = Ур.

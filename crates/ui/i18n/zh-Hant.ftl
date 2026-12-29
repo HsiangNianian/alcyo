@@ -1819,3 +1819,7 @@ about-sec-software = 開源軟體與執行庫
 about-sec-fonts = 字體與筆跡資料
 about-sensevoice-author = 阿里巴巴集團 FunAudioLLM / FunASR 團隊
 about-model-license-link = 模型協議與商用說明
+
+reader-fig = 圖
+reader-tab = 表
+reader-eq = 公式
