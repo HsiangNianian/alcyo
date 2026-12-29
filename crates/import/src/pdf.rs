@@ -477,6 +477,9 @@ pub fn read_text(bytes: &[u8]) -> Result<Vec<PageText>> {
         let page = document.page(i)?;
         let (display_list, _, _, spans) = interpret_page_for_import(&document, &page, i, &mut colors, None, true)?;
         let rect = display_list.page_rect;
+        if !rect.width().is_finite() || !rect.height().is_finite() || rect.width() <= 0.0 || rect.height() <= 0.0 {
+            bail!("Page {} has invalid dimensions", i + 1);
+        }
         let scale = WIDTH / rect.width();
         let pieces = spans_to_pieces(&spans, rect, scale);
         out.push(PageText { w: WIDTH, h: rect.height() * scale, pieces });
@@ -728,6 +731,13 @@ pub fn import_pdf(bytes: &[u8], english: bool, cancel: &AtomicBool, progress: &m
                     in_flight += 1;
                 }
                 if in_flight == 0 {
+                    // Drain any error reported by workers that exited before receiving a job.
+                    while let Ok(res) = res_rx.try_recv() {
+                        if let Err(e) = res {
+                            first_err = Some(e);
+                            break;
+                        }
+                    }
                     break;
                 }
                 match res_rx.recv() {
