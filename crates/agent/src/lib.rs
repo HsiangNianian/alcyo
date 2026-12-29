@@ -291,6 +291,12 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
     let mut emitted_edges: std::collections::HashSet<(String, String, Option<String>)> = std::collections::HashSet::new();
     let mut emitted_attached: std::collections::HashSet<(std::mem::Discriminant<Kind>, Option<String>, String)> = std::collections::HashSet::new();
     let mut emitted_marks: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+    let mut emitted_said: std::collections::HashSet<(String, String, String)> = std::collections::HashSet::new();
+    let mut emitted_quoted_marks: std::collections::HashSet<(String, String, String, bool)> = std::collections::HashSet::new();
+    let mut emitted_icons: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+    let mut emitted_renames: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+    let mut emitted_edge_deletes: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
+    let mut emitted_node_deletes: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut emitted_aliases: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
     let mut created_in_turn: std::collections::HashSet<String> = std::collections::HashSet::new();
     for line in trimmed.lines() {
@@ -373,22 +379,45 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
                     (Some(fid), Some(tid)) => {
                         !graph.edges.iter().any(|e| e.from == fid && e.to == tid)
                             || emitted_edge_pairs.contains(&(fid.to_string(), tid.to_string()))
+                            || !emitted_edge_deletes.insert((fid.to_string(), tid.to_string()))
                     }
                     _ => true,
                 },
-                Op::R(target, new_name) => resolve(target).is_some_and(|tid| {
+                Op::R(target, new_name) => {
                     let key = board_norm_key(new_name);
-                    graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| board_norm_key(&n.label) == key)
-                }),
+                    let phantom = resolve(target).is_none()
+                        && match target {
+                            Ref::Name(n) => !created_in_turn.contains(&board_norm_key(n)),
+                            Ref::Id(_) => true,
+                        };
+                    let same_label = resolve(target).is_some_and(|tid| {
+                        graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| board_norm_key(&n.label) == key)
+                    });
+                    key.is_empty() || phantom || same_label || !emitted_renames.insert((parent_norm_key(target), key))
+                }
                 Op::M(target, mark, None) => {
                     let on_board = resolve(target).is_some_and(|tid| {
                         graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| n.marks.iter().any(|m| m == mark))
                     });
                     on_board || !emitted_marks.insert((parent_norm_key(target), mark.clone()))
                 }
-                Op::I(target, icon) => resolve(target).is_some_and(|tid| {
-                    graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| n.icon.as_deref() == Some(icon.as_str()))
-                }),
+                Op::M(target, mark, Some((quote, sentence))) => {
+                    !emitted_quoted_marks.insert((parent_norm_key(target), mark.clone(), board_norm_key(quote), *sentence))
+                }
+                Op::Said(target, mark, note) => {
+                    let tk = parent_norm_key(target);
+                    let dup = !emitted_said.insert((tk.clone(), mark.clone(), board_norm_key(note)));
+                    if !dup {
+                        emitted_marks.insert((tk, mark.clone()));
+                    }
+                    dup
+                }
+                Op::I(target, icon) => {
+                    let on_board = resolve(target).is_some_and(|tid| {
+                        graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| n.icon.as_deref() == Some(icon.as_str()))
+                    });
+                    on_board || !emitted_icons.insert((parent_norm_key(target), icon.clone()))
+                }
                 Op::E(from, to, label) => {
                     let self_loop = match (resolve(from), resolve(to)) {
                         (Some(fid), Some(tid)) => fid == tid,
@@ -420,11 +449,12 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
                     on_board || !emitted_aliases.insert((parent_norm_key(target), key))
                 }
                 Op::D(target) => {
-                    resolve(target).is_none()
+                    let phantom = resolve(target).is_none()
                         && match target {
                             Ref::Name(n) => !created_in_turn.contains(&board_norm_key(n)),
                             Ref::Id(_) => true,
-                        }
+                        };
+                    phantom || !emitted_node_deletes.insert(parent_norm_key(target))
                 }
                 _ => false,
             };
@@ -4643,6 +4673,42 @@ mod tests {
         assert_eq!(
             prune_already_on_board(&ops, &g),
             "N 「Auth Service」\nT 「API Gateway」\nQ n2 「谁负责？」\nF n2 「x = 1」\nM n2 星标\nM n2 圈出 注 「关键」\nA n2 「上线」"
+        );
+    }
+
+    #[test]
+    fn prune_already_on_board_v16_icons_renames_deletes_and_said_marks() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("N 「API」\nN 「Backend」\nE n1 -> n2"));
+
+        let ops = [
+            // Intra-turn duplicate Op::I across Ref::Id and Ref::Name.
+            "I n1 服务器",
+            "I 「API」 服务器",
+            // Phantom Op::R (missing ID / uncreated name), punctuation-only Op::R, valid Op::R on created-in-turn node, and duplicate Op::R across Ref::Id and Ref::Name.
+            "R n99 「Ghost」",
+            "R 「Missing」 「Ghost」",
+            "R n1 「。」",
+            "N 「Cache」",
+            "R 「Cache」 「Redis」",
+            "R n1 「Gateway」",
+            "R 「API」 「gateway.」",
+            // Intra-turn duplicate Op::X and Op::D across Ref::Id and Ref::Name.
+            "X n1 -> n2",
+            "X 「API」 -> 「Backend」",
+            "D n2",
+            "D 「Backend」",
+            // Duplicate Op::Said across Ref::Id and Ref::Name, bare Op::M suppressed after Op::Said, and duplicate quoted Op::M.
+            "M n1 圈出 注 「关键」",
+            "M 「API」 圈出 注 「关键。」",
+            "M n1 圈出",
+            "M 「API」 星标 「核心」",
+            "M n1 星标 「核心」",
+        ]
+        .join("\n");
+        assert_eq!(
+            prune_already_on_board(&ops, &g),
+            "I n1 服务器\nN 「Cache」\nR 「Cache」 「Redis」\nR n1 「Gateway」\nX n1 -> n2\nD n2\nM n1 圈出 注 「关键」\nM 「API」 星标 「核心」"
         );
     }
 
