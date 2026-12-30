@@ -441,12 +441,18 @@ pub(crate) fn eraser_toggled(now: Option<Tool>, before: Option<Tool>, last_ink: 
     }
 }
 
-/// An ink tool's own colour (as the board keeps it: the light theme's), width and opacity.
+fn default_true() -> bool {
+    true
+}
+
+/// An ink tool's own colour (as the board keeps it: the light theme's), width, opacity and pressure/taper dynamics.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct InkSetting {
     pub color: u32,
     pub width: f32,
     pub opacity: f32,
+    #[serde(default = "default_true")]
+    pub pressure: bool,
 }
 
 /// The four quick colours, as the board keeps them: black (white in the dark), red, blue and yellow.
@@ -509,9 +515,9 @@ impl Default for Pens {
             minimised: false,
             tool: Tool::Pen,
             last_ink: Tool::Pen,
-            pen: InkSetting { color: QUICK[0], width: 2.5, opacity: 1.0 },
-            pencil: InkSetting { color: PENCIL_GREY, width: 2.5, opacity: 0.9 },
-            highlighter: InkSetting { color: QUICK[3], width: 18.0, opacity: 0.35 },
+            pen: InkSetting { color: QUICK[0], width: 2.5, opacity: 1.0, pressure: true },
+            pencil: InkSetting { color: PENCIL_GREY, width: 2.5, opacity: 0.9, pressure: true },
+            highlighter: InkSetting { color: QUICK[3], width: 18.0, opacity: 0.35, pressure: false },
             erase_part: false,
             eraser_width: 20.0,
             saved: vec![QUICK[0], QUICK[1], QUICK[2], QUICK[3], 0x2f_9e_44, 0xd6_33_6c],
@@ -910,7 +916,7 @@ mod tests {
         assert_eq!(Pens::from_value(&serde_json::Value::Null), Pens::default());
         let pens = Pens::from_value(&serde_json::json!({ "tool": "highlighter", "compact": true, "pen": { "color": 255, "width": 4.0, "opacity": 9.0 }, "rail": { "edge": "bottom", "cx": 0.5, "cy": 1.0 }, "dance": 1 }));
         assert_eq!(pens.tool, Tool::Highlighter);
-        assert_eq!(pens.pen, InkSetting { color: 255, width: 4.0, opacity: 1.0 });
+        assert_eq!(pens.pen, InkSetting { color: 255, width: 4.0, opacity: 1.0, pressure: true });
         assert_eq!(pens.rail.edge, Edge::Bottom);
         assert_eq!(pens.quick(), 2);
         assert_eq!(pens.pencil, Pens::default().pencil, "what it does not say stays the default");

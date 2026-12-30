@@ -794,7 +794,7 @@ impl Workbench {
                 .bg(field())
                 .text_size(px(15.5))
                 .child(div().flex_none().text_color(rgb(p.faint)).child(icon("ipad/search").size(px(18.))))
-                .child(div().flex_1().min_w_0().child(crate::scribble::field(&self.library_query, Input::new(&self.library_query).appearance(false).cleanable(true))))
+                .child(div().flex_1().min_w_0().h_full().child(crate::scribble::field_fill(&self.library_query, Input::new(&self.library_query).appearance(false).cleanable(true))))
                 .when(typed.is_empty() && !fit.two_rows, |d| {
                     d.child(div().flex_none().px(px(5.)).py(px(1.)).rounded(px(5.)).border_1().border_color(rgb(p.line)).font_family(theme::MONO).text_size(px(10.5)).text_color(rgb(p.faint)).child("⌘K"))
                 })
@@ -1479,7 +1479,7 @@ impl Workbench {
             who(&speakers, name, 20., true).text_size(px(10.)).when(i > 0, |d| d.ml(px(-5.))).shadow(vec![ring(rgb(p.chrome).into(), 2.)])
         }));
         let title: AnyElement = match (renaming, self.home.rename_input.as_ref()) {
-            (true, Some(input)) => div().h(px(20.)).text_size(px(15.)).child(crate::scribble::field(input, Input::new(input).appearance(false))).into_any_element(),
+            (true, Some(input)) => div().min_h(px(if crate::platform::ipad_layout() { 32. } else { 20. })).flex().items_center().text_size(px(15.)).child(crate::scribble::field(input, Input::new(input).appearance(false))).into_any_element(),
             _ => div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).overflow_hidden().whitespace_nowrap().text_ellipsis().child(e.title.clone()).into_any_element(),
         };
         let (open_id, press_id, menu_id) = (e.id.clone(), e.id.clone(), e.id.clone());

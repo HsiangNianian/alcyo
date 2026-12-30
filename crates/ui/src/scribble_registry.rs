@@ -50,11 +50,18 @@ impl Rect {
         let (x1, y1) = ((self.x + self.w).min(other.x + other.w), (self.y + self.h).min(other.y + other.h));
         Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
     }
+
+    pub fn intersects(&self, other: &Rect) -> bool {
+        !self.intersect(other).is_empty()
+    }
 }
 
 /// How far outside a field the Pencil may start and still write into it: Scribble takes writing that starts a
 /// little outside, as it does around a system text field.
-pub const PAD: f32 = 10.0;
+pub const PAD: f32 = 14.0;
+/// Around a field that already has focus, strokes that begin slightly further out still belong to it before
+/// UIKit calls `willBeginWriting`.
+pub const FOCUSED_PAD: f32 = 24.0;
 /// While the Pencil is writing into a field, how far around it the next strokes still belong to it: a word runs
 /// over a short field's edges, and the strokes that make it must not land on the board.
 pub const WRITING_PAD: f32 = 48.0;
@@ -162,7 +169,14 @@ impl<T> Registry<T> {
 
     /// How far around a field a stroke still goes to it.
     fn reach(&self, e: &Element<T>) -> Rect {
-        e.frame.inflate(if self.writing == Some(e.id) { WRITING_PAD } else { PAD })
+        let pad = if self.writing == Some(e.id) {
+            WRITING_PAD
+        } else if e.focused {
+            FOCUSED_PAD
+        } else {
+            PAD
+        };
+        e.frame.inflate(pad)
     }
 
     /// The field a stroke starting at `point` writes into, if any: the topmost one within reach that is not
@@ -175,11 +189,29 @@ impl<T> Registry<T> {
         near.into_iter().find(|e| visible(e, e.frame.clamp(point))).map(|e| e.id)
     }
 
-    /// The fields UIKit may write into when the Pencil is in `rect`, the area it is writing in. Only the field
-    /// at the area's center is offered, the same one `at` gives the board, so a stroke on the board beside a field
-    /// stays on the board rather than being taken for writing.
+    /// The fields UIKit may write into when the Pencil is in `rect`, the area it is writing in. Tries the center
+    /// first (matching `at`); if none claims the center, allows a field whose frame intersects `rect` (or a
+    /// focused/writing field whose reach intersects `rect`) so handwriting overlapping a pill's edge still lands
+    /// inside it while board strokes beside unfocused fields stay on the board.
     pub fn in_rect(&self, rect: Rect, visible: impl Fn(&Element<T>, (f32, f32)) -> bool) -> Vec<u64> {
-        self.at(rect.center(), visible).into_iter().collect()
+        if let Some(id) = self.at(rect.center(), &visible) {
+            return vec![id];
+        }
+        let mut hits: Vec<&Element<T>> = self
+            .elements
+            .iter()
+            .filter(|e| e.frame.intersects(&rect) || ((self.writing == Some(e.id) || e.focused) && self.reach(e).intersects(&rect)))
+            .collect();
+        hits.sort_by_key(|e| (self.writing != Some(e.id), !e.focused, std::cmp::Reverse(e.order)));
+        hits.into_iter()
+            .find(|e| {
+                let shared = e.frame.intersect(&rect);
+                let probe = if !shared.is_empty() { shared.center() } else { e.frame.clamp(rect.center()) };
+                visible(e, probe)
+            })
+            .map(|e| e.id)
+            .into_iter()
+            .collect()
     }
 }
 
@@ -242,9 +274,39 @@ mod tests {
         assert_eq!(r.at((100.0 - PAD - 1.0, 40.0), all), None);
         assert_eq!(r.at((150.0, 120.0), all), None);
         assert_eq!(r.at((600.0, 600.0), all), None);
-        // UIKit is offered nothing there either.
+        // UIKit is offered nothing there either (unfocused field 1 ends at y=60, rect is y=100..140).
         assert!(r.in_rect(Rect::new(130.0, 100.0, 40.0, 40.0), all).is_empty());
         assert_eq!(r.in_rect(Rect::new(130.0, 20.0, 40.0, 40.0), all), vec![1]);
+    }
+
+    #[test]
+    fn focused_field_has_wider_reach_before_writing_begins() {
+        let r = registry();
+        // Field 2 is focused at x=100..300, y=200..232. Outside PAD (14) but inside FOCUSED_PAD (24).
+        assert_eq!(r.at((300.0 + PAD + 4.0, 215.0), all), Some(2));
+        assert_eq!(r.at((300.0 + FOCUSED_PAD + 1.0, 215.0), all), None);
+        // Unfocused field 1 stays at PAD.
+        assert_eq!(r.at((400.0 + PAD + 4.0, 40.0), all), None);
+    }
+
+    #[test]
+    fn in_rect_catches_overlapping_field_even_when_center_is_outside_pad() {
+        let r = registry();
+        // Rect overlaps unfocused field 1 (x=100..400, y=20..60) along its top edge, but its center is at y=5
+        // (15pt above field 1, outside PAD=14).
+        let rect = Rect::new(140.0, -15.0, 40.0, 40.0);
+        assert_eq!(r.at(rect.center(), all), None);
+        assert_eq!(r.in_rect(rect, all), vec![1]);
+        // A rect near (not overlapping) unfocused field 1 whose center is outside PAD stays empty.
+        assert!(r.in_rect(Rect::new(140.0, 62.0, 40.0, 30.0), all).is_empty());
+    }
+
+    #[test]
+    fn in_rect_catches_focused_reach_overlap() {
+        let r = registry();
+        // Field 2 is focused at y=200..232; reach extends to y=176..256.
+        let rect = Rect::new(140.0, 140.0, 40.0, 40.0); // bottom is 180, overlaps focused reach 176
+        assert_eq!(r.in_rect(rect, all), vec![2]);
     }
 
     #[test]
@@ -320,7 +382,9 @@ mod tests {
     fn rects() {
         let a = Rect::new(0.0, 0.0, 10.0, 10.0);
         assert_eq!(a.intersect(&Rect::new(5.0, 5.0, 10.0, 10.0)), Rect::new(5.0, 5.0, 5.0, 5.0));
+        assert!(a.intersects(&Rect::new(5.0, 5.0, 10.0, 10.0)));
         assert!(a.intersect(&Rect::new(20.0, 0.0, 5.0, 5.0)).is_empty());
+        assert!(!a.intersects(&Rect::new(20.0, 0.0, 5.0, 5.0)));
         assert_eq!(a.clamp((-3.0, 4.0)), (0.0, 4.0));
         assert_eq!(a.center(), (5.0, 5.0));
         assert!(a.inflate(2.0).contains((-2.0, 12.0)));

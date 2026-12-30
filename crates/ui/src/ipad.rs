@@ -1550,6 +1550,7 @@ impl Workbench {
                         && e.button == MouseButton::Left
                         && bounds.contains(&e.position)
                         && down_box.is_hovered_at(e.position, window)
+                        && !(crate::platform::touch_is_pencil() && crate::scribble::claims(e.position, window))
                     {
                         let _ = down.update(cx, |w, _| {
                             if w.ipad_drag_accepts(grab, e.position) {
@@ -1585,6 +1586,9 @@ impl Workbench {
                         gpui_kit::TouchPhase::Started
                             if bounds.contains(&e.start_position) && touch_box.is_hovered_at(e.start_position, window) =>
                         {
+                            if crate::platform::touch_is_pencil() && crate::scribble::claims(e.start_position, window) {
+                                return;
+                            }
                             if !touch.update(cx, |w, _| w.ipad_drag_accepts(grab, e.start_position)).unwrap_or(false) {
                                 return;
                             }
@@ -2003,7 +2007,12 @@ impl Workbench {
             .items_center()
             .justify_center()
             .bg(alpha(0x0a_0a_0a, if dark { 0.5 } else { 0.3 }))
-            .on_click(cx.listener(move |this, _, _, cx| close(this, cx)))
+            .on_click(cx.listener(move |this, e: &gpui_kit::ClickEvent, window, cx| {
+                if crate::platform::touch_is_pencil() && crate::scribble::claims(e.position(), window) {
+                    return;
+                }
+                close(this, cx);
+            }))
             .child(card)
     }
 
@@ -2068,7 +2077,10 @@ impl Workbench {
                     .bg(alpha(0, if dark { 0.4 } else { 0.22 }))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, _, _, cx| {
+                        cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                            if crate::platform::touch_is_pencil() && crate::scribble::claims(e.position, window) {
+                                return;
+                            }
                             this.ipad.sidebar = None;
                             cx.notify();
                         }),
@@ -2094,6 +2106,9 @@ impl Workbench {
                         return;
                     }
                     if !(bounds.contains(&e.start_position) && hitbox.is_hovered_at(e.start_position, window)) {
+                        return;
+                    }
+                    if crate::platform::touch_is_pencil() && crate::scribble::claims(e.start_position, window) {
                         return;
                     }
                     window.prevent_default();
@@ -2696,8 +2711,9 @@ impl Workbench {
                                         .when(prev_page.is_none(), |d| d.opacity(0.3))
                                         .when(prev_page.is_some(), |d| d.on_click(cx.listener(|this, _, _, cx| { this.reader_flip_by_swipe(-1, cx); }))),
                                 )
-                                .child(
-                                    div()
+                                .child({
+                                    let this = cx.entity().downgrade();
+                                    let pill = div()
                                         .id("studio-page-goto")
                                         .h(px(26.))
                                         .px(px(6.))
@@ -2726,8 +2742,15 @@ impl Workbench {
                                             } else {
                                                 this.reader_open_cmd(crate::reader::CmdMode::Goto, window, cx);
                                             }
-                                        })),
-                                )
+                                        }));
+                                    crate::scribble::label(&self.reader_input, pill, move |window, cx| {
+                                        let _ = this.update(cx, |this, cx| {
+                                            if this.reader.cmd != Some(crate::reader::CmdMode::Goto) {
+                                                this.reader_open_cmd(crate::reader::CmdMode::Goto, window, cx);
+                                            }
+                                        });
+                                    })
+                                })
                                 .child(
                                     icon_btn("studio-next-page", "chevron-right", false)
                                         .when(next_page.is_none(), |d| d.opacity(0.3))

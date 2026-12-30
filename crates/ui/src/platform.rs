@@ -261,6 +261,48 @@ pub fn keyboard_standby_follow(window: &gpui_kit::Window) {
     let _ = window;
 }
 
+/// Ends the keyboard stand-in immediately, if one is waiting (e.g. as Scribble starts writing in a field).
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub(crate) fn end_keyboard_standby() {
+    #[cfg(target_os = "ios")]
+    keyboard::standby::end();
+}
+
+/// Attaches the passive Apple Pencil pressure observer to `window`'s view on the iPad, once.
+pub fn install_pencil_force(window: &gpui_kit::Window) {
+    #[cfg(target_os = "ios")]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+        let RawWindowHandle::UiKit(raw) = handle.as_raw() else { return };
+        extern "C" {
+            fn alcyo_pencil_force_install(view: *mut std::ffi::c_void);
+        }
+        // SAFETY: GPUI's window handle on the iPad is its UIView, alive while the window is; called on main thread.
+        unsafe { alcyo_pencil_force_install(raw.ui_view.as_ptr()) };
+    }
+    #[cfg(not(target_os = "ios"))]
+    let _ = window;
+}
+
+/// Normalized Apple Pencil force (`0.0..=1.0`) during an active Pencil touch on the iPad; `None` for fingers,
+/// mouse, or non-iOS platforms.
+pub fn touch_force() -> Option<f32> {
+    #[cfg(target_os = "ios")]
+    {
+        extern "C" {
+            fn alcyo_pencil_force() -> f32;
+        }
+        // SAFETY: plain main-thread read returning -1.0 or 0.0..=1.0.
+        let force = unsafe { alcyo_pencil_force() };
+        (force >= 0.0).then(|| force.clamp(0.0, 1.0))
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        None
+    }
+}
+
 #[cfg(target_os = "ios")]
 mod keyboard {
     use objc2::runtime::AnyObject;

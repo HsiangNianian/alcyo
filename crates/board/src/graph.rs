@@ -450,9 +450,10 @@ impl Graph {
             };
             for (n, run) in runs.iter().filter(|r| r.end <= a.points.len() && r.len() >= 2).enumerate() {
                 let dt = if a.dt.len() + 1 == a.points.len() { a.dt[run.start..run.end - 1].to_vec() } else { vec![] };
+                let pressures = if a.pressures.len() == a.points.len() { a.pressures[run.clone()].to_vec() } else { vec![] };
                 // Only the first piece keeps the stroke's moment: a replay draws the others as they were left.
                 let at = if n == 0 && run.start == 0 { a.at } else { None };
-                out.push(Annotation { points: a.points[run.clone()].to_vec(), dt, at, ..a.clone() });
+                out.push(Annotation { points: a.points[run.clone()].to_vec(), dt, pressures, at, ..a.clone() });
             }
         }
         self.keep_annotations(out);
@@ -470,7 +471,26 @@ impl Graph {
             for (n, run) in runs.iter().filter(|r| r.end <= points.len() && r.len() >= 2).enumerate() {
                 let piece_dt = if dt.len() + 1 == points.len() { dt[run.start..run.end - 1].to_vec() } else { vec![] };
                 let at = if n == 0 && run.start == 0 { a.at } else { None };
-                out.push(Annotation { points: points[run.clone()].to_vec(), dt: piece_dt, at, ..a.clone() });
+                out.push(Annotation { points: points[run.clone()].to_vec(), dt: piece_dt, pressures: vec![], at, ..a.clone() });
+            }
+        }
+        self.keep_annotations(out);
+    }
+
+    /// Cut hand annotations using pre-resampled points/dt/pressures so partial erasing preserves pressure curves.
+    pub fn cut_strokes_resampled_pressured(&mut self, cuts: &[(usize, Vec<[f64; 2]>, Vec<u32>, Vec<f32>, Vec<std::ops::Range<usize>>)]) {
+        let mut out = vec![];
+        for (i, a) in self.annotations().into_iter().enumerate() {
+            let Some((_, points, dt, pressures, runs)) = cuts.iter().find(|(at, ..)| *at == i) else {
+                out.push(a);
+                continue;
+            };
+            let has_p = pressures.len() == points.len();
+            for (n, run) in runs.iter().filter(|r| r.end <= points.len() && r.len() >= 2).enumerate() {
+                let piece_dt = if dt.len() + 1 == points.len() { dt[run.start..run.end - 1].to_vec() } else { vec![] };
+                let piece_p = if has_p { pressures[run.clone()].to_vec() } else { vec![] };
+                let at = if n == 0 && run.start == 0 { a.at } else { None };
+                out.push(Annotation { points: points[run.clone()].to_vec(), dt: piece_dt, pressures: piece_p, at, ..a.clone() });
             }
         }
         self.keep_annotations(out);
@@ -1395,6 +1415,9 @@ pub struct Annotation {
     /// Drawn with the pencil rather than the pen.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pencil: bool,
+    /// Per-point pressure weights (same length as `points`) when drawn with pressure sensitivity & nib taper.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pressures: Vec<f32>,
 }
 
 /// How a stroke is drawn: its colour (as the light theme has it), opacity, width in board units, and whether it
@@ -1463,22 +1486,37 @@ pub fn anchor_for(points: &[[f64; 2]], targets: &[crate::board_layout::Rect]) ->
 /// Subdivide any stroke segment longer than `max_step` linearly (splitting `dt` proportionally) so partial
 /// erasing across straightened 2-point lines or fast sparse strokes cuts cleanly at the crossing point.
 pub fn resample_stroke(points: &[[f64; 2]], dt: &[u32], max_step: f64) -> (Vec<[f64; 2]>, Vec<u32>) {
+    let (pts, dts, _) = resample_stroke_with_pressures(points, dt, &[], max_step);
+    (pts, dts)
+}
+
+/// Like [`resample_stroke`], linearly interpolating per-point `pressures` when `pressures.len() == points.len()`.
+pub fn resample_stroke_with_pressures(points: &[[f64; 2]], dt: &[u32], pressures: &[f32], max_step: f64) -> (Vec<[f64; 2]>, Vec<u32>, Vec<f32>) {
     if points.len() < 2 || max_step <= 0.0 {
-        return (points.to_vec(), dt.to_vec());
+        return (points.to_vec(), dt.to_vec(), pressures.to_vec());
     }
     let has_dt = dt.len() + 1 == points.len();
+    let has_p = pressures.len() == points.len();
     let mut out_pts = Vec::with_capacity(points.len());
     let mut out_dt = if has_dt { Vec::with_capacity(dt.len()) } else { vec![] };
+    let mut out_p = if has_p { Vec::with_capacity(pressures.len()) } else { vec![] };
     out_pts.push(points[0]);
+    if has_p {
+        out_p.push(pressures[0]);
+    }
     for i in 0..points.len() - 1 {
         let (a, b) = (points[i], points[i + 1]);
         let len = (b[0] - a[0]).hypot(b[1] - a[1]);
         let steps = (len / max_step).ceil().max(1.0) as usize;
         let seg_dt = if has_dt { dt[i] } else { 0 };
+        let (pa, pb) = if has_p { (pressures[i], pressures[i + 1]) } else { (1.0, 1.0) };
         let mut used_dt = 0u32;
         for s in 1..=steps {
             let t = s as f64 / steps as f64;
             out_pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            if has_p {
+                out_p.push(pa + (pb - pa) * t as f32);
+            }
             if has_dt {
                 let d = if s == steps {
                     seg_dt.saturating_sub(used_dt)
@@ -1491,7 +1529,7 @@ pub fn resample_stroke(points: &[[f64; 2]], dt: &[u32], max_step: f64) -> (Vec<[
             }
         }
     }
-    (out_pts, out_dt)
+    (out_pts, out_dt, out_p)
 }
 
 /// The runs of points an eraser left, `gone` saying for each point whether it took it.
@@ -2091,6 +2129,31 @@ mod pen_tests {
         let pieces2 = g2.annotations();
         assert_eq!(pieces2.len(), 2);
         assert!(pieces2.iter().all(|p| p.points.iter().all(|pt| (100.0..=140.0).contains(&pt[0]))), "anchored points stay in anchor space");
+    }
+
+    #[test]
+    fn partial_erase_preserves_interpolated_pressures() {
+        let mut g = Graph::default();
+        g.annotate(Annotation {
+            tool: "pen-black".into(),
+            points: vec![[0.0, 0.0], [100.0, 0.0]],
+            dt: vec![200],
+            pressures: vec![0.4, 1.4],
+            ..Default::default()
+        });
+        let a = g.annotations()[0].clone();
+        let (pts, dt, pr) = resample_stroke_with_pressures(&a.points, &a.dt, &a.pressures, 10.0);
+        assert_eq!(pts.len(), 11);
+        assert_eq!(pr.len(), 11);
+        assert!((pr[0] - 0.4).abs() < 1e-4 && (pr[5] - 0.9).abs() < 1e-4 && (pr[10] - 1.4).abs() < 1e-4);
+        let gone: Vec<bool> = pts.iter().map(|p| (45.0..=55.0).contains(&p[0])).collect();
+        g.cut_strokes_resampled_pressured(&[(0, pts, dt, pr, kept_runs(&gone))]);
+        let after = g.annotations();
+        assert_eq!(after.len(), 2);
+        assert_eq!(after[0].pressures.len(), after[0].points.len());
+        assert_eq!(after[1].pressures.len(), after[1].points.len());
+        assert!(after[0].pressures.last().copied().unwrap() < 0.85);
+        assert!(after[1].pressures.first().copied().unwrap() > 0.95);
     }
 
     #[test]

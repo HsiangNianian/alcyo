@@ -1135,6 +1135,8 @@ struct Ink {
     /// reached, in ms from then: a replay draws it at the pace it was drawn.
     scribble_clock: (Instant, f64),
     scribble_times: Vec<f64>,
+    /// Per-point pressure weights captured during the active stroke (empty for uniform/highlighter/snapped strokes).
+    scribble_pressures: Vec<f32>,
     /// What a hand is doing in a replay's step, drawn over the board: each stroke as far as it has got, and what the
     /// eraser is taking, as outlines on the board with their colour and how strongly they show.
     hand_ink: Vec<(Vec<Pt>, u32, f32)>,
@@ -2065,6 +2067,12 @@ impl Ink {
             self.scribble = Some(vec![start]);
             self.scribble_clock = (Instant::now(), epoch_ms());
             self.scribble_times = vec![0.0];
+            if self.mark_look.is_some_and(|l| l.pressure) && alcyo_board::graph::is_pen(self.mark_tool) {
+                let p0 = crate::platform::touch_force().map_or(0.85, |f| alcyo_board::pen::pressure_from_force(f, 0.0));
+                self.scribble_pressures = vec![p0];
+            } else {
+                self.scribble_pressures.clear();
+            }
             self.hold = Some((start, Instant::now()));
             self.snapped = false;
         } else if self.cropping {
@@ -2107,6 +2115,7 @@ impl Ink {
                 line.push(board_at);
                 self.scribble_times.truncate(1);
                 self.scribble_times.push(self.scribble_clock.0.elapsed().as_secs_f64() * 1000.0);
+                self.scribble_pressures.clear();
                 return true;
             }
             // Moving on from a rest starts the wait for the next one.
@@ -2114,9 +2123,24 @@ impl Ink {
                 self.hold = Some((board_at, Instant::now()));
             }
             // A point every couple of screen pixels is plenty, and keeps a long line light.
-            if line.last().is_none_or(|p| (p[0] - board_at[0]).hypot(p[1] - board_at[1]) * k >= 2.0) {
-                line.push(board_at);
-                self.scribble_times.push(self.scribble_clock.0.elapsed().as_secs_f64() * 1000.0);
+            if let Some(prev_pt) = line.last().copied() {
+                let dist = (prev_pt[0] - board_at[0]).hypot(prev_pt[1] - board_at[1]);
+                if dist * k >= 2.0 {
+                    let now_ms = self.scribble_clock.0.elapsed().as_secs_f64() * 1000.0;
+                    if !self.scribble_pressures.is_empty() {
+                        let prev_ms = self.scribble_times.last().copied().unwrap_or(now_ms);
+                        let dt_ms = (now_ms - prev_ms).max(1.0) as f32;
+                        let speed = dist / dt_ms;
+                        let raw = match crate::platform::touch_force() {
+                            Some(f) => alcyo_board::pen::pressure_from_force(f, speed),
+                            None => alcyo_board::pen::pressure_from_speed(speed),
+                        };
+                        let prev_p = self.scribble_pressures.last().copied().unwrap_or(raw);
+                        self.scribble_pressures.push(alcyo_board::pen::smooth_pressure(prev_p, raw));
+                    }
+                    line.push(board_at);
+                    self.scribble_times.push(now_ms);
+                }
             }
         } else if self.crop.is_some() {
             let cur_pane = self.pane_at(at);
@@ -2184,6 +2208,7 @@ impl Ink {
     /// Forget the stroke a tool had begun, without putting it down.
     fn drop_stroke(&mut self) {
         self.scribble = None;
+        self.scribble_pressures.clear();
         self.crop = None;
         self.drawing = None;
     }
@@ -2224,6 +2249,7 @@ impl Ink {
     fn stop_marking(&mut self) {
         self.marking = false;
         self.scribble = None;
+        self.scribble_pressures.clear();
     }
 
     /// A stroke held still long enough at its end becomes straight, from where it began to where the pen rests.
@@ -2242,6 +2268,7 @@ impl Ink {
         line.push(at);
         self.scribble_times.truncate(1);
         self.scribble_times.push(self.scribble_clock.0.elapsed().as_secs_f64() * 1000.0);
+        self.scribble_pressures.clear();
         self.snapped = true;
         true
     }
@@ -2414,16 +2441,16 @@ impl Ink {
         self.hand_rub = None;
         let Some(frame) = frame else { return };
         let cards: Vec<Rect> = self.clips.iter().map(|(r, _)| r.clone()).collect();
-        // The very shape the stroke has once it joins the board (pen::hand), so finishing it changes nothing.
-        let shape = |points: &[[f64; 2]], look: alcyo_board::graph::Look, left: f64| -> Option<(Vec<Pt>, u32, f32)> {
+        // The very shape the stroke has once it joins the board (pen::hand / pen::hand_pressured), so finishing it changes nothing.
+        let shape = |points: &[[f64; 2]], pressures: &[f32], look: alcyo_board::graph::Look, left: f64| -> Option<(Vec<Pt>, u32, f32)> {
             let points: Vec<Pt> = points.iter().map(|p| [p[0] as f32, p[1] as f32]).collect();
             if points.len() < 2 {
                 return None;
             }
-            Some((outline(&alcyo_board::pen::hand(&points, look.width, look.under), 1.0), look.rgb, look.alpha * left as f32))
+            Some((outline(&hand_inked(&points, pressures, look.width, look.under), 1.0), look.rgb, look.alpha * left as f32))
         };
-        let drawing = frame.drawing.iter().filter_map(|a| shape(&alcyo_board::compose::annotation_points(a, &cards, &self.targets)?, a.look(), 1.0));
-        let wiping = frame.wiping.iter().flat_map(|(look, pieces, left)| pieces.iter().filter_map(move |p| shape(p, *look, *left)));
+        let drawing = frame.drawing.iter().filter_map(|a| shape(&alcyo_board::compose::annotation_points(a, &cards, &self.targets)?, &a.pressures, a.look(), 1.0));
+        let wiping = frame.wiping.iter().flat_map(|(look, pieces, left)| pieces.iter().filter_map(move |p| shape(p, &[], *look, *left)));
         self.hand_ink = wiping.chain(drawing).collect();
         self.hand_rub = frame.rub.as_ref().map(|(points, left)| (points.iter().map(|p| [p[0] as f32, p[1] as f32]).collect(), *left as f32));
     }
@@ -4604,13 +4631,23 @@ const SNAP_STILL: f32 = 6.0;
 const SNAP_AFTER: Duration = Duration::from_millis(550);
 const SNAP_MIN: f32 = 24.0;
 
-/// How the iPad's pen in hand draws: colour (as the board keeps it), width, opacity, and the pencil's grain.
+/// How the iPad's pen in hand draws: colour (as the board keeps it), width, opacity, the pencil's grain, and
+/// whether Apple Pencil pressure / nib taper is enabled.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct MarkLook {
     color: u32,
     width: f32,
     alpha: f32,
     pencil: bool,
+    pressure: bool,
+}
+
+fn hand_inked(points: &[Pt], pressures: &[f32], width: f32, flat: bool) -> alcyo_board::pen::Inked {
+    if !flat && !pressures.is_empty() && pressures.len() == points.len() {
+        alcyo_board::pen::hand_pressured(points, pressures, width, false)
+    } else {
+        alcyo_board::pen::hand(points, width, flat)
+    }
 }
 const ERASER_W: f32 = alcyo_board::hand::ERASER_W as f32;
 /// How often the eraser rubs out what it has passed over while it moves: often enough to look live under the
@@ -9272,7 +9309,7 @@ impl Workbench {
                     .rounded(px(14.))
                     .shadow(theme::shadow(theme::Lift::Float))
                     .child(div().flex_none().text_color(rgb(p.accent)).child(icon(glyph).size(px(17.))))
-                    .child(div().flex_1().min_w_0().text_size(px(15.)).child(crate::scribble::field(&self.reader_input, Input::new(&self.reader_input).appearance(false))))
+                    .child(div().flex_1().min_w_0().h_full().text_size(px(15.)).child(crate::scribble::field_fill(&self.reader_input, Input::new(&self.reader_input).appearance(false))))
                     .when_some(hit_label, |d, lbl| d.child(div().flex_none().font_family(theme::MONO).text_meta().text_color(rgb(p.muted)).whitespace_nowrap().child(lbl)))
                     .when(cmd == crate::reader::CmdMode::Search && !self.reader.hits.is_empty(), |d| {
                         d.child(step_btn("reader-hit-prev", "‹").on_click(cx.listener(|this, _, _, cx| this.reader_step_search(-1, cx))))
@@ -11372,15 +11409,21 @@ impl Workbench {
         let line = {
             let mut ink = self.ink.borrow_mut();
             let times = std::mem::take(&mut ink.scribble_times);
+            let pressures = std::mem::take(&mut ink.scribble_pressures);
             let at = ink.scribble_clock.1;
             ink.scribble.take().map(|line| {
                 // When it began and the time between its points, for a replay to draw it at its pace.
                 let dt = if times.len() == line.len() { alcyo_board::hand::deltas(&times) } else { vec![] };
-                (line, (at.round(), dt))
+                let pressures = if pressures.len() == line.len() {
+                    pressures.into_iter().map(|p| (p * 100.0).round() / 100.0).collect()
+                } else {
+                    vec![]
+                };
+                (line, (at.round(), dt), pressures)
             })
         };
-        if let Some((line, timing)) = line {
-            self.annotate(&line, timing, cx);
+        if let Some((line, timing, pressures)) = line {
+            self.annotate(&line, timing, pressures, cx);
             return true;
         }
         let cut = self.ink.borrow_mut().crop.take();
@@ -11419,7 +11462,7 @@ impl Workbench {
     }
 
     /// `timing` is when the line began, in ms since the epoch, and the time from each of its points to the next.
-    fn annotate(&mut self, line: &[[f32; 2]], timing: (f64, Vec<u32>), cx: &mut Context<Self>) {
+    fn annotate(&mut self, line: &[[f32; 2]], timing: (f64, Vec<u32>), pressures: Vec<f32>, cx: &mut Context<Self>) {
         cx.notify();
         if !self.editable() || line.len() < 2 {
             self.rubbing = None;
@@ -11460,11 +11503,11 @@ impl Workbench {
             },
         };
         let annotation = Annotation { at: Some(at), dt, ..annotation };
-        // The iPad's pens: their own colour, width and opacity.
+        // The iPad's pens: their own colour, width, opacity and pressure curve.
         let look = self.ink.borrow().mark_look;
         let annotation = match look {
-            Some(l) => Annotation { color: Some(l.color), width: Some(l.width), alpha: Some(l.alpha), pencil: l.pencil, ..annotation },
-            None => annotation,
+            Some(l) => Annotation { color: Some(l.color), width: Some(l.width), alpha: Some(l.alpha), pencil: l.pencil, pressures, ..annotation },
+            None => Annotation { pressures, ..annotation },
         };
         let graph = self.session().annotate(annotation);
         self.next_batch += 1;
@@ -11591,7 +11634,7 @@ impl Workbench {
                 (!hit.is_empty()).then(|| self.session().erase(&hit))
             }
             Some(width) => {
-                let cuts: Vec<(usize, Vec<[f64; 2]>, Vec<u32>, Vec<std::ops::Range<usize>>)> = strokes
+                let cuts: Vec<(usize, Vec<[f64; 2]>, Vec<u32>, Vec<f32>, Vec<std::ops::Range<usize>>)> = strokes
                     .iter()
                     .enumerate()
                     .filter_map(|(i, a)| {
@@ -11608,15 +11651,15 @@ impl Workbench {
                             Some(c) => (reach * 0.5).max(2.0) / c.w.max(c.h).max(1.0),
                             None => (reach * 0.5).max(2.0),
                         };
-                        let (local_pts, local_dt) = alcyo_board::graph::resample_stroke(&a.points, &a.dt, local_step);
-                        let temp = alcyo_board::graph::Annotation { points: local_pts.clone(), dt: local_dt.clone(), ..a.clone() };
+                        let (local_pts, local_dt, local_p) = alcyo_board::graph::resample_stroke_with_pressures(&a.points, &a.dt, &a.pressures, local_step);
+                        let temp = alcyo_board::graph::Annotation { points: local_pts.clone(), dt: local_dt.clone(), pressures: local_p.clone(), ..a.clone() };
                         let board_pts = alcyo_board::compose::annotation_points(&temp, &cards, &ink.targets)?;
                         let gone: Vec<bool> = board_pts.iter().map(|p| erased(&[*p], line, reach)).collect();
-                        Some((i, local_pts, local_dt, alcyo_board::graph::kept_runs(&gone)))
+                        Some((i, local_pts, local_dt, local_p, alcyo_board::graph::kept_runs(&gone)))
                     })
                     .collect();
                 drop(ink);
-                (!cuts.is_empty()).then(|| self.session().cut_strokes_resampled(&cuts))
+                (!cuts.is_empty()).then(|| self.session().cut_strokes_resampled_pressured(&cuts))
             }
         }
     }
@@ -13501,7 +13544,7 @@ impl Workbench {
                     .gap(px(10.))
                     .pt(px(6.))
                     .child(div().px(px(4.)).text_size(px(13.)).text_color(rgb(pal().muted)).child(t("new-name")))
-                    .child(div().h(px(44.)).flex().items_center().px(px(14.)).rounded(px(14.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().child(crate::scribble::field(&self.speaker_name, Input::new(&self.speaker_name).appearance(false)))))
+                    .child(div().h(px(44.)).flex().items_center().px(px(14.)).rounded(px(14.)).bg(ipad_dialogs::well()).child(div().flex_1().min_w_0().h_full().child(crate::scribble::field_fill(&self.speaker_name, Input::new(&self.speaker_name).appearance(false)))))
                     .child(div().px(px(4.)).text_size(px(12.5)).text_color(rgb(pal().muted)).child(affects))
                     .when_some(notice, |d, text| d.child(div().px(px(4.)).text_size(px(12.5)).text_color(rgb(if merging { pal().warning } else { pal().muted })).child(text)))
                     .child(
@@ -15646,8 +15689,9 @@ impl Render for Workbench {
         self.sync_search_hint(window, cx);
         self.pump_imports(window, cx);
         self.sync_people_fields(window, cx);
-        // Pencil handwriting in the text fields, on the iPad.
+        // Pencil handwriting in the text fields and live Apple Pencil pressure sampling, on the iPad.
         crate::scribble::install(window, cx);
+        crate::platform::install_pencil_force(window);
         // The on-screen keyboard put away by the person, on the iPad.
         if self.keyboard_watch.is_none() {
             self.keyboard_watch = crate::platform::watch_keyboard(window, cx);
@@ -16314,6 +16358,9 @@ impl Workbench {
                 }))
             })
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                if crate::platform::touch_is_pencil() && crate::scribble::claims(e.position, window) {
+                    return;
+                }
                 window.focus(&this.focus, cx);
                 if this.reader.margins_open || this.reader.cite_open {
                     this.reader.margins_open = false;
@@ -17111,7 +17158,7 @@ impl Workbench {
                                         if let Some(line) = state.scribble.as_ref().filter(|l| l.len() > 1) {
                                             let at = |p: &[f32; 2]| origin + point(px(p[0] * v.k), px(p[1] * v.k));
                                             let (color, alpha, width) = state.mark_look.map_or_else(|| annotation_look(state.mark_tool), |l| (l.color, l.alpha, l.width));
-                                            let shape = outline(&alcyo_board::pen::hand(line, width, !alcyo_board::graph::is_pen(state.mark_tool)), 1.0);
+                                            let shape = outline(&hand_inked(line, &state.scribble_pressures, width, !alcyo_board::graph::is_pen(state.mark_tool)), 1.0);
                                             let mut pb = fill_builder();
                                             if let Some(first) = shape.first() {
                                                 pb.move_to(at(first));
@@ -17247,7 +17294,7 @@ impl Workbench {
                                     if let Some(line) = state.scribble.as_ref().filter(|l| l.len() > 1) {
                                         let at = |p: &[f32; 2]| ws_origin + point(px(p[0] * ws.k), px(p[1] * ws.k));
                                         let (color, alpha, width) = state.mark_look.map_or_else(|| annotation_look(state.mark_tool), |l| (l.color, l.alpha, l.width));
-                                        let shape = outline(&alcyo_board::pen::hand(line, width, !alcyo_board::graph::is_pen(state.mark_tool)), 1.0);
+                                        let shape = outline(&hand_inked(line, &state.scribble_pressures, width, !alcyo_board::graph::is_pen(state.mark_tool)), 1.0);
                                         let mut pb = fill_builder();
                                         if let Some(first) = shape.first() {
                                             pb.move_to(at(first));
@@ -17691,7 +17738,7 @@ impl Workbench {
                                     (eraser_band(&line[line.len() - 2..], b.erase_part.unwrap_or(ERASER_W), |p| at(p)), 0x8a_8a_8a, 0.3)
                                 } else {
                                     let (color, alpha, width) = b.mark_look.map_or_else(|| annotation_look(b.mark_tool), |l| (l.color, l.alpha, l.width));
-                                    let shape = outline(&alcyo_board::pen::hand(line, width, !alcyo_board::graph::is_pen(b.mark_tool)), 1.0);
+                                    let shape = outline(&hand_inked(line, &b.scribble_pressures, width, !alcyo_board::graph::is_pen(b.mark_tool)), 1.0);
                                     let mut pb = fill_builder();
                                     if let Some(first) = shape.first() {
                                         pb.move_to(at(first));
@@ -21495,6 +21542,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 scribble: None,
                 scribble_clock: (Instant::now(), 0.0),
                 scribble_times: vec![],
+                scribble_pressures: vec![],
                 hand_ink: vec![],
                 hand_rub: None,
                 by_hand: false,

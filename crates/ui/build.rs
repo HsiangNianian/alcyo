@@ -4,8 +4,9 @@
 //!
 //! On the iPad, link the AlcyoLive Swift library: the Live Activity and the intents of its buttons and of the
 //! Control Center control (apple/live_activity.swift, apple/listening.swift), ActivityKit being Swift only, and the
-//! continued processing task that lets the local model draw in the background (apple/background_draw.swift), and the
-//! stand-in field that brings the keyboard back once the person put it away (apple/keyboard_standby.swift).
+//! continued processing task that lets the local model draw in the background (apple/background_draw.swift), the
+//! stand-in field that brings the keyboard back once the person put it away (apple/keyboard_standby.swift), and the
+//! passive Apple Pencil force observer (apple/pencil_force.swift).
 
 use std::process::Command;
 use std::{env, fs, path::PathBuf};
@@ -70,7 +71,7 @@ END
 /// with the functions the program calls. Its module is AlcyoLive, as is the host app's in packaging/ios/widgets,
 /// whose App Intents metadata is copied into the app: the metadata names the types by module.
 fn live_library() {
-    const SOURCES: [&str; 4] = ["apple/listening.swift", "apple/live_activity.swift", "apple/background_draw.swift", "apple/keyboard_standby.swift"];
+    const SOURCES: [&str; 5] = ["apple/listening.swift", "apple/live_activity.swift", "apple/background_draw.swift", "apple/keyboard_standby.swift", "apple/pencil_force.swift"];
     for source in SOURCES {
         println!("cargo:rerun-if-changed={source}");
     }

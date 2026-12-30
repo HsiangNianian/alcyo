@@ -641,7 +641,10 @@ impl Workbench {
                 .items_center()
                 .justify_center()
                 .bg(shade(if dark { 0.45 } else { 0.2 }))
-                .on_click(cx.listener(|this, _, window, cx| {
+                .on_click(cx.listener(|this, e: &gpui_kit::ClickEvent, window, cx| {
+                    if crate::platform::touch_is_pencil() && crate::scribble::claims(e.position(), window) {
+                        return;
+                    }
                     this.close_circle_edit(window, cx);
                     this.ipad_card_closed(window, cx);
                 }))

@@ -3802,6 +3802,12 @@ impl Session {
         graph.clone()
     }
 
+    pub fn cut_strokes_resampled_pressured(&self, cuts: &[(usize, Vec<[f64; 2]>, Vec<u32>, Vec<f32>, Vec<std::ops::Range<usize>>)]) -> Graph {
+        let mut graph = self.graph.lock().expect("graph lock");
+        graph.cut_strokes_resampled_pressured(cuts);
+        graph.clone()
+    }
+
     /// Take away hand annotations, by their places in the board's list.
     pub fn erase(&self, which: &[usize]) -> Graph {
         let mut graph = self.graph.lock().expect("graph lock");
