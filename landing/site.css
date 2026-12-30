@@ -1970,6 +1970,10 @@ html.ad-draft .hero .ad-inked {
   stroke: #3f3a34; stroke-width: 1.9;
   transition: stroke-dashoffset .56s cubic-bezier(.36, .08, .26, 1) var(--ad-d, 0ms), opacity .06s linear var(--ad-d, 0ms);
 }
+.ad-ink--shell {
+  stroke: #3f3a34; stroke-width: 1.9;
+  transition: stroke-dashoffset .56s cubic-bezier(.36, .08, .26, 1) var(--ad-d, 0ms), opacity .06s linear var(--ad-d, 0ms);
+}
 .ad-ink--pill {
   stroke: #6f675f; stroke-width: 1.6;
   transition: stroke-dashoffset .46s cubic-bezier(.36, .08, .26, 1) var(--ad-d, 0ms), opacity .06s linear var(--ad-d, 0ms);
@@ -1987,6 +1991,7 @@ html.ad-draft .hero .ad-inked {
 .ad-ink--hl.is-drawn { opacity: 1; }
 .ad-ink--red.is-drawn { opacity: .88; }
 .ad-ink--charcoal.is-drawn { opacity: .74; }
+.ad-ink--shell.is-drawn { opacity: .74; }
 .ad-ink--pill.is-drawn { opacity: .66; }
 .ad-ink--loop.is-drawn { opacity: .9; }
 .ad-ink--star.is-drawn { opacity: .92; fill-opacity: 1; }
@@ -2063,8 +2068,8 @@ html.ad-draft body:not(.page-home) main .ad-inked {
 .ad-sec-wait [data-reveal]:not(.ad-el),
 .ad-sec-wait[data-reveal]:not(.ad-el) { opacity: 1 !important; transform: none !important; transition: none !important; }
 .ad-sec-wait .display .l > span { transform: none !important; clip-path: none !important; transition: none !important; animation: none !important; }
-.ad-sec-wait .ad-el { opacity: 0 !important; transform: translate3d(0, 6px, 0) !important; transition: none !important; }
-.ad-sec-wait .ad-el.ad-inked {
+.ad-sec-wait .ad-el, .ad-sec-wait.ad-el { opacity: 0 !important; transform: translate3d(0, 6px, 0) !important; transition: none !important; }
+.ad-sec-wait .ad-el.ad-inked, .ad-sec-wait.ad-el.ad-inked {
   opacity: 1 !important; transform: none !important;
   transition: opacity .36s ease, transform .42s cubic-bezier(.22, 1, .36, 1) !important;
 }
@@ -2503,7 +2508,7 @@ html.still .page-loader { display: none; }
 .still .fr-card { transition: none !important; }
 .still .hero :is(.ver-pill, h1.display, .sub, .checks, #get-hero, #get-hero > a, .hero-fine, .spec-strip, .spec-strip > a, .hero-live),
 .still body:not(.page-home) main *,
-.still .ad-sec-wait .ad-el { opacity: 1 !important; transform: none !important; transition: none !important; }
+.still .ad-sec-wait .ad-el, .still .ad-sec-wait.ad-el { opacity: 1 !important; transform: none !important; transition: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
@@ -2511,7 +2516,7 @@ html.still .page-loader { display: none; }
   .fr-card { transition: none !important; }
   html.ad-draft .hero :is(.ver-pill, h1.display, .sub, .checks, #get-hero, #get-hero > a, .hero-fine, .spec-strip, .spec-strip > a, .hero-live),
   html.ad-draft body:not(.page-home) main *,
-  .ad-sec-wait .ad-el { opacity: 1 !important; transform: none !important; transition: none !important; }
+  .ad-sec-wait .ad-el, .ad-sec-wait.ad-el { opacity: 1 !important; transform: none !important; transition: none !important; }
   .nf-draw { stroke-dashoffset: 0 !important; animation: none !important; }
   .nf-dash, .nf-note { opacity: 1 !important; animation: none !important; }
   .js [data-reveal], .js .ipad img { opacity: 1; transform: none; transition: opacity 160ms ease; }

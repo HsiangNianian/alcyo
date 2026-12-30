@@ -250,6 +250,7 @@
     // Strict ordered clockwise sequencer: each step traces its ink BEFORE elements materialize.
     const animateSteps = (host, rawSteps, opts = {}) => {
       const steps = (rawSteps || []).filter(s => s && ((s.els && s.els.length) || typeof s.draw === 'function'));
+      const scope = opts.scope || host;
       let materialized = false;
       const markMaterialized = () => {
         if (materialized) return;
@@ -260,9 +261,13 @@
         markMaterialized();
         if (typeof opts.onDone === 'function') opts.onDone();
       };
+      const revealScopeAll = () => {
+        if (scope?.classList?.contains('ad-el')) scope.classList.add('ad-inked');
+        scope?.querySelectorAll('.ad-el').forEach(el => el.classList.add('ad-inked'));
+      };
       const revealAllNow = () => {
         steps.forEach(s => revealEls(s.els || []));
-        host?.querySelectorAll('.ad-el').forEach(el => el.classList.add('ad-inked'));
+        revealScopeAll();
         finish();
       };
 
@@ -316,7 +321,7 @@
         timers.forEach(clearTimeout);
         timers.length = 0;
         svg.remove();
-        if (addedHostPos) host.classList.remove('ad-fx-host');
+        if (addedHostPos && !host.querySelector('.ad-sec-fx')) host.classList.remove('ad-fx-host');
         revealAllNow();
       };
       const totalEst = prepared.reduce((acc, s) => acc + (s.paths.length ? s.lead + s.gap : 90), 0);
@@ -335,7 +340,7 @@
           revealEls(step.els);
           if (step.star) step.star.classList.add('is-drawn');
           if (idx === prepared.length - 1) {
-            host.querySelectorAll('.ad-el').forEach(el => el.classList.add('ad-inked'));
+            revealScopeAll();
             markMaterialized();
           }
         }, showAt);
@@ -553,7 +558,7 @@
     const finishSection = (sec) => {
       if (doneSet.has(sec)) return;
       doneSet.add(sec);
-      sec.classList.remove('ad-sec-wait');
+      sec.classList.remove('ad-sec-wait', 'ad-el', 'ad-inked');
       sec.classList.add('ad-sec-done');
       sec.querySelectorAll('.ad-el').forEach(el => {
         el.classList.remove('ad-el');
@@ -567,9 +572,10 @@
       const steps = [];
 
       if (sec.matches('main.doc > div > section, main.cmp-page .sources, main.cmp-page .cmp-cta')) {
+        host = sec.parentElement || sec;
         const heading = sec.querySelector('h2, h3');
         steps.push({
-          els: heading ? [heading] : [],
+          els: uniq([sec, heading]),
           draw: (svg, hr) => [
             drawClockwiseBox(svg, sec, hr, 'ad-ink--charcoal', 18),
             heading ? drawHighlighter(svg, heading, hr) : null,
@@ -578,8 +584,9 @@
           lead: 260,
           gap: 110,
         });
-        const cta = sec.matches('.cmp-cta') ? sec.querySelector('.btn.dark') : null;
-        const bodyEls = Array.from(sec.children).filter(ch => ch !== heading && ch !== cta && !ch.contains(cta));
+        const ctaGroup = sec.matches('.cmp-cta') ? sec.querySelector('.get') : null;
+        const ctaBtns = ctaGroup ? Array.from(ctaGroup.querySelectorAll('a')) : [];
+        const bodyEls = Array.from(sec.children).filter(ch => ch !== heading && ch !== ctaGroup);
         const visibleFocal = Array.from(sec.querySelectorAll('table, .price-card.is-featured, blockquote')).find(isVisibleBox) || null;
         if (bodyEls.length) {
           steps.push({
@@ -592,14 +599,15 @@
             gap: 100,
           });
         }
-        if (cta && isVisibleBox(cta)) {
+        ctaBtns.forEach((btn) => {
+          if (!isVisibleBox(btn)) return;
           steps.push({
-            els: [cta],
-            draw: (svg, hr) => [drawLasso(svg, cta, hr)].filter(Boolean),
+            els: [btn],
+            draw: (svg, hr) => [btn.classList.contains('dark') ? drawLasso(svg, btn, hr) : drawClockwisePill(svg, btn, hr)].filter(Boolean),
             lead: 260,
             gap: 95,
           });
-        }
+        });
       } else {
         const heading = sec.querySelector('h2.display');
         const headDraw = heading
@@ -669,10 +677,19 @@
             });
           });
         } else if (sec.classList.contains('privacy')) {
-          host = sec.querySelector('.wrap') || sec;
+          host = sec;
+          const wrap = sec.querySelector('.wrap');
           const pipe = sec.querySelector('.pipe-card');
           const pfig = sec.querySelector('.priv-fig');
           const focal = pipe || pfig;
+          if (wrap) {
+            steps.push({
+              els: [wrap],
+              draw: (svg, hr) => [drawClockwiseBox(svg, wrap, hr, 'ad-ink--shell', 28)].filter(Boolean),
+              lead: 280,
+              gap: 95,
+            });
+          }
           steps.push({ els: qa('.loc-head, .priv-head'), draw: headDraw, lead: 260, gap: 110 });
           sortReadingOrder(qa('.loc-grid > div')).forEach(item => {
             steps.push({
@@ -772,6 +789,15 @@
             });
           }
         } else if (sec.id === 'ipad') {
+          const card = sec.querySelector('.ipad-card');
+          if (card) {
+            steps.push({
+              els: [card],
+              draw: (svg, hr) => [drawClockwiseBox(svg, card, hr, 'ad-ink--charcoal', 24)].filter(Boolean),
+              lead: 260,
+              gap: 90,
+            });
+          }
           const pic = sec.querySelector('.ipad-pic');
           if (pic) {
             steps.push({
@@ -840,6 +866,14 @@
           const stack = sec.querySelector('.fr-stack');
           const btns = qa('.fr-text .get > a');
           const note = sec.querySelector('.fr-text .note');
+          if (fr) {
+            steps.push({
+              els: [fr],
+              draw: (svg, hr) => [drawClockwiseBox(svg, fr, hr, 'ad-ink--charcoal', 24)].filter(Boolean),
+              lead: 260,
+              gap: 90,
+            });
+          }
           steps.push({ els: qa('.fr-text h2, .fr-text > p:not(.note)'), draw: headDraw, lead: 260, gap: 120 });
           btns.forEach((btn, i) => {
             steps.push({
@@ -857,11 +891,11 @@
               gap: 85,
             });
           }
-          if (stack || fr) {
+          if (stack) {
             steps.push({
               els: uniq([stack, sec.querySelector('.fr-art')]),
-              draw: (svg, hr) => [drawClockwiseBox(svg, fr, hr, 'ad-ink--charcoal', 22), stack ? drawClockwiseBox(svg, stack, hr, 'ad-ink--charcoal', 14) : null].filter(Boolean),
-              star: stack || fr,
+              draw: (svg, hr) => [drawClockwiseBox(svg, stack, hr, 'ad-ink--charcoal', 14)].filter(Boolean),
+              star: stack,
               lead: 320,
               gap: 100,
             });
@@ -918,6 +952,7 @@
       running = true;
       activeSec = sec;
       activeAnim = animateSteps(cfg.host, cfg.steps, {
+        scope: sec,
         onMaterialized: () => {
           if (activeSec === sec) {
             running = false;
