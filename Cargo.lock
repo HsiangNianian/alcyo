@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-agent"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "alcyo-board",
  "alcyo-diag",
@@ -183,7 +183,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-asr-eval"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "alcyo-audio",
  "alcyo-board",
@@ -198,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-audio"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "alcyo-agent",
  "alcyo-board",
@@ -220,7 +220,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-board"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "anyhow",
  "icu_segmenter",
@@ -233,7 +233,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-demo"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "alcyo-board",
  "js-sys",
@@ -246,7 +246,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-diag"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "anyhow",
  "chrono",
@@ -258,7 +258,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-export"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "alcyo-board",
  "alcyo-fonts",
@@ -279,14 +279,14 @@ dependencies = [
 
 [[package]]
 name = "alcyo-fonts"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "ttf-parser",
 ]
 
 [[package]]
 name = "alcyo-import"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "alcyo-board",
  "alcyo-models",
@@ -302,7 +302,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-keep"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "anyhow",
  "audiopus_sys",
@@ -312,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-llama"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "anyhow",
  "cc",
@@ -323,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-meetings"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "alcyo-board",
  "anyhow",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-models"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "anyhow",
  "libc",
@@ -347,7 +347,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-search"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "alcyo-board",
  "alcyo-meetings",
@@ -360,7 +360,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-share"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "anyhow",
  "getrandom 0.3.4",
@@ -370,7 +370,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-site"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "js-sys",
  "serde",
@@ -382,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-site-gen"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "alcyo-models",
  "serde_json",
@@ -391,7 +391,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-tools"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "alcyo-agent",
  "alcyo-board",
@@ -418,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-ui"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "alcyo-agent",
  "alcyo-audio",
@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "alcyo-update"
-version = "1.0.47"
+version = "1.0.48"
 dependencies = [
  "alcyo-models",
  "anyhow",

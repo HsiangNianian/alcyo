@@ -2036,3 +2036,4 @@ reader-fig = Fig.
 reader-tab = Tab.
 reader-eq = Ec.
 ipad-present = Presentar
+reader-zoom = Zoom

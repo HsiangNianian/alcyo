@@ -299,6 +299,13 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
     let mut emitted_node_deletes: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut emitted_aliases: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
     let mut created_in_turn: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let is_phantom = |target: &Ref, created: &std::collections::HashSet<String>| {
+        resolve(target).is_none()
+            && match target {
+                Ref::Name(n) => !created.contains(&board_norm_key(n)),
+                Ref::Id(_) => true,
+            }
+    };
     for line in trimmed.lines() {
         let line_trim = line.trim();
         if line_trim.is_empty() {
@@ -385,11 +392,7 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
                 },
                 Op::R(target, new_name) => {
                     let key = board_norm_key(new_name);
-                    let phantom = resolve(target).is_none()
-                        && match target {
-                            Ref::Name(n) => !created_in_turn.contains(&board_norm_key(n)),
-                            Ref::Id(_) => true,
-                        };
+                    let phantom = is_phantom(target, &created_in_turn);
                     let same_label = resolve(target).is_some_and(|tid| {
                         graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| board_norm_key(&n.label) == key)
                     });
@@ -399,24 +402,28 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
                     let on_board = resolve(target).is_some_and(|tid| {
                         graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| n.marks.iter().any(|m| m == mark))
                     });
-                    on_board || !emitted_marks.insert((parent_norm_key(target), mark.clone()))
+                    is_phantom(target, &created_in_turn) || on_board || !emitted_marks.insert((parent_norm_key(target), mark.clone()))
                 }
                 Op::M(target, mark, Some((quote, sentence))) => {
-                    !emitted_quoted_marks.insert((parent_norm_key(target), mark.clone(), board_norm_key(quote), *sentence))
+                    is_phantom(target, &created_in_turn) || !emitted_quoted_marks.insert((parent_norm_key(target), mark.clone(), board_norm_key(quote), *sentence))
                 }
                 Op::Said(target, mark, note) => {
-                    let tk = parent_norm_key(target);
-                    let dup = !emitted_said.insert((tk.clone(), mark.clone(), board_norm_key(note)));
-                    if !dup {
-                        emitted_marks.insert((tk, mark.clone()));
+                    if is_phantom(target, &created_in_turn) {
+                        true
+                    } else {
+                        let tk = parent_norm_key(target);
+                        let dup = !emitted_said.insert((tk.clone(), mark.clone(), board_norm_key(note)));
+                        if !dup {
+                            emitted_marks.insert((tk, mark.clone()));
+                        }
+                        dup
                     }
-                    dup
                 }
                 Op::I(target, icon) => {
                     let on_board = resolve(target).is_some_and(|tid| {
                         graph.nodes.iter().find(|n| n.id == tid).is_some_and(|n| n.icon.as_deref() == Some(icon.as_str()))
                     });
-                    on_board || !emitted_icons.insert((parent_norm_key(target), icon.clone()))
+                    is_phantom(target, &created_in_turn) || on_board || !emitted_icons.insert((parent_norm_key(target), icon.clone()))
                 }
                 Op::E(from, to, label) => {
                     let self_loop = match (resolve(from), resolve(to)) {
@@ -446,15 +453,10 @@ fn prune_already_on_board(ops: &str, graph: &Graph) -> String {
                             board_norm_key(&n.label) == key || n.aliases.iter().any(|a| board_norm_key(a) == key)
                         })
                     });
-                    on_board || !emitted_aliases.insert((parent_norm_key(target), key))
+                    is_phantom(target, &created_in_turn) || on_board || !emitted_aliases.insert((parent_norm_key(target), key))
                 }
                 Op::D(target) => {
-                    let phantom = resolve(target).is_none()
-                        && match target {
-                            Ref::Name(n) => !created_in_turn.contains(&board_norm_key(n)),
-                            Ref::Id(_) => true,
-                        };
-                    phantom || !emitted_node_deletes.insert(parent_norm_key(target))
+                    is_phantom(target, &created_in_turn) || !emitted_node_deletes.insert(parent_norm_key(target))
                 }
                 _ => false,
             };
@@ -4709,6 +4711,32 @@ mod tests {
         assert_eq!(
             prune_already_on_board(&ops, &g),
             "I n1 服务器\nN 「Cache」\nR 「Cache」 「Redis」\nR n1 「Gateway」\nX n1 -> n2\nD n2\nM n1 圈出 注 「关键」\nM 「API」 星标 「核心」"
+        );
+    }
+
+    #[test]
+    fn prune_already_on_board_drops_phantom_marks_said_icons_and_aliases() {
+        let mut g = Graph::default();
+        g.apply(&parse_ops("N 「API」"));
+
+        let ops = [
+            // Phantom targets (missing ID or uncreated name) must be dropped.
+            "M n99 高亮",
+            "M 「Ghost」 星标 「要点」",
+            "M n99 圈出 注 「核实」",
+            "I 「Ghost」 服务器",
+            "A n99 「别名」",
+            // Existing node and same-turn created node must be kept.
+            "M n1 高亮",
+            "N 「Cache」",
+            "M 「Cache」 圈出 注 「命中率」",
+            "I 「Cache」 服务器",
+            "A 「Cache」 「Redis」",
+        ]
+        .join("\n");
+        assert_eq!(
+            prune_already_on_board(&ops, &g),
+            "M n1 高亮\nN 「Cache」\nM 「Cache」 圈出 注 「命中率」\nI 「Cache」 服务器\nA 「Cache」 「Redis」"
         );
     }
 

@@ -2017,3 +2017,4 @@ reader-fig = Fig
 reader-tab = Tab
 reader-eq = Eq
 ipad-present = Present
+reader-zoom = Zoom

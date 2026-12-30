@@ -8779,6 +8779,39 @@ impl Workbench {
         cx.notify();
     }
 
+    /// Re-fit to the current `FitMode` if zoomed away by >3%, otherwise toggle `FitWidth ↔ FitPage`.
+    fn reader_reset_or_toggle_zoom(&mut self, cx: &mut Context<Self>) {
+        let fit_k = {
+            let Some((_, _, pages, pos)) = self.reader_doc_context() else { return };
+            let boards = self.live.boards();
+            let Some(primary) = boards.get(pages[pos]).and_then(Graph::underlay) else { return };
+            let companion = (self.reader.mode == crate::reader::FitMode::DualPage)
+                .then(|| pages.get(pos + 1).and_then(|&nb| boards.get(nb)).and_then(Graph::underlay))
+                .flatten();
+            let ink = self.ink.borrow();
+            let size = ink.pdf_viewport_size();
+            if size.0 <= 1.0 || size.1 <= 1.0 {
+                return;
+            }
+            if let Some(sheet) = ink.studio_sheet() {
+                crate::reader::fixed_fit_view_at(size, ink.insets, ink.clear_of, &sheet, self.reader.mode, crate::reader::PageEdge::Top).k
+            } else {
+                crate::reader::reader_fit_view(size, ink.insets, primary, companion, self.reader.mode).k
+            }
+        };
+        let cur_k = self.ink.borrow().shown().k;
+        if crate::reader::zoom_needs_reset(cur_k, fit_k) {
+            self.reader_apply_fit_internal();
+            cx.notify();
+        } else {
+            let next = match self.reader.mode {
+                crate::reader::FitMode::FitPage => crate::reader::FitMode::FitWidth,
+                _ => crate::reader::FitMode::FitPage,
+            };
+            self.reader_set_fit(next, cx);
+        }
+    }
+
     /// Center the camera on a board-space rectangle (e.g. an active search hit or citation target).
     fn reader_center_rect(&mut self, rect: [f32; 4], cx: &mut Context<Self>) {
         let mut ink = self.ink.borrow_mut();
@@ -9366,11 +9399,11 @@ impl Workbench {
             div()
                 .id(id)
                 .cursor_pointer()
-                .h(px(22.))
-                .px(px(6.))
+                .h(px(24.))
+                .px(px(7.))
                 .flex()
                 .items_center()
-                .rounded(px(2.))
+                .rounded(px(5.))
                 .text_meta()
                 .whitespace_nowrap()
                 .map(|d| {
@@ -9389,17 +9422,17 @@ impl Workbench {
             div()
                 .id("reader-status-bar")
                 .occlude()
-                .h(px(28.))
+                .h(px(32.))
                 .max_w(gpui_kit::relative(0.94))
                 .overflow_hidden()
-                .px(px(8.))
+                .px(px(10.))
                 .flex()
                 .items_center()
                 .gap(px(6.))
                 .bg(rgb(pal().surface))
                 .border_1()
                 .border_color(rgb(pal().line))
-                .rounded(px(4.))
+                .rounded(px(8.))
                 .shadow(theme::shadow(theme::Lift::Float))
                 .child(pill_btn("reader-drawer-toggle", t("reader-outline").into(), drawer_open).on_click(cx.listener(|this, _, _, cx| {
                     this.reader.drawer_open = !this.reader.drawer_open;
@@ -9408,12 +9441,27 @@ impl Workbench {
                 })))
                 .child(Separator::vertical().h(px(14.)))
                 .child(div().max_w(px(180.)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_meta().text_color(rgb(pal().text)).child(name))
+                .when(pages.len() > 1, |d| {
+                    let at_start = pos == 0;
+                    d.child(
+                        pill_btn("reader-page-prev", "‹".into(), false)
+                            .when(at_start, |b| b.opacity(0.35))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !at_start {
+                                    this.reader_flip_by_swipe(-1, cx);
+                                }
+                            })),
+                    )
+                })
                 .child(
                     div()
                         .id("reader-page-goto")
                         .cursor_pointer()
-                        .px(px(4.))
-                        .rounded(px(2.))
+                        .h(px(24.))
+                        .px(px(6.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(5.))
                         .font_family(theme::MONO)
                         .text_meta()
                         .text_color(rgb(pal().muted))
@@ -9421,7 +9469,35 @@ impl Workbench {
                         .child(page_badge)
                         .on_click(cx.listener(|this, _, window, cx| this.reader_open_cmd(crate::reader::CmdMode::Goto, window, cx))),
                 )
-                .child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(format!("{seen_pages}/{total_pages} · {zoom_pct}%")))
+                .when(pages.len() > 1, |d| {
+                    let at_end = pos + 1 >= pages.len();
+                    d.child(
+                        pill_btn("reader-page-next", "›".into(), false)
+                            .when(at_end, |b| b.opacity(0.35))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !at_end {
+                                    this.reader_flip_by_swipe(1, cx);
+                                }
+                            })),
+                    )
+                })
+                .child(div().font_family(theme::MONO).text_meta().text_color(rgb(pal().faint)).child(format!("{seen_pages}/{total_pages}")))
+                .child(
+                    div()
+                        .id("reader-zoom-reset")
+                        .cursor_pointer()
+                        .h(px(24.))
+                        .px(px(5.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(5.))
+                        .font_family(theme::MONO)
+                        .text_meta()
+                        .text_color(rgb(pal().muted))
+                        .hover(|d| d.bg(rgb(pal().hover)).text_color(rgb(pal().text)))
+                        .child(format!("{zoom_pct}%"))
+                        .on_click(cx.listener(|this, _, _, cx| this.reader_reset_or_toggle_zoom(cx))),
+                )
                 .child({
                     let starred = self.reader.is_bookmarked(pos);
                     let bm_count = self.reader.bookmarks.len();
@@ -9558,12 +9634,19 @@ impl Workbench {
         let cur_mode = self.reader.mode;
         let cur_tint = self.reader.tint;
         let starred = self.reader.is_bookmarked(pos);
+        let ipad = crate::platform::ipad_layout();
+        let zoom_pct = (self.ink.borrow().shown().k * 100.0).round() as i32;
+        let step_sz = if ipad { 36. } else { 28. };
+        let step_r = if ipad { 8. } else { 5. };
+        let chip_h = if ipad { 34. } else { 26. };
+        let chip_px = if ipad { 11. } else { 8. };
+        let close_sz = if ipad { 30. } else { 24. };
         let step_btn = |id: &'static str, sym: &'static str| {
             div()
                 .id(id)
                 .cursor_pointer()
-                .size(px(26.))
-                .rounded(px(4.))
+                .size(px(step_sz))
+                .rounded(px(step_r))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -9579,9 +9662,9 @@ impl Workbench {
             div()
                 .id(id)
                 .cursor_pointer()
-                .h(px(26.))
-                .px(px(8.))
-                .rounded(px(4.))
+                .h(px(chip_h))
+                .px(px(chip_px))
+                .rounded(px(step_r))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -9600,15 +9683,15 @@ impl Workbench {
             div()
                 .id("reader-margins-popover")
                 .occlude()
-                .w(px(276.))
-                .p(px(12.))
+                .w(px(if ipad { 320. } else { 284. }))
+                .p(px(if ipad { 14. } else { 12. }))
                 .flex()
                 .flex_col()
                 .gap(px(10.))
                 .bg(rgb(pal().surface))
                 .border_1()
                 .border_color(rgb(pal().line))
-                .rounded(px(8.))
+                .rounded(px(if ipad { 14. } else { 10. }))
                 .shadow(theme::shadow(theme::Lift::Float))
                 .child(
                     div()
@@ -9620,8 +9703,8 @@ impl Workbench {
                             div()
                                 .id("reader-margins-close")
                                 .cursor_pointer()
-                                .size(px(22.))
-                                .rounded(px(4.))
+                                .size(px(close_sz))
+                                .rounded(px(step_r))
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -9634,6 +9717,43 @@ impl Workbench {
                                 })),
                         ),
                 )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_small().text_color(rgb(pal().muted)).child(t("reader-zoom")))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(step_btn("reader-pop-zoom-out", "−").on_click(cx.listener(|this, _, _, cx| {
+                                    this.zoom_by(1.0 / crate::reader::READER_ZOOM_STEP, cx);
+                                })))
+                                .child(
+                                    div()
+                                        .id("reader-pop-zoom-reset")
+                                        .cursor_pointer()
+                                        .w(px(52.))
+                                        .h(px(step_sz))
+                                        .rounded(px(step_r))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .font_family(theme::MONO)
+                                        .text_small()
+                                        .text_color(rgb(pal().text))
+                                        .hover(|d| d.bg(rgb(pal().hover)))
+                                        .child(format!("{zoom_pct}%"))
+                                        .on_click(cx.listener(|this, _, _, cx| this.reader_reset_or_toggle_zoom(cx))),
+                                )
+                                .child(step_btn("reader-pop-zoom-in", "+").on_click(cx.listener(|this, _, _, cx| {
+                                    this.zoom_by(crate::reader::READER_ZOOM_STEP, cx);
+                                }))),
+                        ),
+                )
+                .child(Separator::horizontal().w_full())
                 .child(
                     div()
                         .flex()
@@ -16195,6 +16315,11 @@ impl Workbench {
             })
             .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 window.focus(&this.focus, cx);
+                if this.reader.margins_open || this.reader.cite_open {
+                    this.reader.margins_open = false;
+                    this.reader.cite_open = false;
+                    cx.notify();
+                }
                 let mut b = press.borrow_mut();
                 b.fling = None;
                 b.ws_fling = None;
@@ -16467,6 +16592,15 @@ impl Workbench {
                                     if !(bounds.contains(&e.start_position) && hitbox.is_hovered_at(e.start_position, window)) {
                                         return;
                                     }
+                                    drop(b);
+                                    let _ = touch_this.update(cx, |this, cx| {
+                                        if this.reader.margins_open || this.reader.cite_open {
+                                            this.reader.margins_open = false;
+                                            this.reader.cite_open = false;
+                                            cx.notify();
+                                        }
+                                    });
+                                    let mut b = touch_ink.borrow_mut();
                                     // The Pencil starting on a text field, or just by it, writes there with Scribble,
                                     // which takes the touch: nothing is drawn on the board for it.
                                     if crate::platform::touch_is_pencil() && crate::scribble::claims(e.start_position, window) {

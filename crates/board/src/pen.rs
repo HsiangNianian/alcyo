@@ -166,10 +166,11 @@ pub fn place(strokes: &[Stroke], x: f32, y: f32, s: f32, r: &mut Rng, messy: f32
 /// polygons in font units, filled as they are; nothing is rounded, shaken or run past.
 pub fn place_whole(outlines: &[Stroke], x: f32, y: f32, s: f32, r: &mut Rng, messy: f32) -> Vec<Stroke> {
     let m = messy.clamp(0.0, 1.0);
-    let rot = (r.next() - 0.5) * (0.05 + 0.16 * m);
-    let k = s * (1.0 + (r.next() - 0.5) * (0.08 + 0.22 * m));
-    let dy = (r.next() - 0.5) * s * (0.04 + 0.12 * m);
-    let slant = 0.04 + 0.2 * m;
+    // Built-in fonts already carry authentic handwritten wobble, so keep base jitter gentle at neat (messy=0).
+    let rot = (r.next() - 0.5) * (0.02 + 0.16 * m);
+    let k = s * (1.0 + (r.next() - 0.5) * (0.03 + 0.22 * m));
+    let dy = (r.next() - 0.5) * s * (0.02 + 0.12 * m);
+    let slant = 0.015 + 0.18 * m;
     let (sin, cos) = rot.sin_cos();
     outlines
         .iter()

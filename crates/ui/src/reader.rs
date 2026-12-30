@@ -2283,6 +2283,11 @@ impl ReaderState {
     }
 }
 
+/// Whether the current zoom scale differs meaningfully from the fitted scale (more than 3%).
+pub fn zoom_needs_reset(cur_k: f32, fit_k: f32) -> bool {
+    fit_k > 0.0 && ((cur_k - fit_k).abs() / fit_k) > 0.03
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3039,5 +3044,15 @@ mod tests {
         assert!((r1 - 50.0).abs() < 1e-2 && r1 < r0);
         assert_eq!(page_slide_remaining(400.0, 0.26, 0.26), None);
         assert_eq!(page_slide_remaining(0.1, 0.05, 0.26), None);
+    }
+
+    #[test]
+    fn zoom_needs_reset_detects_drift_beyond_three_percent() {
+        assert!(!zoom_needs_reset(1.0, 1.0));
+        assert!(!zoom_needs_reset(1.02, 1.0));
+        assert!(!zoom_needs_reset(0.98, 1.0));
+        assert!(zoom_needs_reset(1.04, 1.0));
+        assert!(zoom_needs_reset(0.95, 1.0));
+        assert!(!zoom_needs_reset(1.2, 0.0));
     }
 }

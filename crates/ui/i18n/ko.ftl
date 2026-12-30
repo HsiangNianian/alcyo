@@ -1820,3 +1820,4 @@ reader-fig = 그림
 reader-tab = 표
 reader-eq = 수식
 ipad-present = 발표
+reader-zoom = 확대/축소
