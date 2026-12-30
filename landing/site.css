@@ -1990,6 +1990,45 @@ html.ad-draft .hero .ad-inked {
 .ad-sec-fx.is-dark .ad-ink--loop { stroke: #ff7a55; }
 .ad-sec-fx.is-dark .ad-ink--charcoal { stroke: rgb(245 240 234 / .48); }
 
+/* Subpage opening pre-hide (draw/circle first -> materialize inside) */
+html.ad-draft body:not(.page-home) :is(.display .l > span, .doc > h1 .l > span, .demo-head h1 .l > span) {
+  animation: none !important; transform: none !important; clip-path: none !important;
+}
+html.ad-draft body:not(.page-home) main :is(
+  h1.display, h1, .price-lead, .price-card, .cmp-lede, .cmp-meta,
+  .how-lede, .how-fig:first-of-type, .demo-lede, .demo-stage,
+  .nf-badges, .nf-lede, .nf-actions, .nf-links, .nf-board,
+  .tbl-scroll, .btn.dark
+),
+html.ad-draft body:not(.page-home) main.doc > aside,
+html.ad-draft body:not(.page-home) main.doc > div > section:first-child {
+  opacity: 0; transform: translate3d(0, 6px, 0);
+}
+html.ad-draft body:not(.page-home) main .ad-inked {
+  opacity: 1 !important; transform: none !important;
+  transition: opacity .36s ease, transform .42s cubic-bezier(.22, 1, .36, 1);
+}
+
+/* Below-the-fold sections pre-hide (neutralize reveal transforms for pixel-exact framing) */
+.ad-sec-wait [data-reveal]:not(.ad-el),
+.ad-sec-wait[data-reveal]:not(.ad-el) { opacity: 1 !important; transform: none !important; transition: none !important; }
+.ad-sec-wait .display .l > span { transform: none !important; clip-path: none !important; transition: none !important; animation: none !important; }
+.ad-sec-wait .ad-el { opacity: 0 !important; transform: translate3d(0, 6px, 0) !important; transition: none !important; }
+.ad-sec-wait .ad-el.ad-inked {
+  opacity: 1 !important; transform: none !important;
+  transition: opacity .36s ease, transform .42s cubic-bezier(.22, 1, .36, 1) !important;
+}
+.ad-sec-done, .ad-sec-done [data-reveal] { opacity: 1 !important; transform: none !important; }
+.ad-sec-done .display .l > span { transform: none !important; clip-path: none !important; }
+
+/* Lock hero & subpage headers visible once ink entrance completes (never replay legacy fade-up). */
+html.ad-done .hero :is(.display .l > span, .ver-pill, .sub, .checks, .get, .hero-fine, .spec-strip, .hero-live) {
+  animation: none !important; opacity: 1 !important; transform: none !important;
+}
+html.ad-done body:not(.page-home) main :is(.display .l > span, .doc > h1 .l > span, .demo-head h1 .l > span) {
+  animation: none !important; transform: none !important; clip-path: none !important;
+}
+
 /* Vertical editorial margin rail (andmade.jp-inspired) */
 .ed-rail { display: none; }
 @media (min-width: 1360px) {
@@ -2408,13 +2447,17 @@ html.still .page-loader { display: none; }
 .still #features .cap-viewport { overflow-x: auto; scrollbar-width: none; }
 .still .ad-stage, .still .ad-sec-fx, .still .ed-rail { display: none !important; }
 .still .fr-card { transition: none !important; }
-.still .hero :is(.ver-pill, h1.display, .sub, .checks, #get-hero, .hero-fine, .spec-strip, .hero-live) { opacity: 1 !important; transform: none !important; }
+.still .hero :is(.ver-pill, h1.display, .sub, .checks, #get-hero, .hero-fine, .spec-strip, .hero-live),
+.still body:not(.page-home) main *,
+.still .ad-sec-wait .ad-el { opacity: 1 !important; transform: none !important; transition: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .page-loader, .ad-stage, .ad-sec-fx, .ed-rail { display: none !important; }
   .fr-card { transition: none !important; }
-  html.ad-draft .hero :is(.ver-pill, h1.display, .sub, .checks, #get-hero, .hero-fine, .spec-strip, .hero-live) { opacity: 1 !important; transform: none !important; transition: none !important; }
+  html.ad-draft .hero :is(.ver-pill, h1.display, .sub, .checks, #get-hero, .hero-fine, .spec-strip, .hero-live),
+  html.ad-draft body:not(.page-home) main *,
+  .ad-sec-wait .ad-el { opacity: 1 !important; transform: none !important; transition: none !important; }
   .nf-draw { stroke-dashoffset: 0 !important; animation: none !important; }
   .nf-dash, .nf-note { opacity: 1 !important; animation: none !important; }
   .js [data-reveal], .js .ipad img { opacity: 1; transform: none; transition: opacity 160ms ease; }

@@ -173,10 +173,10 @@
   const $$ = (sel, root = document) => root.querySelectorAll(sel);
   const instantOrSmooth = () => (reduced.matches ? 'instant' : 'smooth');
 
-  // Signature Alcyo "Speech → Whiteboard Ink" hero entrance.
+  // Signature Alcyo "Speech → Whiteboard Ink" hero entrance (draw/circle first, then materialize).
   (function runWhiteboardDraft() {
     const html = document.documentElement;
-    if (still || reduced.matches || innerWidth < 680 || !html.classList.contains('ad-draft')) {
+    if (still || reduced.matches || !html.classList.contains('ad-draft')) {
       html.classList.remove('ad-draft');
       return;
     }
@@ -192,8 +192,9 @@
       hero.querySelectorAll('.ad-stage').forEach(el => el.remove());
       hero.querySelectorAll('.ad-inked').forEach(el => el.classList.remove('ad-inked'));
       html.classList.remove('ad-draft');
+      html.classList.add('ad-done');
     };
-    const failsafe = setTimeout(cleanup, 2300);
+    const failsafe = setTimeout(cleanup, 2600);
 
     const start = () => {
       if (started || cleaned) return;
@@ -349,28 +350,34 @@
 
       setTimeout(() => {
         voice.classList.add('is-on');
-        verPill?.classList.add('ad-inked');
         hlPath.classList.add('is-drawn');
         ulPath.classList.add('is-drawn');
       }, 20);
       setTimeout(() => {
+        verPill?.classList.add('ad-inked');
         h1.el.classList.add('ad-inked');
         sub?.el.classList.add('ad-inked');
-      }, 120);
+      }, 290);
       setTimeout(() => {
         arrowPath?.classList.add('is-drawn');
         arrowHeadPath?.classList.add('is-drawn');
         boardPath.classList.add('is-drawn');
-      }, 280);
+      }, 320);
       setTimeout(() => {
         live.el.classList.add('ad-inked');
         starPath.classList.add('is-drawn');
-      }, 480);
+      }, 620);
       setTimeout(() => {
         loopPath?.classList.add('is-drawn');
+        if (!loopPath) {
+          ctaGroup?.classList.add('ad-inked');
+          extras.forEach(el => el.classList.add('ad-inked'));
+        }
+      }, 660);
+      setTimeout(() => {
         ctaGroup?.classList.add('ad-inked');
         extras.forEach(el => el.classList.add('ad-inked'));
-      }, 580);
+      }, 960);
       setTimeout(() => {
         stage.classList.add('is-out');
         voice.classList.remove('is-on');
@@ -381,7 +388,7 @@
           }
         });
         setTimeout(() => { clearTimeout(failsafe); cleanup(); }, 500);
-      }, 1140);
+      }, 1420);
     };
 
     if (window.__alcyoLoaderDone) {

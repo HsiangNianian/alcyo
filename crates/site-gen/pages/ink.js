@@ -192,10 +192,39 @@
       return addPath(svg, 'ad-ink--loop', d);
     };
 
+    const revealEls = (els) => {
+      if (!Array.isArray(els)) return;
+      for (const el of els) {
+        if (el) el.classList.add('ad-inked');
+      }
+    };
+
+    const uniq = (arr) => Array.from(new Set(arr.filter(Boolean)));
+
     const animateHost = (host, opts = {}) => {
-      if (!host || skipMotion()) return;
+      const w1Els = uniq(opts.revealW1 || []);
+      const w2Els = uniq(opts.revealW2 || []);
+      const w3Els = uniq(opts.revealW3 || []);
+      const finish = () => {
+        if (typeof opts.onDone === 'function') opts.onDone();
+      };
+      const revealAllNow = () => {
+        revealEls(w1Els);
+        revealEls(w2Els);
+        revealEls(w3Els);
+        host?.querySelectorAll('.ad-el').forEach(el => el.classList.add('ad-inked'));
+        finish();
+      };
+
+      if (!host || skipMotion()) {
+        revealAllNow();
+        return;
+      }
       const hostRect = host.getBoundingClientRect();
-      if (hostRect.width < 80 || hostRect.height < 40) return;
+      if (hostRect.width < 60 || hostRect.height < 36) {
+        revealAllNow();
+        return;
+      }
 
       const addedHostPos = getComputedStyle(host).position === 'static';
       if (addedHostPos) host.classList.add('ad-fx-host');
@@ -209,7 +238,8 @@
 
       const w1 = [];
       const w2 = [];
-      const w3 = [];
+      let starPath = null;
+      let lassoPath = null;
 
       if (opts.heading) {
         const hl = drawHighlighter(svg, opts.heading, hostRect);
@@ -227,16 +257,15 @@
         });
       }
       if (opts.starTarget) {
-        const s = drawStar(svg, opts.starTarget, hostRect);
-        if (s) w3.push(s);
+        starPath = drawStar(svg, opts.starTarget, hostRect);
       }
       if (opts.lassoTarget) {
-        const l = drawLasso(svg, opts.lassoTarget, hostRect);
-        if (l) w3.push(l);
+        lassoPath = drawLasso(svg, opts.lassoTarget, hostRect);
       }
 
-      if (!w1.length && !w2.length && !w3.length) {
+      if (!w1.length && !w2.length && !starPath && !lassoPath) {
         if (addedHostPos) host.classList.remove('ad-fx-host');
+        revealAllNow();
         return;
       }
 
@@ -248,12 +277,36 @@
         cleaned = true;
         svg.remove();
         if (addedHostPos) host.classList.remove('ad-fx-host');
+        revealAllNow();
       };
-      const failsafe = setTimeout(cleanup, 1850);
+      const failsafe = setTimeout(cleanup, 2300);
 
-      setTimeout(() => w1.forEach(p => p.classList.add('is-drawn')), 24);
-      setTimeout(() => w2.forEach(p => p.classList.add('is-drawn')), 170);
-      setTimeout(() => w3.forEach(p => p.classList.add('is-drawn')), 340);
+      // Strict draw/circle first -> materialize component & text inside -> dissolve ink.
+      setTimeout(() => {
+        w1.forEach(p => p.classList.add('is-drawn'));
+      }, 20);
+      setTimeout(() => {
+        revealEls(w1Els);
+      }, 270);
+      setTimeout(() => {
+        w2.forEach(p => p.classList.add('is-drawn'));
+      }, 300);
+      setTimeout(() => {
+        revealEls(w2Els);
+        if (starPath) starPath.classList.add('is-drawn');
+      }, 580);
+      setTimeout(() => {
+        if (lassoPath) {
+          lassoPath.classList.add('is-drawn');
+        } else {
+          revealEls(w3Els);
+          host.querySelectorAll('.ad-el').forEach(el => el.classList.add('ad-inked'));
+        }
+      }, 610);
+      setTimeout(() => {
+        revealEls(w3Els);
+        host.querySelectorAll('.ad-el').forEach(el => el.classList.add('ad-inked'));
+      }, 880);
       setTimeout(() => {
         svg.classList.add('is-out');
         svg.addEventListener('transitionend', e => {
@@ -263,38 +316,91 @@
           }
         });
         setTimeout(() => { clearTimeout(failsafe); cleanup(); }, 480);
-      }, 1060);
+      }, 1320);
     };
 
     const isHome = document.body.classList.contains('page-home');
 
-    // A) Subpage opening entrance (after logo page loader finishes).
+    // A) Subpage opening entrance (strict draw-first after logo page loader finishes).
     if (!isHome) {
+      let draftCleaned = false;
+      const clearSubpageDraft = () => {
+        if (draftCleaned) return;
+        draftCleaned = true;
+        html.classList.remove('ad-draft');
+        html.classList.add('ad-done');
+        document.querySelectorAll('main .ad-inked').forEach(el => el.classList.remove('ad-inked'));
+      };
+      const outerFailsafe = setTimeout(clearSubpageDraft, 2500);
+
       const runSubpageHero = () => {
         const main = document.querySelector('main');
-        if (!main) return;
+        if (!main) {
+          clearTimeout(outerFailsafe);
+          clearSubpageDraft();
+          return;
+        }
         const heading = main.querySelector('h1.display, h1');
-        if (!heading) return;
-        const wide = innerWidth >= 720;
+        if (!heading) {
+          clearTimeout(outerFailsafe);
+          clearSubpageDraft();
+          return;
+        }
         const inView = el => {
           if (!el) return false;
           const r = el.getBoundingClientRect();
-          return r.width >= 28 && r.height >= 24 && r.top < innerHeight * 1.05 && r.bottom > 0;
+          return r.width >= 24 && r.height >= 20 && r.top < innerHeight * 1.1 && r.bottom > 0;
         };
-        const focal = wide
-          ? ['.price-card.is-featured', '.tbl-scroll', '.relay', '.nf-board', '.demo-stage', 'main.doc > aside']
-              .map(sel => main.querySelector(sel))
-              .find(inView) || null
-          : null;
+        const priceCards = Array.from(main.querySelectorAll('.price-grid .price-card')).filter(inView);
+        let frames = [];
+        let starTarget = null;
+        if (priceCards.length) {
+          frames = priceCards;
+          starTarget = main.querySelector('.price-card.is-featured') || priceCards[0];
+        } else {
+          const focal = ['.tbl-scroll', '.relay', '.nf-board', '.demo-stage', 'main.doc > aside']
+            .map(sel => main.querySelector(sel))
+            .find(inView) || null;
+          if (focal) {
+            frames = [focal];
+            starTarget = focal;
+          }
+          const firstDocTable = main.querySelector('main.doc > div > section:first-child table');
+          if (inView(firstDocTable)) {
+            frames.push(firstDocTable);
+            if (!starTarget) starTarget = firstDocTable;
+          }
+        }
         const cta = ['.price-card.is-featured .btn.dark', '.nf-actions .btn.dark', '.cmp-cta .btn.dark', '.btn.dark']
           .map(sel => main.querySelector(sel))
           .find(inView) || null;
+
+        const revealW1 = uniq([
+          heading,
+          ...Array.from(main.querySelectorAll('.price-lead, .cmp-lede, .cmp-meta, .how-lede, .demo-lede, .nf-badges, .nf-lede, .nf-links')),
+        ]);
+        const revealW2 = uniq([
+          ...frames,
+          ...Array.from(main.querySelectorAll('.how-fig:first-of-type, main.doc > aside, main.doc > div > section:first-child, .tbl-scroll')),
+        ]);
+        const revealW3 = uniq([
+          cta,
+          ...Array.from(main.querySelectorAll('.nf-actions, .btn.dark')),
+        ]);
+
         animateHost(main, {
           heading,
-          frames: focal ? [focal] : [],
-          starTarget: focal,
+          frames,
+          starTarget,
           lassoTarget: cta,
+          revealW1,
+          revealW2,
+          revealW3,
           twoPass: true,
+          onDone: () => {
+            clearTimeout(outerFailsafe);
+            clearSubpageDraft();
+          },
         });
       };
 
@@ -307,69 +413,205 @@
       }
     }
 
-    // B) Scroll-triggered whiteboard-ink reveal for ALL sections across Home & subpages.
+    // B) Scroll-triggered draw-first reveal for ALL sections across Home & subpages.
     const targets = isHome
       ? Array.from(document.querySelectorAll('main > section:not(.hero)'))
-      : Array.from(document.querySelectorAll('main > section:not(:first-child), main.doc section, main.cmp-page .sources, main.cmp-page .cmp-cta'));
+      : Array.from(document.querySelectorAll('main > section:not(:first-child), main.doc > div > section:not(:first-child), main.cmp-page .sources, main.cmp-page .cmp-cta'));
 
     if (!targets.length || !('IntersectionObserver' in window)) return;
 
-    const triggerSection = (sec) => {
-      if (skipMotion()) return;
-      const wide = innerWidth >= 720;
+    const prepared = new Map();
+    const doneSet = new Set();
 
-      if (sec.id === 'features') {
-        const host = sec.querySelector('.cap-head-wrap') || sec;
-        const heading = sec.querySelector('h2.display');
-        animateHost(host, { heading, twoPass: true });
-        return;
-      }
+    const finishSection = (sec) => {
+      if (doneSet.has(sec)) return;
+      doneSet.add(sec);
+      sec.classList.remove('ad-sec-wait');
+      sec.classList.add('ad-sec-done');
+      sec.querySelectorAll('.ad-el').forEach(el => {
+        el.classList.remove('ad-el');
+        el.classList.remove('ad-inked');
+      });
+    };
 
-      if (sec.matches('main.doc section, main.cmp-page .sources, main.cmp-page .cmp-cta')) {
-        const heading = sec.querySelector('h2, h3');
-        const focal = wide ? sec.querySelector('table, .price-card.is-featured, blockquote') : null;
-        const cta = sec.matches('.cmp-cta') ? sec.querySelector('.btn.dark') : null;
-        animateHost(sec, {
-          heading,
-          frames: focal ? [focal] : [],
-          starTarget: focal,
-          lassoTarget: cta,
-          twoPass: false,
-        });
-        return;
-      }
-
-      const host = sec.classList.contains('privacy') ? (sec.querySelector('.wrap') || sec) : sec;
-      const heading = sec.querySelector('h2.display');
+    const prepareSection = (sec) => {
+      const qa = (s, root = sec) => Array.from(root.querySelectorAll(s));
+      let host = sec;
+      let heading = null;
+      let w1Els = [];
+      let w2Els = [];
+      let w3Els = [];
       let frames = [];
       let starTarget = null;
       let connectorTarget = null;
       let lassoTarget = null;
+      let twoPass = false;
 
-      if (wide) {
+      if (sec.matches('main.doc > div > section, main.cmp-page .sources, main.cmp-page .cmp-cta')) {
+        heading = sec.querySelector('h2, h3');
+        const focal = sec.querySelector('table, .price-card.is-featured, blockquote');
+        if (heading) w1Els.push(heading);
+        if (focal) {
+          frames.push(focal);
+          starTarget = focal;
+        }
+        if (sec.matches('.cmp-cta')) {
+          lassoTarget = sec.querySelector('.btn.dark');
+          if (lassoTarget) w3Els.push(lassoTarget);
+        }
+        w2Els = Array.from(sec.children).filter(ch => ch !== heading && ch !== lassoTarget && !ch.contains(lassoTarget));
+      } else {
+        heading = sec.querySelector('h2.display');
+        twoPass = Boolean(heading);
+
         if (sec.id === 'scenes') {
-          const cards = Array.from(sec.querySelectorAll('.scene')).slice(0, 3);
+          const cards = qa('.scene');
+          w1Els = qa('.sec-head');
           frames = cards;
+          w2Els = cards;
           starTarget = cards[1] || cards[0] || null;
-        } else {
-          const focal = sec.querySelector('.mix, .studio-wb, .pipe-card, .scrolly-stage, .tbl-scroll, .ipad-card, .dl-card.is-yours, .frame, .priv-fig, .qa');
+        } else if (sec.id === 'languages') {
+          const mix = sec.querySelector('.mix');
+          w1Els = qa('.langs-text');
+          if (mix) {
+            frames = [mix];
+            w2Els = [mix];
+            connectorTarget = mix;
+            starTarget = mix;
+          }
+        } else if (sec.id === 'features') {
+          host = sec.querySelector('.cap-sticky') || sec;
+          const firstCard = sec.querySelector('.does-rail > .do');
+          w1Els = qa('.cap-head-row');
+          if (firstCard) {
+            frames = [firstCard];
+            starTarget = firstCard;
+          }
+          w2Els = qa('.cap-viewport');
+        } else if (sec.id === 'paper-studio-section') {
+          const wb = sec.querySelector('.studio-wb');
+          w1Els = qa('.sec-head');
+          if (wb) {
+            frames = [wb];
+            w2Els = [wb];
+            starTarget = wb;
+          }
+        } else if (sec.id === 'away') {
+          const cards = qa('.do');
+          w1Els = qa('.sec-head');
+          frames = cards.slice(0, 2);
+          w2Els = cards;
+          starTarget = cards[0] || null;
+        } else if (sec.classList.contains('privacy')) {
+          host = sec.querySelector('.wrap') || sec;
+          const pipe = sec.querySelector('.pipe-card');
+          const pfig = sec.querySelector('.priv-fig');
+          const focal = pipe || pfig;
+          w1Els = qa('.loc-head, .priv-head');
           if (focal) {
             frames = [focal];
             starTarget = focal;
-            if (sec.querySelector('.langs, .faq-grid')) connectorTarget = focal;
+          }
+          w2Els = qa('.loc-grid, .pipe-card, .loc-foot, .priv-fig');
+        } else if (sec.id === 'anatomy') {
+          const st = sec.querySelector('.scrolly-stage');
+          w1Els = qa('.scrolly-head');
+          if (st) {
+            frames = [st];
+            starTarget = st;
+          }
+          w2Els = qa('.scrolly-beats, .scrolly-stage');
+        } else if (sec.id === 'ecosystem') {
+          const cards = qa('.eco-card');
+          w1Els = qa('.eco-hub, .sec-head, .eco-tabs');
+          frames = cards.slice(0, 3);
+          w2Els = cards;
+          starTarget = cards[1] || cards[0] || null;
+        } else if (sec.id === 'compare') {
+          const tbl = sec.querySelector('.tbl-scroll');
+          w1Els = qa('.sec-head');
+          if (tbl) {
+            frames = [tbl];
+            starTarget = tbl;
+          }
+          w2Els = qa('.tbl-scroll, .scroll-hint, .teaser-side');
+        } else if (sec.id === 'ipad') {
+          const pic = sec.querySelector('.ipad-pic');
+          w1Els = qa('.ipad-text');
+          if (pic) {
+            frames = [pic];
+            w2Els = [pic];
+            starTarget = pic;
+          }
+        } else if (sec.id === 'download') {
+          const cards = qa('.dl-card');
+          const yours = sec.querySelector('.dl-card.is-yours') || cards[0] || null;
+          lassoTarget = yours ? yours.querySelector('.btn') : null;
+          w1Els = qa('.sec-head');
+          frames = cards;
+          w2Els = [...cards, ...qa('.first, .dl-req, .dl-ipad')];
+          starTarget = yours;
+          if (lassoTarget) w3Els = [lassoTarget];
+        } else if (sec.id === 'faq') {
+          const qaEl = sec.querySelector('.qa');
+          w1Els = qa('.faq-grid > :first-child');
+          if (qaEl) {
+            frames = [qaEl];
+            w2Els = [qaEl];
+            connectorTarget = qaEl;
+            starTarget = qaEl;
+          }
+        } else if (sec.classList.contains('final')) {
+          const fr = sec.querySelector('.frame');
+          const stack = sec.querySelector('.fr-stack');
+          lassoTarget = sec.querySelector('.fr-text .btn.dark');
+          w1Els = qa('.fr-text h2, .fr-text > p:not(.note)');
+          frames = uniq([fr, stack]);
+          w2Els = uniq([stack, sec.querySelector('.fr-art'), sec.querySelector('.fr-text .note')]);
+          w3Els = qa('.fr-text .get');
+          starTarget = stack || fr;
+        } else {
+          const focal = sec.querySelector('.tbl-scroll, .frame, .mix, .qa');
+          if (heading) w1Els = [heading];
+          if (focal) {
+            frames = [focal];
+            w2Els = [focal];
+            starTarget = focal;
           }
         }
       }
-      if (sec.classList.contains('final')) lassoTarget = sec.querySelector('.btn.dark');
-      else if (sec.id === 'download') lassoTarget = sec.querySelector('.dl-card.is-yours .btn');
 
-      animateHost(host, {
-        heading,
-        frames,
-        starTarget,
-        connectorTarget,
-        lassoTarget,
-        twoPass: Boolean(heading && heading.classList.contains('display')),
+      // Tag explicitly hidden elements inside this section (zero-orphan guarantee).
+      w1Els = uniq(w1Els);
+      w2Els = uniq(w2Els);
+      w3Els = uniq(w3Els);
+      const tagged = uniq([...w1Els, ...w2Els, ...w3Els]);
+      if (!tagged.length) return null;
+
+      sec.classList.add('ad-sec-wait');
+      tagged.forEach(el => el.classList.add('ad-el'));
+      return { host, heading, w1Els, w2Els, w3Els, frames, starTarget, connectorTarget, lassoTarget, twoPass };
+    };
+
+    const runSection = (sec) => {
+      if (doneSet.has(sec)) return;
+      const cfg = prepared.get(sec);
+      if (!cfg) {
+        finishSection(sec);
+        return;
+      }
+      prepared.delete(sec);
+      animateHost(cfg.host, {
+        heading: cfg.heading,
+        frames: cfg.frames,
+        starTarget: cfg.starTarget,
+        connectorTarget: cfg.connectorTarget,
+        lassoTarget: cfg.lassoTarget,
+        revealW1: cfg.w1Els,
+        revealW2: cfg.w2Els,
+        revealW3: cfg.w3Els,
+        twoPass: cfg.twoPass,
+        onDone: () => finishSection(sec),
       });
     };
 
@@ -378,23 +620,53 @@
         if (!entry.isIntersecting) continue;
         const sec = entry.target;
         io.unobserve(sec);
-        const r = sec.getBoundingClientRect();
-        if (r.bottom < 0) continue;
-        // Brief pause on home sections so scroll-triggered upward settle finishes before measuring strokes.
-        setTimeout(() => triggerSection(sec), isHome ? 260 : 60);
+        runSection(sec);
       }
-    }, { threshold: 0.14, rootMargin: '0px 0px -6% 0px' });
+    }, { threshold: 0.08, rootMargin: '0px 0px -4% 0px' });
+
+    const sweepPassed = () => {
+      for (const [sec] of Array.from(prepared)) {
+        const r = sec.getBoundingClientRect();
+        if (r.bottom < 0) {
+          io.unobserve(sec);
+          prepared.delete(sec);
+          finishSection(sec);
+        }
+      }
+    };
 
     targets.forEach(sec => {
       const r = sec.getBoundingClientRect();
-      if (r.bottom >= 0) io.observe(sec);
+      if (r.bottom < 0) return;
+      const cfg = prepareSection(sec);
+      if (cfg) {
+        prepared.set(sec, cfg);
+        io.observe(sec);
+      }
     });
+
+    addEventListener('scroll', sweepPassed, { passive: true });
+    addEventListener('hashchange', () => {
+      sweepPassed();
+      if (location.hash) {
+        const el = document.getElementById(location.hash.slice(1));
+        if (el) {
+          const sec = el.closest('section') || el;
+          if (prepared.has(sec)) {
+            io.unobserve(sec);
+            runSection(sec);
+          }
+        }
+      }
+    }, { passive: true });
 
     reduced.addEventListener('change', e => {
       if (e.matches) {
         io.disconnect();
         document.querySelectorAll('.ad-sec-fx').forEach(el => el.remove());
         document.querySelectorAll('.ad-fx-host').forEach(el => el.classList.remove('ad-fx-host'));
+        document.querySelectorAll('.ad-sec-wait').forEach(sec => finishSection(sec));
+        html.classList.remove('ad-draft');
       }
     });
   })();
