@@ -1956,6 +1956,11 @@ html.ad-draft .hero .ad-inked {
 .ad-ink--pill.is-drawn { opacity: .66; }
 .ad-ink--loop.is-drawn { opacity: .9; }
 .ad-ink--star.is-drawn { opacity: .92; fill-opacity: 1; }
+.ad-ink.is-gone {
+  opacity: 0 !important;
+  fill-opacity: 0 !important;
+  transition: opacity .36s ease, fill-opacity .32s ease !important;
+}
 
 .ad-voice {
   position: absolute; left: 50%; bottom: 26px; z-index: 7;

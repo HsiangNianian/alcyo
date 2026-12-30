@@ -377,6 +377,12 @@
       // Force initial layout flush so stroke-dashoffset: 106 -> 0 animates smoothly clockwise.
       void svg.getBoundingClientRect();
 
+      const fadePaths = (paths, atMs) => {
+        const list = paths.filter(Boolean);
+        if (!list.length) return;
+        setTimeout(() => list.forEach(p => p.classList.add('is-gone')), atMs);
+      };
+
       const drawBtnOutlines = () => {
         const curHr = hero.getBoundingClientRect();
         const btns = Array.from(hero.querySelectorAll('#get-hero > a'));
@@ -391,6 +397,7 @@
           void p.getBoundingClientRect();
           setTimeout(() => p.classList.add('is-drawn'), i * 100);
           setTimeout(() => el.classList.add('ad-inked'), 260 + i * 80);
+          fadePaths([p], 620 + i * 80);
         });
       };
 
@@ -402,6 +409,7 @@
       setTimeout(() => {
         verPill?.el.classList.add('ad-inked');
       }, 210);
+      fadePaths([verPath], 550);
       setTimeout(() => {
         hlPath.classList.add('is-drawn');
         ulPath1.classList.add('is-drawn');
@@ -411,12 +419,14 @@
         h1.el.classList.add('ad-inked');
         sub?.el.classList.add('ad-inked');
       }, 360);
+      fadePaths([hlPath, ulPath1, ulPath2], 760);
       setTimeout(() => {
         checksPath?.classList.add('is-drawn');
       }, 310);
       setTimeout(() => {
         checks?.el.classList.add('ad-inked');
       }, 480);
+      fadePaths([checksPath], 820);
       setTimeout(drawBtnOutlines, 420);
       setTimeout(() => {
         finePath?.classList.add('is-drawn');
@@ -424,9 +434,11 @@
       setTimeout(() => {
         fine?.el.classList.add('ad-inked');
       }, 790);
+      fadePaths([finePath], 1120);
       specEntries.forEach((entry, i) => {
         setTimeout(() => entry.path.classList.add('is-drawn'), 680 + i * 110);
         setTimeout(() => entry.el.classList.add('ad-inked'), 920 + i * 110);
+        fadePaths([entry.path], 1260 + i * 110);
       });
       setTimeout(() => {
         arrowPath?.classList.add('is-drawn');
@@ -437,6 +449,7 @@
         live.el.classList.add('ad-inked');
         starPath.classList.add('is-drawn');
       }, 1240);
+      fadePaths([arrowPath, arrowHeadPath, boardPath, starPath], 1660);
       setTimeout(() => {
         // Belt-and-suspenders sweep so no hero child can ever stay hidden.
         hero.querySelectorAll('.ver-pill, h1.display, .sub, .checks, #get-hero > a, .hero-fine, .spec-strip > a, .hero-live').forEach(el => el.classList.add('ad-inked'));

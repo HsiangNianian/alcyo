@@ -312,9 +312,10 @@
         revealAllNow();
       };
       const totalEst = prepared.reduce((acc, s) => acc + (s.paths.length ? s.lead + s.gap : 90), 0);
-      const failsafe = setTimeout(cleanup, Math.max(2800, totalEst + 1300));
+      const failsafe = setTimeout(cleanup, Math.max(2800, totalEst + 1800));
 
       let cursor = 20;
+      let maxFadeAt = 0;
       prepared.forEach((step, idx) => {
         const startAt = cursor;
         const hasStroke = step.paths.length > 0;
@@ -330,6 +331,14 @@
             markMaterialized();
           }
         }, showAt);
+        if (hasStroke || step.star) {
+          const fadeAt = showAt + (step.star ? 440 : 340);
+          maxFadeAt = Math.max(maxFadeAt, fadeAt);
+          setTimeout(() => {
+            step.paths.forEach(p => p.classList.add('is-gone'));
+            if (step.star) step.star.classList.add('is-gone');
+          }, fadeAt);
+        }
         cursor = showAt + (idx === prepared.length - 1 ? 0 : step.gap);
       });
 
@@ -342,7 +351,7 @@
           }
         });
         setTimeout(() => { clearTimeout(failsafe); cleanup(); }, 480);
-      }, cursor + 460);
+      }, Math.max(cursor + 460, maxFadeAt + 420));
     };
 
     const isHome = document.body.classList.contains('page-home');
