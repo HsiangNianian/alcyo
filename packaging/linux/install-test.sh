@@ -42,7 +42,7 @@ want = [sys.argv[2]] if "%" not in sys.argv[2] else ["/usr/bin/env", "--", sys.a
 assert argv == want, argv
 PY
     fi
-    PREFIX=$prefix sh "$pkg/install.sh" --uninstall >/dev/null
+    PREFIX=$prefix sh "$pkg/install.sh" --uninstall </dev/null >/dev/null
     # The launcher's own caches (update-desktop-database) are the folder's, not Alcyo's.
     left=$(find "$prefix" -type f ! -name '*.cache')
     [ -z "$left" ] || { echo "$1: left behind: $left" >&2; fail=1; }
@@ -61,6 +61,69 @@ if PREFIX="$tmp/line
 break" sh "$pkg/install.sh" >/dev/null 2>&1; then echo "a line break was taken" >&2; fail=1; fi
 [ -e "$tmp/line
 break" ] && { echo "a line break left files" >&2; fail=1; }
+
+# Uninstall / purge data-retention behavior with isolated XDG dirs.
+setup_data() {
+    d="$1"
+    mkdir -p "$d/data/models/voice" "$d/data/shader-cache" "$d/data/search" "$d/data/logs" "$d/data/meetings" "$d/config" "$d/cache"
+    : > "$d/data/models/model.gguf"
+    : > "$d/data/models/voice/pack.bin"
+    : > "$d/data/shader-cache/entry"
+    : > "$d/data/search/index"
+    : > "$d/data/logs/app.log"
+    : > "$d/data/meetings/m1.json"
+    : > "$d/data/people.json"
+    : > "$d/config/settings.json"
+    : > "$d/cache/tmp"
+}
+
+# Non-interactive --uninstall keeps everything under data/config/cache.
+base="$tmp/uninstall-keep"
+mkdir -p "$base/xdg-cache/app.alcyo.board"
+: > "$base/xdg-cache/app.alcyo.board/c"
+setup_data "$base"
+PREFIX="$base/prefix" sh "$pkg/install.sh" >/dev/null
+HOME="$base/home" ALCYO_DATA="$base/data" ALCYO_CONFIG="$base/config" XDG_CACHE_HOME="$base/xdg-cache" \
+    PREFIX="$base/prefix" sh "$pkg/install.sh" --uninstall </dev/null >/dev/null
+[ -f "$base/data/models/model.gguf" ] && [ -f "$base/data/meetings/m1.json" ] && [ -f "$base/config/settings.json" ] && [ -f "$base/xdg-cache/app.alcyo.board/c" ] \
+    || { echo "uninstall-keep removed data unexpectedly" >&2; fail=1; }
+
+# Interactive prompt answered 'n' keeps models and caches.
+base="$tmp/uninstall-no"
+mkdir -p "$base/xdg-cache/app.alcyo.board"
+: > "$base/xdg-cache/app.alcyo.board/c"
+setup_data "$base"
+PREFIX="$base/prefix" sh "$pkg/install.sh" >/dev/null
+printf 'n\n' | ALCYO_UNINSTALL_PROMPT=1 HOME="$base/home" ALCYO_DATA="$base/data" ALCYO_CONFIG="$base/config" XDG_CACHE_HOME="$base/xdg-cache" \
+    PREFIX="$base/prefix" sh "$pkg/install.sh" --uninstall >/dev/null
+[ -f "$base/data/models/model.gguf" ] && [ -f "$base/data/shader-cache/entry" ] && [ -f "$base/data/meetings/m1.json" ] \
+    || { echo "uninstall-no removed data unexpectedly" >&2; fail=1; }
+
+# Interactive prompt answered 'y' removes models/caches/logs/search while keeping meetings, people, and config.
+base="$tmp/uninstall-yes"
+mkdir -p "$base/xdg-cache/app.alcyo.board"
+: > "$base/xdg-cache/app.alcyo.board/c"
+setup_data "$base"
+PREFIX="$base/prefix" sh "$pkg/install.sh" >/dev/null
+printf 'y\n' | ALCYO_UNINSTALL_PROMPT=1 HOME="$base/home" ALCYO_DATA="$base/data" ALCYO_CONFIG="$base/config" XDG_CACHE_HOME="$base/xdg-cache" \
+    PREFIX="$base/prefix" sh "$pkg/install.sh" --uninstall >/dev/null
+for gone in "$base/data/models" "$base/data/shader-cache" "$base/data/search" "$base/data/logs" "$base/xdg-cache/app.alcyo.board"; do
+    [ ! -e "$gone" ] || { echo "uninstall-yes left $gone" >&2; fail=1; }
+done
+[ -f "$base/data/meetings/m1.json" ] && [ -f "$base/data/people.json" ] && [ -f "$base/config/settings.json" ] \
+    || { echo "uninstall-yes removed meetings/config unexpectedly" >&2; fail=1; }
+
+# --purge removes the app and all data/config/cache directories.
+base="$tmp/uninstall-purge"
+mkdir -p "$base/xdg-cache/app.alcyo.board"
+: > "$base/xdg-cache/app.alcyo.board/c"
+setup_data "$base"
+PREFIX="$base/prefix" sh "$pkg/install.sh" >/dev/null
+HOME="$base/home" ALCYO_DATA="$base/data" ALCYO_CONFIG="$base/config" XDG_CACHE_HOME="$base/xdg-cache" \
+    PREFIX="$base/prefix" sh "$pkg/install.sh" --purge >/dev/null
+for gone in "$base/data" "$base/config" "$base/xdg-cache/app.alcyo.board" "$base/prefix/bin/alcyo"; do
+    [ ! -e "$gone" ] || { echo "purge left $gone" >&2; fail=1; }
+done
 
 [ $fail = 0 ] && echo "linux install ok"
 exit $fail

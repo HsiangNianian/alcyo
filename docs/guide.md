@@ -20,8 +20,14 @@
 Download the package for your system from [Releases](https://github.com/HsiangNianian/alcyo/releases/latest): `…-macos.dmg` (or `.zip`), `…-linux.tar.gz` or `…-windows.zip`. Packages are built for macOS (Apple Silicon and Intel), Linux x64 and Windows x64. The iPad app (iPadOS 17 or later) is being tested in TestFlight. Speech is recognised on the iPad itself; the board model runs on an iPad with 8 GB of memory, when iPadOS leaves it enough, and other iPads use a remote model you set up.
 
 - **macOS:** open the `.dmg` and drag Alcyo to Applications. It is signed and notarized, so it opens like any other app. Each package also comes as a `.zip` holding the same app.
-- **Linux:** unpack the archive and run `./install.sh`. It installs into `~/.local` and needs no root. Run it with `--uninstall` to remove it. Your data is kept. Later versions can be installed from the app, as below.
+- **Linux:** unpack the archive and run `./install.sh`. It installs into `~/.local` and needs no root. Run it with `--uninstall` to remove it (interactively asks whether to also remove downloaded models and caches while keeping meetings), or `--purge` to non-interactively remove the app and all data, models, and caches. Later versions can be installed from the app, as below.
 - **Windows:** unpack the archive and run `bin\alcyo.exe`. There is no installer, and it does not update itself yet.
+
+**Uninstall & storage cleanup.** On any platform, open **Settings › Storage** inside Alcyo before uninstalling to remove downloaded models, compile caches, or all local data (including saved API keys when clearing all data). If you remove Alcyo manually, the data and cache folders are:
+
+- **macOS:** `~/Library/Application Support/app.alcyo.board/` and `~/Library/Caches/app.alcyo.board/`
+- **Windows:** `%APPDATA%\app.alcyo.board\`
+- **Linux:** `~/.local/share/app.alcyo.board/`, `~/.config/app.alcyo.board/`, and `~/.cache/app.alcyo.board/`
 
 An installed Linux copy checks for a new version shortly after it starts. When one is out, **Update to** *version* appears. Click it to download and install in the background. A meeting in progress carries on. Then click **Restart to update**. The new version runs after the restart.
 
