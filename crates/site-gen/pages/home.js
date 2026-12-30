@@ -195,9 +195,34 @@
       return;
     }
     let started = false, cleaned = false;
+    const timers = [];
+    const after = (fn, ms) => {
+      const id = setTimeout(fn, ms);
+      timers.push(id);
+      return id;
+    };
+    const isHashOutsideHero = (rawHash) => {
+      if (!rawHash || rawHash.length < 2) return false;
+      let id = rawHash.slice(1);
+      try { id = decodeURIComponent(id); } catch {}
+      const el = document.getElementById(id);
+      return Boolean(el && !hero.contains(el));
+    };
+    const onHeroJump = (e) => {
+      if (cleaned) return;
+      const hash = (e && e.detail && e.detail.hash) || location.hash;
+      if (isHashOutsideHero(hash)) {
+        clearTimeout(failsafe);
+        cleanup();
+      }
+    };
     const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
+      timers.forEach(clearTimeout);
+      timers.length = 0;
+      removeEventListener('hashchange', onHeroJump);
+      removeEventListener('alcyo:hash-jump', onHeroJump);
       hero.querySelectorAll('.ad-stage').forEach(el => el.remove());
       hero.querySelectorAll('.ad-inked').forEach(el => el.classList.remove('ad-inked'));
       html.classList.add('ad-done');
@@ -205,11 +230,23 @@
       emitHeroDone();
     };
     const failsafe = setTimeout(cleanup, 3000);
+    addEventListener('hashchange', onHeroJump);
+    addEventListener('alcyo:hash-jump', onHeroJump);
+    if (isHashOutsideHero(location.hash)) {
+      clearTimeout(failsafe);
+      cleanup();
+      return;
+    }
 
     const start = () => {
       if (started || cleaned) return;
       started = true;
       const hr = hero.getBoundingClientRect();
+      if (isHashOutsideHero(location.hash) || hr.bottom < Math.min(140, innerHeight * 0.25)) {
+        clearTimeout(failsafe);
+        cleanup();
+        return;
+      }
       const W = Math.round(hr.width);
       const H = Math.round(hr.height);
       const rel = (el, baseRect = hr) => {
@@ -380,7 +417,7 @@
       const fadePaths = (paths, atMs) => {
         const list = paths.filter(Boolean);
         if (!list.length) return;
-        setTimeout(() => list.forEach(p => p.classList.add('is-gone')), atMs);
+        after(() => list.forEach(p => p.classList.add('is-gone')), atMs);
       };
 
       const drawBtnOutlines = () => {
@@ -395,62 +432,62 @@
             ? addPath('ad-ink--loop', cwLassoD(x, y, b.w, b.h))
             : addPath('ad-ink--pill', cwPillD(x - 4, y - 4, b.w + 8, b.h + 8));
           void p.getBoundingClientRect();
-          setTimeout(() => p.classList.add('is-drawn'), i * 100);
-          setTimeout(() => el.classList.add('ad-inked'), 260 + i * 80);
+          after(() => p.classList.add('is-drawn'), i * 100);
+          after(() => el.classList.add('ad-inked'), 260 + i * 80);
           fadePaths([p], 620 + i * 80);
         });
       };
 
       // Strict top-to-bottom, left-to-right clockwise choreography — EVERY component covered:
-      setTimeout(() => {
+      after(() => {
         voice.classList.add('is-on');
         verPath?.classList.add('is-drawn');
       }, 20);
-      setTimeout(() => {
+      after(() => {
         verPill?.el.classList.add('ad-inked');
       }, 210);
       fadePaths([verPath], 550);
-      setTimeout(() => {
+      after(() => {
         hlPath.classList.add('is-drawn');
         ulPath1.classList.add('is-drawn');
         ulPath2.classList.add('is-drawn');
       }, 130);
-      setTimeout(() => {
+      after(() => {
         h1.el.classList.add('ad-inked');
         sub?.el.classList.add('ad-inked');
       }, 360);
       fadePaths([hlPath, ulPath1, ulPath2], 760);
-      setTimeout(() => {
+      after(() => {
         checksPath?.classList.add('is-drawn');
       }, 310);
-      setTimeout(() => {
+      after(() => {
         checks?.el.classList.add('ad-inked');
       }, 480);
       fadePaths([checksPath], 820);
-      setTimeout(drawBtnOutlines, 420);
-      setTimeout(() => {
+      after(drawBtnOutlines, 420);
+      after(() => {
         finePath?.classList.add('is-drawn');
       }, 620);
-      setTimeout(() => {
+      after(() => {
         fine?.el.classList.add('ad-inked');
       }, 790);
       fadePaths([finePath], 1120);
       specEntries.forEach((entry, i) => {
-        setTimeout(() => entry.path.classList.add('is-drawn'), 680 + i * 110);
-        setTimeout(() => entry.el.classList.add('ad-inked'), 920 + i * 110);
+        after(() => entry.path.classList.add('is-drawn'), 680 + i * 110);
+        after(() => entry.el.classList.add('ad-inked'), 920 + i * 110);
         fadePaths([entry.path], 1260 + i * 110);
       });
-      setTimeout(() => {
+      after(() => {
         arrowPath?.classList.add('is-drawn');
         arrowHeadPath?.classList.add('is-drawn');
         boardPath.classList.add('is-drawn');
       }, 820);
-      setTimeout(() => {
+      after(() => {
         live.el.classList.add('ad-inked');
         starPath.classList.add('is-drawn');
       }, 1240);
       fadePaths([arrowPath, arrowHeadPath, boardPath, starPath], 1660);
-      setTimeout(() => {
+      after(() => {
         // Belt-and-suspenders sweep so no hero child can ever stay hidden.
         hero.querySelectorAll('.ver-pill, h1.display, .sub, .checks, #get-hero > a, .hero-fine, .spec-strip > a, .hero-live').forEach(el => el.classList.add('ad-inked'));
         stage.classList.add('is-out');
@@ -461,7 +498,7 @@
             cleanup();
           }
         });
-        setTimeout(() => { clearTimeout(failsafe); cleanup(); }, 480);
+        after(() => { clearTimeout(failsafe); cleanup(); }, 480);
       }, 1720);
     };
 
@@ -469,7 +506,7 @@
       requestAnimationFrame(start);
     } else {
       addEventListener('alcyo:loader-done', () => requestAnimationFrame(start), { once: true });
-      setTimeout(start, 950);
+      after(start, 950);
     }
   })();
 

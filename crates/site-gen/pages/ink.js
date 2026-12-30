@@ -268,12 +268,12 @@
 
       if (!host || skipMotion() || !steps.length) {
         revealAllNow();
-        return;
+        return { abort() {} };
       }
       const hostRect = host.getBoundingClientRect();
       if (hostRect.width < 60 || hostRect.height < 36) {
         revealAllNow();
-        return;
+        return { abort() {} };
       }
 
       const addedHostPos = getComputedStyle(host).position === 'static';
@@ -296,7 +296,7 @@
       if (!hasAnyStroke) {
         if (addedHostPos) host.classList.remove('ad-fx-host');
         revealAllNow();
-        return;
+        return { abort() {} };
       }
 
       host.append(svg);
@@ -304,15 +304,23 @@
       void svg.getBoundingClientRect();
 
       let cleaned = false;
+      const timers = [];
+      const after = (fn, ms) => {
+        const id = setTimeout(fn, ms);
+        timers.push(id);
+        return id;
+      };
       const cleanup = () => {
         if (cleaned) return;
         cleaned = true;
+        timers.forEach(clearTimeout);
+        timers.length = 0;
         svg.remove();
         if (addedHostPos) host.classList.remove('ad-fx-host');
         revealAllNow();
       };
       const totalEst = prepared.reduce((acc, s) => acc + (s.paths.length ? s.lead + s.gap : 90), 0);
-      const failsafe = setTimeout(cleanup, Math.max(2800, totalEst + 1800));
+      const failsafe = after(cleanup, Math.max(2800, totalEst + 1800));
 
       let cursor = 20;
       let maxFadeAt = 0;
@@ -320,10 +328,10 @@
         const startAt = cursor;
         const hasStroke = step.paths.length > 0;
         if (hasStroke) {
-          setTimeout(() => step.paths.forEach(p => p.classList.add('is-drawn')), startAt);
+          after(() => step.paths.forEach(p => p.classList.add('is-drawn')), startAt);
         }
         const showAt = hasStroke ? startAt + step.lead : startAt;
-        setTimeout(() => {
+        after(() => {
           revealEls(step.els);
           if (step.star) step.star.classList.add('is-drawn');
           if (idx === prepared.length - 1) {
@@ -334,7 +342,7 @@
         if (hasStroke || step.star) {
           const fadeAt = showAt + (step.star ? 440 : 340);
           maxFadeAt = Math.max(maxFadeAt, fadeAt);
-          setTimeout(() => {
+          after(() => {
             step.paths.forEach(p => p.classList.add('is-gone'));
             if (step.star) step.star.classList.add('is-gone');
           }, fadeAt);
@@ -342,7 +350,7 @@
         cursor = showAt + (idx === prepared.length - 1 ? 0 : step.gap);
       });
 
-      setTimeout(() => {
+      after(() => {
         svg.classList.add('is-out');
         svg.addEventListener('transitionend', e => {
           if (e.target === svg) {
@@ -350,26 +358,54 @@
             cleanup();
           }
         });
-        setTimeout(() => { clearTimeout(failsafe); cleanup(); }, 480);
+        after(() => { clearTimeout(failsafe); cleanup(); }, 480);
       }, Math.max(cursor + 460, maxFadeAt + 420));
+
+      return { abort: cleanup };
     };
 
     const isHome = document.body.classList.contains('page-home');
+    const targetSelector = isHome
+      ? 'main > section:not(.hero)'
+      : 'main > section:not(:first-child), main.doc > div > section:not(:first-child), main.cmp-page .sources, main.cmp-page .cmp-cta';
+    const targets = Array.from(document.querySelectorAll(targetSelector));
+    const resolveHashSection = (rawHash) => {
+      if (!rawHash || rawHash.length < 2) return null;
+      let id = rawHash.slice(1);
+      try { id = decodeURIComponent(id); } catch {}
+      const el = document.getElementById(id);
+      if (!el) return null;
+      return targets.find(t => t === el || t.contains(el)) || null;
+    };
 
     // A) Subpage opening entrance (strict top-to-bottom, left-to-right clockwise).
     if (!isHome) {
       let draftCleaned = false;
+      let subpageAnim = null;
       const clearSubpageDraft = () => {
         if (draftCleaned) return;
         draftCleaned = true;
+        removeEventListener('hashchange', onSubpageJump);
+        removeEventListener('alcyo:hash-jump', onSubpageJump);
         html.classList.add('ad-done');
         html.classList.remove('ad-draft');
         document.querySelectorAll('main .ad-inked').forEach(el => el.classList.remove('ad-inked'));
         emitHeroDone();
       };
       const outerFailsafe = setTimeout(clearSubpageDraft, 3200);
+      const onSubpageJump = (e) => {
+        if (draftCleaned) return;
+        const hash = (e && e.detail && e.detail.hash) || location.hash;
+        if (!resolveHashSection(hash)) return;
+        clearTimeout(outerFailsafe);
+        if (subpageAnim) subpageAnim.abort();
+        clearSubpageDraft();
+      };
+      addEventListener('hashchange', onSubpageJump);
+      addEventListener('alcyo:hash-jump', onSubpageJump);
 
       const runSubpageHero = () => {
+        if (draftCleaned) return;
         const main = document.querySelector('main');
         if (!main) {
           clearTimeout(outerFailsafe);
@@ -378,6 +414,11 @@
         }
         const heading = main.querySelector('h1.display, h1');
         if (!heading) {
+          clearTimeout(outerFailsafe);
+          clearSubpageDraft();
+          return;
+        }
+        if (resolveHashSection(location.hash) || heading.getBoundingClientRect().bottom < 40) {
           clearTimeout(outerFailsafe);
           clearSubpageDraft();
           return;
@@ -469,7 +510,7 @@
           });
         }
 
-        animateSteps(main, steps, {
+        subpageAnim = animateSteps(main, steps, {
           onMaterialized: () => {
             clearTimeout(outerFailsafe);
             clearSubpageDraft();
@@ -490,18 +531,24 @@
       }
     }
 
-    // B) Scroll-triggered draw-first reveal with Hero gate & strict TL->BR FIFO queue.
-    const targets = isHome
-      ? Array.from(document.querySelectorAll('main > section:not(.hero)'))
-      : Array.from(document.querySelectorAll('main > section:not(:first-child), main.doc > div > section:not(:first-child), main.cmp-page .sources, main.cmp-page .cmp-cta'));
-
+    // B) Scroll-triggered draw-first reveal with direct #hash jump support.
     if (!targets.length || !('IntersectionObserver' in window)) return;
 
     const prepared = new Map();
     const doneSet = new Set();
     const queue = [];
     let running = false;
+    let loaderReady = Boolean(window.__alcyoLoaderDone);
     let heroReady = Boolean(window.__alcyoHeroDone);
+    let activeSec = null;
+    let activeAnim = null;
+    let jumpingToSec = null;
+    let jumpTimer = 0;
+
+    const isInViewport = (el) => {
+      const r = el.getBoundingClientRect();
+      return r.bottom > 24 && r.top < innerHeight * 0.98;
+    };
 
     const finishSection = (sec) => {
       if (doneSet.has(sec)) return;
@@ -843,8 +890,22 @@
     };
 
     const pumpQueue = () => {
-      if (!heroReady || running || !queue.length) return;
-      queue.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+      if (!loaderReady || !heroReady || running || !queue.length) return;
+      for (let i = queue.length - 1; i >= 0; i--) {
+        const s = queue[i];
+        if (doneSet.has(s) || s.getBoundingClientRect().bottom < 0) {
+          queue.splice(i, 1);
+          prepared.delete(s);
+          finishSection(s);
+        }
+      }
+      if (!queue.length) return;
+      queue.sort((a, b) => {
+        const va = isInViewport(a) ? 0 : 1;
+        const vb = isInViewport(b) ? 0 : 1;
+        if (va !== vb) return va - vb;
+        return a.getBoundingClientRect().top - b.getBoundingClientRect().top;
+      });
       const sec = queue.shift();
       if (doneSet.has(sec)) { pumpQueue(); return; }
       const cfg = prepared.get(sec);
@@ -855,21 +916,44 @@
       }
       prepared.delete(sec);
       running = true;
-      animateSteps(cfg.host, cfg.steps, {
+      activeSec = sec;
+      activeAnim = animateSteps(cfg.host, cfg.steps, {
         onMaterialized: () => {
-          running = false;
-          pumpQueue();
+          if (activeSec === sec) {
+            running = false;
+            pumpQueue();
+          }
         },
         onDone: () => {
           finishSection(sec);
-          if (running) { running = false; pumpQueue(); }
+          if (activeSec === sec) {
+            activeSec = null;
+            activeAnim = null;
+            if (running) { running = false; pumpQueue(); }
+          }
         },
       });
     };
 
-    const enqueue = (sec) => {
-      if (doneSet.has(sec) || !prepared.has(sec) || queue.includes(sec)) return;
-      queue.push(sec);
+    const enqueue = (sec, front = false) => {
+      if (doneSet.has(sec) || !prepared.has(sec)) return;
+      if (jumpingToSec && sec !== jumpingToSec) return;
+      if (jumpingToSec && sec === jumpingToSec) {
+        jumpingToSec = null;
+        clearTimeout(jumpTimer);
+        front = true;
+      }
+      const existing = queue.indexOf(sec);
+      if (existing >= 0) {
+        if (front && existing > 0) {
+          queue.splice(existing, 1);
+          queue.unshift(sec);
+        }
+        pumpQueue();
+        return;
+      }
+      if (front) queue.unshift(sec);
+      else queue.push(sec);
       pumpQueue();
     };
 
@@ -877,10 +961,67 @@
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         const sec = entry.target;
+        if (jumpingToSec && sec !== jumpingToSec) continue;
         io.unobserve(sec);
         enqueue(sec);
       }
     }, { threshold: 0.08, rootMargin: '0px 0px -4% 0px' });
+
+    const skipSectionsBefore = (targetSec) => {
+      const targetIdx = targets.indexOf(targetSec);
+      if (targetIdx <= 0) return;
+      for (let i = 0; i < targetIdx; i++) {
+        const s = targets[i];
+        io.unobserve(s);
+        prepared.delete(s);
+        const qi = queue.indexOf(s);
+        if (qi >= 0) queue.splice(qi, 1);
+        finishSection(s);
+      }
+    };
+
+    const jumpToHash = (rawHash) => {
+      const targetSec = resolveHashSection(rawHash);
+      if (!targetSec) return;
+      dispatchEvent(new CustomEvent('alcyo:hash-jump', { detail: { hash: rawHash } }));
+      heroReady = true;
+      jumpingToSec = targetSec;
+      clearTimeout(jumpTimer);
+      jumpTimer = setTimeout(() => {
+        if (jumpingToSec === targetSec) {
+          jumpingToSec = null;
+          if (!doneSet.has(targetSec) && prepared.has(targetSec)) {
+            io.unobserve(targetSec);
+            enqueue(targetSec, true);
+          }
+        }
+      }, 1000);
+      skipSectionsBefore(targetSec);
+      for (let i = queue.length - 1; i >= 0; i--) {
+        const s = queue[i];
+        if (s !== targetSec && !isInViewport(s)) {
+          queue.splice(i, 1);
+          prepared.delete(s);
+          finishSection(s);
+        }
+      }
+      if (activeAnim && activeSec && activeSec !== targetSec) {
+        activeAnim.abort();
+      }
+      if (!doneSet.has(targetSec) && prepared.has(targetSec)) {
+        if (isInViewport(targetSec)) {
+          jumpingToSec = null;
+          clearTimeout(jumpTimer);
+          io.unobserve(targetSec);
+          enqueue(targetSec, true);
+        } else {
+          io.observe(targetSec);
+        }
+      } else {
+        jumpingToSec = null;
+        clearTimeout(jumpTimer);
+      }
+    };
 
     const sweepPassed = () => {
       for (const [sec] of Array.from(prepared)) {
@@ -890,6 +1031,17 @@
           prepared.delete(sec);
           finishSection(sec);
         }
+      }
+      for (let i = queue.length - 1; i >= 0; i--) {
+        const s = queue[i];
+        if (s.getBoundingClientRect().bottom < 0) {
+          queue.splice(i, 1);
+          prepared.delete(s);
+          finishSection(s);
+        }
+      }
+      if (activeSec && activeAnim && activeSec.getBoundingClientRect().bottom < -40) {
+        activeAnim.abort();
       }
     };
 
@@ -903,6 +1055,16 @@
       }
     });
 
+    if (!loaderReady) {
+      const onLoader = () => {
+        if (loaderReady) return;
+        loaderReady = true;
+        pumpQueue();
+      };
+      addEventListener('alcyo:loader-done', onLoader, { once: true });
+      setTimeout(onLoader, 950);
+    }
+
     if (!heroReady) {
       const ready = () => {
         if (heroReady) return;
@@ -913,20 +1075,21 @@
       setTimeout(ready, 2400);
     }
 
+    if (location.hash) jumpToHash(location.hash);
+
     addEventListener('scroll', sweepPassed, { passive: true });
     addEventListener('hashchange', () => {
       sweepPassed();
-      if (location.hash) {
-        const el = document.getElementById(location.hash.slice(1));
-        if (el) {
-          const sec = el.closest('section') || el;
-          if (prepared.has(sec)) {
-            io.unobserve(sec);
-            enqueue(sec);
-          }
-        }
-      }
+      jumpToHash(location.hash);
     }, { passive: true });
+    document.addEventListener('click', (e) => {
+      const a = e.target.closest && e.target.closest('a[href*="#"]');
+      if (!a || a.target === '_blank' || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      let url;
+      try { url = new URL(a.href, location.href); } catch { return; }
+      if (url.origin !== location.origin || url.pathname !== location.pathname || !url.hash) return;
+      jumpToHash(url.hash);
+    });
 
     reduced.addEventListener('change', e => {
       if (e.matches) {

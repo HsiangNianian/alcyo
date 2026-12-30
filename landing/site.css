@@ -1339,16 +1339,22 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 .fr-text > p:not(.note) { color: var(--ink2); margin: 20px 0 28px; font-size: 18px; font-weight: 300; max-width: 24em; }
 .fr-text .note { margin-top: 20px; font-size: 12px; color: var(--ink3); opacity: .86; }
 .fr-art { grid-column: 2; grid-row: 1; width: 100%; height: 100%; min-height: 320px; display: block; }
+.frame.has-stack .fr-art {
+  -webkit-mask-image: radial-gradient(310px 225px at calc(100% - 148px) calc(100% - 108px), transparent 0%, transparent 46%, rgb(0 0 0 / .35) 72%, #000 100%);
+  mask-image: radial-gradient(310px 225px at calc(100% - 148px) calc(100% - 108px), transparent 0%, transparent 46%, rgb(0 0 0 / .35) 72%, #000 100%);
+}
 .frame.has-stack .egg-stage { display: none; }
 .fr-stack {
-  grid-column: 2; grid-row: 1; position: relative; z-index: 2; align-self: center; justify-self: center;
-  width: min(272px, calc(100% - 48px)); height: 186px; cursor: pointer;
+  grid-column: 2; grid-row: 1; position: relative; z-index: 2;
+  align-self: end; justify-self: end;
+  margin: 0 28px 46px 0;
+  width: min(246px, calc(100% - 56px)); height: 158px; cursor: pointer;
   user-select: none; -webkit-user-select: none; outline: none;
 }
 .fr-stack:focus-visible { outline: 2px solid var(--red); outline-offset: 6px; border-radius: 16px; }
 .fr-card {
   position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between;
-  padding: 15px 17px 13px; border-radius: 14px; background: #fffdf9; border: 1px solid var(--line2);
+  padding: 13px 15px 11px; border-radius: 14px; background: #fffdf9; border: 1px solid var(--line2);
   background-image: radial-gradient(circle, rgb(148 139 128 / .16) 1px, transparent 1.1px); background-size: 16px 16px;
   box-shadow: 0 1px 2px rgb(20 18 16 / .06), 0 18px 36px -22px rgb(20 18 16 / .28);
   transform-origin: 50% 60%;
@@ -1381,20 +1387,22 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 }
 .frc-mark { color: var(--red2); font-weight: 600; }
 .frc-main {
-  font: 400 clamp(17px, 1.55vw, 20px)/1.3 var(--hand); color: var(--ink);
+  font: 400 clamp(16px, 1.45vw, 19px)/1.3 var(--hand); color: var(--ink);
   letter-spacing: -.005em; margin: auto 0;
 }
 :is(:lang(zh-CN), :lang(zh-TW), :lang(ja), :lang(ko)) .frc-main {
   font-family: 'Alcyo Kai', 'Kaiti SC', 'STKaiti', 'KaiTi', var(--sans);
-  font-size: clamp(16px, 1.45vw, 19px);
+  font-size: clamp(15px, 1.35vw, 18px);
 }
 .frc-sub {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding-top: 9px; border-top: 1px dashed var(--line2); font: 500 10.5px/1.3 var(--mono); color: var(--ink3);
 }
 .fr-hint {
-  position: absolute; left: 50%; bottom: -36px; transform: translateX(-50%);
-  font: 500 10.5px/1 var(--mono); color: var(--ink3); white-space: nowrap; opacity: .78;
+  position: absolute; right: 2px; bottom: -32px;
+  padding: 3px 9px; border-radius: 999px;
+  background: rgb(255 255 255 / .92);
+  font: 500 10.5px/1 var(--mono); color: var(--ink3); white-space: nowrap; opacity: .88;
 }
 
 .space-key {
@@ -2098,8 +2106,12 @@ html.ad-done body:not(.page-home) main :is(.display .l > span, .doc > h1 .l > sp
   .loc-grid, .results, .eco-grid, .foot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dl-grid, .first { grid-template-columns: minmax(0, 1fr); width: 100%; }
   .frame { grid-template-columns: minmax(0, 1fr); }
-  .fr-art { grid-column: 1; grid-row: 2; min-height: 280px; }
-  .fr-stack { grid-column: 1; grid-row: 2; margin: 22px auto 44px; height: 174px; width: min(260px, calc(100% - 40px)); }
+  .fr-art { grid-column: 1; grid-row: 2; min-height: 290px; }
+  .frame.has-stack .fr-art {
+    -webkit-mask-image: radial-gradient(290px 210px at calc(100% - 140px) calc(100% - 104px), transparent 0%, transparent 46%, rgb(0 0 0 / .35) 72%, #000 100%);
+    mask-image: radial-gradient(290px 210px at calc(100% - 140px) calc(100% - 104px), transparent 0%, transparent 46%, rgb(0 0 0 / .35) 72%, #000 100%);
+  }
+  .fr-stack { grid-column: 1; grid-row: 2; align-self: end; justify-self: end; margin: 92px 20px 44px auto; height: 156px; width: min(244px, calc(100% - 40px)); }
   .egg-stage { right: 18px; bottom: 18px; max-width: calc(100% - 36px); }
 }
 @media (max-width: 1000px) {
