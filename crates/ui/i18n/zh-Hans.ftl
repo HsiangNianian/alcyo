@@ -1822,3 +1822,4 @@ reader-fig = 图
 reader-tab = 表
 reader-eq = 公式
 ipad-present = 演示
+reader-zoom = 缩放

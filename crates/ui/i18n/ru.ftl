@@ -2077,3 +2077,4 @@ reader-fig = Рис.
 reader-tab = Табл.
 reader-eq = Ур.
 ipad-present = Презентация
+reader-zoom = Масштаб

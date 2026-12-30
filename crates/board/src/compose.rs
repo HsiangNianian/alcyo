@@ -638,7 +638,11 @@ impl Canvas<'_> {
             if g.filled {
                 out.extend(place_whole(&g.strokes, cx, y, size, &mut r, shaken).into_iter().map(|outline| (outline, Nib::Fill)));
                 joins = None;
-                cx += g.advance * size * (0.96 - 0.1 * messy + r.next() * (0.08 + 0.22 * messy)) + size * 0.04;
+                if g.latin {
+                    cx += g.advance * size * (0.94 - 0.06 * messy + r.next() * (0.04 + 0.10 * messy));
+                } else {
+                    cx += g.advance * size * (0.96 - 0.1 * messy + r.next() * (0.06 + 0.20 * messy)) + size * 0.03;
+                }
                 continue;
             }
             let placed = place(&g.strokes, cx, y, size, &mut r, shaken);

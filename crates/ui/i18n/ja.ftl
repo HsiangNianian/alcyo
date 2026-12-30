@@ -1820,3 +1820,4 @@ reader-fig = 図
 reader-tab = 表
 reader-eq = 式
 ipad-present = プレゼン
+reader-zoom = ズーム

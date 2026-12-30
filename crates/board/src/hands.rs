@@ -50,16 +50,25 @@ impl Face {
             Face::HiMelody => "Hi Melody",
         }
     }
+
+    /// Calibrated vertical baseline from the top of the em square for each built-in font.
+    pub(crate) fn baseline(self) -> f32 {
+        match self {
+            Face::PingFangChangAn => 0.85,
+            Face::Caveat => LATIN_BASELINE,
+            Face::ZenKurenaido => 0.88,
+            Face::HiMelody => 0.67,
+        }
+    }
 }
 
 /// How far a curve is let stray from the lines it is drawn as, in ems, and the most lines one curve becomes.
 const TOLERANCE: f32 = 0.0025;
 const MOST_PIECES: u32 = 16;
-/// Where the baseline is from the top of a character's square, in ems: CJK, and the board's own Latin letters.
-const BASELINE: f32 = 0.86;
-const LATIN_BASELINE: f32 = 0.887;
-/// The board's Latin capitals are this tall, in ems; Caveat's are scaled to match.
-const LATIN_CAPITALS: f32 = 0.63;
+/// Where the baseline is from the top of a character's square for Caveat Latin/Cyrillic (keeps descenders inside 0..1).
+const LATIN_BASELINE: f32 = 0.79;
+/// Caveat capitals are scaled to this height in ems (keeps tall accented capitals É/Ё inside 0..1 and aligns with CJK).
+const LATIN_CAPITALS: f32 = 0.55;
 
 /// The contours of one glyph, in font units, y up, each closed.
 #[derive(Default)]
@@ -175,13 +184,15 @@ pub(crate) fn fit(mut points: Vec<Pt>, width: f32) -> Vec<Pt> {
 /// A parsed built-in font, kept for the rest of the run for lock-free glyph lookups.
 pub struct Font {
     #[cfg(feature = "hands")]
+    kind: Face,
+    #[cfg(feature = "hands")]
     face: ttf_parser::Face<'static>,
 }
 
 impl Font {
     /// The font's character as one closed polygon in ems (y down, its square 0..1), or `None` if absent.
-    /// CJK characters sit on [`BASELINE`] in a 1.0-wide square. Latin/Cyrillic characters take `latin`'s advance
-    /// so line widths stay stable.
+    /// CJK characters sit on their calibrated per-font baseline centered in a 1.0-wide square.
+    /// Latin/Cyrillic characters take `latin`'s advance so line widths stay stable.
     #[cfg(feature = "hands")]
     pub(crate) fn outline(&self, ch: char, latin: Option<f32>) -> Option<Vec<Pt>> {
         let id = self.face.glyph_index(ch)?;
@@ -194,7 +205,10 @@ impl Font {
             return None;
         }
         let Some(advance) = latin else {
-            return Some(fit(polygon.into_iter().map(|[x, y]| [x / em, BASELINE - y / em]).collect(), 1.0));
+            let own = f32::from(self.face.glyph_hor_advance(id).unwrap_or(0)) / em;
+            let dx = if own > 0.0 && own < 1.0 { (1.0 - own) * 0.5 } else { 0.0 };
+            let baseline = self.kind.baseline();
+            return Some(fit(polygon.into_iter().map(|[x, y]| [dx + x / em, baseline - y / em]).collect(), 1.0));
         };
         let capitals = self.face.capital_height().filter(|h| *h > 0).map_or(0.7 * em, f32::from);
         let own = f32::from(self.face.glyph_hor_advance(id).unwrap_or(0));
@@ -225,7 +239,7 @@ pub fn font(face: Face) -> Option<&'static Font> {
             Face::HiMelody => include_bytes!("../../../assets/fonts/hands/hi-melody.ttf"),
         };
         match ttf_parser::Face::parse(bytes, 0) {
-            Ok(face) => Some(&*Box::leak(Box::new(Font { face }))),
+            Ok(parsed) => Some(&*Box::leak(Box::new(Font { kind: face, face: parsed }))),
             Err(e) => {
                 eprintln!("the {} font is damaged, so it is not used: {e}", face.slug());
                 None
@@ -331,5 +345,42 @@ mod tests {
         check(Face::ZenKurenaido, &['あ', 'ア', 'ー', '会', '議', '設', '計'], None);
         check(Face::HiMelody, &['안', '녕', '한', '썏'], None);
         assert!(font(Face::Caveat).unwrap().outline('会', None).is_none(), "Caveat has no Chinese");
+    }
+
+    #[cfg(feature = "hands")]
+    #[test]
+    fn per_font_baselines_and_centering_prevent_bouncing() {
+        let bounds = |face: Face, ch: char, latin: Option<f32>| {
+            let p = font(face).unwrap().outline(ch, latin).unwrap();
+            let x0 = p.iter().map(|q| q[0]).fold(f32::MAX, f32::min);
+            let x1 = p.iter().map(|q| q[0]).fold(f32::MIN, f32::max);
+            let y0 = p.iter().map(|q| q[1]).fold(f32::MAX, f32::min);
+            let y1 = p.iter().map(|q| q[1]).fold(f32::MIN, f32::max);
+            (x0, x1, y0, y1)
+        };
+
+        // Caveat Latin & Cyrillic share x-height top with descenders & tall accents cleanly inside 0..1.
+        let (_, _, a_top, _) = bounds(Face::Caveat, 'a', Some(0.6));
+        for ch in ['g', 'p', 'y', 'р', 'у'] {
+            let (_, _, top, bot) = bounds(Face::Caveat, ch, Some(0.6));
+            assert!((top - a_top).abs() < 0.04, "Caveat {ch} x-height shifted: {top} vs {a_top}");
+            assert!(bot <= 1.0 + 1e-4, "Caveat {ch} descender clipped: {bot}");
+        }
+        for ch in ['É', 'Ё'] {
+            let (_, _, top, _) = bounds(Face::Caveat, ch, Some(0.6));
+            assert!(top >= 0.0, "Caveat {ch} accent clipped: {top}");
+        }
+
+        // 平方长安体 proportional glyphs are centered optically within the 1.0 square.
+        let (kx0, kx1, _, _) = bounds(Face::PingFangChangAn, '口', None);
+        assert!((((kx0 + kx1) * 0.5) - 0.5).abs() < 0.12, "PingFang ChangAn 口 off-center: ({kx0}, {kx1})");
+
+        // Hi Melody syllables with and without batchim share consistent top alignment (no clamping bounce).
+        let (_, _, geul_top, geul_bot) = bounds(Face::HiMelody, '글', None);
+        let (_, _, ui_top, _) = bounds(Face::HiMelody, '의', None);
+        let (hx0, hx1, _, _) = bounds(Face::HiMelody, '한', None);
+        assert!((geul_top - ui_top).abs() < 0.08, "Hi Melody 글 vs 의 top jumped: {geul_top} vs {ui_top}");
+        assert!(geul_bot <= 1.0 + 1e-4, "Hi Melody 글 bottom clipped: {geul_bot}");
+        assert!((((hx0 + hx1) * 0.5) - 0.5).abs() < 0.15, "Hi Melody 한 off-center: ({hx0}, {hx1})");
     }
 }
