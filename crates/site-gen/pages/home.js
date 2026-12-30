@@ -1,5 +1,84 @@
 (() => {
-  const zh = document.documentElement.lang.startsWith('zh');
+  const I18N = {
+    en: {
+      retryAudio: 'Retry audio', loadErr: 'Error',
+      boxNames: ['Beta', 'Launch'], joiner: ' + ', starred: s => s + ' starred', drawAround: 'Draw around the text',
+      pinned: 'Pinned to board', selected: 'Selected', pinCount: n => n + ' pinned',
+      textOnly: 'Text only', zeroUploaded: '0 B uploaded',
+      eggLines: ['★ Ship v1.0 this Friday', '□ Ana takes the launch post', 'Beta → Feedback → Launch'],
+    },
+    'zh-CN': {
+      retryAudio: '重试播放', loadErr: '加载失败',
+      boxNames: ['内测', '发布'], joiner: '和', starred: s => s + '已标星', drawAround: '试着把文字圈在里面',
+      pinned: '已钉到白板', selected: '已选中', pinCount: n => '已钉 ' + n + ' 张',
+      textOnly: '仅发送文字', zeroUploaded: '上传 0 B',
+      eggLines: ['★ 周五前发布 v1.0', '□ 林芳负责发布说明', '内测 → 反馈 → 正式发布'],
+    },
+    'zh-TW': {
+      retryAudio: '重試播放', loadErr: '載入失敗',
+      boxNames: ['內測', '發布'], joiner: '和', starred: s => s + '已標星', drawAround: '試著把文字圈在裡面',
+      pinned: '已釘到白板', selected: '已選取', pinCount: n => '已釘 ' + n + ' 張',
+      textOnly: '僅傳送文字', zeroUploaded: '上傳 0 B',
+      eggLines: ['★ 週五前發布 v1.0', '□ 林芳負責發布說明', '內測 → 回饋 → 正式發布'],
+    },
+    es: {
+      retryAudio: 'Reintentar audio', loadErr: 'Error',
+      boxNames: ['Beta', 'Lanzamiento'], joiner: ' + ', starred: s => s + ' destacado', drawAround: 'Rodea el texto con un círculo',
+      pinned: 'Fijado a la pizarra', selected: 'Seleccionado', pinCount: n => n + ' fijado',
+      textOnly: 'Solo texto', zeroUploaded: '0 B subidos',
+      eggLines: ['★ Publicar v1.0 este viernes', '□ Ana escribe la nota', 'Beta → Opiniones → Lanzamiento'],
+    },
+    ja: {
+      retryAudio: '再生を再試行', loadErr: 'エラー',
+      boxNames: ['ベータ', '公開'], joiner: 'と', starred: s => s + ' に星を付けました', drawAround: '文字を囲んでみてください',
+      pinned: 'ボードに固定済み', selected: '選択中', pinCount: n => n + ' 件固定',
+      textOnly: 'テキストのみ', zeroUploaded: '送信 0 B',
+      eggLines: ['★ 今週金曜に v1.0 を公開', '□ 佐藤が告知記事を担当', 'ベータ → フィードバック → 公開'],
+    },
+    ko: {
+      retryAudio: '오디오 다시 시도', loadErr: '오류',
+      boxNames: ['베타', '출시'], joiner: ' + ', starred: s => s + ' 별표됨', drawAround: '텍스트 주변을 둘러 그려 보세요',
+      pinned: '보드에 고정됨', selected: '선택됨', pinCount: n => n + '개 고정',
+      textOnly: '텍스트만 전송', zeroUploaded: '업로드 0 B',
+      eggLines: ['★ 이번 주 금요일 v1.0 출시', '□ 민수가 출시 공지 작성', '베타 → 피드백 → 출시'],
+    },
+    fr: {
+      retryAudio: 'Réessayer l’audio', loadErr: 'Erreur',
+      boxNames: ['Bêta', 'Lancement'], joiner: ' + ', starred: s => s + ' marqué', drawAround: 'Entourez le texte',
+      pinned: 'Épinglé au tableau', selected: 'Sélectionné', pinCount: n => n + ' épinglé',
+      textOnly: 'Texte seul', zeroUploaded: '0 B envoyé',
+      eggLines: ['★ Sortie v1.0 ce vendredi', '□ Ana rédige l’annonce', 'Bêta → Retours → Lancement'],
+    },
+    de: {
+      retryAudio: 'Audio erneut testen', loadErr: 'Fehler',
+      boxNames: ['Beta', 'Launch'], joiner: ' + ', starred: s => s + ' markiert', drawAround: 'Text einkreisen',
+      pinned: 'Auf Tafel gepinnt', selected: 'Ausgewählt', pinCount: n => n + ' gepinnt',
+      textOnly: 'Nur Text', zeroUploaded: '0 B hochgeladen',
+      eggLines: ['★ v1.0 diesen Freitag', '□ Ana schreibt den Beitrag', 'Beta → Feedback → Launch'],
+    },
+    pt: {
+      retryAudio: 'Tentar áudio novamente', loadErr: 'Erro',
+      boxNames: ['Beta', 'Lançamento'], joiner: ' + ', starred: s => s + ' marcado', drawAround: 'Contorne o texto',
+      pinned: 'Fixado no quadro', selected: 'Selecionado', pinCount: n => n + ' fixado',
+      textOnly: 'Apenas texto', zeroUploaded: '0 B enviados',
+      eggLines: ['★ Lançar v1.0 sexta-feira', '□ Ana cuida do anúncio', 'Beta → Feedback → Lançamento'],
+    },
+    it: {
+      retryAudio: 'Riprova audio', loadErr: 'Errore',
+      boxNames: ['Beta', 'Lancio'], joiner: ' + ', starred: s => s + ' evidenziato', drawAround: 'Cerchia il testo',
+      pinned: 'Fissato alla lavagna', selected: 'Selezionato', pinCount: n => n + ' fissato',
+      textOnly: 'Solo testo', zeroUploaded: '0 B inviati',
+      eggLines: ['★ Rilascio v1.0 venerdì', '□ Ana scrive il post', 'Beta → Feedback → Lancio'],
+    },
+    ru: {
+      retryAudio: 'Повторить аудио', loadErr: 'Ошибка',
+      boxNames: ['Бета', 'Релиз'], joiner: ' + ', starred: s => s + ' отмечено', drawAround: 'Обведите текст',
+      pinned: 'Закреплено на доске', selected: 'Выбрано', pinCount: n => 'Закреплено: ' + n,
+      textOnly: 'Только текст', zeroUploaded: 'Загружено 0 B',
+      eggLines: ['★ Выпустить v1.0 в пятницу', '□ Анна пишет анонс', 'Бета → Отзывы → Релиз'],
+    },
+  };
+  const t = I18N[document.documentElement.lang] || I18N.en;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const still = document.documentElement.classList.contains('still');
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -187,8 +266,8 @@
       if (error.name === 'AbortError') return;
       setPlaying(false);
       showClip(false);
-      playLabel.textContent = zh ? '重试播放' : 'Retry audio';
-      clipTime.textContent = zh ? '加载失败' : 'Error';
+      playLabel.textContent = t.retryAudio;
+      clipTime.textContent = t.loadErr;
     }
   }
 
@@ -234,7 +313,7 @@
   const reply = $('#loop-reply');
   const hint = $('#loop-hint');
   const hintText = $('span', hint);
-  const boxNames = zh ? ['内测', '发布'] : ['Beta', 'Launch'];
+  const boxNames = t.boxNames;
   let drawing = false, points = [], lastPoint = '';
 
   function clearLoop() {
@@ -258,10 +337,8 @@
     if (len < 20) return clearLoop();
     const hits = [95, 303].map(x => ink.isPointInFill(new DOMPoint(x, 113)));
     stars.forEach((star, i) => star.classList.toggle('on', hits[i]));
-    const selected = boxNames.filter((_, i) => hits[i]).join(zh ? '和' : ' + ');
-    reply.textContent = selected
-      ? (zh ? selected + '已标星' : selected + ' starred')
-      : (zh ? '试着把文字圈在里面' : 'Draw around the text');
+    const selected = boxNames.filter((_, i) => hits[i]).join(t.joiner);
+    reply.textContent = selected ? t.starred(selected) : t.drawAround;
     reply.classList.add('show');
     hintText.textContent = hint.dataset.done;
   }
@@ -341,7 +418,7 @@
     const same = pinned === sheet.dataset.activeRef;
     pin.setAttribute('aria-pressed', String(same));
     pinLabel.textContent = same ? pinLabel.dataset.done : pinLabel.dataset.idle;
-    const state = same ? (zh ? '已钉到白板' : 'Pinned to board') : (zh ? '已选中' : 'Selected');
+    const state = same ? t.pinned : t.selected;
     statusText.textContent = activeRefText + ' · ' + state;
   }
 
@@ -382,7 +459,7 @@
     const isPinned = !!pinned;
     studio.classList.toggle('is-pinned', isPinned);
     card.setAttribute('aria-hidden', String(!isPinned));
-    pinCount.textContent = zh ? '已钉 ' + Number(isPinned) + ' 张' : Number(isPinned) + ' pinned';
+    pinCount.textContent = t.pinCount(Number(isPinned));
     if (isPinned) {
       const hot = $('.paper-region.is-hot', studio);
       if (hot) {
@@ -407,7 +484,7 @@
     const remote = pipeBtn === 'byok';
     pipe.dataset.mode = pipeBtn;
     metrics.forEach(el => { el.textContent = remote ? el.dataset.remote : el.dataset.local; });
-    pipeBadgeText.textContent = remote ? (zh ? '仅发送文字' : 'Text only') : (zh ? '上传 0 B' : '0 B uploaded');
+    pipeBadgeText.textContent = remote ? t.textOnly : t.zeroUploaded;
   });
 
   // 4-stage clickable & scroll-linked pipeline (#anatomy).
@@ -599,9 +676,7 @@
   const egg = $('#egg-stage');
   const eggLine = $('#egg-line');
   const final = $('.final');
-  const lines = zh
-    ? ['★ 周五前发布 v1.0', '□ 林芳负责发布说明', '内测 → 反馈 → 正式发布']
-    : ['★ Ship v1.0 this Friday', '□ Ana takes the launch post', 'Beta → Feedback → Launch'];
+  const lines = t.eggLines;
   let line = 0, timeout, press;
 
   function hideEgg() {

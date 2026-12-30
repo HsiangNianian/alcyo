@@ -1,0 +1,794 @@
+<main id="top">
+<!-- ———————— hero: the line and the downloads beside the live board ———————— -->
+<section class="hero hero-r" aria-label="Einführung">
+  <canvas class="field field-back" id="field-back" aria-hidden="true"></canvas>
+  <canvas class="field" id="field" data-glyphs="{{ root }}field-words.bin" aria-hidden="true"></canvas>
+  <div class="hero-in">
+    <div class="hero-copy">
+      <a class="ver-pill mono" href="#download"><span class="dot green"></span>Alcyo v{{ version }}<span class="vp-sep">·</span><em>macOS, Windows &amp; Linux</em></a>
+      <h1 class="display"><span>Du sprichst.</span><em>Es zeichnet das Meeting.</em></h1>
+      <p class="sub">Echtzeit-Sprache auf einem lebendigen Whiteboard – Entscheidungen werden schon beim Sprechen zu Diagrammen und Aufgaben. Lokal auf deinem Computer, ohne Audio-Upload und ohne Bot.</p>
+      <ul class="checks"><li>Kein Konto</li><li>Kein Meeting-Bot</li><li>Keine Cloud nötig</li></ul>
+      <div class="get" id="get-hero">
+        <a class="btn dark" href="{{ dl:macos }}"><svg class="ic" aria-hidden="true"><use href="#i-apple-logo"/></svg>Für macOS laden<svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a class="btn ghost" href="{{ home }}#download"><svg class="ic" aria-hidden="true"><use href="#i-windows-logo"/></svg><svg class="ic" aria-hidden="true"><use href="#i-linux-logo"/></svg>Windows &amp; Linux</a>
+      </div>
+      <p class="hero-fine mono">Kostenloser Download · {{ ipad-short }}<span class="hero-try-wrap"> · <a class="hero-try" href="{{ root }}demo/" hreflang="en">Im Browser testen</a></span></p>
+      <div class="spec-strip">
+        <a href="#anatomy"><svg class="ic" aria-hidden="true"><use href="#i-waveform"/></svg><span><b>Sprache → Board</b>100 % lokal</span><svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        <a href="#paper-studio-section"><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg><span><b>Paper Studio</b>Lesen &amp; annotieren</span><svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+    </div>
+    <div class="hero-live" id="live">
+      <div class="playground">
+        <div class="pg-head">
+          <span class="pg-status"><i class="dot"></i><span>Live-Vorschau</span></span>
+          <span class="pg-title mono">Launch-Plan · 3 Sprecher</span>
+          <span class="pg-pill mono"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>0 B hochgeladen</span>
+          <button type="button" class="pg-back" hidden>← Live-Vorschau</button>
+        </div>
+        <div class="pg-stage">
+          <div class="devices">
+        <div class="lap" aria-hidden="true">
+          <div class="lid"><i class="cam"></i><div class="fit" data-w="1280"><div class="scr dsk">
+            <div class="dk-top"><svg class="ai" aria-hidden="true"><use href="#i-ui-panel-left-open"/></svg><b>Launch-Plan</b><span class="sp"></span><span class="tb"><svg class="ai" aria-hidden="true"><use href="#i-ui-rotate-ccw"/></svg>Replay</span><span class="tb"><svg class="ai" aria-hidden="true"><use href="#i-ui-broadcast"/></svg>Teilen</span><span class="tb"><svg class="ai" aria-hidden="true"><use href="#i-ui-download"/></svg>Export</span><svg class="ai" aria-hidden="true"><use href="#i-ui-float"/></svg><i class="rule"></i><svg class="ai" aria-hidden="true"><use href="#i-ui-panel-right-close"/></svg></div>
+            <div class="dk-canvas">
+              <svg class="dk-board" data-board-copy viewBox="0 0 800 430" aria-hidden="true"></svg>
+              <div class="dk-zoom grp"><span><svg class="ai" aria-hidden="true"><use href="#i-ui-minus"/></svg></span><span class="mono">100%</span><span><svg class="ai" aria-hidden="true"><use href="#i-ui-plus"/></svg></span><span><svg class="ai" aria-hidden="true"><use href="#i-ui-map"/></svg></span></div>
+              <div class="dk-dock grp"><span class="recb"><i class="stopsq"></i>Hört zu<span class="wv"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="mono" data-clock>0:00</span></span><span class="dd"><svg class="ai" aria-hidden="true"><use href="#i-ui-chevron-down"/></svg></span><i class="rule"></i><span><svg class="ai" aria-hidden="true"><use href="#i-ui-lasso"/></svg>Einkreisen</span><i class="rule"></i><span><svg class="ai" aria-hidden="true"><use href="#i-ui-undo-2"/></svg></span><span class="dim"><svg class="ai" aria-hidden="true"><use href="#i-ui-redo-2"/></svg></span><span><svg class="ai" aria-hidden="true"><use href="#i-ui-wand-sparkles"/></svg></span></div>
+              <div class="dk-pages grp"><span class="dim"><svg class="ai" aria-hidden="true"><use href="#i-ui-chevron-left"/></svg></span><span class="mono">1 / 1</span><span class="dim"><svg class="ai" aria-hidden="true"><use href="#i-ui-chevron-right"/></svg></span><span><svg class="ai" aria-hidden="true"><use href="#i-ui-plus"/></svg></span></div>
+            </div>
+            <div class="dk-panel"><div class="dk-tabs"><b>Transkript</b><span>Überblick</span><span>Sprecher <small>3</small></span></div><div class="dev-tx" data-tx></div><div class="dk-in">Zeile für das Board eingeben</div></div>
+          </div></div></div>
+          <div class="base"><i class="lip"></i></div>
+        </div>
+        <div class="ipd">
+          <div class="ipd-body"><div class="fit" data-w="1180"><div class="scr ipx">
+            <div class="ip-sb" aria-hidden="true"><svg viewBox="0 0 17 12" aria-hidden="true"><path d="M8.5 11.2 6.2 8.6a3.3 3.3 0 0 1 4.6 0zM3.9 6.3a6.6 6.6 0 0 1 9.2 0l-1.2 1.3a4.9 4.9 0 0 0-6.8 0zM1.6 4a9.9 9.9 0 0 1 13.8 0l-1.2 1.2a8.2 8.2 0 0 0-11.4 0z"/></svg><svg viewBox="0 0 27 13" aria-hidden="true"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="18" height="9" rx="2"/><path d="M25 4.5v4a2 2 0 0 0 0-4z" opacity=".4"/></svg></div>
+            <svg id="board" class="ip-board" viewBox="0 0 800 430" role="img" aria-label="Ein Whiteboard, das sich aus einem Meeting mit sechs Sätzen selbst zeichnet"></svg>
+            <div class="ip-card glass" aria-hidden="true"><span class="rb"><svg class="ai" aria-hidden="true"><use href="#i-sidebar"/></svg></span><span class="t"><b>Launch-Plan</b><small>Heute 10:02 · 3 Sprecher · <svg class="ai" aria-hidden="true"><use href="#i-scene"/></svg>Teamplanung</small></span></div>
+            <div class="ip-tbar glass" aria-hidden="true"><span><svg class="ai" aria-hidden="true"><use href="#i-replay"/></svg></span><span><svg class="ai" aria-hidden="true"><use href="#i-live"/></svg></span><span><svg class="ai" aria-hidden="true"><use href="#i-airplay"/></svg></span><span><svg class="ai" aria-hidden="true"><use href="#i-pip"/></svg></span><span><svg class="ai" aria-hidden="true"><use href="#i-save"/></svg></span><i class="rule"></i><span class="on"><svg class="ai" aria-hidden="true"><use href="#i-transcript"/></svg></span></div>
+            <div class="ip-rail glass" aria-hidden="true"><span class="ip-tool"><svg class="ai" aria-hidden="true"><use href="#i-pen-hand"/></svg></span><i class="div"></i><span class="ip-tool"><svg class="ai" aria-hidden="true"><use href="#i-pen-lasso"/></svg></span><span class="ip-tool on" style="--c: var(--i0)"><svg class="ai" aria-hidden="true"><use href="#i-pen-pen"/></svg></span><span class="ip-tool" style="--c: var(--i4)"><svg class="ai" aria-hidden="true"><use href="#i-pen-pencil"/></svg></span><span class="ip-tool" style="--c: var(--i3)"><svg class="ai" aria-hidden="true"><use href="#i-pen-highlighter"/></svg></span><span class="ip-tool"><svg class="ai" aria-hidden="true"><use href="#i-pen-eraser"/></svg></span><i class="div"></i><span class="sw on" style="--c: var(--i0)"></span><span class="sw" style="--c: var(--i1)"></span><span class="sw" style="--c: var(--i2)"></span><span class="sw" style="--c: var(--i3)"></span><span class="sw wheel"></span><i class="div"></i><span class="ip-tool more-t"><svg class="ai" aria-hidden="true"><use href="#i-pen-more"/></svg></span></div>
+            <div class="ip-panel cardglass"><div class="grip" aria-hidden="true"><i></i></div><div class="seg" aria-hidden="true"><span class="on">Transkript</span><span>Überblick</span><span>Sprecher</span></div><div class="dev-tx" id="tx" data-tx></div><div class="typing" aria-hidden="true">Zeile für das Board eingeben</div></div>
+            <div class="ip-map" aria-hidden="true"><svg data-board-copy viewBox="30 30 790 410" aria-hidden="true"></svg><span class="shr"><svg class="ai" aria-hidden="true"><use href="#i-shrink"/></svg></span></div>
+            <div class="ip-dock glass" aria-hidden="true"><span class="recp"><span class="stop"><i></i></span>Hört zu<span class="wv"><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="mono" data-clock>0:00</span></span><i class="rule"></i><span><svg class="ai" aria-hidden="true"><use href="#i-undo"/></svg></span><span class="dim"><svg class="ai" aria-hidden="true"><use href="#i-redo"/></svg></span><span><svg class="ai" aria-hidden="true"><use href="#i-tidy"/></svg></span><i class="rule"></i><span class="dim"><svg class="ai" aria-hidden="true"><use href="#i-chevron-left"/></svg></span><span class="pg mono">1 / 1</span><span class="dim"><svg class="ai" aria-hidden="true"><use href="#i-chevron-right"/></svg></span><span><svg class="ai" aria-hidden="true"><use href="#i-plus"/></svg></span></div>
+          </div></div><i class="cam"></i></div>
+          <svg class="stylus" viewBox="0 0 400 24" aria-hidden="true"><defs><linearGradient id="sty-b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#f4f4f2"/><stop offset=".8" stop-color="#d9d9d6"/><stop offset="1" stop-color="#bdbdba"/></linearGradient><linearGradient id="sty-t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2f2f0"/><stop offset="1" stop-color="#b7b7b3"/></linearGradient></defs><path d="M30 3h358a9 9 0 0 1 0 18H30z" fill="url(#sty-b)"/><path d="M30 3 3 11.2a1 1 0 0 0 0 1.6L30 21z" fill="url(#sty-t)"/><path d="M8 10.2 3 11.6a.5.5 0 0 0 0 .8l5 1.4z" fill="#6d6d6a"/><path d="M30 3v18" stroke="#c9c9c5" stroke-width=".8"/></svg>
+        </div>
+      </div>
+      </div>
+      <div class="pg-foot">
+        <p class="said"><i class="rec"></i><span id="clip-cap"></span><span id="live-cap">Hört zu…</span></p>
+        <div class="live-bar">
+          <button class="audio-btn" id="hero-audio-btn" type="button" aria-pressed="false"><span class="ab-ic" aria-hidden="true"></span><span class="ab-tx" data-play="Aufnahme abspielen" data-pause="Pause">Aufnahme abspielen</span><span class="ab-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="ab-tm mono">0:00</span></button>
+          <audio id="hero-audio" preload="none" src="{{ root }}media/en-office-plan.mp3"></audio>
+          <p class="live-note sr"><span class="dot green"></span><span class="on-wide">Live: ein Meeting, direkt im Browser gezeichnet</span><span class="on-narrow">Live: im Browser gezeichnet</span></p>
+        </div>
+      </div>
+      </div>
+    </div>
+  </div>
+  <div class="hero-trust">
+    <div class="wrap hero-trust-in">
+      <div class="ht-side"><b>Native Desktop-Apps</b><span>macOS · Windows · Linux</span></div>
+      <p class="ht-oath">Dein Audio bleibt auf deinem Gerät.</p>
+      <div class="ht-side ht-r"><b>Im WLAN teilen</b><span>Code scannen und im Browser mitverfolgen.</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ———————— three scenes: which meetings it fits ———————— -->
+<section class="sec scenes" id="scenes">
+  <div class="wrap">
+    <div class="sec-head" data-reveal>
+      <p class="kicker ch-kicker mono">Szenen</p>
+      <h2 class="display"><span>Gemacht für Meetings,</span><em>in denen laut gedacht wird.</em></h2>
+      <p class="lede">Kleine Runden mit bis zu etwa acht Personen, in denen ein gemeinsames Bild mehr bringt als ein Protokoll.</p>
+    </div>
+    <div class="scene-row">
+      <article class="scene" data-reveal>
+        <div class="scene-art"><svg class="bfig" data-board="scene-teach" viewBox="0 0 420 280" role="img" aria-label="Ein Unterrichts-Board: drei Schritte einer Bruchrechnen-Stunde, ein eingekreister häufiger Fehler und eine Aufgabe"></svg></div>
+        <p class="kicker mono">Lehre · <span lang="zh">教研</span></p>
+        <h3>Unterrichtsplanung und Lehre</h3>
+        <p>Plane eine Einheit im Kollegium oder unterrichte mit dem Board auf dem Bildschirm. Schritte, Zeiten und typische Stolperfallen stehen da, sobald du sie sagst.</p>
+      </article>
+      <article class="scene" data-reveal>
+        <div class="scene-art"><svg class="bfig" data-board="scene-eng" viewBox="0 0 420 280" role="img" aria-label="Ein Engineering-Board: Client, Queue und Worker, Option A durchgestrichen, Option B eingekreist und abgehakt"></svg></div>
+        <p class="kicker mono">Engineering</p>
+        <h3>Brainstormings und Design-Reviews</h3>
+        <p>Besprich eine Architektur, zwei Ansätze oder einen Algorithmus. Kästchen und Pfeile entstehen während der Diskussion, verworfene Optionen werden durchgestrichen.</p>
+      </article>
+      <article class="scene" data-reveal>
+        <div class="scene-art"><svg class="bfig" data-board="scene-plan" viewBox="0 0 420 280" role="img" aria-label="Ein Planungs-Board: drei Aufgaben mit Verantwortlichen und Terminen sowie eine Zeitleiste mit eingekreistem Launch"></svg></div>
+        <p class="kicker mono">Planung</p>
+        <h3>Teamplanung</h3>
+        <p>Wer macht was bis wann? Jede Aufgabe landet mit Person und Datum als To-do, das du nach dem Meeting einfach abhaken kannst.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ———————— languages: what it hears, beside a mixed meeting and its board ———————— -->
+<section class="sec langs-sec" id="languages">
+  <div class="wrap langs">
+    <div class="langs-text" data-reveal>
+      <p class="kicker ch-kicker mono">Sprachen</p>
+      <h2 class="display"><span>Es versteht den Raum,</span><em>wie wirklich gesprochen wird.</em></h2>
+      <p class="lede">Wähle beim ersten Start die Sprachen deiner Meetings. Wechsle von Satz zu Satz oder mische englische Begriffe ins Chinesische – das Transkript behält die gesagten Wörter bei.</p>
+      <ul class="lang-list">
+        <li lang="zh">中文 <small lang="en">Mandarin</small></li><li>English</li><li lang="ja">日本語</li><li lang="yue">粵語 <small lang="en">über das Paket 中文</small></li>
+        <li class="apple"><svg class="ic" aria-hidden="true"><use href="#i-apple-logo"/></svg>Apples Erkennung <small>Mac · iPad</small></li>
+      </ul>
+      <p class="lang-note">中文, English und 日本語 bringen jeweils ein eigenes Erkennungsmodell mit, einmalig als Sprachpaket geladen. Auf Mac oder iPad kann stattdessen Apples Erkennung zuhören – in diesen drei Sprachen oder in der Sprache deines Geräts.</p>
+    </div>
+    <div class="mix" data-reveal>
+      <div class="mix-tx">
+        <div class="tl"><div class="tl-h"><span class="who p0">林</span><b>林芳</b><span class="tl-t">0:12</span></div><p lang="zh">这个 <mark lang="en">release</mark> 我们定在下周五吧。</p></div>
+        <div class="tl"><div class="tl-h"><span class="who p1">O</span><b>Omar</b><span class="tl-t">0:16</span></div><p>Then the <mark>API freeze</mark> has to be Wednesday.</p></div>
+        <div class="tl"><div class="tl-h"><span class="who p0">林</span><b>林芳</b><span class="tl-t">0:21</span></div><p lang="zh">对，周三冻结，文档我来写。</p></div>
+        <div class="tl"><div class="tl-h"><span class="who p2">佐</span><b lang="ja">佐藤</b><span class="tl-t">0:27</span></div><p lang="ja">テストは木曜日にやります。</p></div>
+      </div>
+      <div class="mix-bd board-bg"><svg class="bfig" data-board="langs-mix" viewBox="0 0 360 280" role="img" aria-label="Das gezeichnete Board: Release 下周五 unterstrichen, ein Kästchen für den API freeze am 周三 und eines für テスト am 木曜日 sowie zwei Aufgaben: 写文档 für 林芳 und das Release am 下周五"></svg></div>
+    </div>
+  </div>
+</section>
+
+<!-- ———————— what it does: vertical-wheel sticky horizontal showcase (6 cards) ———————— -->
+<section class="sec does-sec" id="features">
+  <div class="cap-runway" id="cap-runway">
+    <div class="cap-sticky" id="cap-sticky">
+      <div class="wrap cap-head-wrap">
+        <div class="cap-head-row" data-reveal>
+          <div class="sec-head">
+            <p class="kicker ch-kicker mono">Funktionen</p>
+            <h2 class="display"><span>Zeichnen, zeigen, abspielen.</span><em>Und einfach mitnehmen.</em></h2>
+          </div>
+          <div class="cap-controls" aria-label="Steuerung der Funktionsgalerie">
+            <div class="cap-ctrl-top">
+              <span class="cap-cue mono" aria-hidden="true">Scrollen ↓</span>
+              <span class="cap-count mono" id="cap-count" aria-live="polite">1 / 6</span>
+              <div class="cap-nav">
+                <button type="button" class="cap-arrow" id="cap-prev" aria-label="Vorherige Funktion" disabled>←</button>
+                <button type="button" class="cap-arrow" id="cap-next" aria-label="Nächste Funktion">→</button>
+              </div>
+            </div>
+            <div class="cap-progress" aria-hidden="true"><i id="cap-progress-bar"></i></div>
+          </div>
+        </div>
+      </div>
+      <div class="cap-viewport" id="cap-viewport" role="region" aria-label="Horizontale Funktionsgalerie">
+        <div class="does does-rail cap-track" id="cap-rail">
+      <article class="do do-draw" data-reveal>
+        <div class="do-text"><h3>Es zeichnet sich selbst</h3><p>Jeder fertige Satz wird zu Titel, Box, Pfeil oder To-do. Ein grauer Entwurf folgt der Person, die gerade spricht.</p></div>
+        <div class="do-art board-bg"><svg class="bfig" data-board="fig-draws" viewBox="0 0 400 250" role="img" aria-label="Titel, Boxen, Pfeile, Aufgaben und Fragen mit dem grauen Entwurf des laufenden Satzes"></svg></div>
+      </article>
+      <article class="do do-who" data-reveal>
+        <div class="do-text"><h3>Wer was gesagt hat</h3><p>Zeilen trennen sich automatisch beim Sprecherwechsel. Gespeicherte Stimmen werden direkt neben dem Board namentlich erkannt.</p></div>
+        <div class="do-art shot-art"><img src="{{ root }}media/speakers-en.webp" width="1000" height="560" alt="Alcyo-Desktopfenster mit dem Sprecher-Panel, das Maya Chen und 李翔 an der Stimme neben einem handgeschriebenen Preis-Review-Board erkennt" loading="lazy" decoding="async"></div>
+      </article>
+      <article class="do do-loop" data-reveal>
+        <div class="do-text"><h3>Mit einer Schleife zeigen</h3><p>Kreise ein oder zwei Elemente ein und sag, was sich ändern soll. Zeichne unten eine Schleife, um einen Stern hinzuzufügen.</p></div>
+        <div class="do-art board-bg loop-stage">
+          <div class="loop-canvas">
+            <svg class="fig-sm" data-fig="figDraw" viewBox="0 0 400 240" aria-hidden="true"></svg>
+            <svg class="loop-pad" id="loop-pad" viewBox="0 0 400 240" aria-hidden="true">
+              <ellipse class="loop-guide" cx="303" cy="113" rx="84" ry="60" transform="rotate(-6 303 113)"/>
+              <path class="user-loop" d=""></path>
+              <text x="147" y="84">★</text><text x="357" y="84">★</text>
+            </svg>
+          </div>
+          <span class="loop-reply" id="loop-reply" role="status"></span>
+          <button type="button" class="loop-hint" id="loop-hint" data-idle="Schleife testen" data-done="Löschen"><svg class="ic" aria-hidden="true"><use href="#i-lasso"/></svg><span>Schleife testen</span></button>
+        </div>
+      </article>
+      <article class="do do-replay" data-reveal>
+        <div class="do-text"><h3>Synchrones Replay</h3><p>Spiel das Büroplanungs-Meeting ab oder zieh über die Zeitleiste. In Alcyo kannst du an jeder Stelle ein neues Board starten.</p></div>
+        <div class="do-art board-bg replay">
+          <ol class="clip-board" aria-label="Büroplan">
+            <li data-at="0"><span class="mono">0:00</span>Doktoranden zusammen</li>
+            <li data-at="4.3"><span class="mono">0:04</span>Professoren zusammen</li>
+            <li data-at="10.329"><span class="mono">0:10</span>Andere Gruppe diese Woche</li>
+            <li data-at="15.88"><span class="mono">0:15</span>Andre → Präsentation</li>
+          </ol>
+          <div class="rbar">
+            <button type="button" class="audio-btn play" aria-label="Aufnahme abspielen oder pausieren" aria-pressed="false"><span class="ab-ic" aria-hidden="true"></span></button>
+            <span class="mono clip-time">0:00</span>
+            <input type="range" class="wf" aria-label="Wiedergabeposition" min="0" max="22.57" step="0.01" value="0">
+            <span class="mono">0:23</span>
+          </div>
+        </div>
+      </article>
+      <article class="do do-take" data-reveal>
+        <div class="do-text"><h3>Im lokalen Netzwerk teilen</h3><p>QR-Code scannen oder Zugangscode im selben WLAN eingeben. Gäste verfolgen das Board live im Browser – schreibgeschützt.</p></div>
+        <div class="do-art soft take">
+          <div class="browser">
+            <div class="addr"><i></i><span class="mono">192.168.1.24:4747</span><small class="mono">LAN · Live</small></div>
+            <div class="share-preview">
+              <svg class="bfig" data-board="fig-replay" viewBox="0 0 340 210" role="img" aria-label="Schreibgeschütztes Board des wöchentlichen Meetings"></svg>
+              <div class="code"><span>Zugangscode</span><b class="mono">KM7Q2X</b></div>
+            </div>
+          </div>
+        </div>
+      </article>
+      <article class="doc-band cap-card cap-doc" data-reveal>
+        <div class="doc-band-copy">
+          <h3>Dokumente &amp; PDFs</h3>
+          <p>Zieh ein PDF, einen arXiv-Link oder einen Screenshot aufs Board. Kreise wichtige Tabellen als Karten ein und mach direkt daneben Notizen.</p>
+          <a class="more" href="{{ root }}guide/#import" hreflang="en">Import-Anleitung<svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+        </div>
+        <div class="shot-frame"><img src="{{ root }}media/import-en.webp" width="1200" height="671" alt="Alcyo-Desktopfenster mit einem importierten Designdokument, rot eingekreistem CRDT, ausgeschnittener Vergleichstabelle und handschriftlichen Notizen daneben" loading="lazy" decoding="async"></div>
+      </article>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ———————— standalone Paper Studio showcase ———————— -->
+<section class="sec studio-sec" id="paper-studio-section">
+  <div class="wrap">
+    <div class="sec-head" data-reveal>
+      <p class="kicker ch-kicker mono">Paper Studio</p>
+      <h2 class="display"><span>Paper lesen.</span><em>Belege anpinnen.</em></h2>
+      <p class="lede">Pass linke und rechte Notizränder um ein fest gesetztes PDF ohne Reflow an. Wechsel zwischen drei Tönungen, spring direkt zu Zitaten, Abbildungen oder Gleichungen und pinn jeden Block ans Board.</p>
+    </div>
+
+    <div class="studio-wb" id="paper-studio" data-tint="paper" data-reveal>
+      <div class="studio-bar">
+        <div class="studio-title">
+          <svg class="ic" aria-hidden="true"><use href="#i-sidebar"/></svg>
+          <h3>sparse-routing.pdf</h3>
+          <span class="mono">3 / 14</span>
+        </div>
+        <div class="studio-controls">
+          <div class="tint-seg mono" role="group" aria-label="Papiertönung">
+            <button type="button" data-tint-btn="paper" aria-pressed="true"><i class="sw-dot sw-paper"></i>Papier</button>
+            <button type="button" data-tint-btn="sepia" aria-pressed="false"><i class="sw-dot sw-sepia"></i>Sepia</button>
+            <button type="button" data-tint-btn="dim" aria-pressed="false"><i class="sw-dot sw-dim"></i>Gedimmt</button>
+          </div>
+          <button type="button" class="pin-btn mono" id="studio-pin-btn" aria-pressed="false">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.8 2.2 13.8 6.2 12.1 7.9 10.6 7.1 7.4 10.3 8.1 11.8 6.4 13.5 4.2 11.3 1.7 13.8 2.2 11.3 4.7 8.8 2.5 6.6 4.2 4.9 5.7 5.6 8.9 2.4 8.1 0.9z"/></svg>
+            <span data-idle="Ans Board pinnen" data-done="Lösen">Ans Board pinnen</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="studio-grid">
+        <div class="reader">
+          <div class="margin-controls">
+            <label>Linker Rand<input type="range" data-margin="left" min="0" max="100" value="35"><output>35%</output></label>
+            <label>Rechter Rand<input type="range" data-margin="right" min="0" max="100" value="65"><output>65%</output></label>
+          </div>
+          <div class="paper-desk board-bg">
+            <div class="margin margin-left" aria-hidden="true"></div>
+            <div class="paper-sheet" id="paper-sheet" data-active-ref="fig1">
+              <div class="paper-meta mono"><span>Forschungsnotizen</span><span>MoE / 03</span></div>
+              <div class="paper-h">Sparse Routing in langen Kontexten</div>
+              <p class="paper-p">
+                Der Router wählt wenige Experten pro Token
+                <button type="button" class="xref-chip" data-ref="cite12" aria-controls="paper-cite12">[12]</button>. Bei gleicher Batch-Größe verdoppelt sich der Durchsatz fast, wie in
+                <button type="button" class="xref-chip is-active" data-ref="fig1" aria-controls="paper-fig1">Abb. 1</button> gezeigt.
+              </p>
+
+              <div class="paper-region" id="paper-fig1" data-region="fig1" tabindex="-1">
+                <div class="region-hd mono"><span>Abb. 1 · Durchsatz</span><span>tok/s</span></div>
+                <div class="mini-bars">
+                  <div class="mb-row"><span>Dense</span><i style="--w:53%"></i><b class="mono">190</b></div>
+                  <div class="mb-row"><span>MoE</span><i style="--w:100%" class="is-red"></i><b class="mono">360</b></div>
+                </div>
+              </div>
+
+              <p class="paper-p paper-p-sm">
+                Für eine gleichmäßige Auslastung ergänzen wir eine Strafe in
+                <button type="button" class="xref-chip" data-ref="eq2" aria-controls="paper-eq2">Gl. (2)</button>.
+              </p>
+
+              <div class="paper-region paper-eq" id="paper-eq2" data-region="eq2" tabindex="-1">
+                <span class="eq-tex">L(θ) = − ∑ log p<sub>θ</sub>(y<sub>t</sub> | y<sub>&lt;t</sub>, x) + α · B(r)</span>
+                <span class="eq-no mono">(2)</span>
+              </div>
+
+              <div class="paper-region paper-cite" id="paper-cite12" data-region="cite12" tabindex="-1">
+                <span class="mono cite-no">[12]</span>
+                <span>Sparse routing for long-context language models.</span>
+              </div>
+            </div>
+            <div class="margin margin-right" aria-hidden="true"></div>
+          </div>
+          <div class="paper-status mono" id="studio-status" role="status">
+            <i class="st-dot"></i><span></span>
+          </div>
+        </div>
+
+        <div class="wb-lane board-bg" id="studio-wb-lane">
+          <div class="wb-lane-hd mono"><span>Whiteboard</span><span class="wb-count" id="wb-pin-count">0 gepinnt</span></div>
+          <button type="button" class="side-note" id="side-note-link">
+            <span class="sn-hd mono"><i class="sn-pin"></i>Randnotiz · S. 3</span>
+            <span class="sn-copy">190 → 360 tok/s</span>
+            <span>Bleibt der Gewinn bei längeren Eingaben?</span>
+            <span class="sn-jump mono">Zurück zu Abb. 1 ↵</span>
+          </button>
+          <div class="pin-slot" id="pin-slot" aria-live="polite">
+            <button type="button" class="pin-empty"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><span>Auswahl hier anpinnen</span></button>
+            <article class="pinned-card" aria-hidden="true">
+              <div class="pc-top mono"><span class="pc-badge"></span><span>S. 3</span></div>
+              <div class="pc-quote"></div>
+              <button type="button" class="pc-source mono" aria-controls="paper-sheet">Quelle öffnen ↵</button>
+            </article>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ———————— away from the window: the floating board, the tray, Picture in Picture and the Lock Screen ———————— -->
+<section class="sec away-sec" id="away">
+  <div class="wrap">
+    <div class="sec-head" data-reveal>
+      <p class="kicker ch-kicker mono">Neben dem Fenster</p>
+      <h2 class="display"><span>App wechseln, Bildschirm sperren.</span><em>Es hört weiter zu.</em></h2>
+      <p class="lede">Teile deinen Bildschirm oder öffne die Folien – das Board bleibt im Blick. Auf dem Computer bleibt das System nur während des Zuhörens wach.</p>
+    </div>
+    <div class="does">
+      <article class="do do-float" data-reveal>
+        <div class="do-text"><h3>Schwebendes Board über dem Call</h3><p>Halte das Live-Board, die letzte Zeile und Pause/Stopp mit ⌥⌘F (Strg+Alt+F) über deinem Videoanruf angepinnt.</p></div>
+        <div class="do-art soft away-art" aria-hidden="true">
+          <div class="call">
+            <span class="tile"><i class="av p0">A</i></span><span class="tile"><i class="av p1">O</i></span><span class="tile"><i class="av p2">L</i></span><span class="tile"><i class="av p3">S</i></span>
+            <div class="call-bar"><i></i><i></i><i class="end"></i></div>
+          </div>
+          <div class="fw">
+            <div class="fw-bar"><i class="rec"></i><span>Hört zu</span><span class="mono">12:04</span><span class="fw-btn">Pause</span><span class="fw-btn">Stopp</span></div>
+            <div class="fw-board board-bg"><svg class="mini-bd" viewBox="0 0 200 112" aria-hidden="true"><path class="b-ink" d="M14 14c18-1 40 1 62-1" stroke-width="3"/><path class="b-ink" d="M13 32c18-1 38 0 56 1 1 10 0 20 1 31-19 1-38 0-56 0-1-11 0-21-1-32z" stroke-width="2"/><path class="b-grey" d="M22 48h38" stroke-width="3"/><path class="b-ink" d="M74 49c12 0 24 1 36 0m-7-5 7 5-7 5" stroke-width="2"/><path class="b-ink" d="M117 32c19 0 40-1 60 0 1 11 0 21 1 32-20 1-41 0-61 0 0-11 1-21 0-32z" stroke-width="2"/><path class="b-grey" d="M126 48h42" stroke-width="3"/><path class="b-red" d="M110 50c-2-17 24-27 48-26 21 1 34 11 31 24-3 15-28 23-51 21-18-1-30-9-30-20" stroke-width="2"/><path class="b-ink" d="M15 84h11v11H15z" stroke-width="1.8"/><path class="b-grey" d="M33 90h58" stroke-width="3"/></svg></div>
+            <p class="fw-line"><span class="who p1">O</span><b>Omar</b> Then the API freeze has to be Wednesday.</p>
+          </div>
+        </div>
+      </article>
+      <article class="do do-tray" data-reveal>
+        <div class="do-text"><h3>In der Menüleiste oder im Tray</h3><p>Schließ das Fenster mitten im Meeting und es läuft im Hintergrund weiter – ein Klick zum Pausieren, Stoppen oder Wiederöffnen.</p></div>
+        <div class="do-art soft away-art" aria-hidden="true">
+          <div class="tray">
+            <div class="tray-bar"><svg class="sys-ic" viewBox="0 0 17 12" aria-hidden="true"><path d="M8.5 11.2 6.2 8.6a3.3 3.3 0 0 1 4.6 0zM3.9 6.3a6.6 6.6 0 0 1 9.2 0l-1.2 1.3a4.9 4.9 0 0 0-6.8 0zM1.6 4a9.9 9.9 0 0 1 13.8 0l-1.2 1.2a8.2 8.2 0 0 0-11.4 0z"/></svg><svg class="sys-ic" viewBox="0 0 27 13" aria-hidden="true"><rect x=".5" y=".5" width="23" height="12" rx="3.5" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="18" height="9" rx="2"/><path d="M25 4.5v4a2 2 0 0 0 0-4z" opacity=".4"/></svg><span class="tray-me"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><b></b></span><span class="mono">12:04</span></div>
+            <ul class="tray-menu"><li class="mute"><i class="rec"></i>Hört zu · 12:04</li><li>Pause</li><li>Stopp</li><li class="sep kb"><span>Schwebendes Fenster zeigen</span><kbd>⌥⌘F</kbd></li><li>Alcyo öffnen</li><li class="sep">Beenden</li></ul>
+          </div>
+        </div>
+      </article>
+      <article class="do do-pip" data-reveal>
+        <div class="do-text"><h3>Bild-in-Bild auf dem iPad</h3><p>Lass das Live-Board mit Start und Pause über Folien oder Calls schweben, während du weiterarbeitest.</p></div>
+        <div class="do-art soft away-art" aria-hidden="true">
+          <div class="pad"><div class="pad-screen">
+            <div class="slide"><span class="sl-k"></span><span class="sl-t"></span><div class="sl-cols"><div class="sl-tx"><i></i><i></i><i></i><i></i></div><div class="sl-ch"><i></i><i></i><i></i></div></div></div>
+            <div class="pip"><div class="pip-board board-bg"><svg class="mini-bd" viewBox="0 0 200 112" aria-hidden="true"><path class="b-ink" d="M14 14c18-1 40 1 62-1" stroke-width="3"/><path class="b-ink" d="M13 32c18-1 38 0 56 1 1 10 0 20 1 31-19 1-38 0-56 0-1-11 0-21-1-32z" stroke-width="2"/><path class="b-grey" d="M22 48h38" stroke-width="3"/><path class="b-ink" d="M74 49c12 0 24 1 36 0m-7-5 7 5-7 5" stroke-width="2"/><path class="b-ink" d="M117 32c19 0 40-1 60 0 1 11 0 21 1 32-20 1-41 0-61 0 0-11 1-21 0-32z" stroke-width="2"/><path class="b-grey" d="M126 48h42" stroke-width="3"/><path class="b-red" d="M110 50c-2-17 24-27 48-26 21 1 34 11 31 24-3 15-28 23-51 21-18-1-30-9-30-20" stroke-width="2"/><path class="b-ink" d="M15 84h11v11H15z" stroke-width="1.8"/><path class="b-grey" d="M33 90h58" stroke-width="3"/></svg></div><p><i class="rec"></i>Hört zu <span class="mono">12:04</span><span class="pip-ctl"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1.5h2v7H2zm4 0h2v7H6z"/></svg></span></p></div>
+          </div></div>
+        </div>
+      </article>
+      <article class="do do-lock" data-reveal>
+        <div class="do-text"><h3>Live-Aktivität auf dem Sperrbildschirm</h3><p>Sieh Status, Timer und letzte Zeile auf einen Blick oder steuer das Zuhören direkt aus dem Kontrollzentrum.</p></div>
+        <div class="do-art away-art lock-art" aria-hidden="true">
+          <div class="la-clock"><small>Mittwoch, 2. Dezember</small><span>10:14</span></div>
+          <div class="la">
+            <div class="la-top"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><b>Launch-Plan</b><span><i class="rec"></i>Hört zu</span></div>
+            <p class="la-time mono">12:04</p>
+            <p class="la-line"><b>Omar</b> Then the API freeze has to be Wednesday.</p>
+            <div class="la-btns"><span>Pause</span><span>Stoppen</span></div>
+          </div>
+          <div class="cc"><span class="cc-sw"><i></i></span><span>In Alcyo zuhören</span></div>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ———————— local-first ———————— -->
+<section class="sec privacy local" id="local">
+  <div class="wrap">
+    <div class="loc-head" data-reveal>
+      <div><p class="kicker ch-kicker mono">Datenschutz</p><h2 class="display"><span>Dein Meeting</span><em>bleibt im Raum.</em></h2></div>
+      <p>Standardmäßig laufen sowohl die Spracherkennung als auch das Board-Modell direkt auf deinem Computer.</p>
+    </div>
+    <div class="loc-grid" data-reveal>
+      <div><span class="sq"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg></span><h3>Kein Konto</h3><p>Alcyo öffnen und Leertaste drücken, um zu starten.</p></div>
+      <div><span class="sq"><svg class="ic" aria-hidden="true"><use href="#i-no-guest"/></svg></span><h3>Kein Meeting-Bot</h3><p>Nimmt über das Mikrofon oder das Systemaudio auf.</p></div>
+      <div><span class="sq"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg></span><h3>Audio bleibt lokal</h3><p>Selbst ein optionales Remote-Modell erhält nur Text.</p></div>
+      <div><span class="sq"><svg class="ic" aria-hidden="true"><use href="#i-offline"/></svg></span><h3>Offline nach dem Setup</h3><p>Sprachpakete und Board-Modell werden einmalig geladen.</p></div>
+    </div>
+
+    <!-- ———————— interactive On-Device vs BYOK pipeline telemetry card ———————— -->
+    <div class="pipe-card" id="pipe-card" data-mode="local" data-reveal>
+      <div class="pipe-head">
+        <div class="pipe-title">
+          <span class="kicker mono">Datenfluss</span>
+          <h3>Was verlässt dein Gerät?</h3>
+        </div>
+        <div class="pipe-toggle-wrap">
+          <div class="pipe-toggle mono" role="group" aria-label="Board-Modell">
+            <button type="button" data-pipe-btn="local" aria-pressed="true">Auf dem Gerät</button>
+            <button type="button" data-pipe-btn="byok" aria-pressed="false">Eigene API</button>
+          </div>
+          <span class="pipe-badge mono" id="pipe-badge" role="status"><i class="pb-dot"></i><span>0 B hochgeladen</span></span>
+        </div>
+      </div>
+
+      <ol class="pipe-flow" aria-label="Von Sprache zu Whiteboard">
+        <li class="pf-node"><b>Audioeingang</b><small>Mikro oder Systemaudio</small></li>
+        <li class="pf-arrow" aria-hidden="true">→</li>
+        <li class="pf-node"><b>Transkription</b><small>Auf diesem Gerät</small></li>
+        <li class="pf-arrow" aria-hidden="true" id="pf-edge-label">→</li>
+        <li class="pf-node pf-model" id="pf-model-node">
+          <b id="pf-model-title" data-remote="Eigene API">Lokales Board-Modell</b>
+          <small id="pf-model-sub" data-remote="Nur Text">Deine GPU oder CPU</small>
+        </li>
+        <li class="pf-arrow" aria-hidden="true">→</li>
+        <li class="pf-node"><b>Live-Whiteboard</b><small>Auf diesem Gerät gezeichnet</small></li>
+      </ol>
+
+      <div class="pipe-metrics mono">
+        <div><span>Audio hochgeladen</span><b id="pm-audio">0 B</b></div>
+        <div><span>Ziel</span><b id="pm-path" data-remote="Dein Anbieter">Dieses Gerät</b></div>
+        <div><span>Gesendeter Text</span><b id="pm-payload" data-remote="Transkript, Namen, Board-Text">Keiner</b></div>
+        <div><span>Einrichtung</span><b id="pm-guard" data-remote="Dein API-Schlüssel">Standard</b></div>
+      </div>
+    </div>
+    <p class="loc-foot">Das lokale Modell braucht keinen API-Schlüssel. Für einen externen Anbieter hinterlegst du deinen eigenen Schlüssel in den Einstellungen. <a href="{{ root }}privacy/" hreflang="en">Datenschutzdetails →</a></p>
+  </div>
+</section>
+
+<!-- ———————— sticky scrollytelling: how a turn becomes ink ———————— -->
+<section class="sec scrolly-sec" id="anatomy">
+  <div class="wrap">
+    <div class="scrolly-head" data-reveal>
+      <p class="kicker ch-kicker mono">Lokale Verarbeitung</p>
+      <h2 class="display"><span>Ein Satz.</span><em>Ein neuer Weg.</em></h2>
+      <p class="lede">Verfolge einen einzigen Satz vom Mikrofon bis zum aktualisierten Architekturdiagramm.</p>
+    </div>
+
+    <div class="scrolly-grid" id="scrolly-turn" data-step="0">
+      <div class="scrolly-beats" role="group" aria-label="Verarbeitungsschritte">
+        <button type="button" class="s-beat is-active" data-step-btn="0" aria-pressed="true" aria-controls="stage-0">
+          <svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg>
+          <span><strong>Korrektur hören</strong>„Leite den Login eigentlich zuerst über das API-Gateway und dann zum Auth-Service.“</span>
+        </button>
+        <button type="button" class="s-beat" data-step-btn="1" aria-pressed="false" aria-controls="stage-1">
+          <svg class="ic" aria-hidden="true"><use href="#i-transcript"/></svg>
+          <span><strong>Anweisung behalten</strong>Die lokale Transkription filtert Echos und kurze Fülllaute heraus.</span>
+        </button>
+        <button type="button" class="s-beat" data-step-btn="2" aria-pressed="false" aria-controls="stage-2">
+          <svg class="ic" aria-hidden="true"><use href="#i-lasso"/></svg>
+          <span><strong>Route anpassen</strong>Alcyo entfernt die direkte Verbindung und setzt das Gateway zwischen App und Auth.</span>
+        </button>
+        <button type="button" class="s-beat" data-step-btn="3" aria-pressed="false" aria-controls="stage-3">
+          <svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg>
+          <span><strong>Änderung in Tinte sehen</strong>Der Rest des Diagramms bleibt stehen. Spring von der neuen Route direkt zurück zu 0:42.</span>
+        </button>
+      </div>
+
+      <div class="scrolly-stage-col">
+        <div class="scrolly-stage">
+          <div class="st-chrome mono">
+            <span><i class="dot green"></i>Auf dem Gerät · 0 B hochgeladen</span>
+            <span class="st-step-ind" id="st-step-ind" role="status">1 / 4</span>
+          </div>
+
+          <div class="st-viewport">
+            <!-- Speech sample -->
+            <div class="st-panel is-active" id="stage-0" data-step-panel="0">
+              <div class="st-label mono">Mikrofon · 16 kHz PCM</div>
+              <svg class="st-wave" viewBox="0 0 360 72" aria-hidden="true">
+                <g fill="none" stroke-linecap="round" stroke-width="2.6">
+                  <path stroke="#b9b0a7" d="M10 36v-4M20 36v-10M30 36v-6M40 36v-2M50 36v-16M60 36v-22"/>
+                  <path stroke="#dc4420" d="M72 36v-12M82 36v-26M92 36v-18M102 36v-28M112 36v-14M122 36v-24M132 36v-30M142 36v-18M152 36v-22M162 36v-12"/>
+                  <path stroke="#141210" d="M174 36v-20M184 36v-29M194 36v-16M204 36v-26M214 36v-12M224 36v-24M234 36v-18M244 36v-28M254 36v-14M264 36v-20"/>
+                  <path stroke="#b9b0a7" d="M276 36v-10M286 36v-6M296 36v-12M306 36v-4M316 36v-8M326 36v-3M336 36v-5M346 36v-2"/>
+                  <path stroke="#b9b0a7" d="M10 36v4M20 36v10M30 36v6M40 36v2M50 36v16M60 36v22"/>
+                  <path stroke="#dc4420" d="M72 36v12M82 36v26M92 36v18M102 36v28M112 36v14M122 36v24M132 36v30M142 36v18M152 36v22M162 36v12"/>
+                  <path stroke="#141210" d="M174 36v20M184 36v29M194 36v16M204 36v26M214 36v12M224 36v24M234 36v18M244 36v28M254 36v14M264 36v20"/>
+                  <path stroke="#b9b0a7" d="M276 36v10M286 36v6M296 36v12M306 36v4M316 36v8M326 36v3M336 36v5M346 36v2"/>
+                </g>
+              </svg>
+              <blockquote class="st-raw">
+                <mark class="is-filler">ähm,</mark> leite den Login <mark class="is-filler">halt</mark> zuerst über das <b>API-Gateway</b>, <mark class="is-filler">ja</mark> und dann zum Auth-Service…
+              </blockquote>
+              <div class="st-foot mono"><span>Originalton</span><span>00:42.3</span></div>
+            </div>
+
+            <div class="st-panel" id="stage-1" data-step-panel="1" aria-hidden="true">
+              <div class="st-label mono">Lokales Transkript</div>
+              <div class="st-clean-list">
+                <div class="st-tok-row is-skip"><span class="mono">Raus</span><s>„ähm“, „halt“, „ja“</s></div>
+                <div class="st-tok-row is-keep"><span class="mono">Behalten</span><b>„Leite den Login zuerst über das API-Gateway, dann zum Auth-Service.“</b></div>
+              </div>
+              <div class="st-foot mono"><span>Lokal erkannt</span><span>00:42.3</span></div>
+            </div>
+
+            <div class="st-panel st-panel-dark" id="stage-2" data-step-panel="2" aria-hidden="true">
+              <div class="st-label mono">Diagramm-Änderungen</div>
+              <div class="st-ops mono">
+                <s>− App → Auth</s>
+                <b>+ App → API-Gateway</b>
+                <b>+ API-Gateway → Auth</b>
+              </div>
+              <div class="st-foot mono"><span>1 Link entfernt · 2 ergänzt</span><span>00:42.3</span></div>
+            </div>
+
+            <div class="st-panel st-panel-board" id="stage-3" data-step-panel="3" aria-hidden="true">
+              <div class="st-label mono">Login-Ablauf</div>
+              <svg class="st-graph" viewBox="0 0 380 156" role="img" aria-label="Whiteboard-Diagramm: App über API-Gateway zu Auth, alte direkte Verbindung durchgestrichen">
+                <!-- Old direct edge struck out -->
+                <path d="M96 62 C156 16, 224 16, 284 62" fill="none" stroke="#b9b0a7" stroke-width="1.6" stroke-dasharray="5 5"/>
+                <path d="M182 32 L198 46 M198 32 L182 46" stroke="#8a8279" stroke-width="2" stroke-linecap="round"/>
+                <text x="190" y="20" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#8a8279">Alte Route</text>
+                <!-- New routed edges -->
+                <path d="M96 86 L132 86" fill="none" stroke="#dc4420" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M126 81 L133 86 L126 91" fill="none" stroke="#dc4420" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M248 86 L284 86" fill="none" stroke="#dc4420" stroke-width="2.2" stroke-linecap="round"/>
+                <path d="M278 81 L285 86 L278 91" fill="none" stroke="#dc4420" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <!-- Nodes -->
+                <rect x="20" y="64" width="76" height="44" rx="8" fill="#fff" stroke="#141210" stroke-width="1.6"/>
+                <text x="58" y="90" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="13" font-weight="600" fill="#141210">App</text>
+                <rect x="136" y="60" width="108" height="52" rx="8" fill="#f8e3dc" stroke="#dc4420" stroke-width="2"/>
+                <text x="190" y="84" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="12.5" font-weight="600" fill="#b53716">API-Gateway</text>
+                <text x="190" y="100" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9" fill="#b53716">NEU</text>
+                <rect x="288" y="64" width="72" height="44" rx="8" fill="#fff" stroke="#141210" stroke-width="1.6"/>
+                <text x="324" y="90" text-anchor="middle" font-family="DM Sans, sans-serif" font-size="13" font-weight="600" fill="#141210">Auth</text>
+                <!-- Citation chip -->
+                <rect x="136" y="126" width="108" height="22" rx="11" fill="#141210"/>
+                <text x="190" y="140.5" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="9.5" fill="#f5f3ee">Quelle · 00:42</text>
+              </svg>
+              <div class="st-foot mono"><span>Quelle verknüpft</span><span>00:42.3</span></div>
+            </div>
+          </div>
+
+          <div class="st-rail" role="group" aria-label="Schritt anzeigen">
+            <button type="button" data-step-dot="0" aria-pressed="true" aria-controls="stage-0">Audio</button>
+            <button type="button" data-step-dot="1" aria-pressed="false" aria-controls="stage-1">Sprache</button>
+            <button type="button" data-step-dot="2" aria-pressed="false" aria-controls="stage-2">Änderung</button>
+            <button type="button" data-step-dot="3" aria-pressed="false" aria-controls="stage-3">Board</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ———————— works with your tools: calls, optional models, import & export ———————— -->
+<section class="sec eco-sec" id="ecosystem">
+  <div class="wrap">
+    <div class="eco-hub" aria-hidden="true">
+      <span class="eco-tile"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5 21 7.5v9l-5-3"/></svg></span>
+      <span class="eco-tile"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg></span>
+      <span class="eco-tile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span>
+      <span class="eco-tile center"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg></span>
+      <span class="eco-tile"><svg class="ic" aria-hidden="true"><use href="#i-ui-wand-sparkles"/></svg></span>
+      <span class="eco-tile"><svg class="ic" aria-hidden="true"><use href="#i-ui-download"/></svg></span>
+      <span class="eco-tile"><svg class="ic" aria-hidden="true"><use href="#i-ui-broadcast"/></svg></span>
+    </div>
+    <div class="sec-head center" data-reveal>
+      <p class="kicker ch-kicker mono">Läuft mit</p>
+      <h2 class="display"><span>Passt zu den Tools,</span><em>in denen du dich schon triffst.</em></h2>
+      <p class="lede">Nimm Call-Audio direkt auf deinem Computer auf. Wähle ein Board-Modell und exportier das Ergebnis als Dokument, Bild oder Video.</p>
+    </div>
+    <div class="eco-tabs" role="group" aria-label="Integrationen filtern" data-reveal>
+      <button type="button" data-eco="all" aria-pressed="true">Alle</button>
+      <button type="button" data-eco="calls" aria-pressed="false">Calls (ohne Bot)</button>
+      <button type="button" data-eco="models" aria-pressed="false">KI-Modelle</button>
+      <button type="button" data-eco="io" aria-pressed="false">Import &amp; Export</button>
+    </div>
+    <div class="eco-grid" data-reveal>
+      <article class="eco-card" data-cat="calls">
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5 21 7.5v9l-5-3"/></svg></span><span class="eco-tag mono">SYSTEMAUDIO</span></div>
+        <h3>Zoom &amp; Google Meet</h3>
+        <p>Greift das Systemaudio direkt ab, während du den Bildschirm teilst – kein Bot taucht in der Teilnehmerliste auf.</p>
+      </article>
+      <article class="eco-card" data-cat="calls">
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg></span><span class="eco-tag mono">SYSTEMAUDIO</span></div>
+        <h3>Microsoft Teams &amp; Slack</h3>
+        <p>Erfasse geplante Calls oder kurze Huddles einfach über das Systemaudio.</p>
+      </article>
+      <article class="eco-card" data-cat="calls">
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/></svg></span><span class="eco-tag mono">SYSTEMAUDIO</span></div>
+        <h3>FaceTime &amp; Discord</h3>
+        <p>Schlankes lokales Zuhören für kurze 1:1s, Lerngruppen und Engineering-Sprachkanäle.</p>
+      </article>
+      <article class="eco-card" data-cat="calls">
+        <div class="eco-top"><span class="eco-ic is-blue"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.5 9h17M3.5 15h17M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/></svg></span><span class="eco-tag mono">SYSTEMAUDIO</span></div>
+        <h3>Tencent Meeting &amp; Feishu</h3>
+        <p>Verarbeitet Mandarin, Kantonesisch und englische Fachbegriffe im selben Satz – direkt auf deinem Gerät.</p>
+      </article>
+      <article class="eco-card" data-cat="models">
+        <div class="eco-top"><span class="eco-ic is-red"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/></svg></span><span class="eco-tag mono">Standard</span></div>
+        <h3>Lokales Modell (Standard)</h3>
+        <p>Das {{ board-model }} große Board-Modell lädt einmalig und läuft ohne Cloud-Kosten auf deiner GPU oder CPU.</p>
+      </article>
+      <article class="eco-card" data-cat="models">
+        <div class="eco-top"><span class="eco-ic is-red"><svg class="ic" aria-hidden="true"><use href="#i-ui-wand-sparkles"/></svg></span><span class="eco-tag mono">BYOK</span></div>
+        <h3>OpenAI &amp; Anthropic</h3>
+        <p>Verbinde optional GPT oder Claude mit deinem eigenen Schlüssel. Nur Text wird gesendet – Audio bleibt lokal.</p>
+      </article>
+      <article class="eco-card" data-cat="models">
+        <div class="eco-top"><span class="eco-ic is-red"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.3 6.2L20.5 12l-6.2 2.3L12 20.5l-2.3-6.2L3.5 12l6.2-2.8z"/></svg></span><span class="eco-tag mono">BYOK</span></div>
+        <h3>Google Gemini &amp; DeepSeek</h3>
+        <p>Wechsle bei dichten Meetings in den Einstellungen auf ein größeres Modell – abgerechnet direkt über deinen Anbieter.</p>
+      </article>
+      <article class="eco-card" data-cat="models">
+        <div class="eco-top"><span class="eco-ic is-red"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7H6a4 4 0 0 0 0 8h3M15 7h3a4 4 0 0 1 0 8h-3M8 11h8"/></svg></span><span class="eco-tag mono">API</span></div>
+        <h3>Ollama &amp; OpenAI-kompatibel</h3>
+        <p>Binde Mistral, xAI, Groq, OpenRouter oder jeden lokalen OpenAI-kompatiblen Endpunkt ein, den du bereits nutzt.</p>
+      </article>
+      <article class="eco-card" data-cat="io">
+        <div class="eco-top"><span class="eco-ic is-green"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span><span class="eco-tag mono">DOKUMENTE</span></div>
+        <h3>PDF &amp; arXiv-Paper</h3>
+        <p>Zieh Paper, Links oder Screenshots aufs Board, kreise Tabellen als Karten ein und mach Notizen neben der Seite.</p>
+      </article>
+      <article class="eco-card" data-cat="io">
+        <div class="eco-top"><span class="eco-ic is-green"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15V9l3 3 3-3v6M17 9v6m-2-2 2 2 2-2"/></svg></span><span class="eco-tag mono">EXPORTE</span></div>
+        <h3>Markdown, Notion &amp; Obsidian</h3>
+        <p>Kopiere Aufgaben und Verantwortliche in deine Notizen oder speicher das Board als PDF oder HTML.</p>
+      </article>
+      <article class="eco-card" data-cat="io">
+        <div class="eco-top"><span class="eco-ic is-green"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10 9 5 3-5 3z"/></svg></span><span class="eco-tag mono">EXPORTE</span></div>
+        <h3>MP4, WebM &amp; GIF</h3>
+        <p>Exportiere synchrone Replay-Videos mit Ton, die das Board Strich für Strich neu zeichnen – ideal für alle, die gefehlt haben.</p>
+      </article>
+      <article class="eco-card" data-cat="io">
+        <div class="eco-top"><span class="eco-ic is-green"><svg class="ic" aria-hidden="true"><use href="#i-ui-broadcast"/></svg></span><span class="eco-tag mono">LOKALES NETZ</span></div>
+        <h3>PNG, SVG &amp; LAN-Freigabe</h3>
+        <p>Speicher gestochen scharfe Vektorgrafiken oder teile einen schreibgeschützten Live-Link mit Zugangscode in deinem WLAN.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ———————— comparison teaser; the full table is on /compare ———————— -->
+<section class="sec teaser" id="compare">
+  <div class="wrap">
+    <div class="sec-head" data-reveal>
+      <p class="kicker ch-kicker mono">Plattformvergleich</p>
+      <h2 class="display"><span>Auf deinem Gerät zeichnen.</span><em>Mit dem Raum teilen.</em></h2>
+    </div>
+    <div class="teaser-grid" data-reveal>
+      <div class="tbl-scroll" tabindex="0" role="region" aria-label="Plattformen und Voraussetzungen">
+        <table class="cmp cmp-short">
+          <thead><tr><th scope="col">Plattform</th><th scope="col" class="us">Nativer Desktop</th><th scope="col">iPad</th><th scope="col">LAN-Viewer</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Läuft auf</th><td class="us">macOS · Windows · Linux</td><td>iPadOS 17+</td><td>Browser im selben Netz</td></tr>
+            <tr><th scope="row">Board</th><td class="us">Zeichnen, einkreisen, Replay</td><td>Apple Pencil · Touch</td><td>Live · schreibgeschützt</td></tr>
+            <tr><th scope="row">Spracherkennung</th><td class="us">Auf dem Gerät</td><td>Auf dem Gerät</td><td>Keine Aufnahme</td></tr>
+            <tr><th scope="row">Board-Modell</th><td class="us">GPU oder CPU</td><td>Lokal ab 8 GB RAM</td><td>Kein Modell nötig</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="scroll-hint mono" aria-hidden="true">Wischen zum Vergleichen →</p>
+      <div class="teaser-side">
+        <p>Starte die Freigabe in einem vertrauenswürdigen Netzwerk. Gäste scannen den QR-Code oder geben den Zugangscode ein.</p>
+        <a class="more" href="{{ root }}compare/" hreflang="en">Meeting-Tools vergleichen<svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ———————— benchmark: held back ————————
+     A placeholder only. The speed and accuracy numbers (sentence to line, speakers found, word error, board items)
+     come back to this page after human review, with a published method. -->
+
+<!-- ———————— iPad and Pencil ———————— -->
+<section class="sec ipad-one" id="ipad">
+  <div class="wrap">
+    <div class="ipad-card" data-reveal>
+      <div class="ipad-pic">
+        <div class="ipad front">
+          <picture class="shot-light"><source srcset="{{ root }}media/ipad-light.avif" type="image/avif"><img src="{{ root }}media/ipad-light.webp" width="1000" height="695" alt="Alcyo auf dem iPad im hellen Whiteboard-Modus: Stiftleiste, ein Preis-Review mit Apple-Pencil-Notizen und das Transkript" loading="lazy" decoding="async"></picture>
+          <picture class="shot-dark" aria-hidden="true"><source srcset="{{ root }}media/ipad-dark.avif" type="image/avif"><img src="{{ root }}media/ipad-dark.webp" width="1000" height="695" alt="Alcyo auf dem iPad im dunklen Tafel-Modus" loading="lazy" decoding="async"></picture>
+        </div>
+        <div class="ipad-mode" role="group" aria-label="Board-Erscheinungsbild">
+          <button type="button" data-mode="light" aria-pressed="true"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Hell · Whiteboard</button>
+          <button type="button" data-mode="dark" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.8 9.8A5 5 0 0 1 6.2 3.2a5.2 5.2 0 1 0 6.6 6.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>Dunkel · Tafel</button>
+        </div>
+      </div>
+      <div class="ipad-text">
+        <p class="kicker mono">iPad</p>
+        <h2 class="display"><span>Apple Pencil und Alcyo,</span><em>auf einem Board.</em></h2>
+        <p>Schreib mit dem Apple Pencil direkt neben Alcyo. Deine Notizen bleiben an Ort und Stelle, während sich das Board aktualisiert. Verschieb und zoome mit den Fingern.</p>
+        <dl class="ipad-spec">
+          <dt>Spracherkennung</dt><dd>Auf dem Gerät</dd>
+          <dt>Lokales Board-Modell</dt><dd>8 GB+ RAM</dd>
+          <dt>Systemaudio</dt><dd>iPadOS 27+</dd>
+        </dl>
+        <p class="ipad-note">Unter 8 GB verbindest du dein eigenes Remote-Board-Modell.</p>
+        {{ appstore }}
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ———————— download: the visitor's system first, then what the first start fetches ———————— -->
+<section class="sec download" id="download">
+  <div class="wrap">
+    <div class="sec-head center" data-reveal>
+      <p class="kicker ch-kicker mono">Download</p>
+      <h2 class="display"><span>Alcyo herunterladen.</span><em>Kostenloser Download.</em></h2>
+    </div>
+    <div class="dl-body">
+      <div class="dl-grid">
+        <article class="dl-card" data-os="macos" data-reveal>
+          <div class="dl-os"><svg class="ic" aria-hidden="true"><use href="#i-apple-logo"/></svg><h3>macOS</h3><span class="yours mono">Dein System</span></div>
+          <dl class="dl-spec">
+            <dt>Läuft auf</dt><dd>Apple Silicon / Intel</dd>
+            <dt>Paket</dt><dd>.dmg · signiert &amp; notarisiert</dd>
+            <dt>Board-Modell</dt><dd>Apple-GPU</dd>
+            <dt>Hintergrund</dt><dd>Menüleiste · schwebendes Board</dd>
+          </dl>
+          <a class="btn ghost" href="{{ dl:macos }}">Für macOS laden<small>{{ size:macos }}</small></a>
+        </article>
+        <article class="dl-card" data-os="windows" data-reveal>
+          <div class="dl-os"><svg class="ic" aria-hidden="true"><use href="#i-windows-logo"/></svg><h3>Windows</h3><span class="yours mono">Dein System</span></div>
+          <dl class="dl-spec">
+            <dt>Läuft auf</dt><dd>Windows x64</dd>
+            <dt>Paket</dt><dd>.zip</dd>
+            <dt>Board-Modell</dt><dd>GPU oder CPU</dd>
+            <dt>Hintergrund</dt><dd>Infobereich · schwebendes Board</dd>
+          </dl>
+          <a class="btn ghost" href="{{ dl:windows }}">Für Windows laden<small>{{ size:windows }}</small></a>
+        </article>
+        <article class="dl-card" data-os="linux" data-reveal>
+          <div class="dl-os"><svg class="ic" aria-hidden="true"><use href="#i-linux-logo"/></svg><h3>Linux</h3><span class="yours mono">Dein System</span></div>
+          <dl class="dl-spec">
+            <dt>Läuft auf</dt><dd>Linux x64</dd>
+            <dt>Paket</dt><dd>.tar.gz</dd>
+            <dt>Board-Modell</dt><dd>GPU oder CPU</dd>
+            <dt>Hintergrund</dt><dd>Infobereich · schwebendes Board</dd>
+          </dl>
+          <a class="btn ghost" href="{{ dl:linux }}">Für Linux laden<small>{{ size:linux }}</small></a>
+        </article>
+      </div>
+      <div class="first" data-reveal>
+        <h3 class="first-h">Beim ersten Öffnen</h3>
+        <div class="first-what">
+          <div class="first-bar" aria-hidden="true"><i class="f-app"></i><i class="f-voice"></i><i class="f-model"></i></div>
+          <ul class="first-key"><li><i class="f-app"></i><span>Die App, <span id="app-size">{{ size:macos }}</span></span></li><li><i class="f-voice"></i><span>Sprachpakete für die Sprachen, die du auswählst</span></li><li><i class="f-model"></i><span>Das Board-Modell, {{ board-model }}, einmalig</span></li></ul>
+          <p class="first-then">Danach läuft es auch ohne Internet.</p>
+        </div>
+      </div>
+      <div class="dl-req mono" data-reveal><span>Version <b>v{{ version }}</b></span><span>8 GB+ RAM empfohlen</span><a href="{{ root }}guide/" hreflang="en">Handbuch lesen →</a></div>
+      <p class="dl-ipad" data-reveal><svg class="ic" aria-hidden="true"><use href="#i-ipad"/></svg>{{ ipad-line }} <a href="#ipad">Zur iPad-Version</a></p>
+    </div>
+  </div>
+</section>
+
+<!-- ———————— FAQ ———————— -->
+<section class="sec faq" id="faq">
+  <div class="wrap faq-grid">
+    <div data-reveal><h2 class="display"><span>Fragen,</span><em>beantwortet.</em></h2></div>
+    <div class="qa" data-reveal>
+      <details open><summary>Brauche ich ein Konto?</summary><p>Nein. Herunterladen, öffnen und Leertaste drücken, um zuzuhören.</p></details>
+      <details><summary>Was kostet es?</summary><p>Nichts: Diese Version lässt sich kostenlos herunterladen und nutzen. Sieh dir die Bedingungen und die Lizenzen der enthaltenen Modelle an.</p></details>
+      <details><summary>Wird mein Audio irgendwohin hochgeladen?</summary><p>Nein. Die Sprache wird auf deinem Computer erkannt. Wenn du in den Einstellungen ein Remote-Modell einrichtest, erhält dein Anbieter nur Textzeilen, Sprechernamen und Board-Text – niemals Audio.</p></details>
+      <details><summary>Welche Sprachen versteht es?</summary><p>Chinesisch, Englisch und Japanisch, jeweils mit einem eigenen Modell. Auf Mac oder iPad deckt Apples eigene Erkennung die Sprachen ab, die dein Gerät unterstützt.</p></details>
+      <details><summary>Wie groß ist der Download?</summary><p>Jedes Sprachpaket ist etwa 130 MB bis 660 MB groß, das Standard-Board-Modell {{ board-model }}. Sie laden einmalig beim ersten Start.</p></details>
+      <a class="more" href="{{ root }}faq/" hreflang="en">Alle Fragen<svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+    </div>
+  </div>
+</section>
+
+<!-- ———————— final call ———————— -->
+<section class="sec final" aria-label="Alcyo herunterladen">
+  <div class="wrap">
+    <div class="frame" data-reveal>
+      <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+      <div class="fr-text">
+        <h2 class="display"><span>Nimm es mit in</span><em>dein nächstes Meeting.</em></h2>
+        <p>Lade Alcyo herunter, drück <button type="button" class="space-key mono" id="space-egg" aria-label="Leertaste drücken">Leertaste</button> und sprich. Das Board erledigt den Rest.</p>
+        <div class="get"><a class="btn dark" href="{{ dl:macos }}">Für macOS laden<svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a><a class="btn ghost" href="{{ root }}demo/" hreflang="en">Im Browser testen</a></div>
+        <p class="note mono">Kostenloser Download. Kein Konto. Audio bleibt auf deinem Computer.</p>
+      </div>
+      <canvas class="fr-art" id="field2" aria-hidden="true"></canvas>
+      <div class="egg-stage" id="egg-stage" role="status" aria-live="polite" aria-hidden="true">
+        <div class="egg-card">
+          <span class="egg-hd mono"><i class="rec"></i>Hört zu · Demo-Strich</span>
+          <p class="egg-line" id="egg-line">★ v1.0 diesen Freitag ausliefern</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
