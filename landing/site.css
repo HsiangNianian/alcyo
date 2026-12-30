@@ -1840,6 +1840,70 @@ footer.foot .fh { font: 500 12px var(--mono); letter-spacing: .1em; text-transfo
 }
 
 /* ============================================================================
+   16b. Alcyo Whiteboard-Draft Hero Entrance (warm ink frames + speaker pens)
+   ============================================================================ */
+html.ad-draft .hero :is(.display .l > span, .ver-pill, .sub, .checks, .get, .hero-fine, .spec-strip, .hero-live) { animation: none !important; }
+html.ad-draft .hero :is(.ver-pill, h1.display, .sub, .checks, #get-hero, .hero-fine, .spec-strip, .hero-live) {
+  opacity: 0; transform: translate3d(0, 6px, 0);
+}
+html.ad-draft .hero .ad-inked {
+  opacity: 1 !important; transform: none !important;
+  transition: opacity .34s ease, transform .4s cubic-bezier(.22, 1, .36, 1);
+}
+.ad-stage {
+  position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: hidden;
+  transition: opacity .38s ease;
+}
+.ad-stage.is-out { opacity: 0; }
+.ad-box { position: absolute; pointer-events: none; }
+.ad-svg { position: absolute; inset: -6px; width: calc(100% + 12px); height: calc(100% + 12px); overflow: visible; }
+.ad-stroke {
+  fill: none; stroke: #948b80; stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 100; stroke-dashoffset: 100; opacity: .74;
+  transition: stroke-dashoffset .42s cubic-bezier(.22, 1, .36, 1), opacity .24s ease;
+}
+.ad-box.is-accent .ad-stroke { stroke: var(--red); stroke-width: 1.6; opacity: .86; }
+.ad-box.is-drawn .ad-stroke { stroke-dashoffset: 0; }
+.ad-corners { opacity: 0; transition: opacity .22s .12s ease; }
+.ad-box.is-drawn .ad-corners { opacity: .9; }
+.ad-tag {
+  position: absolute; left: 0; bottom: calc(100% + 6px);
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 7px;
+  background: var(--card); border: 1px solid var(--line2); color: var(--ink2);
+  font: 500 10.5px/1 var(--mono); letter-spacing: .01em; white-space: nowrap;
+  box-shadow: 0 2px 8px -2px rgb(20 18 16 / .08);
+  opacity: 0; transform: translate3d(0, 4px, 0);
+  transition: opacity .22s .08s ease, transform .26s .08s cubic-bezier(.22, 1, .36, 1);
+}
+.ad-box.is-accent .ad-tag { border-color: rgb(220 68 32 / .28); color: var(--red2); }
+.ad-box.tag-bottom .ad-tag { bottom: auto; top: calc(100% + 6px); }
+.ad-box.is-drawn .ad-tag { opacity: 1; transform: none; }
+.ad-tick {
+  position: absolute; top: -8px; right: -8px; width: 17px; height: 17px; padding: 2px;
+  border-radius: 999px; background: #fff; border: 1px solid rgb(220 68 32 / .3);
+  box-shadow: 0 2px 6px -1px rgb(20 18 16 / .12);
+  opacity: 0; transform: scale(.6);
+  transition: opacity .2s ease, transform .28s cubic-bezier(.22, 1, .36, 1);
+}
+.ad-box.is-settled .ad-tick { opacity: 1; transform: scale(1); }
+
+.ad-pen {
+  position: absolute; top: 0; left: 0; display: inline-flex; align-items: center; gap: 5px;
+  opacity: 0; transform: translate3d(var(--px, 0px), var(--py, 0px), 0);
+  transition: transform .42s cubic-bezier(.22, 1, .36, 1), opacity .22s ease;
+  will-change: transform, opacity;
+}
+.ad-pen.is-on { opacity: 1; }
+.ad-pen svg { width: 17px; height: 17px; flex: none; filter: drop-shadow(0 2px 4px rgb(20 18 16 / .16)); }
+.ad-pen span {
+  padding: 3px 8px; border-radius: 999px; font: 600 11px/1.1 var(--sans); color: #fff;
+  box-shadow: 0 3px 10px -2px rgb(20 18 16 / .22); white-space: nowrap;
+}
+.ad-pen--0 { color: var(--red); } .ad-pen--0 span { background: var(--red); }
+.ad-pen--1 { color: #2a63b8; } .ad-pen--1 span { background: #2a63b8; }
+.ad-pen--2 { color: #24805e; } .ad-pen--2 span { background: #24805e; }
+
+/* ============================================================================
    17. Responsive Breakpoints & Reduced Motion
    ============================================================================ */
 @media (min-width: 1700px) {
@@ -2228,10 +2292,13 @@ html.still .page-loader { display: none; }
 .still .ipad img { opacity: 1; transform: none; }
 .still #features .cap-sticky { position: static; height: auto; }
 .still #features .cap-viewport { overflow-x: auto; scrollbar-width: none; }
+.still .ad-stage { display: none !important; }
+.still .hero :is(.ver-pill, h1.display, .sub, .checks, #get-hero, .hero-fine, .spec-strip, .hero-live) { opacity: 1 !important; transform: none !important; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .page-loader { display: none !important; }
+  .page-loader, .ad-stage { display: none !important; }
+  html.ad-draft .hero :is(.ver-pill, h1.display, .sub, .checks, #get-hero, .hero-fine, .spec-strip, .hero-live) { opacity: 1 !important; transform: none !important; transition: none !important; }
   .nf-draw { stroke-dashoffset: 0 !important; animation: none !important; }
   .nf-dash, .nf-note { opacity: 1 !important; animation: none !important; }
   .js [data-reveal], .js .ipad img { opacity: 1; transform: none; transition: opacity 160ms ease; }

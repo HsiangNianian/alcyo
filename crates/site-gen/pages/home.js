@@ -6,6 +6,7 @@
       pinned: 'Pinned to board', selected: 'Selected', pinCount: n => n + ' pinned',
       textOnly: 'Text only', zeroUploaded: '0 B uploaded',
       eggLines: ['★ Ship v1.0 this Friday', '□ Ana takes the launch post', 'Beta → Feedback → Launch'],
+      speakers: ['Ana', 'Ben', 'Lin'],
     },
     'zh-CN': {
       retryAudio: '重试播放', loadErr: '加载失败',
@@ -13,6 +14,7 @@
       pinned: '已钉到白板', selected: '已选中', pinCount: n => '已钉 ' + n + ' 张',
       textOnly: '仅发送文字', zeroUploaded: '上传 0 B',
       eggLines: ['★ 周五前发布 v1.0', '□ 林芳负责发布说明', '内测 → 反馈 → 正式发布'],
+      speakers: ['林芳', '周明', '佐藤'],
     },
     'zh-TW': {
       retryAudio: '重試播放', loadErr: '載入失敗',
@@ -20,6 +22,7 @@
       pinned: '已釘到白板', selected: '已選取', pinCount: n => '已釘 ' + n + ' 張',
       textOnly: '僅傳送文字', zeroUploaded: '上傳 0 B',
       eggLines: ['★ 週五前發布 v1.0', '□ 林芳負責發布說明', '內測 → 回饋 → 正式發布'],
+      speakers: ['林芳', '周明', '佐藤'],
     },
     es: {
       retryAudio: 'Reintentar audio', loadErr: 'Error',
@@ -27,6 +30,7 @@
       pinned: 'Fijado a la pizarra', selected: 'Seleccionado', pinCount: n => n + ' fijado',
       textOnly: 'Solo texto', zeroUploaded: '0 B subidos',
       eggLines: ['★ Publicar v1.0 este viernes', '□ Ana escribe la nota', 'Beta → Opiniones → Lanzamiento'],
+      speakers: ['Ana', 'Diego', 'Lucía'],
     },
     ja: {
       retryAudio: '再生を再試行', loadErr: 'エラー',
@@ -34,6 +38,7 @@
       pinned: 'ボードに固定済み', selected: '選択中', pinCount: n => n + ' 件固定',
       textOnly: 'テキストのみ', zeroUploaded: '送信 0 B',
       eggLines: ['★ 今週金曜に v1.0 を公開', '□ 佐藤が告知記事を担当', 'ベータ → フィードバック → 公開'],
+      speakers: ['佐藤', '鈴木', '田中'],
     },
     ko: {
       retryAudio: '오디오 다시 시도', loadErr: '오류',
@@ -41,6 +46,7 @@
       pinned: '보드에 고정됨', selected: '선택됨', pinCount: n => n + '개 고정',
       textOnly: '텍스트만 전송', zeroUploaded: '업로드 0 B',
       eggLines: ['★ 이번 주 금요일 v1.0 출시', '□ 민수가 출시 공지 작성', '베타 → 피드백 → 출시'],
+      speakers: ['민수', '지은', '현우'],
     },
     fr: {
       retryAudio: 'Réessayer l’audio', loadErr: 'Erreur',
@@ -48,6 +54,7 @@
       pinned: 'Épinglé au tableau', selected: 'Sélectionné', pinCount: n => n + ' épinglé',
       textOnly: 'Texte seul', zeroUploaded: '0 B envoyé',
       eggLines: ['★ Sortie v1.0 ce vendredi', '□ Ana rédige l’annonce', 'Bêta → Retours → Lancement'],
+      speakers: ['Ana', 'Hugo', 'Camille'],
     },
     de: {
       retryAudio: 'Audio erneut testen', loadErr: 'Fehler',
@@ -55,6 +62,7 @@
       pinned: 'Auf Tafel gepinnt', selected: 'Ausgewählt', pinCount: n => n + ' gepinnt',
       textOnly: 'Nur Text', zeroUploaded: '0 B hochgeladen',
       eggLines: ['★ v1.0 diesen Freitag', '□ Ana schreibt den Beitrag', 'Beta → Feedback → Launch'],
+      speakers: ['Ana', 'Lukas', 'Mia'],
     },
     pt: {
       retryAudio: 'Tentar áudio novamente', loadErr: 'Erro',
@@ -62,6 +70,7 @@
       pinned: 'Fixado no quadro', selected: 'Selecionado', pinCount: n => n + ' fixado',
       textOnly: 'Apenas texto', zeroUploaded: '0 B enviados',
       eggLines: ['★ Lançar v1.0 sexta-feira', '□ Ana cuida do anúncio', 'Beta → Feedback → Lançamento'],
+      speakers: ['Ana', 'Lucas', 'Sofia'],
     },
     it: {
       retryAudio: 'Riprova audio', loadErr: 'Errore',
@@ -69,6 +78,7 @@
       pinned: 'Fissato alla lavagna', selected: 'Selezionato', pinCount: n => n + ' fissato',
       textOnly: 'Solo testo', zeroUploaded: '0 B inviati',
       eggLines: ['★ Rilascio v1.0 venerdì', '□ Ana scrive il post', 'Beta → Feedback → Lancio'],
+      speakers: ['Ana', 'Marco', 'Giulia'],
     },
     ru: {
       retryAudio: 'Повторить аудио', loadErr: 'Ошибка',
@@ -76,6 +86,7 @@
       pinned: 'Закреплено на доске', selected: 'Выбрано', pinCount: n => 'Закреплено: ' + n,
       textOnly: 'Только текст', zeroUploaded: 'Загружено 0 B',
       eggLines: ['★ Выпустить v1.0 в пятницу', '□ Анна пишет анонс', 'Бета → Отзывы → Релиз'],
+      speakers: ['Анна', 'Иван', 'Ольга'],
     },
   };
   const t = I18N[document.documentElement.lang] || I18N.en;
@@ -84,6 +95,169 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => root.querySelectorAll(sel);
   const instantOrSmooth = () => (reduced.matches ? 'instant' : 'smooth');
+
+  // Product-signature whiteboard drafting hero entrance (warm ink frames + multi-speaker pen nibs).
+  (function runWhiteboardDraft() {
+    const html = document.documentElement;
+    if (still || reduced.matches || innerWidth < 680 || !html.classList.contains('ad-draft')) {
+      html.classList.remove('ad-draft');
+      return;
+    }
+    const hero = $('.hero');
+    if (!hero) {
+      html.classList.remove('ad-draft');
+      return;
+    }
+    let started = false, cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      hero.querySelectorAll('.ad-stage').forEach(el => el.remove());
+      hero.querySelectorAll('.ad-inked').forEach(el => el.classList.remove('ad-inked'));
+      html.classList.remove('ad-draft');
+    };
+    const failsafe = setTimeout(cleanup, 2200);
+
+    const start = () => {
+      if (started || cleaned) return;
+      started = true;
+      const hr = hero.getBoundingClientRect();
+      const specs = [
+        { sel: 'h1.display', op: 'T', pen: 0, wave: 1, accent: true },
+        { sel: '.ver-pill', op: '·', pen: 1, wave: 1 },
+        { sel: '.sub', op: '“', pen: 2, wave: 1 },
+        { sel: '.hero-live', op: '■', pen: 0, wave: 2, accent: true },
+        { sel: '#get-hero', op: '□', pen: 1, wave: 2 },
+        { sel: '.spec-strip', op: '◇', pen: 2, wave: 2 },
+      ];
+      const extras = ['.checks', '.hero-fine'].map(s => hero.querySelector(s)).filter(Boolean);
+      const targets = specs.map(sp => {
+        const el = hero.querySelector(sp.sel);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        if (r.width < 12 || r.height < 12) return null;
+        return { ...sp, el, x: Math.round(r.left - hr.left), y: Math.round(r.top - hr.top), w: Math.round(r.width), h: Math.round(r.height) };
+      }).filter(Boolean);
+      if (!targets.length) {
+        clearTimeout(failsafe);
+        cleanup();
+        return;
+      }
+
+      const stage = document.createElement('div');
+      stage.className = 'ad-stage';
+      stage.setAttribute('aria-hidden', 'true');
+      const ns = 'http://www.w3.org/2000/svg';
+      const mkSvg = (tag, attrs) => {
+        const el = document.createElementNS(ns, tag);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+        return el;
+      };
+      const sketchPath = (w, h, seed) => {
+        const p = 6, W = w + 12, H = h + 12, b = (seed % 2 ? 1 : -1) * 1.6;
+        return `M${p} ${p + 0.6} Q${W / 2} ${p - b} ${W - p} ${p - 0.5} Q${W - p + b} ${H / 2} ${W - p - 0.6} ${H - p} Q${W / 2} ${H - p + b} ${p} ${H - p - 0.4} Q${p - b} ${H / 2} ${p} ${p + 0.6}`;
+      };
+
+      targets.forEach((item, i) => {
+        const box = document.createElement('div');
+        box.className = 'ad-box' + (item.accent ? ' is-accent' : '') + (item.tagBottom ? ' tag-bottom' : '');
+        box.style.cssText = `left:${item.x}px;top:${item.y}px;width:${item.w}px;height:${item.h}px`;
+
+        const svg = mkSvg('svg', { class: 'ad-svg', viewBox: `0 0 ${item.w + 12} ${item.h + 12}` });
+        svg.append(mkSvg('path', { class: 'ad-stroke', pathLength: '100', d: sketchPath(item.w, item.h, i) }));
+        const cg = mkSvg('g', { class: 'ad-corners', fill: item.accent ? '#dc4420' : '#948b80' });
+        for (const [cx, cy] of [[6, 6], [item.w + 6, 6], [item.w + 6, item.h + 6], [6, item.h + 6]]) {
+          cg.append(mkSvg('circle', { cx, cy, r: '2.1' }));
+        }
+        svg.append(cg);
+        box.append(svg);
+
+        const tag = document.createElement('div');
+        tag.className = 'ad-tag';
+        tag.textContent = `${item.op} · ${item.w} × ${item.h}`;
+        box.append(tag);
+
+        const tick = mkSvg('svg', { class: 'ad-tick', viewBox: '0 0 16 16' });
+        tick.append(mkSvg('path', { d: 'M3.5 8.5 6.5 11.5 12.5 4.8', fill: 'none', stroke: '#dc4420', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+        box.append(tick);
+
+        item.box = box;
+        stage.append(box);
+      });
+
+      const nibPath = 'M2.5 2.5 14.5 7.4 9.5 9.6 7.4 14.6Z';
+      const pens = (t.speakers || ['Ana', 'Ben', 'Lin']).slice(0, 3).map((name, i) => {
+        const pen = document.createElement('div');
+        pen.className = `ad-pen ad-pen--${i}`;
+        const svg = mkSvg('svg', { viewBox: '0 0 18 18' });
+        svg.append(mkSvg('path', { d: nibPath, fill: 'currentColor', stroke: '#fff', 'stroke-width': '1.3', 'stroke-linejoin': 'round' }));
+        const label = document.createElement('span');
+        label.textContent = name;
+        pen.append(svg, label);
+        stage.append(pen);
+        return pen;
+      });
+      const placePen = (pen, x, y) => {
+        pen.style.setProperty('--px', Math.round(x) + 'px');
+        pen.style.setProperty('--py', Math.round(y) + 'px');
+      };
+
+      const w1 = targets.filter(it => it.wave === 1);
+      const w2 = targets.filter(it => it.wave === 2);
+      w1.forEach(it => {
+        const pen = pens[it.pen];
+        if (pen) placePen(pen, it.x - 10, it.y - 8);
+      });
+      hero.append(stage);
+
+      setTimeout(() => {
+        w1.forEach(it => {
+          it.box.classList.add('is-drawn');
+          const pen = pens[it.pen];
+          if (pen) {
+            pen.classList.add('is-on');
+            placePen(pen, it.x + it.w + 4, it.y + it.h + 2);
+          }
+        });
+      }, 24);
+      setTimeout(() => {
+        w1.forEach(it => {
+          it.el.classList.add('ad-inked');
+          it.box.classList.add('is-settled');
+        });
+      }, 290);
+      setTimeout(() => {
+        w2.forEach(it => {
+          it.box.classList.add('is-drawn');
+          const pen = pens[it.pen];
+          if (pen) {
+            pen.classList.add('is-on');
+            placePen(pen, it.x + it.w - 18, it.y + Math.min(it.h + 2, 160));
+          }
+        });
+      }, 420);
+      setTimeout(() => {
+        w2.forEach(it => {
+          it.el.classList.add('ad-inked');
+          it.box.classList.add('is-settled');
+        });
+        extras.forEach(el => el.classList.add('ad-inked'));
+      }, 720);
+      setTimeout(() => {
+        stage.classList.add('is-out');
+        pens.forEach(pen => pen.classList.remove('is-on'));
+        stage.addEventListener('transitionend', () => { clearTimeout(failsafe); cleanup(); }, { once: true });
+        setTimeout(() => { clearTimeout(failsafe); cleanup(); }, 460);
+      }, 1140);
+    };
+
+    if (window.__alcyoLoaderDone) {
+      requestAnimationFrame(start);
+    } else {
+      addEventListener('alcyo:loader-done', () => requestAnimationFrame(start), { once: true });
+      setTimeout(start, 950);
+    }
+  })();
 
   // Scroll reveals: immediately show elements in view, reduced-motion, or on WASM failure.
   const reveal = document.querySelectorAll('[data-reveal]');

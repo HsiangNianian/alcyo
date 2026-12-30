@@ -908,14 +908,20 @@ fn render(page: &Page, bundled_head: &str, bundled_body: &str, assets: &Assets) 
     };
     let css_version = version(SITE_CSS);
     let content = headline_lines(&dated(page, fill(page, page.content, assets)));
+    let is_home = base(page).is_empty();
+    let head_boot = if is_home {
+        r#"<script>(function(c){c.add('js');if(/[?&]t=/.test(location.search))c.add('still');else if(!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)&&innerWidth>=680)c.add('ad-draft')})(document.documentElement.classList)</script>"#
+    } else {
+        r#"<script>(function(c){c.add('js');if(/[?&]t=/.test(location.search))c.add('still')})(document.documentElement.classList)</script>"#
+    };
     let page_loader = r#"<div class="page-loader" id="page-loader" aria-hidden="true"><div class="pl-mark"><svg class="pl-svg" viewBox="0 0 28 28" width="68" height="68" fill="none"><path class="pl-guide" d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/><path class="pl-stroke" pathLength="100" d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><span class="pl-word">Alcyo</span></div></div>
-<script>(function(){var el=document.getElementById('page-loader');if(!el)return;var rm=document.documentElement.classList.contains('still')||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);if(rm){el.remove();return}var t0=Date.now(),gone=false,done=function(){if(gone)return;gone=true;el.classList.add('is-done');var end=function(){el.remove()};el.addEventListener('transitionend',end,{once:true});setTimeout(end,450)},kick=function(){setTimeout(done,Math.max(0,760-(Date.now()-t0)))};if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',kick,{once:true})}else{kick()}setTimeout(done,1400)})()</script>"#;
+<script>(function(){var emit=function(){window.__alcyoLoaderDone=true;dispatchEvent(new Event('alcyo:loader-done'))},el=document.getElementById('page-loader');if(!el){emit();return}var rm=document.documentElement.classList.contains('still')||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);if(rm){el.remove();emit();return}var t0=Date.now(),gone=false,done=function(){if(gone)return;gone=true;el.classList.add('is-done');emit();var end=function(){el.remove()};el.addEventListener('transitionend',end,{once:true});setTimeout(end,450)},kick=function(){setTimeout(done,Math.max(0,460-(Date.now()-t0)))};if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',kick,{once:true})}else{kick()}setTimeout(done,1100)})()</script>"#;
     format!(
         r##"<!doctype html>
 <html lang="{lang}">
 <head>
   <meta charset="UTF-8">
-  <script>(function(c){{c.add('js');if(/[?&]t=/.test(location.search))c.add('still')}})(document.documentElement.classList)</script>
+  {head_boot}
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{title}</title>
   <meta name="description" content="{description}">
