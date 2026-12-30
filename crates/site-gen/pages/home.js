@@ -7,6 +7,13 @@
       textOnly: 'Text only', zeroUploaded: '0 B uploaded',
       eggLines: ['★ Ship v1.0 this Friday', '□ Ana takes the launch post', 'Beta → Feedback → Launch'],
       voiceCue: 'You talk. It draws the meeting.',
+      stackHint: 'Click card or press Space',
+      stackCards: [
+        { tag: '★ DECISION', main: 'Ship v1.0 this Friday', foot: '00:14 · On board' },
+        { tag: '→ FLOW', main: 'Client → Gateway → Auth', foot: 'Auto-routed · Local' },
+        { tag: '□ TASK', main: 'Ana takes the launch post', foot: 'Owner · Friday' },
+        { tag: '● PRIVACY', main: '0 B audio leaves this room', foot: 'No account · No bot' },
+      ],
     },
     'zh-CN': {
       retryAudio: '重试播放', loadErr: '加载失败',
@@ -15,6 +22,13 @@
       textOnly: '仅发送文字', zeroUploaded: '上传 0 B',
       eggLines: ['★ 周五前发布 v1.0', '□ 林芳负责发布说明', '内测 → 反馈 → 正式发布'],
       voiceCue: '你只管说，板书它来画。',
+      stackHint: '点击卡片或按空格翻阅',
+      stackCards: [
+        { tag: '★ 结论', main: '周五前发布 v1.0', foot: '00:14 · 已上板' },
+        { tag: '→ 架构', main: '客户端 → 网关 → 鉴权', foot: '自动连线 · 本地' },
+        { tag: '□ 待办', main: '林芳负责发布说明', foot: '负责人 · 周五' },
+        { tag: '● 隐私', main: '录音 0 B 离开本机', foot: '无需账号 · 无机器人' },
+      ],
     },
     'zh-TW': {
       retryAudio: '重試播放', loadErr: '載入失敗',
@@ -23,6 +37,13 @@
       textOnly: '僅傳送文字', zeroUploaded: '上傳 0 B',
       eggLines: ['★ 週五前發布 v1.0', '□ 林芳負責發布說明', '內測 → 回饋 → 正式發布'],
       voiceCue: '你只管說，板書它來畫。',
+      stackHint: '點擊卡片或按空白鍵翻閱',
+      stackCards: [
+        { tag: '★ 結論', main: '週五前發布 v1.0', foot: '00:14 · 已上板' },
+        { tag: '→ 架構', main: '用戶端 → 閘道 → 驗證', foot: '自動連線 · 本機' },
+        { tag: '□ 待辦', main: '林芳負責發布說明', foot: '負責人 · 週五' },
+        { tag: '● 隱私', main: '錄音 0 B 離開本機', foot: '免帳號 · 無機器人' },
+      ],
     },
     es: {
       retryAudio: 'Reintentar audio', loadErr: 'Error',
@@ -31,6 +52,13 @@
       textOnly: 'Solo texto', zeroUploaded: '0 B subidos',
       eggLines: ['★ Publicar v1.0 este viernes', '□ Ana escribe la nota', 'Beta → Opiniones → Lanzamiento'],
       voiceCue: 'Tú hablas. Alcyo dibuja la reunión.',
+      stackHint: 'Haz clic o pulsa Espacio',
+      stackCards: [
+        { tag: '★ DECISIÓN', main: 'Publicar v1.0 este viernes', foot: '00:14 · En pizarra' },
+        { tag: '→ FLUJO', main: 'Cliente → Gateway → Auth', foot: 'Trazado local' },
+        { tag: '□ TAREA', main: 'Ana escribe la nota', foot: 'Responsable · Viernes' },
+        { tag: '● PRIVACIDAD', main: '0 B de audio salen de aquí', foot: 'Sin cuenta · Sin bot' },
+      ],
     },
     ja: {
       retryAudio: '再生を再試行', loadErr: 'エラー',
@@ -39,6 +67,13 @@
       textOnly: 'テキストのみ', zeroUploaded: '送信 0 B',
       eggLines: ['★ 今週金曜に v1.0 を公開', '□ 佐藤が告知記事を担当', 'ベータ → フィードバック → 公開'],
       voiceCue: '話すだけで、板書が生まれる。',
+      stackHint: 'クリックまたはスペースでめくる',
+      stackCards: [
+        { tag: '★ 決定', main: '今週金曜に v1.0 を公開', foot: '00:14 · 板書済み' },
+        { tag: '→ 構成', main: 'Client → Gateway → Auth', foot: '自動結線 · ローカル' },
+        { tag: '□ タスク', main: '佐藤が告知記事を担当', foot: '担当 · 金曜' },
+        { tag: '● プライバシー', main: '音声 0 B 送信', foot: 'アカウント不要 · ボット不要' },
+      ],
     },
     ko: {
       retryAudio: '오디오 다시 시도', loadErr: '오류',
@@ -47,6 +82,13 @@
       textOnly: '텍스트만 전송', zeroUploaded: '업로드 0 B',
       eggLines: ['★ 이번 주 금요일 v1.0 출시', '□ 민수가 출시 공지 작성', '베타 → 피드백 → 출시'],
       voiceCue: '말하면, 회의록이 그려집니다.',
+      stackHint: '클릭하거나 스페이스 키를 누르세요',
+      stackCards: [
+        { tag: '★ 결정', main: '이번 주 금요일 v1.0 출시', foot: '00:14 · 보드에 표시' },
+        { tag: '→ 흐름', main: 'Client → Gateway → Auth', foot: '자동 연결 · 로컬' },
+        { tag: '□ 할 일', main: '민수가 출시 공지 작성', foot: '담당 · 금요일' },
+        { tag: '● 프라이버시', main: '오디오 0 B 외부 전송', foot: '계정 없음 · 봇 없음' },
+      ],
     },
     fr: {
       retryAudio: 'Réessayer l’audio', loadErr: 'Erreur',
@@ -55,6 +97,13 @@
       textOnly: 'Texte seul', zeroUploaded: '0 B envoyé',
       eggLines: ['★ Sortie v1.0 ce vendredi', '□ Ana rédige l’annonce', 'Bêta → Retours → Lancement'],
       voiceCue: 'Vous parlez. Il dessine la réunion.',
+      stackHint: 'Cliquez ou appuyez sur Espace',
+      stackCards: [
+        { tag: '★ DÉCISION', main: 'Sortie v1.0 ce vendredi', foot: '00:14 · Sur le tableau' },
+        { tag: '→ FLUX', main: 'Client → Gateway → Auth', foot: 'Tracé local' },
+        { tag: '□ TÂCHE', main: 'Ana rédige l’annonce', foot: 'Responsable · Vendredi' },
+        { tag: '● VIE PRIVÉE', main: '0 B audio quitte la salle', foot: 'Sans compte · Sans bot' },
+      ],
     },
     de: {
       retryAudio: 'Audio erneut testen', loadErr: 'Fehler',
@@ -63,6 +112,13 @@
       textOnly: 'Nur Text', zeroUploaded: '0 B hochgeladen',
       eggLines: ['★ v1.0 diesen Freitag', '□ Ana schreibt den Beitrag', 'Beta → Feedback → Launch'],
       voiceCue: 'Du sprichst. Es zeichnet mit.',
+      stackHint: 'Klicken oder Leertaste drücken',
+      stackCards: [
+        { tag: '★ ENTSCHEID', main: 'v1.0 diesen Freitag', foot: '00:14 · Auf dem Board' },
+        { tag: '→ ABLAUF', main: 'Client → Gateway → Auth', foot: 'Lokal verbunden' },
+        { tag: '□ AUFGABE', main: 'Ana schreibt den Beitrag', foot: 'Offen · Freitag' },
+        { tag: '● PRIVAT', main: '0 B Audio verlässt das Gerät', foot: 'Ohne Konto · Kein Bot' },
+      ],
     },
     pt: {
       retryAudio: 'Tentar áudio novamente', loadErr: 'Erro',
@@ -71,6 +127,13 @@
       textOnly: 'Apenas texto', zeroUploaded: '0 B enviados',
       eggLines: ['★ Lançar v1.0 sexta-feira', '□ Ana cuida do anúncio', 'Beta → Feedback → Lançamento'],
       voiceCue: 'Você fala. Ele desenha a reunião.',
+      stackHint: 'Clique ou pressione Espaço',
+      stackCards: [
+        { tag: '★ DECISÃO', main: 'Lançar v1.0 sexta-feira', foot: '00:14 · No quadro' },
+        { tag: '→ FLUXO', main: 'Client → Gateway → Auth', foot: 'Traçado local' },
+        { tag: '□ TAREFA', main: 'Ana cuida do anúncio', foot: 'Responsável · Sexta' },
+        { tag: '● PRIVACIDADE', main: '0 B de áudio saem daqui', foot: 'Sem conta · Sem bot' },
+      ],
     },
     it: {
       retryAudio: 'Riprova audio', loadErr: 'Errore',
@@ -79,6 +142,13 @@
       textOnly: 'Solo testo', zeroUploaded: '0 B inviati',
       eggLines: ['★ Rilascio v1.0 venerdì', '□ Ana scrive il post', 'Beta → Feedback → Lancio'],
       voiceCue: 'Parli tu. Lui disegna la riunione.',
+      stackHint: 'Clicca o premi Spazio',
+      stackCards: [
+        { tag: '★ DECISIONE', main: 'Rilascio v1.0 venerdì', foot: '00:14 · Sulla lavagna' },
+        { tag: '→ FLUSSO', main: 'Client → Gateway → Auth', foot: 'Tracciato locale' },
+        { tag: '□ ATTIVITÀ', main: 'Ana scrive il post', foot: 'Responsabile · Venerdì' },
+        { tag: '● PRIVACY', main: '0 B audio esce dal device', foot: 'Nessun account · Zero bot' },
+      ],
     },
     ru: {
       retryAudio: 'Повторить аудио', loadErr: 'Ошибка',
@@ -87,6 +157,13 @@
       textOnly: 'Только текст', zeroUploaded: 'Загружено 0 B',
       eggLines: ['★ Выпустить v1.0 в пятницу', '□ Анна пишет анонс', 'Бета → Отзывы → Релиз'],
       voiceCue: 'Вы говорите. Он рисует встречу.',
+      stackHint: 'Нажмите или пробел',
+      stackCards: [
+        { tag: '★ РЕШЕНИЕ', main: 'Выпустить v1.0 в пятницу', foot: '00:14 · На доске' },
+        { tag: '→ СХЕМА', main: 'Client → Gateway → Auth', foot: 'Локально' },
+        { tag: '□ ЗАДАЧА', main: 'Анна пишет анонс', foot: 'Срок · Пятница' },
+        { tag: '● ПРИВАТНОСТЬ', main: '0 B аудио уходит в сеть', foot: 'Без аккаунта · Без бота' },
+      ],
     },
   };
   const t = I18N[document.documentElement.lang] || I18N.en;
@@ -901,13 +978,119 @@
   measure();
   updateSpy();
 
-  // Space-bar easter egg in the final section.
+  // Final CTA tactile stacked paper cards (andlabdesign.com-inspired) + Space key shortcut.
   const space = $('#space-egg');
   const egg = $('#egg-stage');
   const eggLine = $('#egg-line');
   const final = $('.final');
+  const frame = $('.final .frame');
   const lines = t.eggLines;
-  let line = 0, timeout, press;
+  const stackData = t.stackCards || [
+    { tag: '★ DECISION', main: 'Ship v1.0 this Friday', foot: '00:14 · On board' },
+    { tag: '→ FLOW', main: 'Client → Gateway → Auth', foot: 'Auto-routed · Local' },
+    { tag: '□ TASK', main: 'Ana takes the launch post', foot: 'Owner · Friday' },
+    { tag: '● PRIVACY', main: '0 B audio leaves this room', foot: 'No account · No bot' },
+  ];
+  let line = 0, timeout, press, cycling = false;
+  let stackEl = null, stackOrder = [], stackNodes = [];
+
+  if (frame) {
+    frame.classList.add('has-stack');
+    stackEl = document.createElement('div');
+    stackEl.className = 'fr-stack';
+    stackEl.setAttribute('role', 'button');
+    stackEl.setAttribute('tabindex', '0');
+    stackEl.setAttribute('aria-label', t.stackHint || 'Click card or press Space');
+
+    stackNodes = stackData.map((data, i) => {
+      const card = document.createElement('article');
+      card.className = 'fr-card';
+      card.dataset.pos = String(i);
+      card.dataset.cardIdx = String(i);
+
+      const top = document.createElement('div');
+      top.className = 'frc-top';
+      const mark = document.createElement('span');
+      mark.className = 'frc-mark';
+      mark.textContent = data.tag;
+      const num = document.createElement('span');
+      num.textContent = `0${i + 1} / 0${stackData.length}`;
+      top.append(mark, num);
+
+      const main = document.createElement('p');
+      main.className = 'frc-main';
+      main.textContent = data.main;
+
+      const sub = document.createElement('div');
+      sub.className = 'frc-sub';
+      sub.textContent = data.foot;
+
+      card.append(top, main, sub);
+      stackEl.append(card);
+      return card;
+    });
+    stackOrder = stackNodes.slice();
+
+    const hint = document.createElement('span');
+    hint.className = 'fr-hint';
+    hint.textContent = t.stackHint || 'Click card or press Space';
+    stackEl.append(hint);
+
+    frame.append(stackEl);
+
+    if (!still && !reduced.matches) {
+      frame.addEventListener('pointermove', e => {
+        if (e.pointerType === 'touch') return;
+        const r = frame.getBoundingClientRect();
+        const nx = (e.clientX - r.left) / Math.max(1, r.width) - 0.5;
+        const ny = (e.clientY - r.top) / Math.max(1, r.height) - 0.5;
+        stackEl.style.setProperty('--px', (nx * 14).toFixed(1) + 'px');
+        stackEl.style.setProperty('--py', (ny * 12).toFixed(1) + 'px');
+      }, { passive: true });
+      frame.addEventListener('pointerleave', () => {
+        stackEl.style.setProperty('--px', '0px');
+        stackEl.style.setProperty('--py', '0px');
+      });
+    }
+  }
+
+  function applyOrder() {
+    stackOrder.forEach((node, pos) => {
+      node.dataset.pos = String(pos);
+      node.classList.remove('is-tuck');
+    });
+  }
+
+  function cycleCard() {
+    space.classList.add('pressed');
+    clearTimeout(press);
+    press = setTimeout(() => space.classList.remove('pressed'), 180);
+
+    if (!stackOrder.length) {
+      eggLine.textContent = lines[line++ % lines.length];
+      egg.classList.add('on');
+      egg.setAttribute('aria-hidden', 'false');
+      clearTimeout(timeout);
+      timeout = setTimeout(hideEgg, 4500);
+      return;
+    }
+    if (cycling) return;
+    const front = stackOrder[0];
+    const rotate = () => {
+      stackOrder.push(stackOrder.shift());
+      applyOrder();
+      const idx = Number(stackOrder[0].dataset.cardIdx || 0);
+      if (eggLine && stackData[idx]) eggLine.textContent = stackData[idx].main;
+      cycling = false;
+    };
+    if (still || reduced.matches) {
+      rotate();
+      return;
+    }
+    cycling = true;
+    front.classList.add('is-tuck');
+    setTimeout(rotate, 200);
+  }
 
   function hideEgg() {
     clearTimeout(timeout);
@@ -915,16 +1098,18 @@
     egg.setAttribute('aria-hidden', 'true');
   }
   function showEgg() {
-    eggLine.textContent = lines[line++ % lines.length];
-    space.classList.add('pressed');
-    clearTimeout(press);
-    press = setTimeout(() => space.classList.remove('pressed'), 180);
-    egg.classList.add('on');
-    egg.setAttribute('aria-hidden', 'false');
-    clearTimeout(timeout);
-    timeout = setTimeout(hideEgg, 4500);
+    cycleCard();
   }
 
+  if (stackEl) {
+    stackEl.addEventListener('click', cycleCard);
+    stackEl.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        cycleCard();
+      }
+    });
+  }
   space.addEventListener('click', showEgg);
   egg.addEventListener('click', hideEgg);
   addEventListener('keydown', e => {
@@ -935,7 +1120,7 @@
     }
     if (e.code !== 'Space' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     const active = document.activeElement;
-    if (active && (active.matches('input, textarea, select, button, a, details, summary') || active.isContentEditable)) return;
+    if (active && (active.matches('input, textarea, select, button, a, details, summary, [role="button"]') || active.isContentEditable)) return;
     const rect = final.getBoundingClientRect();
     if (rect.top < innerHeight && rect.bottom > 80) {
       e.preventDefault();
