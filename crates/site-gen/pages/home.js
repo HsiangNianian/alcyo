@@ -173,16 +173,25 @@
   const $$ = (sel, root = document) => root.querySelectorAll(sel);
   const instantOrSmooth = () => (reduced.matches ? 'instant' : 'smooth');
 
-  // Signature Alcyo "Speech → Whiteboard Ink" hero entrance (draw/circle first, then materialize).
+  // Signature Alcyo "Speech → Whiteboard Ink" hero entrance (top-to-bottom, left-to-right; draw before appear).
   (function runWhiteboardDraft() {
     const html = document.documentElement;
+    const emitHeroDone = () => {
+      if (window.__alcyoHeroDone) return;
+      window.__alcyoHeroDone = true;
+      dispatchEvent(new Event('alcyo:hero-done'));
+    };
     if (still || reduced.matches || !html.classList.contains('ad-draft')) {
+      html.classList.add('ad-done');
       html.classList.remove('ad-draft');
+      emitHeroDone();
       return;
     }
     const hero = $('.hero');
     if (!hero) {
+      html.classList.add('ad-done');
       html.classList.remove('ad-draft');
+      emitHeroDone();
       return;
     }
     let started = false, cleaned = false;
@@ -191,8 +200,9 @@
       cleaned = true;
       hero.querySelectorAll('.ad-stage').forEach(el => el.remove());
       hero.querySelectorAll('.ad-inked').forEach(el => el.classList.remove('ad-inked'));
-      html.classList.remove('ad-draft');
       html.classList.add('ad-done');
+      html.classList.remove('ad-draft');
+      emitHeroDone();
     };
     const failsafe = setTimeout(cleanup, 2600);
 
@@ -310,18 +320,22 @@
       const starD = `M${starPts[0][0]} ${starPts[0][1]} ` + starPts.slice(1).map(p => `L${p[0]} ${p[1]}`).join(' ');
       const starPath = addPath('ad-ink--star', starD);
 
-      // Organic Alcyo signature lasso loop loosely circling the primary CTA button with overlapping ends.
-      let loopPath = null;
-      if (ctaBtn) {
-        const lx = ctaBtn.x - 8, ly = ctaBtn.y - 6, lw = ctaBtn.w + 16, lh = ctaBtn.h + 12;
-        const lcx = lx + lw / 2, lcy = ly + lh / 2;
-        const rx = lw / 2 + 1;
-        const loopD = `M${r1(lx + 10)} ${r1(lcy + 2)} `
+      // Build CTA lasso right before drawing so WASM OS-button swaps never offset it.
+      const buildLasso = () => {
+        const curHr = hero.getBoundingClientRect();
+        const btn = rel(hero.querySelector('#get-hero .btn.dark') || ctaGroup);
+        if (!btn) return null;
+        const lx = (btn.x + (hr.left - curHr.left)) - 8;
+        const ly = (btn.y + (hr.top - curHr.top)) - 6;
+        const lw = btn.w + 16, lh = btn.h + 12;
+        const lcx = lx + lw / 2, lcy = ly + lh / 2, rx = lw / 2 + 1;
+        const d = `M${r1(lx + 10)} ${r1(lcy + 2)} `
           + `C${r1(lx - 3)} ${r1(ly - 1)}, ${r1(lcx + rx * 0.88)} ${r1(ly - 4)}, ${r1(lx + lw + 2)} ${r1(lcy - 1)} `
           + `C${r1(lx + lw + 4)} ${r1(ly + lh + 3)}, ${r1(lx - 2)} ${r1(ly + lh + 4)}, ${r1(lx + 3)} ${r1(lcy + 2)} `
           + `Q${r1(lx + 7)} ${r1(ly + 1)} ${r1(lx + 24)} ${r1(ly - 1)}`;
-        loopPath = addPath('ad-ink--loop', loopD);
-      }
+        return addPath('ad-ink--loop', d);
+      };
+      let loopPath = null;
 
       stage.append(svg);
 
@@ -348,6 +362,8 @@
 
       hero.append(stage);
 
+      // Strict top-to-bottom, left-to-right reading order:
+      // 1) Top-left headline & copy -> 2) Bottom-left CTA & specs -> 3) Right live board.
       setTimeout(() => {
         voice.classList.add('is-on');
         hlPath.classList.add('is-drawn');
@@ -357,27 +373,27 @@
         verPill?.classList.add('ad-inked');
         h1.el.classList.add('ad-inked');
         sub?.el.classList.add('ad-inked');
-      }, 290);
+      }, 260);
+      setTimeout(() => {
+        loopPath = buildLasso();
+        if (loopPath) {
+          void loopPath.getBoundingClientRect();
+          loopPath.classList.add('is-drawn');
+        }
+      }, 300);
+      setTimeout(() => {
+        ctaGroup?.classList.add('ad-inked');
+        extras.forEach(el => el.classList.add('ad-inked'));
+      }, 560);
       setTimeout(() => {
         arrowPath?.classList.add('is-drawn');
         arrowHeadPath?.classList.add('is-drawn');
         boardPath.classList.add('is-drawn');
-      }, 320);
+      }, 600);
       setTimeout(() => {
         live.el.classList.add('ad-inked');
         starPath.classList.add('is-drawn');
-      }, 620);
-      setTimeout(() => {
-        loopPath?.classList.add('is-drawn');
-        if (!loopPath) {
-          ctaGroup?.classList.add('ad-inked');
-          extras.forEach(el => el.classList.add('ad-inked'));
-        }
-      }, 660);
-      setTimeout(() => {
-        ctaGroup?.classList.add('ad-inked');
-        extras.forEach(el => el.classList.add('ad-inked'));
-      }, 960);
+      }, 900);
       setTimeout(() => {
         stage.classList.add('is-out');
         voice.classList.remove('is-on');
@@ -387,8 +403,8 @@
             cleanup();
           }
         });
-        setTimeout(() => { clearTimeout(failsafe); cleanup(); }, 500);
-      }, 1420);
+        setTimeout(() => { clearTimeout(failsafe); cleanup(); }, 480);
+      }, 1360);
     };
 
     if (window.__alcyoLoaderDone) {

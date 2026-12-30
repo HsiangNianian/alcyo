@@ -12,16 +12,42 @@
   };
 
   // =========================================================================
-  // 1. Site-wide Alcyo "Speech -> Whiteboard Ink" reveal (Home + all subpages)
+  // 1. Site-wide Alcyo "Draw/Circle First -> Materialize" (strict TL -> BR)
   // =========================================================================
   (function initSiteInk() {
-    if (skipMotion()) return;
+    const emitHeroDone = () => {
+      if (window.__alcyoHeroDone) return;
+      window.__alcyoHeroDone = true;
+      dispatchEvent(new Event('alcyo:hero-done'));
+    };
+    if (skipMotion()) {
+      html.classList.add('ad-done');
+      html.classList.remove('ad-draft');
+      emitHeroDone();
+      return;
+    }
 
     const addPath = (svg, cls, d) => {
       const p = mkSvg('path', { class: `ad-ink ${cls}`, pathLength: '100', d });
       svg.append(p);
       return p;
     };
+
+    const isVisibleBox = (el) => {
+      if (!el) return false;
+      if (el.closest('details:not([open])')) return false;
+      if (getComputedStyle(el).display === 'none') return false;
+      const r = el.getBoundingClientRect();
+      return r.width >= 24 && r.height >= 20;
+    };
+
+    const sortReadingOrder = (els) => els.slice().sort((a, b) => {
+      const ra = a.getBoundingClientRect();
+      const rb = b.getBoundingClientRect();
+      const rowA = Math.round(ra.top / 48);
+      const rowB = Math.round(rb.top / 48);
+      return rowA !== rowB ? rowA - rowB : ra.left - rb.left;
+    });
 
     const rectRel = (el, hostRect) => {
       if (!el) return null;
@@ -58,9 +84,9 @@
     };
 
     const drawHighlighter = (svg, heading, hostRect) => {
-      if (!heading) return null;
+      if (!heading || !isVisibleBox(heading)) return null;
       const em = heading.querySelector('em');
-      let target = em || heading;
+      const target = em || heading;
       let rects = textRects(target);
       if (!em && rects.length) {
         const maxBottom = Math.max(...rects.map(r => r.bottom));
@@ -70,7 +96,6 @@
       if (rects.length) {
         const x1 = Math.max(-4, Math.min(...rects.map(r => r.left)) - hostRect.left - 4);
         const x2 = Math.min(hostRect.width + 6, Math.max(...rects.map(r => r.right)) - hostRect.left + 6);
-        // Use the untransformed .l wrapper for Y so mid-transition slide-up headings never shift the stroke downward.
         const yBox = (target.classList && target.classList.contains('l'))
           ? target.getBoundingClientRect()
           : (target.closest('.l') ? target.closest('.l').getBoundingClientRect() : null);
@@ -93,7 +118,7 @@
     };
 
     const drawUnderline = (svg, heading, hostRect, twoPass) => {
-      if (!heading) return null;
+      if (!heading || !isVisibleBox(heading)) return null;
       const rects = textRects(heading);
       const lineWrappers = Array.from(heading.querySelectorAll('.l'));
       let x1, x2, y;
@@ -121,6 +146,7 @@
     };
 
     const drawOpenFrame = (svg, el, hostRect) => {
+      if (!isVisibleBox(el)) return null;
       const b = rectRel(el, hostRect);
       if (!b || b.w < 28 || b.h < 28) return null;
       const bx = b.x - 6, by = b.y - 6, bw = b.w + 12, bh = b.h + 12;
@@ -135,6 +161,7 @@
     };
 
     const drawStar = (svg, el, hostRect) => {
+      if (!isVisibleBox(el)) return null;
       const b = rectRel(el, hostRect);
       if (!b || b.w < 24 || b.h < 24) return null;
       const cx = b.x + b.w - 4, cy = b.y - 6, sr = 11.5, rot = -0.18;
@@ -147,12 +174,12 @@
     };
 
     const drawConnector = (svg, heading, targetEl, hostRect) => {
-      if (innerWidth < 900 || !heading || !targetEl) return [];
+      if (innerWidth < 900 || !heading || !targetEl || !isVisibleBox(targetEl)) return [];
       const tb = rectRel(targetEl, hostRect);
       if (!tb) return [];
       const em = heading.querySelector('em');
       let anchorRight = 0, anchorY = 0;
-      const er = em ? Array.from(em.getClientRects()).filter(r => r.width > 12 && r.height > 10) : [];
+      const er = em ? textRects(em) : [];
       if (er.length) {
         const last = er[er.length - 1];
         anchorRight = last.right - hostRect.left;
@@ -181,6 +208,7 @@
     };
 
     const drawLasso = (svg, btn, hostRect) => {
+      if (!isVisibleBox(btn)) return null;
       const b = rectRel(btn, hostRect);
       if (!b || b.w < 40 || b.h < 22) return null;
       const lx = b.x - 10, ly = b.y - 6, lw = b.w + 20, lh = b.h + 12;
@@ -192,31 +220,33 @@
       return addPath(svg, 'ad-ink--loop', d);
     };
 
+    const uniq = (arr) => Array.from(new Set(arr.filter(Boolean)));
     const revealEls = (els) => {
-      if (!Array.isArray(els)) return;
       for (const el of els) {
         if (el) el.classList.add('ad-inked');
       }
     };
 
-    const uniq = (arr) => Array.from(new Set(arr.filter(Boolean)));
-
-    const animateHost = (host, opts = {}) => {
-      const w1Els = uniq(opts.revealW1 || []);
-      const w2Els = uniq(opts.revealW2 || []);
-      const w3Els = uniq(opts.revealW3 || []);
+    // Strict ordered sequencer: each step draws its ink BEFORE its elements materialize.
+    const animateSteps = (host, rawSteps, opts = {}) => {
+      const steps = (rawSteps || []).filter(s => s && ((s.els && s.els.length) || typeof s.draw === 'function'));
+      let materialized = false;
+      const markMaterialized = () => {
+        if (materialized) return;
+        materialized = true;
+        if (typeof opts.onMaterialized === 'function') opts.onMaterialized();
+      };
       const finish = () => {
+        markMaterialized();
         if (typeof opts.onDone === 'function') opts.onDone();
       };
       const revealAllNow = () => {
-        revealEls(w1Els);
-        revealEls(w2Els);
-        revealEls(w3Els);
+        steps.forEach(s => revealEls(s.els || []));
         host?.querySelectorAll('.ad-el').forEach(el => el.classList.add('ad-inked'));
         finish();
       };
 
-      if (!host || skipMotion()) {
+      if (!host || skipMotion() || !steps.length) {
         revealAllNow();
         return;
       }
@@ -236,34 +266,14 @@
         'aria-hidden': 'true',
       });
 
-      const w1 = [];
-      const w2 = [];
-      let starPath = null;
-      let lassoPath = null;
+      const prepared = steps.map(s => {
+        const paths = s.draw ? [].concat(s.draw(svg, hostRect)).filter(Boolean) : [];
+        const star = s.star ? drawStar(svg, s.star, hostRect) : null;
+        return { els: uniq(s.els || []), paths, star, gap: s.gap || 230, lead: s.lead || 210 };
+      });
 
-      if (opts.heading) {
-        const hl = drawHighlighter(svg, opts.heading, hostRect);
-        const ul = drawUnderline(svg, opts.heading, hostRect, Boolean(opts.twoPass));
-        if (hl) w1.push(hl);
-        if (ul) w1.push(ul);
-      }
-      if (opts.connectorTarget && opts.heading) {
-        w2.push(...drawConnector(svg, opts.heading, opts.connectorTarget, hostRect));
-      }
-      if (Array.isArray(opts.frames)) {
-        opts.frames.forEach(el => {
-          const f = drawOpenFrame(svg, el, hostRect);
-          if (f) w2.push(f);
-        });
-      }
-      if (opts.starTarget) {
-        starPath = drawStar(svg, opts.starTarget, hostRect);
-      }
-      if (opts.lassoTarget) {
-        lassoPath = drawLasso(svg, opts.lassoTarget, hostRect);
-      }
-
-      if (!w1.length && !w2.length && !starPath && !lassoPath) {
+      const hasAnyStroke = prepared.some(s => s.paths.length || s.star);
+      if (!hasAnyStroke) {
         if (addedHostPos) host.classList.remove('ad-fx-host');
         revealAllNow();
         return;
@@ -279,34 +289,28 @@
         if (addedHostPos) host.classList.remove('ad-fx-host');
         revealAllNow();
       };
-      const failsafe = setTimeout(cleanup, 2300);
+      const totalEst = prepared.reduce((acc, s) => acc + (s.paths.length ? s.lead + s.gap : 120), 0);
+      const failsafe = setTimeout(cleanup, Math.max(2400, totalEst + 1100));
 
-      // Strict draw/circle first -> materialize component & text inside -> dissolve ink.
-      setTimeout(() => {
-        w1.forEach(p => p.classList.add('is-drawn'));
-      }, 20);
-      setTimeout(() => {
-        revealEls(w1Els);
-      }, 270);
-      setTimeout(() => {
-        w2.forEach(p => p.classList.add('is-drawn'));
-      }, 300);
-      setTimeout(() => {
-        revealEls(w2Els);
-        if (starPath) starPath.classList.add('is-drawn');
-      }, 580);
-      setTimeout(() => {
-        if (lassoPath) {
-          lassoPath.classList.add('is-drawn');
-        } else {
-          revealEls(w3Els);
-          host.querySelectorAll('.ad-el').forEach(el => el.classList.add('ad-inked'));
+      let cursor = 20;
+      prepared.forEach((step, idx) => {
+        const startAt = cursor;
+        const hasStroke = step.paths.length > 0;
+        if (hasStroke) {
+          setTimeout(() => step.paths.forEach(p => p.classList.add('is-drawn')), startAt);
         }
-      }, 610);
-      setTimeout(() => {
-        revealEls(w3Els);
-        host.querySelectorAll('.ad-el').forEach(el => el.classList.add('ad-inked'));
-      }, 880);
+        const showAt = hasStroke ? startAt + step.lead : startAt;
+        setTimeout(() => {
+          revealEls(step.els);
+          if (step.star) step.star.classList.add('is-drawn');
+          if (idx === prepared.length - 1) {
+            host.querySelectorAll('.ad-el').forEach(el => el.classList.add('ad-inked'));
+            markMaterialized();
+          }
+        }, showAt);
+        cursor = showAt + (idx === prepared.length - 1 ? 0 : step.gap);
+      });
+
       setTimeout(() => {
         svg.classList.add('is-out');
         svg.addEventListener('transitionend', e => {
@@ -316,22 +320,23 @@
           }
         });
         setTimeout(() => { clearTimeout(failsafe); cleanup(); }, 480);
-      }, 1320);
+      }, cursor + 380);
     };
 
     const isHome = document.body.classList.contains('page-home');
 
-    // A) Subpage opening entrance (strict draw-first after logo page loader finishes).
+    // A) Subpage opening entrance (strict top-to-bottom, left-to-right after loader).
     if (!isHome) {
       let draftCleaned = false;
       const clearSubpageDraft = () => {
         if (draftCleaned) return;
         draftCleaned = true;
-        html.classList.remove('ad-draft');
         html.classList.add('ad-done');
+        html.classList.remove('ad-draft');
         document.querySelectorAll('main .ad-inked').forEach(el => el.classList.remove('ad-inked'));
+        emitHeroDone();
       };
-      const outerFailsafe = setTimeout(clearSubpageDraft, 2500);
+      const outerFailsafe = setTimeout(clearSubpageDraft, 2800);
 
       const runSubpageHero = () => {
         const main = document.querySelector('main');
@@ -346,57 +351,101 @@
           clearSubpageDraft();
           return;
         }
-        const inView = el => {
-          if (!el) return false;
-          const r = el.getBoundingClientRect();
-          return r.width >= 24 && r.height >= 20 && r.top < innerHeight * 1.1 && r.bottom > 0;
-        };
-        const priceCards = Array.from(main.querySelectorAll('.price-grid .price-card')).filter(inView);
-        let frames = [];
-        let starTarget = null;
+        const inTop = el => isVisibleBox(el) && el.getBoundingClientRect().top < innerHeight * 1.15;
+        const steps = [];
+
+        // Step 1: Heading + intro copy at top
+        steps.push({
+          els: uniq([
+            heading,
+            ...Array.from(main.querySelectorAll('.price-lead, .cmp-lede, .cmp-meta, .how-lede, .demo-lede, .nf-badges, .nf-lede, .nf-links')),
+          ]),
+          draw: (svg, hr) => [drawHighlighter(svg, heading, hr), drawUnderline(svg, heading, hr, true)].filter(Boolean),
+          lead: 210,
+          gap: 170,
+        });
+
+        // Step 2..N: Left-to-right, top-to-bottom focal blocks
+        const priceCards = sortReadingOrder(Array.from(main.querySelectorAll('.price-grid .price-card')).filter(inTop));
         if (priceCards.length) {
-          frames = priceCards;
-          starTarget = main.querySelector('.price-card.is-featured') || priceCards[0];
-        } else {
-          const focal = ['.tbl-scroll', '.relay', '.nf-board', '.demo-stage', 'main.doc > aside']
-            .map(sel => main.querySelector(sel))
-            .find(inView) || null;
-          if (focal) {
-            frames = [focal];
-            starTarget = focal;
+          priceCards.forEach((card, i) => {
+            steps.push({
+              els: [card],
+              draw: (svg, hr) => [drawOpenFrame(svg, card, hr)].filter(Boolean),
+              star: card.classList.contains('is-featured') || i === priceCards.length - 1 ? card : null,
+              lead: 200,
+              gap: 150,
+            });
+          });
+          const cta = main.querySelector('.price-card.is-featured .btn.dark');
+          if (inTop(cta)) {
+            steps.push({
+              els: [cta],
+              draw: (svg, hr) => [drawLasso(svg, cta, hr)].filter(Boolean),
+              lead: 200,
+              gap: 120,
+            });
           }
-          const firstDocTable = main.querySelector('main.doc > div > section:first-child table');
-          if (inView(firstDocTable)) {
-            frames.push(firstDocTable);
-            if (!starTarget) starTarget = firstDocTable;
+        } else if (main.classList.contains('doc')) {
+          const aside = main.querySelector('main.doc > aside');
+          if (inTop(aside)) {
+            steps.push({
+              els: [aside],
+              draw: (svg, hr) => [drawOpenFrame(svg, aside, hr)].filter(Boolean),
+              lead: 190,
+              gap: 160,
+            });
+          }
+          const firstSec = main.querySelector('main.doc > div > section:first-child');
+          if (inTop(firstSec)) {
+            const h2 = firstSec.querySelector('h2, h3');
+            const tbl = Array.from(firstSec.querySelectorAll('table, blockquote')).find(inTop) || null;
+            steps.push({
+              els: [firstSec],
+              draw: (svg, hr) => [
+                h2 ? drawHighlighter(svg, h2, hr) : null,
+                h2 ? drawUnderline(svg, h2, hr, false) : null,
+                tbl ? drawOpenFrame(svg, tbl, hr) : null,
+              ].filter(Boolean),
+              star: tbl,
+              lead: 200,
+              gap: 150,
+            });
+          }
+        } else {
+          const focals = sortReadingOrder(
+            ['.tbl-scroll', '.relay', '.how-fig:first-of-type', '.nf-board', '.demo-stage']
+              .map(sel => main.querySelector(sel))
+              .filter(inTop)
+          );
+          if (focals.length) {
+            const first = focals[0];
+            steps.push({
+              els: uniq(focals),
+              draw: (svg, hr) => [drawOpenFrame(svg, first, hr)].filter(Boolean),
+              star: first,
+              lead: 200,
+              gap: 150,
+            });
+          }
+          const cta = ['.nf-actions .btn.dark', '.cmp-cta .btn.dark', '.btn.dark']
+            .map(sel => main.querySelector(sel))
+            .find(inTop) || null;
+          if (cta) {
+            steps.push({
+              els: uniq([cta, main.querySelector('.nf-actions')]),
+              draw: (svg, hr) => [drawLasso(svg, cta, hr)].filter(Boolean),
+              lead: 200,
+              gap: 120,
+            });
           }
         }
-        const cta = ['.price-card.is-featured .btn.dark', '.nf-actions .btn.dark', '.cmp-cta .btn.dark', '.btn.dark']
-          .map(sel => main.querySelector(sel))
-          .find(inView) || null;
 
-        const revealW1 = uniq([
-          heading,
-          ...Array.from(main.querySelectorAll('.price-lead, .cmp-lede, .cmp-meta, .how-lede, .demo-lede, .nf-badges, .nf-lede, .nf-links')),
-        ]);
-        const revealW2 = uniq([
-          ...frames,
-          ...Array.from(main.querySelectorAll('.how-fig:first-of-type, main.doc > aside, main.doc > div > section:first-child, .tbl-scroll')),
-        ]);
-        const revealW3 = uniq([
-          cta,
-          ...Array.from(main.querySelectorAll('.nf-actions, .btn.dark')),
-        ]);
-
-        animateHost(main, {
-          heading,
-          frames,
-          starTarget,
-          lassoTarget: cta,
-          revealW1,
-          revealW2,
-          revealW3,
-          twoPass: true,
+        animateSteps(main, steps, {
+          onMaterialized: () => {
+            clearTimeout(outerFailsafe);
+            clearSubpageDraft();
+          },
           onDone: () => {
             clearTimeout(outerFailsafe);
             clearSubpageDraft();
@@ -413,7 +462,7 @@
       }
     }
 
-    // B) Scroll-triggered draw-first reveal for ALL sections across Home & subpages.
+    // B) Scroll-triggered draw-first reveal with Hero gate & strict TL->BR FIFO queue.
     const targets = isHome
       ? Array.from(document.querySelectorAll('main > section:not(.hero)'))
       : Array.from(document.querySelectorAll('main > section:not(:first-child), main.doc > div > section:not(:first-child), main.cmp-page .sources, main.cmp-page .cmp-cta'));
@@ -422,6 +471,9 @@
 
     const prepared = new Map();
     const doneSet = new Set();
+    const queue = [];
+    let running = false;
+    let heroReady = Boolean(window.__alcyoHeroDone);
 
     const finishSection = (sec) => {
       if (doneSet.has(sec)) return;
@@ -437,182 +489,279 @@
     const prepareSection = (sec) => {
       const qa = (s, root = sec) => Array.from(root.querySelectorAll(s));
       let host = sec;
-      let heading = null;
-      let w1Els = [];
-      let w2Els = [];
-      let w3Els = [];
-      let frames = [];
-      let starTarget = null;
-      let connectorTarget = null;
-      let lassoTarget = null;
-      let twoPass = false;
+      const steps = [];
 
       if (sec.matches('main.doc > div > section, main.cmp-page .sources, main.cmp-page .cmp-cta')) {
-        heading = sec.querySelector('h2, h3');
-        const focal = sec.querySelector('table, .price-card.is-featured, blockquote');
-        if (heading) w1Els.push(heading);
-        if (focal) {
-          frames.push(focal);
-          starTarget = focal;
+        const heading = sec.querySelector('h2, h3');
+        if (heading) {
+          steps.push({
+            els: [heading],
+            draw: (svg, hr) => [drawHighlighter(svg, heading, hr), drawUnderline(svg, heading, hr, false)].filter(Boolean),
+            lead: 180,
+            gap: 140,
+          });
         }
-        if (sec.matches('.cmp-cta')) {
-          lassoTarget = sec.querySelector('.btn.dark');
-          if (lassoTarget) w3Els.push(lassoTarget);
+        const cta = sec.matches('.cmp-cta') ? sec.querySelector('.btn.dark') : null;
+        const bodyEls = Array.from(sec.children).filter(ch => ch !== heading && ch !== cta && !ch.contains(cta));
+        const visibleFocal = Array.from(sec.querySelectorAll('table, .price-card.is-featured, blockquote')).find(isVisibleBox) || null;
+        if (bodyEls.length) {
+          steps.push({
+            els: bodyEls,
+            draw: visibleFocal ? (svg, hr) => [drawOpenFrame(svg, visibleFocal, hr)].filter(Boolean) : null,
+            star: visibleFocal,
+            lead: visibleFocal ? 200 : 120,
+            gap: 130,
+          });
         }
-        w2Els = Array.from(sec.children).filter(ch => ch !== heading && ch !== lassoTarget && !ch.contains(lassoTarget));
+        if (cta && isVisibleBox(cta)) {
+          steps.push({
+            els: [cta],
+            draw: (svg, hr) => [drawLasso(svg, cta, hr)].filter(Boolean),
+            lead: 190,
+            gap: 110,
+          });
+        }
       } else {
-        heading = sec.querySelector('h2.display');
-        twoPass = Boolean(heading);
+        const heading = sec.querySelector('h2.display');
+        const headDraw = heading
+          ? (svg, hr) => [drawHighlighter(svg, heading, hr), drawUnderline(svg, heading, hr, true)].filter(Boolean)
+          : null;
 
         if (sec.id === 'scenes') {
-          const cards = qa('.scene');
-          w1Els = qa('.sec-head');
-          frames = cards;
-          w2Els = cards;
-          starTarget = cards[1] || cards[0] || null;
+          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 190, gap: 150 });
+          const cards = sortReadingOrder(qa('.scene'));
+          cards.forEach((card, i) => {
+            steps.push({
+              els: [card],
+              draw: (svg, hr) => [drawOpenFrame(svg, card, hr)].filter(Boolean),
+              star: i === 1 ? card : null,
+              lead: 170,
+              gap: 110,
+            });
+          });
         } else if (sec.id === 'languages') {
           const mix = sec.querySelector('.mix');
-          w1Els = qa('.langs-text');
+          steps.push({ els: qa('.langs-text'), draw: headDraw, lead: 190, gap: 150 });
           if (mix) {
-            frames = [mix];
-            w2Els = [mix];
-            connectorTarget = mix;
-            starTarget = mix;
+            steps.push({
+              els: [mix],
+              draw: (svg, hr) => [...drawConnector(svg, heading, mix, hr), drawOpenFrame(svg, mix, hr)].filter(Boolean),
+              star: mix,
+              lead: 200,
+              gap: 130,
+            });
           }
         } else if (sec.id === 'features') {
           host = sec.querySelector('.cap-sticky') || sec;
           const firstCard = sec.querySelector('.does-rail > .do');
-          w1Els = qa('.cap-head-row');
-          if (firstCard) {
-            frames = [firstCard];
-            starTarget = firstCard;
-          }
-          w2Els = qa('.cap-viewport');
+          steps.push({ els: qa('.cap-head-row'), draw: headDraw, lead: 190, gap: 150 });
+          steps.push({
+            els: qa('.cap-viewport'),
+            draw: firstCard ? (svg, hr) => [drawOpenFrame(svg, firstCard, hr)].filter(Boolean) : null,
+            star: firstCard,
+            lead: 190,
+            gap: 130,
+          });
         } else if (sec.id === 'paper-studio-section') {
           const wb = sec.querySelector('.studio-wb');
-          w1Els = qa('.sec-head');
+          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 190, gap: 150 });
           if (wb) {
-            frames = [wb];
-            w2Els = [wb];
-            starTarget = wb;
+            steps.push({
+              els: [wb],
+              draw: (svg, hr) => [drawOpenFrame(svg, wb, hr)].filter(Boolean),
+              star: wb,
+              lead: 200,
+              gap: 130,
+            });
           }
         } else if (sec.id === 'away') {
-          const cards = qa('.do');
-          w1Els = qa('.sec-head');
-          frames = cards.slice(0, 2);
-          w2Els = cards;
-          starTarget = cards[0] || null;
+          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 190, gap: 150 });
+          const cards = sortReadingOrder(qa('.do'));
+          cards.forEach((card, i) => {
+            steps.push({
+              els: [card],
+              draw: i < 2 ? (svg, hr) => [drawOpenFrame(svg, card, hr)].filter(Boolean) : null,
+              star: i === 0 ? card : null,
+              lead: i < 2 ? 150 : 90,
+              gap: 90,
+            });
+          });
         } else if (sec.classList.contains('privacy')) {
           host = sec.querySelector('.wrap') || sec;
           const pipe = sec.querySelector('.pipe-card');
           const pfig = sec.querySelector('.priv-fig');
           const focal = pipe || pfig;
-          w1Els = qa('.loc-head, .priv-head');
+          steps.push({ els: qa('.loc-head, .priv-head'), draw: headDraw, lead: 190, gap: 140 });
+          const items = sortReadingOrder(qa('.loc-grid > div'));
+          items.forEach(item => steps.push({ els: [item], draw: null, lead: 60, gap: 60 }));
           if (focal) {
-            frames = [focal];
-            starTarget = focal;
+            steps.push({
+              els: uniq([focal, sec.querySelector('.loc-foot')]),
+              draw: (svg, hr) => [drawOpenFrame(svg, focal, hr)].filter(Boolean),
+              star: focal,
+              lead: 200,
+              gap: 130,
+            });
           }
-          w2Els = qa('.loc-grid, .pipe-card, .loc-foot, .priv-fig');
         } else if (sec.id === 'anatomy') {
+          const beats = sec.querySelector('.scrolly-beats');
           const st = sec.querySelector('.scrolly-stage');
-          w1Els = qa('.scrolly-head');
+          steps.push({ els: qa('.scrolly-head'), draw: headDraw, lead: 190, gap: 140 });
+          if (beats) steps.push({ els: [beats], draw: null, lead: 90, gap: 90 });
           if (st) {
-            frames = [st];
-            starTarget = st;
+            steps.push({
+              els: [st],
+              draw: (svg, hr) => [drawOpenFrame(svg, st, hr)].filter(Boolean),
+              star: st,
+              lead: 200,
+              gap: 130,
+            });
           }
-          w2Els = qa('.scrolly-beats, .scrolly-stage');
         } else if (sec.id === 'ecosystem') {
-          const cards = qa('.eco-card');
-          w1Els = qa('.eco-hub, .sec-head, .eco-tabs');
-          frames = cards.slice(0, 3);
-          w2Els = cards;
-          starTarget = cards[1] || cards[0] || null;
+          steps.push({ els: qa('.eco-hub, .sec-head, .eco-tabs'), draw: headDraw, lead: 190, gap: 140 });
+          const cards = sortReadingOrder(qa('.eco-card'));
+          cards.forEach((card, i) => {
+            steps.push({
+              els: [card],
+              draw: i < 3 ? (svg, hr) => [drawOpenFrame(svg, card, hr)].filter(Boolean) : null,
+              star: i === 1 ? card : null,
+              lead: i < 3 ? 130 : 70,
+              gap: 70,
+            });
+          });
         } else if (sec.id === 'compare') {
           const tbl = sec.querySelector('.tbl-scroll');
-          w1Els = qa('.sec-head');
+          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 190, gap: 140 });
           if (tbl) {
-            frames = [tbl];
-            starTarget = tbl;
+            steps.push({
+              els: uniq([tbl, ...qa('.scroll-hint, .teaser-side')]),
+              draw: (svg, hr) => [drawOpenFrame(svg, tbl, hr)].filter(Boolean),
+              star: tbl,
+              lead: 200,
+              gap: 130,
+            });
           }
-          w2Els = qa('.tbl-scroll, .scroll-hint, .teaser-side');
         } else if (sec.id === 'ipad') {
+          // Strict left-to-right: iPad visual on left -> copy on right.
           const pic = sec.querySelector('.ipad-pic');
-          w1Els = qa('.ipad-text');
           if (pic) {
-            frames = [pic];
-            w2Els = [pic];
-            starTarget = pic;
+            steps.push({
+              els: [pic],
+              draw: (svg, hr) => [drawOpenFrame(svg, pic, hr)].filter(Boolean),
+              star: pic,
+              lead: 200,
+              gap: 140,
+            });
           }
+          steps.push({ els: qa('.ipad-text'), draw: headDraw, lead: 190, gap: 130 });
         } else if (sec.id === 'download') {
-          const cards = qa('.dl-card');
+          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 190, gap: 140 });
+          const cards = sortReadingOrder(qa('.dl-card'));
           const yours = sec.querySelector('.dl-card.is-yours') || cards[0] || null;
-          lassoTarget = yours ? yours.querySelector('.btn') : null;
-          w1Els = qa('.sec-head');
-          frames = cards;
-          w2Els = [...cards, ...qa('.first, .dl-req, .dl-ipad')];
-          starTarget = yours;
-          if (lassoTarget) w3Els = [lassoTarget];
+          cards.forEach(card => {
+            steps.push({
+              els: [card],
+              draw: (svg, hr) => [drawOpenFrame(svg, card, hr)].filter(Boolean),
+              star: card === yours ? card : null,
+              lead: 160,
+              gap: 100,
+            });
+          });
+          const btn = yours ? yours.querySelector('.btn') : null;
+          if (btn) {
+            steps.push({
+              els: [btn],
+              draw: (svg, hr) => [drawLasso(svg, btn, hr)].filter(Boolean),
+              lead: 180,
+              gap: 100,
+            });
+          }
+          const foot = qa('.first, .dl-req, .dl-ipad');
+          if (foot.length) steps.push({ els: foot, draw: null, lead: 80, gap: 80 });
         } else if (sec.id === 'faq') {
           const qaEl = sec.querySelector('.qa');
-          w1Els = qa('.faq-grid > :first-child');
+          steps.push({ els: qa('.faq-grid > :first-child'), draw: headDraw, lead: 190, gap: 140 });
           if (qaEl) {
-            frames = [qaEl];
-            w2Els = [qaEl];
-            connectorTarget = qaEl;
-            starTarget = qaEl;
+            steps.push({
+              els: [qaEl],
+              draw: (svg, hr) => [...drawConnector(svg, heading, qaEl, hr), drawOpenFrame(svg, qaEl, hr)].filter(Boolean),
+              star: qaEl,
+              lead: 200,
+              gap: 130,
+            });
           }
         } else if (sec.classList.contains('final')) {
           const fr = sec.querySelector('.frame');
           const stack = sec.querySelector('.fr-stack');
-          lassoTarget = sec.querySelector('.fr-text .btn.dark');
-          w1Els = qa('.fr-text h2, .fr-text > p:not(.note)');
-          frames = uniq([fr, stack]);
-          w2Els = uniq([stack, sec.querySelector('.fr-art'), sec.querySelector('.fr-text .note')]);
-          w3Els = qa('.fr-text .get');
-          starTarget = stack || fr;
+          const cta = sec.querySelector('.fr-text .btn.dark');
+          steps.push({ els: qa('.fr-text h2, .fr-text > p:not(.note)'), draw: headDraw, lead: 190, gap: 140 });
+          steps.push({
+            els: uniq([...qa('.fr-text .get'), sec.querySelector('.fr-text .note')]),
+            draw: cta ? (svg, hr) => [drawLasso(svg, cta, hr)].filter(Boolean) : null,
+            lead: 190,
+            gap: 140,
+          });
+          if (stack || fr) {
+            steps.push({
+              els: uniq([stack, sec.querySelector('.fr-art')]),
+              draw: (svg, hr) => [drawOpenFrame(svg, fr, hr), stack ? drawOpenFrame(svg, stack, hr) : null].filter(Boolean),
+              star: stack || fr,
+              lead: 200,
+              gap: 120,
+            });
+          }
         } else {
           const focal = sec.querySelector('.tbl-scroll, .frame, .mix, .qa');
-          if (heading) w1Els = [heading];
+          if (heading) steps.push({ els: [heading], draw: headDraw, lead: 190, gap: 140 });
           if (focal) {
-            frames = [focal];
-            w2Els = [focal];
-            starTarget = focal;
+            steps.push({
+              els: [focal],
+              draw: (svg, hr) => [drawOpenFrame(svg, focal, hr)].filter(Boolean),
+              star: focal,
+              lead: 190,
+              gap: 120,
+            });
           }
         }
       }
 
-      // Tag explicitly hidden elements inside this section (zero-orphan guarantee).
-      w1Els = uniq(w1Els);
-      w2Els = uniq(w2Els);
-      w3Els = uniq(w3Els);
-      const tagged = uniq([...w1Els, ...w2Els, ...w3Els]);
+      const tagged = uniq(steps.flatMap(s => s.els || []));
       if (!tagged.length) return null;
 
       sec.classList.add('ad-sec-wait');
       tagged.forEach(el => el.classList.add('ad-el'));
-      return { host, heading, w1Els, w2Els, w3Els, frames, starTarget, connectorTarget, lassoTarget, twoPass };
+      return { host, steps };
     };
 
-    const runSection = (sec) => {
-      if (doneSet.has(sec)) return;
+    const pumpQueue = () => {
+      if (!heroReady || running || !queue.length) return;
+      queue.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+      const sec = queue.shift();
+      if (doneSet.has(sec)) { pumpQueue(); return; }
       const cfg = prepared.get(sec);
       if (!cfg) {
         finishSection(sec);
+        pumpQueue();
         return;
       }
       prepared.delete(sec);
-      animateHost(cfg.host, {
-        heading: cfg.heading,
-        frames: cfg.frames,
-        starTarget: cfg.starTarget,
-        connectorTarget: cfg.connectorTarget,
-        lassoTarget: cfg.lassoTarget,
-        revealW1: cfg.w1Els,
-        revealW2: cfg.w2Els,
-        revealW3: cfg.w3Els,
-        twoPass: cfg.twoPass,
-        onDone: () => finishSection(sec),
+      running = true;
+      animateSteps(cfg.host, cfg.steps, {
+        onMaterialized: () => {
+          running = false;
+          pumpQueue();
+        },
+        onDone: () => {
+          finishSection(sec);
+          if (running) { running = false; pumpQueue(); }
+        },
       });
+    };
+
+    const enqueue = (sec) => {
+      if (doneSet.has(sec) || !prepared.has(sec) || queue.includes(sec)) return;
+      queue.push(sec);
+      pumpQueue();
     };
 
     const io = new IntersectionObserver(entries => {
@@ -620,7 +769,7 @@
         if (!entry.isIntersecting) continue;
         const sec = entry.target;
         io.unobserve(sec);
-        runSection(sec);
+        enqueue(sec);
       }
     }, { threshold: 0.08, rootMargin: '0px 0px -4% 0px' });
 
@@ -645,6 +794,16 @@
       }
     });
 
+    if (!heroReady) {
+      const ready = () => {
+        if (heroReady) return;
+        heroReady = true;
+        pumpQueue();
+      };
+      addEventListener('alcyo:hero-done', ready, { once: true });
+      setTimeout(ready, 1700);
+    }
+
     addEventListener('scroll', sweepPassed, { passive: true });
     addEventListener('hashchange', () => {
       sweepPassed();
@@ -654,7 +813,7 @@
           const sec = el.closest('section') || el;
           if (prepared.has(sec)) {
             io.unobserve(sec);
-            runSection(sec);
+            enqueue(sec);
           }
         }
       }
@@ -666,6 +825,7 @@
         document.querySelectorAll('.ad-sec-fx').forEach(el => el.remove());
         document.querySelectorAll('.ad-fx-host').forEach(el => el.classList.remove('ad-fx-host'));
         document.querySelectorAll('.ad-sec-wait').forEach(sec => finishSection(sec));
+        html.classList.add('ad-done');
         html.classList.remove('ad-draft');
       }
     });
@@ -765,7 +925,6 @@
           for (let c = 0; c < cols; c++) row[c] = vertex(c, r);
           grid[r] = row;
         }
-        // Horizontal segments
         for (let r = 0; r < rows; r++) {
           for (let c = 0; c < cols - 1; c++) {
             const a = grid[r][c], b = grid[r][c + 1];
@@ -778,7 +937,6 @@
             ctx.stroke();
           }
         }
-        // Vertical segments
         for (let c = 0; c < cols; c++) {
           for (let r = 0; r < rows - 1; r++) {
             const a = grid[r][c], b = grid[r + 1][c];
