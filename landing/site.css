@@ -131,6 +131,32 @@ header.nav {
 }
 .wordmark { grid-column: 1; justify-self: start; flex: none; pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; font: 700 18px var(--sans); letter-spacing: -.025em; text-decoration: none; color: var(--ink); }
 .wordmark svg { width: 22px; height: 22px; fill: none; stroke: var(--red); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+header.nav .wordmark {
+  position: relative; isolation: isolate;
+  height: 36px; padding: 0 7px; margin-left: -7px; border-radius: 999px;
+  transition: gap .32s cubic-bezier(.22, 1, .36, 1);
+}
+header.nav .wordmark::before {
+  content: ''; position: absolute; inset: -10px; z-index: -1; border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgb(245 243 238 / .86) 0%, rgb(245 243 238 / .58) 46%, rgb(245 243 238 / .16) 72%, transparent 100%);
+  opacity: 0; transform: scale(.84);
+  transition: opacity .34s var(--ease), transform .38s cubic-bezier(.22, 1, .36, 1);
+}
+header.nav .wordmark svg {
+  flex: none;
+  transition: transform .32s cubic-bezier(.22, 1, .36, 1);
+}
+header.nav .wordmark .wm-txt {
+  display: inline-block; overflow: hidden; white-space: nowrap;
+  max-width: 72px; opacity: 1; transform: translate3d(0, 0, 0);
+  transition: max-width .32s cubic-bezier(.22, 1, .36, 1), opacity .2s ease, transform .28s cubic-bezier(.22, 1, .36, 1);
+}
+header.nav.solid .wordmark { gap: 0; }
+header.nav.solid .wordmark::before { opacity: 1; transform: scale(1); }
+header.nav.solid .wordmark .wm-txt { max-width: 0; opacity: 0; transform: translate3d(-6px, 0, 0); pointer-events: none; }
+header.nav.solid .wordmark:hover svg { transform: scale(1.06); }
+header.nav .wordmark:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; }
 
 .nav-dock { grid-column: 2; justify-self: center; position: relative; height: 44px; min-width: max-content; pointer-events: auto; }
 .nav-shell {
@@ -2495,7 +2521,7 @@ html.still .page-loader { display: none; }
   .bfig path { stroke-dasharray: none !important; stroke-dashoffset: 0 !important; animation: none !important; }
   .scr .wv i, .said .rec, .rec, .wave i, .caret, .audio-btn.playing .ab-eq, .audio-btn.playing[data-fallback="1"] .ab-eq i, .pb-dot { animation: none !important; }
   .scene, .btn, .pg-stage .lap, .pg-stage .ipd, #away .fw, #away .pip, #away .tray-menu, #away .la, #faq .qa summary::after, .st-rail button, .is-replaying .clip-board, .loop-reply, .clip-board li, .lang-menu:not([hidden]), .lang-chev, .lang-trigger, .to-top, .to-top-ic { animation: none !important; transition: none !important; transform: none !important; }
-  .nav-shell, .nav-hl { transition: none !important; }
+  .nav-shell, .nav-hl, header.nav .wordmark, header.nav .wordmark::before, header.nav .wordmark svg, header.nav .wordmark .wm-txt { transition: none !important; }
   .nav-mega { transition: opacity 150ms ease, border-color 150ms ease !important; }
   .nav-panel, .nav-panel.is-active { transform: translate3d(-50%, 0, 0) !important; transition: opacity 150ms ease, visibility 0s linear 150ms !important; }
   .nav-panel.is-active { transition: opacity 150ms ease, visibility 0s !important; }
