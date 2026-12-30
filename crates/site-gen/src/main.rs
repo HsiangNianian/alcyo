@@ -350,7 +350,7 @@ const PAGES: [Page; 31] = [
         slug: "",
         lang: Lang::En,
         title: "Alcyo · you talk, it draws",
-        description: "Alcyo is the whiteboard for meetings. It listens and draws the meeting as you talk: titles, boxes, arrows and to-dos, handwritten on a board, on your own computer. No account, no bot in the call. Free to download.",
+        description: "Alcyo is the whiteboard for meetings. It listens and draws the meeting as you talk: titles, boxes, arrows and to-dos, handwritten on a board, on your own computer. No account, no bot in the call. $1 Starter download, $29.9 one-time unlock.",
         content: include_str!("../pages/home.html"),
     },
     Page {
@@ -406,7 +406,7 @@ const PAGES: [Page; 31] = [
         slug: "zh",
         lang: Lang::Zh,
         title: "Alcyo · 你只管说，板书它来画",
-        description: "Alcyo 是开会用的白板。边听边画，将会议脉络手绘在白板上，全部在本机完成。免注册、无机器人进会，当前版本免费。",
+        description: "Alcyo 是开会用的白板。边听边画，将会议脉络手绘在白板上，全部在本机完成。免注册、无机器人进会，$1 下载体验，$29.9 一次买断解锁。",
         content: include_str!("../pages/zh/home.html"),
     },
     Page {
@@ -504,63 +504,63 @@ const PAGES: [Page; 31] = [
         slug: "zh-tw",
         lang: Lang::ZhTw,
         title: "Alcyo · 你只管說，板書它來畫",
-        description: "Alcyo 是開會用的白板。邊聽邊畫，將會議脈絡手繪在白板上，全部在本機完成。免註冊、無機器人進會，目前版本免費。",
+        description: "Alcyo 是開會用的白板。邊聽邊畫，將會議脈絡手繪在白板上，全部在本機完成。免註冊、無機器人進會，$1 下載體驗，$29.9 一次買斷解鎖。",
         content: include_str!("../pages/zh-tw/home.html"),
     },
     Page {
         slug: "es",
         lang: Lang::Es,
         title: "Alcyo · tú hablas, él dibuja",
-        description: "Alcyo es la pizarra para tus reuniones. Escucha y dibuja la reunión mientras hablas: títulos, cajas, flechas y tareas escritas a mano en tu propio ordenador. Sin cuenta y sin bots en la llamada. Descarga gratuita.",
+        description: "Alcyo es la pizarra para tus reuniones. Escucha y dibuja la reunión mientras hablas: títulos, cajas, flechas y tareas escritas a mano en tu propio ordenador. Sin cuenta y sin bots en la llamada. Descarga por $1, desbloqueo único de $29.9.",
         content: include_str!("../pages/es/home.html"),
     },
     Page {
         slug: "ja",
         lang: Lang::Ja,
         title: "Alcyo · 話すだけで、板書ができあがる",
-        description: "Alcyo は会議用のホワイトボードです。話を聞きながら見出しや図、ToDo をリアルタイムに手書き風で描画し、すべてお使いのコンピューター上で処理します。アカウント不要、会議ボット不要。無料ダウンロード。",
+        description: "Alcyo は会議用のホワイトボードです。話を聞きながら見出しや図、ToDo をリアルタイムに手書き風で描画し、すべてお使いのコンピューター上で処理します。アカウント不要、会議ボット不要。$1 で開始、$29.9 買い切り。",
         content: include_str!("../pages/ja/home.html"),
     },
     Page {
         slug: "ko",
         lang: Lang::Ko,
         title: "Alcyo · 말하면 보드가 그려져요",
-        description: "Alcyo는 회의를 위한 화이트보드입니다. 대화를 들으며 제목, 상자, 화살표, 할 일을 내 컴퓨터에서 실시간으로 손글씨처럼 그려 줍니다. 계정과 회의 봇 없이 무료로 내려받으세요.",
+        description: "Alcyo는 회의를 위한 화이트보드입니다. 대화를 들으며 제목, 상자, 화살표, 할 일을 내 컴퓨터에서 실시간으로 손글씨처럼 그려 줍니다. 계정과 회의 봇 없이 $1로 시작하고 $29.9 일회성 구매로 잠금 해제하세요.",
         content: include_str!("../pages/ko/home.html"),
     },
     Page {
         slug: "fr",
         lang: Lang::Fr,
         title: "Alcyo · vous parlez, il dessine",
-        description: "Alcyo est le tableau blanc pour vos réunions. Il écoute et dessine la réunion au fil de la discussion : titres, encadrés, flèches et tâches tracés à la main sur votre ordinateur. Sans compte ni bot dans l’appel. Téléchargement gratuit.",
+        description: "Alcyo est le tableau blanc pour vos réunions. Il écoute et dessine la réunion au fil de la discussion : titres, encadrés, flèches et tâches tracés à la main sur votre ordinateur. Sans compte ni bot dans l’appel. Starter $1, achat unique $29.9.",
         content: include_str!("../pages/fr/home.html"),
     },
     Page {
         slug: "de",
         lang: Lang::De,
         title: "Alcyo · du sprichst, es zeichnet",
-        description: "Alcyo ist das Whiteboard für Meetings. Es hört zu und zeichnet das Meeting live mit: Titel, Boxen, Pfeile und To-dos handgeschrieben auf deinem eigenen Computer. Ohne Konto, ohne Bot im Call. Kostenloser Download.",
+        description: "Alcyo ist das Whiteboard für Meetings. Es hört zu und zeichnet das Meeting live mit: Titel, Boxen, Pfeile und To-dos handgeschrieben auf deinem eigenen Computer. Ohne Konto, ohne Bot im Call. $1 Starter, $29.9 Einmalkauf.",
         content: include_str!("../pages/de/home.html"),
     },
     Page {
         slug: "pt",
         lang: Lang::Pt,
         title: "Alcyo · você fala, ele desenha",
-        description: "Alcyo é o quadro branco para reuniões. Ele ouve e desenha a reunião enquanto você fala: títulos, caixas, setas e tarefas manuscritas no seu próprio computador. Sem conta, sem bot na chamada. Download gratuito.",
+        description: "Alcyo é o quadro branco para reuniões. Ele ouve e desenha a reunião enquanto você fala: títulos, caixas, setas e tarefas manuscritas no seu próprio computador. Sem conta, sem bot na chamada. Starter $1, compra única $29.9.",
         content: include_str!("../pages/pt/home.html"),
     },
     Page {
         slug: "it",
         lang: Lang::It,
         title: "Alcyo · tu parli, lui disegna",
-        description: "Alcyo è la lavagna per le riunioni. Ascolta e disegna la riunione mentre parli: titoli, riquadri, frecce e attività scritte a mano sul tuo computer. Nessun account, nessun bot in chiamata. Download gratuito.",
+        description: "Alcyo è la lavagna per le riunioni. Ascolta e disegna la riunione mentre parli: titoli, riquadri, frecce e attività scritte a mano sul tuo computer. Nessun account, nessun bot in chiamata. Starter $1, acquisto unico $29.9.",
         content: include_str!("../pages/it/home.html"),
     },
     Page {
         slug: "ru",
         lang: Lang::Ru,
         title: "Alcyo · вы говорите, он рисует",
-        description: "Alcyo — доска для встреч. Она слушает и рисует встречу, пока вы говорите: заголовки, блоки, стрелки и задачи от руки прямо на вашем компьютере. Без аккаунта и без бота на созвоне. Бесплатная загрузка.",
+        description: "Alcyo — доска для встреч. Она слушает и рисует встречу, пока вы говорите: заголовки, блоки, стрелки и задачи от руки прямо на вашем компьютере. Без аккаунта и без бота на созвоне. Старт $1, покупка $29.9 навсегда.",
         content: include_str!("../pages/ru/home.html"),
     },
 ];
@@ -1134,9 +1134,9 @@ mod tests {
             // Only the Chinese (Simplified) pages load the Simplified Chinese headline subsets.
             assert_eq!(html.contains("zh.css") || html.contains("zh-song-subset"), page.lang == Lang::Zh, "{} and the Chinese fonts", page.slug);
             assert!(html.contains(&format!("href=\"{}how/\"", root(page))) && html.contains(&format!("href=\"{own}compare/\"")));
-            // One price everywhere it is named: the current version free to download, no beta or terms wording of its own.
-            for other in ["Free during beta", "free during beta", "current terms", "测试期间免费", "现行条款"] {
-                assert!(!html.contains(other), "{} names another price: {other}", page.slug);
+            // Unified pricing everywhere: $1 Starter download + $29.9 one-time buyout, no stale beta or free-download wording.
+            for other in ["Free during beta", "free during beta", "current terms", "测试期间免费", "现行条款", "Free to download", "当前版本免费", "免费下载"] {
+                assert!(!html.contains(other), "{} names stale pricing: {other}", page.slug);
             }
         }
         let page = |slug: &str| render(PAGES.iter().find(|p| p.slug == slug).unwrap(), "", "", &Assets::new());
@@ -1144,7 +1144,7 @@ mod tests {
         assert!(home.contains(r#"favicon.svg" type="image/svg+xml""#) && !home.contains("favicon-32"));
         // No App Store badge without a listing (Apple allows it only for a live one): the status instead.
         assert!(!home.contains("Coming soon") && !home.contains(r##"<use href="#appstore-badge"/>"##));
-        assert!(home.contains("<b>In TestFlight now</b>") && !home.contains("App Store next") && home.contains("iPadOS 17 or later") && home.contains("Free to download · iPad in TestFlight"));
+        assert!(home.contains("<b>In TestFlight now</b>") && !home.contains("App Store next") && home.contains("iPadOS 17 or later") && home.contains("$1 to start · $29.9 one-time unlock · iPad in TestFlight"));
         assert!(home.contains("On iPad? It’s being tested in TestFlight.") && !home.contains("testflight.apple.com"));
         // One number for the board model, from the app's catalog, on the home page and in the FAQ.
         assert_eq!(board_model_size(), "2.5 GB");
@@ -1155,7 +1155,7 @@ mod tests {
             assert!(home.contains(&format!(r#"<article class="dl-card" data-os="{os}" data-reveal>"#)), "a card for {os}");
         }
         assert!(home.contains("href=\"#download\"") && !home.contains("href=\"../#"));
-        assert!(home.contains("Free to download") && !home.contains("Free during beta") && !home.contains("class=\"facts\""));
+        assert!(home.contains("$1 to try. $29.9 to keep.") && !home.contains("Free during beta") && !home.contains("class=\"facts\""));
         assert_eq!(home.matches(r#"<svg class="bfig" data-board=""#).count(), 6, "three scenes, two features and the languages' board, for the page's script to draw");
         // The languages the page names are the ones the app hears: a sentence SenseVoice writes in Hangul is read
         // again as Chinese, or left out (crates/audio), so Korean is not offered.
@@ -1169,7 +1169,7 @@ mod tests {
         let compare = page("compare");
         assert!(compare.contains(r#"<table class="cmp cmp-full">"#) && compare.contains("href=\"../#download\"") && !compare.contains("Bold marks"));
         let faq = page("faq");
-        assert!(faq.contains("href=\"../#download\"") && faq.contains("<details open>") && faq.contains("this version of Alcyo is free to download and use"));
+        assert!(faq.contains("href=\"../#download\"") && faq.contains("<details open>") && faq.contains("$29.9 one-time buyout permanently unlocks all locked features"));
         assert!(faq.contains("the default board model is a 2.5 GB download."));
         // Away from the window: the floating board, the tray, Picture in Picture and the Lock Screen, in both languages;
         // the animated SVG and the silent video are gone from the exports.
@@ -1195,7 +1195,7 @@ mod tests {
         assert!(!listed.contains("TestFlight") && listed.contains("iPad on the App Store") && listed.contains(&format!(r#"<a href="{url}">Get it on the App Store.</a>"#)));
         let zh = include_str!("../pages/zh/home.html");
         let waiting = fill_listing(zh, None, Lang::Zh);
-        assert!(waiting.contains("当前版本免费 · iPad 版正在 TestFlight 测试") && waiting.contains("<b>正在 TestFlight 测试</b>") && !waiting.contains("接下来上架") && !waiting.contains("appstore-badge"));
+        assert!(waiting.contains("$1 下载体验 · $29.9 一次买断 · iPad 版正在 TestFlight 测试") && waiting.contains("<b>正在 TestFlight 测试</b>") && !waiting.contains("接下来上架") && !waiting.contains("appstore-badge"));
         let listed = fill_listing(zh, Some(url), Lang::Zh);
         assert!(!listed.contains("TestFlight") && listed.contains("iPad 版已上架 App Store") && listed.contains(r##"<use href="#appstore-badge"/>"##));
     }
