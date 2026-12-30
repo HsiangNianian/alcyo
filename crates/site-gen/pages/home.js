@@ -6,7 +6,7 @@
       pinned: 'Pinned to board', selected: 'Selected', pinCount: n => n + ' pinned',
       textOnly: 'Text only', zeroUploaded: '0 B uploaded',
       eggLines: ['★ Ship v1.0 this Friday', '□ Ana takes the launch post', 'Beta → Feedback → Launch'],
-      speakers: ['Ana', 'Ben', 'Lin'],
+      voiceCue: 'You talk. It draws the meeting.',
     },
     'zh-CN': {
       retryAudio: '重试播放', loadErr: '加载失败',
@@ -14,7 +14,7 @@
       pinned: '已钉到白板', selected: '已选中', pinCount: n => '已钉 ' + n + ' 张',
       textOnly: '仅发送文字', zeroUploaded: '上传 0 B',
       eggLines: ['★ 周五前发布 v1.0', '□ 林芳负责发布说明', '内测 → 反馈 → 正式发布'],
-      speakers: ['林芳', '周明', '佐藤'],
+      voiceCue: '你只管说，板书它来画。',
     },
     'zh-TW': {
       retryAudio: '重試播放', loadErr: '載入失敗',
@@ -22,7 +22,7 @@
       pinned: '已釘到白板', selected: '已選取', pinCount: n => '已釘 ' + n + ' 張',
       textOnly: '僅傳送文字', zeroUploaded: '上傳 0 B',
       eggLines: ['★ 週五前發布 v1.0', '□ 林芳負責發布說明', '內測 → 回饋 → 正式發布'],
-      speakers: ['林芳', '周明', '佐藤'],
+      voiceCue: '你只管說，板書它來畫。',
     },
     es: {
       retryAudio: 'Reintentar audio', loadErr: 'Error',
@@ -30,7 +30,7 @@
       pinned: 'Fijado a la pizarra', selected: 'Seleccionado', pinCount: n => n + ' fijado',
       textOnly: 'Solo texto', zeroUploaded: '0 B subidos',
       eggLines: ['★ Publicar v1.0 este viernes', '□ Ana escribe la nota', 'Beta → Opiniones → Lanzamiento'],
-      speakers: ['Ana', 'Diego', 'Lucía'],
+      voiceCue: 'Tú hablas. Alcyo dibuja la reunión.',
     },
     ja: {
       retryAudio: '再生を再試行', loadErr: 'エラー',
@@ -38,7 +38,7 @@
       pinned: 'ボードに固定済み', selected: '選択中', pinCount: n => n + ' 件固定',
       textOnly: 'テキストのみ', zeroUploaded: '送信 0 B',
       eggLines: ['★ 今週金曜に v1.0 を公開', '□ 佐藤が告知記事を担当', 'ベータ → フィードバック → 公開'],
-      speakers: ['佐藤', '鈴木', '田中'],
+      voiceCue: '話すだけで、板書が生まれる。',
     },
     ko: {
       retryAudio: '오디오 다시 시도', loadErr: '오류',
@@ -46,7 +46,7 @@
       pinned: '보드에 고정됨', selected: '선택됨', pinCount: n => n + '개 고정',
       textOnly: '텍스트만 전송', zeroUploaded: '업로드 0 B',
       eggLines: ['★ 이번 주 금요일 v1.0 출시', '□ 민수가 출시 공지 작성', '베타 → 피드백 → 출시'],
-      speakers: ['민수', '지은', '현우'],
+      voiceCue: '말하면, 회의록이 그려집니다.',
     },
     fr: {
       retryAudio: 'Réessayer l’audio', loadErr: 'Erreur',
@@ -54,7 +54,7 @@
       pinned: 'Épinglé au tableau', selected: 'Sélectionné', pinCount: n => n + ' épinglé',
       textOnly: 'Texte seul', zeroUploaded: '0 B envoyé',
       eggLines: ['★ Sortie v1.0 ce vendredi', '□ Ana rédige l’annonce', 'Bêta → Retours → Lancement'],
-      speakers: ['Ana', 'Hugo', 'Camille'],
+      voiceCue: 'Vous parlez. Il dessine la réunion.',
     },
     de: {
       retryAudio: 'Audio erneut testen', loadErr: 'Fehler',
@@ -62,7 +62,7 @@
       pinned: 'Auf Tafel gepinnt', selected: 'Ausgewählt', pinCount: n => n + ' gepinnt',
       textOnly: 'Nur Text', zeroUploaded: '0 B hochgeladen',
       eggLines: ['★ v1.0 diesen Freitag', '□ Ana schreibt den Beitrag', 'Beta → Feedback → Launch'],
-      speakers: ['Ana', 'Lukas', 'Mia'],
+      voiceCue: 'Du sprichst. Es zeichnet mit.',
     },
     pt: {
       retryAudio: 'Tentar áudio novamente', loadErr: 'Erro',
@@ -70,7 +70,7 @@
       pinned: 'Fixado no quadro', selected: 'Selecionado', pinCount: n => n + ' fixado',
       textOnly: 'Apenas texto', zeroUploaded: '0 B enviados',
       eggLines: ['★ Lançar v1.0 sexta-feira', '□ Ana cuida do anúncio', 'Beta → Feedback → Lançamento'],
-      speakers: ['Ana', 'Lucas', 'Sofia'],
+      voiceCue: 'Você fala. Ele desenha a reunião.',
     },
     it: {
       retryAudio: 'Riprova audio', loadErr: 'Errore',
@@ -78,7 +78,7 @@
       pinned: 'Fissato alla lavagna', selected: 'Selezionato', pinCount: n => n + ' fissato',
       textOnly: 'Solo testo', zeroUploaded: '0 B inviati',
       eggLines: ['★ Rilascio v1.0 venerdì', '□ Ana scrive il post', 'Beta → Feedback → Lancio'],
-      speakers: ['Ana', 'Marco', 'Giulia'],
+      voiceCue: 'Parli tu. Lui disegna la riunione.',
     },
     ru: {
       retryAudio: 'Повторить аудио', loadErr: 'Ошибка',
@@ -86,7 +86,7 @@
       pinned: 'Закреплено на доске', selected: 'Выбрано', pinCount: n => 'Закреплено: ' + n,
       textOnly: 'Только текст', zeroUploaded: 'Загружено 0 B',
       eggLines: ['★ Выпустить v1.0 в пятницу', '□ Анна пишет анонс', 'Бета → Отзывы → Релиз'],
-      speakers: ['Анна', 'Иван', 'Ольга'],
+      voiceCue: 'Вы говорите. Он рисует встречу.',
     },
   };
   const t = I18N[document.documentElement.lang] || I18N.en;
@@ -96,7 +96,7 @@
   const $$ = (sel, root = document) => root.querySelectorAll(sel);
   const instantOrSmooth = () => (reduced.matches ? 'instant' : 'smooth');
 
-  // Product-signature whiteboard drafting hero entrance (warm ink frames + multi-speaker pen nibs).
+  // Signature Alcyo "Speech → Whiteboard Ink" hero entrance.
   (function runWhiteboardDraft() {
     const html = document.documentElement;
     if (still || reduced.matches || innerWidth < 680 || !html.classList.contains('ad-draft')) {
@@ -116,29 +116,28 @@
       hero.querySelectorAll('.ad-inked').forEach(el => el.classList.remove('ad-inked'));
       html.classList.remove('ad-draft');
     };
-    const failsafe = setTimeout(cleanup, 2200);
+    const failsafe = setTimeout(cleanup, 2300);
 
     const start = () => {
       if (started || cleaned) return;
       started = true;
       const hr = hero.getBoundingClientRect();
-      const specs = [
-        { sel: 'h1.display', op: 'T', pen: 0, wave: 1, accent: true },
-        { sel: '.ver-pill', op: '·', pen: 1, wave: 1 },
-        { sel: '.sub', op: '“', pen: 2, wave: 1 },
-        { sel: '.hero-live', op: '■', pen: 0, wave: 2, accent: true },
-        { sel: '#get-hero', op: '□', pen: 1, wave: 2 },
-        { sel: '.spec-strip', op: '◇', pen: 2, wave: 2 },
-      ];
-      const extras = ['.checks', '.hero-fine'].map(s => hero.querySelector(s)).filter(Boolean);
-      const targets = specs.map(sp => {
-        const el = hero.querySelector(sp.sel);
+      const W = Math.round(hr.width);
+      const H = Math.round(hr.height);
+      const rel = el => {
         if (!el) return null;
         const r = el.getBoundingClientRect();
-        if (r.width < 12 || r.height < 12) return null;
-        return { ...sp, el, x: Math.round(r.left - hr.left), y: Math.round(r.top - hr.top), w: Math.round(r.width), h: Math.round(r.height) };
-      }).filter(Boolean);
-      if (!targets.length) {
+        if (r.width < 10 || r.height < 10) return null;
+        return { el, x: r.left - hr.left, y: r.top - hr.top, w: r.width, h: r.height };
+      };
+      const h1 = rel(hero.querySelector('h1.display'));
+      const verPill = hero.querySelector('.ver-pill');
+      const sub = rel(hero.querySelector('.sub'));
+      const live = rel(hero.querySelector('.hero-live'));
+      const ctaGroup = hero.querySelector('#get-hero');
+      const ctaBtn = rel(hero.querySelector('#get-hero .btn.dark') || ctaGroup);
+      const extras = ['.checks', '.hero-fine', '.spec-strip'].map(s => hero.querySelector(s)).filter(Boolean);
+      if (!h1 || !live) {
         clearTimeout(failsafe);
         cleanup();
         return;
@@ -153,101 +152,158 @@
         for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
         return el;
       };
-      const sketchPath = (w, h, seed) => {
-        const p = 6, W = w + 12, H = h + 12, b = (seed % 2 ? 1 : -1) * 1.6;
-        return `M${p} ${p + 0.6} Q${W / 2} ${p - b} ${W - p} ${p - 0.5} Q${W - p + b} ${H / 2} ${W - p - 0.6} ${H - p} Q${W / 2} ${H - p + b} ${p} ${H - p - 0.4} Q${p - b} ${H / 2} ${p} ${p + 0.6}`;
+      const r1 = n => Math.round(n * 10) / 10;
+      const svg = mkSvg('svg', { class: 'ad-canvas', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none' });
+      const addPath = (cls, d) => {
+        const p = mkSvg('path', { class: `ad-ink ${cls}`, pathLength: '100', d });
+        svg.append(p);
+        return p;
       };
 
-      targets.forEach((item, i) => {
-        const box = document.createElement('div');
-        box.className = 'ad-box' + (item.accent ? ' is-accent' : '') + (item.tagBottom ? ' tag-bottom' : '');
-        box.style.cssText = `left:${item.x}px;top:${item.y}px;width:${item.w}px;height:${item.h}px`;
+      // Warm yellow highlighter sweep behind lower half of headline emphasis (or bottom line).
+      const em = h1.el.querySelector('em');
+      let hlD = '';
+      if (em) {
+        const rects = Array.from(em.getClientRects()).filter(r => r.width > 12 && r.height > 10);
+        hlD = rects.map(r => {
+          const x1 = r.left - hr.left - 4;
+          const x2 = r.right - hr.left + 6;
+          const y = r.top - hr.top + r.height * 0.68;
+          return `M${r1(x1)} ${r1(y + 1.5)} Q${r1((x1 + x2) / 2)} ${r1(y - 2.2)} ${r1(x2)} ${r1(y - 0.8)}`;
+        }).join(' ');
+      }
+      if (!hlD) {
+        const hx1 = h1.x - 4, hx2 = h1.x + Math.min(h1.w * 0.72, 340);
+        const hy = h1.y + h1.h * 0.78;
+        hlD = `M${r1(hx1)} ${r1(hy + 1.5)} Q${r1((hx1 + hx2) / 2)} ${r1(hy - 2.5)} ${r1(hx2)} ${r1(hy - 0.6)}`;
+      }
+      const hlPath = addPath('ad-ink--hl', hlD);
 
-        const svg = mkSvg('svg', { class: 'ad-svg', viewBox: `0 0 ${item.w + 12} ${item.h + 12}` });
-        svg.append(mkSvg('path', { class: 'ad-stroke', pathLength: '100', d: sketchPath(item.w, item.h, i) }));
-        const cg = mkSvg('g', { class: 'ad-corners', fill: item.accent ? '#dc4420' : '#948b80' });
-        for (const [cx, cy] of [[6, 6], [item.w + 6, 6], [item.w + 6, item.h + 6], [6, item.h + 6]]) {
-          cg.append(mkSvg('circle', { cx, cy, r: '2.1' }));
+      // Organic two-pass vermilion marker underline beneath h1.display.
+      const ux1 = h1.x - 3, ux2 = h1.x + Math.min(h1.w * 0.94, 460), uy = h1.y + h1.h + 4;
+      const ulD = `M${r1(ux1)} ${r1(uy + 1)} Q${r1(ux1 + (ux2 - ux1) * 0.42)} ${r1(uy - 4.5)} ${r1(ux2)} ${r1(uy - 1.5)} `
+        + `M${r1(ux1 + 10)} ${r1(uy + 6.5)} Q${r1(ux1 + (ux2 - ux1) * 0.54)} ${r1(uy + 2.5)} ${r1(ux2 - 14)} ${r1(uy + 5.2)}`;
+      const ulPath = addPath('ad-ink--red', ulD);
+
+      // Curved charcoal connector arrow from open space beside headline across gutter to .hero-live.
+      let arrowPath = null, arrowHeadPath = null;
+      let anchorRight = h1.x + h1.w, anchorY = h1.y + h1.h * 0.56;
+      if (em) {
+        const er = Array.from(em.getClientRects()).filter(r => r.width > 12 && r.height > 10);
+        if (er.length) {
+          const lastEr = er[er.length - 1];
+          anchorRight = lastEr.right - hr.left;
+          anchorY = lastEr.top - hr.top + lastEr.height * 0.52;
         }
-        svg.append(cg);
-        box.append(svg);
+      }
+      if (W >= 1001 && live.x - anchorRight >= 48) {
+        const sx = anchorRight + 18;
+        const sy = anchorY - 4;
+        const ex = live.x - 12;
+        const ey = Math.max(live.y + 44, Math.min(live.y + live.h * 0.36, sy - 6));
+        const span = ex - sx;
+        const c1x = sx + span * 0.42, c1y = sy - 22;
+        const c2x = ex - span * 0.28, c2y = ey - 10;
+        arrowPath = addPath('ad-ink--charcoal', `M${r1(sx)} ${r1(sy)} C${r1(c1x)} ${r1(c1y)}, ${r1(c2x)} ${r1(c2y)}, ${r1(ex)} ${r1(ey)}`);
+        const ang = Math.atan2(ey - c2y, ex - c2x);
+        const al = 10;
+        const a1x = ex - al * Math.cos(ang - 0.52), a1y = ey - al * Math.sin(ang - 0.52);
+        const a2x = ex - al * Math.cos(ang + 0.52), a2y = ey - al * Math.sin(ang + 0.52);
+        arrowHeadPath = addPath('ad-ink--charcoal', `M${r1(a1x)} ${r1(a1y)} L${r1(ex)} ${r1(ey)} L${r1(a2x)} ${r1(a2y)}`);
+      }
 
-        const tag = document.createElement('div');
-        tag.className = 'ad-tag';
-        tag.textContent = `${item.op} · ${item.w} × ${item.h}`;
-        box.append(tag);
+      // Loose open-cornered hand-drawn marker frame around .hero-live.
+      const bx = live.x - 7, by = live.y - 7, bw = live.w + 14, bh = live.h + 14;
+      const g = 16;
+      const boardD = [
+        `M${r1(bx + g)} ${r1(by + 1.5)} Q${r1(bx + bw * 0.48)} ${r1(by - 3.2)} ${r1(bx + bw - g - 4)} ${r1(by + 0.6)}`,
+        `M${r1(bx + bw + 1.2)} ${r1(by + g + 2)} Q${r1(bx + bw + 3.6)} ${r1(by + bh * 0.52)} ${r1(bx + bw - 0.8)} ${r1(by + bh - g)}`,
+        `M${r1(bx + bw - g + 2)} ${r1(by + bh - 0.8)} Q${r1(bx + bw * 0.52)} ${r1(by + bh + 3.4)} ${r1(bx + g + 4)} ${r1(by + bh + 0.4)}`,
+        `M${r1(bx - 1.2)} ${r1(by + bh - g - 2)} Q${r1(bx - 3.8)} ${r1(by + bh * 0.46)} ${r1(bx + 0.8)} ${r1(by + g)}`,
+      ].join(' ');
+      const boardPath = addPath('ad-ink--charcoal', boardD);
 
-        const tick = mkSvg('svg', { class: 'ad-tick', viewBox: '0 0 16 16' });
-        tick.append(mkSvg('path', { d: 'M3.5 8.5 6.5 11.5 12.5 4.8', fill: 'none', stroke: '#dc4420', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
-        box.append(tick);
-
-        item.box = box;
-        stage.append(box);
+      // Single-stroke hand-drawn 5-point vermilion star outside .hero-live top-right corner.
+      const scx = live.x + live.w - 4, scy = live.y - 6, sr = 12.5, rot = -0.18;
+      const starPts = [0, 2, 4, 1, 3, 0].map(idx => {
+        const a = rot - Math.PI / 2 + (idx * 2 * Math.PI) / 5;
+        return [r1(scx + Math.cos(a) * sr), r1(scy + Math.sin(a) * sr)];
       });
+      const starD = `M${starPts[0][0]} ${starPts[0][1]} ` + starPts.slice(1).map(p => `L${p[0]} ${p[1]}`).join(' ');
+      const starPath = addPath('ad-ink--star', starD);
 
-      const nibPath = 'M2.5 2.5 14.5 7.4 9.5 9.6 7.4 14.6Z';
-      const pens = (t.speakers || ['Ana', 'Ben', 'Lin']).slice(0, 3).map((name, i) => {
-        const pen = document.createElement('div');
-        pen.className = `ad-pen ad-pen--${i}`;
-        const svg = mkSvg('svg', { viewBox: '0 0 18 18' });
-        svg.append(mkSvg('path', { d: nibPath, fill: 'currentColor', stroke: '#fff', 'stroke-width': '1.3', 'stroke-linejoin': 'round' }));
-        const label = document.createElement('span');
-        label.textContent = name;
-        pen.append(svg, label);
-        stage.append(pen);
-        return pen;
-      });
-      const placePen = (pen, x, y) => {
-        pen.style.setProperty('--px', Math.round(x) + 'px');
-        pen.style.setProperty('--py', Math.round(y) + 'px');
-      };
+      // Organic Alcyo signature lasso loop loosely circling the primary CTA button with overlapping ends.
+      let loopPath = null;
+      if (ctaBtn) {
+        const lx = ctaBtn.x - 8, ly = ctaBtn.y - 6, lw = ctaBtn.w + 16, lh = ctaBtn.h + 12;
+        const lcx = lx + lw / 2, lcy = ly + lh / 2;
+        const rx = lw / 2 + 1;
+        const loopD = `M${r1(lx + 10)} ${r1(lcy + 2)} `
+          + `C${r1(lx - 3)} ${r1(ly - 1)}, ${r1(lcx + rx * 0.88)} ${r1(ly - 4)}, ${r1(lx + lw + 2)} ${r1(lcy - 1)} `
+          + `C${r1(lx + lw + 4)} ${r1(ly + lh + 3)}, ${r1(lx - 2)} ${r1(ly + lh + 4)}, ${r1(lx + 3)} ${r1(lcy + 2)} `
+          + `Q${r1(lx + 7)} ${r1(ly + 1)} ${r1(lx + 24)} ${r1(ly - 1)}`;
+        loopPath = addPath('ad-ink--loop', loopD);
+      }
 
-      const w1 = targets.filter(it => it.wave === 1);
-      const w2 = targets.filter(it => it.wave === 2);
-      w1.forEach(it => {
-        const pen = pens[it.pen];
-        if (pen) placePen(pen, it.x - 10, it.y - 8);
-      });
+      stage.append(svg);
+
+      // Live mic whisper pill floating cleanly above the trust strip (never overlapping its text).
+      const voice = document.createElement('div');
+      voice.className = 'ad-voice';
+      const trust = hero.querySelector('.hero-trust');
+      if (trust) {
+        const tr = trust.getBoundingClientRect();
+        if (tr.height > 0 && tr.top < hr.bottom) {
+          voice.style.bottom = Math.round(hr.bottom - tr.top + 14) + 'px';
+        }
+      }
+      const vdot = document.createElement('i');
+      vdot.className = 'ad-vdot';
+      const vwave = document.createElement('span');
+      vwave.className = 'ad-vwave';
+      for (let i = 0; i < 4; i++) vwave.append(document.createElement('i'));
+      const vtxt = document.createElement('span');
+      vtxt.className = 'ad-vtxt';
+      vtxt.textContent = t.voiceCue || 'You talk. It draws the meeting.';
+      voice.append(vdot, vwave, vtxt);
+      stage.append(voice);
+
       hero.append(stage);
 
       setTimeout(() => {
-        w1.forEach(it => {
-          it.box.classList.add('is-drawn');
-          const pen = pens[it.pen];
-          if (pen) {
-            pen.classList.add('is-on');
-            placePen(pen, it.x + it.w + 4, it.y + it.h + 2);
-          }
-        });
-      }, 24);
+        voice.classList.add('is-on');
+        verPill?.classList.add('ad-inked');
+        hlPath.classList.add('is-drawn');
+        ulPath.classList.add('is-drawn');
+      }, 20);
       setTimeout(() => {
-        w1.forEach(it => {
-          it.el.classList.add('ad-inked');
-          it.box.classList.add('is-settled');
-        });
-      }, 290);
+        h1.el.classList.add('ad-inked');
+        sub?.el.classList.add('ad-inked');
+      }, 120);
       setTimeout(() => {
-        w2.forEach(it => {
-          it.box.classList.add('is-drawn');
-          const pen = pens[it.pen];
-          if (pen) {
-            pen.classList.add('is-on');
-            placePen(pen, it.x + it.w - 18, it.y + Math.min(it.h + 2, 160));
-          }
-        });
-      }, 420);
+        arrowPath?.classList.add('is-drawn');
+        arrowHeadPath?.classList.add('is-drawn');
+        boardPath.classList.add('is-drawn');
+      }, 280);
       setTimeout(() => {
-        w2.forEach(it => {
-          it.el.classList.add('ad-inked');
-          it.box.classList.add('is-settled');
-        });
+        live.el.classList.add('ad-inked');
+        starPath.classList.add('is-drawn');
+      }, 480);
+      setTimeout(() => {
+        loopPath?.classList.add('is-drawn');
+        ctaGroup?.classList.add('ad-inked');
         extras.forEach(el => el.classList.add('ad-inked'));
-      }, 720);
+      }, 580);
       setTimeout(() => {
         stage.classList.add('is-out');
-        pens.forEach(pen => pen.classList.remove('is-on'));
-        stage.addEventListener('transitionend', () => { clearTimeout(failsafe); cleanup(); }, { once: true });
-        setTimeout(() => { clearTimeout(failsafe); cleanup(); }, 460);
+        voice.classList.remove('is-on');
+        stage.addEventListener('transitionend', e => {
+          if (e.target === stage) {
+            clearTimeout(failsafe);
+            cleanup();
+          }
+        });
+        setTimeout(() => { clearTimeout(failsafe); cleanup(); }, 500);
       }, 1140);
     };
 
