@@ -1,9 +1,45 @@
 <header class="nav" id="nav">
   <div class="nav-in">
     <a class="wordmark" href="{{ home }}#top" aria-label="Home di Alcyo"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg>Alcyo</a>
-    <nav class="links" aria-label="Sezioni">
-      <a href="{{ home }}#scenes">Per chi è</a><a href="{{ home }}#features">Cosa fa</a><a href="{{ root }}how/" hreflang="en" title="Pagina in inglese">Come funziona<sup class="nav-en">EN</sup></a><a href="{{ home }}#local">Privacy</a><a href="{{ root }}compare/" hreflang="en" title="Pagina in inglese">Confronta<sup class="nav-en">EN</sup></a><a href="{{ root }}faq/" hreflang="en" title="Pagina in inglese">FAQ<sup class="nav-en">EN</sup></a>
-    </nav>
+    <div class="nav-dock" data-nav-dock>
+      <div class="nav-shell">
+        <nav class="links" aria-label="Sezioni">
+          <button class="nav-trig" type="button" data-nav-panel="product" aria-expanded="false" aria-controls="nm-product">Prodotto</button>
+          <button class="nav-trig" type="button" data-nav-panel="learn" aria-expanded="false" aria-controls="nm-learn">Approfondisci</button>
+          <a href="{{ home }}#local">Privacy</a>
+          <a href="{{ root }}compare/" hreflang="en">Confronta<sup class="nav-en">EN</sup></a>
+          <a href="{{ root }}faq/" hreflang="en">FAQ<sup class="nav-en">EN</sup></a>
+        </nav>
+        <div class="nav-mega" aria-hidden="true">
+          <div class="nav-mega-in">
+            <div class="nav-panel" id="nm-product" data-panel="product" hidden>
+              <div class="nm-grid">
+                <a class="nm-item" href="{{ home }}#features"><b>Cosa fa</b><span>Trasforma la voce in titoli, riquadri, frecce e attività.</span></a>
+                <a class="nm-item" href="{{ home }}#paper-studio-section"><b>Paper Studio</b><span>Leggi PDF accanto a un margine lavagna infinito.</span></a>
+                <a class="nm-item" href="{{ home }}#scenes"><b>Per chi è</b><span>Piccole riunioni, gruppi di studio e confronti tecnici.</span></a>
+                <a class="nm-item" href="{{ home }}#download"><b>Desktop e iPad</b><span>macOS, Windows, Linux e iPadOS su TestFlight.</span></a>
+              </div>
+            </div>
+            <div class="nav-panel" id="nm-learn" data-panel="learn" hidden>
+              <div class="nm-cols">
+                <div class="nm-col">
+                  <p class="nm-head">Per iniziare</p>
+                  <a class="nm-link" href="{{ root }}guide/" hreflang="en">Guida utente<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}demo/" hreflang="en">Demo web<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}faq/" hreflang="en">FAQ<sup class="nav-en">EN</sup></a>
+                </div>
+                <div class="nm-col">
+                  <p class="nm-head">Come è fatto</p>
+                  <a class="nm-link" href="{{ root }}how/" hreflang="en">Come funziona<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}compare/" hreflang="en">Confronta<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ home }}#local">Privacy</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
     <div class="nav-right">
       <a class="btn dark sm" href="{{ home }}#download">Scarica<svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       <button class="nav-burger" id="nav-menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav-drawer"><i></i><i></i></button>

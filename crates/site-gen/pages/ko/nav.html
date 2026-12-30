@@ -1,15 +1,51 @@
 <header class="nav" id="nav">
   <div class="nav-in">
     <a class="wordmark" href="{{ home }}#top" aria-label="Alcyo 홈"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg>Alcyo</a>
-    <nav class="links" aria-label="섹션">
-      <a href="{{ home }}#scenes">활용 장면</a><a href="{{ home }}#features">기능</a><a href="{{ root }}how/" hreflang="en" title="영어 페이지">작동 원리<sup class="nav-en">EN</sup></a><a href="{{ home }}#local">개인정보</a><a href="{{ root }}compare/" hreflang="en" title="영어 페이지">비교<sup class="nav-en">EN</sup></a><a href="{{ root }}faq/" hreflang="en" title="영어 페이지">FAQ<sup class="nav-en">EN</sup></a>
-    </nav>
+    <div class="nav-dock" data-nav-dock>
+      <div class="nav-shell">
+        <nav class="links" aria-label="섹션">
+          <button class="nav-trig" type="button" data-nav-panel="product" aria-expanded="false" aria-controls="nm-product">제품</button>
+          <button class="nav-trig" type="button" data-nav-panel="learn" aria-expanded="false" aria-controls="nm-learn">알아보기</button>
+          <a href="{{ home }}#local">개인정보</a>
+          <a href="{{ root }}compare/" hreflang="en">비교<sup class="nav-en">EN</sup></a>
+          <a href="{{ root }}faq/" hreflang="en">FAQ<sup class="nav-en">EN</sup></a>
+        </nav>
+        <div class="nav-mega" aria-hidden="true">
+          <div class="nav-mega-in">
+            <div class="nav-panel" id="nm-product" data-panel="product" hidden>
+              <div class="nm-grid">
+                <a class="nm-item" href="{{ home }}#features"><b>주요 기능</b><span>말하는 내용을 제목·상자·화살표·할 일로 실시간 작성.</span></a>
+                <a class="nm-item" href="{{ home }}#paper-studio-section"><b>Paper Studio</b><span>PDF 옆 무한 화이트보드 여백에서 바로 정리.</span></a>
+                <a class="nm-item" href="{{ home }}#scenes"><b>활용 장면</b><span>소규모 회의, 스터디, 기술 논의에 최적화.</span></a>
+                <a class="nm-item" href="{{ home }}#download"><b>데스크톱 및 iPad</b><span>macOS, Windows, Linux 및 TestFlight iPadOS.</span></a>
+              </div>
+            </div>
+            <div class="nav-panel" id="nm-learn" data-panel="learn" hidden>
+              <div class="nm-cols">
+                <div class="nm-col">
+                  <p class="nm-head">시작하기</p>
+                  <a class="nm-link" href="{{ root }}guide/" hreflang="en">사용자 가이드<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}demo/" hreflang="en">웹 데모<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}faq/" hreflang="en">FAQ<sup class="nav-en">EN</sup></a>
+                </div>
+                <div class="nm-col">
+                  <p class="nm-head">자세히 보기</p>
+                  <a class="nm-link" href="{{ root }}how/" hreflang="en">작동 원리<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}compare/" hreflang="en">비교<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ home }}#local">개인정보</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
     <div class="nav-right">
       <a class="btn dark sm" href="{{ home }}#download">다운로드<svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       <button class="nav-burger" id="nav-menu-btn" type="button" aria-label="메뉴" aria-expanded="false" aria-controls="nav-drawer"><i></i><i></i></button>
     </div>
   </div>
-  <nav class="nav-drawer" id="nav-drawer" aria-label="전체 페이지">
+  <nav class="nav-drawer" id="nav-drawer" aria-label="모든 페이지">
     <a href="{{ home }}#scenes">활용 장면</a>
     <a href="{{ home }}#features">기능</a>
     <a href="{{ root }}how/" hreflang="en">작동 원리<sup class="nav-en">EN</sup></a>
