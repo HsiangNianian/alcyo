@@ -345,7 +345,7 @@ struct Page {
     content: &'static str,
 }
 
-const PAGES: [Page; 29] = [
+const PAGES: [Page; 31] = [
     Page {
         slug: "",
         lang: Lang::En,
@@ -466,6 +466,13 @@ const PAGES: [Page; 29] = [
         content: include_str!("../pages/releases.html"),
     },
     Page {
+        slug: "pricing",
+        lang: Lang::En,
+        title: "Pricing · Alcyo",
+        description: "Try Alcyo for $1 with 1 active meeting, or unlock every feature permanently for a $29.9 one-time buyout. No subscription.",
+        content: include_str!("../pages/pricing.html"),
+    },
+    Page {
         slug: "zh/research",
         lang: Lang::Zh,
         title: "研究 · Alcyo",
@@ -485,6 +492,13 @@ const PAGES: [Page; 29] = [
         title: "更新日志 · Alcyo",
         description: "Alcyo 桌面端与 iPad 端近期版本更新亮点汇总。",
         content: include_str!("../pages/zh/releases.html"),
+    },
+    Page {
+        slug: "zh/pricing",
+        lang: Lang::Zh,
+        title: "价格 · Alcyo",
+        description: "1 美元下载入门版体验实时本机板书，或 29.9 美元一次买断永久解锁全部功能，无订阅。",
+        content: include_str!("../pages/zh/pricing.html"),
     },
     Page {
         slug: "zh-tw",
@@ -582,7 +596,7 @@ fn counterpart_in(page: &Page, target: Lang) -> Option<&'static Page> {
 
 /// The documents: a headline, a summary beside the text with the date it was last updated, and pages.css.
 fn is_document(page: &Page) -> bool {
-    matches!(base(page), "faq" | "privacy" | "terms" | "guide" | "research" | "blog" | "releases")
+    matches!(base(page), "faq" | "privacy" | "terms" | "guide" | "research" | "blog" | "releases" | "pricing")
 }
 
 const UPDATED: &str = "2026-12-05";
@@ -1291,6 +1305,7 @@ mod tests {
             ("zh/research", "research"),
             ("zh/blog", "blog"),
             ("zh/releases", "releases"),
+            ("zh/pricing", "pricing"),
         ] {
             let html = page(zh);
             assert!(html.contains(&format!(r#"<link rel="canonical" href="https://alcyo.app/{zh}/">"#)));
@@ -1299,10 +1314,16 @@ mod tests {
             assert!(html.contains(r#"href="../../site.css"#) && html.contains(r##"<a class="btn dark sm" href="../#download">"##), "{zh} sits two folders down");
             assert!(!html.contains("只有 Alcyo"), "{zh} says only Alcyo");
         }
-        for (zh, en) in [("zh/research", "research"), ("zh/blog", "blog"), ("zh/releases", "releases")] {
+        for (zh, en) in [("zh/research", "research"), ("zh/blog", "blog"), ("zh/releases", "releases"), ("zh/pricing", "pricing")] {
             assert_eq!(page(zh).matches("<section ").count(), page(en).matches("<section ").count(), "{zh} matches section count of {en}");
             assert!(page(zh).contains("pages.css") && page(en).contains("pages.css"));
             assert!(page(zh).contains(r#"<p class="updated">"#) && page(en).contains(r#"<p class="updated">"#));
+        }
+        assert_eq!(page("zh/pricing").matches("<tr").count(), page("pricing").matches("<tr").count());
+        assert_eq!(page("zh/pricing").matches("<details").count(), page("pricing").matches("<details").count());
+        for slug in ["pricing", "zh/pricing"] {
+            let html = page(slug);
+            assert!(html.contains("$1") && html.contains("$29.9"), "{slug} shows both tiers");
         }
         // The legal pages say that the English one governs, at the top, and link it.
         for (zh, en) in [("zh/privacy", "privacy"), ("zh/terms", "terms")] {
