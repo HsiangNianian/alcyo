@@ -63,7 +63,7 @@ const WAYS: [Way; 10] = [
     Way { verb: || Verb::Mark("圈出"), zh: &["圈出", "圈起来"], en: &["circle"], by_sound: true },
     Way { verb: || Verb::Mark("下划线"), zh: &["下划线", "划线", "画线", "画横线"], en: &["underline"], by_sound: true },
     Way { verb: || Verb::Mark("星标"), zh: &["星标", "标星", "加星", "打星"], en: &["star"], by_sound: true },
-    Way { verb: || Verb::Mark("划掉"), zh: &["划掉", "画掉", "叉掉", "删除线"], en: &["strike", "cross out"], by_sound: false },
+    Way { verb: || Verb::Mark("划掉"), zh: &["划掉", "画掉", "叉掉", "删除线"], en: &["strike", "strike out", "strike through", "cross out", "cross this out", "cross that out", "cross it out", "cross these out", "cross them out"], by_sound: false },
     Way { verb: || Verb::Group, zh: &["分组", "归一组", "放一组", "编组", "成一组", "分一组"], en: &["group"], by_sound: true },
     // Merging is making one topic, as typing it is: only by its own characters, and only ever to be confirmed.
     Way { verb: || Verb::Join, zh: &["合并", "合成一个", "合为一个", "合併", "合成一個", "合為一個"], en: &["merge", "one topic"], by_sound: false },
@@ -214,6 +214,36 @@ pub fn grammar(pointed: &[String], english: bool) -> String {
     .join("\n")
 }
 
+/// The language of a circle-and-speak prompt, inferred from the instruction and circled labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PromptLang {
+    Zh,
+    En,
+    Ja,
+}
+
+fn is_kana(c: char) -> bool {
+    matches!(c as u32, 0x3040..=0x309F | 0x30A0..=0x30FF | 0xFF65..=0xFF9F)
+}
+
+fn prompt_lang(graph: &Graph, text: &str, pointed: &[String]) -> PromptLang {
+    let labels: Vec<&str> = pointed
+        .iter()
+        .filter_map(|id| graph.nodes.iter().find(|n| &n.id == id))
+        .map(|n| n.label.as_str())
+        .collect();
+    if text.chars().any(is_kana) || (!text.chars().any(sound::is_han) && labels.iter().any(|l| l.chars().any(is_kana))) {
+        return PromptLang::Ja;
+    }
+    let has_ascii = text.chars().any(|c| c.is_ascii_alphabetic());
+    let texts = std::iter::once(text).chain(labels.iter().copied());
+    if alcyo_board::graph::is_english(texts) || (has_ascii && !text.chars().any(sound::is_han)) {
+        PromptLang::En
+    } else {
+        PromptLang::Zh
+    }
+}
+
 const SYSTEM: &str = "有人在白板上圈中了几样东西，然后说了一句话。这句话是对圈中的东西下的指令，不是会议内容。\
 把指令写成操作，一行一条，不解释。只能用下面这些，甲乙只能是圈中的编号：\n\
 M 甲 划掉|圈出|下划线|星标|高亮   标记\n\
@@ -225,16 +255,145 @@ I 甲 数据库|表格|手机|人|服务器|文档|云|图表|消息|待办|完�
 A 甲 「别名」   记一个别名\n\
 -   听不出要做什么，或者这句话不是在说圈中的东西";
 
+const SYSTEM_EN: &str = "Someone circled items on a whiteboard and gave an instruction about them. \
+This instruction applies only to the circled items, not to the meeting transcript.\n\
+Output operations only, one per line, with no explanation. Use only the forms below and only circled IDs for ID/ID1/ID2.\n\
+Keep group names, notes, new names, and aliases in English (never translate into Chinese), wrapped in 「」.\n\
+M ID 划掉|圈出|下划线|星标|高亮   mark (划掉=strike out, 圈出=circle, 下划线=underline, 星标=star, 高亮=highlight)\n\
+G 「group name」 ID1 ID2   put into one group\n\
+K ID 「note」   add a short note beside ID\n\
+D ID   delete\n\
+R ID 「new name」   rename\n\
+I ID 数据库|表格|手机|人|服务器|文档|云|图表|消息|待办|完成   add icon (database|table|phone|person|server|document|cloud|chart|message|todo|done)\n\
+A ID 「alias」   record an alias\n\
+-   unclear or not about the circled items";
+
+const SYSTEM_JA: &str = "ホワイトボード上の項目を囲んだうえで、それに対する指示が出されました。これは会議の発言ではなく、囲まれた項目への操作指示です。\n\
+操作のみを1行に1つ出力し、説明は書かないでください。下の形式と囲まれた項目のIDのみを使い、グループ名・メモ・新しい名前・別名は日本語で「」に入れてください：\n\
+M ID 划掉|圈出|下划线|星标|高亮   マーク（划掉=取り消し線、圈出=丸で囲む、下划线=下線、星标=スター、高亮=ハイライト）\n\
+G 「グループ名」 ID1 ID2   同じグループにまとめる\n\
+K ID 「メモ」   IDの横に短いメモを添える\n\
+D ID   削除\n\
+R ID 「新しい名前」   名前を変更\n\
+I ID 数据库|表格|手机|人|服务器|文档|云|图表|消息|待办|完成   アイコン（データベース|表|スマホ|人|サーバー|文書|クラウド|グラフ|メッセージ|Todo|完了）\n\
+A ID 「別名」   別名を記録\n\
+-   何をするか分からない、または囲まれた項目への指示ではない";
+
+fn system_prompt(lang: PromptLang) -> &'static str {
+    match lang {
+        PromptLang::Zh => SYSTEM,
+        PromptLang::En => SYSTEM_EN,
+        PromptLang::Ja => SYSTEM_JA,
+    }
+}
+
+fn canonical_mark(mark: &str) -> Option<&'static str> {
+    let trimmed = mark.trim();
+    if MARKS.contains(&trimmed) {
+        return MARKS.iter().copied().find(|m| *m == trimmed);
+    }
+    match trimmed.to_ascii_lowercase().as_str() {
+        "strike" | "strike out" | "strike through" | "strikeout" | "struck out" | "cross out" | "取り消し線" | "打ち消し" => Some("划掉"),
+        "circle" | "circled" | "丸" | "囲む" => Some("圈出"),
+        "underline" | "underlined" | "下線" => Some("下划线"),
+        "star" | "starred" | "星" | "スター" => Some("星标"),
+        "highlight" | "highlighted" | "ハイライト" => Some("高亮"),
+        _ => None,
+    }
+}
+
+fn canonical_icon(icon: &str) -> Option<&'static str> {
+    let trimmed = icon.trim();
+    if ICONS.contains(&trimmed) {
+        return ICONS.iter().copied().find(|i| *i == trimmed);
+    }
+    match trimmed.to_ascii_lowercase().as_str() {
+        "database" | "データベース" => Some("数据库"),
+        "table" | "表" => Some("表格"),
+        "phone" | "スマホ" => Some("手机"),
+        "person" | "人" => Some("人"),
+        "server" | "サーバー" => Some("服务器"),
+        "document" | "文書" => Some("文档"),
+        "cloud" | "クラウド" => Some("云"),
+        "chart" | "グラフ" => Some("图表"),
+        "message" | "メッセージ" => Some("消息"),
+        "todo" | "to-do" => Some("待办"),
+        "done" | "完了" => Some("完成"),
+        _ => None,
+    }
+}
+
+/// Normalize English/Japanese mark and icon words emitted by a model to canonical op tokens
+/// before `parse_ops` validates them.
+fn normalize_reply_aliases(reply: &str) -> String {
+    const MARK_ALIASES: &[(&str, &str)] = &[
+        ("strike through", "划掉"),
+        ("strike out", "划掉"),
+        ("struck out", "划掉"),
+        ("cross out", "划掉"),
+        ("strikeout", "划掉"),
+        ("strike", "划掉"),
+        ("取り消し線", "划掉"),
+        ("打ち消し", "划掉"),
+        ("underlined", "下划线"),
+        ("underline", "下划线"),
+        ("下線", "下划线"),
+        ("highlighted", "高亮"),
+        ("highlight", "高亮"),
+        ("ハイライト", "高亮"),
+        ("circled", "圈出"),
+        ("circle", "圈出"),
+        ("丸", "圈出"),
+        ("囲む", "圈出"),
+        ("starred", "星标"),
+        ("star", "星标"),
+        ("スター", "星标"),
+        ("星", "星标"),
+    ];
+    reply
+        .lines()
+        .map(|line| {
+            let t = line.trim();
+            if let Some(rest) = t.strip_prefix("M ") {
+                if let Some((id, tail)) = rest.split_once(char::is_whitespace) {
+                    let tail_trimmed = tail.trim_start();
+                    let tail_lower = tail_trimmed.to_ascii_lowercase();
+                    for (alias, canon) in MARK_ALIASES {
+                        if tail_lower.starts_with(alias) {
+                            let after = &tail_trimmed[alias.len()..];
+                            if after.is_empty() || after.starts_with(char::is_whitespace) {
+                                return format!("M {id} {canon}{after}");
+                            }
+                        }
+                    }
+                }
+            } else if let Some(rest) = t.strip_prefix("I ") {
+                if let Some((id, icon)) = rest.split_once(char::is_whitespace) {
+                    if let Some(canon) = canonical_icon(icon) {
+                        return format!("I {id} {canon}");
+                    }
+                }
+            }
+            line.to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Keep what the answer does to the circled ids, in the ways a command may.
 fn allowed(ops: Vec<Op>, pointed: &[String]) -> Vec<Op> {
     let circled = |r: &Ref| matches!(r, Ref::Id(id) if pointed.contains(id));
     ops.into_iter()
-        .filter(|op| match op {
-            Op::M(r, mark, _) => circled(r) && MARKS.contains(&mark.as_str()),
-            Op::G(_, refs) => !refs.is_empty() && refs.iter().all(circled),
-            Op::K(r, _) | Op::D(r) | Op::R(r, _) | Op::Spelled(r, _) | Op::A(r, _) => circled(r),
-            Op::I(r, icon) => circled(r) && ICONS.contains(&icon.as_str()),
-            _ => false,
+        .filter_map(|op| match op {
+            Op::M(r, mark, cap) if circled(&r) => canonical_mark(&mark).map(|m| Op::M(r, m.to_string(), cap)),
+            Op::G(name, refs) if !refs.is_empty() && refs.iter().all(circled) => Some(Op::G(name, refs)),
+            Op::K(r, s) if circled(&r) => Some(Op::K(r, s)),
+            Op::D(r) if circled(&r) => Some(Op::D(r)),
+            Op::R(r, s) if circled(&r) => Some(Op::R(r, s)),
+            Op::Spelled(r, s) if circled(&r) => Some(Op::Spelled(r, s)),
+            Op::A(r, s) if circled(&r) => Some(Op::A(r, s)),
+            Op::I(r, icon) if circled(&r) => canonical_icon(&icon).map(|i| Op::I(r, i.to_string())),
+            _ => None,
         })
         .collect()
 }
@@ -573,12 +732,23 @@ fn unquoted(t: &str) -> String {
 /// What a command over a circle, said or typed, is asked with: the circled things' own words and the request, nothing else of
 /// the board and nothing of the meeting ([`ask`]).
 pub fn circled_request(graph: &Graph, text: &str, pointed: &[String]) -> String {
+    let lang = prompt_lang(graph, text, pointed);
     let circled: Vec<String> = pointed
         .iter()
         .filter_map(|id| graph.nodes.iter().find(|n| &n.id == id))
-        .map(|n| format!("{}（{}）", n.id, n.label.chars().take(80).collect::<String>()))
+        .map(|n| {
+            let label: String = n.label.chars().take(80).collect();
+            match lang {
+                PromptLang::En => format!("{} ({label})", n.id),
+                PromptLang::Zh | PromptLang::Ja => format!("{}（{label}）", n.id),
+            }
+        })
         .collect();
-    format!("圈中的：{}\n指令：{text}", circled.join("、"))
+    match lang {
+        PromptLang::Zh => format!("圈中的：{}\n指令：{text}", circled.join("、")),
+        PromptLang::En => format!("Circled: {}\nInstruction: {text}", circled.join(", ")),
+        PromptLang::Ja => format!("囲まれた項目：{}\n指示：{text}", circled.join("、")),
+    }
 }
 
 /// What came of a command over a circle made on the board itself ([`make_circled`]).
@@ -610,10 +780,15 @@ pub fn make_circled(graph: &mut Graph, ops: Vec<Op>, pointed: &[String]) -> Circ
 /// its own, never in the meeting's history, given the command and what is circled alone ([`circled_request`]), no
 /// other part of the board nor how it is linked; held to [`grammar`]. Empty when it heard nothing to do.
 pub fn ask(provider: &Provider, graph: &Graph, text: &str, pointed: &[String]) -> Result<Vec<Op>> {
-    let english = !text.chars().any(sound::is_han);
-    let messages: Vec<Value> = vec![json!({ "role": "system", "content": SYSTEM }), json!({ "role": "user", "content": circled_request(graph, text, pointed) })];
+    let lang = prompt_lang(graph, text, pointed);
+    let english = matches!(lang, PromptLang::En);
+    let messages: Vec<Value> = vec![
+        json!({ "role": "system", "content": system_prompt(lang) }),
+        json!({ "role": "user", "content": circled_request(graph, text, pointed) }),
+    ];
     let reply = provider.call_held(messages, grammar(pointed, english))?;
-    Ok(allowed(parse_ops(strip_thinking(message(&reply)?)), pointed))
+    let normalized = normalize_reply_aliases(strip_thinking(message(&reply)?));
+    Ok(allowed(parse_ops(&normalized), pointed))
 }
 
 /// The words a command wrote on the board, with people written by name as a turn's are (`alcyo_board::names`):
@@ -1034,5 +1209,52 @@ mod tests {
         assert_eq!(ops, vec![Op::K(id(), "周敏来跟进".into()), Op::R(id(), "周敏的模块".into()), Op::M(id(), "高亮".into(), None)]);
         // Words with nobody in them are left as they were said.
         assert_eq!(named(vec![Op::K(id(), "两点前提交".into())], "备注两点前提交", &people, &recent), vec![Op::K(id(), "两点前提交".into())]);
+    }
+
+    #[test]
+    fn english_and_japanese_lasso_commands_and_prompts_follow_meeting_language() {
+        // Local verb matching for English phrases from #438.
+        assert_eq!(heard("cross this out"), Some(Verb::Mark("划掉")));
+        assert_eq!(heard("cross them out"), Some(Verb::Mark("划掉")));
+        assert_eq!(heard("star these"), Some(Verb::Mark("星标")));
+        assert_eq!(heard("strike through this"), Some(Verb::Mark("划掉")));
+
+        // English board & English command -> English prompt + alias normalization.
+        let mut en_board = Graph::default();
+        en_board.apply(&parse_ops("T 「Release」\nL 「Release」 「Beta cut」\nL 「Release」 「Docs」"));
+        let pointed = vec!["n2".to_string(), "n3".to_string()];
+        assert_eq!(prompt_lang(&en_board, "star these", &pointed), PromptLang::En);
+        assert!(system_prompt(PromptLang::En).contains("Circled") || system_prompt(PromptLang::En).contains("circled"));
+        let req_en = circled_request(&en_board, "cross this out", &pointed);
+        assert!(req_en.starts_with("Circled: n2 (Beta cut), n3 (Docs)\nInstruction: cross this out"), "{req_en}");
+
+        let seen = Arc::new(Mutex::new(String::new()));
+        let capture = seen.clone();
+        let en_provider = Provider::Scripted(Arc::new(move |said: &str| {
+            *capture.lock().unwrap() = said.to_string();
+            Ok("M n2 star\nM n3 strike out\nI n2 database".into())
+        }));
+        let ops = ask(&en_provider, &en_board, "star beta and cross out docs", &pointed).unwrap();
+        assert_eq!(
+            ops,
+            vec![
+                Op::M(Ref::Id("n2".into()), "星标".into(), None),
+                Op::M(Ref::Id("n3".into()), "划掉".into(), None),
+                Op::I(Ref::Id("n2".into()), "数据库".into()),
+            ]
+        );
+        assert!(seen.lock().unwrap().contains("Circled: n2 (Beta cut)"));
+
+        // Japanese board & Japanese command -> Japanese prompt.
+        let mut ja_board = Graph::default();
+        ja_board.apply(&parse_ops("T 「計画」\nL 「計画」 「設計レビュー」"));
+        let ja_pointed = vec!["n2".to_string()];
+        assert_eq!(prompt_lang(&ja_board, "これにスターを付けて", &ja_pointed), PromptLang::Ja);
+        assert!(system_prompt(PromptLang::Ja).contains("囲まれた項目"));
+        let req_ja = circled_request(&ja_board, "これにスターを付けて", &ja_pointed);
+        assert!(req_ja.starts_with("囲まれた項目：n2（設計レビュー）\n指示：これにスターを付けて"), "{req_ja}");
+        let ja_provider = Provider::Scripted(Arc::new(|_: &str| Ok("M n2 スター".into())));
+        let ja_ops = ask(&ja_provider, &ja_board, "これにスターを付けて", &ja_pointed).unwrap();
+        assert_eq!(ja_ops, vec![Op::M(Ref::Id("n2".into()), "星标".into(), None)]);
     }
 }

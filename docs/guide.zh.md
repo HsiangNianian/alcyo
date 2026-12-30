@@ -20,8 +20,14 @@
 从 [Releases](https://github.com/HsiangNianian/alcyo/releases/latest) 下载对应系统的安装包：`…-macos.dmg`（或 `.zip`）、`…-linux.tar.gz` 或 `…-windows.zip`。目前提供 macOS（Apple Silicon 和 Intel）、x64 的 Linux 和 x64 的 Windows 安装包。iPad 版（iPadOS 17 或更新）正在 TestFlight 测试。语音在 iPad 本机识别；内存 8 GB 的 iPad 在 iPadOS 留出足够内存时能在本机运行板书模型，其他 iPad 使用你设置的远程模型。
 
 - **macOS：** 打开 `.dmg`，把 Alcyo 拖进“应用程序”即可；应用已签名并经过 Apple 公证，像其他应用一样直接打开。每个安装包也有内容相同的 `.zip`。
-- **Linux：** 解压后运行 `./install.sh`。它装到 `~/.local`，不需要 root。加 `--uninstall` 运行可以卸载，数据会保留。之后的新版可以在应用里安装，见下文。
+- **Linux：** 解压后运行 `./install.sh`。它装到 `~/.local`，不需要 root。加 `--uninstall` 运行可以卸载（交互时会询问是否一并清除下载的模型和缓存，会议记录默认保留）；加 `--purge` 可非交互地一并删除应用和全部数据、模型与缓存。之后的新版可以在应用里安装，见下文。
 - **Windows：** 解压后运行 `bin\alcyo.exe`；没有安装程序，暂时也不会自动更新。
+
+**卸载与清理数据。** 各个平台都可以先在应用内打开 **设置 › 存储**，按项清理模型、编译缓存或全部本地数据（全部清除时也会一并移除钥匙串中的密钥）。如需手动删除，数据与缓存目录为：
+
+- **macOS：** `~/Library/Application Support/app.alcyo.board/` 和 `~/Library/Caches/app.alcyo.board/`
+- **Windows：** `%APPDATA%\app.alcyo.board\`
+- **Linux：** `~/.local/share/app.alcyo.board/`、`~/.config/app.alcyo.board/` 和 `~/.cache/app.alcyo.board/`
 
 Linux 安装版启动后不久会检查新版本。有新版时会出现 **更新到 版本号**。点它后在后台下载安装，正在开的会不受影响。装好后点 **重启完成更新**，重启后就是新版。
 

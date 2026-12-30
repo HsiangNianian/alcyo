@@ -2,7 +2,8 @@
 # Install Alcyo from this package, or remove it again.
 #
 #   ./install.sh                  # into ~/.local, no root needed
-#   ./install.sh --uninstall      # removes the app; your meetings and models stay
+#   ./install.sh --uninstall      # removes the app; asks whether to remove models and caches
+#   ./install.sh --purge          # removes the app and all data, models, and caches
 #   sudo PREFIX=/usr/local ./install.sh
 set -eu
 
@@ -36,10 +37,36 @@ refresh() {
     fi
 }
 
-if [ "${1:-}" = "--uninstall" ]; then
+DATA_DIR="${ALCYO_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/app.alcyo.board}"
+CONFIG_DIR="${ALCYO_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/app.alcyo.board}"
+CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/app.alcyo.board"
+
+remove_app() {
     rm -f "$BINDIR/alcyo" "$APPDIR/app.alcyo.board.desktop" "$ICONDIR/app.alcyo.board.png"
     rm -rf "$LIBDIR" "$LICENSEDIR"
     refresh
+}
+
+if [ "${1:-}" = "--purge" ] || { [ "${1:-}" = "--uninstall" ] && [ "${2:-}" = "--purge" ]; }; then
+    remove_app
+    rm -rf "$DATA_DIR" "$CONFIG_DIR" "$CACHE_DIR"
+    echo "Removed Alcyo from $PREFIX and purged all Alcyo data, models, and caches."
+    exit 0
+fi
+
+if [ "${1:-}" = "--uninstall" ]; then
+    remove_app
+    if [ -t 0 ] || [ "${ALCYO_UNINSTALL_PROMPT:-}" = "1" ]; then
+        printf "Also remove downloaded models and caches? Your meetings will be kept. [y/N] "
+        IFS= read -r answer || answer=""
+        case $answer in
+            y|Y|yes|YES)
+                rm -rf "$DATA_DIR/models" "$DATA_DIR/shader-cache" "$DATA_DIR/search" "$DATA_DIR/logs" "$CACHE_DIR"
+                echo "Removed Alcyo from $PREFIX, along with downloaded models and caches. Your meetings were kept."
+                exit 0
+                ;;
+        esac
+    fi
     echo "Removed Alcyo from $PREFIX. Your meetings and models were kept."
     exit 0
 fi

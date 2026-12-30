@@ -18,7 +18,7 @@
 
 ## Privacy
 
-Local-first: no account, no bot in your call, and audio is recognised on your device and stays there. A remote model is optional; if you set one up, it gets text only (lines, speaker names, board text), never audio. See [models and privacy](docs/models-and-privacy.md).
+Local-first: no account, no bot in your call, and audio is recognised on your device and stays there. A remote model is optional; if you set one up, it gets text only (lines, speaker names, board text), never audio. See [models and privacy](docs/models-and-privacy.md). To uninstall or clear local models and data, use **Settings › Storage** or see [uninstall & storage cleanup](docs/guide.md#install).
 
 ## Languages
 
