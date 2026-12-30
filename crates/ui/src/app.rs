@@ -845,6 +845,8 @@ struct TouchPan {
     from: Point<Pixels>,
     view: View,
     pane: crate::reader::SplitPane,
+    at_left_edge: bool,
+    at_right_edge: bool,
     /// Recent positions and when, for the speed it is let go at.
     trail: VecDeque<(Instant, Point<Pixels>)>,
     /// It went further than a tap's slop: it is a pan, not a tap.
@@ -1009,6 +1011,16 @@ struct Ink {
     studio_prev: Option<(usize, Arc<RenderImage>, f32, f32)>,
     /// Adjacent next page preview cached for Paper Studio continuous vertical stack.
     studio_next: Option<(usize, Arc<RenderImage>, f32, f32)>,
+    /// Live horizontal finger-drag offset (screen pixels) during Paper Studio swipe page turning.
+    page_swipe_dx: f32,
+    /// Cubic ease-out horizontal settle animation (`start_offset_px`, `started_at`).
+    page_slide_anim: Option<(f32, Instant)>,
+    /// Cubic ease-out vertical settle animation (`start_offset_px`, `started_at`) for overscroll flips.
+    page_slide_y_anim: Option<(f32, Instant)>,
+    /// Outgoing page kept visible at `dir` (`-1` left / `+1` right) during a horizontal slide transition.
+    page_outgoing: Option<(i32, Arc<RenderImage>, f32, f32)>,
+    /// Outgoing page kept visible at `dir` (`-1` above / `+1` below) during a vertical overscroll transition.
+    page_outgoing_y: Option<(i32, Arc<RenderImage>, f32, f32)>,
     /// Horizontal offset of the companion page in `DualPage` mode (`primary_w + DUAL_GUTTER`).
     reader_dual_offset: Option<f32>,
     /// Active document search highlight rectangles for the primary page (`(is_active, [x, y, w, h])`).
@@ -1848,6 +1860,44 @@ impl Ink {
     }
 
     /// Split pane geometry when independent infinite workspace mode is active beside an imported page.
+    fn current_slide_stride(&self) -> f32 {
+        let viewport_w = self.pdf_viewport_size().0;
+        let k = self.shown().k;
+        let sheet_w = self.studio_sheet().map_or(0.0, |s| s.width() * k);
+        crate::reader::page_slide_stride(sheet_w, viewport_w)
+    }
+
+    fn active_slide_offset(&mut self) -> (f32, f32, bool) {
+        let mut animating = false;
+        let mut dx = self.page_swipe_dx;
+        if let Some((start, at)) = self.page_slide_anim {
+            match crate::reader::page_slide_remaining(start, at.elapsed().as_secs_f32(), crate::reader::PAGE_SLIDE_DURATION_S) {
+                Some(rem) => {
+                    dx += rem;
+                    animating = true;
+                }
+                None => {
+                    self.page_slide_anim = None;
+                    self.page_outgoing = None;
+                }
+            }
+        }
+        let mut dy = 0.0;
+        if let Some((start, at)) = self.page_slide_y_anim {
+            match crate::reader::page_slide_remaining(start, at.elapsed().as_secs_f32(), crate::reader::PAGE_SLIDE_DURATION_S) {
+                Some(rem) => {
+                    dy += rem;
+                    animating = true;
+                }
+                None => {
+                    self.page_slide_y_anim = None;
+                    self.page_outgoing_y = None;
+                }
+            }
+        }
+        (dx, dy, animating)
+    }
+
     fn split_layout(&self) -> Option<crate::reader::SplitLayout> {
         if !self.split_workspace || self.page.is_none() || self.graph.as_ref().is_none_or(|g| g.underlay().is_none()) {
             return None;
@@ -2344,6 +2394,11 @@ impl Ink {
         self.scribble = None;
         self.element_drag = None;
         self.splitter_drag = false;
+        self.page_swipe_dx = 0.0;
+        self.page_slide_anim = None;
+        self.page_slide_y_anim = None;
+        self.page_outgoing = None;
+        self.page_outgoing_y = None;
         self.fling = None;
         self.ws_fling = None;
         self.touch_pan = None;
@@ -8577,7 +8632,7 @@ impl Workbench {
         self.reader_apply_fit_edge(crate::reader::PageEdge::Top);
     }
 
-    /// Flip to the adjacent document page after deliberate vertical overscroll, landing at the bottom edge when going back.
+    /// Flip to the adjacent document page after deliberate vertical overscroll, gliding smoothly into place.
     fn reader_flip_by_overscroll(&mut self, dir: i32, cx: &mut Context<Self>) -> bool {
         let Some((_, _, pages, pos)) = self.reader_doc_context() else { return false };
         let target = if dir > 0 {
@@ -8588,16 +8643,31 @@ impl Workbench {
             None
         };
         let Some(nb) = target else { return false };
+        let (old_page, stride_y) = {
+            let b = self.ink.borrow();
+            let k = b.shown().k;
+            let vh = b.pdf_viewport_size().1.max(200.0);
+            let sh = b.studio_sheet().map_or(vh, |s| (s.height() + crate::reader::STUDIO_PAGE_GAP) * k);
+            (b.page.clone(), sh.min(vh * 0.85))
+        };
         self.reader_jump_to(nb, None, false, cx);
         if dir < 0 {
             self.reader_apply_fit_edge(crate::reader::PageEdge::Bottom);
-            cx.notify();
         }
+        {
+            let mut b = self.ink.borrow_mut();
+            b.page_swipe_dx = 0.0;
+            b.page_slide_anim = None;
+            b.page_outgoing = None;
+            b.page_slide_y_anim = Some(((dir as f32) * stride_y, Instant::now()));
+            b.page_outgoing_y = old_page.map(|(img, w, h)| (-dir, img, w, h));
+        }
+        cx.notify();
         true
     }
 
-    /// Flip to the adjacent document page via horizontal finger swipe, landing cleanly at the top edge.
-    fn reader_flip_by_swipe(&mut self, dir: i32, cx: &mut Context<Self>) -> bool {
+    /// Flip to the adjacent document page via horizontal swipe or prev/next buttons, gliding from `start_offset`.
+    fn reader_flip_by_swipe_from(&mut self, dir: i32, start_offset: f32, cx: &mut Context<Self>) -> bool {
         let Some((_, _, pages, pos)) = self.reader_doc_context() else { return false };
         let target = if dir > 0 {
             pages.get(pos + 1).copied()
@@ -8607,8 +8677,24 @@ impl Workbench {
             None
         };
         let Some(nb) = target else { return false };
+        let old_page = self.ink.borrow().page.clone();
         self.reader_jump_to(nb, None, false, cx);
+        {
+            let mut b = self.ink.borrow_mut();
+            b.page_swipe_dx = 0.0;
+            b.page_slide_y_anim = None;
+            b.page_outgoing_y = None;
+            b.page_slide_anim = Some((start_offset, Instant::now()));
+            b.page_outgoing = old_page.map(|(img, w, h)| (-dir, img, w, h));
+        }
+        cx.notify();
         true
+    }
+
+    /// Flip to the adjacent document page with a full smooth horizontal slide.
+    fn reader_flip_by_swipe(&mut self, dir: i32, cx: &mut Context<Self>) -> bool {
+        let stride = self.ink.borrow().current_slide_stride();
+        self.reader_flip_by_swipe_from(dir, (dir as f32) * stride, cx)
     }
 
     /// Cycle Paper Studio page tint and persist it across launches.
@@ -16431,9 +16517,42 @@ impl Workbench {
                                             return;
                                         }
                                     }
-                                    // 5. Nothing to draw or drag: pan the active pane freely.
+                                    // 5. Nothing to draw or drag: pan the active pane freely (probing horizontal edges for smooth page swipe).
                                     let view = if pane == crate::reader::SplitPane::Workspace && b.split_layout().is_some() { b.ws_shown() } else { b.shown() };
-                                    b.touch_pan = Some(TouchPan { from: e.start_position, view, pane, trail: VecDeque::from([(Instant::now(), e.position)]), moved: false });
+                                    let (at_left_edge, at_right_edge) = if pane == crate::reader::SplitPane::Pdf {
+                                        b.page_swipe_dx = 0.0;
+                                        b.page_slide_anim = None;
+                                        b.page_outgoing = None;
+                                        b.studio_sheet().map_or((false, false), |sheet| {
+                                            let size = b.pdf_viewport_size();
+                                            let probe_left = crate::reader::clamp_fixed_view(
+                                                crate::reader::ReaderView { k: view.k, x: view.x - 10_000.0, y: view.y },
+                                                size,
+                                                b.insets,
+                                                b.clear_of,
+                                                &sheet,
+                                            );
+                                            let probe_right = crate::reader::clamp_fixed_view(
+                                                crate::reader::ReaderView { k: view.k, x: view.x + 10_000.0, y: view.y },
+                                                size,
+                                                b.insets,
+                                                b.clear_of,
+                                                &sheet,
+                                            );
+                                            ((view.x - probe_left.x) * view.k <= 16.0, (probe_right.x - view.x) * view.k <= 16.0)
+                                        })
+                                    } else {
+                                        (false, false)
+                                    };
+                                    b.touch_pan = Some(TouchPan {
+                                        from: e.start_position,
+                                        view,
+                                        pane,
+                                        at_left_edge,
+                                        at_right_edge,
+                                        trail: VecDeque::from([(Instant::now(), e.position)]),
+                                        moved: false,
+                                    });
                                     window.prevent_default();
                                 }
                                 gpui_kit::TouchPhase::Moved => {
@@ -16478,10 +16597,34 @@ impl Workbench {
                                         while pan.trail.len() > 2 && pan.trail.front().is_some_and(|(t, _)| t.elapsed() > Duration::from_millis(100)) {
                                             pan.trail.pop_front();
                                         }
-                                        let (moved, from, pane) = (pan.moved, pan.view, pan.pane);
+                                        let (moved, from, pane, at_left_edge, at_right_edge) = (pan.moved, pan.view, pan.pane, pan.at_left_edge, pan.at_right_edge);
                                         if moved {
                                             if pane == crate::reader::SplitPane::Workspace && b.split_layout().is_some() {
                                                 b.ws_pan_from(from, d);
+                                            } else if b.studio_sheet().is_some() {
+                                                let has_prev = b.studio_prev.is_some();
+                                                let has_next = b.studio_next.is_some();
+                                                let swipe = crate::reader::page_swipe_offset(
+                                                    f32::from(d.x),
+                                                    f32::from(d.y),
+                                                    at_left_edge,
+                                                    at_right_edge,
+                                                    has_prev,
+                                                    has_next,
+                                                );
+                                                if swipe != 0.0 || b.page_swipe_dx != 0.0 {
+                                                    b.page_swipe_dx = swipe;
+                                                } else {
+                                                    let overscroll = b.pan_from(from, d);
+                                                    if overscroll != 0.0 {
+                                                        drop(b);
+                                                        let _ = touch_this.update(cx, |this, cx| {
+                                                            if let Some(dir) = this.reader.overscroll.push(overscroll, Instant::now()) {
+                                                                this.reader_flip_by_overscroll(dir, cx);
+                                                            }
+                                                        });
+                                                    }
+                                                }
                                             } else {
                                                 let overscroll = b.pan_from(from, d);
                                                 if overscroll != 0.0 {
@@ -16551,29 +16694,36 @@ impl Workbench {
                                                 window.refresh();
                                                 return;
                                             }
+                                            let swipe_state = {
+                                                let b = touch_ink.borrow();
+                                                (b.page_swipe_dx, b.pdf_viewport_size().0, b.current_slide_stride(), b.studio_prev.is_some(), b.studio_next.is_some())
+                                            };
+                                            if swipe_state.0.abs() > 0.5 {
+                                                let (swipe_dx, viewport_w, stride, has_prev, has_next) = swipe_state;
+                                                if let Some(dir) = crate::reader::page_swipe_commit(swipe_dx, vx, viewport_w, has_prev, has_next) {
+                                                    {
+                                                        let mut b = touch_ink.borrow_mut();
+                                                        b.page_swipe_dx = 0.0;
+                                                        b.fling = None;
+                                                    }
+                                                    let start_offset = (dir as f32) * stride + swipe_dx;
+                                                    let _ = touch_this.update(cx, |this, cx| this.reader_flip_by_swipe_from(dir, start_offset, cx));
+                                                } else {
+                                                    let mut b = touch_ink.borrow_mut();
+                                                    b.page_swipe_dx = 0.0;
+                                                    b.page_slide_anim = Some((swipe_dx, Instant::now()));
+                                                    b.page_outgoing = None;
+                                                    b.fling = None;
+                                                }
+                                                window.refresh();
+                                                return;
+                                            }
                                             let swipe_dir = {
                                                 let b = touch_ink.borrow();
-                                                b.studio_sheet().and_then(|sheet| {
-                                                    let size = b.pdf_viewport_size();
-                                                    let probe_left = crate::reader::clamp_fixed_view(
-                                                        crate::reader::ReaderView { k: pan.view.k, x: pan.view.x - 10_000.0, y: pan.view.y },
-                                                        size,
-                                                        b.insets,
-                                                        b.clear_of,
-                                                        &sheet,
-                                                    );
-                                                    let probe_right = crate::reader::clamp_fixed_view(
-                                                        crate::reader::ReaderView { k: pan.view.k, x: pan.view.x + 10_000.0, y: pan.view.y },
-                                                        size,
-                                                        b.insets,
-                                                        b.clear_of,
-                                                        &sheet,
-                                                    );
-                                                    let at_left_edge = (pan.view.x - probe_left.x) * pan.view.k <= 16.0;
-                                                    let at_right_edge = (probe_right.x - pan.view.x) * pan.view.k <= 16.0;
+                                                b.studio_sheet().and_then(|_| {
                                                     let dx = f32::from(e.position.x - pan.from.x);
                                                     let dy = f32::from(e.position.y - pan.from.y);
-                                                    crate::reader::swipe_page_dir(dx, dy, vx, vy, at_left_edge, at_right_edge)
+                                                    crate::reader::swipe_page_dir(dx, dy, vx, vy, pan.at_left_edge, pan.at_right_edge)
                                                 })
                                             };
                                             if let Some(dir) = swipe_dir {
@@ -16619,6 +16769,9 @@ impl Workbench {
                                 gpui_kit::TouchPhase::Cancelled => {
                                     let mut b = touch_ink.borrow_mut();
                                     b.touch_pan = None;
+                                    b.page_swipe_dx = 0.0;
+                                    b.page_slide_anim = None;
+                                    b.page_outgoing = None;
                                     b.margin_drag = None;
                                     b.splitter_drag = false;
                                     b.element_drag = None;
@@ -16662,9 +16815,15 @@ impl Workbench {
                         if b.gliding() {
                             window.request_animation_frame();
                         }
+                        let (slide_dx, slide_dy, slide_moving) = b.active_slide_offset();
+                        if slide_moving {
+                            window.request_animation_frame();
+                        }
                         let v = b.shown();
                         let view = b.visible();
                         let origin = bounds.origin + point(px(-v.x * v.k), px(-v.y * v.k));
+                        let pdf_origin = origin + point(px(slide_dx), px(slide_dy));
+                        let slide_stride = b.current_slide_stride();
                         for image in std::mem::take(&mut b.retired) {
                             let _ = window.drop_image(image);
                         }
@@ -16717,9 +16876,35 @@ impl Workbench {
                                     let mut peek_veil: Hsla = rgb(if dark { 0x000000 } else { 0x0f172a }).into();
                                     peek_veil.a = if dark { 0.18 } else { 0.04 };
                                     if let Some(sheet) = studio {
-                                        if let Some((_, image, pw, ph)) = state.studio_prev.clone() {
+                                        let paint_slide_card = |window: &mut Window, img: Arc<RenderImage>, cw: f32, ch: f32, ox_px: f32, oy_px: f32| {
+                                            let area = Bounds::new(pdf_origin + point(px(ox_px), px(oy_px)), size(px(cw * v.k), px(ch * v.k)));
+                                            window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
+                                            window.paint_quad(gpui_kit::fill(area, rgb(0xffffff)));
+                                            let _ = window.paint_image(area, area, gpui_kit::Corners::default(), img, 0, false);
+                                            if let Some(tint) = paper_tint { window.paint_quad(gpui_kit::fill(area, tint)); }
+                                            window.paint_quad(gpui_kit::outline(area, page_border, gpui_kit::BorderStyle::Solid));
+                                        };
+                                        if slide_dx.abs() > 0.5 {
+                                            let left_card = state.page_outgoing.as_ref().filter(|(d, ..)| *d < 0).map(|(_, i, w, h)| (i.clone(), *w, *h))
+                                                .or_else(|| state.studio_prev.as_ref().map(|(_, i, w, h)| (i.clone(), *w, *h)));
+                                            let right_card = state.page_outgoing.as_ref().filter(|(d, ..)| *d > 0).map(|(_, i, w, h)| (i.clone(), *w, *h))
+                                                .or_else(|| state.studio_next.as_ref().map(|(_, i, w, h)| (i.clone(), *w, *h)));
+                                            if let Some((img, lw, lh)) = left_card.filter(|_| slide_dx > 0.0 || state.page_outgoing.as_ref().is_some_and(|(d, ..)| *d < 0)) {
+                                                paint_slide_card(window, img, lw, lh, -slide_stride, 0.0);
+                                            }
+                                            if let Some((img, rw, rh)) = right_card.filter(|_| slide_dx < 0.0 || state.page_outgoing.as_ref().is_some_and(|(d, ..)| *d > 0)) {
+                                                paint_slide_card(window, img, rw, rh, slide_stride, 0.0);
+                                            }
+                                        }
+                                        if slide_dy.abs() > 0.5 {
+                                            if let Some((dir, img, ow, oh)) = state.page_outgoing_y.clone() {
+                                                let oy_px = if dir < 0 { -(oh + crate::reader::STUDIO_PAGE_GAP) * v.k } else { (sheet.height() + crate::reader::STUDIO_PAGE_GAP) * v.k };
+                                                paint_slide_card(window, img, ow, oh, 0.0, oy_px);
+                                            }
+                                        }
+                                        if let Some((_, image, pw, ph)) = state.studio_prev.clone().filter(|_| slide_dy.abs() <= 0.5) {
                                             let py = -(ph + crate::reader::STUDIO_PAGE_GAP) * v.k;
-                                            let area = Bounds::new(origin + point(px(0.), px(py)), size(px(pw * v.k), px(ph * v.k)));
+                                            let area = Bounds::new(pdf_origin + point(px(0.), px(py)), size(px(pw * v.k), px(ph * v.k)));
                                             window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
                                             window.paint_quad(gpui_kit::fill(area, rgb(0xffffff)));
                                             let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
@@ -16728,28 +16913,30 @@ impl Workbench {
                                             window.paint_quad(gpui_kit::outline(area, page_border, gpui_kit::BorderStyle::Solid));
                                         }
                                         if let Some((image, w, h)) = state.page.clone() {
-                                            let area = Bounds::new(origin, size(px(w * v.k), px(h * v.k)));
+                                            let area = Bounds::new(pdf_origin, size(px(w * v.k), px(h * v.k)));
                                             window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
                                             window.paint_quad(gpui_kit::fill(area, rgb(0xffffff)));
                                             let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
                                             if let Some(tint) = paper_tint { window.paint_quad(gpui_kit::fill(area, tint)); }
                                             window.paint_quad(gpui_kit::outline(area, page_border, gpui_kit::BorderStyle::Solid));
                                             let ink_mask = area.intersect(&pdf_bounds);
-                                            window.with_content_mask(Some(gpui_kit::ContentMask { bounds: ink_mask }), |window| {
-                                                tier.under.paint(window, origin, v.k, Some(ink_mask));
-                                                tier.layer.paint(window, origin, v.k, Some(ink_mask));
-                                            });
+                                            if slide_dx.abs() <= 0.5 && slide_dy.abs() <= 0.5 {
+                                                window.with_content_mask(Some(gpui_kit::ContentMask { bounds: ink_mask }), |window| {
+                                                    tier.under.paint(window, pdf_origin, v.k, Some(ink_mask));
+                                                    tier.layer.paint(window, pdf_origin, v.k, Some(ink_mask));
+                                                });
+                                            }
                                         }
                                         if let (Some((_, image, nw, nh)), Some(dx)) = (state.page_next.clone(), state.reader_dual_offset) {
-                                            let area = Bounds::new(origin + point(px(dx * v.k), px(0.)), size(px(nw * v.k), px(nh * v.k)));
+                                            let area = Bounds::new(pdf_origin + point(px(dx * v.k), px(0.)), size(px(nw * v.k), px(nh * v.k)));
                                             window.paint_quad(gpui_kit::fill(area, rgb(0xffffff)));
                                             let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
                                             if let Some(tint) = paper_tint { window.paint_quad(gpui_kit::fill(area, tint)); }
                                             window.paint_quad(gpui_kit::outline(area, page_border, gpui_kit::BorderStyle::Solid));
                                         }
-                                        if let Some((_, image, nw, nh)) = state.studio_next.clone() {
+                                        if let Some((_, image, nw, nh)) = state.studio_next.clone().filter(|_| slide_dy.abs() <= 0.5) {
                                             let ny = (sheet.height() + crate::reader::STUDIO_PAGE_GAP) * v.k;
-                                            let area = Bounds::new(origin + point(px(0.), px(ny)), size(px(nw * v.k), px(nh * v.k)));
+                                            let area = Bounds::new(pdf_origin + point(px(0.), px(ny)), size(px(nw * v.k), px(nh * v.k)));
                                             window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
                                             window.paint_quad(gpui_kit::fill(area, rgb(0xffffff)));
                                             let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
@@ -17020,10 +17207,38 @@ impl Workbench {
                                 }
                                 let mut peek_veil: gpui_kit::Hsla = rgb(if dark { 0x000000 } else { 0x0f172a }).into();
                                 peek_veil.a = if dark { 0.18 } else { 0.04 };
-                                // Peeking previous page above active sheet.
-                                if let Some((_, image, pw, ph)) = state.studio_prev.clone() {
+                                // Peeking previous / sliding neighbor pages in Reading mode.
+                                let paint_slide_card = |window: &mut Window, img: Arc<RenderImage>, cw: f32, ch: f32, ox_px: f32, oy_px: f32| {
+                                    let area = Bounds::new(pdf_origin + point(px(ox_px), px(oy_px)), size(px(cw * v.k), px(ch * v.k)));
+                                    window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
+                                    window.paint_quad(gpui_kit::fill(area, rgb(0xffffff)));
+                                    let _ = window.paint_image(area, area, gpui_kit::Corners::default(), img, 0, false);
+                                    if let Some(tint) = paper_tint {
+                                        window.paint_quad(gpui_kit::fill(area, tint));
+                                    }
+                                    window.paint_quad(gpui_kit::outline(area, page_border, gpui_kit::BorderStyle::Solid));
+                                };
+                                if slide_dx.abs() > 0.5 {
+                                    let left_card = state.page_outgoing.as_ref().filter(|(d, ..)| *d < 0).map(|(_, i, w, h)| (i.clone(), *w, *h))
+                                        .or_else(|| state.studio_prev.as_ref().map(|(_, i, w, h)| (i.clone(), *w, *h)));
+                                    let right_card = state.page_outgoing.as_ref().filter(|(d, ..)| *d > 0).map(|(_, i, w, h)| (i.clone(), *w, *h))
+                                        .or_else(|| state.studio_next.as_ref().map(|(_, i, w, h)| (i.clone(), *w, *h)));
+                                    if let Some((img, lw, lh)) = left_card.filter(|_| slide_dx > 0.0 || state.page_outgoing.as_ref().is_some_and(|(d, ..)| *d < 0)) {
+                                        paint_slide_card(window, img, lw, lh, -slide_stride, 0.0);
+                                    }
+                                    if let Some((img, rw, rh)) = right_card.filter(|_| slide_dx < 0.0 || state.page_outgoing.as_ref().is_some_and(|(d, ..)| *d > 0)) {
+                                        paint_slide_card(window, img, rw, rh, slide_stride, 0.0);
+                                    }
+                                }
+                                if slide_dy.abs() > 0.5 {
+                                    if let Some((dir, img, ow, oh)) = state.page_outgoing_y.clone() {
+                                        let oy_px = if dir < 0 { -(oh + crate::reader::STUDIO_PAGE_GAP) * v.k } else { (sheet.height() + crate::reader::STUDIO_PAGE_GAP) * v.k };
+                                        paint_slide_card(window, img, ow, oh, 0.0, oy_px);
+                                    }
+                                }
+                                if let Some((_, image, pw, ph)) = state.studio_prev.clone().filter(|_| slide_dy.abs() <= 0.5) {
                                     let py = -(ph + crate::reader::STUDIO_PAGE_GAP) * v.k;
-                                    let area = Bounds::new(origin + point(px(0.), px(py)), size(px(pw * v.k), px(ph * v.k)));
+                                    let area = Bounds::new(pdf_origin + point(px(0.), px(py)), size(px(pw * v.k), px(ph * v.k)));
                                     window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
                                     window.paint_quad(gpui_kit::fill(area, rgb(0xffffff)));
                                     let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
@@ -17035,7 +17250,8 @@ impl Workbench {
                                 }
                                 // PDF page(s) themselves on crisp white paper.
                                 if let Some((image, w, h)) = state.page.clone() {
-                                    let area = Bounds::new(origin, size(px(w * v.k), px(h * v.k)));
+                                    let area = Bounds::new(pdf_origin, size(px(w * v.k), px(h * v.k)));
+                                    window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
                                     window.paint_quad(gpui_kit::fill(area, rgb(0xffffff)));
                                     let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
                                     if let Some(tint) = paper_tint {
@@ -17044,7 +17260,7 @@ impl Workbench {
                                     window.paint_quad(gpui_kit::outline(area, page_border, gpui_kit::BorderStyle::Solid));
                                 }
                                 if let (Some((_, image, nw, nh)), Some(dx)) = (state.page_next.clone(), state.reader_dual_offset) {
-                                    let next_origin = origin + point(px(dx * v.k), px(0.));
+                                    let next_origin = pdf_origin + point(px(dx * v.k), px(0.));
                                     let area = Bounds::new(next_origin, size(px(nw * v.k), px(nh * v.k)));
                                     window.paint_quad(gpui_kit::fill(area, rgb(0xffffff)));
                                     let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
@@ -17054,9 +17270,9 @@ impl Workbench {
                                     window.paint_quad(gpui_kit::outline(area, page_border, gpui_kit::BorderStyle::Solid));
                                 }
                                 // Peeking next page below active sheet.
-                                if let Some((_, image, nw, nh)) = state.studio_next.clone() {
+                                if let Some((_, image, nw, nh)) = state.studio_next.clone().filter(|_| slide_dy.abs() <= 0.5) {
                                     let ny = (sheet.height() + crate::reader::STUDIO_PAGE_GAP) * v.k;
-                                    let area = Bounds::new(origin + point(px(0.), px(ny)), size(px(nw * v.k), px(nh * v.k)));
+                                    let area = Bounds::new(pdf_origin + point(px(0.), px(ny)), size(px(nw * v.k), px(nh * v.k)));
                                     window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
                                     window.paint_quad(gpui_kit::fill(area, rgb(0xffffff)));
                                     let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
@@ -21164,6 +21380,11 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 page_next: None,
                 studio_prev: None,
                 studio_next: None,
+                page_swipe_dx: 0.0,
+                page_slide_anim: None,
+                page_slide_y_anim: None,
+                page_outgoing: None,
+                page_outgoing_y: None,
                 reader_dual_offset: None,
                 reader_highlights: vec![],
                 reader_highlights_next: vec![],

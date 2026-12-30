@@ -2076,3 +2076,4 @@ about-model-license-link = Лицензия модели и коммерческ
 reader-fig = Рис.
 reader-tab = Табл.
 reader-eq = Ур.
+ipad-present = Презентация

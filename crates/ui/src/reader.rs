@@ -493,6 +493,53 @@ pub fn smart_clip_drop(pdf_w: f64, crop_y0: f64, card_w: f64, card_h: f64, occup
     [x, y]
 }
 
+/// Duration in seconds for a smooth page-slide settle animation.
+pub const PAGE_SLIDE_DURATION_S: f32 = 0.26;
+/// Horizontal screen-space gap separating adjacent sliding pages.
+pub const PAGE_SLIDE_GAP_PX: f32 = 28.0;
+
+/// Center-to-center horizontal slide distance between adjacent pages in screen pixels.
+pub fn page_slide_stride(sheet_screen_w: f32, viewport_w: f32) -> f32 {
+    sheet_screen_w.max(viewport_w * 0.92).max(160.0) + PAGE_SLIDE_GAP_PX
+}
+
+/// Compute live horizontal page-follow offset while dragging with a finger at a clamped horizontal edge.
+/// Returns `0.0` for vertical scrolls, diagonal gestures, or drags away from a non-edge position.
+pub fn page_swipe_offset(dx: f32, dy: f32, at_left_edge: bool, at_right_edge: bool, has_prev: bool, has_next: bool) -> f32 {
+    if dx.abs() <= 8.0 || dx.abs() <= dy.abs() * 1.15 {
+        return 0.0;
+    }
+    if dx > 0.0 && at_left_edge {
+        return if has_prev { dx } else { dx * 0.25 };
+    }
+    if dx < 0.0 && at_right_edge {
+        return if has_next { dx } else { dx * 0.25 };
+    }
+    0.0
+}
+
+/// Decide on touch release whether a live horizontal swipe commits to a page turn or springs back.
+pub fn page_swipe_commit(offset_x: f32, vx: f32, viewport_w: f32, has_prev: bool, has_next: bool) -> Option<i32> {
+    let thresh = (viewport_w * 0.22).clamp(64.0, 220.0);
+    if has_next && (offset_x <= -thresh || (vx <= -420.0 && offset_x <= -18.0)) {
+        return Some(1);
+    }
+    if has_prev && (offset_x >= thresh || (vx >= 420.0 && offset_x >= 18.0)) {
+        return Some(-1);
+    }
+    None
+}
+
+/// Remaining offset for a cubic ease-out page settle animation, or `None` once finished.
+pub fn page_slide_remaining(start_offset: f32, elapsed_s: f32, duration_s: f32) -> Option<f32> {
+    if start_offset.abs() < 0.25 || duration_s <= 0.0 || elapsed_s >= duration_s {
+        return None;
+    }
+    let p = (elapsed_s / duration_s).clamp(0.0, 1.0);
+    let left = (1.0 - p).powi(3);
+    Some(start_offset * left)
+}
+
 /// Maximum number of locations kept in `JumpStack`.
 const MAX_JUMPS: usize = 64;
 
@@ -2960,5 +3007,37 @@ mod tests {
         let occupied = [[636.0, 120.0, 240.0, 90.0], [636.0, 226.0, 240.0, 60.0]];
         let p1 = smart_clip_drop(600.0, 140.0, 240.0, 90.0, &occupied);
         assert_eq!(p1, [636.0, 302.0]);
+    }
+
+    #[test]
+    fn page_slide_helpers_track_commit_and_ease_smoothly() {
+        let stride = page_slide_stride(500.0, 800.0);
+        assert!((stride - (800.0 * 0.92 + PAGE_SLIDE_GAP_PX)).abs() < 1e-3);
+        assert!((page_slide_stride(900.0, 800.0) - (900.0 + PAGE_SLIDE_GAP_PX)).abs() < 1e-3);
+
+        // 1:1 follow when neighbor exists, rubber-band at ends, reject vertical/non-edge.
+        assert_eq!(page_swipe_offset(-120.0, 10.0, true, true, true, true), -120.0);
+        assert_eq!(page_swipe_offset(120.0, 10.0, true, true, true, true), 120.0);
+        assert_eq!(page_swipe_offset(120.0, 10.0, true, true, false, true), 30.0);
+        assert_eq!(page_swipe_offset(-120.0, 10.0, true, true, true, false), -30.0);
+        assert_eq!(page_swipe_offset(-120.0, 10.0, true, false, true, true), 0.0);
+        assert_eq!(page_swipe_offset(-60.0, 80.0, true, true, true, true), 0.0);
+        assert_eq!(page_swipe_offset(-4.0, 0.0, true, true, true, true), 0.0);
+
+        // Distance threshold, fast flick, and spring-back cancel.
+        assert_eq!(page_swipe_commit(-200.0, 0.0, 800.0, true, true), Some(1));
+        assert_eq!(page_swipe_commit(200.0, 0.0, 800.0, true, true), Some(-1));
+        assert_eq!(page_swipe_commit(-30.0, -500.0, 800.0, true, true), Some(1));
+        assert_eq!(page_swipe_commit(30.0, 500.0, 800.0, true, true), Some(-1));
+        assert_eq!(page_swipe_commit(-80.0, -100.0, 800.0, true, true), None);
+        assert_eq!(page_swipe_commit(-200.0, -800.0, 800.0, true, false), None);
+
+        // Monotonic cubic ease-out decaying to None at duration.
+        let r0 = page_slide_remaining(400.0, 0.0, 0.26).unwrap();
+        let r1 = page_slide_remaining(400.0, 0.13, 0.26).unwrap();
+        assert!((r0 - 400.0).abs() < 1e-3);
+        assert!((r1 - 50.0).abs() < 1e-2 && r1 < r0);
+        assert_eq!(page_slide_remaining(400.0, 0.26, 0.26), None);
+        assert_eq!(page_slide_remaining(0.1, 0.05, 0.26), None);
     }
 }

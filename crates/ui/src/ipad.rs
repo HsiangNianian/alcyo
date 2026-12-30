@@ -2694,7 +2694,7 @@ impl Workbench {
                                 .child(
                                     icon_btn("studio-prev-page", "chevron-left", false)
                                         .when(prev_page.is_none(), |d| d.opacity(0.3))
-                                        .when_some(prev_page, |d, nb| d.on_click(cx.listener(move |this, _, _, cx| this.reader_jump_to(nb, None, false, cx)))),
+                                        .when(prev_page.is_some(), |d| d.on_click(cx.listener(|this, _, _, cx| { this.reader_flip_by_swipe(-1, cx); }))),
                                 )
                                 .child(
                                     div()
@@ -2731,7 +2731,7 @@ impl Workbench {
                                 .child(
                                     icon_btn("studio-next-page", "chevron-right", false)
                                         .when(next_page.is_none(), |d| d.opacity(0.3))
-                                        .when_some(next_page, |d, nb| d.on_click(cx.listener(move |this, _, _, cx| this.reader_jump_to(nb, None, false, cx)))),
+                                        .when(next_page.is_some(), |d| d.on_click(cx.listener(|this, _, _, cx| { this.reader_flip_by_swipe(1, cx); }))),
                                 ),
                         ),
                 )
@@ -2806,6 +2806,8 @@ impl Workbench {
                         .child(icon_btn("studio-margins", "sliders", self.reader.margins_open).on_click(cx.listener(|this, _, _, cx| {
                             this.reader_toggle_margins(cx);
                         })))
+                        .child(icon_btn("studio-share", "live", self.panel == Panel::Share || self.sharing.is_some()).on_click(cx.listener(|this, _, _, cx| this.toggle_panel(Panel::Share, cx))))
+                        .child(icon_btn("studio-present", "airplay", self.presenter.on).on_click(cx.listener(|this, _, window, cx| this.enter_presenter(window, cx))))
                         .child(icon_btn("studio-export", "save", matches!(self.panel, Panel::Export | Panel::Diagnostics)).on_click(cx.listener(|this, _, _, cx| this.toggle_panel(Panel::Export, cx))))
                         .child(rule().mx(px(2.)))
                         .child(icon_btn("studio-transcript", "transcript", self.side_shown()).on_click(cx.listener(|this, _, _, cx| this.toggle_side(cx)))),
@@ -3131,6 +3133,7 @@ impl Workbench {
         rows.push(super::ipad_dialogs::MenuRow::new(t("tidy-the-layout"), |w, _, cx| w.tidy(cx)).glyph("ipad/tidy"));
         rows.push(super::ipad_dialogs::MenuRow::new(t("export"), |w, _, cx| w.toggle_panel(Panel::Export, cx)).glyph("ipad/save").apart());
         rows.push(super::ipad_dialogs::MenuRow::new(t("share"), |w, _, cx| w.toggle_panel(Panel::Share, cx)).glyph("ipad/live"));
+        rows.push(super::ipad_dialogs::MenuRow::new(t("ipad-present"), |w, window, cx| w.enter_presenter(window, cx)).glyph("ipad/airplay"));
         if cfg!(target_os = "ios") {
             rows.push(super::ipad_dialogs::MenuRow::new(t("ipad-float"), |w, _, cx| w.float_pressed(cx)).glyph("ipad/pip"));
         }
@@ -3300,7 +3303,7 @@ fn dashes(pb: &mut PathBuilder, points: &[Point<Pixels>]) {
 
 /// Returns `(show_title, show_mode_toggle)` for the iPad Paper Studio top bar given available width.
 pub(super) fn studio_topbar_layout(avail_w: f32) -> (bool, bool) {
-    (avail_w >= 880.0, avail_w >= 700.0)
+    (avail_w >= 960.0, avail_w >= 700.0)
 }
 
 #[cfg(test)]
@@ -3626,7 +3629,8 @@ mod tests {
     #[test]
     fn studio_topbar_layout_adapts_for_landscape_portrait_and_narrow() {
         assert_eq!(studio_topbar_layout(1024.0), (true, true));
-        assert_eq!(studio_topbar_layout(880.0), (true, true));
+        assert_eq!(studio_topbar_layout(960.0), (true, true));
+        assert_eq!(studio_topbar_layout(959.0), (false, true));
         assert_eq!(studio_topbar_layout(834.0), (false, true));
         assert_eq!(studio_topbar_layout(700.0), (false, true));
         assert_eq!(studio_topbar_layout(699.0), (false, false));

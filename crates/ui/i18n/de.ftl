@@ -2028,3 +2028,4 @@ about-model-license-link = Modelllizenz & kommerzielle Bedingungen
 reader-fig = Abb.
 reader-tab = Tab.
 reader-eq = Gl.
+ipad-present = Präsentieren
