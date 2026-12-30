@@ -163,6 +163,22 @@
 .doc details[open] summary::after { transform: rotate(45deg); color: var(--red); }
 .doc details > :not(summary) { margin-top: 0; margin-bottom: 18px; }
 
+/* Research, Blog & Release notes accents */
+.doc-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.doc-tag {
+  display: inline-flex; align-items: center; height: 26px; padding: 0 11px;
+  border-radius: 999px; background: var(--soft); border: 1px solid var(--line);
+  font: 500 12px/1 var(--sans); color: var(--ink2);
+}
+.post-meta { margin-top: 8px !important; font: 500 12px/1.4 var(--mono) !important; color: var(--ink3) !important; letter-spacing: .01em; }
+.rel-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.rel-ver {
+  display: inline-flex; align-items: center; height: 26px; padding: 0 10px;
+  border-radius: 999px; background: rgb(220 68 32 / .08); border: 1px solid rgb(220 68 32 / .2);
+  font: 600 12px/1 var(--mono); color: var(--red2); letter-spacing: .02em;
+}
+.rel-date { font: 500 12px/1 var(--mono); color: var(--ink3); }
+
 @media (max-width: 860px) {
   .doc { grid-template-columns: minmax(0, 1fr); gap: 22px; padding-top: 104px; }
   .doc > aside { position: static; }

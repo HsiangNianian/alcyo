@@ -1365,7 +1365,7 @@ footer.foot { position: relative; z-index: 2; margin-top: 84px; padding: 72px 0 
 .wordmark.big { font-size: 34px; } .wordmark.big svg { width: 34px; height: 34px; }
 .foot-say { font: 900 clamp(26px, 3vw, 42px)/1.1 var(--display); letter-spacing: -.02em; color: var(--ink); }
 .foot-say em { font-style: italic; font-weight: 400; color: var(--red); }
-.foot-grid { display: grid; grid-template-columns: 2.4fr 1fr 1fr; gap: 32px; }
+.foot-grid { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 32px; }
 .foot-about p { color: var(--ink3); font-size: 14.5px; line-height: 1.65; max-width: 24em; }
 footer.foot .fh { font: 500 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink3); margin-bottom: 14px; opacity: .78; }
 .foot-grid a:not(.wordmark) { display: block; text-decoration: none; color: var(--ink2); font-size: 15px; margin-bottom: 9px; transition: color .15s; }

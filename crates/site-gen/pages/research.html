@@ -1,0 +1,67 @@
+<main class="doc wrap">
+  <h1 class="display"><span>Small models,</span><em>drawn at the speed of speech.</em></h1>
+  <aside>
+    <p>How we design compact on-device board models, lightweight LoRA scene adapters, and multilingual live handwriting.</p>
+    <nav class="doc-toc" aria-label="Research sections">
+      <a href="#overview">Why real-time boards differ</a>
+      <a href="#lora">LoRA scene adapters</a>
+      <a href="#eval">Small-model evaluation</a>
+      <a href="#typography">Live handwriting &amp; scripts</a>
+    </nav>
+  </aside>
+  <div>
+    <section id="overview">
+      <h2>why real-time boards differ</h2>
+      <div class="doc-tags">
+        <span class="doc-tag">On-device</span>
+        <span class="doc-tag">LoRA adapters</span>
+        <span class="doc-tag">Live typography</span>
+      </div>
+      <p>Summarizing a meeting after it ends is easy to tolerate latency on: a cloud service can wait ten seconds, read an entire transcript at once, and write two thousand words. A live whiteboard faces the opposite constraint.</p>
+      <p>While people are still thinking out loud, the board has to decide <strong>what belongs on the page right now</strong>, keep earlier boxes intact instead of redrawing the room, and stay readable from across a table—all on the computer already sitting in front of you.</p>
+      <ul>
+        <li><strong>Incremental restraint:</strong> adding one sharp box or arrow beats rewriting an entire outline on every turn.</li>
+        <li><strong>Low latency over verbosity:</strong> concise labels appear while the speaker finishes a thought, not five minutes later.</li>
+        <li><strong>Local privacy by default:</strong> audio and live board edits stay on your own machine without routing a call through a third-party bot.</li>
+      </ul>
+    </section>
+
+    <section id="lora">
+      <h2>LoRA scene adapters</h2>
+      <p>Different meetings have different visual grammar. A lesson-prep discussion naturally organizes into steps, misconceptions, and exercises; a system architecture review builds components, arrows, and trade-off boxes; a paper seminar connects figures, equations, and margin notes.</p>
+      <p>Shipping a separate multi-gigabyte model for every discipline wastes disk space and forces slow reloads. Instead, our research explores <strong>lightweight LoRA scene adapters</strong>—compact add-on weights (tens of megabytes each) that specialize a single shared local board model without duplicating its base parameters.</p>
+      <table>
+        <thead><tr><th scope="col">scene adapter</th><th scope="col">board rhythm</th><th scope="col">pairs with</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Teaching &amp; Lesson Prep</strong></td><td>Lesson flow, highlighted common mistakes, boxed exercises</td><td>Curriculum terms &amp; bilingual classroom glossaries</td></tr>
+          <tr><td><strong>System Architecture</strong></td><td>Client/service blocks, directed arrows, option A/B comparisons</td><td>Endpoint names, acronyms &amp; component labels</td></tr>
+          <tr><td><strong>Paper Seminars</strong></td><td>Compact claim cards, equation callouts, side-margin annotations</td><td>Citation tags, symbol names &amp; figure references</td></tr>
+          <tr><td><strong>Product Planning</strong></td><td>Owner tasks, dated milestones, priority stars &amp; open questions</td><td>Feature codenames, release stages &amp; metrics</td></tr>
+        </tbody>
+      </table>
+      <p>Adapters are designed to pair directly with vocabulary lists in <strong>Settings › Scenes</strong> so specialized terms are recognized cleanly and laid out with the right visual structure—while staying completely optional and easy to swap per meeting.</p>
+    </section>
+
+    <section id="eval">
+      <h2>small-model evaluation</h2>
+      <p>Generic language benchmarks rarely predict how good a model feels on a live whiteboard. A model that writes fluent essays can still clutter a canvas, duplicate items that are already drawn, or hallucinate targets that nobody mentioned.</p>
+      <p>We evaluate compact on-device board models on recorded multi-speaker sessions across English, Chinese, and mixed-language discussions, scoring four practical dimensions side by side:</p>
+      <table>
+        <thead><tr><th scope="col">dimension</th><th scope="col">what we measure</th><th scope="col">why it matters live</th></tr></thead>
+        <tbody>
+          <tr><td><strong>Response latency</strong></td><td>Time from end-of-utterance to the first visible stroke</td><td>Keeps the board anchored to the active sentence</td></tr>
+          <tr><td><strong>Edit restraint</strong></td><td>Avoiding duplicate nodes, phantom edits, or needless redraws</td><td>Preserves visual memory so the room can keep pointing</td></tr>
+          <tr><td><strong>Structural clarity</strong></td><td>Clean titles, short labels, valid arrows &amp; concise to-dos</td><td>Readable at a glance on a laptop, iPad, or shared screen</td></tr>
+          <tr><td><strong>Mixed-language fidelity</strong></td><td>Keeping English technical terms intact inside Chinese or Japanese talk</td><td>Matches how real engineering and research teams speak</td></tr>
+        </tbody>
+      </table>
+      <p>Read the interactive step-by-step trace on <a href="../how/">How it works</a> to follow one spoken sentence from microphone input to a revised diagram.</p>
+    </section>
+
+    <section id="typography">
+      <h2>live handwriting &amp; scripts</h2>
+      <p>A whiteboard that looks calm takes more than good layout logic—it also depends on typography. When a single diagram mixes Chinese headings, English API names, Japanese notes, Korean feedback, or Cyrillic terms, mismatched glyph heights make lines jitter and break visual focus.</p>
+      <p>Alcyo ships curated, fixed built-in handwriting faces calibrated with per-script baselines and horizontal centering, paired with live stroke-order animation in the opening web experience. The result is a lighter app bundle with steady baselines across scripts—so mixed-language boards read like one consistent hand wrote them.</p>
+    </section>
+  </div>
+</main>

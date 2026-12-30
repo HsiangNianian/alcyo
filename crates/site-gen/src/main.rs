@@ -345,7 +345,7 @@ struct Page {
     content: &'static str,
 }
 
-const PAGES: [Page; 23] = [
+const PAGES: [Page; 29] = [
     Page {
         slug: "",
         lang: Lang::En,
@@ -445,6 +445,48 @@ const PAGES: [Page; 23] = [
         content: include_str!("../pages/zh/compare.html"),
     },
     Page {
+        slug: "research",
+        lang: Lang::En,
+        title: "Research · Alcyo",
+        description: "How Alcyo designs compact on-device board models, lightweight LoRA scene adapters, real-time evaluation, and multilingual live handwriting.",
+        content: include_str!("../pages/research.html"),
+    },
+    Page {
+        slug: "blog",
+        lang: Lang::En,
+        title: "Blog · Alcyo",
+        description: "Essays on live meeting boards, Paper Studio’s margin-first design, and keeping every conversation on your own machine.",
+        content: include_str!("../pages/blog.html"),
+    },
+    Page {
+        slug: "releases",
+        lang: Lang::En,
+        title: "Release notes · Alcyo",
+        description: "User-facing highlights from recent Alcyo desktop and iPad updates.",
+        content: include_str!("../pages/releases.html"),
+    },
+    Page {
+        slug: "zh/research",
+        lang: Lang::Zh,
+        title: "研究 · Alcyo",
+        description: "Alcyo 在端侧板书模型、轻量 LoRA 场景插件、实时评测与多语种手写排版上的研究进展。",
+        content: include_str!("../pages/zh/research.html"),
+    },
+    Page {
+        slug: "zh/blog",
+        lang: Lang::Zh,
+        title: "博客 · Alcyo",
+        description: "关于实时会议白板、Paper Studio 留白设计与全本机隐私理念的随笔。",
+        content: include_str!("../pages/zh/blog.html"),
+    },
+    Page {
+        slug: "zh/releases",
+        lang: Lang::Zh,
+        title: "更新日志 · Alcyo",
+        description: "Alcyo 桌面端与 iPad 端近期版本更新亮点汇总。",
+        content: include_str!("../pages/zh/releases.html"),
+    },
+    Page {
         slug: "zh-tw",
         lang: Lang::ZhTw,
         title: "Alcyo · 你只管說，板書它來畫",
@@ -540,7 +582,7 @@ fn counterpart_in(page: &Page, target: Lang) -> Option<&'static Page> {
 
 /// The documents: a headline, a summary beside the text with the date it was last updated, and pages.css.
 fn is_document(page: &Page) -> bool {
-    matches!(base(page), "faq" | "privacy" | "terms" | "guide")
+    matches!(base(page), "faq" | "privacy" | "terms" | "guide" | "research" | "blog" | "releases")
 }
 
 const UPDATED: &str = "2026-12-05";
@@ -1241,13 +1283,26 @@ mod tests {
     #[test]
     fn the_chinese_documents_are_translations_of_the_english_ones() {
         let page = |slug: &str| render(PAGES.iter().find(|p| p.slug == slug).unwrap(), "", "", &Assets::new());
-        for (zh, en) in [("zh/faq", "faq"), ("zh/privacy", "privacy"), ("zh/terms", "terms"), ("zh/compare", "compare")] {
+        for (zh, en) in [
+            ("zh/faq", "faq"),
+            ("zh/privacy", "privacy"),
+            ("zh/terms", "terms"),
+            ("zh/compare", "compare"),
+            ("zh/research", "research"),
+            ("zh/blog", "blog"),
+            ("zh/releases", "releases"),
+        ] {
             let html = page(zh);
             assert!(html.contains(&format!(r#"<link rel="canonical" href="https://alcyo.app/{zh}/">"#)));
             assert!(html.contains(&format!(r#"<link rel="alternate" hreflang="en" href="https://alcyo.app/{en}/">"#)) && html.contains(&format!(r#"<link rel="alternate" hreflang="zh-CN" href="https://alcyo.app/{zh}/">"#)));
             assert!(page(en).contains(&format!(r#"<link rel="alternate" hreflang="zh-CN" href="https://alcyo.app/{zh}/">"#)), "{en} names its translation");
             assert!(html.contains(r#"href="../../site.css"#) && html.contains(r##"<a class="btn dark sm" href="../#download">"##), "{zh} sits two folders down");
             assert!(!html.contains("只有 Alcyo"), "{zh} says only Alcyo");
+        }
+        for (zh, en) in [("zh/research", "research"), ("zh/blog", "blog"), ("zh/releases", "releases")] {
+            assert_eq!(page(zh).matches("<section ").count(), page(en).matches("<section ").count(), "{zh} matches section count of {en}");
+            assert!(page(zh).contains("pages.css") && page(en).contains("pages.css"));
+            assert!(page(zh).contains(r#"<p class="updated">"#) && page(en).contains(r#"<p class="updated">"#));
         }
         // The legal pages say that the English one governs, at the top, and link it.
         for (zh, en) in [("zh/privacy", "privacy"), ("zh/terms", "terms")] {
