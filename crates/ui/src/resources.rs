@@ -12,8 +12,6 @@ pub struct Resources {
     /// The speech models that come with the app: the voice detector in a package (the rest are voice packs,
     /// downloaded into the data folder), every model in a checkout that fetched them.
     pub voice: PathBuf,
-    /// The PDF library.
-    pub pdfium: PathBuf,
     /// The meeting search model, shipped with every package; a checkout may not have it.
     pub search: PathBuf,
     pub installed: bool,
@@ -54,16 +52,13 @@ pub fn locate(data: &Path) -> Resources {
 
 fn locate_in(data: &Path) -> Resources {
     if let Some(dir) = installed_dir() {
-        // The iPad's PDFium is a framework in the app's Frameworks, beside assets: code must be there to be loaded.
-        let pdfium = if cfg!(target_os = "ios") { dir.parent().map_or_else(|| dir.join("pdfium"), |app| app.join("Frameworks")) } else { dir.join("pdfium") };
-        return Resources { hanzi: HanziSource::Pack(dir.join("glyphs.pack")), binaries: dir.join("llama"), pdfium, voice: dir.join("voice"), search: dir.join("search"), installed: true };
+        return Resources { hanzi: HanziSource::Pack(dir.join("glyphs.pack")), binaries: dir.join("llama"), voice: dir.join("voice"), search: dir.join("search"), installed: true };
     }
     let root = checkout_dir().unwrap_or_else(|| PathBuf::from("."));
     let bundled = root.join("resources/voice");
     Resources {
         hanzi: HanziSource::Directory(root.join("assets/hanzi")),
         binaries: root.join("resources/llama"),
-        pdfium: root.join("target/pdfium"),
         voice: if bundled.join("silero_vad.onnx").is_file() { bundled } else { data.join("models/voice") },
         search: root.join("resources/search"),
         installed: false,
@@ -87,7 +82,6 @@ impl Resources {
             ("glyphs", self.hanzi_path().to_path_buf()),
             ("llama-server", self.binaries.join(alcyo_agent::LLAMA_SERVER)),
             ("voice activity model", self.voice.join("silero_vad.onnx")),
-            ("PDF library", alcyo_import::pdf::library_file(&self.pdfium)),
             // Every package carries it.
             ("meeting search model", self.search.join(alcyo_models::embedding().file)),
         ];

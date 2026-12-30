@@ -4179,7 +4179,6 @@ struct Workbench {
     typed: Vec<usize>,
     /// Lines asked for by hand, and those of them that drew nothing.
     asked: AskedByHand,
-    pdfium: PathBuf,
     /// Where the stroke data is, for work that needs its own copy.
     hanzi: HanziSource,
     exporting: Option<ExportKind>,
@@ -4816,7 +4815,7 @@ fn read_image(path: &std::path::Path, binaries: &std::path::Path, model: &std::p
 }
 
 /// Download if need be, read the file, and word what happened.
-fn read_import(source: ImportSource, vision: Option<Vision>, library: &std::path::Path, english: bool, cancel: &AtomicBool, tx: &std::sync::mpsc::Sender<ImportUpdate>) -> anyhow::Result<ImportPreview> {
+fn read_import(source: ImportSource, vision: Option<Vision>, english: bool, cancel: &AtomicBool, tx: &std::sync::mpsc::Sender<ImportUpdate>) -> anyhow::Result<ImportPreview> {
     let (name, bytes) = match source {
         ImportSource::Image { path, binaries, model, projector } => return read_image(&path, &binaries, &model, &projector, english, cancel, tx),
         ImportSource::File(path) => {
@@ -4828,7 +4827,7 @@ fn read_import(source: ImportSource, vision: Option<Vision>, library: &std::path
             (format!("arXiv {id}"), alcyo_import::arxiv::download(&id, cancel)?)
         }
     };
-    let mut imported = alcyo_import::pdf::import_pdf(&bytes, library, english, cancel, &mut |done, total| {
+    let mut imported = alcyo_import::pdf::import_pdf(&bytes, english, cancel, &mut |done, total| {
         let _ = tx.send(ImportUpdate::Progress(ta!("import-reading-page", name = name.clone(), done = done, total = total)));
     })?;
     // Pages with no text layer are pictures of text: where the local model can see, it reads them, so they
@@ -11128,7 +11127,6 @@ impl Workbench {
         }
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
-        let library = self.pdfium.clone();
         let english = !crate::i18n::chinese();
         let vision = self.vision();
         let (tx, updates) = channel();
@@ -11138,7 +11136,7 @@ impl Workbench {
             ImportSource::Arxiv(_) => None,
         };
         std::thread::spawn(move || {
-            let result = read_import(source, vision, &library, english, &stop, &tx);
+            let result = read_import(source, vision, english, &stop, &tx);
             if let Some(path) = brought {
                 crate::incoming::release(&path);
             }
@@ -21389,7 +21387,6 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     // Fixed built-in handwriting fonts; only Japanese kanji toggle and mono mode vary with settings.
     let writing = hands_ui::writing_of(&settings);
     let hanzi = resources.hanzi.clone().with_writing(writing);
-    let pdfium = resources.pdfium.clone();
     let search_dir = resources.search.clone();
     let voice_dir = resources.voice.clone();
     let start_board = match &demo {
@@ -22026,7 +22023,6 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     typing: vec![],
                     typed: vec![],
                     asked: AskedByHand::default(),
-                    pdfium,
                     hanzi,
                     exporting: None,
                     export_more: false,
