@@ -1,0 +1,67 @@
+<main class="doc wrap">
+  <h1 class="display"><span>模型和笔，</span><em>怎么把板书画好。</em></h1>
+  <aside>
+    <p>记录我们在端侧板书模型、轻量 LoRA 场景插件、实时评测与多语种手写排版上的研究进展。</p>
+    <nav class="doc-toc" aria-label="研究目录">
+      <a href="#overview">为什么实时板书不一样</a>
+      <a href="#lora">LoRA 场景插件</a>
+      <a href="#eval">端侧小模型评测</a>
+      <a href="#typography">多语种手写与排版</a>
+    </nav>
+  </aside>
+  <div>
+    <section id="overview">
+      <h2>为什么实时板书不一样</h2>
+      <div class="doc-tags">
+        <span class="doc-tag">端侧运行</span>
+        <span class="doc-tag">LoRA 场景插件</span>
+        <span class="doc-tag">多语种排版</span>
+      </div>
+      <p>会后总结可以慢慢等：云端服务花上十秒读完整份转写，再生成两千字纪要，用户通常也能接受。但实时白板面对的是完全相反的约束。</p>
+      <p>大家还在边想边说的时候，白板必须立刻判断<strong>这一刻什么值得落笔</strong>，保留已经画好的位置而不是反复推翻重来，同时让整屋人一眼看清——而且全程就在你手边这台电脑上完成。</p>
+      <ul>
+        <li><strong>增量克制：</strong>在合适的位置补一个方框或箭头，远比每句话都重写整页大纲更有用。</li>
+        <li><strong>低延迟优先：</strong>短标签在说完的瞬间就出现，而不是等会议结束五分钟后才看到。</li>
+        <li><strong>默认本机隐私：</strong>声音与实时板书内容留在本机，不需要把陌生机器人拉进会议室。</li>
+      </ul>
+    </section>
+
+    <section id="lora">
+      <h2>LoRA 场景插件</h2>
+      <p>不同类型的会议有完全不同的板书语言。教研备课适合串联步骤、圈出易错点与例题；架构评审需要模块框、连线方向和方案对比；论文研讨则经常把图表、公式与页边批注连在一起。</p>
+      <p>如果为每个学科都打包一份几个 GB 的完整模型，既占磁盘又切换缓慢。因此我们持续打磨<strong>轻量 LoRA 场景插件</strong>：基于同一个端侧共享底座模型，用几十 MB 的专项权重按场景微调板书习惯，无需重复下载底座。</p>
+      <table>
+        <thead><tr><th scope="col">场景插件方向</th><th scope="col">典型板书节奏</th><th scope="col">搭配词库</th></tr></thead>
+        <tbody>
+          <tr><td><strong>教研与课堂</strong></td><td>教学流程、易错点圈注、随堂练习框</td><td>学科术语与中英双语教学词汇</td></tr>
+          <tr><td><strong>系统与架构评审</strong></td><td>模块拓扑、有向箭头、方案 A/B 对比</td><td>接口名、缩写与核心组件标签</td></tr>
+          <tr><td><strong>论文精读研讨</strong></td><td>核心论点卡、公式摘录、页边批注联动</td><td>引用编号、符号与图表索引</td></tr>
+          <tr><td><strong>产品与排期</strong></td><td>负责人待办、时间节点、重点星标与待确认问题</td><td>项目代号、迭代阶段与业务指标</td></tr>
+        </tbody>
+      </table>
+      <p>这些场景插件会与<strong>设置 › 场景</strong>中的专业词库配合使用，让专有词汇识别更稳、排版更贴合讨论节奏，同时保持按需加载、随时切换。</p>
+    </section>
+
+    <section id="eval">
+      <h2>端侧小模型评测</h2>
+      <p>通用的对话榜单很难反映一个模型在真实白板上好不好用。写文章流畅的模型，上到白板仍可能画得太满、重复抄写已有的内容，或者凭空引用大家根本没提到的节点。</p>
+      <p>我们在多说话人真实录制的英文、中文与中英混说会议样本上，持续对照四个直接影响实时体验的维度：</p>
+      <table>
+        <thead><tr><th scope="col">评测维度</th><th scope="col">关注点</th><th scope="col">对开会体验的影响</th></tr></thead>
+        <tbody>
+          <tr><td><strong>响应延迟</strong></td><td>说完一句到第一笔落板的时间</td><td>让板书紧跟当下正在讨论的那句话</td></tr>
+          <tr><td><strong>编辑克制度</strong></td><td>避免重复节点、无效重绘和幻觉引用</td><td>守住大家对版面的空间记忆，方便随时指着说</td></tr>
+          <tr><td><strong>结构清晰度</strong></td><td>标题层级、短标签、清晰箭头与待办列表</td><td>在笔记本、iPad 或投屏上都一眼看懂</td></tr>
+          <tr><td><strong>混说保持度</strong></td><td>中英文或日英混说时保留原始专业术语</td><td>贴合真实研发与教研团队的日常表达</td></tr>
+        </tbody>
+      </table>
+      <p>如果想直观了解一句话从麦克风进入、经过处理到最终落板的完整过程，可以查看<a href="../../how/" hreflang="en">工作原理（英文）</a>里的交互示意。</p>
+    </section>
+
+    <section id="typography">
+      <h2>多语种手写与排版</h2>
+      <p>一张看着舒服的白板，不只靠布局逻辑，也靠稳健的字体与基线。当同一行里混着中文标题、英文接口名、日文注释、韩文反馈和西里尔字母时，一旦字高基线不齐，整块板面就会上下跳动。</p>
+      <p>Alcyo 内置了精选且固定校准的多语种手写字体，为不同书写系统分别调校基线与居中对齐，并进一步精简了安装包体积。无论是纯中文教研还是多语种跨国讨论，整张板书都能像同一支笔稳稳写就。</p>
+    </section>
+  </div>
+</main>

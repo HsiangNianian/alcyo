@@ -1,11 +1,51 @@
 <header class="nav" id="nav">
   <div class="nav-in">
-    <a class="wordmark" href="{{ home }}#top" aria-label="Alcyo home"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg>Alcyo</a>
-    <nav class="links" aria-label="Sections">
-      <a href="{{ home }}#scenes">Who it’s for</a><a href="{{ home }}#features">What it does</a><a href="{{ root }}how/">How it works</a><a href="{{ home }}#local">Privacy</a><a href="{{ root }}compare/">Compare</a><a href="{{ root }}faq/">FAQ</a>
-    </nav>
+    <a class="wordmark" href="{{ home }}#top" aria-label="Alcyo home"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><span class="wm-txt">Alcyo</span></a>
+    <div class="nav-dock" data-nav-dock>
+      <div class="nav-shell">
+        <nav class="links" aria-label="Sections">
+          <span class="nav-hl" aria-hidden="true"></span>
+          <button class="nav-trig" type="button" data-nav-panel="product" aria-expanded="false" aria-controls="nm-product">Product</button>
+          <button class="nav-trig" type="button" data-nav-panel="learn" aria-expanded="false" aria-controls="nm-learn">Learn</button>
+          <a href="{{ root }}pricing/">Pricing</a>
+          <a href="{{ home }}#local">Privacy</a>
+          <a href="{{ root }}compare/">Compare</a>
+          <a href="{{ root }}faq/">FAQ</a>
+        </nav>
+        <div class="nav-mega" aria-hidden="true" inert>
+          <div class="nav-mega-in">
+            <div class="nav-panel" id="nm-product" data-panel="product">
+              <div class="nm-grid">
+                <a class="nm-item" href="{{ home }}#features"><b>What it does</b><span>Turns speech into titles, boxes, arrows, and tasks live.</span></a>
+                <a class="nm-item" href="{{ home }}#paper-studio-section"><b>Paper Studio</b><span>Read PDFs beside an infinite whiteboard margin.</span></a>
+                <a class="nm-item" href="{{ home }}#scenes"><b>Who it’s for</b><span>Small rooms, study groups, and technical discussions.</span></a>
+                <a class="nm-item" href="{{ home }}#download"><b>Desktop & iPad</b><span>macOS, Windows, Linux, and iPadOS in TestFlight.</span></a>
+              </div>
+            </div>
+            <div class="nav-panel" id="nm-learn" data-panel="learn">
+              <div class="nm-cols">
+                <div class="nm-col">
+                  <p class="nm-head">Get Started</p>
+                  <a class="nm-link" href="{{ root }}guide/">User guide</a>
+                  <a class="nm-link" href="{{ root }}demo/">Web demo</a>
+                  <a class="nm-link" href="{{ root }}faq/">FAQ</a>
+                </div>
+                <div class="nm-col">
+                  <p class="nm-head">Under the hood</p>
+                  <a class="nm-link" href="{{ root }}how/">How it works</a>
+                  <a class="nm-link" href="{{ root }}compare/">Compare</a>
+                  <a class="nm-link" href="{{ root }}research/">Research</a>
+                  <a class="nm-link" href="{{ root }}blog/">Blog</a>
+                  <a class="nm-link" href="{{ root }}releases/">Release notes</a>
+                  <a class="nm-link" href="{{ home }}#local">Privacy</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
     <div class="nav-right">
-      {{ lang-switch }}
       <a class="btn dark sm" href="{{ home }}#download">Download<svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
       <button class="nav-burger" id="nav-menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav-drawer"><i></i><i></i></button>
     </div>
@@ -14,11 +54,14 @@
     <a href="{{ home }}#scenes">Who it’s for</a>
     <a href="{{ home }}#features">What it does</a>
     <a href="{{ root }}how/">How it works</a>
+    <a href="{{ root }}pricing/">Pricing</a>
     <a href="{{ home }}#local">Privacy</a>
     <a href="{{ root }}compare/">Compare</a>
     <a href="{{ root }}guide/">User guide</a>
     <a href="{{ root }}faq/">FAQ</a>
     <a href="{{ root }}demo/">Web demo</a>
-    <div class="drawer-lang">{{ lang-switch }}</div>
+    <a href="{{ root }}research/">Research</a>
+    <a href="{{ root }}blog/">Blog</a>
+    <a href="{{ root }}releases/">Release notes</a>
   </nav>
 </header>

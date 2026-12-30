@@ -112,19 +112,227 @@ fn fill_sizes(content: &str, assets: &Assets) -> String {
     out
 }
 
-/// The languages the site is written in. English is the original; a page in Chinese lives under `zh/`.
+/// The languages the site is written in. English lives at the root; every other language lives under its slug.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Lang {
     En,
     Zh,
+    ZhTw,
+    Es,
+    Ja,
+    Ko,
+    Fr,
+    De,
+    Pt,
+    It,
+    Ru,
 }
 
 impl Lang {
+    const ALL: [Lang; 11] = [
+        Lang::En,
+        Lang::Zh,
+        Lang::ZhTw,
+        Lang::Es,
+        Lang::Ja,
+        Lang::Ko,
+        Lang::Fr,
+        Lang::De,
+        Lang::Pt,
+        Lang::It,
+        Lang::Ru,
+    ];
+
+    /// The folder prefix for this language's pages (`""` for English at the root).
+    fn slug(self) -> &'static str {
+        match self {
+            Lang::En => "",
+            Lang::Zh => "zh",
+            Lang::ZhTw => "zh-tw",
+            Lang::Es => "es",
+            Lang::Ja => "ja",
+            Lang::Ko => "ko",
+            Lang::Fr => "fr",
+            Lang::De => "de",
+            Lang::Pt => "pt",
+            Lang::It => "it",
+            Lang::Ru => "ru",
+        }
+    }
+
     /// The page's `lang`, and its `hreflang` where another page names it.
     fn code(self) -> &'static str {
         match self {
             Lang::En => "en",
             Lang::Zh => "zh-CN",
+            Lang::ZhTw => "zh-TW",
+            Lang::Es => "es",
+            Lang::Ja => "ja",
+            Lang::Ko => "ko",
+            Lang::Fr => "fr",
+            Lang::De => "de",
+            Lang::Pt => "pt",
+            Lang::It => "it",
+            Lang::Ru => "ru",
+        }
+    }
+
+    fn og_locale(self) -> &'static str {
+        match self {
+            Lang::En => "en_US",
+            Lang::Zh => "zh_CN",
+            Lang::ZhTw => "zh_TW",
+            Lang::Es => "es_ES",
+            Lang::Ja => "ja_JP",
+            Lang::Ko => "ko_KR",
+            Lang::Fr => "fr_FR",
+            Lang::De => "de_DE",
+            Lang::Pt => "pt_PT",
+            Lang::It => "it_IT",
+            Lang::Ru => "ru_RU",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Lang::En => "English",
+            Lang::Zh => "简体中文",
+            Lang::ZhTw => "繁體中文",
+            Lang::Es => "Español",
+            Lang::Ja => "日本語",
+            Lang::Ko => "한국어",
+            Lang::Fr => "Français",
+            Lang::De => "Deutsch",
+            Lang::Pt => "Português",
+            Lang::It => "Italiano",
+            Lang::Ru => "Русский",
+        }
+    }
+
+    fn aria_label(self) -> &'static str {
+        match self {
+            Lang::En => "Language",
+            Lang::Zh => "语言",
+            Lang::ZhTw => "語言",
+            Lang::Es => "Idioma",
+            Lang::Ja => "言語",
+            Lang::Ko => "언어",
+            Lang::Fr => "Langue",
+            Lang::De => "Sprache",
+            Lang::Pt => "Idioma",
+            Lang::It => "Lingua",
+            Lang::Ru => "Язык",
+        }
+    }
+
+    fn flag_svg(self) -> &'static str {
+        match self {
+            Lang::En => r##"<svg class="lang-flag" viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="14" rx="2" fill="#fff"/><path d="M0 0h20v1.8H0zm0 3.5h20v1.8H0zm0 3.5h20v1.8H0zm0 3.5h20v1.8H0z" fill="#b22234"/><rect width="9" height="7.4" fill="#3c3b6e"/><circle cx="2.2" cy="2.1" r=".6" fill="#fff"/><circle cx="4.5" cy="2.1" r=".6" fill="#fff"/><circle cx="6.8" cy="2.1" r=".6" fill="#fff"/><circle cx="3.3" cy="3.8" r=".6" fill="#fff"/><circle cx="5.7" cy="3.8" r=".6" fill="#fff"/><circle cx="2.2" cy="5.4" r=".6" fill="#fff"/><circle cx="4.5" cy="5.4" r=".6" fill="#fff"/><circle cx="6.8" cy="5.4" r=".6" fill="#fff"/></svg>"##,
+            Lang::Zh | Lang::ZhTw => r##"<svg class="lang-flag" viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="14" rx="2" fill="#de2910"/><polygon points="4.2,2.2 4.8,4 6.7,4 5.2,5.1 5.7,6.9 4.2,5.8 2.7,6.9 3.2,5.1 1.7,4 3.6,4" fill="#ffde00"/><circle cx="8" cy="2.3" r=".55" fill="#ffde00"/><circle cx="9.2" cy="3.9" r=".55" fill="#ffde00"/><circle cx="9.1" cy="5.9" r=".55" fill="#ffde00"/><circle cx="7.9" cy="7.2" r=".55" fill="#ffde00"/></svg>"##,
+            Lang::Es => r##"<svg class="lang-flag" viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="14" rx="2" fill="#aa151b"/><rect y="3.5" width="20" height="7" fill="#f1bf00"/></svg>"##,
+            Lang::Ja => r##"<svg class="lang-flag" viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="14" rx="2" fill="#fff"/><circle cx="10" cy="7" r="3.7" fill="#bc002d"/></svg>"##,
+            Lang::Ko => r##"<svg class="lang-flag" viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="14" rx="2" fill="#fff"/><path d="M10 3.7a3.3 3.3 0 0 1 0 6.6 1.65 1.65 0 0 1 0-3.3 1.65 1.65 0 0 0 0-3.3z" fill="#cd2e3a"/><path d="M10 10.3a3.3 3.3 0 0 1 0-6.6 1.65 1.65 0 0 1 0 3.3 1.65 1.65 0 0 0 0 3.3z" fill="#0047a0"/><path d="M3.4 4.2l1.6-1.4M4.1 5l1.6-1.4M15 2.8l1.6 1.4M14.3 3.6l1.6 1.4M3.4 9.8l1.6 1.4M4.1 9l1.6 1.4M15 11.2l1.6-1.4M14.3 10.4l1.6-1.4" stroke="#141210" stroke-width=".9" stroke-linecap="round"/></svg>"##,
+            Lang::Fr => r##"<svg class="lang-flag" viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="14" rx="2" fill="#fff"/><rect width="6.7" height="14" fill="#002395"/><rect x="13.3" width="6.7" height="14" fill="#ed2939"/></svg>"##,
+            Lang::De => r##"<svg class="lang-flag" viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="14" rx="2" fill="#dd0000"/><rect width="20" height="4.7" fill="#141210"/><rect y="9.3" width="20" height="4.7" fill="#ffce00"/></svg>"##,
+            Lang::Pt => r##"<svg class="lang-flag" viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="14" rx="2" fill="#ff0000"/><rect width="8" height="14" fill="#006600"/><circle cx="8" cy="7" r="2.2" fill="#ffcc00"/></svg>"##,
+            Lang::It => r##"<svg class="lang-flag" viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="14" rx="2" fill="#fff"/><rect width="6.7" height="14" fill="#009246"/><rect x="13.3" width="6.7" height="14" fill="#ce2b37"/></svg>"##,
+            Lang::Ru => r##"<svg class="lang-flag" viewBox="0 0 20 14" aria-hidden="true"><rect width="20" height="14" rx="2" fill="#0039a6"/><rect width="20" height="4.7" fill="#fff"/><rect y="9.3" width="20" height="4.7" fill="#d52b1e"/></svg>"##,
+        }
+    }
+
+    fn nav_html(self) -> &'static str {
+        match self {
+            Lang::En => include_str!("../pages/nav.html"),
+            Lang::Zh => include_str!("../pages/zh/nav.html"),
+            Lang::ZhTw => include_str!("../pages/zh-tw/nav.html"),
+            Lang::Es => include_str!("../pages/es/nav.html"),
+            Lang::Ja => include_str!("../pages/ja/nav.html"),
+            Lang::Ko => include_str!("../pages/ko/nav.html"),
+            Lang::Fr => include_str!("../pages/fr/nav.html"),
+            Lang::De => include_str!("../pages/de/nav.html"),
+            Lang::Pt => include_str!("../pages/pt/nav.html"),
+            Lang::It => include_str!("../pages/it/nav.html"),
+            Lang::Ru => include_str!("../pages/ru/nav.html"),
+        }
+    }
+
+    fn footer_html(self) -> &'static str {
+        match self {
+            Lang::En => include_str!("../pages/footer.html"),
+            Lang::Zh => include_str!("../pages/zh/footer.html"),
+            Lang::ZhTw => include_str!("../pages/zh-tw/footer.html"),
+            Lang::Es => include_str!("../pages/es/footer.html"),
+            Lang::Ja => include_str!("../pages/ja/footer.html"),
+            Lang::Ko => include_str!("../pages/ko/footer.html"),
+            Lang::Fr => include_str!("../pages/fr/footer.html"),
+            Lang::De => include_str!("../pages/de/footer.html"),
+            Lang::Pt => include_str!("../pages/pt/footer.html"),
+            Lang::It => include_str!("../pages/it/footer.html"),
+            Lang::Ru => include_str!("../pages/ru/footer.html"),
+        }
+    }
+
+    fn not_found_html(self) -> &'static str {
+        match self {
+            Lang::En => include_str!("../pages/404.html"),
+            Lang::Zh => include_str!("../pages/zh/404.html"),
+            Lang::ZhTw => include_str!("../pages/zh-tw/404.html"),
+            Lang::Es => include_str!("../pages/es/404.html"),
+            Lang::Ja => include_str!("../pages/ja/404.html"),
+            Lang::Ko => include_str!("../pages/ko/404.html"),
+            Lang::Fr => include_str!("../pages/fr/404.html"),
+            Lang::De => include_str!("../pages/de/404.html"),
+            Lang::Pt => include_str!("../pages/pt/404.html"),
+            Lang::It => include_str!("../pages/it/404.html"),
+            Lang::Ru => include_str!("../pages/ru/404.html"),
+        }
+    }
+
+    fn not_found_meta(self) -> (&'static str, &'static str) {
+        match self {
+            Lang::En => ("Page not found — Alcyo", "This page is not on the board. Return to the Alcyo homepage or try the browser demo."),
+            Lang::Zh => ("页面未找到 — Alcyo", "你要访问的页面不在这块白板里，可以回到首页或体验浏览器演示。"),
+            Lang::ZhTw => ("找不到頁面 — Alcyo", "找不到這個頁面。返回 Alcyo 首頁或體驗網頁演示。"),
+            Lang::Es => ("Página no encontrada — Alcyo", "Esta página no está en la pizarra. Vuelve al inicio de Alcyo o prueba la demo web."),
+            Lang::Ja => ("ページが見つかりません — Alcyo", "お探しのページは見つかりませんでした。Alcyo のホームへ戻るか、Web デモをお試しください。"),
+            Lang::Ko => ("페이지를 찾을 수 없음 — Alcyo", "요청하신 페이지를 찾을 수 없습니다. Alcyo 홈으로 돌아가거나 웹 데모를 체험해 보세요."),
+            Lang::Fr => ("Page introuvable — Alcyo", "Cette page n’est pas sur le tableau. Revenez à l’accueil d’Alcyo ou essayez la démo web."),
+            Lang::De => ("Seite nicht gefunden — Alcyo", "Diese Seite ist nicht auf dem Board. Zurück zur Alcyo-Startseite oder direkt zur Web-Demo."),
+            Lang::Pt => ("Página não encontrada — Alcyo", "Esta página não está no quadro. Volte para o início do Alcyo ou teste a demo no navegador."),
+            Lang::It => ("Pagina non trovata — Alcyo", "Questa pagina non è sulla lavagna. Torna alla home di Alcyo o prova la demo nel browser."),
+            Lang::Ru => ("Страница не найдена — Alcyo", "Этой страницы нет на доске. Вернитесь на главную Alcyo или попробуйте демо в браузере."),
+        }
+    }
+
+    fn og_image_alt(self) -> &'static str {
+        match self {
+            Lang::En => "Alcyo: can a whiteboard keep up with a meeting? Words in many languages written in stroke order.",
+            Lang::Zh => "Alcyo：白板跟得上开会吗？多种语言的词，按笔顺写出来。",
+            Lang::ZhTw => "Alcyo：白板跟得上開會嗎？多種語言的詞彙，按筆順寫出來。",
+            Lang::Es => "Alcyo: ¿puede una pizarra seguir el ritmo de una reunión? Palabras en varios idiomas escritas siguiendo el orden de los trazos.",
+            Lang::Ja => "Alcyo：ホワイトボードは会議に追いつけるか？さまざまな言語の言葉が筆順どおりに描かれます。",
+            Lang::Ko => "Alcyo: 화이트보드가 회의를 따라갈 수 있을까요? 여러 언어의 단어가 획순대로 그려집니다.",
+            Lang::Fr => "Alcyo : un tableau blanc peut-il suivre le rythme d’une réunion ? Des mots en plusieurs langues écrits dans l’ordre des traits.",
+            Lang::De => "Alcyo: Kann ein Whiteboard mit einem Meeting Schritt halten? Wörter in vielen Sprachen, in Strichreihenfolge geschrieben.",
+            Lang::Pt => "Alcyo: um quadro branco consegue acompanhar uma reunião? Palavras em vários idiomas escritas na ordem dos traços.",
+            Lang::It => "Alcyo: può una lavagna stare al passo con una riunione? Parole in molte lingue scritte nell’ordine dei tratti.",
+            Lang::Ru => "Alcyo: успеет ли доска за встречей? Слова на разных языках, написанные по порядку штрихов.",
+        }
+    }
+
+    fn updated_label(self) -> String {
+        match self {
+            Lang::En => format!("Updated {UPDATED}"),
+            Lang::Zh => format!("更新于 {UPDATED}"),
+            Lang::ZhTw => format!("更新於 {UPDATED}"),
+            Lang::Es => format!("Actualizado {UPDATED}"),
+            Lang::Ja => format!("{UPDATED} 更新"),
+            Lang::Ko => format!("{UPDATED} 업데이트"),
+            Lang::Fr => format!("Mis à jour le {UPDATED}"),
+            Lang::De => format!("Aktualisiert am {UPDATED}"),
+            Lang::Pt => format!("Atualizado em {UPDATED}"),
+            Lang::It => format!("Aggiornato il {UPDATED}"),
+            Lang::Ru => format!("Обновлено {UPDATED}"),
         }
     }
 }
@@ -137,12 +345,12 @@ struct Page {
     content: &'static str,
 }
 
-const PAGES: [Page; 14] = [
+const PAGES: [Page; 31] = [
     Page {
         slug: "",
         lang: Lang::En,
         title: "Alcyo · you talk, it draws",
-        description: "Alcyo is the whiteboard for meetings. It listens and draws the meeting as you talk: titles, boxes, arrows and to-dos, handwritten on a board, on your own computer. No account, no bot in the call. Free to download.",
+        description: "Alcyo is the whiteboard for meetings. It listens and draws the meeting as you talk: titles, boxes, arrows and to-dos, handwritten on a board, on your own computer. No account, no bot in the call. $1 Starter download, $29.9 one-time unlock.",
         content: include_str!("../pages/home.html"),
     },
     Page {
@@ -198,7 +406,7 @@ const PAGES: [Page; 14] = [
         slug: "zh",
         lang: Lang::Zh,
         title: "Alcyo · 你只管说，板书它来画",
-        description: "Alcyo 是开会用的白板。边听边画，将会议脉络手绘在白板上，全部在本机完成。免注册、无机器人进会，当前版本免费。",
+        description: "Alcyo 是开会用的白板。边听边画，将会议脉络手绘在白板上，全部在本机完成。免注册、无机器人进会，$1 下载体验，$29.9 一次买断解锁。",
         content: include_str!("../pages/zh/home.html"),
     },
     Page {
@@ -236,6 +444,125 @@ const PAGES: [Page; 14] = [
         description: "Alcyo 与 Otter.ai、Fireflies.ai、Granola、Fathom、Laxis 及 MacWhisper 的横向对比：实时白板、本地识别、账号、机器人、平台、语言与定价。",
         content: include_str!("../pages/zh/compare.html"),
     },
+    Page {
+        slug: "research",
+        lang: Lang::En,
+        title: "Research · Alcyo",
+        description: "How Alcyo designs compact on-device board models, lightweight LoRA scene adapters, real-time evaluation, and multilingual live handwriting.",
+        content: include_str!("../pages/research.html"),
+    },
+    Page {
+        slug: "blog",
+        lang: Lang::En,
+        title: "Blog · Alcyo",
+        description: "Essays on live meeting boards, Paper Studio’s margin-first design, and keeping every conversation on your own machine.",
+        content: include_str!("../pages/blog.html"),
+    },
+    Page {
+        slug: "releases",
+        lang: Lang::En,
+        title: "Release notes · Alcyo",
+        description: "User-facing highlights from recent Alcyo desktop and iPad updates.",
+        content: include_str!("../pages/releases.html"),
+    },
+    Page {
+        slug: "pricing",
+        lang: Lang::En,
+        title: "Pricing · Alcyo",
+        description: "Try Alcyo for $1 with 1 active meeting, or unlock every feature permanently for a $29.9 one-time buyout. No subscription.",
+        content: include_str!("../pages/pricing.html"),
+    },
+    Page {
+        slug: "zh/research",
+        lang: Lang::Zh,
+        title: "研究 · Alcyo",
+        description: "Alcyo 在端侧板书模型、轻量 LoRA 场景插件、实时评测与多语种手写排版上的研究进展。",
+        content: include_str!("../pages/zh/research.html"),
+    },
+    Page {
+        slug: "zh/blog",
+        lang: Lang::Zh,
+        title: "博客 · Alcyo",
+        description: "关于实时会议白板、Paper Studio 留白设计与全本机隐私理念的随笔。",
+        content: include_str!("../pages/zh/blog.html"),
+    },
+    Page {
+        slug: "zh/releases",
+        lang: Lang::Zh,
+        title: "更新日志 · Alcyo",
+        description: "Alcyo 桌面端与 iPad 端近期版本更新亮点汇总。",
+        content: include_str!("../pages/zh/releases.html"),
+    },
+    Page {
+        slug: "zh/pricing",
+        lang: Lang::Zh,
+        title: "价格 · Alcyo",
+        description: "1 美元下载入门版体验实时本机板书，或 29.9 美元一次买断永久解锁全部功能，无订阅。",
+        content: include_str!("../pages/zh/pricing.html"),
+    },
+    Page {
+        slug: "zh-tw",
+        lang: Lang::ZhTw,
+        title: "Alcyo · 你只管說，板書它來畫",
+        description: "Alcyo 是開會用的白板。邊聽邊畫，將會議脈絡手繪在白板上，全部在本機完成。免註冊、無機器人進會，$1 下載體驗，$29.9 一次買斷解鎖。",
+        content: include_str!("../pages/zh-tw/home.html"),
+    },
+    Page {
+        slug: "es",
+        lang: Lang::Es,
+        title: "Alcyo · tú hablas, él dibuja",
+        description: "Alcyo es la pizarra para tus reuniones. Escucha y dibuja la reunión mientras hablas: títulos, cajas, flechas y tareas escritas a mano en tu propio ordenador. Sin cuenta y sin bots en la llamada. Descarga por $1, desbloqueo único de $29.9.",
+        content: include_str!("../pages/es/home.html"),
+    },
+    Page {
+        slug: "ja",
+        lang: Lang::Ja,
+        title: "Alcyo · 話すだけで、板書ができあがる",
+        description: "Alcyo は会議用のホワイトボードです。話を聞きながら見出しや図、ToDo をリアルタイムに手書き風で描画し、すべてお使いのコンピューター上で処理します。アカウント不要、会議ボット不要。$1 で開始、$29.9 買い切り。",
+        content: include_str!("../pages/ja/home.html"),
+    },
+    Page {
+        slug: "ko",
+        lang: Lang::Ko,
+        title: "Alcyo · 말하면 보드가 그려져요",
+        description: "Alcyo는 회의를 위한 화이트보드입니다. 대화를 들으며 제목, 상자, 화살표, 할 일을 내 컴퓨터에서 실시간으로 손글씨처럼 그려 줍니다. 계정과 회의 봇 없이 $1로 시작하고 $29.9 일회성 구매로 잠금 해제하세요.",
+        content: include_str!("../pages/ko/home.html"),
+    },
+    Page {
+        slug: "fr",
+        lang: Lang::Fr,
+        title: "Alcyo · vous parlez, il dessine",
+        description: "Alcyo est le tableau blanc pour vos réunions. Il écoute et dessine la réunion au fil de la discussion : titres, encadrés, flèches et tâches tracés à la main sur votre ordinateur. Sans compte ni bot dans l’appel. Starter $1, achat unique $29.9.",
+        content: include_str!("../pages/fr/home.html"),
+    },
+    Page {
+        slug: "de",
+        lang: Lang::De,
+        title: "Alcyo · du sprichst, es zeichnet",
+        description: "Alcyo ist das Whiteboard für Meetings. Es hört zu und zeichnet das Meeting live mit: Titel, Boxen, Pfeile und To-dos handgeschrieben auf deinem eigenen Computer. Ohne Konto, ohne Bot im Call. $1 Starter, $29.9 Einmalkauf.",
+        content: include_str!("../pages/de/home.html"),
+    },
+    Page {
+        slug: "pt",
+        lang: Lang::Pt,
+        title: "Alcyo · você fala, ele desenha",
+        description: "Alcyo é o quadro branco para reuniões. Ele ouve e desenha a reunião enquanto você fala: títulos, caixas, setas e tarefas manuscritas no seu próprio computador. Sem conta, sem bot na chamada. Starter $1, compra única $29.9.",
+        content: include_str!("../pages/pt/home.html"),
+    },
+    Page {
+        slug: "it",
+        lang: Lang::It,
+        title: "Alcyo · tu parli, lui disegna",
+        description: "Alcyo è la lavagna per le riunioni. Ascolta e disegna la riunione mentre parli: titoli, riquadri, frecce e attività scritte a mano sul tuo computer. Nessun account, nessun bot in chiamata. Starter $1, acquisto unico $29.9.",
+        content: include_str!("../pages/it/home.html"),
+    },
+    Page {
+        slug: "ru",
+        lang: Lang::Ru,
+        title: "Alcyo · вы говорите, он рисует",
+        description: "Alcyo — доска для встреч. Она слушает и рисует встречу, пока вы говорите: заголовки, блоки, стрелки и задачи от руки прямо на вашем компьютере. Без аккаунта и без бота на созвоне. Старт $1, покупка $29.9 навсегда.",
+        content: include_str!("../pages/ru/home.html"),
+    },
 ];
 
 /// The stylesheets' bytes, so a page asks for the version it was built with: they are cached for hours, and
@@ -252,20 +579,24 @@ fn version(bytes: &[u8]) -> String {
 
 /// The page's slug in English: the same page in every language shares it.
 fn base(page: &Page) -> &'static str {
-    match page.slug {
-        "zh" => "",
-        slug => slug.strip_prefix("zh/").unwrap_or(slug),
+    let prefix = page.lang.slug();
+    if prefix.is_empty() {
+        page.slug
+    } else if page.slug == prefix {
+        ""
+    } else {
+        page.slug.strip_prefix(prefix).and_then(|s| s.strip_prefix('/')).unwrap_or(page.slug)
     }
 }
 
-/// The same page in the other language, once it is written.
-fn counterpart(page: &Page) -> Option<&'static Page> {
-    PAGES.iter().find(|p| p.lang != page.lang && base(p) == base(page))
+/// The same page in another language, once it is written.
+fn counterpart_in(page: &Page, target: Lang) -> Option<&'static Page> {
+    PAGES.iter().find(|p| p.lang == target && base(p) == base(page))
 }
 
 /// The documents: a headline, a summary beside the text with the date it was last updated, and pages.css.
 fn is_document(page: &Page) -> bool {
-    matches!(base(page), "faq" | "privacy" | "terms" | "guide")
+    matches!(base(page), "faq" | "privacy" | "terms" | "guide" | "research" | "blog" | "releases" | "pricing")
 }
 
 const UPDATED: &str = "2026-12-05";
@@ -332,7 +663,7 @@ fn root(page: &Page) -> String {
 
 /// The way from a page to the home page in its own language: none on the home page itself.
 fn home(page: &Page) -> String {
-    let home_depth = usize::from(page.lang == Lang::Zh);
+    let home_depth = usize::from(!page.lang.slug().is_empty());
     "../".repeat(depth(page) - home_depth)
 }
 
@@ -345,45 +676,82 @@ fn link(from: &Page, to: &Page) -> String {
     }
 }
 
-/// EN / 中文 at the right of the navigation: the page's language marked, the other a link to the same page in it,
-/// or to that language's home page while the page is not translated. It never sends anyone anywhere by itself; the
-/// page's script only marks the browser's language when it is the other one.
-fn lang_switch(page: &Page) -> String {
-    let other_home = PAGES.iter().find(|p| p.lang != page.lang && base(p).is_empty()).expect("a home page in each language");
-    let other = link(page, counterpart(page).unwrap_or(other_home));
-    let item = |lang: Lang, label: &str| {
-        if lang == page.lang {
-            format!(r#"<a href="./" lang="{code}" data-lang="{code}" aria-current="page">{label}</a>"#, code = lang.code())
+const LANG_CHEV: &str = r##"<svg class="lang-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
+const LANG_CHECK: &str = r##"<svg class="lang-check" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
+
+fn lang_picker_html(current: Lang, href_for: impl Fn(Lang) -> String) -> String {
+    let mut items = String::new();
+    for lang in Lang::ALL {
+        let code = lang.code();
+        let label = lang.label();
+        let flag = lang.flag_svg();
+        if lang == current {
+            items.push_str(&format!(
+                r#"<a class="lang-opt" role="menuitemradio" href="{href}" lang="{code}" data-lang="{code}" aria-current="page" aria-checked="true">{flag}<span>{label}</span>{LANG_CHECK}</a>"#,
+                href = href_for(lang),
+            ));
         } else {
-            format!(r#"<a href="{other}" lang="{code}" hreflang="{code}" data-lang="{code}">{label}</a>"#, code = lang.code())
+            items.push_str(&format!(
+                r#"<a class="lang-opt" role="menuitemradio" href="{href}" lang="{code}" hreflang="{code}" data-lang="{code}" aria-checked="false">{flag}<span>{label}</span></a>"#,
+                href = href_for(lang),
+            ));
         }
-    };
-    format!(r#"<span class="lang-sw" role="group" aria-label="Language · 语言">{}{}</span>"#, item(Lang::En, "EN"), item(Lang::Zh, "中文"))
+    }
+    format!(
+        r#"<div class="lang-picker" data-lang-picker><button class="lang-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="{aria}">{flag}<span class="lang-label">{label}</span>{LANG_CHEV}</button><div class="lang-menu" role="menu" aria-label="{aria}" hidden>{items}</div></div>"#,
+        aria = current.aria_label(),
+        flag = current.flag_svg(),
+        label = current.label(),
+    )
+}
+
+/// Upward-opening language selector in the footer: links to the same page in the target language, or to that
+/// language's home page when the current page is English-only. It never redirects automatically.
+fn lang_switch(page: &Page) -> String {
+    lang_picker_html(page.lang, |target| {
+        if target == page.lang {
+            "./".to_owned()
+        } else {
+            let target_home = PAGES.iter().find(|p| p.lang == target && base(p).is_empty()).expect("a home page in each language");
+            link(page, counterpart_in(page, target).unwrap_or(target_home))
+        }
+    })
+}
+
+fn lang_switch_abs(current: Lang) -> String {
+    lang_picker_html(current, |target| {
+        if target.slug().is_empty() {
+            "/404.html".to_owned()
+        } else {
+            format!("/{}/404.html", target.slug())
+        }
+    })
 }
 
 /// The iPad section's call: Apple's badge, linked, once there is a listing; until then, an honest status.
 fn app_store_badge(listing: Option<&str>, lang: Lang) -> String {
-    if lang == Lang::Zh {
-        return match listing {
-            Some(url) => {
-                let badge = r##"<svg class="badge-art" viewBox="0 0 119.66407 40" role="img" aria-label="在 App Store 下载"><use href="#appstore-badge"/></svg>"##;
-                format!(r#"<div class="ipad-get"><a class="appstore" href="{url}">{badge}</a><span class="ipad-req">需要 iPadOS 17 或更高版本</span></div>"#)
-            }
-            None => r##"<div class="ipad-status"><span class="sq"><svg class="ic"><use href="#i-ipad"/></svg></span><span><b>正在 TestFlight 测试</b><span>需要 iPadOS 17 或更高版本</span></span></div>
-        <ol class="steps" aria-label="iPad 版开发进度"><li class="done"><svg class="ic"><use href="#i-check"/></svg>开发完成</li><li class="now" aria-current="step">TestFlight</li><li>App Store</li></ol>
-        <a class="tf-req mono" href="mailto:support@alcyo.app?subject=Alcyo%20iPad%20TestFlight">申请 TestFlight 资格 →</a>"##
-                .to_owned(),
-        };
-    }
+    let (badge_aria, req, status_b, steps_aria, built, cta) = match lang {
+        Lang::En => ("Download on the App Store", "iPadOS 17 or later", "In TestFlight now", "Where the iPad app is", "Built", "Request TestFlight access →"),
+        Lang::Zh => ("在 App Store 下载", "需要 iPadOS 17 或更高版本", "正在 TestFlight 测试", "iPad 版开发进度", "开发完成", "申请 TestFlight 资格 →"),
+        Lang::ZhTw => ("在 App Store 下載", "需要 iPadOS 17 或更高版本", "正在 TestFlight 測試", "iPad 版開發進度", "開發完成", "申請 TestFlight 資格 →"),
+        Lang::Es => ("Descargar en el App Store", "iPadOS 17 o posterior", "En TestFlight ahora", "Estado de la app para iPad", "Listo", "Solicitar acceso a TestFlight →"),
+        Lang::Ja => ("App Store からダウンロード", "iPadOS 17 以降が必要", "TestFlight でテスト中", "iPad 版の進捗", "開発完了", "TestFlight への参加を申し込む →"),
+        Lang::Ko => ("App Store에서 다운로드", "iPadOS 17 이상 필요", "TestFlight에서 테스트 중", "iPad 앱 진행 상황", "개발 완료", "TestFlight 참여 요청 →"),
+        Lang::Fr => ("Télécharger dans l’App Store", "iPadOS 17 ou ultérieur", "Actuellement sur TestFlight", "Avancement de l’app iPad", "Prêt", "Demander l’accès TestFlight →"),
+        Lang::De => ("Laden im App Store", "iPadOS 17 oder neuer", "Jetzt in TestFlight", "Stand der iPad-App", "Fertig", "TestFlight-Zugang anfragen →"),
+        Lang::Pt => ("Baixar na App Store", "Requer iPadOS 17 ou posterior", "Em TestFlight agora", "Andamento do app para iPad", "Pronto", "Solicitar acesso ao TestFlight →"),
+        Lang::It => ("Scarica su App Store", "iPadOS 17 o successivo", "Ora su TestFlight", "Stato dell’app per iPad", "Pronta", "Richiedi accesso a TestFlight →"),
+        Lang::Ru => ("Загрузите в App Store", "iPadOS 17 или новее", "Сейчас в TestFlight", "Этап разработки для iPad", "Готово", "Запросить доступ к TestFlight →"),
+    };
     match listing {
-        Some(url) => {
-            let badge = r##"<svg class="badge-art" viewBox="0 0 119.66407 40" role="img" aria-label="Download on the App Store"><use href="#appstore-badge"/></svg>"##;
-            format!(r#"<div class="ipad-get"><a class="appstore" href="{url}">{badge}</a><span class="ipad-req">iPadOS 17 or later</span></div>"#)
-        }
-        None => r##"<div class="ipad-status"><span class="sq"><svg class="ic"><use href="#i-ipad"/></svg></span><span><b>In TestFlight now</b><span>iPadOS 17 or later</span></span></div>
-        <ol class="steps" aria-label="Where the iPad app is"><li class="done"><svg class="ic"><use href="#i-check"/></svg>Built</li><li class="now" aria-current="step">TestFlight</li><li>App Store</li></ol>
-        <a class="tf-req mono" href="mailto:support@alcyo.app?subject=Alcyo%20iPad%20TestFlight">Request TestFlight access →</a>"##
-            .to_owned(),
+        Some(url) => format!(
+            r##"<div class="ipad-get"><a class="appstore" href="{url}"><svg class="badge-art" viewBox="0 0 119.66407 40" role="img" aria-label="{badge_aria}"><use href="#appstore-badge"/></svg></a><span class="ipad-req">{req}</span></div>"##
+        ),
+        None => format!(
+            r##"<div class="ipad-status"><span class="sq"><svg class="ic"><use href="#i-ipad"/></svg></span><span><b>{status_b}</b><span>{req}</span></span></div>
+        <ol class="steps" aria-label="{steps_aria}"><li class="done"><svg class="ic"><use href="#i-check"/></svg>{built}</li><li class="now" aria-current="step">TestFlight</li><li>App Store</li></ol>
+        <a class="tf-req mono" href="mailto:support@alcyo.app?subject=Alcyo%20iPad%20TestFlight">{cta}</a>"##
+        ),
     }
 }
 
@@ -395,6 +763,24 @@ fn ipad_mentions(listing: Option<&str>, lang: Lang) -> (&'static str, String) {
         (None, Lang::En) => ("iPad in TestFlight", "On iPad? It’s being tested in TestFlight.".to_owned()),
         (Some(url), Lang::Zh) => ("iPad 版已上架 App Store", format!(r#"用 iPad？<a href="{url}">在 App Store 下载。</a>"#)),
         (None, Lang::Zh) => ("iPad 版正在 TestFlight 测试", "用 iPad？它正在 TestFlight 测试。".to_owned()),
+        (Some(url), Lang::ZhTw) => ("iPad 版已上架 App Store", format!(r#"用 iPad？<a href="{url}">在 App Store 下載。</a>"#)),
+        (None, Lang::ZhTw) => ("iPad 版正在 TestFlight 測試", "用 iPad？它正在 TestFlight 測試。".to_owned()),
+        (Some(url), Lang::Es) => ("iPad en el App Store", format!(r#"¿Usas iPad? <a href="{url}">Consíguelo en el App Store.</a>"#)),
+        (None, Lang::Es) => ("iPad en TestFlight", "¿Usas iPad? Está en pruebas en TestFlight.".to_owned()),
+        (Some(url), Lang::Ja) => ("iPad 版は App Store で配信中", format!(r#"iPad をお使いですか？<a href="{url}">App Store で入手できます。</a>"#)),
+        (None, Lang::Ja) => ("iPad 版は TestFlight でテスト中", "iPad をお使いですか？TestFlight でテスト中です。".to_owned()),
+        (Some(url), Lang::Ko) => ("iPad 버전 App Store 출시", format!(r#"iPad를 쓰시나요? <a href="{url}">App Store에서 받아 보세요.</a>"#)),
+        (None, Lang::Ko) => ("iPad 버전 TestFlight 테스트 중", "iPad를 쓰시나요? TestFlight에서 테스트 중입니다.".to_owned()),
+        (Some(url), Lang::Fr) => ("iPad sur l’App Store", format!(r#"Sur iPad ? <a href="{url}">Téléchargez-la sur l’App Store.</a>"#)),
+        (None, Lang::Fr) => ("iPad sur TestFlight", "Sur iPad ? L’app est en test sur TestFlight.".to_owned()),
+        (Some(url), Lang::De) => ("iPad im App Store", format!(r#"Auf dem iPad? <a href="{url}">Im App Store laden.</a>"#)),
+        (None, Lang::De) => ("iPad in TestFlight", "Auf dem iPad? Die App wird gerade in TestFlight getestet.".to_owned()),
+        (Some(url), Lang::Pt) => ("iPad na App Store", format!(r#"No iPad? <a href="{url}">Baixe na App Store.</a>"#)),
+        (None, Lang::Pt) => ("iPad no TestFlight", "No iPad? Está em teste no TestFlight.".to_owned()),
+        (Some(url), Lang::It) => ("iPad su App Store", format!(r#"Su iPad? <a href="{url}">Scaricalo su App Store.</a>"#)),
+        (None, Lang::It) => ("iPad su TestFlight", "Su iPad? È in prova su TestFlight.".to_owned()),
+        (Some(url), Lang::Ru) => ("iPad в App Store", format!(r#"На iPad? <a href="{url}">Скачайте в App Store.</a>"#)),
+        (None, Lang::Ru) => ("iPad в TestFlight", "На iPad? Идёт тестирование в TestFlight.".to_owned()),
     }
 }
 
@@ -442,10 +828,7 @@ fn dated(page: &Page, content: String) -> String {
     if !is_document(page) {
         return content;
     }
-    let updated = match page.lang {
-        Lang::En => format!("Updated {UPDATED}"),
-        Lang::Zh => format!("更新于 {UPDATED}"),
-    };
+    let updated = page.lang.updated_label();
     content.replacen("</aside>", &format!(r#"<p class="updated">{updated}</p></aside>"#), 1)
 }
 
@@ -461,20 +844,22 @@ fn canonical(page: &Page) -> String {
 /// The page's canonical address, and what a link to it shows when it is shared.
 fn social(page: &Page) -> String {
     let url = canonical(page);
-    // The same page in the other language, both ways, with English for everyone else.
-    let alternates = counterpart(page).map_or_else(String::new, |other| {
-        let (en, zh) = if page.lang == Lang::En { (url.clone(), canonical(other)) } else { (canonical(other), url.clone()) };
-        format!(
-            r#"
-  <link rel="alternate" hreflang="en" href="{en}">
-  <link rel="alternate" hreflang="zh-CN" href="{zh}">
-  <link rel="alternate" hreflang="x-default" href="{en}">"#
-        )
-    });
-    let (locale, image_alt) = match page.lang {
-        Lang::En => ("en_US", "Alcyo: can a whiteboard keep up with a meeting? Words in many languages written in stroke order."),
-        Lang::Zh => ("zh_CN", "Alcyo：白板跟得上开会吗？多种语言的词，按笔顺写出来。"),
+    // Alternate links for every translated version of this page, with English as x-default.
+    let translations: Vec<&'static Page> = Lang::ALL.iter().filter_map(|&l| counterpart_in(page, l)).collect();
+    let alternates = if translations.len() > 1 {
+        let mut out = String::new();
+        for other in &translations {
+            out.push_str(&format!("\n  <link rel=\"alternate\" hreflang=\"{}\" href=\"{}\">", other.lang.code(), canonical(other)));
+        }
+        if let Some(en) = translations.iter().find(|p| p.lang == Lang::En) {
+            out.push_str(&format!("\n  <link rel=\"alternate\" hreflang=\"x-default\" href=\"{}\">", canonical(en)));
+        }
+        out
+    } else {
+        String::new()
     };
+    let locale = page.lang.og_locale();
+    let image_alt = page.lang.og_image_alt();
     format!(
         r#"<link rel="canonical" href="{url}">{alternates}
   <meta property="og:type" content="website">
@@ -493,6 +878,10 @@ fn social(page: &Page) -> String {
         description = escape(page.description),
     )
 }
+
+const SITE_CHROME_SCRIPT: &str = r#"<script>(function(){var n=document.getElementById('nav');if(n){var s=null,q=false,u=function(){q=false;var v=scrollY>24;if(v!==s){s=v;n.classList.toggle('solid',v)}};u();addEventListener('scroll',function(){if(!q){q=true;requestAnimationFrame(u)}},{passive:true});var b=document.getElementById('nav-menu-btn'),d=document.getElementById('nav-drawer');if(b&&d){var c=function(o){n.classList.toggle('open',o);b.setAttribute('aria-expanded',String(o))};b.addEventListener('click',function(){c(!n.classList.contains('open'))});d.addEventListener('click',function(e){if(e.target.closest('a'))c(false)});document.addEventListener('click',function(e){if(n.classList.contains('open')&&!n.contains(e.target))c(false)});addEventListener('keydown',function(e){if(e.key==='Escape'&&n.classList.contains('open')){c(false);b.focus()}})}var nd=n.querySelector('[data-nav-dock]');if(nd){var sh=nd.querySelector('.nav-shell'),lk=nd.querySelector('.links'),hl=nd.querySelector('.nav-hl'),mg=nd.querySelector('.nav-mega'),tr=Array.from(nd.querySelectorAll('[data-nav-panel]')),pn=Array.from(nd.querySelectorAll('[data-panel]')),allItems=Array.from(nd.querySelectorAll('.links > a, .links > .nav-trig')),idx={product:0,learn:1},natW={product:600,learn:550},cur='',tm=0,closedW=0;var syncClosedW=function(){if(!lk||!sh)return;var w=Math.ceil(lk.getBoundingClientRect().width)+2;if(w>0){closedW=w;if(!cur)sh.style.setProperty('--shell-w',closedW+'px')}};var moveHl=function(el){if(!hl||!el)return;var x=el.offsetLeft+'px',w=el.offsetWidth+'px';if(!hl.classList.contains('is-on')){hl.classList.add('no-slide');hl.style.setProperty('--hl-x',x);hl.style.setProperty('--hl-w',w);void hl.offsetWidth;hl.classList.remove('no-slide');hl.classList.add('is-on')}else{hl.style.setProperty('--hl-x',x);hl.style.setProperty('--hl-w',w)}};var hideHl=function(){if(hl)hl.classList.remove('is-on')};var setN=function(id,retFocus){clearTimeout(tm);var prev=cur;cur=id||'';if(!closedW)syncClosedW();if(!cur){nd.classList.remove('has-menu');if(mg){mg.style.setProperty('--mega-h','0px');mg.inert=true;mg.setAttribute('aria-hidden','true')}if(sh&&closedW)sh.style.setProperty('--shell-w',closedW+'px');tr.forEach(function(btn){btn.classList.remove('is-open');btn.setAttribute('aria-expanded','false')});pn.forEach(function(el){el.classList.remove('is-active')});hideHl();if(retFocus&&prev){var bt=tr.find(function(x){return x.dataset.navPanel===prev});if(bt)bt.focus()}return}var nextP=pn.find(function(el){return el.dataset.panel===cur}),prevP=prev?pn.find(function(el){return el.dataset.panel===prev}):null,bt=tr.find(function(x){return x.dataset.navPanel===cur});if(!nextP)return;var maxW=Math.max(320,innerWidth-36),openW=Math.min(maxW,Math.max(closedW||0,560,natW[cur]||580));nextP.style.setProperty('--panel-w',openW+'px');var h=Math.ceil(nextP.offsetHeight);if(prev&&prev!==cur){var dir=idx[cur]>idx[prev]?1:-1;nextP.classList.toggle('from-right',dir>0);nextP.classList.toggle('from-left',dir<0);if(prevP){prevP.classList.toggle('from-left',dir>0);prevP.classList.toggle('from-right',dir<0)}void nextP.offsetWidth}else{nextP.classList.remove('from-left','from-right')}if(sh)sh.style.setProperty('--shell-w',openW+'px');if(mg){mg.style.setProperty('--mega-h',h+'px');mg.inert=false;mg.setAttribute('aria-hidden','false')}nd.classList.add('has-menu');tr.forEach(function(btn){var on=btn.dataset.navPanel===cur;btn.classList.toggle('is-open',on);btn.setAttribute('aria-expanded',String(on))});pn.forEach(function(el){el.classList.toggle('is-active',el===nextP)});if(bt)moveHl(bt)};syncClosedW();if(document.fonts&&document.fonts.ready)document.fonts.ready.then(syncClosedW);addEventListener('resize',function(){syncClosedW();if(cur){var cp=pn.find(function(el){return el.dataset.panel===cur});if(cp&&sh&&mg){var openW=Math.min(Math.max(320,innerWidth-36),Math.max(closedW||0,560,natW[cur]||580));cp.style.setProperty('--panel-w',openW+'px');sh.style.setProperty('--shell-w',openW+'px');mg.style.setProperty('--mega-h',Math.ceil(cp.offsetHeight)+'px')}}},{passive:true});allItems.forEach(function(el){el.addEventListener('pointerenter',function(e){if(e.pointerType!=='touch')moveHl(el)});el.addEventListener('focus',function(){moveHl(el)})});tr.forEach(function(btn){btn.addEventListener('pointerenter',function(e){if(e.pointerType!=='touch'){if(cur!==btn.dataset.navPanel){btn.dataset.hoverAt=String(Date.now());setN(btn.dataset.navPanel,false)}}});btn.addEventListener('click',function(e){var id=btn.dataset.navPanel,ha=Number(btn.dataset.hoverAt||0);btn.dataset.hoverAt='0';if(e.detail>0&&cur===id&&Date.now()-ha<450)return;setN(cur===id?'':id,false)})});Array.from(nd.querySelectorAll('.links > a')).forEach(function(a){a.addEventListener('pointerenter',function(e){if(e.pointerType!=='touch'&&cur){clearTimeout(tm);tm=setTimeout(function(){setN('',false);moveHl(a)},90)}})});if(sh){sh.addEventListener('pointerenter',function(){clearTimeout(tm)});sh.addEventListener('pointerleave',function(e){if(e.pointerType!=='touch'){if(cur){clearTimeout(tm);tm=setTimeout(function(){setN('',false)},160)}else{hideHl()}}})}if(mg){mg.addEventListener('click',function(e){if(e.target.closest('a'))setN('',false)})}document.addEventListener('click',function(e){if(cur&&!nd.contains(e.target))setN('',false)});addEventListener('keydown',function(e){if(e.key==='Escape'&&cur)setN('',true)})}}var p=document.querySelector('[data-lang-picker]');if(p){var t=p.querySelector('.lang-trigger'),m=p.querySelector('.lang-menu'),items=Array.from(m?m.querySelectorAll('.lang-opt'):[]);var setP=function(o,focus){p.classList.toggle('open',o);if(m)m.hidden=!o;if(t)t.setAttribute('aria-expanded',String(o));if(o&&focus){var cur=m.querySelector('[aria-current="page"]')||items[0];if(cur)cur.focus({preventScroll:true})}};if(t&&m){t.addEventListener('click',function(){setP(m.hidden,false)});t.addEventListener('keydown',function(e){if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();setP(true,true)}});m.addEventListener('keydown',function(e){var i=items.indexOf(document.activeElement);if(e.key==='ArrowDown'){e.preventDefault();items[(i+1)%items.length].focus()}else if(e.key==='ArrowUp'){e.preventDefault();items[(i-1+items.length)%items.length].focus()}else if(e.key==='Home'){e.preventDefault();items[0].focus()}else if(e.key==='End'){e.preventDefault();items[items.length-1].focus()}});m.addEventListener('click',function(e){if(e.target.closest('a'))setP(false,false)});document.addEventListener('click',function(e){if(!m.hidden&&!p.contains(e.target))setP(false,false)});addEventListener('keydown',function(e){if(e.key==='Escape'&&!m.hidden){setP(false,false);t.focus()}})}}})()</script>"#;
+
+const SITE_INK_SCRIPT: &str = concat!("<script>", include_str!("../pages/ink.js"), "</script>");
 
 fn render(page: &Page, bundled_head: &str, bundled_body: &str, assets: &Assets) -> String {
     let prefix = root(page);
@@ -513,7 +902,7 @@ fn render(page: &Page, bundled_head: &str, bundled_body: &str, assets: &Assets) 
             version(ZH_CSS)
         );
     }
-    let nav_script = r#"<script>(function(){var n=document.getElementById('nav');if(!n)return;var s=null,q=false,u=function(){q=false;var v=scrollY>24;if(v!==s){s=v;n.classList.toggle('solid',v)}};u();addEventListener('scroll',function(){if(!q){q=true;requestAnimationFrame(u)}},{passive:true});var b=document.getElementById('nav-menu-btn'),d=document.getElementById('nav-drawer');if(b&&d){var c=function(o){n.classList.toggle('open',o);b.setAttribute('aria-expanded',String(o))};b.addEventListener('click',function(){c(!n.classList.contains('open'))});d.addEventListener('click',function(e){if(e.target.closest('a'))c(false)});document.addEventListener('click',function(e){if(n.classList.contains('open')&&!n.contains(e.target))c(false)});addEventListener('keydown',function(e){if(e.key==='Escape'&&n.classList.contains('open')){c(false);b.focus()}})}})()</script>"#;
+    let nav_script = SITE_CHROME_SCRIPT;
     let reveal_script = if base(page).is_empty() {
         concat!("<script>", include_str!("../pages/home.js"), "</script>")
     } else {
@@ -521,14 +910,15 @@ fn render(page: &Page, bundled_head: &str, bundled_body: &str, assets: &Assets) 
     };
     let css_version = version(SITE_CSS);
     let content = headline_lines(&dated(page, fill(page, page.content, assets)));
+    let head_boot = r#"<script>(function(c){c.add('js');if(/[?&]t=/.test(location.search))c.add('still');else if(!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches))c.add('ad-draft')})(document.documentElement.classList)</script>"#;
     let page_loader = r#"<div class="page-loader" id="page-loader" aria-hidden="true"><div class="pl-mark"><svg class="pl-svg" viewBox="0 0 28 28" width="68" height="68" fill="none"><path class="pl-guide" d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/><path class="pl-stroke" pathLength="100" d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><span class="pl-word">Alcyo</span></div></div>
-<script>(function(){var el=document.getElementById('page-loader');if(!el)return;var rm=document.documentElement.classList.contains('still')||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);if(rm){el.remove();return}var t0=Date.now(),gone=false,done=function(){if(gone)return;gone=true;el.classList.add('is-done');var end=function(){el.remove()};el.addEventListener('transitionend',end,{once:true});setTimeout(end,450)},kick=function(){setTimeout(done,Math.max(0,760-(Date.now()-t0)))};if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',kick,{once:true})}else{kick()}setTimeout(done,1400)})()</script>"#;
+<script>(function(){var emit=function(){window.__alcyoLoaderDone=true;dispatchEvent(new Event('alcyo:loader-done'))},el=document.getElementById('page-loader');if(!el){emit();return}var rm=document.documentElement.classList.contains('still')||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);if(rm){el.remove();emit();return}var t0=Date.now(),gone=false,done=function(){if(gone)return;gone=true;el.classList.add('is-done');emit();var end=function(){el.remove()};el.addEventListener('transitionend',end,{once:true});setTimeout(end,450)},kick=function(){setTimeout(done,Math.max(0,460-(Date.now()-t0)))};if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',kick,{once:true})}else{kick()}setTimeout(done,1100)})()</script>"#;
     format!(
         r##"<!doctype html>
 <html lang="{lang}">
 <head>
   <meta charset="UTF-8">
-  <script>(function(c){{c.add('js');if(/[?&]t=/.test(location.search))c.add('still')}})(document.documentElement.classList)</script>
+  {head_boot}
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{title}</title>
   <meta name="description" content="{description}">
@@ -549,7 +939,7 @@ fn render(page: &Page, bundled_head: &str, bundled_body: &str, assets: &Assets) 
 {nav}
 {content}
 {footer}
-{nav_script}{reveal_script}
+{nav_script}{SITE_INK_SCRIPT}{reveal_script}
 {bundled_body}
 </body>
 </html>
@@ -559,45 +949,34 @@ fn render(page: &Page, bundled_head: &str, bundled_body: &str, assets: &Assets) 
         social = social(page),
         lang = page.lang.code(),
         kind = if base(page).is_empty() { "home" } else { base(page) },
-        nav = fill(page, if page.lang == Lang::Zh { include_str!("../pages/zh/nav.html") } else { include_str!("../pages/nav.html") }, assets),
-        footer = fill(page, if page.lang == Lang::Zh { include_str!("../pages/zh/footer.html") } else { include_str!("../pages/footer.html") }, assets),
+        nav = fill(page, page.lang.nav_html(), assets),
+        footer = fill(page, page.lang.footer_html(), assets),
     )
 }
 
 fn render_not_found(lang: Lang, assets: &Assets) -> String {
-    let (title, description, raw_content, raw_nav, raw_footer, home_href, lang_sw, zh_assets) = match lang {
-        Lang::En => (
-            "Page not found — Alcyo",
-            "This page is not on the board. Return to the Alcyo homepage or try the browser demo.",
-            include_str!("../pages/404.html"),
-            include_str!("../pages/nav.html"),
-            include_str!("../pages/footer.html"),
-            "/",
-            r#"<div class="lang-sw" role="group" aria-label="Language"><a href="/404.html" lang="en" data-lang="en" aria-current="page">EN</a><a href="/zh/404.html" lang="zh-CN" hreflang="zh-CN" data-lang="zh-CN">中文</a></div>"#,
-            String::new(),
-        ),
-        Lang::Zh => (
-            "页面未找到 — Alcyo",
-            "你要访问的页面不在这块白板里，可以回到首页或体验浏览器演示。",
-            include_str!("../pages/zh/404.html"),
-            include_str!("../pages/zh/nav.html"),
-            include_str!("../pages/zh/footer.html"),
-            "/zh/",
-            r#"<div class="lang-sw" role="group" aria-label="语言"><a href="/404.html" lang="en" hreflang="en" data-lang="en">EN</a><a href="/zh/404.html" lang="zh-CN" data-lang="zh-CN" aria-current="page">中文</a></div>"#,
-            format!(
-                r#"
+    let (title, description) = lang.not_found_meta();
+    let raw_content = lang.not_found_html();
+    let raw_nav = lang.nav_html();
+    let raw_footer = lang.footer_html();
+    let home_href = if lang.slug().is_empty() { "/".to_owned() } else { format!("/{}/", lang.slug()) };
+    let lang_sw = lang_switch_abs(lang);
+    let zh_assets = if lang == Lang::Zh {
+        format!(
+            r#"
   <link rel="preload" href="/fonts/zh-song-subset.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/zh-kai-subset.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/zh.css?v={}">"#,
-                version(ZH_CSS)
-            ),
-        ),
+            version(ZH_CSS)
+        )
+    } else {
+        String::new()
     };
     let fill_abs = |text: &str| {
         let mut out = text
             .replace("{{ root }}", "/")
-            .replace("{{ home }}", home_href)
-            .replace("{{ lang-switch }}", lang_sw)
+            .replace("{{ home }}", &home_href)
+            .replace("{{ lang-switch }}", &lang_sw)
             .replace("{{ version }}", env!("CARGO_PKG_VERSION"));
         for (key, url) in DOWNLOADS {
             out = out.replace(&format!("{{{{ dl:{key} }}}}"), url);
@@ -605,9 +984,9 @@ fn render_not_found(lang: Lang, assets: &Assets) -> String {
         out = fill_listing(&out, APP_STORE, lang).replace("{{ board-model }}", &board_model_size());
         fill_sizes(&out, assets)
     };
-    let nav_script = r#"<script>(function(){var n=document.getElementById('nav');if(!n)return;var s=null,q=false,u=function(){q=false;var v=scrollY>24;if(v!==s){s=v;n.classList.toggle('solid',v)}};u();addEventListener('scroll',function(){if(!q){q=true;requestAnimationFrame(u)}},{passive:true});var b=document.getElementById('nav-menu-btn'),d=document.getElementById('nav-drawer');if(b&&d){var c=function(o){n.classList.toggle('open',o);b.setAttribute('aria-expanded',String(o))};b.addEventListener('click',function(){c(!n.classList.contains('open'))});d.addEventListener('click',function(e){if(e.target.closest('a'))c(false)});document.addEventListener('click',function(e){if(n.classList.contains('open')&&!n.contains(e.target))c(false)});addEventListener('keydown',function(e){if(e.key==='Escape'&&n.classList.contains('open')){c(false);b.focus()}})}})()</script>"#;
+    let nav_script = SITE_CHROME_SCRIPT;
     let page_loader = r#"<div class="page-loader" id="page-loader" aria-hidden="true"><div class="pl-mark"><svg class="pl-svg" viewBox="0 0 28 28" width="68" height="68" fill="none"><path class="pl-guide" d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/><path class="pl-stroke" pathLength="100" d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><span class="pl-word">Alcyo</span></div></div>
-<script>(function(){var el=document.getElementById('page-loader');if(!el)return;var rm=document.documentElement.classList.contains('still')||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);if(rm){el.remove();return}var t0=Date.now(),gone=false,done=function(){if(gone)return;gone=true;el.classList.add('is-done');var end=function(){el.remove()};el.addEventListener('transitionend',end,{once:true});setTimeout(end,450)},kick=function(){setTimeout(done,Math.max(0,760-(Date.now()-t0)))};if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',kick,{once:true})}else{kick()}setTimeout(done,1400)})()</script>"#;
+<script>(function(){var emit=function(){window.__alcyoLoaderDone=true;dispatchEvent(new Event('alcyo:loader-done'))},el=document.getElementById('page-loader');if(!el){emit();return}var rm=document.documentElement.classList.contains('still')||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);if(rm){el.remove();emit();return}var t0=Date.now(),gone=false,done=function(){if(gone)return;gone=true;el.classList.add('is-done');emit();var end=function(){el.remove()};el.addEventListener('transitionend',end,{once:true});setTimeout(end,450)},kick=function(){setTimeout(done,Math.max(0,760-(Date.now()-t0)))};if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',kick,{once:true})}else{kick()}setTimeout(done,1400)})()</script>"#;
     let css_version = version(SITE_CSS);
     let content = headline_lines(&fill_abs(raw_content));
     format!(
@@ -615,7 +994,7 @@ fn render_not_found(lang: Lang, assets: &Assets) -> String {
 <html lang="{lang_code}">
 <head>
   <meta charset="UTF-8">
-  <script>(function(c){{c.add('js');if(/[?&]t=/.test(location.search))c.add('still')}})(document.documentElement.classList)</script>
+  <script>(function(c){{c.add('js');if(/[?&]t=/.test(location.search))c.add('still');else if(!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches))c.add('ad-draft')}})(document.documentElement.classList)</script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>{title}</title>
   <meta name="description" content="{description}">
@@ -636,7 +1015,7 @@ fn render_not_found(lang: Lang, assets: &Assets) -> String {
 {nav}
 {content}
 {footer}
-{nav_script}
+{nav_script}{SITE_INK_SCRIPT}
 </body>
 </html>
 "##,
@@ -681,9 +1060,13 @@ fn generate(staging: &Path, entry: &Path, assets: &Assets) -> io::Result<()> {
             fs::write(dir.join("index.html"), html)?;
         }
         fs::write(staging.join("404.html"), render_not_found(Lang::En, assets))?;
-        let zh_dir = staging.join("zh");
-        fs::create_dir_all(&zh_dir)?;
-        fs::write(zh_dir.join("404.html"), render_not_found(Lang::Zh, assets))?;
+        for lang in Lang::ALL {
+            if !lang.slug().is_empty() {
+                let dir = staging.join(lang.slug());
+                fs::create_dir_all(&dir)?;
+                fs::write(dir.join("404.html"), render_not_found(lang, assets))?;
+            }
+        }
     }
     Ok(())
 }
@@ -715,7 +1098,11 @@ mod tests {
             assert!(html.contains("<h1"), "{} has a heading", page.slug);
             assert!(!html.contains("{{ ") && !html.contains(" }}"), "{} has every placeholder filled", page.slug);
             assert_eq!(html.matches(&format!("<html lang=\"{}\">", page.lang.code())).count(), 1, "{} says its language", page.slug);
-            assert!(html.contains(r#"<span class="lang-sw" role="group""#), "{} has the language switch", page.slug);
+            let header = html.split_once("</header>").expect("has header").0;
+            let footer = html.split_once(r#"<footer class="foot">"#).expect("has footer").1;
+            assert!(!header.contains("lang-picker") && !header.contains("lang-sw") && !header.contains("drawer-lang"), "{} keeps language picker out of nav", page.slug);
+            assert!(header.contains("data-nav-dock") && header.contains(r#"class="nav-hl""#) && header.contains(r#"data-nav-panel="product""#) && header.contains(r#"data-nav-panel="learn""#), "{} has expanding pill nav", page.slug);
+            assert!(footer.contains("data-lang-picker") && footer.matches(r#"class="lang-opt""#).count() == Lang::ALL.len(), "{} has 11-language footer picker", page.slug);
             // The old name never comes back.
             assert!(!html.to_lowercase().contains(&["board", "cast"].concat()), "{} names the old product", page.slug);
             assert!(html.contains(r#"<header class="nav" id="nav">"#) && html.contains(r#"<footer class="foot">"#));
@@ -738,15 +1125,15 @@ mod tests {
                 assert!(!html.contains("type=\"module\"") && !html.contains("data-reveal"), "{} is complete without scripts", page.slug);
             }
             if is_document(page) {
-                let updated = if page.lang == Lang::Zh { format!("更新于 {UPDATED}") } else { format!("Updated {UPDATED}") };
+                let updated = page.lang.updated_label();
                 assert!(html.contains(&format!(r#"<p class="updated">{updated}</p></aside>"#)));
             }
-            // Only the Chinese pages load the Chinese fonts; the English ones never fetch them.
+            // Only the Chinese (Simplified) pages load the Simplified Chinese headline subsets.
             assert_eq!(html.contains("zh.css") || html.contains("zh-song-subset"), page.lang == Lang::Zh, "{} and the Chinese fonts", page.slug);
             assert!(html.contains(&format!("href=\"{}how/\"", root(page))) && html.contains(&format!("href=\"{own}compare/\"")));
-            // One price everywhere it is named: the current version free to download, no beta or terms wording of its own.
-            for other in ["Free during beta", "free during beta", "current terms", "测试期间免费", "现行条款"] {
-                assert!(!html.contains(other), "{} names another price: {other}", page.slug);
+            // Unified pricing everywhere: $1 Starter download + $29.9 one-time buyout, no stale beta or free-download wording.
+            for other in ["Free during beta", "free during beta", "current terms", "测试期间免费", "现行条款", "Free to download", "当前版本免费", "免费下载"] {
+                assert!(!html.contains(other), "{} names stale pricing: {other}", page.slug);
             }
         }
         let page = |slug: &str| render(PAGES.iter().find(|p| p.slug == slug).unwrap(), "", "", &Assets::new());
@@ -754,22 +1141,23 @@ mod tests {
         assert!(home.contains(r#"favicon.svg" type="image/svg+xml""#) && !home.contains("favicon-32"));
         // No App Store badge without a listing (Apple allows it only for a live one): the status instead.
         assert!(!home.contains("Coming soon") && !home.contains(r##"<use href="#appstore-badge"/>"##));
-        assert!(home.contains("<b>In TestFlight now</b>") && !home.contains("App Store next") && home.contains("iPadOS 17 or later") && home.contains("Free to download · iPad in TestFlight"));
+        assert!(home.contains("<b>In TestFlight now</b>") && !home.contains("App Store next") && home.contains("iPadOS 17 or later") && home.contains("$1 to start · $29.9 one-time unlock · iPad in TestFlight"));
         assert!(home.contains("On iPad? It’s being tested in TestFlight.") && !home.contains("testflight.apple.com"));
         // One number for the board model, from the app's catalog, on the home page and in the FAQ.
         assert_eq!(board_model_size(), "2.5 GB");
         assert!(home.contains("The board model, 2.5 GB, once") && home.contains("the default board model is 2.5 GB."));
-        assert!(home.contains(r##"href="#features">What it does</a>"##) && home.contains(r#"<section class="sec does-sec" id="features">"#) && !home.contains(">Features<"));
+        assert!(home.contains(r##"href="#features"><b>What it does</b>"##) && home.contains(r#"<section class="sec does-sec" id="features">"#) && !home.contains(">Features<"));
         assert!(home.contains(">Try it in your browser</a>") && home.contains("Bring it to") && home.contains("Download Alcyo."));
         for os in ["macos", "windows", "linux"] {
             assert!(home.contains(&format!(r#"<article class="dl-card" data-os="{os}" data-reveal>"#)), "a card for {os}");
         }
         assert!(home.contains("href=\"#download\"") && !home.contains("href=\"../#"));
-        assert!(home.contains("Free to download") && !home.contains("Free during beta") && !home.contains("class=\"facts\""));
+        assert!(home.contains("$1 to try. $29.9 to keep.") && !home.contains("Free during beta") && !home.contains("class=\"facts\""));
         assert_eq!(home.matches(r#"<svg class="bfig" data-board=""#).count(), 6, "three scenes, two features and the languages' board, for the page's script to draw");
         // The languages the page names are the ones the app hears: a sentence SenseVoice writes in Hangul is read
         // again as Chinese, or left out (crates/audio), so Korean is not offered.
-        assert!(home.contains(r#"id="languages""#) && home.contains("粵語") && !home.contains("한국어") && !home.contains("Korean"));
+        let home_body = home.split_once(r#"<footer class="foot">"#).unwrap().0;
+        assert!(home_body.contains(r#"id="languages""#) && home_body.contains("粵語") && !home_body.contains("한국어") && !home_body.contains("Korean"));
         assert!(!home.contains("data-relay") && !home.contains("how.js"));
         // How it works lives on its own page now, with its two figures, the result charts and the privacy matrix.
         let how = page("how");
@@ -778,7 +1166,7 @@ mod tests {
         let compare = page("compare");
         assert!(compare.contains(r#"<table class="cmp cmp-full">"#) && compare.contains("href=\"../#download\"") && !compare.contains("Bold marks"));
         let faq = page("faq");
-        assert!(faq.contains("href=\"../#download\"") && faq.contains("<details open>") && faq.contains("this version of Alcyo is free to download and use"));
+        assert!(faq.contains("href=\"../#download\"") && faq.contains("<details open>") && faq.contains("$29.9 one-time buyout permanently unlocks all locked features"));
         assert!(faq.contains("the default board model is a 2.5 GB download."));
         // Away from the window: the floating board, the tray, Picture in Picture and the Lock Screen, in both languages;
         // the animated SVG and the silent video are gone from the exports.
@@ -804,7 +1192,7 @@ mod tests {
         assert!(!listed.contains("TestFlight") && listed.contains("iPad on the App Store") && listed.contains(&format!(r#"<a href="{url}">Get it on the App Store.</a>"#)));
         let zh = include_str!("../pages/zh/home.html");
         let waiting = fill_listing(zh, None, Lang::Zh);
-        assert!(waiting.contains("当前版本免费 · iPad 版正在 TestFlight 测试") && waiting.contains("<b>正在 TestFlight 测试</b>") && !waiting.contains("接下来上架") && !waiting.contains("appstore-badge"));
+        assert!(waiting.contains("$1 下载体验 · $29.9 一次买断 · iPad 版正在 TestFlight 测试") && waiting.contains("<b>正在 TestFlight 测试</b>") && !waiting.contains("接下来上架") && !waiting.contains("appstore-badge"));
         let listed = fill_listing(zh, Some(url), Lang::Zh);
         assert!(!listed.contains("TestFlight") && listed.contains("iPad 版已上架 App Store") && listed.contains(r##"<use href="#appstore-badge"/>"##));
     }
@@ -825,14 +1213,22 @@ mod tests {
         }
         // A page with no translation names none.
         assert!(!render(PAGES.iter().find(|p| p.slug == "how").unwrap(), "", "", &Assets::new()).contains("hreflang=\"zh-CN\" href=\"https://alcyo.app/"));
-        // The switch: the page's own language marked, the other a link; nothing sends anyone away by itself.
-        assert!(en.contains(r#"<a href="./" lang="en" data-lang="en" aria-current="page">EN</a><a href="zh/" lang="zh-CN" hreflang="zh-CN" data-lang="zh-CN">中文</a>"#));
-        assert!(zh.contains(r#"<a href="../" lang="en" hreflang="en" data-lang="en">EN</a><a href="./" lang="zh-CN" data-lang="zh-CN" aria-current="page">中文</a>"#));
+        // The footer dropdown: the page's own language marked, the others linked; nothing sends anyone away by itself.
+        assert!(en.contains(r#"href="./" lang="en" data-lang="en" aria-current="page" aria-checked="true""#));
+        assert!(en.contains(r#"href="zh/" lang="zh-CN" hreflang="zh-CN" data-lang="zh-CN" aria-checked="false""#));
+        assert!(en.contains(r#"href="ja/" lang="ja" hreflang="ja" data-lang="ja" aria-checked="false""#));
+        assert!(zh.contains(r#"href="../" lang="en" hreflang="en" data-lang="en" aria-checked="false""#));
+        assert!(zh.contains(r#"href="./" lang="zh-CN" data-lang="zh-CN" aria-current="page" aria-checked="true""#));
+        assert!(zh.contains(r#"href="../zh-tw/" lang="zh-TW" hreflang="zh-TW" data-lang="zh-TW" aria-checked="false""#));
         assert!(!zh.contains("location.replace") && !zh.contains("location.href=") && !en.contains("location.replace"));
         let how = render(PAGES.iter().find(|p| p.slug == "how").unwrap(), "", "", &Assets::new());
-        assert!(how.contains(r#"<a href="../zh/" lang="zh-CN" hreflang="zh-CN" data-lang="zh-CN">中文</a>"#), "an untranslated page offers the Chinese home page");
+        assert!(how.contains(r#"href="../zh/" lang="zh-CN" hreflang="zh-CN" data-lang="zh-CN" aria-checked="false""#), "an untranslated page offers the Chinese home page");
         let faq = render(PAGES.iter().find(|p| p.slug == "faq").unwrap(), "", "", &Assets::new());
-        assert!(faq.contains(r#"<a href="../zh/faq/" lang="zh-CN" hreflang="zh-CN" data-lang="zh-CN">中文</a>"#), "a translated page offers its translation");
+        assert!(faq.contains(r#"href="../zh/faq/" lang="zh-CN" hreflang="zh-CN" data-lang="zh-CN" aria-checked="false""#), "a translated page offers its translation");
+        assert!(faq.contains(r#"href="../ja/" lang="ja" hreflang="ja" data-lang="ja" aria-checked="false""#), "an untranslated FAQ offers the Japanese home page");
+        let zh_faq = render(PAGES.iter().find(|p| p.slug == "zh/faq").unwrap(), "", "", &Assets::new());
+        assert!(zh_faq.contains(r#"href="../../faq/" lang="en" hreflang="en" data-lang="en" aria-checked="false""#));
+        assert!(zh_faq.contains(r#"href="../../ja/" lang="ja" hreflang="ja" data-lang="ja" aria-checked="false""#));
         // The approved copy, the 教研 board, and pages not yet translated marked as English.
         assert!(zh.contains(r#"<h1 class="display"><span class="l"><span>你只管说，</span></span><em class="l"><span>板书它来画。</span></em></h1>"#));
         assert!(zh.contains("<li>不用账号</li><li>听得懂中英混说</li><li>断网也能用</li>") && zh.contains("下载 macOS 版"));
@@ -852,7 +1248,8 @@ mod tests {
         }
         assert!(zh.contains(r##"href="#download""##) && zh.contains(r##"href="#scenes""##) && zh.contains(r#"href="../field-words.bin""#) || zh.contains(r#"data-glyphs="../field-words.bin""#));
         assert_eq!(zh.matches(r#"<svg class="bfig" data-board=""#).count(), en.matches(r#"<svg class="bfig" data-board=""#).count(), "every still board, in Chinese");
-        assert!(zh.contains("粤语") && !zh.contains("韩语") && !zh.contains("한국어"));
+        let zh_body = zh.split_once(r#"<footer class="foot">"#).unwrap().0;
+        assert!(zh_body.contains("粤语") && !zh_body.contains("韩语") && !zh_body.contains("한국어"));
         // No claim of being the only or the first, and no numbers for accuracy.
         for claim in ["唯一", "第一个", "首个", "只有 Alcyo", "准确率"] {
             assert!(!zh.contains(claim), "the Chinese page says {claim}");
@@ -903,13 +1300,33 @@ mod tests {
     #[test]
     fn the_chinese_documents_are_translations_of_the_english_ones() {
         let page = |slug: &str| render(PAGES.iter().find(|p| p.slug == slug).unwrap(), "", "", &Assets::new());
-        for (zh, en) in [("zh/faq", "faq"), ("zh/privacy", "privacy"), ("zh/terms", "terms"), ("zh/compare", "compare")] {
+        for (zh, en) in [
+            ("zh/faq", "faq"),
+            ("zh/privacy", "privacy"),
+            ("zh/terms", "terms"),
+            ("zh/compare", "compare"),
+            ("zh/research", "research"),
+            ("zh/blog", "blog"),
+            ("zh/releases", "releases"),
+            ("zh/pricing", "pricing"),
+        ] {
             let html = page(zh);
             assert!(html.contains(&format!(r#"<link rel="canonical" href="https://alcyo.app/{zh}/">"#)));
             assert!(html.contains(&format!(r#"<link rel="alternate" hreflang="en" href="https://alcyo.app/{en}/">"#)) && html.contains(&format!(r#"<link rel="alternate" hreflang="zh-CN" href="https://alcyo.app/{zh}/">"#)));
             assert!(page(en).contains(&format!(r#"<link rel="alternate" hreflang="zh-CN" href="https://alcyo.app/{zh}/">"#)), "{en} names its translation");
             assert!(html.contains(r#"href="../../site.css"#) && html.contains(r##"<a class="btn dark sm" href="../#download">"##), "{zh} sits two folders down");
             assert!(!html.contains("只有 Alcyo"), "{zh} says only Alcyo");
+        }
+        for (zh, en) in [("zh/research", "research"), ("zh/blog", "blog"), ("zh/releases", "releases"), ("zh/pricing", "pricing")] {
+            assert_eq!(page(zh).matches("<section ").count(), page(en).matches("<section ").count(), "{zh} matches section count of {en}");
+            assert!(page(zh).contains("pages.css") && page(en).contains("pages.css"));
+            assert!(page(zh).contains(r#"<p class="updated">"#) && page(en).contains(r#"<p class="updated">"#));
+        }
+        assert_eq!(page("zh/pricing").matches("<tr").count(), page("pricing").matches("<tr").count());
+        assert_eq!(page("zh/pricing").matches("<details").count(), page("pricing").matches("<details").count());
+        for slug in ["pricing", "zh/pricing"] {
+            let html = page(slug);
+            assert!(html.contains("$1") && html.contains("$29.9"), "{slug} shows both tiers");
         }
         // The legal pages say that the English one governs, at the top, and link it.
         for (zh, en) in [("zh/privacy", "privacy"), ("zh/terms", "terms")] {
@@ -1049,11 +1466,24 @@ mod tests {
             assert!(html.contains("M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"));
             assert!(html.contains(r#"<noscript><style>.page-loader{display:none!important}</style></noscript>"#));
         }
+        for lang in Lang::ALL {
+            let nf = render_not_found(lang, &Assets::new());
+            let header = nf.split_once("</header>").expect("404 header").0;
+            let footer = nf.split_once(r#"<footer class="foot">"#).expect("404 footer").1;
+            assert!(!header.contains("lang-picker") && !header.contains("lang-sw") && !header.contains("drawer-lang"), "{lang:?} 404 nav clean");
+            assert!(footer.contains("data-lang-picker") && footer.matches(r#"class="lang-opt""#).count() == Lang::ALL.len(), "{lang:?} 404 footer picker");
+            assert!(nf.contains(r#"id="page-loader""#) && nf.contains(r#"id="nf-path""#) && nf.contains(r#"id="nf-redraw""#));
+            assert!(nf.contains(r#"<meta name="robots" content="noindex">"#));
+            let lower = nf.to_ascii_lowercase();
+            for bad in ["#fafafa", "#0d0d0f", "#f4f4f6", "zotero", "zathura", "marginnote", "liquidtext", "rust + gpui", "location.replace"] {
+                assert!(!lower.contains(bad), "unexpected token in {lang:?} 404: {bad}");
+            }
+        }
         let nf_en = render_not_found(Lang::En, &Assets::new());
         let nf_zh = render_not_found(Lang::Zh, &Assets::new());
-        assert!(nf_en.contains(r#"href="/site.css?v="#) && nf_en.contains(r#"id="nf-path""#) && nf_en.contains(r#"id="nf-redraw""#));
-        assert!(nf_zh.contains(r#"href="/zh.css?v="#) && nf_zh.contains(r#"id="nf-path""#) && nf_zh.contains(r#"你要见的，"#) && nf_zh.contains(r#"不在这块白板里。"#));
-        assert!(nf_en.contains(r#"<meta name="robots" content="noindex">"#) && nf_zh.contains(r#"<meta name="robots" content="noindex">"#));
+        assert!(nf_en.contains(r#"href="/site.css?v="#) && nf_en.contains(r#"href="/404.html" lang="en" data-lang="en" aria-current="page""#));
+        assert!(nf_zh.contains(r#"href="/zh.css?v="#) && nf_zh.contains(r#"你要见的，"#) && nf_zh.contains(r#"不在这块白板里。"#));
+        assert!(render_not_found(Lang::Ja, &Assets::new()).contains(r#"href="/ja/404.html" lang="ja" data-lang="ja" aria-current="page""#));
         let fonts: std::collections::HashMap<&str, std::collections::HashSet<char>> = include_str!("../zh-fonts.txt")
             .lines()
             .filter_map(|l| l.split_once(' '))
@@ -1064,13 +1494,6 @@ mod tests {
         }
         for ch in "不在这块白板里。".chars() {
             assert!(fonts["kai"].contains(&ch), "missing kai glyph: {ch}");
-        }
-        for html in [&nf_en, &nf_zh] {
-            assert!(html.contains(r#"id="page-loader""#));
-            let lower = html.to_ascii_lowercase();
-            for bad in ["#fafafa", "#0d0d0f", "#f4f4f6", "zotero", "zathura", "marginnote", "liquidtext", "rust + gpui", "location.replace"] {
-                assert!(!lower.contains(bad), "unexpected token in 404: {bad}");
-            }
         }
     }
 }

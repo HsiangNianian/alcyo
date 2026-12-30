@@ -1,0 +1,67 @@
+<header class="nav" id="nav">
+  <div class="nav-in">
+    <a class="wordmark" href="{{ home }}#top" aria-label="Alcyo 首頁"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><span class="wm-txt">Alcyo</span></a>
+    <div class="nav-dock" data-nav-dock>
+      <div class="nav-shell">
+        <nav class="links" aria-label="欄位">
+          <span class="nav-hl" aria-hidden="true"></span>
+          <button class="nav-trig" type="button" data-nav-panel="product" aria-expanded="false" aria-controls="nm-product">產品</button>
+          <button class="nav-trig" type="button" data-nav-panel="learn" aria-expanded="false" aria-controls="nm-learn">瞭解</button>
+          <a href="{{ root }}pricing/" hreflang="en">價格<sup class="nav-en">EN</sup></a>
+          <a href="{{ home }}#local">隱私</a>
+          <a href="{{ root }}compare/" hreflang="en">比較<sup class="nav-en">EN</sup></a>
+          <a href="{{ root }}faq/" hreflang="en">常見問題<sup class="nav-en">EN</sup></a>
+        </nav>
+        <div class="nav-mega" aria-hidden="true" inert>
+          <div class="nav-mega-in">
+            <div class="nav-panel" id="nm-product" data-panel="product">
+              <div class="nm-grid">
+                <a class="nm-item" href="{{ home }}#features"><b>核心功能</b><span>邊聽邊畫，將討論即時整理成標題、方框與待辦。</span></a>
+                <a class="nm-item" href="{{ home }}#paper-studio-section"><b>Paper Studio</b><span>在論文與文件兩側留出可自由書寫的白板空間。</span></a>
+                <a class="nm-item" href="{{ home }}#scenes"><b>適用場景</b><span>適合小組會議、教學討論與技術方案對齊。</span></a>
+                <a class="nm-item" href="{{ home }}#download"><b>桌面與 iPad</b><span>支援 macOS、Windows、Linux，以及 TestFlight 上的 iPad 版。</span></a>
+              </div>
+            </div>
+            <div class="nav-panel" id="nm-learn" data-panel="learn">
+              <div class="nm-cols">
+                <div class="nm-col">
+                  <p class="nm-head">快速開始</p>
+                  <a class="nm-link" href="{{ root }}guide/" hreflang="en">使用指南<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}demo/" hreflang="en">網頁演示<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}faq/" hreflang="en">常見問題<sup class="nav-en">EN</sup></a>
+                </div>
+                <div class="nm-col">
+                  <p class="nm-head">深入瞭解</p>
+                  <a class="nm-link" href="{{ root }}how/" hreflang="en">運作原理<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}compare/" hreflang="en">比較<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}research/" hreflang="en">研究總覽<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}blog/" hreflang="en">部落格<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}releases/" hreflang="en">更新日誌<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ home }}#local">隱私</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="nav-right">
+      <a class="btn dark sm" href="{{ home }}#download">下載<svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      <button class="nav-burger" id="nav-menu-btn" type="button" aria-label="選單" aria-expanded="false" aria-controls="nav-drawer"><i></i><i></i></button>
+    </div>
+  </div>
+  <nav class="nav-drawer" id="nav-drawer" aria-label="所有頁面">
+    <a href="{{ home }}#scenes">適用場景</a>
+    <a href="{{ home }}#features">功能</a>
+    <a href="{{ root }}how/" hreflang="en">運作原理<sup class="nav-en">EN</sup></a>
+    <a href="{{ root }}pricing/" hreflang="en">價格<sup class="nav-en">EN</sup></a>
+    <a href="{{ home }}#local">隱私</a>
+    <a href="{{ root }}compare/" hreflang="en">比較<sup class="nav-en">EN</sup></a>
+    <a href="{{ root }}guide/" hreflang="en">使用指南<sup class="nav-en">EN</sup></a>
+    <a href="{{ root }}faq/" hreflang="en">常見問題<sup class="nav-en">EN</sup></a>
+    <a href="{{ root }}demo/" hreflang="en">網頁演示<sup class="nav-en">EN</sup></a>
+    <a href="{{ root }}research/" hreflang="en">研究總覽<sup class="nav-en">EN</sup></a>
+    <a href="{{ root }}blog/" hreflang="en">部落格<sup class="nav-en">EN</sup></a>
+    <a href="{{ root }}releases/" hreflang="en">更新日誌<sup class="nav-en">EN</sup></a>
+  </nav>
+</header>

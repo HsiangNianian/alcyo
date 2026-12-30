@@ -1,0 +1,67 @@
+<header class="nav" id="nav">
+  <div class="nav-in">
+    <a class="wordmark" href="{{ home }}#top" aria-label="Alcyo Startseite"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 21c3-9 6-14 9-14s4 6 1 10-8 3-6-1 8-4 14 1"/></svg><span class="wm-txt">Alcyo</span></a>
+    <div class="nav-dock" data-nav-dock>
+      <div class="nav-shell">
+        <nav class="links" aria-label="Bereiche">
+          <span class="nav-hl" aria-hidden="true"></span>
+          <button class="nav-trig" type="button" data-nav-panel="product" aria-expanded="false" aria-controls="nm-product">Produkt</button>
+          <button class="nav-trig" type="button" data-nav-panel="learn" aria-expanded="false" aria-controls="nm-learn">Lernen</button>
+          <a href="{{ root }}pricing/" hreflang="en">Preise<sup class="nav-en">EN</sup></a>
+          <a href="{{ home }}#local">Datenschutz</a>
+          <a href="{{ root }}compare/" hreflang="en">Vergleich<sup class="nav-en">EN</sup></a>
+          <a href="{{ root }}faq/" hreflang="en">FAQ<sup class="nav-en">EN</sup></a>
+        </nav>
+        <div class="nav-mega" aria-hidden="true" inert>
+          <div class="nav-mega-in">
+            <div class="nav-panel" id="nm-product" data-panel="product">
+              <div class="nm-grid">
+                <a class="nm-item" href="{{ home }}#features"><b>Funktionen</b><span>Verwandelt Sprache live in Titel, Boxen, Pfeile und To-dos.</span></a>
+                <a class="nm-item" href="{{ home }}#paper-studio-section"><b>Paper Studio</b><span>PDFs neben einem endlosen Whiteboard-Rand lesen.</span></a>
+                <a class="nm-item" href="{{ home }}#scenes"><b>Für wen</b><span>Kleine Runden, Lerngruppen und Technik-Reviews.</span></a>
+                <a class="nm-item" href="{{ home }}#download"><b>Desktop & iPad</b><span>macOS, Windows, Linux und iPadOS in TestFlight.</span></a>
+              </div>
+            </div>
+            <div class="nav-panel" id="nm-learn" data-panel="learn">
+              <div class="nm-cols">
+                <div class="nm-col">
+                  <p class="nm-head">Erste Schritte</p>
+                  <a class="nm-link" href="{{ root }}guide/" hreflang="en">Handbuch<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}demo/" hreflang="en">Web-Demo<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}faq/" hreflang="en">FAQ<sup class="nav-en">EN</sup></a>
+                </div>
+                <div class="nm-col">
+                  <p class="nm-head">Hinter den Kulissen</p>
+                  <a class="nm-link" href="{{ root }}how/" hreflang="en">So funktioniert’s<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}compare/" hreflang="en">Vergleich<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}research/" hreflang="en">Forschung<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}blog/" hreflang="en">Blog<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ root }}releases/" hreflang="en">Versionshinweise<sup class="nav-en">EN</sup></a>
+                  <a class="nm-link" href="{{ home }}#local">Datenschutz</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="nav-right">
+      <a class="btn dark sm" href="{{ home }}#download">Download<svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      <button class="nav-burger" id="nav-menu-btn" type="button" aria-label="Menü" aria-expanded="false" aria-controls="nav-drawer"><i></i><i></i></button>
+    </div>
+  </div>
+  <nav class="nav-drawer" id="nav-drawer" aria-label="Alle Seiten">
+    <a href="{{ home }}#scenes">Für wen</a>
+    <a href="{{ home }}#features">Funktionen</a>
+    <a href="{{ root }}how/" hreflang="en">So funktioniert’s<sup class="nav-en">EN</sup></a>
+    <a href="{{ root }}pricing/" hreflang="en">Preise<sup class="nav-en">EN</sup></a>
+    <a href="{{ home }}#local">Datenschutz</a>
+    <a href="{{ root }}compare/" hreflang="en">Vergleich<sup class="nav-en">EN</sup></a>
+    <a href="{{ root }}guide/" hreflang="en">Handbuch<sup class="nav-en">EN</sup></a>
+    <a href="{{ root }}faq/" hreflang="en">FAQ<sup class="nav-en">EN</sup></a>
+    <a href="{{ root }}demo/" hreflang="en">Web-Demo<sup class="nav-en">EN</sup></a>
+    <a href="{{ root }}research/" hreflang="en">Forschung<sup class="nav-en">EN</sup></a>
+    <a href="{{ root }}blog/" hreflang="en">Blog<sup class="nav-en">EN</sup></a>
+    <a href="{{ root }}releases/" hreflang="en">Versionshinweise<sup class="nav-en">EN</sup></a>
+  </nav>
+</header>
