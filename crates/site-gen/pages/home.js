@@ -1102,6 +1102,9 @@
   }
 
   if (stackEl) {
+    stackEl.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'touch') e.preventDefault();
+    });
     stackEl.addEventListener('click', cycleCard);
     stackEl.addEventListener('keydown', e => {
       if (e.key === 'Enter' || e.code === 'Space') {

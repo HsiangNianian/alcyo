@@ -1342,13 +1342,13 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 .frame.has-stack .egg-stage { display: none; }
 .fr-stack {
   grid-column: 2; grid-row: 1; position: relative; z-index: 2; align-self: center; justify-self: center;
-  width: min(360px, calc(100% - 56px)); height: 268px; cursor: pointer;
+  width: min(272px, calc(100% - 48px)); height: 186px; cursor: pointer;
   user-select: none; -webkit-user-select: none; outline: none;
 }
-.fr-stack:focus-visible { outline: 2px solid var(--red); outline-offset: 12px; border-radius: 18px; }
+.fr-stack:focus-visible { outline: 2px solid var(--red); outline-offset: 6px; border-radius: 16px; }
 .fr-card {
   position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between;
-  padding: 20px 22px 18px; border-radius: 16px; background: #fffdf9; border: 1px solid var(--line2);
+  padding: 15px 17px 13px; border-radius: 14px; background: #fffdf9; border: 1px solid var(--line2);
   background-image: radial-gradient(circle, rgb(148 139 128 / .16) 1px, transparent 1.1px); background-size: 16px 16px;
   box-shadow: 0 1px 2px rgb(20 18 16 / .06), 0 18px 36px -22px rgb(20 18 16 / .28);
   transform-origin: 50% 60%;
@@ -1360,15 +1360,15 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
   border-color: #cfc8be; box-shadow: 0 2px 4px rgb(20 18 16 / .06), 0 26px 48px -24px rgb(20 18 16 / .32);
 }
 .fr-card[data-pos="1"] {
-  z-index: 3; transform: translate3d(calc(12px + var(--px, 0px) * .55), calc(12px + var(--py, 0px) * .55), 0) rotate(2.4deg) scale(.975);
+  z-index: 3; transform: translate3d(calc(8px + var(--px, 0px) * .55), calc(8px + var(--py, 0px) * .55), 0) rotate(2.1deg) scale(.975);
   background-color: #fbf9f4;
 }
 .fr-card[data-pos="2"] {
-  z-index: 2; transform: translate3d(calc(-10px + var(--px, 0px) * .25), calc(22px + var(--py, 0px) * .25), 0) rotate(-3.2deg) scale(.95);
+  z-index: 2; transform: translate3d(calc(-7px + var(--px, 0px) * .25), calc(15px + var(--py, 0px) * .25), 0) rotate(-2.8deg) scale(.95);
   background-color: #f6f3ec;
 }
 .fr-card[data-pos="3"] {
-  z-index: 1; transform: translate3d(6px, 30px, 0) rotate(1.4deg) scale(.925);
+  z-index: 1; transform: translate3d(4px, 21px, 0) rotate(1.2deg) scale(.925);
   opacity: .78; background-color: #f1ede5;
 }
 .fr-card.is-tuck {
@@ -1377,24 +1377,24 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
 }
 .frc-top {
   display: flex; align-items: center; justify-content: space-between;
-  font: 500 10.5px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink3);
+  font: 500 10px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink3);
 }
 .frc-mark { color: var(--red2); font-weight: 600; }
 .frc-main {
-  font: 400 clamp(22px, 2.2vw, 27px)/1.28 var(--hand); color: var(--ink);
+  font: 400 clamp(17px, 1.55vw, 20px)/1.3 var(--hand); color: var(--ink);
   letter-spacing: -.005em; margin: auto 0;
 }
 :is(:lang(zh-CN), :lang(zh-TW), :lang(ja), :lang(ko)) .frc-main {
   font-family: 'Alcyo Kai', 'Kaiti SC', 'STKaiti', 'KaiTi', var(--sans);
-  font-size: clamp(20px, 2vw, 24px);
+  font-size: clamp(16px, 1.45vw, 19px);
 }
 .frc-sub {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding-top: 12px; border-top: 1px dashed var(--line2); font: 500 11.5px/1.3 var(--mono); color: var(--ink3);
+  padding-top: 9px; border-top: 1px dashed var(--line2); font: 500 10.5px/1.3 var(--mono); color: var(--ink3);
 }
 .fr-hint {
-  position: absolute; left: 50%; bottom: -46px; transform: translateX(-50%);
-  font: 500 11px/1 var(--mono); color: var(--ink3); white-space: nowrap; opacity: .78;
+  position: absolute; left: 50%; bottom: -36px; transform: translateX(-50%);
+  font: 500 10.5px/1 var(--mono); color: var(--ink3); white-space: nowrap; opacity: .78;
 }
 
 .space-key {
@@ -2044,7 +2044,7 @@ html.ad-draft .hero .ad-inked {
   .dl-grid, .first { grid-template-columns: minmax(0, 1fr); width: 100%; }
   .frame { grid-template-columns: minmax(0, 1fr); }
   .fr-art { grid-column: 1; grid-row: 2; min-height: 280px; }
-  .fr-stack { grid-column: 1; grid-row: 2; margin: 28px auto 52px; height: 236px; width: min(340px, calc(100% - 40px)); }
+  .fr-stack { grid-column: 1; grid-row: 2; margin: 22px auto 44px; height: 174px; width: min(260px, calc(100% - 40px)); }
   .egg-stage { right: 18px; bottom: 18px; max-width: calc(100% - 36px); }
 }
 @media (max-width: 1000px) {
