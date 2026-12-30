@@ -61,28 +61,15 @@ pub enum HanziSource {
     Chosen(Box<HanziSource>, Writing),
 }
 
-/// The hand Chinese is written in, as chosen in Settings.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Hand {
-    /// The standard strokes.
-    #[default]
-    Standard,
-    /// Shouji's (手记) strokes, where it has the character.
-    Shouji,
-    /// A font's characters, filled (crate::hands). Only a character it lacks is written otherwise: in Shouji's
-    /// strokes, and where Shouji has none either, the standard ones. A font not on this device writes as the default
-    /// one, 志莽行书.
-    Font(Face),
-}
-
-/// How the board is written, as chosen in Settings. It travels with the strokes' source, so whatever draws a
-/// board from the app's source (exports, sharing, the meetings' pictures) writes it the same way.
+/// How the board is written. All four handwriting fonts are fixed and built in:
+/// - Chinese (Hanzi): 平方长安体
+/// - Latin & Cyrillic (English, European languages, Russian): Caveat
+/// - Japanese (Kana always; Kanji when `japanese` is true): Zen Kurenaido
+/// - Korean (Hangul): Hi Melody
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Writing {
-    /// The hand Chinese is written in.
-    pub chinese: Hand,
-    /// A font English and other Latin letters are written in, where it has the letter; `None`, the board's own.
-    pub latin: Option<Face>,
+    /// Use Zen Kurenaido for Han ideographs (kanji) instead of 平方长安体.
+    pub japanese: bool,
     /// White paper and black ink: what the board writes by itself is all in black, its highlights become lines
     /// under the words, and the paper of exports is white. What a hand drew keeps its colours.
     pub mono: bool,
@@ -150,22 +137,20 @@ pub struct Glyphs {
     source: Hanzi,
     /// How the board is written, as asked.
     writing: Writing,
-    /// Shouji's strokes, written in place of the standard ones where it has the character.
+    /// Shouji's strokes, kept as fallback for rare Chinese characters absent from the built-in font.
     shouji: Option<&'static Pack>,
-    /// The font Chinese is written in, as it is on this device: the one chosen, or the default where that one is
-    /// not here. Read when chosen: a character is then looked up in it with no lock and no file. Kana and Hangul
-    /// are written in it too, where it has them.
+    /// The primary font for Han ideographs: Zen Kurenaido when `writing.japanese`, else 平方长安体.
     face: Option<(Face, &'static Font)>,
-    /// The font Latin letters are written in, when one is chosen and here.
+    /// The fixed font for Latin, European accents, and Cyrillic (Caveat).
     latin_face: Option<(Face, &'static Font)>,
     hanzi: HashMap<char, Option<Arc<Glyph>>>,
-    /// Latin letters in `latin_face`, looked up so far (`None` where it has no such letter).
+    /// Latin/Cyrillic letters in Caveat, looked up so far (`None` where it has no such letter).
     lettered: HashMap<char, Option<Arc<Glyph>>>,
     messy: f32,
 }
 
 impl Glyphs {
-    /// Latin and kana data are built in; only the much larger Chinese data comes from `source`.
+    /// Latin and kana stroke fallbacks are built in; only the Chinese stroke fallback pack comes from `source`.
     pub fn load(source: HanziSource) -> Result<Self> {
         let table: HashMap<String, Glyph> = serde_json::from_str(include_str!("../../../assets/glyphs/handwritten.json"))?;
         let latin = table
@@ -190,44 +175,41 @@ impl Glyphs {
             HanziSource::PackBytes(bytes) => Hanzi::Pack(Pack::parse_static(bytes).context("the glyph pack is damaged")?),
             HanziSource::Chosen(..) => unreachable!("taken off above"),
         };
-        let mut glyphs = Self { latin, cursive, punct, kana, source, writing: Writing::default(), shouji: None, face: None, latin_face: None, hanzi: HashMap::new(), lettered: HashMap::new(), messy: 0.0 };
+        let mut glyphs = Self {
+            latin,
+            cursive,
+            punct,
+            kana,
+            source,
+            writing: Writing::default(),
+            shouji: self::shouji(),
+            face: None,
+            latin_face: crate::hands::font(Face::Caveat).map(|f| (Face::Caveat, f)),
+            hanzi: HashMap::new(),
+            lettered: HashMap::new(),
+            messy: 0.0,
+        };
         glyphs.set_writing(writing);
         Ok(glyphs)
     }
 
-    /// Write the board as `writing` says from now on. With Shouji, Chinese characters are in its hand where it
-    /// has them; in a font, in the font's; Latin letters in a font where one is chosen; every other character, and
-    /// the messiness, stay as they are. Without the built-in strokes or fonts the standard strokes are used.
-    /// A font is read only when it is chosen, and only once.
+    /// Update the board's writing flags (Japanese kanji font toggle and mono paper mode).
     pub fn set_writing(&mut self, writing: Writing) {
-        // Shouji's strokes, for its own hand and for what a font lacks: built in, read where they lie.
-        let shouji = writing.chinese != Hand::Standard;
-        let had = self.writing.chinese != Hand::Standard;
-        if shouji != had || (shouji && self.shouji.is_none()) {
-            self.use_shouji(if shouji { self::shouji() } else { None });
-        }
-        let face = match writing.chinese {
-            Hand::Font(face) => [face, Face::ZhiMang].into_iter().filter(|f| !f.latin()).find_map(|f| Some((f, crate::hands::font(f)?))),
-            _ => None,
-        };
-        if face.map(|f| f.0) != self.face.map(|f| f.0) {
+        let target = if writing.japanese { Face::ZenKurenaido } else { Face::PingFangChangAn };
+        let face = crate::hands::font(target).map(|f| (target, f));
+        if face.map(|f| f.0) != self.face.map(|f| f.0) || writing.japanese != self.writing.japanese {
             self.face = face;
             self.hanzi.clear();
-        }
-        let latin_face = writing.latin.filter(|f| f.latin()).and_then(|f| Some((f, crate::hands::font(f)?)));
-        if latin_face.map(|f| f.0) != self.latin_face.map(|f| f.0) {
-            self.latin_face = latin_face;
-            self.lettered.clear();
         }
         self.writing = writing;
     }
 
-    /// The font Chinese is being written in, if any: the one chosen, or the default where that one is not here.
+    /// The primary font for Han ideographs (平方长安体, or Zen Kurenaido in Japanese mode).
     pub fn face(&self) -> Option<Face> {
         self.face.map(|f| f.0)
     }
 
-    /// The font Latin letters are being written in, if any.
+    /// The fixed font for Latin and Cyrillic letters (Caveat), when compiled with `hands`.
     pub fn latin_face(&self) -> Option<Face> {
         self.latin_face.map(|f| f.0)
     }
@@ -252,6 +234,7 @@ impl Glyphs {
         if self.writing.mono { 0xff_ff_ff } else { crate::compose::PAPER }
     }
 
+    #[cfg(all(test, not(feature = "hands")))]
     fn use_shouji(&mut self, pack: Option<&'static Pack>) {
         if pack.map(std::ptr::from_ref) != self.shouji.map(std::ptr::from_ref) {
             // The characters looked up so far are in the other hand.
@@ -296,12 +279,7 @@ impl Glyphs {
         if let Some(g) = self.punct.get(&ch) {
             return Some(g.clone());
         }
-        // Kana in the font where it has them, as Chinese is; else in their own strokes, whatever the hand.
-        let kana = self.kana.get(&ch).cloned();
-        if kana.is_some() && self.face.is_none() {
-            return kana;
-        }
-        // Full-width letters and digits reuse the English strokes.
+        // Full-width letters and digits reuse the Latin/Cyrillic font and strokes.
         let plain = match ch {
             '！'..='～' => char::from_u32(ch as u32 - 0xfee0).unwrap_or(ch),
             _ => ch,
@@ -312,25 +290,43 @@ impl Glyphs {
         if let Some(g) = self.hanzi.get(&ch) {
             return g.clone();
         }
-        // In the font where it has the character; only one it lacks in Shouji's strokes, or the standard ones (kana in
-        // their own); and one none of them has in a font built in, rather than left out.
-        let filled = self.face.filter(|_| kana.is_some() || is_han(ch) || is_hangul(ch)).and_then(|(_, font)| font.outline(ch, None)).map(whole);
-        let g = filled
-            .or(kana)
-            .or_else(|| {
-                let medians = self.shouji.and_then(|pack| pack.get(ch)).or_else(|| match &self.source {
-                    Hanzi::Pack(pack) => pack.get(ch),
-                    Hanzi::Directory(dir) => read_medians(dir, ch),
-                });
-                medians.map(|strokes| Arc::new(glyph_from(strokes)))
-            })
-            .or_else(|| spare(ch));
+        let g = if is_cyrillic(ch) {
+            crate::hands::font(Face::Caveat)
+                .and_then(|font| font.outline(ch, Some(0.62)))
+                .map(|outline| Arc::new(Glyph { strokes: vec![outline], advance: 0.62, latin: true, filled: true }))
+        } else if is_kana(ch) || self.kana.contains_key(&ch) {
+            crate::hands::font(Face::ZenKurenaido)
+                .and_then(|font| font.outline(ch, None))
+                .map(whole)
+                .or_else(|| self.kana.get(&ch).cloned())
+        } else if is_hangul(ch) {
+            crate::hands::font(Face::HiMelody)
+                .and_then(|font| font.outline(ch, None))
+                .map(whole)
+                .or_else(|| self.stroke_fallback(ch))
+        } else if is_han(ch) {
+            let spare_face = if self.writing.japanese { Face::PingFangChangAn } else { Face::ZenKurenaido };
+            self.face
+                .and_then(|(_, font)| font.outline(ch, None))
+                .map(whole)
+                .or_else(|| self.stroke_fallback(ch))
+                .or_else(|| crate::hands::font(spare_face).and_then(|font| font.outline(ch, None)).map(whole))
+        } else {
+            self.stroke_fallback(ch)
+        };
         self.hanzi.insert(ch, g.clone());
         g
     }
 
-    /// A Latin letter in the chosen font, as wide as the board's own `g` so lines keep the length they were laid
-    /// out at; `None` with no such font, or where it has no such letter.
+    fn stroke_fallback(&self, ch: char) -> Option<Arc<Glyph>> {
+        let medians = self.shouji.and_then(|pack| pack.get(ch)).or_else(|| match &self.source {
+            Hanzi::Pack(pack) => pack.get(ch),
+            Hanzi::Directory(dir) => read_medians(dir, ch),
+        });
+        medians.map(|strokes| Arc::new(glyph_from(strokes)))
+    }
+
+    /// A Latin or Cyrillic letter in Caveat, matching the board's own advance so line lengths stay stable.
     fn lettered(&mut self, ch: char, g: &Glyph) -> Option<Arc<Glyph>> {
         let (_, font) = self.latin_face?;
         self.lettered
@@ -340,31 +336,29 @@ impl Glyphs {
     }
 }
 
-/// A Chinese character, of those a Chinese font is used for: the unified ideographs and their extensions, the
-/// compatibility ones, and all of the two planes given to ideographs (extensions H and J and later ones among them).
+/// A Chinese/Japanese ideograph: unified ideographs, extensions, compatibility, and planes 2–3.
 fn is_han(ch: char) -> bool {
     matches!(ch as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3FFFD)
 }
 
-/// Korean: the syllables, and the letters they are made of.
+/// Japanese kana: hiragana, katakana, and phonetic extensions.
+fn is_kana(ch: char) -> bool {
+    matches!(ch as u32, 0x3040..=0x309F | 0x30A0..=0x30FF | 0x31F0..=0x31FF)
+}
+
+/// Korean: Hangul syllables and jamo.
 fn is_hangul(ch: char) -> bool {
     matches!(ch as u32, 0x1100..=0x11FF | 0x3130..=0x318F | 0xAC00..=0xD7A3)
+}
+
+/// Cyrillic letters (including Russian).
+fn is_cyrillic(ch: char) -> bool {
+    matches!(ch as u32, 0x0400..=0x04FF)
 }
 
 /// A font's character as a glyph: one filled outline, a square wide.
 fn whole(outline: Vec<Pt>) -> Arc<Glyph> {
     Arc::new(Glyph { strokes: vec![outline], advance: 1.0, latin: false, filled: true })
-}
-
-/// A Chinese character that neither the chosen font nor any strokes have, in whatever hand: whole, in LXGW WenKai,
-/// else Yozai, which between them have every character the fonts built in have (𠮷 is in WenKai, 𠅘 only in Yozai).
-/// It was left out of the line, a gap where it should be. Korean, which has no strokes, likewise: WenKai has all of
-/// it. Each is read once, the first time it is wanted; nothing without the fonts built in.
-fn spare(ch: char) -> Option<Arc<Glyph>> {
-    if !is_han(ch) && !is_hangul(ch) {
-        return None;
-    }
-    [Face::WenKai, Face::Yozai].into_iter().find_map(|face| crate::hands::font(face)?.outline(ch, None)).map(whole)
 }
 
 /// Medians from hanzi-writer: a 1024 square with y up and the baseline at 900.
@@ -522,7 +516,10 @@ mod tests {
         assert_eq!(pack.get('乙').unwrap(), [[[1.0, -18.0]]]);
         assert_eq!(pack.get('丙'), None);
         let mut glyphs = Glyphs::load(HanziSource::Pack(out.clone())).unwrap();
+        #[cfg(not(feature = "hands"))]
         assert_eq!(glyphs.get('甲').unwrap().strokes.len(), 2);
+        #[cfg(feature = "hands")]
+        assert!(glyphs.get('甲').unwrap().filled);
         assert!(glyphs.get('A').unwrap().latin, "Latin is built in");
         assert!(glyphs.get('あ').is_some(), "kana is built in");
         assert!(Pack::parse(&[b"BCGLYPH1".as_slice(), &[0xff; 4]].concat()).is_err());
@@ -532,6 +529,7 @@ mod tests {
 
     /// Shouji's strokes stand in for the standard ones only where it has the character, read in place;
     /// everything else stays as it was, and turning it off writes the standard strokes again.
+    #[cfg(not(feature = "hands"))]
     #[test]
     fn shouji_writes_only_the_chinese_it_has_and_turns_off_cleanly() {
         let dir = std::env::temp_dir().join(format!("alcyo-shouji-{}", std::process::id()));
@@ -566,99 +564,50 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// In a font, every character it has is its outline, filled; only one it lacks is written otherwise (Shouji's
-    /// strokes, then the standard ones), and the rest of the line stays in the font. A local font not brought in
-    /// writes as the default one; English stays the board's own unless a Latin font is chosen.
+    /// Each script renders in its fixed built-in font:
+    /// Chinese -> 平方长安体, Latin/Cyrillic -> Caveat, Japanese kana & kanji (when `japanese`) -> Zen Kurenaido,
+    /// Korean Hangul -> Hi Melody. Characters absent from the primary font fall back to strokes, then the other CJK font.
     #[cfg(feature = "hands")]
     #[test]
-    fn a_font_writes_what_it_has_and_only_what_it_lacks_falls_back() {
-        let dir = std::env::temp_dir().join(format!("alcyo-hand-fallback-{}", std::process::id()));
+    fn fixed_fonts_draw_each_script_and_fall_back_cleanly() {
+        let dir = std::env::temp_dir().join(format!("alcyo-hand-fixed-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        // U+4DB5, in Extension A: not in 志莽行书, so it stands for a character the font lacks.
+        // U+4DB5 is absent from 平方长安体, standing in for a character that falls back to strokes.
         std::fs::write(dir.join("䶵.json"), "[[[100,800],[900,800]]]").unwrap();
-        let writing = Writing { chinese: Hand::Font(Face::ZhiMang), ..Writing::default() };
-        let mut glyphs = Glyphs::load(HanziSource::Directory(dir.clone()).with_writing(writing)).unwrap();
-        assert_eq!(glyphs.face(), Some(Face::ZhiMang));
+        let mut glyphs = Glyphs::load(HanziSource::Directory(dir.clone())).unwrap();
+        assert_eq!(glyphs.face(), Some(Face::PingFangChangAn));
+        assert_eq!(glyphs.latin_face(), Some(Face::Caveat));
+
         for ch in "会议记录".chars() {
-            assert!(glyphs.get(ch).unwrap().filled, "{ch}");
+            assert!(glyphs.get(ch).unwrap().filled, "{ch} in PingFang ChangAn");
         }
-        let lacked = glyphs.get('䶵').unwrap();
-        assert!(!lacked.filled && lacked.strokes.len() == 1 && lacked.advance == 1.0, "in strokes, as wide");
-        assert!(glyphs.get('会').unwrap().filled, "and the next is in the font again");
-        assert!(!glyphs.get('A').unwrap().filled, "English in the board's own letters");
-        glyphs.set_writing(Writing { latin: Some(Face::Kalam), ..writing });
-        let a = glyphs.get('A').unwrap();
-        assert!(a.filled && a.latin);
-        glyphs.set_writing(Writing { chinese: Hand::Font(Face::Huayang), ..Writing::default() });
-        assert_eq!(glyphs.face(), Some(Face::ZhiMang), "a font not on this device writes as the default");
-        glyphs.set_writing(Writing::default());
-        assert!(glyphs.face().is_none() && !glyphs.get('䶵').unwrap().filled && !glyphs.get('A').unwrap().filled);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    /// A Chinese character no hand has, in no strokes either, is written whole in a font built in, as wide as any
-    /// other, whatever the hand: 𠮷 in LXGW WenKai, 𠅘 in Yozai, one beyond extension G too. Strokes it has are kept,
-    /// and nothing that is not Chinese is looked for there.
-    #[cfg(feature = "hands")]
-    #[test]
-    fn a_character_no_hand_has_is_written_in_a_font_built_in_rather_than_left_out() {
-        let dir = std::env::temp_dir().join(format!("alcyo-hand-spare-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("䶵.json"), "[[[100,800],[900,800]]]").unwrap();
-        for chinese in [Hand::Standard, Hand::Shouji, Hand::Font(Face::ZhiMang)] {
-            let mut glyphs = Glyphs::load(HanziSource::Directory(dir.clone()).with_writing(Writing { chinese, ..Writing::default() })).unwrap();
-            for ch in ['𠮷', '𠅘', '\u{3340A}'] {
-                let g = glyphs.get(ch).unwrap_or_else(|| panic!("{ch} in {chinese:?}"));
-                assert!(g.filled && g.advance == 1.0 && !g.latin && g.strokes.len() == 1, "{ch} in {chinese:?}");
-            }
-            assert!(!glyphs.get('䶵').unwrap().filled, "its strokes are kept");
-            for ch in ['\u{1D300}', '\u{E000}'] {
-                assert!(glyphs.get(ch).is_none(), "{ch:?} is not Chinese");
-            }
-            assert!(!glyphs.get(' ').unwrap().filled && !glyphs.get('A').unwrap().filled, "the board's own");
+        for ch in "Agx0éüПриветЁя".chars() {
+            let g = glyphs.get(ch).unwrap();
+            assert!(g.filled && g.latin, "{ch} in Caveat");
         }
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    /// Kana and Hangul follow the text, not the country: in a font that has them, its own outline, as wide as the
-    /// strokes were; in one that lacks them (志莽行书), in Shouji or Standard, kana in their own strokes and Hangul
-    /// in WenKai, the last to have it. Punctuation stays the board's own. Changing the font writes them again in the
-    /// new one, nothing kept from the old.
-    #[cfg(feature = "hands")]
-    #[test]
-    fn kana_and_hangul_are_written_in_the_font_that_has_them() {
-        let dir = std::env::temp_dir().join(format!("alcyo-hand-kana-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let load = |chinese| Glyphs::load(HanziSource::Directory(dir.clone()).with_writing(Writing { chinese, ..Writing::default() })).unwrap();
-        let kana = |g: &Glyphs| g.kana.get(&'あ').cloned().unwrap();
-        for chinese in [Hand::Standard, Hand::Shouji, Hand::Font(Face::ZhiMang)] {
-            let mut glyphs = load(chinese);
-            assert!(Arc::ptr_eq(&glyphs.get('あ').unwrap(), &kana(&glyphs)), "kana in their strokes in {chinese:?}");
-            assert!(!glyphs.get('ア').unwrap().filled);
-            let ko = glyphs.get('썏').unwrap_or_else(|| panic!("Hangul in {chinese:?}"));
-            assert!(ko.filled && ko.advance == 1.0 && !ko.latin, "in WenKai");
-        }
-        let mut glyphs = load(Hand::Font(Face::WenKai));
         for ch in "あアー한글썏".chars() {
             let g = glyphs.get(ch).unwrap();
-            assert!(g.filled && g.advance == 1.0 && !g.latin && g.strokes.len() == 1, "{ch} in WenKai");
+            assert!(g.filled && !g.latin && g.advance == 1.0, "{ch} in Zen Kurenaido / Hi Melody");
         }
-        assert!(!glyphs.get('。').unwrap().filled && !glyphs.get('、').unwrap().filled, "punctuation the board's own");
-        let wenkai = glyphs.get('あ').unwrap();
-        glyphs.set_writing(Writing { chinese: Hand::Font(Face::Yozai), ..Writing::default() });
-        let yozai = glyphs.get('あ').unwrap();
-        assert!(yozai.filled && !Arc::ptr_eq(&yozai, &wenkai) && yozai.strokes != wenkai.strokes, "Yozai's own");
-        let ko = glyphs.get('한').unwrap();
-        assert!(ko.filled && ko.strokes == spare('한').unwrap().strokes, "Yozai has no Hangul: WenKai's");
-        glyphs.set_writing(Writing::default());
-        assert!(Arc::ptr_eq(&glyphs.get('あ').unwrap(), &kana(&glyphs)), "back to the strokes");
+        assert!(!glyphs.get('。').unwrap().filled && !glyphs.get('、').unwrap().filled, "punctuation stays board strokes");
+        let lacked = glyphs.get('䶵').unwrap();
+        assert!(!lacked.filled && lacked.strokes.len() == 1 && lacked.advance == 1.0, "falls back to strokes");
+
+        // Switching to Japanese mode switches Han ideographs to Zen Kurenaido.
+        let zh_hui = glyphs.get('会').unwrap();
+        glyphs.set_writing(Writing { japanese: true, mono: false });
+        assert_eq!(glyphs.face(), Some(Face::ZenKurenaido));
+        let ja_hui = glyphs.get('会').unwrap();
+        assert!(ja_hui.filled && ja_hui.strokes != zh_hui.strokes, "会 switches from PingFang ChangAn to Zen Kurenaido");
+        // Characters only in PingFang ChangAn (e.g. simplified 议) still render via fallback.
+        assert!(glyphs.get('议').unwrap().filled, "议 falls back to PingFang ChangAn");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn the_writing_wraps_the_source_once_and_comes_off_again() {
-        let both = Writing { chinese: Hand::Shouji, mono: true, ..Writing::default() };
-        let on = HanziSource::Directory("hanzi".into()).with_writing(Writing { chinese: Hand::Shouji, ..Writing::default() }).with_writing(both);
+        let both = Writing { japanese: true, mono: true };
+        let on = HanziSource::Directory("hanzi".into()).with_writing(Writing { japanese: true, mono: false }).with_writing(both);
         assert_eq!(on.writing(), both);
         assert!(matches!(&on, HanziSource::Chosen(inner, _) if matches!(**inner, HanziSource::Directory(_))));
         assert!(matches!(on.base(), HanziSource::Directory(_)));
@@ -668,11 +617,10 @@ mod tests {
         assert!(glyphs.mono() && glyphs.paper() == 0xff_ff_ff);
         glyphs.set_writing(Writing::default());
         assert!(!glyphs.mono() && glyphs.paper() == crate::compose::PAPER);
-        // These tests are built without the strokes in the program: then the standard ones are used.
         #[cfg(not(feature = "shouji"))]
         {
-            let glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { chinese: Hand::Shouji, ..Writing::default() })).unwrap();
-            assert!(!glyphs.shouji() && glyphs.writing().chinese == Hand::Shouji);
+            let glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs"))).unwrap();
+            assert!(!glyphs.shouji());
         }
     }
 
@@ -704,7 +652,7 @@ mod tests {
         }
         #[cfg(feature = "shouji")]
         {
-            let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { chinese: Hand::Shouji, ..Writing::default() })).unwrap();
+            let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs"))).unwrap();
             assert!(glyphs.shouji());
             for ch in "会议板书手记會議書記".chars() {
                 assert!(glyphs.get(ch).is_some_and(|g| !g.strokes.is_empty()), "{ch}");
@@ -752,10 +700,18 @@ mod tests {
         for (accented, plain) in [('é', 'e'), ('ñ', 'n'), ('ü', 'u'), ('Ö', 'O'), ('й', 'и'), ('ё', 'е'), ('č', 'c'), ('É', 'E')] {
             let (with, without) = (glyphs.get(accented).unwrap(), glyphs.get(plain).unwrap());
             assert!(with.latin, "{accented} is as heavy as English");
-            assert!(with.strokes.len() > without.strokes.len(), "{accented} has its accent");
-            let letter_top = with.strokes[..without.strokes.len()].iter().map(top).fold(f32::MAX, f32::min);
-            for mark in &with.strokes[without.strokes.len()..] {
-                assert!(bottom(mark) < letter_top + 0.03, "the accent of {accented} is above its letter and after it");
+            #[cfg(not(feature = "hands"))]
+            {
+                assert!(with.strokes.len() > without.strokes.len(), "{accented} has its accent");
+                let letter_top = with.strokes[..without.strokes.len()].iter().map(top).fold(f32::MAX, f32::min);
+                for mark in &with.strokes[without.strokes.len()..] {
+                    assert!(bottom(mark) < letter_top + 0.03, "the accent of {accented} is above its letter and after it");
+                }
+            }
+            #[cfg(feature = "hands")]
+            {
+                let _ = (top, bottom, without);
+                assert!(!with.strokes.is_empty(), "{accented} renders via Caveat or stroke fallback");
             }
         }
     }

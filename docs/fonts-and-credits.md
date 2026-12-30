@@ -15,8 +15,10 @@ No font needs installing to build or run the desktop app: the fonts it shows tex
 | Cascadia Code | Source of some maths strokes | No, the strokes are committed | No, only the strokes | Its included license |
 | Xiaolai | Source of the Korean strokes | No, the strokes are committed | No, only the strokes | SIL OFL |
 | Yozai | Source of Shouji, the optional Chinese handwriting, a pack of strokes of its own | No, the strokes are committed (the font too, below) | Shouji's strokes, built into the desktop and iPad app; the font itself as one of the hands below | SIL OFL |
-| 志莽行书 (Zhi Mang Xing), Yozai, LXGW WenKai, LXGW Marker Gothic | The Chinese hands the board writes in (志莽行书 by default) | No, committed in [assets/fonts/hands](../assets/fonts/hands/SOURCES.md) | Yes, inside the desktop and iPad app, unmodified | SIL OFL |
-| Kalam, Patrick Hand | The optional English hands | No, committed in [assets/fonts/hands](../assets/fonts/hands/SOURCES.md) | Yes, inside the desktop and iPad app, unmodified | SIL OFL |
+| 平方长安体 (PingFang ChangAn) | Fixed Chinese handwriting font on the board | No, committed in [assets/fonts/hands](../assets/fonts/hands/SOURCES.md) | Yes, inside the desktop and iPad app, unmodified | Free commercial grant (author notice) |
+| Caveat Regular | Fixed Latin, European accent, and Cyrillic (Russian) handwriting font | No, committed in [assets/fonts/hands](../assets/fonts/hands/SOURCES.md) | Yes, inside the desktop and iPad app, unmodified | SIL OFL 1.1 |
+| Zen Kurenaido | Fixed and only Japanese handwriting font (kana always; kanji in Japanese UI/speech mode) | No, committed in [assets/fonts/hands](../assets/fonts/hands/SOURCES.md) | Yes, inside the desktop and iPad app, unmodified | SIL OFL 1.1 |
+| Hi Melody | Fixed Korean Hangul handwriting font | No, committed in [assets/fonts/hands](../assets/fonts/hands/SOURCES.md) | Yes, inside the desktop and iPad app, unmodified | SIL OFL 1.1 |
 | KanjiVG, Hanzi Writer data | Source of the kana and Chinese strokes | No, the strokes are committed | No, only the strokes | CC BY-SA 3.0, Arphic Public License |
 | DM Sans, JetBrains Mono, Excalifont (WOFF2) | The website | No, part of the site | With the website | SIL OFL |
 
@@ -24,14 +26,18 @@ Noto Sans CJK SC draws every Chinese character, kana and Hangul in Simplified Ch
 
 ## Handwriting fonts
 
-The board can write Chinese, Japanese and Korean in a font's own shapes instead of pen strokes. Choose a font under **East Asian scripts** in **Settings**, on the computer or the iPad. The font also writes the kana and Hangul it has. New installs start with 志莽行书 (Zhi Mang Xing), a running hand, and an earlier choice of Standard or Shouji is kept. Under **Letters & numbers**, Kalam or Patrick Hand restyles the Latin letters and digits they include. Cyrillic stays the same. By default the board uses its own letters.
+Alcyo ships four fixed built-in handwriting fonts — there is no user font picker and no device font import:
 
-- **How it draws**: each character is the font's outline, filled, so its strokes keep their weight and 中, 口 and 回 keep their counters. Each one appears whole as it is written; there is no stroke-by-stroke animation, and no line is drawn round or through it. The whole character tilts and moves with the hand's messiness. Layouts stay the same: Chinese takes one square, and English letters are as wide as the board's own.
-- **What a font lacks**: only that character changes. A Chinese character falls back to Shouji's strokes, then the standard ones, then LXGW WenKai and Yozai, in any hand. Kana fall back to the built-in kana strokes, and Korean to the built-in Korean strokes from Xiaolai. A character none of these has may still be left blank.
-- **Where it shows**: the screen, the meetings' pictures, PNG, PDF, SVG, the replay page, GIF and video all follow the board. Sharing sends only the shapes of the characters on the board, never a font file, its name on the device, or where it is kept.
-- **Size**: the six fonts total about 50 MB, built in with the `hands` feature of alcyo-board, which only the app turns on. Only the chosen font is read, once, when it is chosen; LXGW WenKai and Yozai are read, once each, the first time a character no hand has is written.
-- **Fonts from your device**: 李国夫手写体, 神韵英子楷书, 青叶手写体, 华阳手写体 and 云烟体 may not be given away with Alcyo, so they aren't in it. If you have one of the files, **Import a font from this device…** (or choosing the font) brings it in, on the computer and the iPad. Only those five exact files are accepted: the length is checked before the file is read, then its SHA-256. The copy is kept in a `hands` folder of Alcyo's settings folder, on this device only. A diagnostic report doesn't include it. A copy that is changed or damaged is shown as such and not used, and can be imported again.
-- **Licenses**: each font's license is in `assets/licenses/hand-*-OFL.txt` and goes into every package with the others. The app shows the chosen font's license under the hands. Sources and digests are listed in [assets/fonts/hands/SOURCES.md](../assets/fonts/hands/SOURCES.md).
+- **Chinese (Hanzi)**: **平方长安体 (PingFang ChangAn)** (`pingfang-changan.ttf`, 罗庄区平方造字设计中心)
+- **Latin & Cyrillic (English, European languages, Russian)**: **Caveat Regular** (`caveat.ttf`, static TTF, SIL OFL 1.1)
+- **Japanese (kana always; kanji when UI or speech language is Japanese)**: **Zen Kurenaido** (`zen-kurenaido.ttf`, SIL OFL 1.1)
+- **Korean (Hangul)**: **Hi Melody** (`hi-melody.ttf`, SIL OFL 1.1)
+
+- **How it draws**: each character is the font's outline, filled, so its strokes keep their weight and 中, 口 and 回 keep their counters. Each one appears whole as it is written, and tilts/moves with the neat↔messy slider.
+- **Fallbacks**: characters absent from the primary font fall back cleanly — Hanzi to Shouji/standard strokes and the other CJK font (`Zen Kurenaido` ↔ `平方长安体`), kana to built-in kana strokes, and Latin/Cyrillic to the built-in strokes.
+- **Where it shows**: the screen, meeting pictures, PNG, PDF, SVG, the replay page, GIF and video all follow the board. Sharing sends only the shapes of characters on the board, never font files.
+- **Size**: the four fonts total about 21 MB, built in with the `hands` feature of `alcyo-board`. Each font is parsed lazily once when first needed.
+- **Licenses**: the three SIL OFL 1.1 texts are in `assets/licenses/hand-*-OFL.txt` and `hand-pingfang-changan-NOTICE.txt` records the official 2024-05-31 free-use grant (`http://www.pfzzsj.com/index4.html`). All ship in every package. Sources and digests are listed in [assets/fonts/hands/SOURCES.md](../assets/fonts/hands/SOURCES.md).
 
 ## Stroke data and other credits
 

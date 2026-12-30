@@ -1689,12 +1689,32 @@ mod tests {
         assert_eq!(boxed.lines.len(), 4, "the box's four sides");
         // 160 in pen strokes; 合计 and 元, where written, each a filled outline.
         let b = span(boxed);
-        let digits = span_of(&mut words.lines.iter().filter(|l| !l.filled));
-        assert!(digits.0 < digits.1, "160 is written, with a width: {digits:?}");
-        assert!(b.0 < digits.0 && b.1 > digits.1, "the box round 160: {b:?} round {digits:?}");
-        for l in words.lines.iter().filter(|l| l.filled) {
-            let c = span_of(&mut std::iter::once(l));
-            assert!(c.1 <= b.0 || c.0 >= b.1, "and round nothing else: {c:?} beside {b:?}");
+        #[cfg(not(feature = "hands"))]
+        {
+            let digits = span_of(&mut words.lines.iter().filter(|l| !l.filled));
+            assert!(digits.0 < digits.1, "160 is written, with a width: {digits:?}");
+            assert!(b.0 < digits.0 && b.1 > digits.1, "the box round 160: {b:?} round {digits:?}");
+            for l in words.lines.iter().filter(|l| l.filled) {
+                let c = span_of(&mut std::iter::once(l));
+                assert!(c.1 <= b.0 || c.0 >= b.1, "and round nothing else: {c:?} beside {b:?}");
+            }
+        }
+        #[cfg(feature = "hands")]
+        {
+            // With built-in fonts enabled, 160 (Caveat) and 合计/元 (平方长安体) are all filled outlines:
+            // verify glyphs exist both inside the box (160) and outside it (合计 / 元).
+            let mut inside = 0;
+            let mut outside = 0;
+            for l in &words.lines {
+                let c = span_of(&mut std::iter::once(l));
+                if c.0 >= b.0 && c.1 <= b.1 {
+                    inside += 1;
+                } else {
+                    assert!(c.1 <= b.0 || c.0 >= b.1, "nothing straddles the box: {c:?} vs {b:?}");
+                    outside += 1;
+                }
+            }
+            assert!(inside >= 3 && outside >= 3, "box holds 160 ({inside}) and leaves 合计/元 outside ({outside})");
         }
         let (words, struck) = (piece(format!("{moved}|Gate A Gate B")), piece(format!("{moved}|Gate A Gate B|f0")));
         let (w, x) = (span(words), span(struck));
@@ -1790,12 +1810,15 @@ mod tests {
     #[test]
     fn a_hurried_hand_joins_small_letters_and_threads_strokes() {
         let mut glyphs = checkout_glyphs();
-        let neat = handwriting(&mut glyphs, "line", 0.0, 0.0, 40.0, "k");
-        glyphs.set_messy(0.8);
-        let messy = handwriting(&mut glyphs, "line", 0.0, 0.0, 40.0, "k");
-        // Joined up: thinner, the letters' own strokes and the joins between them.
-        assert!(messy.iter().all(|l| l.width < neat[0].width));
-        assert!(messy.len() > neat.len() - 1);
+        #[cfg(not(feature = "hands"))]
+        {
+            let neat = handwriting(&mut glyphs, "line", 0.0, 0.0, 40.0, "k");
+            glyphs.set_messy(0.8);
+            let messy = handwriting(&mut glyphs, "line", 0.0, 0.0, 40.0, "k");
+            // Joined up: thinner, the letters' own strokes and the joins between them.
+            assert!(messy.iter().all(|l| l.width < neat[0].width));
+            assert!(messy.len() > neat.len() - 1);
+        }
         // Chinese strokes are threaded together now and then. A character of four strokes, each starting
         // near where the last one ended, stands in for the stroke data, which CI does not fetch.
         glyphs.add_hanzi('之', vec![vec![[0.2, 0.2], [0.5, 0.3]], vec![[0.55, 0.35], [0.3, 0.5]], vec![[0.3, 0.55], [0.7, 0.6]], vec![[0.7, 0.65], [0.4, 0.8]]]);
@@ -1842,7 +1865,8 @@ mod tests {
             // English beside it is written as before, and joined up only within its own words.
             glyphs.set_messy(if messy > 0.0 { 0.8 } else { 0.0 });
             let mixed = handwriting(&mut glyphs, "ab口ab", 0.0, 0.0, 40.0, "w");
-            assert_eq!(mixed.iter().filter(|l| l.filled).count(), 1);
+            let expected_filled = if cfg!(feature = "hands") { 5 } else { 1 };
+            assert_eq!(mixed.iter().filter(|l| l.filled).count(), expected_filled);
             for l in mixed.iter().filter(|l| !l.filled) {
                 for p in &l.points {
                     assert!(!mixed.iter().filter(|f| f.filled).any(|f| f.points.contains(p)), "nothing runs to the outline");

@@ -49,13 +49,6 @@ pub struct Settings {
     pub meeting_search: bool,
     /// How messy the board's handwriting is, from 0 (neat) to 1.
     pub messy: f32,
-    /// The hand Chinese on the board is written in: "standard" strokes, Shouji's ("shouji", 手记), or a font by its
-    /// slug (alcyo_board::hands::Face). 志莽行书 ("zhimang") for a new install and for settings that never chose;
-    /// a choice saved before fonts (standard or Shouji) is kept.
-    pub chinese_hand: String,
-    /// A font English and other Latin letters are written in, by its slug, or "strokes" for the board's own letters,
-    /// as until it is chosen.
-    pub latin_hand: String,
     /// The board on white paper in black ink: what it writes by itself is black, its highlights are lines under
     /// the words, and what a hand drew keeps its colours. On for a new install; settings from before it keep
     /// the colours they had until it is chosen.
@@ -126,7 +119,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { base_url: String::new(), api_key: String::new(), model: String::new(), api: String::new(), enabled: false, diarize: true, recognise_people: true, turn_pages: false, glossary: String::new(), templates: vec![], system_speech: false, speech_language: "auto".into(), interface_language: "en".into(), appearance: "auto".into(), listen: "microphone".into(), input: String::new(), computer: String::new(), meeting_search: true, messy: 0.0, chinese_hand: DEFAULT_CHINESE_HAND.into(), latin_hand: "strokes".into(), board_mono: true, sidebar_hidden: false, minimap_hidden: false, minimap_at: None, folded_groups: vec![], shortcuts: vec![], proxy: "system".into(), proxy_url: String::new(), proxy_user: String::new(), proxy_password: String::new(), keep_audio: true, reduce_motion: false, fade_tools: true, keep_screen_on: true, pencil_only: true, float_on_leave: false, pencil_double_tap: "eraser".into(), pencil_squeeze: "tools".into(), onboarded: false, replay_muted: false, pen: Value::Null, panels: Value::Null, scenes: Value::Null, paper_margin_left: 0.15, paper_margin_right: 0.25, paper_margin_pattern: "dots".into(), paper_bookmarks: std::collections::BTreeMap::new(), paper_tint: "normal".into(), paper_last_page: std::collections::BTreeMap::new(), scenes_seen: false }
+        Self { base_url: String::new(), api_key: String::new(), model: String::new(), api: String::new(), enabled: false, diarize: true, recognise_people: true, turn_pages: false, glossary: String::new(), templates: vec![], system_speech: false, speech_language: "auto".into(), interface_language: "en".into(), appearance: "auto".into(), listen: "microphone".into(), input: String::new(), computer: String::new(), meeting_search: true, messy: 0.0, board_mono: true, sidebar_hidden: false, minimap_hidden: false, minimap_at: None, folded_groups: vec![], shortcuts: vec![], proxy: "system".into(), proxy_url: String::new(), proxy_user: String::new(), proxy_password: String::new(), keep_audio: true, reduce_motion: false, fade_tools: true, keep_screen_on: true, pencil_only: true, float_on_leave: false, pencil_double_tap: "eraser".into(), pencil_squeeze: "tools".into(), onboarded: false, replay_muted: false, pen: Value::Null, panels: Value::Null, scenes: Value::Null, paper_margin_left: 0.15, paper_margin_right: 0.25, paper_margin_pattern: "dots".into(), paper_bookmarks: std::collections::BTreeMap::new(), paper_tint: "normal".into(), paper_last_page: std::collections::BTreeMap::new(), scenes_seen: false }
     }
 }
 
@@ -148,9 +141,6 @@ pub fn config_dir() -> Result<PathBuf> {
 }
 
 /// What a Pencil's double tap or squeeze can do.
-/// The hand Chinese is written in until another is chosen: 志莽行书, a running hand built into the app.
-pub const DEFAULT_CHINESE_HAND: &str = "zhimang";
-
 pub const PENCIL_ACTIONS: [&str; 4] = ["undo", "eraser", "tools", "off"];
 
 /// The names the secrets are kept under.
@@ -234,8 +224,6 @@ impl Settings {
             // anyone's choice. It is not read: search is on, as it now is for everyone, until turned off here.
             meeting_search: v["searchMeetings"].as_bool().unwrap_or(true),
             messy: v["messy"].as_f64().map_or(0.0, |m| m.clamp(0.0, 1.0) as f32),
-            chinese_hand: v["chineseHand"].as_str().filter(|h| !h.is_empty()).unwrap_or(DEFAULT_CHINESE_HAND).to_string(),
-            latin_hand: v["latinHand"].as_str().filter(|h| !h.is_empty()).unwrap_or("strokes").to_string(),
             board_mono: v["boardLook"].as_str() == Some("mono"),
             sidebar_hidden: v["sidebarHidden"].as_bool().unwrap_or(false),
             minimap_hidden: v["minimapHidden"].as_bool().unwrap_or(false),
@@ -352,9 +340,8 @@ impl Settings {
     pub fn save(&self) -> Result<()> {
         let dir = config_dir()?;
         fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-        let mut saved = json!({ "baseUrl": self.base_url, "model": self.model, "api": self.api, "enabled": self.enabled, "diarize": self.diarize, "recognisePeople": self.recognise_people, "turnPages": self.turn_pages, "glossary": self.glossary, "templates": self.templates.iter().map(|(name, topics)| json!({ "name": name, "topics": topics })).collect::<Vec<_>>(), "systemSpeech": self.system_speech, "speechLanguage": self.speech_language, "interfaceLanguage": self.interface_language, "appearance": self.appearance, "listen": self.listen, "input": self.input, "computer": self.computer, "searchMeetings": self.meeting_search, "messy": self.messy, "chineseHand": self.chinese_hand, "boardLook": if self.board_mono { "mono" } else { "colour" }, "sidebarHidden": self.sidebar_hidden, "minimapHidden": self.minimap_hidden, "minimapAt": self.minimap_at.map(|(right, bottom, x, y)| json!({ "right": right, "bottom": bottom, "x": x, "y": y })), "foldedGroups": self.folded_groups, "proxy": self.proxy, "proxyUrl": self.proxy_url, "proxyUser": self.proxy_user, "keepAudio": self.keep_audio, "reduceMotion": self.reduce_motion, "fadeTools": self.fade_tools, "keepScreenOn": self.keep_screen_on, "pencilOnly": self.pencil_only, "floatOnLeave": self.float_on_leave, "pencilDoubleTap": self.pencil_double_tap, "pencilSqueeze": self.pencil_squeeze, "onboarded": self.onboarded, "replayMuted": self.replay_muted, "pen": self.pen, "panels": self.panels, "scenes": self.scenes, "shortcuts": self.shortcuts.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>() });
+        let mut saved = json!({ "baseUrl": self.base_url, "model": self.model, "api": self.api, "enabled": self.enabled, "diarize": self.diarize, "recognisePeople": self.recognise_people, "turnPages": self.turn_pages, "glossary": self.glossary, "templates": self.templates.iter().map(|(name, topics)| json!({ "name": name, "topics": topics })).collect::<Vec<_>>(), "systemSpeech": self.system_speech, "speechLanguage": self.speech_language, "interfaceLanguage": self.interface_language, "appearance": self.appearance, "listen": self.listen, "input": self.input, "computer": self.computer, "searchMeetings": self.meeting_search, "messy": self.messy, "boardLook": if self.board_mono { "mono" } else { "colour" }, "sidebarHidden": self.sidebar_hidden, "minimapHidden": self.minimap_hidden, "minimapAt": self.minimap_at.map(|(right, bottom, x, y)| json!({ "right": right, "bottom": bottom, "x": x, "y": y })), "foldedGroups": self.folded_groups, "proxy": self.proxy, "proxyUrl": self.proxy_url, "proxyUser": self.proxy_user, "keepAudio": self.keep_audio, "reduceMotion": self.reduce_motion, "fadeTools": self.fade_tools, "keepScreenOn": self.keep_screen_on, "pencilOnly": self.pencil_only, "floatOnLeave": self.float_on_leave, "pencilDoubleTap": self.pencil_double_tap, "pencilSqueeze": self.pencil_squeeze, "onboarded": self.onboarded, "replayMuted": self.replay_muted, "pen": self.pen, "panels": self.panels, "scenes": self.scenes, "shortcuts": self.shortcuts.iter().map(|(k, v)| (k.clone(), json!(v))).collect::<serde_json::Map<_, _>>() });
         // Added after: one more key in the macro above passes its recursion limit.
-        saved["latinHand"] = json!(self.latin_hand);
         saved["paperMarginLeft"] = json!(self.paper_margin_left);
         saved["paperMarginRight"] = json!(self.paper_margin_right);
         saved["paperMarginPattern"] = json!(self.paper_margin_pattern);
@@ -425,21 +412,12 @@ mod tests {
         assert_eq!(Settings { board_mono: true, ..old }, chosen);
     }
 
-    /// Chinese is in 志莽行书 for a new install and for settings that never chose a hand; Standard or Shouji, chosen
-    /// before there were fonts, are kept, and a font chosen is saved by its name. English stays the board's own until
-    /// a font is chosen for it.
+    /// Legacy settings containing removed font keys (`chineseHand` / `latinHand`) still parse cleanly.
     #[test]
-    fn chinese_is_in_a_running_hand_unless_another_was_chosen() {
-        assert_eq!(Settings::default().chinese_hand, "zhimang");
-        assert_eq!(Settings::parse("{}").chinese_hand, "zhimang");
-        assert_eq!(Settings::parse(r#"{"messy":0.4}"#).chinese_hand, "zhimang");
-        assert_eq!(Settings::parse(r#"{"chineseHand":"standard"}"#).chinese_hand, "standard");
-        assert_eq!(Settings::parse(r#"{"chineseHand":"shouji"}"#).chinese_hand, "shouji");
-        assert_eq!(Settings::parse(r#"{"chineseHand":"wenkai"}"#).chinese_hand, "wenkai");
-        assert_eq!(Settings::default().latin_hand, "strokes");
-        assert_eq!(Settings::parse("{}").latin_hand, "strokes");
-        assert_eq!(Settings::parse(r#"{"latinHand":"patrick"}"#).latin_hand, "patrick");
-        // Saving and reading back a choice: saved_settings_round_trip_with_private_permissions.
+    fn legacy_hand_keys_are_ignored_cleanly() {
+        let s = Settings::parse(r#"{"messy":0.4,"chineseHand":"shouji","latinHand":"patrick"}"#);
+        assert_eq!(s.messy, 0.4);
+        assert!(!s.board_mono);
     }
 
     #[test]
@@ -520,7 +498,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("alcyo-settings-{}", std::process::id()));
         std::env::set_var("ALCYO_CONFIG", &dir);
-        let s = Settings { base_url: "https://x".into(), api_key: "sk-secret".into(), model: "m".into(), api: "anthropic".into(), enabled: true, diarize: false, recognise_people: false, turn_pages: true, glossary: "鉴权; API = A P I".into(), templates: vec![("Sprint review".into(), vec!["Done".into(), "Next".into()])], system_speech: true, speech_language: "ja-JP".into(), interface_language: "zh".into(), appearance: "dark".into(), listen: "both".into(), input: "pulse:mic".into(), computer: "pulse:sink.monitor".into(), meeting_search: false, messy: 0.25, chinese_hand: "liguofu".into(), latin_hand: "kalam".into(), board_mono: false, sidebar_hidden: true, minimap_hidden: true, minimap_at: Some((false, true, 24.0, 80.5)), folded_groups: vec!["earlier".into(), "pinned".into()], shortcuts: vec![("map".into(), "mod-shift-m".into()), ("tidy".into(), "mod-t".into())], proxy: "custom".into(), proxy_url: "socks5://127.0.0.1:7891".into(), proxy_user: "me".into(), proxy_password: "p@ss".into(), keep_audio: false, reduce_motion: true, fade_tools: false, keep_screen_on: false, pencil_only: false, float_on_leave: true, pencil_double_tap: "undo".into(), pencil_squeeze: "off".into(), onboarded: true, replay_muted: true, pen: json!({ "compact": true }), panels: json!({ "autoHide": true }), scenes: json!({ "default": "edu", "packs": { "edu": { "off": ["教研"], "own": ["韦达定理"], "people": 5 } } }), paper_margin_left: 0.35, paper_margin_right: 0.75, paper_margin_pattern: "ruled".into(), paper_bookmarks: [("doc-1".into(), vec![0, 4, 12])].into_iter().collect(), paper_tint: "sepia".into(), paper_last_page: [("doc-1".into(), 7)].into_iter().collect(), scenes_seen: true };
+        let s = Settings { base_url: "https://x".into(), api_key: "sk-secret".into(), model: "m".into(), api: "anthropic".into(), enabled: true, diarize: false, recognise_people: false, turn_pages: true, glossary: "鉴权; API = A P I".into(), templates: vec![("Sprint review".into(), vec!["Done".into(), "Next".into()])], system_speech: true, speech_language: "ja-JP".into(), interface_language: "zh".into(), appearance: "dark".into(), listen: "both".into(), input: "pulse:mic".into(), computer: "pulse:sink.monitor".into(), meeting_search: false, messy: 0.25, board_mono: false, sidebar_hidden: true, minimap_hidden: true, minimap_at: Some((false, true, 24.0, 80.5)), folded_groups: vec!["earlier".into(), "pinned".into()], shortcuts: vec![("map".into(), "mod-shift-m".into()), ("tidy".into(), "mod-t".into())], proxy: "custom".into(), proxy_url: "socks5://127.0.0.1:7891".into(), proxy_user: "me".into(), proxy_password: "p@ss".into(), keep_audio: false, reduce_motion: true, fade_tools: false, keep_screen_on: false, pencil_only: false, float_on_leave: true, pencil_double_tap: "undo".into(), pencil_squeeze: "off".into(), onboarded: true, replay_muted: true, pen: json!({ "compact": true }), panels: json!({ "autoHide": true }), scenes: json!({ "default": "edu", "packs": { "edu": { "off": ["教研"], "own": ["韦达定理"], "people": 5 } } }), paper_margin_left: 0.35, paper_margin_right: 0.75, paper_margin_pattern: "ruled".into(), paper_bookmarks: [("doc-1".into(), vec![0, 4, 12])].into_iter().collect(), paper_tint: "sepia".into(), paper_last_page: [("doc-1".into(), 7)].into_iter().collect(), scenes_seen: true };
         s.save().unwrap();
         assert_eq!(Settings::load(), s);
         assert_eq!(fs::metadata(dir.join("remote.json")).unwrap().permissions().mode() & 0o777, 0o600);

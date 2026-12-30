@@ -15,8 +15,10 @@
 | Cascadia Code | 部分数学笔画的来源 | 否，笔画已提交 | 否，只分发笔画 | 随附许可证 |
 | Xiaolai | 韩文笔画的来源 | 否，笔画已提交 | 否，只分发笔画 | SIL OFL |
 | 悠哉字体（Yozai） | 可选中文笔迹「手记」的来源，手记是独立的笔画字库 | 否，笔画已提交（字体本身也已提交，见下一行） | 手记笔画内置于桌面和 iPad 应用；字体本身作为下面的笔迹之一随应用分发 | SIL OFL |
-| 志莽行书、悠哉、霞鹜文楷、霞鹜漫黑 | 白板书写中文的字体（默认志莽行书） | 否，已提交在 [assets/fonts/hands](../assets/fonts/hands/SOURCES.md) | 是，原样内置于桌面和 iPad 应用 | SIL OFL |
-| Kalam、Patrick Hand | 可选的西文手写 | 否，已提交在 [assets/fonts/hands](../assets/fonts/hands/SOURCES.md) | 是，原样内置于桌面和 iPad 应用 | SIL OFL |
+| 平方长安体 (PingFang ChangAn) | 白板默认且固定的中文字体 | 否，已提交在 [assets/fonts/hands](../assets/fonts/hands/SOURCES.md) | 是，原样内置于桌面和 iPad 应用 | 作者声明免费商用 |
+| Caveat Regular | 白板默认且固定的英文、拉丁字母与西里尔（俄语）字体 | 否，已提交在 [assets/fonts/hands](../assets/fonts/hands/SOURCES.md) | 是，原样内置于桌面和 iPad 应用 | SIL OFL 1.1 |
+| Zen Kurenaido | 白板唯一且固定的日文字体（假名始终使用，日文界面/语音时用于汉字） | 否，已提交在 [assets/fonts/hands](../assets/fonts/hands/SOURCES.md) | 是，原样内置于桌面和 iPad 应用 | SIL OFL 1.1 |
+| Hi Melody | 白板默认且固定的韩文字体 | 否，已提交在 [assets/fonts/hands](../assets/fonts/hands/SOURCES.md) | 是，原样内置于桌面和 iPad 应用 | SIL OFL 1.1 |
 | KanjiVG、Hanzi Writer 数据 | 假名和汉字笔画的来源 | 否，笔画已提交 | 否，只分发笔画 | CC BY-SA 3.0、Arphic Public License |
 | DM Sans、JetBrains Mono、Excalifont（WOFF2） | 官网 | 否，属于网站 | 随网站发布 | SIL OFL |
 
@@ -24,14 +26,18 @@ Noto Sans CJK SC 能显示所有汉字、假名和韩文，字形是简体中文
 
 ## 手写字体
 
-白板写中文、日文和韩文时，可以用字体本身的字形，而不只是笔画。在电脑或 iPad 上的**设置**里，到**中日韩文字**选字体。字体收录的假名和韩文也用它书写。新安装默认用志莽行书（行书），以前选过的「标准」或「手记」保持不变。在**字母与数字**里，Kalam 或 Patrick Hand 会改写它们收录的拉丁字母和数字，西里尔字母不变。默认用白板自带的字母。
+白板内置四款固定手写字体，不再提供字体切换或本机字体导入：
 
-- **怎么书写**：每个字都填充字体原有的轮廓，所以保留笔画粗细，「中」「口」「回」的内部空白也都保留。字逐个整字出现，没有逐笔动画，也不会出现描边或穿过字的辅助线。潦草程度只让整个字一起倾斜、移动。排版不变：中文占一个方格，西文字母和白板自带的字母一样宽。
-- **字体缺字时**：只有缺的那个字换写法。汉字依次改用手记笔画、标准笔画，再用霞鹜文楷和悠哉整字写出，无论选哪种笔迹。假名改用内置假名笔画，韩文改用内置的 Xiaolai 韩文笔画。以上都没有的字仍可能留空。
-- **哪里跟随**：屏幕、会议缩略图、PNG、PDF、SVG、网页回放、GIF 和视频都跟随白板。共享只发送白板上写出的字形，不会发送字体文件、它在本机的名称或存放位置。
-- **体积**：六款字体合计约 50 MB，通过 alcyo-board 的 `hands` 特性编入，只有应用开启这个特性。只读取选中的字体，并且只在选中时读一次；霞鹜文楷和悠哉只在第一次遇到各笔迹都缺的字时各读一次。
-- **本机字体**：李国夫手写体、神韵英子楷书、青叶手写体、华阳手写体、云烟体不能随 Alcyo 分发，所以没有内置。如果你有这些字体文件，可以在电脑或 iPad 上用**从本机导入字体…**（或直接选这款字体）导入。只接受这五个确定的文件：先核对文件长度，再读取并核对 SHA-256。字体只保存在 Alcyo 设置文件夹里的 `hands` 文件夹中，仅限本机，诊断报告不会带上它。副本被改动或损坏时会如实显示，并且不再使用，可以重新导入。
-- **许可**：每款字体的许可在 `assets/licenses/hand-*-OFL.txt`，和其他许可一起放进每个安装包。应用会在笔迹选项下方显示所选字体的许可。来源和校验值见 [assets/fonts/hands/SOURCES.md](../assets/fonts/hands/SOURCES.md)。
+- **中文（汉字）**：**平方长安体**（`pingfang-changan.ttf`，罗庄区平方造字设计中心）
+- **英文 / 拉丁 / 西里尔（含俄语）**：**Caveat Regular**（`caveat.ttf`，静态 TTF，SIL OFL 1.1）
+- **日文（假名始终使用；日文界面或日文语音时用于汉字）**：**Zen Kurenaido**（`zen-kurenaido.ttf`，SIL OFL 1.1）
+- **韩文（谚文）**：**Hi Melody**（`hi-melody.ttf`，SIL OFL 1.1）
+
+- **怎么书写**：每个字填充字体原有轮廓，保留笔画粗细和内部空白；整字出现，潦草滑块会让字整体轻微倾斜与偏移。
+- **缺字回退**：汉字缺字时依次回退到手记/标准笔画及另一款内置 CJK 字体（`Zen Kurenaido` ↔ `平方长安体`）；假名回退到内置假名笔画；拉丁/西里尔缺字回退到内置笔画。
+- **哪里跟随**：屏幕、会议缩略图、PNG、PDF、SVG、网页回放、GIF 和视频一致。共享只发送写出的字形，从不发送字体文件。
+- **体积**：四款字体合计约 21 MB，通过 `alcyo-board` 的 `hands` 特性编入，首次用到时懒加载并缓存。
+- **许可**：三款 SIL OFL 1.1 许可文件位于 `assets/licenses/hand-*-OFL.txt`，`hand-pingfang-changan-NOTICE.txt` 记录了平方造字官网 2024-05-31 免费商用声明（`http://www.pfzzsj.com/index4.html`），均随安装包分发。来源和校验值见 [assets/fonts/hands/SOURCES.md](../assets/fonts/hands/SOURCES.md)。
 
 ## 笔画数据和其他致谢
 

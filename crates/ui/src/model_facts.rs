@@ -30,14 +30,12 @@ pub(super) const OPEN_SOURCE_SOFTWARE: &[ThirdPartyItem] = &[
 
 pub(super) const FONTS_AND_DATA: &[ThirdPartyItem] = &[
     ThirdPartyItem { name: "Excalifont", license: "SIL OFL 1.1", url: "https://plus.excalidraw.com/excalifont" },
-    ThirdPartyItem { name: "LXGW WenKai", license: "SIL OFL 1.1", url: "https://github.com/lxgw/LxgwWenKai" },
-    ThirdPartyItem { name: "LXGW Marker Gothic", license: "SIL OFL 1.1", url: "https://github.com/lxgw/LxgwMarkerGothic" },
+    ThirdPartyItem { name: "Caveat", license: "SIL OFL 1.1", url: "https://github.com/googlefonts/caveat" },
+    ThirdPartyItem { name: "Zen Kurenaido", license: "SIL OFL 1.1", url: "https://github.com/googlefonts/zen-kurenaido" },
+    ThirdPartyItem { name: "Hi Melody", license: "SIL OFL 1.1", url: "https://github.com/google/fonts/tree/main/ofl/himelody" },
+    ThirdPartyItem { name: "平方长安体 (PingFang ChangAn)", license: "Free Commercial Use (Author Grant)", url: "http://www.pfzzsj.com/index4.html" },
     ThirdPartyItem { name: "Xiaolai", license: "SIL OFL 1.1", url: "https://github.com/lxgw/kose-font" },
     ThirdPartyItem { name: "Shouji", license: "SIL OFL 1.1", url: "https://github.com/lxgw/LxgwWenKai" },
-    ThirdPartyItem { name: "Patrick Hand", license: "SIL OFL 1.1", url: "https://github.com/google/fonts/tree/main/ofl/patrickhand" },
-    ThirdPartyItem { name: "Kalam", license: "SIL OFL 1.1", url: "https://github.com/google/fonts/tree/main/ofl/kalam" },
-    ThirdPartyItem { name: "Yozai", license: "SIL OFL 1.1", url: "https://github.com/lxgw/yozai-font" },
-    ThirdPartyItem { name: "Zhi Mang Xing", license: "SIL OFL 1.1", url: "https://github.com/google/fonts/tree/main/ofl/zhimangxing" },
     ThirdPartyItem { name: "Cascadia Code", license: "SIL OFL 1.1", url: "https://github.com/microsoft/cascadia-code" },
     ThirdPartyItem { name: "Hershey Text", license: "MIT", url: "https://github.com/evil-mad/AxiDraw-Internal" },
     ThirdPartyItem { name: "CMUdict", license: "BSD-2-Clause", url: "https://github.com/cmusphinx/cmudict" },
