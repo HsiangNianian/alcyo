@@ -1,0 +1,14 @@
+平方长安体 (PingFang ChangAn)
+Copyright: 罗庄区平方造字设计中心 (平方造字)
+Official announcement (2024-05-31): http://www.pfzzsj.com/index4.html
+Reference listing: https://www.100font.com/thread-1009.htm
+
+Statement from http://www.pfzzsj.com/index4.html:
+"今平方将以下字体授权全人类免费使用，不限制使用次数使用范围。
+所授权免费商用版权字体有：……平方长安体……共计26款字体欢迎大家使用并给予合理建议。"
+
+Distribution note:
+- Shipped unmodified as assets/fonts/hands/pingfang-changan.ttf
+  (4,257,804 bytes, SHA-256: 7da2c64f9e4f12a951fc8aa48a0e32e07c6cfacde54348096f1f3cdbc480404c).
+- Do not modify the font file, create derivative font works, or resell the font file itself.
+- Contact: 577221973@qq.com (from official website).

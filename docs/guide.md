@@ -188,19 +188,16 @@ To switch, open **Settings › General › Board** on a computer, or **Settings 
 
 ### Handwriting
 
-Open **Settings › General** and scroll to the handwriting preview. It uses your app language. Choose **Letters & numbers (Aa 123)** for Latin letters and digits, or **East Asian scripts (漢 あ 한)** for Han characters, Japanese kana and Korean Hangul. The East Asian options appear first in Chinese, Japanese and Korean. They come in three kinds.
+Open **Settings › General** to view the handwriting preview and adjust the **Neat / Messy** slider (desktop) or switch between **White paper, black ink** and **Colours**.
 
-- **Fonts** (built in): Zhi Mang Xing (志莽行书, a running hand), Yozai, LXGW WenKai and LXGW Marker Gothic, shown by these names outside Chinese. Each character is the font's own shape, with its weight and open spaces, and appears whole rather than stroke by stroke. Each card marks what the font has: Zhi Mang Xing 漢, Yozai and LXGW Marker Gothic 漢 あ, LXGW WenKai 漢 あ 한. If the font has kana or Hangul, the board uses them too.
-- **Shouji** and **Standard**: pen strokes, written stroke by stroke.
-- **Fonts from this device**: 李国夫手写体, 神韵英子楷书, 青叶手写体, 华阳手写体 and 云烟体 can't be given away with Alcyo. They are named under **Import a font from this device…**, which takes one in if you have it, on a computer or the iPad; only the exact original file is accepted, and only those imported are offered as hands. It stays on this device only. A copy that was changed or damaged is shown as such and can be imported again.
+Alcyo uses four fixed built-in handwriting fonts — font customization and device font import are not exposed:
 
-New installs start with Zhi Mang Xing. If you chose Standard or Shouji before, Alcyo keeps that choice.
+- **Chinese**: 平方长安体 (PingFang ChangAn)
+- **Latin & Cyrillic (English, European languages, Russian)**: Caveat
+- **Japanese**: Zen Kurenaido (always used for kana; used for kanji when the UI or speech language is Japanese)
+- **Korean**: Hi Melody
 
-If the font doesn't have a character, Alcyo writes just that character another way. Chinese characters fall back to Shouji, then Standard, then LXGW WenKai and Yozai, so rare ones such as 𠮷 still appear. Kana and Korean fall back to the built-in strokes. A character none of these has may be left blank.
-
-**Letters & numbers** uses the board's own letters by default. Kalam and Patrick Hand restyle the Latin letters and digits they include. Cyrillic stays the same.
-
-Exports and sharing follow the board, and saved meetings don't change. Sources and licenses are in [Fonts and credits](fonts-and-credits.md#handwriting-fonts).
+Characters missing from a font fall back cleanly to built-in strokes (or the other CJK font). Exports and sharing follow the board and never include font files. Sources and licenses are in [Fonts and credits](fonts-and-credits.md#handwriting-fonts).
 
 If commands were spoken over a circle on the iPad in a meeting with kept audio, the export panel says so: an older recording may still contain those commands, so listen to a file with sound before you share it. The recording itself is left as it is.
 

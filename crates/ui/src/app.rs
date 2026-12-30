@@ -3422,9 +3422,6 @@ impl Sound {
 
 /// How long the Settings sample of the hand takes to write.
 const HAND_SAMPLE_WRITING: Duration = Duration::from_millis(1400);
-/// Shouji's license, the SIL Open Font License with what was adapted from Yozai, shown in Settings beside the
-/// choice: the packages carry it as a file too, but an iPad's user cannot open those.
-const SHOUJI_LICENSE: &str = include_str!("../../../assets/licenses/handwritten-shouji-OFL.txt");
 
 /// The sample's topic and two points, in the interface's language and nothing else; the board's own marks around
 /// them stay as they are. The pen does not write every script yet; then the hand is shown in English.
@@ -3699,12 +3696,6 @@ struct SettingsForm {
     glossary_as_text: bool,
     /// What the last import or export did.
     glossary_note: Option<String>,
-    /// The chosen hand's license is open in Settings.
-    hand_license: bool,
-    /// How bringing in a font from the device went, said under its line.
-    hand_note: Option<String>,
-    /// A font is being brought in: asking again does nothing until it is.
-    hand_importing: bool,
     base_url: Entity<InputState>,
     model: Entity<InputState>,
     key: Entity<InputState>,
@@ -5446,6 +5437,10 @@ impl Workbench {
         let english = saved.speech_language.starts_with("en") || (saved.speech_language == "auto" && !crate::i18n::chinese());
         self.session().set_prefer_english(english);
         self.hearing = None;
+        if hands_ui::writing_of(&self.form.saved) != self.writing() {
+            self.write_again(cx);
+            return;
+        }
         cx.notify();
     }
 
@@ -12741,8 +12736,7 @@ impl Workbench {
         }
     }
 
-    /// How the board is written now: as Settings has it, a font from the device that is not here in the default
-    /// (`hands_ui::effective`), as last applied. Read as the window draws, so it never looks at a file.
+    /// How the board is written now: fixed built-in handwriting fonts with language-aware Japanese kanji and mono mode.
     fn writing(&self) -> Writing {
         self.hanzi.writing()
     }
@@ -12752,9 +12746,7 @@ impl Workbench {
         if let Err(e) = self.form.saved.save() {
             self.form.note = Some(format!("{e:#}"));
         }
-        // The font looked at here, once: brought in again, it is written from now on, and everything keyed on how
-        // the board is written is made again.
-        let writing = hands_ui::effective(hands_ui::writing_of(&self.form.saved));
+        let writing = hands_ui::writing_of(&self.form.saved);
         theme::set_mono(writing.mono);
         // Everything else drawn from the board takes its strokes from here, so it follows.
         self.hanzi = self.hanzi.clone().with_writing(writing);
@@ -12794,6 +12786,10 @@ impl Workbench {
         self.reader_input.update(cx, |field, cx| field.set_placeholder(t(reader_ph), window, cx));
         if let Err(e) = self.form.saved.save() {
             self.form.note = Some(format!("{e:#}"));
+        }
+        if hands_ui::writing_of(&self.form.saved) != self.writing() {
+            self.write_again(cx);
+            return;
         }
         cx.notify();
     }
@@ -19601,7 +19597,7 @@ impl Workbench {
                     .flex()
                     .flex_col()
                     .child(section(Some(t("look")), {
-                        let mut rows = vec![
+                        vec![
                             row(t("language"), Some(t("the-board-and-summary-follow"))).child(language_menu).into_any_element(),
                             row(t("appearance"), None)
                                 .child(segmented(
@@ -19638,82 +19634,14 @@ impl Workbench {
                                         .collect(),
                                 ))
                                 .into_any_element(),
-                            // The hand itself first, on a strip of the board's paper, in the interface's language, written
-                            // out again as it changes.
+                            // Live preview strip in the interface's language using the fixed built-in handwriting fonts.
                             div()
                                 .px_4()
                                 .py_3()
                                 .bg(rgb(theme::board().paper))
                                 .child(crate::splash::written(sample_strokes, sample_w, sample_h, sample_started, HAND_SAMPLE_WRITING, window))
                                 .into_any_element(),
-                        ];
-                        let east: [gpui_kit::AnyElement; 2] = [
-                            row(t("chinese-handwriting"), Some(t("chinese-handwriting-hint"))).into_any_element(),
-                            // Every hand for Chinese, Japanese and Korean as a card with what kind of hand it is, the
-                            // chosen one outlined; they wrap to the width there is. The fonts from the device come apart
-                            // after the rest, only those brought in: one damaged says so, and choosing it brings it in
-                            // again; the others are named where a font is brought in.
-                            {
-                                let (mut here, mut local) = (vec![], vec![]);
-                                for c in hands_ui::chinese_choices() {
-                                    let (slug, on, is_local, tucked) = (c.slug, self.form.saved.chinese_hand == c.slug && c.here, c.local, c.tucked);
-                                    let card = div()
-                                        .id(gpui_kit::ElementId::Name(format!("chinese-hand-{slug}").into()))
-                                        .w(px(176.))
-                                        .max_w_full()
-                                        .min_h(px(48.))
-                                        .px_3()
-                                        .py_2()
-                                        .flex()
-                                        .flex_col()
-                                        .gap(px(2.))
-                                        .rounded(px(6.))
-                                        .border_1()
-                                        .border_color(rgb(if on { pal().accent } else { pal().line }))
-                                        .cursor_pointer()
-                                        .hover(|d| d.bg(rgb(pal().chrome)))
-                                        .child(div().text_ui().text_color(rgb(if c.here { pal().text } else { pal().muted })).child(c.title))
-                                        .child(div().text_small().text_color(rgb(pal().faint)).child(c.about))
-                                        .on_click(cx.listener(move |this, _, window, cx| this.choose_hand(slug, window, cx)));
-                                    match (is_local, tucked) {
-                                        (_, true) => {}
-                                        (true, false) => local.push(card),
-                                        (false, false) => here.push(card),
-                                    }
-                                }
-                                div()
-                                    .px_4()
-                                    .pb_3()
-                                    .flex()
-                                    .flex_col()
-                                    .gap(px(8.))
-                                    .child(div().flex().flex_wrap().gap(px(6.)).children(here))
-                                    .when(!local.is_empty(), |d| d.child(div().text_small().text_color(rgb(pal().muted)).child(t("hand-from-device"))).child(div().flex().flex_wrap().gap(px(6.)).children(local)))
-                                    .into_any_element()
-                            },
-                        ];
-                        let latin = row(t("latin-handwriting"), Some(t("latin-handwriting-hint")))
-                            .child(segmented(
-                                hands_ui::latin_choices()
-                                    .into_iter()
-                                    .map(|c| {
-                                        let slug = c.slug;
-                                        Quiet::new(gpui_kit::ElementId::Name(format!("latin-hand-{slug}").into())).label(c.title).choice(self.form.saved.latin_hand == slug).on_click(cx.listener(move |this, _, _, cx| this.choose_latin(slug, cx)))
-                                    })
-                                    .collect(),
-                            ))
-                            .into_any_element();
-                        // Chinese, Japanese and Korean put their own scripts first; the other languages letters and
-                        // numbers.
-                        if hands_ui::east_asian_first() {
-                            rows.extend(east);
-                            rows.push(latin);
-                        } else {
-                            rows.push(latin);
-                            rows.extend(east);
-                        }
-                        rows.push(div().px_4().child(self.hand_import_view("hand-import", cx)).when_some(self.hand_license_view("hand-license", cx), |d, license| d.child(license)).into_any_element());
-                        rows
+                        ]
                     }))
                     .child(section(
                         Some(t("meetings-2")),
@@ -21176,11 +21104,6 @@ fn app_menu(cx: &mut App) {
 }
 
 pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
-    // Where fonts brought in from this device's files are kept: a folder of the app's own, apart from the settings
-    // files a diagnostic report takes, so none is ever in one.
-    if let Ok(dir) = alcyo_agent::settings::config_dir() {
-        alcyo_board::hands::set_local_dir(dir.join("hands"));
-    }
     // Before any text is made, so even the first words are in the chosen language.
     let chosen = Settings::load();
     crate::i18n::choose(&chosen.interface_language);
@@ -21282,9 +21205,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         backend_from(&settings, false, &binaries, &models)
     };
     let guidance = skill.then_some(Guidance { rules: true, hint: true, ..Default::default() });
-    // How the board is written (Shouji's hand, white paper and black ink) goes with the strokes' source.
-    // As it can be written here: a font from the device that is not here writes in the default, still chosen.
-    let writing = hands_ui::effective(hands_ui::writing_of(&settings));
+    // Fixed built-in handwriting fonts; only Japanese kanji toggle and mono mode vary with settings.
+    let writing = hands_ui::writing_of(&settings);
     let hanzi = resources.hanzi.clone().with_writing(writing);
     let pdfium = resources.pdfium.clone();
     let search_dir = resources.search.clone();
@@ -21845,7 +21767,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     outputs: vec![],
                     library_query,
                     label_input,
-                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_scroll: VirtualList::new(), glossary_as_text: false, glossary_note: None, hand_license: false, hand_note: None, hand_importing: false, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None },
+                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_scroll: VirtualList::new(), glossary_as_text: false, glossary_note: None, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None },
                     summary: SummaryPanel { editor, reading: ParsedSummary::default(), proposed: ParsedSummary::default(), editing: false, job: None, draft: None, draft_written: None, cleared: None, edits: 0, note: None, current: None },
                     replay: None,
                     import: ImportState::Idle,
@@ -23389,22 +23311,20 @@ mod tests {
         assert_eq!(&after.nodes[..before], &g.nodes[..]);
     }
 
-    /// Settings' sample of the hand is in the interface's own words, the same in either hand, with no Chinese put
-    /// into another language's: in English it is all English.
+    /// Settings' sample of the hand is in the interface's own words, with no Chinese put into another language's.
     #[test]
     fn the_hand_sample_is_in_the_interface_language_in_either_hand() {
-        use alcyo_board::glyphs::{Glyphs, Hand, HanziSource, Writing};
+        use alcyo_board::glyphs::{Glyphs, HanziSource, Writing};
         use crate::i18n::t;
-        let words = |shouji: bool| {
-            let chinese = if shouji { Hand::Shouji } else { Hand::Standard };
-            let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { chinese, ..Writing::default() })).unwrap();
+        let words = |japanese: bool| {
+            let mut glyphs = Glyphs::load(HanziSource::Directory(std::env::temp_dir().join("alcyo-no-glyphs")).with_writing(Writing { japanese, mono: true })).unwrap();
             super::sample_words(&mut glyphs)
         };
-        let (standard, shouji) = (words(false), words(true));
-        assert_eq!(standard, shouji);
+        let (default, ja) = (words(false), words(true));
+        assert_eq!(default, ja);
         let english = ["Weekly sync", "ship the beta on Friday", "ask Mia about the docs"];
-        assert!(standard == english || standard == [t("sample-title"), t("sample-first-point"), t("sample-second-point")], "{standard:?}");
-        assert!(!standard.iter().any(|w| w.contains("周五前把会议板书发给大家")), "{standard:?}");
+        assert!(default == english || default == [t("sample-title"), t("sample-first-point"), t("sample-second-point")], "{default:?}");
+        assert!(!default.iter().any(|w| w.contains("周五前把会议板书发给大家")), "{default:?}");
     }
 
     /// A scripted run whose recording could not be read or was not heard to its end is not summed up from part of it,

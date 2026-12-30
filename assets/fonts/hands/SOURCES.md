@@ -1,24 +1,19 @@
 # Handwriting fonts
 
-The fonts the board can write in (crates/board/src/hands.rs), built into the app with the `hands` feature of
-alcyo-board. Each is the original file, unmodified, under the SIL Open Font License 1.1; its license is in
-`assets/licenses/` and ships with every package. The app reads each one's character outlines as they are, only when
-that font is chosen. Nothing made from them is stored.
+The board's four fixed built-in handwriting fonts (`crates/board/src/hands.rs`), compiled into the app with the `hands`
+feature of `alcyo-board`. Each is used unmodified and read in place from `assets/fonts/hands/`. User font customization
+and device font import have been removed; each script uses a single fixed built-in font.
 
-| File | Font | License | SHA-256 | Bytes |
-| --- | --- | --- | --- | --- |
-| zhimangxing.ttf | 志莽行书 (Zhi Mang Xing), Copyright 2018 The Zhi Mang Xing Project Authors, https://github.com/googlefonts/zhimangxing | hand-zhimangxing-OFL.txt | 644e0cae9b40f0b10ab729a01bd32032e3973bac22be3dccae01bf6ae7fde969 | 4063532 |
-| yozai.ttf | 悠哉手写体 (Yozai), Copyright 2020, 2024 LXGW and 2021 Y.Oz, https://github.com/lxgw/yozai-font | hand-yozai-OFL.txt | 25071998a0fe6a72f54c235e714986d259633e5ff670b1a2b5e264387f3316ac | 15605374 |
-| lxgw-wenkai.ttf | 霞鹜文楷 (LXGW WenKai), Copyright 2021-2026 LXGW, https://github.com/lxgw/LxgwWenKai | hand-lxgw-wenkai-OFL.txt | 39ad71264b588165b469e35e6afb162a378dacd1f95348160240ba9038ac3009 | 25575676 |
-| lxgw-marker-gothic.ttf | 霞鹜漫黑 (LXGW Marker Gothic), Copyright 2021-2026 The LXGW Marker Gothic Project Authors, https://github.com/lxgw/LxgwMarkerGothic | hand-lxgw-marker-gothic-OFL.txt | 9a1e46379442856b9fc64de1d9bd4120903780990e28d99fd6415cadee78a47d | 3179616 |
-| kalam.ttf | Kalam Regular, Copyright (c) 2014 Indian Type Foundry | hand-kalam-OFL.txt | 57cecb63d4608019371954274ae1d8c397764debd5b19d4a33c1efa4dc923c0b | 427360 |
-| patrick-hand.ttf | Patrick Hand Regular, Copyright (c) 2010-2012 Patrick Wagesreiter | hand-patrick-hand-OFL.txt | 0f173b3e6cb6d1af25babf7f0057c5ac4ee11f9992b0469bb817e967ef4ad0fc | 214772 |
+| File | Font | Script | License | SHA-256 | Bytes |
+| --- | --- | --- | --- | --- | --- |
+| pingfang-changan.ttf | 平方长安体 (PingFang ChangAn) | Chinese (Hanzi) | hand-pingfang-changan-NOTICE.txt (Author free commercial grant) | 7da2c64f9e4f12a951fc8aa48a0e32e07c6cfacde54348096f1f3cdbc480404c | 4257804 |
+| caveat.ttf | Caveat Regular (static TTF) | Latin, European accents, Cyrillic / Russian | hand-caveat-OFL.txt (SIL OFL 1.1) | 7af58d70e539c9195cc328617a68c9961ed804a4404b0b818989ba7c013e8776 | 297900 |
+| zen-kurenaido.ttf | Zen Kurenaido Regular | Japanese (Kana always; Kanji when Japanese UI/speech is active) | hand-zen-kurenaido-OFL.txt (SIL OFL 1.1) | 58b8d930d9fc10c8a5810c085bae378dacb98d0779073ee6d53d919ee6a4f | 4303112 |
+| hi-melody.ttf | Hi Melody Regular | Korean (Hangul) | hand-hi-melody-OFL.txt (SIL OFL 1.1) | 360d2c0a880918aa48328d1d9219f5390788d09a1c9353e12b471de018673ae6 | 12623412 |
 
-These files match the fonts in Panache’s [East Asian](https://github.com/SXP-Simon/Panache/tree/bcc34514ca119da023256c17ac75479182af6bda/assets/font_assets) and
-[Latin](https://github.com/SXP-Simon/Panache/tree/bcc34514ca119da023256c17ac75479182af6bda/assets/latin_fonts) directories byte for byte. Panache carries each as its
-upstream release, and the digests above were checked on copying.
+## Sources
 
-Five more fonts in Panache (李国夫手写体, 神韵英子楷书, 青叶手写体, 华阳手写体, 云烟体) are not under a license that
-lets them be given away with the app. None of them, and nothing made from them, is in this repository. Someone who
-has one can bring it into the app on their own device (Settings › General › East Asian scripts › Import a font from
-this device…), where it is known only by its file's digest and length and kept with that device's own data.
+- `pingfang-changan.ttf`: 罗庄区平方造字设计中心 official free-for-all announcement (`http://www.pfzzsj.com/index4.html`, 2024-05-31; reference listing `https://www.100font.com/thread-1009.htm`). Unmodified original TTF (`PingFangChangAnTi-2.ttf`, 6,892 codepoints, 6,765 Han characters).
+- `caveat.ttf`: `googlefonts/caveat` (`fonts/ttf/Caveat-Regular.ttf`, static Regular TTF), SIL OFL 1.1.
+- `zen-kurenaido.ttf`: `google/fonts` (`ofl/zenkurenaido/ZenKurenaido-Regular.ttf`), SIL OFL 1.1.
+- `hi-melody.ttf`: `google/fonts` (`ofl/himelody/HiMelody-Regular.ttf`), SIL OFL 1.1.
