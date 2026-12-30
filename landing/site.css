@@ -1899,7 +1899,10 @@ footer.foot .fh { font: 500 12px var(--mono); letter-spacing: .1em; text-transfo
    16b. Alcyo "Speech → Whiteboard Ink" Hero Entrance
    ============================================================================ */
 html.ad-draft .hero :is(.display .l > span, .ver-pill, .sub, .checks, .get, .hero-fine, .spec-strip, .hero-live) { animation: none !important; }
-html.ad-draft .hero :is(.ver-pill, h1.display, .sub, .checks, #get-hero, .hero-fine, .spec-strip, .hero-live) {
+html.ad-draft .hero :is(
+  .ver-pill, h1.display, .sub, .checks,
+  #get-hero > a, .hero-fine, .spec-strip > a, .hero-live
+) {
   opacity: 0; transform: translate3d(0, 6px, 0);
 }
 html.ad-draft .hero .ad-inked {
@@ -1919,31 +1922,40 @@ html.ad-draft .hero .ad-inked {
 }
 .ad-ink {
   fill: none; stroke-linecap: round; stroke-linejoin: round;
-  stroke-dasharray: 100; stroke-dashoffset: 100;
+  stroke-dasharray: 106; stroke-dashoffset: 106; opacity: 0;
 }
 .ad-ink--hl {
-  stroke: rgb(235 196 72 / .32); stroke-width: 16; mix-blend-mode: multiply;
-  transition: stroke-dashoffset .44s cubic-bezier(.22, 1, .36, 1), opacity .28s ease;
+  stroke: rgb(235 196 72 / .34); stroke-width: 16; mix-blend-mode: multiply;
+  transition: stroke-dashoffset .46s cubic-bezier(.36, .08, .26, 1) var(--ad-d, 0ms), opacity .06s linear var(--ad-d, 0ms);
 }
 .ad-ink--red {
-  stroke: var(--red); stroke-width: 2.8; opacity: .88;
-  transition: stroke-dashoffset .42s cubic-bezier(.22, 1, .36, 1), opacity .24s ease;
+  stroke: var(--red); stroke-width: 2.6;
+  transition: stroke-dashoffset .44s cubic-bezier(.36, .08, .26, 1) var(--ad-d, 0ms), opacity .06s linear var(--ad-d, 0ms);
 }
 .ad-ink--charcoal {
-  stroke: #3f3a34; stroke-width: 2; opacity: .72;
-  transition: stroke-dashoffset .44s cubic-bezier(.22, 1, .36, 1), opacity .24s ease;
+  stroke: #3f3a34; stroke-width: 1.9;
+  transition: stroke-dashoffset .56s cubic-bezier(.36, .08, .26, 1) var(--ad-d, 0ms), opacity .06s linear var(--ad-d, 0ms);
+}
+.ad-ink--pill {
+  stroke: #6f675f; stroke-width: 1.6;
+  transition: stroke-dashoffset .46s cubic-bezier(.36, .08, .26, 1) var(--ad-d, 0ms), opacity .06s linear var(--ad-d, 0ms);
 }
 .ad-ink--loop {
-  stroke: var(--red); stroke-width: 2.35; opacity: .88;
-  transition: stroke-dashoffset .48s cubic-bezier(.22, 1, .36, 1), opacity .24s ease;
+  stroke: var(--red); stroke-width: 2.3;
+  transition: stroke-dashoffset .52s cubic-bezier(.36, .08, .26, 1) var(--ad-d, 0ms), opacity .06s linear var(--ad-d, 0ms);
 }
 .ad-ink--star {
-  stroke: var(--red); stroke-width: 2.1; opacity: .92;
+  stroke: var(--red); stroke-width: 2.1;
   fill: rgb(220 68 32 / .09); fill-opacity: 0;
-  transition: stroke-dashoffset .34s cubic-bezier(.22, 1, .36, 1), fill-opacity .22s .18s ease;
+  transition: stroke-dashoffset .42s cubic-bezier(.36, .08, .26, 1) var(--ad-d, 0ms), opacity .06s linear var(--ad-d, 0ms), fill-opacity .2s ease calc(var(--ad-d, 0ms) + .28s);
 }
 .ad-ink.is-drawn { stroke-dashoffset: 0; }
-.ad-ink--star.is-drawn { fill-opacity: 1; }
+.ad-ink--hl.is-drawn { opacity: 1; }
+.ad-ink--red.is-drawn { opacity: .88; }
+.ad-ink--charcoal.is-drawn { opacity: .74; }
+.ad-ink--pill.is-drawn { opacity: .66; }
+.ad-ink--loop.is-drawn { opacity: .9; }
+.ad-ink--star.is-drawn { opacity: .92; fill-opacity: 1; }
 
 .ad-voice {
   position: absolute; left: 50%; bottom: 26px; z-index: 7;
@@ -1987,6 +1999,7 @@ html.ad-draft .hero .ad-inked {
 .ad-sec-fx.is-dark .ad-ink--star,
 .ad-sec-fx.is-dark .ad-ink--loop { stroke: #ff7a55; }
 .ad-sec-fx.is-dark .ad-ink--charcoal { stroke: rgb(245 240 234 / .48); }
+.ad-sec-fx.is-dark .ad-ink--pill { stroke: rgb(245 240 234 / .42); }
 
 /* Subpage opening pre-hide (draw/circle first -> materialize inside) */
 html.ad-draft body:not(.page-home) :is(.display .l > span, .doc > h1 .l > span, .demo-head h1 .l > span) {
@@ -1996,7 +2009,7 @@ html.ad-draft body:not(.page-home) main :is(
   h1.display, h1, .price-lead, .price-card, .cmp-lede, .cmp-meta,
   .how-lede, .how-fig:first-of-type, .demo-lede, .demo-stage,
   .nf-badges, .nf-lede, .nf-actions, .nf-links, .nf-board,
-  .tbl-scroll, .btn.dark
+  .tbl-scroll, .price-card .btn, .btn.dark
 ),
 html.ad-draft body:not(.page-home) main.doc > aside,
 html.ad-draft body:not(.page-home) main.doc > div > section:first-child {
@@ -2020,7 +2033,7 @@ html.ad-draft body:not(.page-home) main .ad-inked {
 .ad-sec-done .display .l > span { transform: none !important; clip-path: none !important; }
 
 /* Lock hero & subpage headers visible once ink entrance completes (never replay legacy fade-up). */
-html.ad-done .hero :is(.display .l > span, .ver-pill, .sub, .checks, .get, .hero-fine, .spec-strip, .hero-live) {
+html.ad-done .hero :is(.display .l > span, .ver-pill, .sub, .checks, .get, #get-hero > a, .hero-fine, .spec-strip, .spec-strip > a, .hero-live) {
   animation: none !important; opacity: 1 !important; transform: none !important;
 }
 html.ad-done body:not(.page-home) main :is(.display .l > span, .doc > h1 .l > span, .demo-head h1 .l > span) {
@@ -2445,7 +2458,7 @@ html.still .page-loader { display: none; }
 .still #features .cap-viewport { overflow-x: auto; scrollbar-width: none; }
 .still .ad-stage, .still .ad-sec-fx, .still .ed-rail { display: none !important; }
 .still .fr-card { transition: none !important; }
-.still .hero :is(.ver-pill, h1.display, .sub, .checks, #get-hero, .hero-fine, .spec-strip, .hero-live),
+.still .hero :is(.ver-pill, h1.display, .sub, .checks, #get-hero, #get-hero > a, .hero-fine, .spec-strip, .spec-strip > a, .hero-live),
 .still body:not(.page-home) main *,
 .still .ad-sec-wait .ad-el { opacity: 1 !important; transform: none !important; transition: none !important; }
 
@@ -2453,7 +2466,7 @@ html.still .page-loader { display: none; }
   html { scroll-behavior: auto; }
   .page-loader, .ad-stage, .ad-sec-fx, .ed-rail { display: none !important; }
   .fr-card { transition: none !important; }
-  html.ad-draft .hero :is(.ver-pill, h1.display, .sub, .checks, #get-hero, .hero-fine, .spec-strip, .hero-live),
+  html.ad-draft .hero :is(.ver-pill, h1.display, .sub, .checks, #get-hero, #get-hero > a, .hero-fine, .spec-strip, .spec-strip > a, .hero-live),
   html.ad-draft body:not(.page-home) main *,
   .ad-sec-wait .ad-el { opacity: 1 !important; transform: none !important; transition: none !important; }
   .nf-draw { stroke-dashoffset: 0 !important; animation: none !important; }

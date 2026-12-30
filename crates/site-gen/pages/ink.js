@@ -12,7 +12,7 @@
   };
 
   // =========================================================================
-  // 1. Site-wide Alcyo "Draw/Circle First -> Materialize" (strict TL -> BR)
+  // 1. Site-wide Alcyo clockwise pen-drawing reveal (100% component coverage)
   // =========================================================================
   (function initSiteInk() {
     const emitHeroDone = () => {
@@ -27,8 +27,9 @@
       return;
     }
 
-    const addPath = (svg, cls, d) => {
+    const addPath = (svg, cls, d, delayMs = 0) => {
       const p = mkSvg('path', { class: `ad-ink ${cls}`, pathLength: '100', d });
+      if (delayMs) p.style.setProperty('--ad-d', delayMs + 'ms');
       svg.append(p);
       return p;
     };
@@ -38,7 +39,7 @@
       if (el.closest('details:not([open])')) return false;
       if (getComputedStyle(el).display === 'none') return false;
       const r = el.getBoundingClientRect();
-      return r.width >= 24 && r.height >= 20;
+      return r.width >= 20 && r.height >= 14;
     };
 
     const sortReadingOrder = (els) => els.slice().sort((a, b) => {
@@ -83,6 +84,25 @@
       return out;
     };
 
+    const ruleD = (x1, y, x2, bow = -1.8) =>
+      `M${r1(x1)} ${r1(y + 0.8)} Q${r1((x1 + x2) / 2)} ${r1(y + bow)} ${r1(x2)} ${r1(y - 0.5)}`;
+
+    // Single continuous clockwise rounded rectangle starting near top-left with subtle overshoot.
+    const cwBoxD = (x, y, w, h, rad = 16) => {
+      const r = Math.min(rad, w / 2, h / 2);
+      const ov = Math.min(10, Math.max(4, w * 0.035));
+      return `M${r1(x + r)} ${r1(y + 0.8)} `
+        + `Q${r1(x + w * 0.5)} ${r1(y - 2)} ${r1(x + w - r)} ${r1(y + 0.5)} `
+        + `Q${r1(x + w + 0.5)} ${r1(y + 0.4)} ${r1(x + w + 0.4)} ${r1(y + r)} `
+        + `Q${r1(x + w + 2)} ${r1(y + h * 0.5)} ${r1(x + w - 0.5)} ${r1(y + h - r)} `
+        + `Q${r1(x + w - 0.4)} ${r1(y + h + 0.6)} ${r1(x + w - r)} ${r1(y + h + 0.2)} `
+        + `Q${r1(x + w * 0.5)} ${r1(y + h + 2.1)} ${r1(x + r)} ${r1(y + h - 0.4)} `
+        + `Q${r1(x - 0.6)} ${r1(y + h - 0.2)} ${r1(x - 0.4)} ${r1(y + h - r)} `
+        + `Q${r1(x - 2)} ${r1(y + h * 0.48)} ${r1(x + 0.4)} ${r1(y + r)} `
+        + `Q${r1(x + 0.2)} ${r1(y - 0.4)} ${r1(x + r)} ${r1(y - 0.6)} `
+        + `L${r1(x + r + ov)} ${r1(y - 0.8)}`;
+    };
+
     const drawHighlighter = (svg, heading, hostRect) => {
       if (!heading || !isVisibleBox(heading)) return null;
       const em = heading.querySelector('em');
@@ -102,23 +122,19 @@
         const top = yBox ? yBox.top : Math.min(...rects.map(r => r.top));
         const bottom = yBox ? yBox.bottom : Math.max(...rects.map(r => r.bottom));
         const y = top - hostRect.top + (bottom - top) * 0.62;
-        if (x2 - x1 >= 14) {
-          d = `M${r1(x1)} ${r1(y + 1.4)} Q${r1((x1 + x2) / 2)} ${r1(y - 2.1)} ${r1(x2)} ${r1(y - 0.7)}`;
-        }
+        if (x2 - x1 >= 14) d = ruleD(x1, y, x2, -2.1);
       }
       if (!d) {
         const hr = rectRel(heading, hostRect);
         if (!hr) return null;
-        const x1 = Math.max(0, hr.x - 3);
-        const x2 = Math.min(hostRect.width, hr.x + Math.min(hr.w * 0.78, 320));
-        const y = hr.y + hr.h * 0.72;
-        d = `M${r1(x1)} ${r1(y + 1.4)} Q${r1((x1 + x2) / 2)} ${r1(y - 2)} ${r1(x2)} ${r1(y - 0.6)}`;
+        d = ruleD(Math.max(0, hr.x - 3), hr.y + hr.h * 0.72, Math.min(hostRect.width, hr.x + Math.min(hr.w * 0.78, 320)), -2);
       }
       return d ? addPath(svg, 'ad-ink--hl', d) : null;
     };
 
+    // Two-pass underlines emit TWO separate L->R strokes so pass 2 visibly follows pass 1.
     const drawUnderline = (svg, heading, hostRect, twoPass) => {
-      if (!heading || !isVisibleBox(heading)) return null;
+      if (!heading || !isVisibleBox(heading)) return [];
       const rects = textRects(heading);
       const lineWrappers = Array.from(heading.querySelectorAll('.l'));
       let x1, x2, y;
@@ -131,33 +147,37 @@
         y = bottom - hostRect.top - (lineWrappers.length ? 4 : -3);
       } else {
         const hr = rectRel(heading, hostRect);
-        if (!hr) return null;
+        if (!hr) return [];
         x1 = Math.max(0, hr.x - 2);
         x2 = Math.min(hostRect.width, hr.x + Math.min(hr.w, 460));
         y = hr.y + hr.h + 3;
       }
-      if (x2 - x1 < 24) return null;
+      if (x2 - x1 < 24) return [];
       x2 = Math.min(x2, x1 + 520);
-      let d = `M${r1(x1)} ${r1(y + 0.9)} Q${r1(x1 + (x2 - x1) * 0.44)} ${r1(y - 3.6)} ${r1(x2)} ${r1(y - 1.1)}`;
-      if (twoPass) {
-        d += ` M${r1(x1 + 10)} ${r1(y + 5.8)} Q${r1(x1 + (x2 - x1) * 0.56)} ${r1(y + 2.2)} ${r1(x2 - 14)} ${r1(y + 4.7)}`;
-      }
-      return addPath(svg, 'ad-ink--red', d);
+      const out = [addPath(svg, 'ad-ink--red', ruleD(x1, y, x2, -3.6))];
+      if (twoPass) out.push(addPath(svg, 'ad-ink--red', ruleD(x1 + 10, y + 5.6, x2 - 14, -2.4), 150));
+      return out;
     };
 
-    const drawOpenFrame = (svg, el, hostRect) => {
+    const drawClockwiseBox = (svg, el, hostRect, cls = 'ad-ink--charcoal', rad = 16) => {
       if (!isVisibleBox(el)) return null;
       const b = rectRel(el, hostRect);
-      if (!b || b.w < 28 || b.h < 28) return null;
-      const bx = b.x - 6, by = b.y - 6, bw = b.w + 12, bh = b.h + 12;
-      const g = Math.min(16, Math.round(Math.min(bw, bh) * 0.18));
-      const d = [
-        `M${r1(bx + g)} ${r1(by + 1.2)} Q${r1(bx + bw * 0.48)} ${r1(by - 2.8)} ${r1(bx + bw - g - 3)} ${r1(by + 0.6)}`,
-        `M${r1(bx + bw + 1.1)} ${r1(by + g + 1)} Q${r1(bx + bw + 3.2)} ${r1(by + bh * 0.5)} ${r1(bx + bw - 0.7)} ${r1(by + bh - g)}`,
-        `M${r1(bx + bw - g + 1)} ${r1(by + bh - 0.8)} Q${r1(bx + bw * 0.52)} ${r1(by + bh + 3)} ${r1(bx + g + 3)} ${r1(by + bh + 0.4)}`,
-        `M${r1(bx - 1.1)} ${r1(by + bh - g - 1)} Q${r1(bx - 3.2)} ${r1(by + bh * 0.46)} ${r1(bx + 0.7)} ${r1(by + g)}`,
-      ].join(' ');
-      return addPath(svg, 'ad-ink--charcoal', d);
+      if (!b || b.w < 24 || b.h < 20) return null;
+      return addPath(svg, cls, cwBoxD(b.x - 5, b.y - 5, b.w + 10, b.h + 10, rad));
+    };
+
+    const drawClockwisePill = (svg, el, hostRect, cls = 'ad-ink--pill') => {
+      if (!isVisibleBox(el)) return null;
+      const b = rectRel(el, hostRect);
+      if (!b || b.w < 24 || b.h < 18) return null;
+      return addPath(svg, cls, cwBoxD(b.x - 4, b.y - 4, b.w + 8, b.h + 8, (b.h + 8) / 2));
+    };
+
+    const drawSubtleRule = (svg, el, hostRect) => {
+      if (!isVisibleBox(el)) return null;
+      const b = rectRel(el, hostRect);
+      if (!b || b.w < 24) return null;
+      return addPath(svg, 'ad-ink--pill', ruleD(b.x, b.y + b.h + 2, b.x + Math.min(b.w, 420), -1.3));
     };
 
     const drawStar = (svg, el, hostRect) => {
@@ -203,20 +223,20 @@
       const ang = Math.atan2(ey - c2y, ex - c2x);
       const al = 9.5;
       const head = addPath(svg, 'ad-ink--charcoal',
-        `M${r1(ex - al * Math.cos(ang - 0.52))} ${r1(ey - al * Math.sin(ang - 0.52))} L${r1(ex)} ${r1(ey)} L${r1(ex - al * Math.cos(ang + 0.52))} ${r1(ey - al * Math.sin(ang + 0.52))}`);
+        `M${r1(ex - al * Math.cos(ang - 0.52))} ${r1(ey - al * Math.sin(ang - 0.52))} L${r1(ex)} ${r1(ey)} L${r1(ex - al * Math.cos(ang + 0.52))} ${r1(ey - al * Math.sin(ang + 0.52))}`, 240);
       return [line, head];
     };
 
     const drawLasso = (svg, btn, hostRect) => {
       if (!isVisibleBox(btn)) return null;
       const b = rectRel(btn, hostRect);
-      if (!b || b.w < 40 || b.h < 22) return null;
+      if (!b || b.w < 40 || b.h < 20) return null;
       const lx = b.x - 10, ly = b.y - 6, lw = b.w + 20, lh = b.h + 12;
-      const lcx = lx + lw / 2, lcy = ly + lh / 2, rx = lw / 2 + 2;
-      const d = `M${r1(lx + 10)} ${r1(lcy + 2)} `
-        + `C${r1(lx - 4)} ${r1(ly - 2)}, ${r1(lcx + rx * 0.92)} ${r1(ly - 5)}, ${r1(lx + lw + 3)} ${r1(lcy - 1)} `
-        + `C${r1(lx + lw + 5)} ${r1(ly + lh + 4)}, ${r1(lx - 3)} ${r1(ly + lh + 5)}, ${r1(lx + 4)} ${r1(lcy + 2)} `
-        + `Q${r1(lx + 8)} ${r1(ly + 1)} ${r1(lx + 24)} ${r1(ly - 1)}`;
+      const lcx = lx + lw / 2, lcy = ly + lh / 2;
+      const d = `M${r1(lx + 10)} ${r1(ly + 1.5)} `
+        + `C${r1(lcx)} ${r1(ly - 4.5)}, ${r1(lx + lw + 4)} ${r1(ly - 2)}, ${r1(lx + lw + 3)} ${r1(lcy - 1)} `
+        + `C${r1(lx + lw + 5)} ${r1(ly + lh + 4)}, ${r1(lx + 14)} ${r1(ly + lh + 5)}, ${r1(lx + 3)} ${r1(lcy + 2)} `
+        + `C${r1(lx - 4)} ${r1(ly + 2)}, ${r1(lx + 4)} ${r1(ly - 2)}, ${r1(lx + 26)} ${r1(ly - 1)}`;
       return addPath(svg, 'ad-ink--loop', d);
     };
 
@@ -227,7 +247,7 @@
       }
     };
 
-    // Strict ordered sequencer: each step draws its ink BEFORE its elements materialize.
+    // Strict ordered clockwise sequencer: each step traces its ink BEFORE elements materialize.
     const animateSteps = (host, rawSteps, opts = {}) => {
       const steps = (rawSteps || []).filter(s => s && ((s.els && s.els.length) || typeof s.draw === 'function'));
       let materialized = false;
@@ -269,7 +289,7 @@
       const prepared = steps.map(s => {
         const paths = s.draw ? [].concat(s.draw(svg, hostRect)).filter(Boolean) : [];
         const star = s.star ? drawStar(svg, s.star, hostRect) : null;
-        return { els: uniq(s.els || []), paths, star, gap: s.gap || 230, lead: s.lead || 210 };
+        return { els: uniq(s.els || []), paths, star, gap: s.gap ?? 110, lead: s.lead ?? 280 };
       });
 
       const hasAnyStroke = prepared.some(s => s.paths.length || s.star);
@@ -280,6 +300,8 @@
       }
 
       host.append(svg);
+      // Force initial layout flush so stroke-dashoffset: 106 -> 0 animates smoothly clockwise.
+      void svg.getBoundingClientRect();
 
       let cleaned = false;
       const cleanup = () => {
@@ -289,8 +311,8 @@
         if (addedHostPos) host.classList.remove('ad-fx-host');
         revealAllNow();
       };
-      const totalEst = prepared.reduce((acc, s) => acc + (s.paths.length ? s.lead + s.gap : 120), 0);
-      const failsafe = setTimeout(cleanup, Math.max(2400, totalEst + 1100));
+      const totalEst = prepared.reduce((acc, s) => acc + (s.paths.length ? s.lead + s.gap : 90), 0);
+      const failsafe = setTimeout(cleanup, Math.max(2800, totalEst + 1300));
 
       let cursor = 20;
       prepared.forEach((step, idx) => {
@@ -320,12 +342,12 @@
           }
         });
         setTimeout(() => { clearTimeout(failsafe); cleanup(); }, 480);
-      }, cursor + 380);
+      }, cursor + 460);
     };
 
     const isHome = document.body.classList.contains('page-home');
 
-    // A) Subpage opening entrance (strict top-to-bottom, left-to-right after loader).
+    // A) Subpage opening entrance (strict top-to-bottom, left-to-right clockwise).
     if (!isHome) {
       let draftCleaned = false;
       const clearSubpageDraft = () => {
@@ -336,7 +358,7 @@
         document.querySelectorAll('main .ad-inked').forEach(el => el.classList.remove('ad-inked'));
         emitHeroDone();
       };
-      const outerFailsafe = setTimeout(clearSubpageDraft, 2800);
+      const outerFailsafe = setTimeout(clearSubpageDraft, 3200);
 
       const runSubpageHero = () => {
         const main = document.querySelector('main');
@@ -351,49 +373,48 @@
           clearSubpageDraft();
           return;
         }
-        const inTop = el => isVisibleBox(el) && el.getBoundingClientRect().top < innerHeight * 1.15;
+        const inTop = el => isVisibleBox(el) && el.getBoundingClientRect().top < innerHeight * 1.2;
         const steps = [];
 
-        // Step 1: Heading + intro copy at top
         steps.push({
           els: uniq([
             heading,
             ...Array.from(main.querySelectorAll('.price-lead, .cmp-lede, .cmp-meta, .how-lede, .demo-lede, .nf-badges, .nf-lede, .nf-links')),
           ]),
-          draw: (svg, hr) => [drawHighlighter(svg, heading, hr), drawUnderline(svg, heading, hr, true)].filter(Boolean),
-          lead: 210,
-          gap: 170,
+          draw: (svg, hr) => [drawHighlighter(svg, heading, hr), ...drawUnderline(svg, heading, hr, true)].filter(Boolean),
+          lead: 260,
+          gap: 120,
         });
 
-        // Step 2..N: Left-to-right, top-to-bottom focal blocks
         const priceCards = sortReadingOrder(Array.from(main.querySelectorAll('.price-grid .price-card')).filter(inTop));
         if (priceCards.length) {
-          priceCards.forEach((card, i) => {
+          priceCards.forEach(card => {
+            const featured = card.classList.contains('is-featured');
             steps.push({
               els: [card],
-              draw: (svg, hr) => [drawOpenFrame(svg, card, hr)].filter(Boolean),
-              star: card.classList.contains('is-featured') || i === priceCards.length - 1 ? card : null,
-              lead: 200,
-              gap: 150,
+              draw: (svg, hr) => [drawClockwiseBox(svg, card, hr, 'ad-ink--charcoal', 18)].filter(Boolean),
+              star: featured ? card : null,
+              lead: 320,
+              gap: 95,
             });
+            const btn = card.querySelector('.btn');
+            if (btn && inTop(btn)) {
+              steps.push({
+                els: [btn],
+                draw: (svg, hr) => [featured ? drawLasso(svg, btn, hr) : drawClockwisePill(svg, btn, hr)].filter(Boolean),
+                lead: 260,
+                gap: 95,
+              });
+            }
           });
-          const cta = main.querySelector('.price-card.is-featured .btn.dark');
-          if (inTop(cta)) {
-            steps.push({
-              els: [cta],
-              draw: (svg, hr) => [drawLasso(svg, cta, hr)].filter(Boolean),
-              lead: 200,
-              gap: 120,
-            });
-          }
         } else if (main.classList.contains('doc')) {
           const aside = main.querySelector('main.doc > aside');
           if (inTop(aside)) {
             steps.push({
               els: [aside],
-              draw: (svg, hr) => [drawOpenFrame(svg, aside, hr)].filter(Boolean),
-              lead: 190,
-              gap: 160,
+              draw: (svg, hr) => [drawClockwiseBox(svg, aside, hr, 'ad-ink--charcoal', 16)].filter(Boolean),
+              lead: 300,
+              gap: 110,
             });
           }
           const firstSec = main.querySelector('main.doc > div > section:first-child');
@@ -403,13 +424,14 @@
             steps.push({
               els: [firstSec],
               draw: (svg, hr) => [
+                drawClockwiseBox(svg, firstSec, hr, 'ad-ink--charcoal', 18),
                 h2 ? drawHighlighter(svg, h2, hr) : null,
-                h2 ? drawUnderline(svg, h2, hr, false) : null,
-                tbl ? drawOpenFrame(svg, tbl, hr) : null,
+                ...(h2 ? drawUnderline(svg, h2, hr, false) : []),
+                tbl ? drawClockwiseBox(svg, tbl, hr, 'ad-ink--pill', 10) : null,
               ].filter(Boolean),
               star: tbl,
-              lead: 200,
-              gap: 150,
+              lead: 320,
+              gap: 110,
             });
           }
         } else {
@@ -418,27 +440,24 @@
               .map(sel => main.querySelector(sel))
               .filter(inTop)
           );
-          if (focals.length) {
-            const first = focals[0];
+          focals.forEach((el, i) => {
             steps.push({
-              els: uniq(focals),
-              draw: (svg, hr) => [drawOpenFrame(svg, first, hr)].filter(Boolean),
-              star: first,
-              lead: 200,
-              gap: 150,
+              els: [el],
+              draw: (svg, hr) => [drawClockwiseBox(svg, el, hr, 'ad-ink--charcoal', 18)].filter(Boolean),
+              star: i === 0 ? el : null,
+              lead: 320,
+              gap: 95,
             });
-          }
-          const cta = ['.nf-actions .btn.dark', '.cmp-cta .btn.dark', '.btn.dark']
-            .map(sel => main.querySelector(sel))
-            .find(inTop) || null;
-          if (cta) {
+          });
+          const btns = Array.from(main.querySelectorAll('.nf-actions .btn, .cmp-cta .btn, .btn.dark')).filter(inTop);
+          btns.slice(0, 2).forEach((btn, i) => {
             steps.push({
-              els: uniq([cta, main.querySelector('.nf-actions')]),
-              draw: (svg, hr) => [drawLasso(svg, cta, hr)].filter(Boolean),
-              lead: 200,
-              gap: 120,
+              els: uniq([btn, i === 0 ? main.querySelector('.nf-actions') : null]),
+              draw: (svg, hr) => [btn.classList.contains('dark') ? drawLasso(svg, btn, hr) : drawClockwisePill(svg, btn, hr)].filter(Boolean),
+              lead: 260,
+              gap: 90,
             });
-          }
+          });
         }
 
         animateSteps(main, steps, {
@@ -493,97 +512,104 @@
 
       if (sec.matches('main.doc > div > section, main.cmp-page .sources, main.cmp-page .cmp-cta')) {
         const heading = sec.querySelector('h2, h3');
-        if (heading) {
-          steps.push({
-            els: [heading],
-            draw: (svg, hr) => [drawHighlighter(svg, heading, hr), drawUnderline(svg, heading, hr, false)].filter(Boolean),
-            lead: 180,
-            gap: 140,
-          });
-        }
+        steps.push({
+          els: heading ? [heading] : [],
+          draw: (svg, hr) => [
+            drawClockwiseBox(svg, sec, hr, 'ad-ink--charcoal', 18),
+            heading ? drawHighlighter(svg, heading, hr) : null,
+            ...(heading ? drawUnderline(svg, heading, hr, false) : []),
+          ].filter(Boolean),
+          lead: 260,
+          gap: 110,
+        });
         const cta = sec.matches('.cmp-cta') ? sec.querySelector('.btn.dark') : null;
         const bodyEls = Array.from(sec.children).filter(ch => ch !== heading && ch !== cta && !ch.contains(cta));
         const visibleFocal = Array.from(sec.querySelectorAll('table, .price-card.is-featured, blockquote')).find(isVisibleBox) || null;
         if (bodyEls.length) {
           steps.push({
             els: bodyEls,
-            draw: visibleFocal ? (svg, hr) => [drawOpenFrame(svg, visibleFocal, hr)].filter(Boolean) : null,
+            draw: (svg, hr) => [
+              visibleFocal ? drawClockwiseBox(svg, visibleFocal, hr, 'ad-ink--pill', 10) : drawSubtleRule(svg, bodyEls[0], hr),
+            ].filter(Boolean),
             star: visibleFocal,
-            lead: visibleFocal ? 200 : 120,
-            gap: 130,
+            lead: visibleFocal ? 300 : 180,
+            gap: 100,
           });
         }
         if (cta && isVisibleBox(cta)) {
           steps.push({
             els: [cta],
             draw: (svg, hr) => [drawLasso(svg, cta, hr)].filter(Boolean),
-            lead: 190,
-            gap: 110,
+            lead: 260,
+            gap: 95,
           });
         }
       } else {
         const heading = sec.querySelector('h2.display');
         const headDraw = heading
-          ? (svg, hr) => [drawHighlighter(svg, heading, hr), drawUnderline(svg, heading, hr, true)].filter(Boolean)
+          ? (svg, hr) => [drawHighlighter(svg, heading, hr), ...drawUnderline(svg, heading, hr, true)].filter(Boolean)
           : null;
 
         if (sec.id === 'scenes') {
-          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 190, gap: 150 });
-          const cards = sortReadingOrder(qa('.scene'));
-          cards.forEach((card, i) => {
+          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 260, gap: 120 });
+          sortReadingOrder(qa('.scene')).forEach((card, i) => {
             steps.push({
               els: [card],
-              draw: (svg, hr) => [drawOpenFrame(svg, card, hr)].filter(Boolean),
+              draw: (svg, hr) => [drawClockwiseBox(svg, card, hr, 'ad-ink--charcoal', 18)].filter(Boolean),
               star: i === 1 ? card : null,
-              lead: 170,
-              gap: 110,
+              lead: 320,
+              gap: 95,
             });
           });
         } else if (sec.id === 'languages') {
           const mix = sec.querySelector('.mix');
-          steps.push({ els: qa('.langs-text'), draw: headDraw, lead: 190, gap: 150 });
+          steps.push({ els: qa('.langs-text'), draw: headDraw, lead: 260, gap: 120 });
           if (mix) {
             steps.push({
               els: [mix],
-              draw: (svg, hr) => [...drawConnector(svg, heading, mix, hr), drawOpenFrame(svg, mix, hr)].filter(Boolean),
+              draw: (svg, hr) => [...drawConnector(svg, heading, mix, hr), drawClockwiseBox(svg, mix, hr, 'ad-ink--charcoal', 20)].filter(Boolean),
               star: mix,
-              lead: 200,
-              gap: 130,
+              lead: 320,
+              gap: 100,
             });
           }
         } else if (sec.id === 'features') {
           host = sec.querySelector('.cap-sticky') || sec;
-          const firstCard = sec.querySelector('.does-rail > .do');
-          steps.push({ els: qa('.cap-head-row'), draw: headDraw, lead: 190, gap: 150 });
+          const headRow = sec.querySelector('.cap-head-row');
+          steps.push({ els: headRow ? [headRow] : [], draw: headDraw, lead: 260, gap: 120 });
+          const hostR = host.getBoundingClientRect();
+          const visCards = qa('.does-rail > .do, .cap-doc').filter(c => {
+            const r = c.getBoundingClientRect();
+            return r.width > 40 && r.left < hostR.right + 40 && r.right > hostR.left - 10;
+          });
           steps.push({
             els: qa('.cap-viewport'),
-            draw: firstCard ? (svg, hr) => [drawOpenFrame(svg, firstCard, hr)].filter(Boolean) : null,
-            star: firstCard,
-            lead: 190,
-            gap: 130,
+            draw: (svg, hr) => visCards.slice(0, 3).map(c => drawClockwiseBox(svg, c, hr, 'ad-ink--charcoal', 20)).filter(Boolean),
+            star: visCards[0] || null,
+            lead: 320,
+            gap: 100,
           });
         } else if (sec.id === 'paper-studio-section') {
           const wb = sec.querySelector('.studio-wb');
-          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 190, gap: 150 });
+          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 260, gap: 120 });
           if (wb) {
             steps.push({
               els: [wb],
-              draw: (svg, hr) => [drawOpenFrame(svg, wb, hr)].filter(Boolean),
+              draw: (svg, hr) => [drawClockwiseBox(svg, wb, hr, 'ad-ink--charcoal', 22)].filter(Boolean),
               star: wb,
-              lead: 200,
-              gap: 130,
+              lead: 320,
+              gap: 100,
             });
           }
         } else if (sec.id === 'away') {
-          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 190, gap: 150 });
-          const cards = sortReadingOrder(qa('.do'));
-          cards.forEach((card, i) => {
+          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 260, gap: 120 });
+          sortReadingOrder(qa('.do')).forEach((card, i) => {
             steps.push({
               els: [card],
-              draw: i < 2 ? (svg, hr) => [drawOpenFrame(svg, card, hr)].filter(Boolean) : null,
+              draw: (svg, hr) => [drawClockwiseBox(svg, card, hr, 'ad-ink--charcoal', 18)].filter(Boolean),
               star: i === 0 ? card : null,
-              lead: i < 2 ? 150 : 90,
-              gap: 90,
+              lead: 260,
+              gap: 85,
             });
           });
         } else if (sec.classList.contains('privacy')) {
@@ -591,80 +617,127 @@
           const pipe = sec.querySelector('.pipe-card');
           const pfig = sec.querySelector('.priv-fig');
           const focal = pipe || pfig;
-          steps.push({ els: qa('.loc-head, .priv-head'), draw: headDraw, lead: 190, gap: 140 });
-          const items = sortReadingOrder(qa('.loc-grid > div'));
-          items.forEach(item => steps.push({ els: [item], draw: null, lead: 60, gap: 60 }));
+          steps.push({ els: qa('.loc-head, .priv-head'), draw: headDraw, lead: 260, gap: 110 });
+          sortReadingOrder(qa('.loc-grid > div')).forEach(item => {
+            steps.push({
+              els: [item],
+              draw: (svg, hr) => [drawClockwiseBox(svg, item, hr, 'ad-ink--pill', 12)].filter(Boolean),
+              lead: 200,
+              gap: 75,
+            });
+          });
           if (focal) {
             steps.push({
-              els: uniq([focal, sec.querySelector('.loc-foot')]),
-              draw: (svg, hr) => [drawOpenFrame(svg, focal, hr)].filter(Boolean),
+              els: [focal],
+              draw: (svg, hr) => [drawClockwiseBox(svg, focal, hr, 'ad-ink--charcoal', 18)].filter(Boolean),
               star: focal,
-              lead: 200,
-              gap: 130,
+              lead: 320,
+              gap: 100,
+            });
+          }
+          const foot = sec.querySelector('.loc-foot');
+          if (foot) {
+            steps.push({
+              els: [foot],
+              draw: (svg, hr) => [drawSubtleRule(svg, foot, hr)].filter(Boolean),
+              lead: 160,
+              gap: 80,
             });
           }
         } else if (sec.id === 'anatomy') {
           const beats = sec.querySelector('.scrolly-beats');
           const st = sec.querySelector('.scrolly-stage');
-          steps.push({ els: qa('.scrolly-head'), draw: headDraw, lead: 190, gap: 140 });
-          if (beats) steps.push({ els: [beats], draw: null, lead: 90, gap: 90 });
+          steps.push({ els: qa('.scrolly-head'), draw: headDraw, lead: 260, gap: 120 });
+          if (beats) {
+            steps.push({
+              els: [beats],
+              draw: (svg, hr) => [drawClockwiseBox(svg, beats, hr, 'ad-ink--pill', 14)].filter(Boolean),
+              lead: 250,
+              gap: 90,
+            });
+          }
           if (st) {
             steps.push({
               els: [st],
-              draw: (svg, hr) => [drawOpenFrame(svg, st, hr)].filter(Boolean),
+              draw: (svg, hr) => [drawClockwiseBox(svg, st, hr, 'ad-ink--charcoal', 18)].filter(Boolean),
               star: st,
-              lead: 200,
-              gap: 130,
+              lead: 320,
+              gap: 100,
             });
           }
         } else if (sec.id === 'ecosystem') {
-          steps.push({ els: qa('.eco-hub, .sec-head, .eco-tabs'), draw: headDraw, lead: 190, gap: 140 });
-          const cards = sortReadingOrder(qa('.eco-card'));
-          cards.forEach((card, i) => {
+          const hub = sec.querySelector('.eco-hub');
+          if (hub) {
+            steps.push({
+              els: [hub],
+              draw: (svg, hr) => [drawClockwisePill(svg, hub, hr)].filter(Boolean),
+              lead: 220,
+              gap: 90,
+            });
+          }
+          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 250, gap: 110 });
+          const tabs = sec.querySelector('.eco-tabs');
+          if (tabs) {
+            steps.push({
+              els: [tabs],
+              draw: (svg, hr) => [drawClockwisePill(svg, tabs, hr)].filter(Boolean),
+              lead: 200,
+              gap: 85,
+            });
+          }
+          sortReadingOrder(qa('.eco-card')).forEach((card, i) => {
             steps.push({
               els: [card],
-              draw: i < 3 ? (svg, hr) => [drawOpenFrame(svg, card, hr)].filter(Boolean) : null,
+              draw: (svg, hr) => [drawClockwiseBox(svg, card, hr, 'ad-ink--charcoal', 16)].filter(Boolean),
               star: i === 1 ? card : null,
-              lead: i < 3 ? 130 : 70,
-              gap: 70,
+              lead: 200,
+              gap: 65,
             });
           });
         } else if (sec.id === 'compare') {
           const tbl = sec.querySelector('.tbl-scroll');
-          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 190, gap: 140 });
+          const side = sec.querySelector('.teaser-side');
+          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 260, gap: 120 });
           if (tbl) {
             steps.push({
-              els: uniq([tbl, ...qa('.scroll-hint, .teaser-side')]),
-              draw: (svg, hr) => [drawOpenFrame(svg, tbl, hr)].filter(Boolean),
+              els: [tbl],
+              draw: (svg, hr) => [drawClockwiseBox(svg, tbl, hr, 'ad-ink--charcoal', 18)].filter(Boolean),
               star: tbl,
-              lead: 200,
-              gap: 130,
+              lead: 320,
+              gap: 100,
+            });
+          }
+          if (side) {
+            steps.push({
+              els: uniq([side, sec.querySelector('.scroll-hint')]),
+              draw: (svg, hr) => [drawSubtleRule(svg, side, hr)].filter(Boolean),
+              lead: 160,
+              gap: 80,
             });
           }
         } else if (sec.id === 'ipad') {
-          // Strict left-to-right: iPad visual on left -> copy on right.
           const pic = sec.querySelector('.ipad-pic');
           if (pic) {
             steps.push({
               els: [pic],
-              draw: (svg, hr) => [drawOpenFrame(svg, pic, hr)].filter(Boolean),
+              draw: (svg, hr) => [drawClockwiseBox(svg, pic, hr, 'ad-ink--charcoal', 24)].filter(Boolean),
               star: pic,
-              lead: 200,
-              gap: 140,
+              lead: 320,
+              gap: 110,
             });
           }
-          steps.push({ els: qa('.ipad-text'), draw: headDraw, lead: 190, gap: 130 });
+          steps.push({ els: qa('.ipad-text'), draw: headDraw, lead: 260, gap: 100 });
         } else if (sec.id === 'download') {
-          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 190, gap: 140 });
+          steps.push({ els: qa('.sec-head'), draw: headDraw, lead: 260, gap: 120 });
           const cards = sortReadingOrder(qa('.dl-card'));
           const yours = sec.querySelector('.dl-card.is-yours') || cards[0] || null;
           cards.forEach(card => {
             steps.push({
               els: [card],
-              draw: (svg, hr) => [drawOpenFrame(svg, card, hr)].filter(Boolean),
+              draw: (svg, hr) => [drawClockwiseBox(svg, card, hr, 'ad-ink--charcoal', 18)].filter(Boolean),
               star: card === yours ? card : null,
-              lead: 160,
-              gap: 100,
+              lead: 280,
+              gap: 85,
             });
           });
           const btn = yours ? yours.querySelector('.btn') : null;
@@ -672,54 +745,81 @@
             steps.push({
               els: [btn],
               draw: (svg, hr) => [drawLasso(svg, btn, hr)].filter(Boolean),
-              lead: 180,
-              gap: 100,
+              lead: 260,
+              gap: 90,
             });
           }
-          const foot = qa('.first, .dl-req, .dl-ipad');
-          if (foot.length) steps.push({ els: foot, draw: null, lead: 80, gap: 80 });
+          const first = sec.querySelector('.first');
+          if (first) {
+            steps.push({
+              els: [first],
+              draw: (svg, hr) => [drawClockwiseBox(svg, first, hr, 'ad-ink--charcoal', 18)].filter(Boolean),
+              lead: 260,
+              gap: 85,
+            });
+          }
+          const foot = qa('.dl-req, .dl-ipad');
+          if (foot.length) {
+            steps.push({
+              els: foot,
+              draw: (svg, hr) => [drawSubtleRule(svg, foot[0], hr)].filter(Boolean),
+              lead: 150,
+              gap: 75,
+            });
+          }
         } else if (sec.id === 'faq') {
           const qaEl = sec.querySelector('.qa');
-          steps.push({ els: qa('.faq-grid > :first-child'), draw: headDraw, lead: 190, gap: 140 });
+          steps.push({ els: qa('.faq-grid > :first-child'), draw: headDraw, lead: 260, gap: 120 });
           if (qaEl) {
             steps.push({
               els: [qaEl],
-              draw: (svg, hr) => [...drawConnector(svg, heading, qaEl, hr), drawOpenFrame(svg, qaEl, hr)].filter(Boolean),
+              draw: (svg, hr) => [...drawConnector(svg, heading, qaEl, hr), drawClockwiseBox(svg, qaEl, hr, 'ad-ink--charcoal', 16)].filter(Boolean),
               star: qaEl,
-              lead: 200,
-              gap: 130,
+              lead: 320,
+              gap: 100,
             });
           }
         } else if (sec.classList.contains('final')) {
           const fr = sec.querySelector('.frame');
           const stack = sec.querySelector('.fr-stack');
-          const cta = sec.querySelector('.fr-text .btn.dark');
-          steps.push({ els: qa('.fr-text h2, .fr-text > p:not(.note)'), draw: headDraw, lead: 190, gap: 140 });
-          steps.push({
-            els: uniq([...qa('.fr-text .get'), sec.querySelector('.fr-text .note')]),
-            draw: cta ? (svg, hr) => [drawLasso(svg, cta, hr)].filter(Boolean) : null,
-            lead: 190,
-            gap: 140,
+          const btns = qa('.fr-text .get > a');
+          const note = sec.querySelector('.fr-text .note');
+          steps.push({ els: qa('.fr-text h2, .fr-text > p:not(.note)'), draw: headDraw, lead: 260, gap: 120 });
+          btns.forEach((btn, i) => {
+            steps.push({
+              els: [btn],
+              draw: (svg, hr) => [i === 0 ? drawLasso(svg, btn, hr) : drawClockwisePill(svg, btn, hr)].filter(Boolean),
+              lead: 250,
+              gap: 85,
+            });
           });
+          if (note) {
+            steps.push({
+              els: [note],
+              draw: (svg, hr) => [drawSubtleRule(svg, note, hr)].filter(Boolean),
+              lead: 160,
+              gap: 85,
+            });
+          }
           if (stack || fr) {
             steps.push({
               els: uniq([stack, sec.querySelector('.fr-art')]),
-              draw: (svg, hr) => [drawOpenFrame(svg, fr, hr), stack ? drawOpenFrame(svg, stack, hr) : null].filter(Boolean),
+              draw: (svg, hr) => [drawClockwiseBox(svg, fr, hr, 'ad-ink--charcoal', 22), stack ? drawClockwiseBox(svg, stack, hr, 'ad-ink--charcoal', 14) : null].filter(Boolean),
               star: stack || fr,
-              lead: 200,
-              gap: 120,
+              lead: 320,
+              gap: 100,
             });
           }
         } else {
           const focal = sec.querySelector('.tbl-scroll, .frame, .mix, .qa');
-          if (heading) steps.push({ els: [heading], draw: headDraw, lead: 190, gap: 140 });
+          if (heading) steps.push({ els: [heading], draw: headDraw, lead: 260, gap: 110 });
           if (focal) {
             steps.push({
               els: [focal],
-              draw: (svg, hr) => [drawOpenFrame(svg, focal, hr)].filter(Boolean),
+              draw: (svg, hr) => [drawClockwiseBox(svg, focal, hr, 'ad-ink--charcoal', 18)].filter(Boolean),
               star: focal,
-              lead: 190,
-              gap: 120,
+              lead: 300,
+              gap: 100,
             });
           }
         }
@@ -801,7 +901,7 @@
         pumpQueue();
       };
       addEventListener('alcyo:hero-done', ready, { once: true });
-      setTimeout(ready, 1700);
+      setTimeout(ready, 2400);
     }
 
     addEventListener('scroll', sweepPassed, { passive: true });

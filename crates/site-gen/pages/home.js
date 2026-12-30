@@ -204,7 +204,7 @@
       html.classList.remove('ad-draft');
       emitHeroDone();
     };
-    const failsafe = setTimeout(cleanup, 2600);
+    const failsafe = setTimeout(cleanup, 3000);
 
     const start = () => {
       if (started || cleaned) return;
@@ -212,19 +212,19 @@
       const hr = hero.getBoundingClientRect();
       const W = Math.round(hr.width);
       const H = Math.round(hr.height);
-      const rel = el => {
+      const rel = (el, baseRect = hr) => {
         if (!el) return null;
         const r = el.getBoundingClientRect();
         if (r.width < 10 || r.height < 10) return null;
-        return { el, x: r.left - hr.left, y: r.top - hr.top, w: r.width, h: r.height };
+        return { el, x: r.left - baseRect.left, y: r.top - baseRect.top, w: r.width, h: r.height };
       };
       const h1 = rel(hero.querySelector('h1.display'));
-      const verPill = hero.querySelector('.ver-pill');
+      const verPill = rel(hero.querySelector('.ver-pill'));
       const sub = rel(hero.querySelector('.sub'));
+      const checks = rel(hero.querySelector('.checks'));
+      const fine = rel(hero.querySelector('.hero-fine'));
+      const specLinks = Array.from(hero.querySelectorAll('.spec-strip > a'));
       const live = rel(hero.querySelector('.hero-live'));
-      const ctaGroup = hero.querySelector('#get-hero');
-      const ctaBtn = rel(hero.querySelector('#get-hero .btn.dark') || ctaGroup);
-      const extras = ['.checks', '.hero-fine', '.spec-strip'].map(s => hero.querySelector(s)).filter(Boolean);
       if (!h1 || !live) {
         clearTimeout(failsafe);
         cleanup();
@@ -242,13 +242,46 @@
       };
       const r1 = n => Math.round(n * 10) / 10;
       const svg = mkSvg('svg', { class: 'ad-canvas', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none' });
-      const addPath = (cls, d) => {
+      const addPath = (cls, d, delayMs = 0) => {
         const p = mkSvg('path', { class: `ad-ink ${cls}`, pathLength: '100', d });
+        if (delayMs) p.style.setProperty('--ad-d', delayMs + 'ms');
         svg.append(p);
         return p;
       };
 
-      // Warm yellow highlighter sweep behind lower half of headline emphasis (or bottom line).
+      // Continuous clockwise hand-drawn rounded box starting near top-left.
+      const cwBoxD = (x, y, w, h, rad = 14) => {
+        const r = Math.min(rad, w / 2, h / 2);
+        const ov = Math.min(10, Math.max(4, w * 0.04));
+        return `M${r1(x + r)} ${r1(y + 0.8)} `
+          + `Q${r1(x + w * 0.5)} ${r1(y - 2)} ${r1(x + w - r)} ${r1(y + 0.5)} `
+          + `Q${r1(x + w + 0.5)} ${r1(y + 0.4)} ${r1(x + w + 0.4)} ${r1(y + r)} `
+          + `Q${r1(x + w + 2)} ${r1(y + h * 0.5)} ${r1(x + w - 0.5)} ${r1(y + h - r)} `
+          + `Q${r1(x + w - 0.4)} ${r1(y + h + 0.6)} ${r1(x + w - r)} ${r1(y + h + 0.2)} `
+          + `Q${r1(x + w * 0.5)} ${r1(y + h + 2.1)} ${r1(x + r)} ${r1(y + h - 0.4)} `
+          + `Q${r1(x - 0.6)} ${r1(y + h - 0.2)} ${r1(x - 0.4)} ${r1(y + h - r)} `
+          + `Q${r1(x - 2)} ${r1(y + h * 0.48)} ${r1(x + 0.4)} ${r1(y + r)} `
+          + `Q${r1(x + 0.2)} ${r1(y - 0.4)} ${r1(x + r)} ${r1(y - 0.6)} `
+          + `L${r1(x + r + ov)} ${r1(y - 0.8)}`;
+      };
+      // Continuous clockwise capsule/pill outline.
+      const cwPillD = (x, y, w, h) => cwBoxD(x, y, w, h, h / 2);
+      // Continuous clockwise vermilion lasso loop with overlapping top-left tail.
+      const cwLassoD = (x, y, w, h) => {
+        const lx = x - 8, ly = y - 6, lw = w + 16, lh = h + 12;
+        const lcx = lx + lw / 2, lcy = ly + lh / 2, rx = lw / 2 + 1;
+        return `M${r1(lx + 10)} ${r1(ly + 1.5)} `
+          + `C${r1(lcx)} ${r1(ly - 4.5)}, ${r1(lx + lw + 3)} ${r1(ly - 2)}, ${r1(lx + lw + 2)} ${r1(lcy - 1)} `
+          + `C${r1(lx + lw + 4)} ${r1(ly + lh + 3)}, ${r1(lx + 14)} ${r1(ly + lh + 5)}, ${r1(lx + 2)} ${r1(lcy + 2)} `
+          + `C${r1(lx - 4)} ${r1(ly + 2)}, ${r1(lx + 4)} ${r1(ly - 2)}, ${r1(lx + 26)} ${r1(ly - 1)}`;
+      };
+      const ruleD = (x1, y, x2, bow = -1.6) =>
+        `M${r1(x1)} ${r1(y + 0.8)} Q${r1((x1 + x2) / 2)} ${r1(y + bow)} ${r1(x2)} ${r1(y - 0.5)}`;
+
+      // 1) Version pill (clockwise capsule)
+      const verPath = verPill ? addPath('ad-ink--pill', cwPillD(verPill.x - 4, verPill.y - 4, verPill.w + 8, verPill.h + 8)) : null;
+
+      // 2) Headline highlighter + two separate left-to-right vermilion underlines
       const em = h1.el.querySelector('em');
       let hlD = '';
       if (em) {
@@ -257,23 +290,29 @@
           const x1 = r.left - hr.left - 4;
           const x2 = r.right - hr.left + 6;
           const y = r.top - hr.top + r.height * 0.68;
-          return `M${r1(x1)} ${r1(y + 1.5)} Q${r1((x1 + x2) / 2)} ${r1(y - 2.2)} ${r1(x2)} ${r1(y - 0.8)}`;
+          return ruleD(x1, y, x2, -2.2);
         }).join(' ');
       }
       if (!hlD) {
-        const hx1 = h1.x - 4, hx2 = h1.x + Math.min(h1.w * 0.72, 340);
-        const hy = h1.y + h1.h * 0.78;
-        hlD = `M${r1(hx1)} ${r1(hy + 1.5)} Q${r1((hx1 + hx2) / 2)} ${r1(hy - 2.5)} ${r1(hx2)} ${r1(hy - 0.6)}`;
+        hlD = ruleD(h1.x - 4, h1.y + h1.h * 0.78, h1.x + Math.min(h1.w * 0.72, 340), -2.5);
       }
       const hlPath = addPath('ad-ink--hl', hlD);
-
-      // Organic two-pass vermilion marker underline beneath h1.display.
       const ux1 = h1.x - 3, ux2 = h1.x + Math.min(h1.w * 0.94, 460), uy = h1.y + h1.h + 4;
-      const ulD = `M${r1(ux1)} ${r1(uy + 1)} Q${r1(ux1 + (ux2 - ux1) * 0.42)} ${r1(uy - 4.5)} ${r1(ux2)} ${r1(uy - 1.5)} `
-        + `M${r1(ux1 + 10)} ${r1(uy + 6.5)} Q${r1(ux1 + (ux2 - ux1) * 0.54)} ${r1(uy + 2.5)} ${r1(ux2 - 14)} ${r1(uy + 5.2)}`;
-      const ulPath = addPath('ad-ink--red', ulD);
+      const ulPath1 = addPath('ad-ink--red', ruleD(ux1, uy, ux2, -4.2));
+      const ulPath2 = addPath('ad-ink--red', ruleD(ux1 + 10, uy + 5.8, ux2 - 14, -2.6), 150);
 
-      // Curved charcoal connector arrow from open space beside headline across gutter to .hero-live.
+      // 3) Checks + hero-fine subtle rules
+      const checksPath = checks ? addPath('ad-ink--pill', ruleD(checks.x, checks.y + checks.h + 2, checks.x + Math.min(checks.w, 380), -1.4)) : null;
+      const finePath = fine ? addPath('ad-ink--pill', ruleD(fine.x, fine.y + fine.h + 2, fine.x + Math.min(fine.w, 420), -1.3)) : null;
+
+      // 4) Spec cards (clockwise rounded boxes)
+      const specEntries = specLinks.map(el => {
+        const b = rel(el);
+        if (!b) return null;
+        return { el, path: addPath('ad-ink--charcoal', cwBoxD(b.x - 4, b.y - 4, b.w + 8, b.h + 8, 15)) };
+      }).filter(Boolean);
+
+      // 5) Curved charcoal connector arrow + arrowhead (delayed until shaft reaches target)
       let arrowPath = null, arrowHeadPath = null;
       let anchorRight = h1.x + h1.w, anchorY = h1.y + h1.h * 0.56;
       if (em) {
@@ -295,23 +334,14 @@
         arrowPath = addPath('ad-ink--charcoal', `M${r1(sx)} ${r1(sy)} C${r1(c1x)} ${r1(c1y)}, ${r1(c2x)} ${r1(c2y)}, ${r1(ex)} ${r1(ey)}`);
         const ang = Math.atan2(ey - c2y, ex - c2x);
         const al = 10;
-        const a1x = ex - al * Math.cos(ang - 0.52), a1y = ey - al * Math.sin(ang - 0.52);
-        const a2x = ex - al * Math.cos(ang + 0.52), a2y = ey - al * Math.sin(ang + 0.52);
-        arrowHeadPath = addPath('ad-ink--charcoal', `M${r1(a1x)} ${r1(a1y)} L${r1(ex)} ${r1(ey)} L${r1(a2x)} ${r1(a2y)}`);
+        arrowHeadPath = addPath('ad-ink--charcoal',
+          `M${r1(ex - al * Math.cos(ang - 0.52))} ${r1(ey - al * Math.sin(ang - 0.52))} L${r1(ex)} ${r1(ey)} L${r1(ex - al * Math.cos(ang + 0.52))} ${r1(ey - al * Math.sin(ang + 0.52))}`, 240);
       }
 
-      // Loose open-cornered hand-drawn marker frame around .hero-live.
-      const bx = live.x - 7, by = live.y - 7, bw = live.w + 14, bh = live.h + 14;
-      const g = 16;
-      const boardD = [
-        `M${r1(bx + g)} ${r1(by + 1.5)} Q${r1(bx + bw * 0.48)} ${r1(by - 3.2)} ${r1(bx + bw - g - 4)} ${r1(by + 0.6)}`,
-        `M${r1(bx + bw + 1.2)} ${r1(by + g + 2)} Q${r1(bx + bw + 3.6)} ${r1(by + bh * 0.52)} ${r1(bx + bw - 0.8)} ${r1(by + bh - g)}`,
-        `M${r1(bx + bw - g + 2)} ${r1(by + bh - 0.8)} Q${r1(bx + bw * 0.52)} ${r1(by + bh + 3.4)} ${r1(bx + g + 4)} ${r1(by + bh + 0.4)}`,
-        `M${r1(bx - 1.2)} ${r1(by + bh - g - 2)} Q${r1(bx - 3.8)} ${r1(by + bh * 0.46)} ${r1(bx + 0.8)} ${r1(by + g)}`,
-      ].join(' ');
-      const boardPath = addPath('ad-ink--charcoal', boardD);
+      // 6) Continuous clockwise rounded marker frame around .hero-live
+      const boardPath = addPath('ad-ink--charcoal', cwBoxD(live.x - 7, live.y - 7, live.w + 14, live.h + 14, 24));
 
-      // Single-stroke hand-drawn 5-point vermilion star outside .hero-live top-right corner.
+      // 7) Single-stroke hand-drawn 5-point vermilion star outside .hero-live top-right corner
       const scx = live.x + live.w - 4, scy = live.y - 6, sr = 12.5, rot = -0.18;
       const starPts = [0, 2, 4, 1, 3, 0].map(idx => {
         const a = rot - Math.PI / 2 + (idx * 2 * Math.PI) / 5;
@@ -320,26 +350,9 @@
       const starD = `M${starPts[0][0]} ${starPts[0][1]} ` + starPts.slice(1).map(p => `L${p[0]} ${p[1]}`).join(' ');
       const starPath = addPath('ad-ink--star', starD);
 
-      // Build CTA lasso right before drawing so WASM OS-button swaps never offset it.
-      const buildLasso = () => {
-        const curHr = hero.getBoundingClientRect();
-        const btn = rel(hero.querySelector('#get-hero .btn.dark') || ctaGroup);
-        if (!btn) return null;
-        const lx = (btn.x + (hr.left - curHr.left)) - 8;
-        const ly = (btn.y + (hr.top - curHr.top)) - 6;
-        const lw = btn.w + 16, lh = btn.h + 12;
-        const lcx = lx + lw / 2, lcy = ly + lh / 2, rx = lw / 2 + 1;
-        const d = `M${r1(lx + 10)} ${r1(lcy + 2)} `
-          + `C${r1(lx - 3)} ${r1(ly - 1)}, ${r1(lcx + rx * 0.88)} ${r1(ly - 4)}, ${r1(lx + lw + 2)} ${r1(lcy - 1)} `
-          + `C${r1(lx + lw + 4)} ${r1(ly + lh + 3)}, ${r1(lx - 2)} ${r1(ly + lh + 4)}, ${r1(lx + 3)} ${r1(lcy + 2)} `
-          + `Q${r1(lx + 7)} ${r1(ly + 1)} ${r1(lx + 24)} ${r1(ly - 1)}`;
-        return addPath('ad-ink--loop', d);
-      };
-      let loopPath = null;
-
       stage.append(svg);
 
-      // Live mic whisper pill floating cleanly above the trust strip (never overlapping its text).
+      // Live mic whisper pill floating cleanly above the trust strip.
       const voice = document.createElement('div');
       voice.className = 'ad-voice';
       const trust = hero.querySelector('.hero-trust');
@@ -361,40 +374,72 @@
       stage.append(voice);
 
       hero.append(stage);
+      // Force initial layout flush so stroke-dashoffset: 106 -> 0 animates smoothly clockwise.
+      void svg.getBoundingClientRect();
 
-      // Strict top-to-bottom, left-to-right reading order:
-      // 1) Top-left headline & copy -> 2) Bottom-left CTA & specs -> 3) Right live board.
+      const drawBtnOutlines = () => {
+        const curHr = hero.getBoundingClientRect();
+        const btns = Array.from(hero.querySelectorAll('#get-hero > a'));
+        btns.forEach((el, i) => {
+          const b = rel(el);
+          if (!b) return;
+          const x = b.x + (hr.left - curHr.left);
+          const y = b.y + (hr.top - curHr.top);
+          const p = i === 0
+            ? addPath('ad-ink--loop', cwLassoD(x, y, b.w, b.h))
+            : addPath('ad-ink--pill', cwPillD(x - 4, y - 4, b.w + 8, b.h + 8));
+          void p.getBoundingClientRect();
+          setTimeout(() => p.classList.add('is-drawn'), i * 100);
+          setTimeout(() => el.classList.add('ad-inked'), 260 + i * 80);
+        });
+      };
+
+      // Strict top-to-bottom, left-to-right clockwise choreography — EVERY component covered:
       setTimeout(() => {
         voice.classList.add('is-on');
-        hlPath.classList.add('is-drawn');
-        ulPath.classList.add('is-drawn');
+        verPath?.classList.add('is-drawn');
       }, 20);
       setTimeout(() => {
-        verPill?.classList.add('ad-inked');
+        verPill?.el.classList.add('ad-inked');
+      }, 210);
+      setTimeout(() => {
+        hlPath.classList.add('is-drawn');
+        ulPath1.classList.add('is-drawn');
+        ulPath2.classList.add('is-drawn');
+      }, 130);
+      setTimeout(() => {
         h1.el.classList.add('ad-inked');
         sub?.el.classList.add('ad-inked');
-      }, 260);
+      }, 360);
       setTimeout(() => {
-        loopPath = buildLasso();
-        if (loopPath) {
-          void loopPath.getBoundingClientRect();
-          loopPath.classList.add('is-drawn');
-        }
-      }, 300);
+        checksPath?.classList.add('is-drawn');
+      }, 310);
       setTimeout(() => {
-        ctaGroup?.classList.add('ad-inked');
-        extras.forEach(el => el.classList.add('ad-inked'));
-      }, 560);
+        checks?.el.classList.add('ad-inked');
+      }, 480);
+      setTimeout(drawBtnOutlines, 420);
+      setTimeout(() => {
+        finePath?.classList.add('is-drawn');
+      }, 620);
+      setTimeout(() => {
+        fine?.el.classList.add('ad-inked');
+      }, 790);
+      specEntries.forEach((entry, i) => {
+        setTimeout(() => entry.path.classList.add('is-drawn'), 680 + i * 110);
+        setTimeout(() => entry.el.classList.add('ad-inked'), 920 + i * 110);
+      });
       setTimeout(() => {
         arrowPath?.classList.add('is-drawn');
         arrowHeadPath?.classList.add('is-drawn');
         boardPath.classList.add('is-drawn');
-      }, 600);
+      }, 820);
       setTimeout(() => {
         live.el.classList.add('ad-inked');
         starPath.classList.add('is-drawn');
-      }, 900);
+      }, 1240);
       setTimeout(() => {
+        // Belt-and-suspenders sweep so no hero child can ever stay hidden.
+        hero.querySelectorAll('.ver-pill, h1.display, .sub, .checks, #get-hero > a, .hero-fine, .spec-strip > a, .hero-live').forEach(el => el.classList.add('ad-inked'));
         stage.classList.add('is-out');
         voice.classList.remove('is-on');
         stage.addEventListener('transitionend', e => {
@@ -404,7 +449,7 @@
           }
         });
         setTimeout(() => { clearTimeout(failsafe); cleanup(); }, 480);
-      }, 1360);
+      }, 1720);
     };
 
     if (window.__alcyoLoaderDone) {
