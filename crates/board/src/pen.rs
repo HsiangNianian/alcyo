@@ -201,6 +201,8 @@ pub struct Inked {
     /// A font's character: `center` is not a line but its outline, filled as it is, and put down whole once it is
     /// begun; nothing is drawn along it.
     pub filled: bool,
+    /// Per-point pressure weights (same length as `center`) for Apple Pencil pressure & nib taper.
+    pub pressures: Vec<f32>,
 }
 
 /// A font's character placed on the board (`outline`, closed, from [`place_whole`]), to be filled as it is. Its
@@ -211,7 +213,7 @@ pub fn filled(outline: &[Pt], width: f32) -> Inked {
         (x0, y0, x1, y1) = (x0.min(p[0]), y0.min(p[1]), x1.max(p[0]), y1.max(p[1]));
     }
     let length = if outline.is_empty() { 0.0 } else { ((x1 - x0) + (y1 - y0)) * 1.5 };
-    Inked { center: outline.to_vec(), width, length, flat: false, even: false, filled: true }
+    Inked { center: outline.to_vec(), width, length, flat: false, even: false, filled: true, pressures: vec![] }
 }
 
 impl Inked {
@@ -226,7 +228,7 @@ pub fn ink(points: &[Pt], width: f32, wobble_amp: f32, r: &mut Rng) -> Inked {
     let mut center = resample(&round_bends(points, width * 0.6), width * 0.3);
     wobble(&mut center, wobble_amp, r);
     let length = center.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
-    Inked { center, width, length, flat: false, even: false, filled: false }
+    Inked { center, width, length, flat: false, even: false, filled: false, pressures: vec![] }
 }
 
 /// A line drawn by hand on the board, with a pen (`flat` false) or a highlighter, as it is shown while it is being
@@ -240,7 +242,96 @@ pub fn hand(points: &[Pt], width: f32, flat: bool) -> Inked {
         }
     }
     let length = center.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
-    Inked { center, width, length, flat, even: !flat, filled: false }
+    Inked { center, width, length, flat, even: !flat, filled: false, pressures: vec![] }
+}
+
+/// A line drawn by hand with per-point pressure weights and calligraphic nib taper (`笔锋`). Falls back to [`hand`]
+/// for highlighters or when `pressures` is empty or does not match `points`.
+pub fn hand_pressured(points: &[Pt], pressures: &[f32], width: f32, flat: bool) -> Inked {
+    if flat || pressures.is_empty() || pressures.len() != points.len() {
+        return hand(points, width, flat);
+    }
+    let mut center: Stroke = Vec::with_capacity(points.len());
+    let mut kept: Vec<f32> = Vec::with_capacity(pressures.len());
+    for (p, &pr) in points.iter().zip(pressures.iter()) {
+        if center.last().is_none_or(|q: &Pt| (p[0] - q[0]).hypot(p[1] - q[1]) > 1e-3) {
+            center.push(*p);
+            kept.push(if pr.is_finite() { pr.clamp(0.15, 1.50) } else { 1.0 });
+        }
+    }
+    let length = center.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum();
+    Inked { center, width, length, flat: false, even: false, filled: false, pressures: kept }
+}
+
+/// Maps normalized Apple Pencil force (`0..=1`) and stroke speed (`px/ms`) to a perceptual width multiplier.
+pub fn pressure_from_force(force: f32, speed_px_per_ms: f32) -> f32 {
+    let f = if force.is_finite() { force.clamp(0.0, 1.0) } else { 0.5 };
+    let base = 0.26 + 1.19 * f.powf(0.65);
+    let speed = if speed_px_per_ms.is_finite() { speed_px_per_ms.max(0.0) } else { 0.0 };
+    let speed_k = 1.0 - 0.22 * smooth((speed - 0.8) / 2.4);
+    (base * speed_k).clamp(0.20, 1.45)
+}
+
+/// Fallback calligraphic dynamics for finger / mouse input using stroke speed (`px/ms`).
+pub fn pressure_from_speed(speed_px_per_ms: f32) -> f32 {
+    let speed = if speed_px_per_ms.is_finite() { speed_px_per_ms.max(0.0) } else { 0.0 };
+    (1.18 - 0.76 * smooth((speed - 0.15) / 1.8)).clamp(0.38, 1.22)
+}
+
+/// Smooths successive pressure samples to eliminate jitter while keeping nib response crisp.
+pub fn smooth_pressure(prev: f32, target: f32) -> f32 {
+    (prev * 0.55 + target * 0.45).clamp(0.15, 1.50)
+}
+
+/// Applies subtle calligraphic entry (`起笔`) and exit (`笔锋 / 收笔`) taper over recorded per-point pressures.
+pub fn apply_nib_taper(pts: &[Pt], pressures: &[f32], width: f32) -> Vec<f32> {
+    if pts.is_empty() || pressures.is_empty() {
+        return vec![];
+    }
+    let n = pts.len().min(pressures.len());
+    if n == 1 {
+        return vec![pressures[0].clamp(0.25, 1.45)];
+    }
+    let mut at = Vec::with_capacity(n);
+    let mut walked = 0.0;
+    for i in 0..n {
+        if i > 0 {
+            walked += (pts[i][0] - pts[i - 1][0]).hypot(pts[i][1] - pts[i - 1][1]);
+        }
+        at.push(walked);
+    }
+    let total = walked.max(0.001);
+    if total < width * 1.5 {
+        return pressures[..n].iter().map(|&p| (p * 0.92 + 0.12).clamp(0.25, 1.45)).collect();
+    }
+    let closed = (pts[0][0] - pts[n - 1][0]).hypot(pts[0][1] - pts[n - 1][1]) < width * 1.5;
+    let lead = (width * 1.4).min(total * 0.22).max(0.001);
+    let tail = (width * 2.8).min(total * 0.35).max(0.001);
+    let raw: Vec<f32> = (0..n)
+        .map(|i| {
+            let a = at[i];
+            let left = total - a;
+            let mut p = pressures[i].clamp(0.15, 1.50);
+            if !closed {
+                if a < lead {
+                    p *= 0.45 + 0.55 * smooth(a / lead);
+                }
+                if left < tail {
+                    p *= 0.20 + 0.80 * smooth(left / tail);
+                }
+            }
+            p.clamp(0.15, 1.50)
+        })
+        .collect();
+    (0..n)
+        .map(|i| {
+            if i == 0 || i + 1 == n {
+                raw[i]
+            } else {
+                (raw[i - 1] * 0.25 + raw[i] * 0.5 + raw[i + 1] * 0.25).clamp(0.15, 1.50)
+            }
+        })
+        .collect()
 }
 
 /// A pass of a highlighter along these points.
@@ -389,9 +480,12 @@ pub fn outline(s: &Inked, upto: f32) -> Vec<Pt> {
     let target = s.length * upto;
     let mut pts: Vec<Pt> = Vec::with_capacity(s.center.len());
     let mut press: Vec<f32> = Vec::with_capacity(s.center.len());
-    // A hand's stroke presses evenly: half its width either side all along.
+    // A hand's stroke presses evenly; a pressured stroke uses recorded Pencil/speed dynamics with nib taper.
+    let has_pressure = !s.flat && !s.pressures.is_empty() && s.pressures.len() == s.center.len();
     let whole = if s.flat || s.center.len() < 2 {
         vec![]
+    } else if has_pressure {
+        apply_nib_taper(&s.center, &s.pressures, s.width)
     } else if s.even {
         vec![0.5 / RADIUS; s.center.len()]
     } else {
@@ -419,7 +513,8 @@ pub fn outline(s: &Inked, upto: f32) -> Vec<Pt> {
     }
     if pts.len() < 2 {
         let c = pts.first().copied().unwrap_or([0.0, 0.0]);
-        return circle(c, s.width * 0.5);
+        let dot_k = if has_pressure { s.pressures.first().copied().unwrap_or(1.0).clamp(0.25, 1.45) } else { 1.0 };
+        return circle(c, s.width * 0.5 * dot_k);
     }
 
     if s.flat {
@@ -429,16 +524,17 @@ pub fn outline(s: &Inked, upto: f32) -> Vec<Pt> {
         return even_outline(&pts, s.width * 0.5);
     }
 
+    let scale = if has_pressure { 0.5 } else { RADIUS };
     let mut left = Vec::with_capacity(pts.len() + CAP_STEPS);
     let mut right = Vec::with_capacity(pts.len() + CAP_STEPS);
     let mut heading = 0.0_f32;
-    let mut radius = s.width * RADIUS;
+    let mut radius = s.width * scale;
     for i in 0..pts.len() {
         let p = pts[i];
         // The edge follows the line's direction over a few points, so a bend in the line does not notch it.
         let a = pts[i.saturating_sub(2)];
         let b = pts[(i + 2).min(pts.len() - 1)];
-        radius = s.width * RADIUS * press[i];
+        radius = s.width * scale * press[i];
         heading = (b[1] - a[1]).atan2(b[0] - a[0]);
         let (ny, nx) = heading.sin_cos();
         left.push([p[0] + ny * radius, p[1] - nx * radius]);
@@ -450,7 +546,7 @@ pub fn outline(s: &Inked, upto: f32) -> Vec<Pt> {
     out.extend_from_slice(&left);
     cap(&mut out, pts[pts.len() - 1], radius, heading);
     out.extend(right.iter().rev());
-    cap(&mut out, pts[0], s.width * RADIUS * press[0], start_heading + std::f32::consts::PI);
+    cap(&mut out, pts[0], s.width * scale * press[0], start_heading + std::f32::consts::PI);
     out
 }
 
@@ -738,5 +834,49 @@ mod tests {
         assert_eq!(neat[0].len(), 2);
         let messy = place(&strokes, 0.0, 0.0, 100.0, &mut Rng::new("十"), 1.0);
         assert_ne!(neat, messy);
+    }
+
+    #[test]
+    fn pressure_curves_and_nib_taper_respond_to_force_and_speed() {
+        assert!(pressure_from_force(0.05, 0.2) < pressure_from_force(0.5, 0.2));
+        assert!(pressure_from_force(0.5, 0.2) < pressure_from_force(1.0, 0.2));
+        assert!(pressure_from_force(0.5, 2.5) < pressure_from_force(0.5, 0.1));
+        assert!(pressure_from_speed(2.0) < pressure_from_speed(0.1));
+        assert!((smooth_pressure(0.4, 1.0) - 0.67).abs() < 0.01);
+
+        let pts: Vec<Pt> = (0..=20).map(|i| [i as f32 * 5.0, 0.0]).collect();
+        let raw = vec![1.0; pts.len()];
+        let tapered = apply_nib_taper(&pts, &raw, 4.0);
+        assert!(tapered[0] < 0.6, "entry should taper in: {tapered:?}");
+        assert!(tapered[10] > 0.95, "middle keeps full pressure: {tapered:?}");
+        assert!(tapered[20] < 0.3, "exit should taper to a fine nib tip: {tapered:?}");
+
+        // Closed loop does not force entry/exit taper.
+        let loop_pts: Vec<Pt> = (0..=24).map(|i| {
+            let a = i as f32 / 24.0 * std::f32::consts::TAU;
+            [a.cos() * 30.0, a.sin() * 30.0]
+        }).collect();
+        let loop_taper = apply_nib_taper(&loop_pts, &vec![1.0; loop_pts.len()], 4.0);
+        assert!(loop_taper[0] > 0.95 && loop_taper[loop_taper.len() - 1] > 0.95);
+    }
+
+    #[test]
+    fn hand_pressured_varies_width_and_falls_back_when_flat_or_empty() {
+        let pts: Vec<Pt> = (0..=20).map(|i| [i as f32 * 5.0, 0.0]).collect();
+        let pressures: Vec<f32> = (0..=20).map(|i| if i == 10 { 1.35 } else if i >= 18 { 0.3 } else { 0.9 }).collect();
+        let s = hand_pressured(&pts, &pressures, 6.0, false);
+        assert!(!s.even && !s.flat && s.pressures.len() == pts.len());
+        let shape = outline(&s, 1.0);
+        // Middle (near x=50) should be visibly taller than the tapered tail (near x=100).
+        let span_y = |x0: f32, x1: f32| {
+            let ys: Vec<f32> = shape.iter().filter(|p| p[0] >= x0 && p[0] <= x1).map(|p| p[1]).collect();
+            ys.iter().copied().fold(f32::MIN, f32::max) - ys.iter().copied().fold(f32::MAX, f32::min)
+        };
+        assert!(span_y(45.0, 55.0) > span_y(96.0, 102.0) * 3.0);
+
+        // Highlighter or mismatched pressures fall back to uniform `hand`.
+        assert!(hand_pressured(&pts, &pressures, 16.0, true).flat);
+        assert!(hand_pressured(&pts, &[], 6.0, false).even);
+        assert!(hand_pressured(&pts, &[1.0], 6.0, false).even);
     }
 }

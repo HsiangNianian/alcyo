@@ -244,7 +244,11 @@ private final class StandIn: UITextField {
 
     /// Not where a Pencil touch is, when UIKit says so as it looks for the view touched: the touch goes to the board.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        if event?.allTouches?.contains(where: { $0.type == .pencil }) == true {
+        if let touches = event?.allTouches, !touches.isEmpty {
+            if touches.contains(where: { $0.type == .pencil }) {
+                return false
+            }
+        } else if event?.type == .hover || UIScribbleInteraction.isPencilInputExpected {
             return false
         }
         return super.point(inside: point, with: event)

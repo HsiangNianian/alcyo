@@ -79,6 +79,15 @@ pub fn field<M: InputModeKind>(state: &Entity<InputBaseState<M>>, element: impl 
     tracked(state, None, element.into_any_element(), Fill::Width)
 }
 
+/// A text field filling its fixed-height well vertically so the entire pill accepts Pencil handwriting.
+pub fn field_fill<M: InputModeKind>(state: &Entity<InputBaseState<M>>, element: impl IntoElement) -> AnyElement {
+    let inner = gpui_kit::div().size_full().flex().items_center().child(element);
+    if !cfg!(target_os = "ios") {
+        return inner.into_any_element();
+    }
+    tracked(state, None, inner.into_any_element(), Fill::Both)
+}
+
 /// A text area (a `Textarea`, drawn as `element`) that takes Pencil handwriting, filling the room it is given.
 pub fn area<M: InputModeKind>(state: &Entity<InputBaseState<M>>, element: impl IntoElement) -> AnyElement {
     if !cfg!(target_os = "ios") {
@@ -307,6 +316,7 @@ mod ios {
 
             #[unsafe(method(indirectScribbleInteraction:willBeginWritingInElement:))]
             fn will_begin_writing(&self, _interaction: &UIIndirectScribbleInteraction, element: &UIScribbleElementIdentifier) {
+                crate::platform::end_keyboard_standby();
                 if let Some(key) = key(element) {
                     FIELDS.with_borrow_mut(|fields| fields.begin_writing(key));
                 }
@@ -364,6 +374,7 @@ mod ios {
             self.ivars()
                 .cx
                 .spawn(async move |cx| {
+                    crate::platform::end_keyboard_standby();
                     let focusing = cx.update_window(window, |_, window, cx| super::focus_field(key, at, window, cx)).unwrap_or(false);
                     let mut responder = None;
                     if focusing {

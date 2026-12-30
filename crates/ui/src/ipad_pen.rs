@@ -221,7 +221,7 @@ impl Workbench {
                 let s = pens.ink(tool);
                 ink.marking = true;
                 ink.mark_tool = if tool == Tool::Highlighter { "yellow" } else { "pen-black" };
-                ink.mark_look = Some(MarkLook { color: s.color, width: s.width, alpha: s.opacity, pencil: tool == Tool::Pencil });
+                ink.mark_look = Some(MarkLook { color: s.color, width: s.width, alpha: s.opacity, pencil: tool == Tool::Pencil, pressure: tool != Tool::Highlighter && s.pressure });
             }
         }
     }
@@ -738,7 +738,10 @@ impl Workbench {
             .occlude()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                    if crate::platform::touch_is_pencil() && crate::scribble::claims(e.position, window) {
+                        return;
+                    }
                     this.ipad.rail.pop = None;
                     cx.notify();
                 }),
@@ -1032,7 +1035,72 @@ impl Workbench {
                     },
                     cx,
                 );
-                let (width, opacity, pencil, under) = (s.width, s.opacity, tool == Tool::Pencil, tool == Tool::Highlighter);
+                let (width, opacity, pencil, under, use_pressure) = (s.width, s.opacity, tool == Tool::Pencil, tool == Tool::Highlighter, tool != Tool::Highlighter && s.pressure);
+                let wave_btn = |id: &'static str, tapered: bool, active: bool, cx: &mut Context<Self>| {
+                    let (fill, edge) = chosen_fill();
+                    let stroke_col = if active { pal().accent } else { pal().text };
+                    let glyph = canvas(
+                        |_, _, _| (),
+                        move |b: Bounds<Pixels>, (), window: &mut Window, _| {
+                            let (x0, y0) = (f32::from(b.origin.x), f32::from(b.origin.y));
+                            let (w, h) = (f32::from(b.size.width), f32::from(b.size.height));
+                            let pts: Vec<[f32; 2]> = (0..=28)
+                                .map(|i| {
+                                    let t = i as f32 / 28.0;
+                                    [x0 + 10.0 + t * (w - 20.0), y0 + h / 2.0 + (t * std::f32::consts::TAU * 1.35).sin() * (h * 0.24)]
+                                })
+                                .collect();
+                            let inked = if tapered {
+                                let pr: Vec<f32> = (0..=28)
+                                    .map(|i| {
+                                        let t = i as f32 / 28.0;
+                                        0.45 + 0.95 * (t * std::f32::consts::PI).sin().powf(0.8) * (0.65 + 0.35 * (t * std::f32::consts::TAU * 1.35).cos().abs())
+                                    })
+                                    .collect();
+                                alcyo_board::pen::hand_pressured(&pts, &pr, 3.0, false)
+                            } else {
+                                alcyo_board::pen::hand(&pts, 2.2, false)
+                            };
+                            let shape = outline(&inked, 1.0);
+                            let mut pb = PathBuilder::fill();
+                            if let Some(first) = shape.first() {
+                                pb.move_to(point(px(first[0]), px(first[1])));
+                                shape[1..].iter().for_each(|p| pb.line_to(point(px(p[0]), px(p[1]))));
+                                pb.close();
+                            }
+                            if let Ok(path) = pb.build() {
+                                window.paint_path(path, shown_a(stroke_col, if active { 1.0 } else { 0.85 }));
+                            }
+                        },
+                    )
+                    .size_full();
+                    div()
+                        .id(id)
+                        .w(px(56.))
+                        .h(px(40.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(12.))
+                        .cursor_pointer()
+                        .map(|d| if active { d.bg(fill).shadow(vec![ring(edge, 1.5)]) } else { d.bg(soft(0.7)).hover(|d| d.bg(soft(1.1))) })
+                        .child(glyph)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let tool = this.ipad.pens.ink_tool();
+                            this.ipad.pens.ink_mut(tool).pressure = tapered;
+                            this.rail_sync();
+                            this.rail_save();
+                            cx.notify();
+                        }))
+                };
+                let pressure_row = (!under).then(|| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(Self::pop_label(t("pen-pressure"), if use_pressure { t("pen-pressure-taper").into() } else { t("pen-pressure-uniform").into() }))
+                        .child(div().flex().gap(px(8.)).child(wave_btn("ipad-rail-pressure-off", false, !use_pressure, cx)).child(wave_btn("ipad-rail-pressure-on", true, use_pressure, cx)))
+                });
                 let preview = canvas(
                     |_, _, _| (),
                     move |b: Bounds<Pixels>, (), window: &mut Window, _| {
@@ -1042,7 +1110,19 @@ impl Workbench {
                             let t = i as f32 / 60.0;
                             [x0 + 18.0 + t * (w - 36.0), y0 + h / 2.0 + (t * std::f32::consts::TAU * 1.5).sin() * (h / 2.0 - 10.0).min(10.0)]
                         }).collect();
-                        let shape = outline(&alcyo_board::pen::hand(&line, width, under), 1.0);
+                        let inked = if use_pressure {
+                            let press: Vec<f32> = (0..=60)
+                                .map(|i| {
+                                    let t = i as f32 / 60.0;
+                                    let swell = 0.55 + 0.72 * (t * std::f32::consts::TAU * 1.5 + 0.4).sin().max(0.0);
+                                    swell * (0.4 + 0.6 * (t * std::f32::consts::PI).sin().powf(0.45))
+                                })
+                                .collect();
+                            alcyo_board::pen::hand_pressured(&line, &press, width, false)
+                        } else {
+                            alcyo_board::pen::hand(&line, width, under)
+                        };
+                        let shape = outline(&inked, 1.0);
                         let mut pb = PathBuilder::fill();
                         if let Some(first) = shape.first() {
                             pb.move_to(point(px(first[0]), px(first[1])));
@@ -1057,9 +1137,13 @@ impl Workbench {
                 .size_full();
                 body = body
                     .child(div().flex().flex_col().gap(px(8.)).child(Self::pop_label(t("pen-width"), width_label)).child(widths_row(width, color, opacity, set_w, cx)))
+                    .when_some(pressure_row, |d, row| d.child(row))
                     .child(div().flex().flex_col().gap(px(8.)).child(Self::pop_label(t("pen-opacity"), format!("{:.0}%", opacity * 100.0))).child(opacity_slider))
                     .child(div().h(px(46.)).rounded(px(12.)).bg(soft(0.8)).child(preview));
                 h += 14.0 + 16.0 + 8.0 + 44.0 + 14.0 + 16.0 + 8.0 + 28.0 + 14.0 + 46.0;
+                if !under {
+                    h += 14.0 + 16.0 + 8.0 + 40.0;
+                }
             }
             Tool::Eraser => {
                 let part = pens.erase_part;
@@ -1222,7 +1306,7 @@ impl Workbench {
                     let slider = self.pop_slider(id, v as f32 / 255.0, track_w, move |b, window| window.paint_quad(gpui_kit::fill(b, gpui_kit::linear_gradient(90., gpui_kit::linear_color_stop(rgb(lo), 0.), gpui_kit::linear_color_stop(rgb(hi), 1.)))), set, cx);
                     rows = rows.child(div().flex().items_center().gap(px(8.)).child(div().w(px(10.)).text_size(px(12.)).text_color(rgb(pal().muted)).child(label)).child(slider).child(div().w(px(36.)).text_right().font_family(theme::MONO).text_size(px(12.)).child(v.to_string())));
                 }
-                rows = rows.child(div().flex().items_center().gap(px(8.)).child(div().text_size(px(12.)).text_color(rgb(pal().muted)).child("Hex")).child(div().w(px(110.)).h(px(32.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(soft(1.2)).font_family(theme::MONO).text_size(px(13.)).child(crate::scribble::field(&hex, Input::new(&hex).appearance(false)))));
+                rows = rows.child(div().flex().items_center().gap(px(8.)).child(div().text_size(px(12.)).text_color(rgb(pal().muted)).child("Hex")).child(div().w(px(110.)).h(px(32.)).px(px(8.)).flex().items_center().rounded(px(8.)).bg(soft(1.2)).font_family(theme::MONO).text_size(px(13.)).child(div().flex_1().min_w_0().h_full().child(crate::scribble::field_fill(&hex, Input::new(&hex).appearance(false))))));
                 body = body.child(rows);
                 h += 14.0 + 3.0 * 28.0 + 3.0 * 8.0 + 32.0;
             }

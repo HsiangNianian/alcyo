@@ -75,15 +75,26 @@ pub fn point_times(points: &[[f64; 2]], dt: &[u32]) -> Vec<f64> {
 
 /// The part of a line drawn `ms` into it: the points reached by then, and the pen between them and the next.
 pub fn drawn_by(points: &[[f64; 2]], times: &[f64], ms: f64) -> Vec<[f64; 2]> {
+    drawn_by_with_pressures(points, &[], times, ms).0
+}
+
+/// Like [`drawn_by`], also slicing/interpolating per-point `pressures` when `pressures.len() == points.len()`.
+pub fn drawn_by_with_pressures(points: &[[f64; 2]], pressures: &[f32], times: &[f64], ms: f64) -> (Vec<[f64; 2]>, Vec<f32>) {
     let reached = times.partition_point(|t| *t <= ms).min(points.len());
+    let has_p = pressures.len() == points.len();
     let mut out = points[..reached].to_vec();
+    let mut out_p = if has_p { pressures[..reached].to_vec() } else { vec![] };
     if reached > 0 && reached < points.len() {
         let (t0, t1) = (times[reached - 1], times[reached]);
         let k = if t1 > t0 { (ms - t0) / (t1 - t0) } else { 1.0 };
         let (a, b) = (points[reached - 1], points[reached]);
         out.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]);
+        if has_p {
+            let (pa, pb) = (pressures[reached - 1], pressures[reached]);
+            out_p.push(pa + (pb - pa) * k as f32);
+        }
     }
-    out
+    (out, out_p)
 }
 
 /// The hand's part of a step, when it is one a replay shows being done: strokes drawn, or strokes the eraser took.
@@ -278,7 +289,10 @@ impl Play {
             .drawing
             .iter()
             .filter(|(_, begins, _)| ms >= *begins)
-            .map(|(a, begins, times)| Annotation { points: drawn_by(&a.points, times, ms - begins), dt: vec![], ..a.clone() })
+            .map(|(a, begins, times)| {
+                let (points, pressures) = drawn_by_with_pressures(&a.points, &a.pressures, times, ms - begins);
+                Annotation { points, pressures, dt: vec![], ..a.clone() }
+            })
             .collect();
         let fading = |since: f64| 1.0 - ((ms - since) / FADE_MS).clamp(0.0, 1.0);
         let wiping = self

@@ -1473,7 +1473,21 @@ impl Workbench {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .child(if editing { field_input(&self.people.name, 18.).into_any_element() } else { div().text_size(px(18.)).font_weight(FontWeight::MEDIUM).child(person.name.clone()).into_any_element() })
+                    .child(if editing {
+                        field_input(&self.people.name, 18.).into_any_element()
+                    } else {
+                        let this = cx.entity().downgrade();
+                        let label = div().text_size(px(18.)).font_weight(FontWeight::MEDIUM).child(person.name.clone());
+                        crate::scribble::label(&self.people.name, label, move |window, cx| {
+                            let _ = this.update(cx, |this, cx| {
+                                if !this.people.editing {
+                                    this.toggle_person_edit(window, cx);
+                                }
+                                this.people.name.update(cx, |s, cx| s.focus(window, cx));
+                                cx.notify();
+                            });
+                        })
+                    })
                     .child(div().text_size(px(12.5)).text_color(rgb(p.faint)).child(t("ppl-name-written"))),
             )
             .child(edit_pen);
@@ -1491,7 +1505,21 @@ impl Workbench {
                 .px(px(18.))
                 .text_size(px(15.5))
                 .child(t("ppl-role-note"))
-                .child(if editing { div().w(px(240.)).text_color(rgb(p.faint)).child(placeheld(&self.people.note, 15.5, t("ppl-note-placeholder"), cx)).into_any_element() } else { div().text_color(rgb(p.faint)).child(if person.note.is_empty() { "—".to_string() } else { person.note.clone() }).into_any_element() })
+                .child(if editing {
+                    div().w(px(240.)).text_color(rgb(p.faint)).child(placeheld(&self.people.note, 15.5, t("ppl-note-placeholder"), cx)).into_any_element()
+                } else {
+                    let this = cx.entity().downgrade();
+                    let label = div().text_color(rgb(p.faint)).child(if person.note.is_empty() { "—".to_string() } else { person.note.clone() });
+                    crate::scribble::label(&self.people.note, label, move |window, cx| {
+                        let _ = this.update(cx, |this, cx| {
+                            if !this.people.editing {
+                                this.toggle_person_edit(window, cx);
+                            }
+                            this.people.note.update(cx, |s, cx| s.focus(window, cx));
+                            cx.notify();
+                        });
+                    })
+                })
                 .into_any_element(),
         );
         out.push(super::sheet::group(rows).into_any_element());
@@ -1821,7 +1849,7 @@ impl Workbench {
                 .child(div().flex_1().min_w_0().child(field_input(&self.people.alias, if desk { 12.5 } else { 14. })))
                 .into_any_element();
         }
-        div()
+        let chip = div()
             .id(id)
             .h(px(if desk { 28. } else { 32. }))
             .px(px(if desk { 10. } else { 13. }))
@@ -1841,8 +1869,18 @@ impl Workbench {
                     s.focus(window, cx);
                 });
                 cx.notify();
-            }))
-            .into_any_element()
+            }));
+        let this = cx.entity().downgrade();
+        crate::scribble::label(&self.people.alias, chip, move |window, cx| {
+            let _ = this.update(cx, |this, cx| {
+                this.people.typing_alias = true;
+                this.people.alias.update(cx, |s, cx| {
+                    s.set_value("", window, cx);
+                    s.focus(window, cx);
+                });
+                cx.notify();
+            });
+        })
     }
 
     /// Spellings heard in past meetings that sound like a person's name, to add with a tap.

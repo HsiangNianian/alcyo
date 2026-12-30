@@ -754,7 +754,10 @@ impl Workbench {
             .absolute()
             .inset_0()
             .bg(tint(0x0a_0a_0a, if dark { 0.5 } else { 0.3 }))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                if crate::platform::touch_is_pencil() && crate::scribble::claims(e.position, window) {
+                    return;
+                }
                 cx.stop_propagation();
                 this.close_sheet(window, cx);
             }))
@@ -865,7 +868,7 @@ impl Workbench {
     /// keyboard, on the desktop among it, nor for a field not drawn yet.
     fn reveal_field(&mut self, page: &str, scroll: &gpui_kit::ScrollHandle, window: &Window, cx: &App) {
         let keyboard = ipad::keyboard(window);
-        let fields = [&self.form.base_url, &self.form.key, &self.form.model, &self.form.glossary_name, &self.form.glossary_heard, &self.scenes.name, &self.people.name, &self.people.latin];
+        let fields = [&self.form.base_url, &self.form.key, &self.form.model, &self.form.glossary_name, &self.form.glossary_heard, &self.scenes.name, &self.people.name, &self.people.latin, &self.people.note, &self.people.alias, &self.people.search];
         let focused = fields.into_iter().find(|f| gpui_kit::Focusable::focus_handle(f.read(cx), cx).is_focused(window));
         let Some(field) = focused.filter(|_| keyboard > 0.0) else {
             self.sheet.revealed = None;
@@ -1264,13 +1267,23 @@ impl Workbench {
                     .font_family(theme::MONO)
                     .text_size(px(13.5))
                     .text_color(rgb(p.muted))
-                    // The saved key's ends in place of the empty field, until it is tapped to type a new one.
+                    // The saved key's ends in place of the empty field, until it is tapped or written on to type a new one.
                     .map(|d| match hint.filter(|_| key_empty && !self.sheet.typing_key) {
-                        Some(hint) => d.child(div().id("ipad-key-hint").cursor_text().child(hint).on_click(cx.listener(|this, _, window, cx| {
-                            this.sheet.typing_key = true;
-                            this.form.key.update(cx, |s, cx| s.focus(window, cx));
-                            cx.notify();
-                        }))),
+                        Some(hint) => {
+                            let this = cx.entity().downgrade();
+                            let hint_el = div().id("ipad-key-hint").w_full().cursor_text().child(hint).on_click(cx.listener(|this, _, window, cx| {
+                                this.sheet.typing_key = true;
+                                this.form.key.update(cx, |s, cx| s.focus(window, cx));
+                                cx.notify();
+                            }));
+                            d.child(crate::scribble::label(&self.form.key, hint_el, move |window, cx| {
+                                let _ = this.update(cx, |this, cx| {
+                                    this.sheet.typing_key = true;
+                                    this.form.key.update(cx, |s, cx| s.focus(window, cx));
+                                    cx.notify();
+                                });
+                            }))
+                        }
                         None => d.child(crate::scribble::field(&self.form.key, Input::new(&self.form.key).appearance(false))),
                     }),
             )
@@ -1537,7 +1550,7 @@ impl Workbench {
         }));
         let devices = group(vec![
             row()
-                .child(key(t("language"), 120.))
+                .child(key(t("recognition-language"), 120.))
                 .child(menu_row("ipad-speech-language", self.sheet.menu == Some("ipad-speech-language"), shown, languages, None, language, |this, code: String, _, cx| this.choose_speech(this.form.saved.system_speech, Some(&code), cx), cx))
                 .into_any_element(),
             row().child(key(t("microphone-2"), 120.)).child(div().flex_1().text_color(rgb(p.muted)).child(t("ipad-microphone-name"))).child(meter).into_any_element(),
@@ -2237,7 +2250,7 @@ impl Workbench {
                         .items_center()
                         .rounded(px(10.))
                         .bg(ipad_dialogs::well())
-                        .child(div().flex_1().min_w_0().text_size(px(15.)).child(crate::scribble::field(&self.scenes.name, Input::new(&self.scenes.name).appearance(false)))),
+                        .child(div().flex_1().min_w_0().h_full().text_size(px(15.)).child(crate::scribble::field_fill(&self.scenes.name, Input::new(&self.scenes.name).appearance(false)))),
                 )
                 .child(pill_button("ipad-scene-add", t("scene-add-term"), true, Some("plus")).on_click(cx.listener(move |this, _, window, cx| this.add_scene_term(scene, window, cx))))
                 .into_any_element(),
