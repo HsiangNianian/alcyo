@@ -4,15 +4,16 @@
     <div class="nav-dock" data-nav-dock>
       <div class="nav-shell">
         <nav class="links" aria-label="欄位">
+          <span class="nav-hl" aria-hidden="true"></span>
           <button class="nav-trig" type="button" data-nav-panel="product" aria-expanded="false" aria-controls="nm-product">產品</button>
           <button class="nav-trig" type="button" data-nav-panel="learn" aria-expanded="false" aria-controls="nm-learn">瞭解</button>
           <a href="{{ home }}#local">隱私</a>
           <a href="{{ root }}compare/" hreflang="en">比較<sup class="nav-en">EN</sup></a>
           <a href="{{ root }}faq/" hreflang="en">常見問題<sup class="nav-en">EN</sup></a>
         </nav>
-        <div class="nav-mega" aria-hidden="true">
+        <div class="nav-mega" aria-hidden="true" inert>
           <div class="nav-mega-in">
-            <div class="nav-panel" id="nm-product" data-panel="product" hidden>
+            <div class="nav-panel" id="nm-product" data-panel="product">
               <div class="nm-grid">
                 <a class="nm-item" href="{{ home }}#features"><b>核心功能</b><span>邊聽邊畫，將討論即時整理成標題、方框與待辦。</span></a>
                 <a class="nm-item" href="{{ home }}#paper-studio-section"><b>Paper Studio</b><span>在論文與文件兩側留出可自由書寫的白板空間。</span></a>
@@ -20,7 +21,7 @@
                 <a class="nm-item" href="{{ home }}#download"><b>桌面與 iPad</b><span>支援 macOS、Windows、Linux，以及 TestFlight 上的 iPad 版。</span></a>
               </div>
             </div>
-            <div class="nav-panel" id="nm-learn" data-panel="learn" hidden>
+            <div class="nav-panel" id="nm-learn" data-panel="learn">
               <div class="nm-cols">
                 <div class="nm-col">
                   <p class="nm-head">快速開始</p>

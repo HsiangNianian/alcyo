@@ -4,15 +4,16 @@
     <div class="nav-dock" data-nav-dock>
       <div class="nav-shell">
         <nav class="links" aria-label="セクション">
+          <span class="nav-hl" aria-hidden="true"></span>
           <button class="nav-trig" type="button" data-nav-panel="product" aria-expanded="false" aria-controls="nm-product">製品</button>
           <button class="nav-trig" type="button" data-nav-panel="learn" aria-expanded="false" aria-controls="nm-learn">学ぶ</button>
           <a href="{{ home }}#local">プライバシー</a>
           <a href="{{ root }}compare/" hreflang="en">比較<sup class="nav-en">EN</sup></a>
           <a href="{{ root }}faq/" hreflang="en">FAQ<sup class="nav-en">EN</sup></a>
         </nav>
-        <div class="nav-mega" aria-hidden="true">
+        <div class="nav-mega" aria-hidden="true" inert>
           <div class="nav-mega-in">
-            <div class="nav-panel" id="nm-product" data-panel="product" hidden>
+            <div class="nav-panel" id="nm-product" data-panel="product">
               <div class="nm-grid">
                 <a class="nm-item" href="{{ home }}#features"><b>できること</b><span>会話をリアルタイムに見出し・図・ToDo に変換。</span></a>
                 <a class="nm-item" href="{{ home }}#paper-studio-section"><b>Paper Studio</b><span>PDF の左右に広がるホワイトボード余白で注釈。</span></a>
@@ -20,7 +21,7 @@
                 <a class="nm-item" href="{{ home }}#download"><b>デスクトップと iPad</b><span>macOS、Windows、Linux、TestFlight 版 iPadOS。</span></a>
               </div>
             </div>
-            <div class="nav-panel" id="nm-learn" data-panel="learn" hidden>
+            <div class="nav-panel" id="nm-learn" data-panel="learn">
               <div class="nm-cols">
                 <div class="nm-col">
                   <p class="nm-head">はじめる</p>

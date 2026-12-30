@@ -4,15 +4,16 @@
     <div class="nav-dock" data-nav-dock>
       <div class="nav-shell">
         <nav class="links" aria-label="Secciones">
+          <span class="nav-hl" aria-hidden="true"></span>
           <button class="nav-trig" type="button" data-nav-panel="product" aria-expanded="false" aria-controls="nm-product">Producto</button>
           <button class="nav-trig" type="button" data-nav-panel="learn" aria-expanded="false" aria-controls="nm-learn">Aprender</button>
           <a href="{{ home }}#local">Privacidad</a>
           <a href="{{ root }}compare/" hreflang="en">Comparar<sup class="nav-en">EN</sup></a>
           <a href="{{ root }}faq/" hreflang="en">FAQ<sup class="nav-en">EN</sup></a>
         </nav>
-        <div class="nav-mega" aria-hidden="true">
+        <div class="nav-mega" aria-hidden="true" inert>
           <div class="nav-mega-in">
-            <div class="nav-panel" id="nm-product" data-panel="product" hidden>
+            <div class="nav-panel" id="nm-product" data-panel="product">
               <div class="nm-grid">
                 <a class="nm-item" href="{{ home }}#features"><b>Qué hace</b><span>Convierte la voz en títulos, cajas, flechas y tareas en vivo.</span></a>
                 <a class="nm-item" href="{{ home }}#paper-studio-section"><b>Paper Studio</b><span>Lee PDF junto a un margen de pizarra infinito.</span></a>
@@ -20,7 +21,7 @@
                 <a class="nm-item" href="{{ home }}#download"><b>Escritorio e iPad</b><span>macOS, Windows, Linux e iPadOS en TestFlight.</span></a>
               </div>
             </div>
-            <div class="nav-panel" id="nm-learn" data-panel="learn" hidden>
+            <div class="nav-panel" id="nm-learn" data-panel="learn">
               <div class="nm-cols">
                 <div class="nm-col">
                   <p class="nm-head">Empezar</p>

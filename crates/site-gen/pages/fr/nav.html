@@ -4,15 +4,16 @@
     <div class="nav-dock" data-nav-dock>
       <div class="nav-shell">
         <nav class="links" aria-label="Sections">
+          <span class="nav-hl" aria-hidden="true"></span>
           <button class="nav-trig" type="button" data-nav-panel="product" aria-expanded="false" aria-controls="nm-product">Produit</button>
           <button class="nav-trig" type="button" data-nav-panel="learn" aria-expanded="false" aria-controls="nm-learn">Découvrir</button>
           <a href="{{ home }}#local">Confidentialité</a>
           <a href="{{ root }}compare/" hreflang="en">Comparer<sup class="nav-en">EN</sup></a>
           <a href="{{ root }}faq/" hreflang="en">FAQ<sup class="nav-en">EN</sup></a>
         </nav>
-        <div class="nav-mega" aria-hidden="true">
+        <div class="nav-mega" aria-hidden="true" inert>
           <div class="nav-mega-in">
-            <div class="nav-panel" id="nm-product" data-panel="product" hidden>
+            <div class="nav-panel" id="nm-product" data-panel="product">
               <div class="nm-grid">
                 <a class="nm-item" href="{{ home }}#features"><b>Fonctions</b><span>Transforme la parole en titres, encadrés, flèches et tâches.</span></a>
                 <a class="nm-item" href="{{ home }}#paper-studio-section"><b>Paper Studio</b><span>Lisez vos PDF près d’une marge de tableau infinie.</span></a>
@@ -20,7 +21,7 @@
                 <a class="nm-item" href="{{ home }}#download"><b>Bureau et iPad</b><span>macOS, Windows, Linux et iPadOS sur TestFlight.</span></a>
               </div>
             </div>
-            <div class="nav-panel" id="nm-learn" data-panel="learn" hidden>
+            <div class="nav-panel" id="nm-learn" data-panel="learn">
               <div class="nm-cols">
                 <div class="nm-col">
                   <p class="nm-head">Bien démarrer</p>

@@ -4,15 +4,16 @@
     <div class="nav-dock" data-nav-dock>
       <div class="nav-shell">
         <nav class="links" aria-label="栏目">
+          <span class="nav-hl" aria-hidden="true"></span>
           <button class="nav-trig" type="button" data-nav-panel="product" aria-expanded="false" aria-controls="nm-product">产品</button>
           <button class="nav-trig" type="button" data-nav-panel="learn" aria-expanded="false" aria-controls="nm-learn">了解</button>
           <a href="{{ home }}#local">隐私</a>
           <a href="{{ home }}compare/">对比</a>
           <a href="{{ home }}faq/">常见问题</a>
         </nav>
-        <div class="nav-mega" aria-hidden="true">
+        <div class="nav-mega" aria-hidden="true" inert>
           <div class="nav-mega-in">
-            <div class="nav-panel" id="nm-product" data-panel="product" hidden>
+            <div class="nav-panel" id="nm-product" data-panel="product">
               <div class="nm-grid">
                 <a class="nm-item" href="{{ home }}#features"><b>核心功能</b><span>边听边画，将口头讨论实时整理成标题、方框与待办。</span></a>
                 <a class="nm-item" href="{{ home }}#paper-studio-section"><b>Paper Studio</b><span>在论文与文档两侧留出可自由书写的白板留白。</span></a>
@@ -20,7 +21,7 @@
                 <a class="nm-item" href="{{ home }}#download"><b>桌面与 iPad</b><span>支持 macOS、Windows、Linux，以及 TestFlight 上的 iPad 版。</span></a>
               </div>
             </div>
-            <div class="nav-panel" id="nm-learn" data-panel="learn" hidden>
+            <div class="nav-panel" id="nm-learn" data-panel="learn">
               <div class="nm-cols">
                 <div class="nm-col">
                   <p class="nm-head">快速开始</p>
