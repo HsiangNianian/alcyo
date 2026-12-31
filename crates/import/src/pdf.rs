@@ -650,6 +650,16 @@ fn open_zpdf(bytes: Arc<[u8]>, english: bool) -> Result<zpdf::PdfDocument> {
             "PDF 打不开"
         }),
     })?;
+    let tree = doc.page_tree_diagnostics();
+    // /Count is advisory: tolerate a wrong count when the actual traversal is intact.
+    // Skipped nodes or a fallback scan can lose/reorder pages and silently shift bookmarks.
+    if tree.skipped_page_nodes > 0 || tree.used_fallback_scan || tree.truncated_at_limit {
+        bail!(if english {
+            "Can't import the PDF: its page tree is damaged or exceeds safety limits; repair the file and import it again"
+        } else {
+            "PDF 无法导入：页面树已损坏或超出安全限制，请修复文件后重新导入"
+        });
+    }
     Ok(doc.with_font_provider(Arc::clone(&FONT_PROVIDER)))
 }
 
@@ -1905,6 +1915,37 @@ mod tests {
             assert_eq!(a.graph.describe(), b.graph.describe());
             assert_eq!(a.graph.underlay(), b.graph.underlay());
         }
+    }
+
+    #[test]
+    fn missing_page_tree_node_fails_instead_of_silently_renumbering_pages() {
+        let leaf = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> >>";
+        let damaged = raw_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 3 /Kids [3 0 R 99 0 R 4 0 R] >>",
+            leaf,
+            leaf,
+        ]);
+        // The library can recover two pages, but the import must not silently change numbering.
+        let parsed = zpdf::PdfDocument::open(damaged.clone()).unwrap();
+        assert_eq!(parsed.page_count(), 2);
+        assert_eq!(parsed.page_tree_diagnostics().skipped_page_nodes, 1);
+        let mut progress_calls = 0;
+        let en = import_pdf(&damaged, true, &AtomicBool::new(false), &mut |_, _| progress_calls += 1).err().unwrap();
+        assert!(en.to_string().contains("page tree"), "{en}");
+        assert_eq!(progress_calls, 0);
+        let zh = import_pdf(&damaged, false, &AtomicBool::new(false), &mut |_, _| {}).err().unwrap();
+        assert!(zh.to_string().contains("页面树"), "{zh}");
+        assert!(read_text(&damaged).is_err());
+
+        // An advisory count mismatch alone is not evidence of missing content.
+        let inaccurate_count = raw_pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R] >>",
+            leaf,
+            leaf,
+        ]);
+        assert_eq!(read_text(&inaccurate_count).unwrap().len(), 2);
     }
 
     #[test]

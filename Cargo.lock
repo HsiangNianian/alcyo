@@ -269,12 +269,15 @@ dependencies = [
  "fontdb",
  "gif 0.14.2",
  "image",
- "krilla",
  "rav1e",
  "serde_json",
  "tiny-skia 0.11.4",
  "ttf-parser",
  "windows 0.62.2",
+ "zpdf-content",
+ "zpdf-document",
+ "zpdf-font",
+ "zpdf-writer",
 ]
 
 [[package]]
@@ -2351,9 +2354,6 @@ name = "float-cmp"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "98de4bbd547a563b716d8dfa9aad1cb19bfab00f4fa09a6a4ed21dbcf44ce9c4"
-dependencies = [
- "num-traits",
-]
 
 [[package]]
 name = "float-ord"
@@ -4267,34 +4267,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "krilla"
-version = "0.8.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27da593198b20eeba65caeb73c2bbeec3e53ab08fa549898312ce81c4fce5e33"
-dependencies = [
- "base64",
- "bumpalo",
- "flate2",
- "float-cmp",
- "gif 0.14.2",
- "image-webp",
- "imagesize 0.14.0",
- "indexmap",
- "pdf-writer",
- "png 0.18.1",
- "rustc-hash 2.1.3",
- "rustybuzz",
- "siphasher",
- "skrifa 0.42.1",
- "smallvec",
- "subsetter",
- "tiny-skia-path 0.12.0",
- "xmp-writer",
- "yoke",
- "zune-jpeg 0.5.15",
-]
-
-[[package]]
 name = "ksni"
 version = "0.3.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5706,18 +5678,6 @@ checksum = "112d82ceb8c5bf524d9af484d4e4970c9fd5a0cc15ba14ad93dccd28873b0629"
 dependencies = [
  "digest 0.11.3",
  "hmac 0.13.0",
-]
-
-[[package]]
-name = "pdf-writer"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f5e456864a7a304047bff84977dc6fb162bd956475d40ba50b2dcecaada7f753"
-dependencies = [
- "bitflags 2.13.2",
- "itoa",
- "memchr",
- "ryu",
 ]
 
 [[package]]
@@ -9949,12 +9909,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
-name = "xmp-writer"
-version = "0.3.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9440ea3e5aeabb0ac63af70daf835274065238cdd0cec83418f417eae38bacee"
-
-[[package]]
 name = "y4m"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10387,9 +10341,9 @@ dependencies = [
 
 [[package]]
 name = "zpdf"
-version = "0.25.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6b8d0ce1215e5fa0dd789b3c735c31048672e753fddf0318ae9a84c403d2ddf"
+checksum = "4c379908482ff31f63fd8774f08c9cd5c2031fa93051b383e2b92209699bfbf4"
 dependencies = [
  "zpdf-color",
  "zpdf-content",
@@ -10406,9 +10360,9 @@ dependencies = [
 
 [[package]]
 name = "zpdf-color"
-version = "0.25.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d0beb8d8b31f1d357b9d9a931ceffa1956215c30ebb030ae5295fbda8f558b8e"
+checksum = "afdffc20c20d78ab44da33b434b198917bbfd300f5ef9080f52060e2d5bd34d0"
 dependencies = [
  "moxcms 0.9.3",
  "tracing",
@@ -10417,9 +10371,9 @@ dependencies = [
 
 [[package]]
 name = "zpdf-content"
-version = "0.25.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6b4261130e7edfbf7c4a22411f7a3d7102312b7b2c028f40ff15144cee0f67f"
+checksum = "19d849ced7cb1f0d1348c0d4df1341fe3529e2e8b5f33828227b356275a2d655"
 dependencies = [
  "tiny-skia-path 0.12.0",
  "tracing",
@@ -10434,9 +10388,9 @@ dependencies = [
 
 [[package]]
 name = "zpdf-core"
-version = "0.25.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8af7004bbb449ca6d5b32890dc827ba11004ce39797df2e0c58a64ae68092e5f"
+checksum = "41a6d4ea94942c4fe3fafb281c7a7523300caa1653c0a7a0330916c0453132b1"
 dependencies = [
  "smallvec",
  "thiserror 2.0.21",
@@ -10444,9 +10398,9 @@ dependencies = [
 
 [[package]]
 name = "zpdf-display-list"
-version = "0.25.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce60eeaf7ee6bab86ee5f140fddd6447a1b04d2097a5b18a0f6b10f2cd72654c"
+checksum = "726913c402afcb5c9af5df3c3c01ea0d0ea7a9d0fb888e0750950a977b725a11"
 dependencies = [
  "smallvec",
  "zpdf-core",
@@ -10454,9 +10408,9 @@ dependencies = [
 
 [[package]]
 name = "zpdf-document"
-version = "0.25.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64f75b312f3667d46c73851509e96ec70470fd5958fa4deadd6904944f050ed5"
+checksum = "e3d57dd1d74068ae00d78472d3d735d2b5e01314c6ca1ee4f3b2c0f52c756645"
 dependencies = [
  "p256",
  "p384",
@@ -10471,9 +10425,9 @@ dependencies = [
 
 [[package]]
 name = "zpdf-font"
-version = "0.25.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "413e61cfa29567c300fa32806041ed115a18b79015b999f6ad5c06903f1d65ab"
+checksum = "1ccf76fdf09e15c7b0377c9461e58545f4b90ba5b100956d66aefc34955e21c4"
 dependencies = [
  "flate2",
  "tracing",
@@ -10483,9 +10437,9 @@ dependencies = [
 
 [[package]]
 name = "zpdf-image"
-version = "0.25.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e08c32d880b6d83daf1a89f3d508fd399ec88c2a074907ec556d040827f623ed"
+checksum = "04f332f92619e25bacddff6db52093f293cbac9a1044cdc33b32fbc489fd2a17"
 dependencies = [
  "hayro-jpeg2000",
  "tracing",
@@ -10496,9 +10450,9 @@ dependencies = [
 
 [[package]]
 name = "zpdf-parser"
-version = "0.25.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1205d203d22ec6d2b4064cf604ac9f747906411bd8be653977e8dee4ae2334e3"
+checksum = "3a5862cb6fd84125e565320ef3b010e349cef78987a5955be169ad7e8e4508e3"
 dependencies = [
  "aes 0.9.4",
  "cbc 0.2.1",
@@ -10513,9 +10467,9 @@ dependencies = [
 
 [[package]]
 name = "zpdf-render"
-version = "0.25.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "69ed4b9e060053c169bd1bbf85505725716a40a86fb9fc519254fd24de5ce79f"
+checksum = "06c92b6c7d84bea3a15a303e5111e3fda8b22d655f3b4e31a294cec8038c2709"
 dependencies = [
  "zpdf-core",
  "zpdf-display-list",
@@ -10523,9 +10477,9 @@ dependencies = [
 
 [[package]]
 name = "zpdf-render-cpu"
-version = "0.25.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1b44f173984abeef7e563f5dececd38791bd635802668b8f352eacc4532db9d0"
+checksum = "b6c291fcce9eb29bfeb3338cd6931bc68ab3e130ab97df255ca72f99855e3b67"
 dependencies = [
  "image",
  "thiserror 2.0.21",
@@ -10541,9 +10495,9 @@ dependencies = [
 
 [[package]]
 name = "zpdf-writer"
-version = "0.25.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a666d7c44b3506e66e74919ce4ddd59656b42600bfb0db22e067ac676c387fa0"
+checksum = "32a6e7e74603b45dd949fb41c40ee93d5e467940736fa5a8e3985fda22dbf06b"
 dependencies = [
  "aes 0.9.4",
  "cbc 0.2.1",

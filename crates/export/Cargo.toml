@@ -15,10 +15,15 @@ fontdb = "0.23"
 gif = "0.14"
 rav1e = { version = "0.8", default-features = false, features = ["threading"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
-krilla = "0.8"
 serde_json.workspace = true
 tiny-skia = "0.11"
 ttf-parser = "0.25"
+zpdf-font = "0.26.0"
+zpdf-writer = "0.26.0"
+
+[dev-dependencies]
+zpdf-content = "0.26.0"
+zpdf-document = "0.26.0"
 
 # Media Foundation's H.264 and AAC encoders, for the MP4 video (crates/export/src/media_foundation.rs). Its own
 # functions are looked up at run time, so the app still starts on a Windows without it.
