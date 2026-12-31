@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 use zpdf_font::system::SubstituteHints;
 use zpdf_font::{FontCharacter, FontProvider};
-use zpdf_writer::{BlendMode, DocumentBuilder, ImageData, PageHandle, PathPaintOptions, PathSegment, PathStyle, ShapedTextOptions, TextDirection};
+use zpdf_writer::{BlendMode, DocumentBuilder, ImageData, ImageHandle, PageHandle, PathPaintOptions, PathSegment, PathStyle, ShapedTextOptions, TextDirection};
 
 /// A4 landscape, in points.
 const WIDTH: f32 = 841.89;
@@ -591,19 +591,41 @@ fn image_data_of(image: &PageImage) -> Option<ImageData> {
     }
 }
 
+/// Borrow the original encoded payloads instead of keeping an additional copy of decoded pixels.
+type ImageCache<'a> = HashMap<(&'a str, &'a [u8]), ImageHandle>;
+
 /// Draw a board image placed at top-left `(x_page, top_page)` in top-down page points.
-fn draw_image(document: &mut DocumentBuilder, page_handle: PageHandle, image: &PageImage, x_page: f64, top_page: f64, width: f64, height: f64) -> Result<()> {
+fn draw_image<'a>(
+    document: &mut DocumentBuilder,
+    images: &mut ImageCache<'a>,
+    page_handle: PageHandle,
+    image: &'a PageImage,
+    x_page: f64,
+    top_page: f64,
+    width: f64,
+    height: f64,
+) -> Result<()> {
     let y = pdf_y(top_page + height);
     if ![x_page, y, width, height].into_iter().all(f64::is_finite) || width <= 0.0 || height <= 0.0 {
         return Ok(());
     }
-    // A page that cannot be read costs the file its picture, not the marks on it.
-    let Some(data) = image_data_of(image) else { return Ok(()) };
-    document.add_image(page_handle, data, x_page, y, width, height).context("adding PDF image")
+    // zpdf 0.26 deduplicates embedded images by decoded content; reuse the handle
+    // before decoding too when the same source image appears on multiple boards.
+    let key = (image.mime.as_str(), image.bytes.as_slice());
+    let handle = if let Some(&handle) = images.get(&key) {
+        handle
+    } else {
+        // A page that cannot be read costs the file its picture, not the marks on it.
+        let Some(data) = image_data_of(image) else { return Ok(()) };
+        let handle = document.embed_image(data).context("embedding PDF image")?;
+        images.insert(key, handle);
+        handle
+    };
+    document.add_image_handle(page_handle, handle, x_page, y, width, height).context("adding PDF image")
 }
 
 /// The board, as large as fits under the header and centred.
-fn draw_board(document: &mut DocumentBuilder, page_handle: PageHandle, board: &Drawn) -> Result<()> {
+fn draw_board<'a>(document: &mut DocumentBuilder, images: &mut ImageCache<'a>, page_handle: PageHandle, board: &'a Drawn) -> Result<()> {
     let (x, y, w, h) = board.frame(BOARD_PADDING);
     if ![x, y, w, h].into_iter().all(f64::is_finite) || w <= 0.0 || h <= 0.0 {
         return Ok(());
@@ -619,10 +641,10 @@ fn draw_board(document: &mut DocumentBuilder, page_handle: PageHandle, board: &D
     let ty = top - y * k;
 
     if let Some(page) = &board.page {
-        draw_image(document, page_handle, &page.image, tx, ty, page.w * k, page.h * k)?;
+        draw_image(document, images, page_handle, &page.image, tx, ty, page.w * k, page.h * k)?;
     }
     for p in &board.pictures {
-        draw_image(document, page_handle, &p.image, tx + p.x * k, ty + p.y * k, p.w * k, p.h * k)?;
+        draw_image(document, images, page_handle, &p.image, tx + p.x * k, ty + p.y * k, p.w * k, p.h * k)?;
     }
 
     let mut paint = |under: bool, blend: BlendMode| -> Result<()> {
@@ -731,6 +753,7 @@ fn pdf_with(doc: &Doc, boards: &[Drawn], mut fonts: Fonts) -> Result<Output> {
     // Every page on the boards' paper, so white paper and black ink is white throughout.
     let sheet = sheet(boards);
     let mut pages_added = 0usize;
+    let mut images = ImageCache::new();
     for (index, board) in &shown {
         let page = document.add_page(f64::from(WIDTH), f64::from(HEIGHT));
         pages_added += 1;
@@ -742,7 +765,7 @@ fn pdf_with(doc: &Doc, boards: &[Drawn], mut fonts: Fonts) -> Result<Output> {
             (false, false) => "板书".to_string(),
         };
         header(&mut document, page, &mut fonts, &doc.title, &label)?;
-        draw_board(&mut document, page, board)?;
+        draw_board(&mut document, &mut images, page, board)?;
     }
 
     let has_text = !doc.summary.trim().is_empty() || !doc.lines.is_empty();
@@ -852,6 +875,45 @@ mod tests {
         assert!(!out.text_left_out);
         let parsed = zpdf_document::PdfDocument::open(out.bytes).unwrap();
         assert_eq!(parsed.page_count(), 1);
+        let page = parsed.file().resolve(parsed.page_id(0).unwrap()).unwrap();
+        assert!(page.as_dict().unwrap().get("Resources").unwrap().as_dict().unwrap().0.is_empty());
+    }
+
+    #[test]
+    fn repeated_board_images_share_xobjects_without_collapsing_distinct_images() {
+        let picture = |rgb: u8| {
+            let rgba = image::RgbaImage::from_pixel(24, 24, image::Rgba([rgb, 90, 220, 150]));
+            let mut png = std::io::Cursor::new(Vec::new());
+            image::DynamicImage::ImageRgba8(rgba).write_to(&mut png, image::ImageFormat::Png).unwrap();
+            Picture { image: PageImage { mime: "image/png".into(), bytes: png.into_inner() }, x: 0.0, y: 0.0, w: 60.0, h: 60.0 }
+        };
+        let repeated = picture(30);
+        let distinct = picture(60);
+        let boards: Vec<_> = (0..8).map(|i| Drawn {
+            strokes: vec![],
+            bounds: alcyo_board::board_layout::Bounds { x0: 0.0, y0: 0.0, x1: 100.0, y1: 100.0 },
+            page: None,
+            pictures: vec![if i == 7 { distinct.clone() } else { repeated.clone() }],
+            paper: 0xff_ff_ff,
+        }).collect();
+        let mut meeting = doc(0);
+        meeting.summary.clear();
+        let out = pdf_with(&meeting, &boards, Fonts::built_in()).unwrap();
+        let parsed = zpdf_document::PdfDocument::open(out.bytes.clone()).unwrap();
+        assert_eq!(parsed.page_count(), 8);
+        let objects: Vec<_> = (0..8).map(|i| {
+            let page = parsed.page(i).unwrap();
+            assert_eq!(page.resources.xobjects.len(), 1);
+            let (name, id) = page.resources.xobjects.iter().next().unwrap();
+            let content = parsed.page_content_bytes(&page).unwrap();
+            assert!(String::from_utf8_lossy(&content).contains(&format!("/{name} Do")));
+            *id
+        }).collect();
+        assert!(objects[..7].iter().all(|id| *id == objects[0]));
+        assert_ne!(objects[0], objects[7]);
+        let raw = String::from_utf8_lossy(&out.bytes);
+        assert_eq!(raw.matches("/Subtype /Image").count(), 4, "two color images and two alpha masks");
+        assert_eq!(raw.matches("/SMask ").count(), 2);
     }
 
     #[test]

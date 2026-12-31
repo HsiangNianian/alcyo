@@ -15,7 +15,7 @@ regex = "1"
 serde.workspace = true
 serde_json.workspace = true
 ureq = "2"
-zpdf = { version = "0.25.0", default-features = false, features = ["cpu-render", "embed-standard-14-fonts"] }
+zpdf = { version = "0.26.0", default-features = false, features = ["cpu-render", "embed-standard-14-fonts"] }
 
 [dev-dependencies]
-zpdf-writer = "0.25.0"
+zpdf-writer = "0.26.0"
