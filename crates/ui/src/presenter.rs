@@ -281,24 +281,6 @@ fn fill_tier(tier: &mut Tier, drawn: &alcyo_export::ink::Drawn) {
     }
 }
 
-/// Faint dots under the board, as on the board's canvas, `gap` apart.
-fn paint_dots(window: &mut Window, bounds: Bounds<Pixels>, gap: f32, size_: f32) {
-    // White paper is plain: no grid on it.
-    if crate::theme::mono() {
-        return;
-    }
-    let dot: Hsla = rgb(pal().line).into();
-    let mut gy = bounds.origin.y + px(gap);
-    while gy < bounds.origin.y + bounds.size.height {
-        let mut gx = bounds.origin.x + px(gap);
-        while gx < bounds.origin.x + bounds.size.width {
-            window.paint_quad(gpui_kit::fill(Bounds::new(point(gx - px(size_ / 2.), gy - px(size_ / 2.)), size(px(size_), px(size_))), dot));
-            gx += px(gap);
-        }
-        gy += px(gap);
-    }
-}
-
 /// A filled outline on the board, at `origin` and `k` screen pixels per board unit.
 fn paint_shape(window: &mut Window, shape: &[Pt], origin: Point<Pixels>, k: f32, d: [f32; 2], fill: Hsla) {
     let Some(first) = shape.first() else { return };
@@ -325,7 +307,6 @@ fn paint_live(window: &mut Window, bounds: Bounds<Pixels>, b: &Ink, art: &mut Ar
     sync_live_tier(art, b, raster_level(target.k, (1920.0 / frame.0).max(window.scale_factor())).min(4.0));
     let k = v.k * r;
     let origin = bounds.origin + point(px(-v.x * k), px(-v.y * k));
-    paint_dots(window, bounds, GRID * r, 2.0 * r.max(1.0));
     if let Some((image, w, h)) = b.page.clone().filter(|_| b.graph.as_ref().is_some_and(|g| g.underlay().is_some())) {
         let area = Bounds::new(origin, size(px(w * k), px(h * k)));
         window.paint_drop_shadows(area, gpui_kit::Corners::default(), &theme::shadow(theme::Lift::Sheet));
@@ -387,9 +368,6 @@ fn paint_still(window: &mut Window, bounds: Bounds<Pixels>, art: &mut PageArt, f
     let (v, r) = if thumb { (thumb_view(&art.extent), f32::from(bounds.size.width) / THUMB_W) } else { (fit_into(&art.extent, frame.0, frame.1, insets), f32::from(bounds.size.width) / frame.0.max(1.0)) };
     let k = v.k * r;
     let origin = bounds.origin + point(px(-v.x * k), px(-v.y * k));
-    if !thumb {
-        paint_dots(window, bounds, GRID * r, 2.0 * r.max(1.0));
-    }
     if let Some((image, w, h)) = art.page.clone() {
         let area = Bounds::new(origin, size(px(w * k), px(h * k)));
         let _ = window.paint_image(area, area, gpui_kit::Corners::default(), image, 0, false);
@@ -692,8 +670,6 @@ impl Workbench {
                         Shown::Page(page) => {
                             if let Some(page_art) = art.pages.get_mut(&page) {
                                 paint_still(window, bounds, page_art, frame.get(), insets, false);
-                            } else {
-                                paint_dots(window, bounds, GRID * f32::from(bounds.size.width) / frame.get().0, 2.0);
                             }
                         }
                     });

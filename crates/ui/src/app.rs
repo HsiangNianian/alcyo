@@ -17333,30 +17333,6 @@ impl Workbench {
                                 window.with_content_mask(Some(gpui_kit::ContentMask { bounds: ws_bounds }), |window| {
                                     let ws_bg: Hsla = rgb(if dark { 0x161920 } else { 0xf4f6f9 }).into();
                                     window.paint_quad(gpui_kit::fill(ws_bounds, ws_bg));
-                                    // Adaptive world-aligned dot grid that stays crisp down to 3% zoom.
-                                    if !theme::mono() {
-                                        let step_world = crate::reader::adaptive_grid_step(ws.k, GRID);
-                                        let dot: Hsla = rgb(pal().line).into();
-                                        let start_x = (ws.x / step_world).floor() * step_world;
-                                        let start_y = (ws.y / step_world).floor() * step_world;
-                                        let end_x = ws.x + sl.ws_w / ws.k + step_world;
-                                        let end_y = ws.y + f32::from(ws_bounds.size.height) / ws.k + step_world;
-                                        let mut gy = start_y;
-                                        while gy < end_y {
-                                            let sy = ws_origin.y + px(gy * ws.k);
-                                            if sy >= ws_bounds.origin.y && sy <= ws_bounds.origin.y + ws_bounds.size.height {
-                                                let mut gx = start_x;
-                                                while gx < end_x {
-                                                    let sx = ws_origin.x + px(gx * ws.k);
-                                                    if sx >= ws_bounds.origin.x && sx <= ws_bounds.origin.x + ws_bounds.size.width {
-                                                        window.paint_quad(gpui_kit::fill(Bounds::new(point(sx - px(1.), sy - px(1.)), size(px(2.), px(2.))), dot));
-                                                    }
-                                                    gx += step_world;
-                                                }
-                                            }
-                                            gy += step_world;
-                                        }
-                                    }
                                     // Render clips in independent workspace coordinates.
                                     for (card, clip) in &state.clips {
                                         let src = if clip.src.is_empty() { state.page_src.as_ref() } else { Some(&clip.src) };
@@ -17635,18 +17611,6 @@ impl Workbench {
                                     window.paint_quad(gpui_kit::fill(grip, c).corner_radii(px(1.5)));
                                 }
                             } else {
-                                // Faint dots under all the ink: enough to read as a sheet, too little to compete with it.
-                                // White paper is plain, as on the presenter: no dots under it.
-                                let dot: Hsla = rgb(pal().line).into();
-                                let mut gy = bounds.origin.y + px(GRID);
-                                while gy < bounds.origin.y + bounds.size.height && !theme::mono() {
-                                    let mut gx = bounds.origin.x + px(GRID);
-                                    while gx < bounds.origin.x + bounds.size.width {
-                                        window.paint_quad(gpui_kit::fill(Bounds::new(point(gx - px(1.), gy - px(1.)), size(px(2.), px(2.))), dot));
-                                        gx += px(GRID);
-                                    }
-                                    gy += px(GRID);
-                                }
                                 if let Some((image, w, h)) = state.page.clone().filter(|_| state.graph.as_ref().is_some_and(|g| g.underlay().is_some())) {
                                     let area = Bounds::new(origin, size(px(w * v.k), px(h * v.k)));
                                     // A page lies on the board like paper on a desk.
@@ -21707,7 +21671,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 reader_highlights_next: vec![],
                 reader_tint: crate::reader::PaperTint::Normal,
                 paper_margins: crate::reader::PaperMargins::default(),
-                paper_margin_pattern: crate::reader::MarginPattern::Dots,
+                paper_margin_pattern: crate::reader::MarginPattern::Blank,
                 margin_drag: None,
                 hints: None,
                 extent: BoardBounds::default(),
