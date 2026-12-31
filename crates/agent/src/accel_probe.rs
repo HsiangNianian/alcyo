@@ -278,7 +278,7 @@ pub fn probe_acceleration(cfg: &ProbeConfig, cancel: &ProbeCancel) -> Result<Pro
         }
 
         let remaining = cfg.timeout.saturating_sub(started.elapsed());
-        let call_timeout = remaining.min(Duration::from_millis(250)).max(Duration::from_millis(1));
+        let call_timeout = remaining.min(Duration::from_millis(1000)).max(Duration::from_millis(1));
         match agent.get(&health_url).timeout(call_timeout).call() {
             Ok(resp) if resp.status() == 200 => {
                 if cancel.is_cancelled() {
@@ -521,20 +521,28 @@ mod tests {
         write_exec(
             &mock,
             r#"#!/usr/bin/env python3
-import http.server, json, sys
+import http.server, json, socketserver, sys
 
 args = sys.argv[1:]
 port = int(args[args.index("--port") + 1])
+
+class FastHTTPServer(http.server.HTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "127.0.0.1"
+        self.server_port = self.server_address[1]
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
     def do_GET(self):
         if self.path == "/health":
+            resp = b'{"status":"ok"}'
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(resp)))
             self.end_headers()
-            self.wfile.write(b'{"status":"ok"}')
+            self.wfile.write(resp)
         else:
             self.send_response(404)
             self.end_headers()
@@ -555,12 +563,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_response(404)
             self.end_headers()
 
-http.server.HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+FastHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 "#,
         );
 
         let mut settings = Settings { gpu_accel: "auto".into(), ..Settings::default() };
-        let cfg = ProbeConfig { binary: mock, model, mode: AccelMode::Gpu, device: None, timeout: Duration::from_secs(10) };
+        let cfg = ProbeConfig { binary: mock, model, mode: AccelMode::Gpu, device: None, timeout: Duration::from_secs(30) };
         let cancel = ProbeCancel::new();
         let report = apply_after_probe(&mut settings, AccelMode::Gpu, |mode| {
             let mut c = cfg.clone();
@@ -592,7 +600,7 @@ exit 1
         );
 
         let mut settings = Settings { gpu_accel: "auto".into(), ..Settings::default() };
-        let cfg = ProbeConfig { binary: mock, model, mode: AccelMode::Gpu, device: None, timeout: Duration::from_secs(5) };
+        let cfg = ProbeConfig { binary: mock, model, mode: AccelMode::Gpu, device: None, timeout: Duration::from_secs(15) };
         let err = apply_after_probe(&mut settings, AccelMode::Gpu, |mode| {
             let mut c = cfg.clone();
             c.mode = mode;
@@ -619,18 +627,27 @@ exit 1
         write_exec(
             &mock,
             r#"#!/usr/bin/env python3
-import http.server, json, sys
+import http.server, json, socketserver, sys
 
 args = sys.argv[1:]
 port = int(args[args.index("--port") + 1])
+
+class FastHTTPServer(http.server.HTTPServer):
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = "127.0.0.1"
+        self.server_port = self.server_address[1]
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
     def do_GET(self):
+        resp = b'{"status":"ok"}'
         self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(resp)))
         self.end_headers()
-        self.wfile.write(b'{"status":"ok"}')
+        self.wfile.write(resp)
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0"))
         self.rfile.read(length)
@@ -641,12 +658,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(resp)
 
-http.server.HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+FastHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 "#,
         );
 
         let mut settings = Settings { gpu_accel: "cpu".into(), ..Settings::default() };
-        let cfg = ProbeConfig { binary: mock, model, mode: AccelMode::Gpu, device: None, timeout: Duration::from_secs(10) };
+        let cfg = ProbeConfig { binary: mock, model, mode: AccelMode::Gpu, device: None, timeout: Duration::from_secs(30) };
         let err = apply_after_probe(&mut settings, AccelMode::Gpu, |mode| {
             let mut c = cfg.clone();
             c.mode = mode;
