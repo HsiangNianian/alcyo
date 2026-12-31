@@ -407,6 +407,9 @@ impl Workbench {
     /// Show the presenter's screen on the iPad, and the room its picture on the external display if one is
     /// connected.
     pub(super) fn enter_presenter(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if !self.require_feature(alcyo_agent::entitlement::Feature::ShareAndPresent, cx) {
+            return;
+        }
         self.presenter.on = true;
         self.presenter.menu = false;
         // Nothing circled could be acted on here: the circle's card is the meeting's own screen's.
