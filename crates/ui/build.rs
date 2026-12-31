@@ -152,6 +152,9 @@ fn storekit_library_macos() {
     let resources = output(Command::new("xcrun").args(["--sdk", sdk, "clang", "-print-resource-dir"]));
     println!("cargo:rustc-link-search=native={resources}/lib/darwin");
     println!("cargo:rustc-link-lib=static:-bundle=clang_rt.osx");
+    // Swift runtime dylibs (`libswiftCore.dylib`, `libswift_Concurrency.dylib`) live in `/usr/lib/swift`
+    // in macOS's dyld shared cache; `rustc` does not emit that `LC_RPATH` automatically when linking a Swift `.a`.
+    println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
     for framework in ["StoreKit", "Foundation"] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
