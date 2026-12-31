@@ -1247,7 +1247,7 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
   border-radius: 999px;
   background: var(--red-soft);
   border: 1px solid rgb(220 68 32 / .24);
-  font: 600 10.5px/1.2 var(--sans);
+  font: 600 11px/1.2 var(--sans);
   letter-spacing: 0;
   text-transform: none;
   color: var(--red2);
@@ -1268,8 +1268,8 @@ table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size
   font: 600 12px/1 var(--sans);
   white-space: nowrap;
 }
-.c-pill.is-yes { background: rgb(31 157 99 / .12); color: #167a4d; }
-.c-pill.is-yes.is-soft { background: rgb(31 157 99 / .08); color: #1e744e; font-weight: 500; }
+.c-pill.is-yes { background: rgb(31 157 99 / .12); color: #116941; }
+.c-pill.is-yes.is-soft { background: rgb(31 157 99 / .08); color: #156b45; font-weight: 500; }
 .c-pill.is-no { background: rgb(20 18 16 / .045); color: var(--ink3); font-weight: 500; }
 
 .cmp-claim {
@@ -2401,8 +2401,8 @@ html.ad-done body:not(.page-home) main :is(.display .l > span, .doc > h1 .l > sp
   .cmp-short { min-width: 620px; }
   .cmp-short thead th:first-child, .cmp-short tbody th { width: 108px; min-width: 108px; }
   .cmp-full { min-width: 1080px; }
-  .cmp-full thead th:first-child, .cmp-full tbody th { width: 150px; min-width: 150px; }
-  .cmp-full thead th.us { width: 150px; }
+  .cmp-full thead th:first-child, .cmp-full tbody th { width: 142px; min-width: 142px; }
+  .cmp-full thead th.us { width: 152px; }
   .scroll-hint { display: block; }
   .claim { font-size: 21px; }
   .cmp-page { padding-top: 100px; padding-bottom: 48px; }

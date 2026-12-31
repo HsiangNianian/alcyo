@@ -521,12 +521,12 @@
 .res-hero {
   grid-column: 1 / -1;
   text-align: center;
-  max-width: 960px;
+  max-width: 1080px;
   margin: 0 auto 12px;
 }
 .research-page .res-hero h1.display {
   margin: 0 auto;
-  font-size: clamp(38px, 5vw, 68px);
+  font-size: clamp(36px, 4.5vw, 64px);
   line-height: 1.08;
   letter-spacing: -.03em;
   text-wrap: balance;
@@ -705,7 +705,7 @@
   border-bottom: 1.5px dashed rgb(220 68 32 / .48);
 }
 .res-sp-text {
-  font: 400 clamp(20px, 2.5vw, 29px)/1.35 var(--hand), 'Alcyo Kai', 'Kaiti SC', serif;
+  font: 400 clamp(20px, 2.5vw, 29px)/1.55 var(--hand), 'Alcyo Kai', 'Kaiti SC', serif;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
@@ -724,7 +724,12 @@
 
 @media (max-width: 860px) {
   .doc.pricing-page { padding-top: 100px; padding-bottom: 48px; }
-  .doc.research-page { padding-top: 100px; padding-bottom: 48px; gap: 20px; }
+  .doc.research-page {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 100px;
+    padding-bottom: 48px;
+    gap: 20px;
+  }
   .doc.research-page section { padding: 24px 20px; border-radius: 20px; }
   .doc.research-page > aside.res-rail { padding: 18px; border-radius: 18px; }
   .res-rail-links { display: flex; flex-wrap: wrap; gap: 8px 18px; }
@@ -735,6 +740,8 @@
   .doc.research-page .res-tbl th:nth-child(3),
   .doc.research-page .res-tbl td:nth-child(3) { display: table-cell; }
   .res-specimen { padding: 22px 16px 16px; }
+  .res-pillars { gap: 10px; margin-top: 24px; }
+  .doc a.res-pillar { padding: 14px; border-radius: 14px; }
   .price-hero { margin-bottom: 30px; }
   .price-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .price-card { padding: 26px 22px; border-radius: 22px; }
