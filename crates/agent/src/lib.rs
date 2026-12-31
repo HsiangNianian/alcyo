@@ -6,6 +6,7 @@
 //! Other remote models have not been measured, so they go without.
 //! Hints from the checker did not help on either model, so they stay opt-in.
 
+pub mod accel_probe;
 pub mod arrange;
 pub mod batch;
 pub mod consolidate;
@@ -2905,20 +2906,48 @@ impl Ended for alcyo_llama::Server {
     }
 }
 
-/// Start the server on the best device, falling back to the CPU if that fails to come up.
+/// Start the server honoring `settings.gpu_accel` / `settings.gpu_device` (defaulting to best device with CPU fallback in `auto`).
 #[cfg(not(any(target_os = "ios", feature = "embedded")))]
 fn start_llama(server: &LocalServer) -> Result<(Running, String)> {
     let base = |port: u16| format!("http://127.0.0.1:{port}");
+    let settings = settings::Settings::load();
+    let mode = accel_probe::AccelMode::from_str_lossy(&settings.gpu_accel);
+    if mode == accel_probe::AccelMode::Cpu {
+        let (child, port) = start_child(server, None, false, None, false, false).map_err(|failed| failed.error)?;
+        return Ok((Running::Child(child), base(port)));
+    }
     let gpus = list_gpus(&server.binaries);
-    let device = pick_gpu(&gpus);
-    match start_on_device(server, device.as_deref(), is_discrete(&gpus, device.as_deref()), None) {
-        Ok((child, port)) => Ok((Running::Child(child), base(port))),
-        Err(first) if device.is_some() => {
-            eprintln!("local model did not start on {device:?}: {first:#}; trying the CPU");
-            let (child, port) = start_child(server, None, false, None, false, false).map_err(|failed| failed.error)?;
+    let configured_device = Some(settings.gpu_device.trim()).filter(|d| !d.is_empty()).map(str::to_string);
+    let device = configured_device.or_else(|| pick_gpu(&gpus));
+    let discrete = is_discrete(&gpus, device.as_deref());
+    match mode {
+        accel_probe::AccelMode::GpuNoBf16 => {
+            let use_q8 = device.is_some();
+            let started = match start_child(server, device.as_deref(), discrete, None, true, use_q8) {
+                Ok(up) => Ok(up),
+                Err(failed) if use_q8 => {
+                    eprintln!("local model: Q8 KV-cache failed on {device:?} ({:#}); retrying with default KV-cache", failed.error);
+                    start_child(server, device.as_deref(), discrete, None, true, false).map_err(|again| again.error)
+                }
+                Err(failed) => Err(failed.error),
+            };
+            let (child, port) = started?;
             Ok((Running::Child(child), base(port)))
         }
-        Err(first) => Err(first),
+        accel_probe::AccelMode::Gpu => {
+            let (child, port) = start_on_device(server, device.as_deref(), discrete, None)?;
+            Ok((Running::Child(child), base(port)))
+        }
+        accel_probe::AccelMode::Auto => match start_on_device(server, device.as_deref(), discrete, None) {
+            Ok((child, port)) => Ok((Running::Child(child), base(port))),
+            Err(first) if device.is_some() => {
+                eprintln!("local model did not start on {device:?}: {first:#}; trying the CPU");
+                let (child, port) = start_child(server, None, false, None, false, false).map_err(|failed| failed.error)?;
+                Ok((Running::Child(child), base(port)))
+            }
+            Err(first) => Err(first),
+        },
+        accel_probe::AccelMode::Cpu => unreachable!(),
     }
 }
 
@@ -3964,6 +3993,20 @@ impl Session {
         *self.backend.lock().expect("backend lock") = backend;
         let model = self.model.clone();
         thread::spawn(move || model.release_unwanted());
+    }
+
+    /// Stop the local model server if it is currently running and start it again with the current settings.
+    pub fn restart_local(&self) {
+        let model = self.model.clone();
+        model.forget_start_failure();
+        thread::spawn(move || {
+            if model.release_now("accel_change") {
+                model.start_asked.store(true, Ordering::SeqCst);
+                if cfg!(any(target_os = "ios", feature = "embedded")) {
+                    model.start_if_asked();
+                }
+            }
+        });
     }
 }
 

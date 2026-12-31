@@ -1825,3 +1825,14 @@ reader-tab = 表
 reader-eq = 式
 ipad-present = プレゼン
 reader-zoom = ズーム
+
+accel-title = ハードウェアアクセラレーション
+accel-hint = モデルが安定して起動するよう、保存前に短時間の検証を行います。
+accel-auto = 自動
+accel-gpu = GPU
+accel-gpu-no-bf16 = GPU（BF16 無効）
+accel-cpu = CPU
+accel-probing = { $mode } を確認中…
+accel-cancel = キャンセル
+accel-probe-failed = 切り替えできませんでした：{ $error }
+accel-no-model-note = GPU アクセラレーションをテストするには、先にローカルモデルをダウンロードしてください。CPU は引き続き選択できます。

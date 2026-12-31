@@ -2082,3 +2082,14 @@ reader-tab = Табл.
 reader-eq = Ур.
 ipad-present = Презентация
 reader-zoom = Масштаб
+
+accel-title = Аппаратное ускорение
+accel-hint = Кратко проверяется перед сохранением, чтобы модель запускалась надёжно.
+accel-auto = Авто
+accel-gpu = GPU
+accel-gpu-no-bf16 = GPU (без BF16)
+accel-cpu = CPU
+accel-probing = Проверка { $mode }…
+accel-cancel = Отмена
+accel-probe-failed = Не удалось переключить: { $error }
+accel-no-model-note = Сначала скачайте локальную модель, чтобы проверить ускорение GPU. CPU можно выбрать уже сейчас.

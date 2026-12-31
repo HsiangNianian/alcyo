@@ -1825,3 +1825,14 @@ reader-tab = 표
 reader-eq = 수식
 ipad-present = 발표
 reader-zoom = 확대/축소
+
+accel-title = 하드웨어 가속
+accel-hint = 모델이 안정적으로 시작되도록 저장 전에 간단히 확인합니다.
+accel-auto = 자동
+accel-gpu = GPU
+accel-gpu-no-bf16 = GPU (BF16 끔)
+accel-cpu = CPU
+accel-probing = { $mode } 확인 중…
+accel-cancel = 취소
+accel-probe-failed = 전환할 수 없음: { $error }
+accel-no-model-note = GPU 가속을 테스트하려면 먼저 로컬 모델을 다운로드하세요. CPU는 계속 선택할 수 있습니다.

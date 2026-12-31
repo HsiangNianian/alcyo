@@ -2041,3 +2041,14 @@ reader-tab = Tab.
 reader-eq = Éq.
 ipad-present = Présenter
 reader-zoom = Zoom
+
+accel-title = Accélération matérielle
+accel-hint = Testée brièvement avant l’enregistrement afin que le modèle démarre de manière fiable.
+accel-auto = Auto
+accel-gpu = GPU
+accel-gpu-no-bf16 = GPU (sans BF16)
+accel-cpu = CPU
+accel-probing = Vérification de { $mode }…
+accel-cancel = Annuler
+accel-probe-failed = Impossible de changer : { $error }
+accel-no-model-note = Téléchargez d’abord un modèle local pour tester l’accélération GPU. Vous pouvez toujours choisir le CPU.

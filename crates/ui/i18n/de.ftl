@@ -2034,3 +2034,14 @@ reader-tab = Tab.
 reader-eq = Gl.
 ipad-present = Präsentieren
 reader-zoom = Zoom
+
+accel-title = Hardwarebeschleunigung
+accel-hint = Wird vor dem Speichern kurz getestet, damit das Modell zuverlässig startet.
+accel-auto = Auto
+accel-gpu = GPU
+accel-gpu-no-bf16 = GPU (ohne BF16)
+accel-cpu = CPU
+accel-probing = { $mode } wird geprüft…
+accel-cancel = Abbrechen
+accel-probe-failed = Wechsel fehlgeschlagen: { $error }
+accel-no-model-note = Lade zuerst ein lokales Modell herunter, um die GPU-Beschleunigung zu testen. CPU kann weiterhin gewählt werden.

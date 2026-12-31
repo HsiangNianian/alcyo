@@ -1451,6 +1451,68 @@ impl Workbench {
                 .child(div().px(px(4.)).child(self.model_facts("model-facts-ipad-board", super::model_facts::board_facts(), cx)))
                 .into_any_element(),
         );
+        // Hardware acceleration selector with pre-flight probe on desktop builds.
+        if !cfg!(target_os = "ios") {
+            use alcyo_agent::accel_probe::AccelMode;
+            let saved_mode = AccelMode::from_str_lossy(&self.form.saved.gpu_accel);
+            let probing_target = self.form.accel_probe.job.as_ref().map(|j| j.target);
+            let probe_error = self.form.accel_probe.error.clone();
+            let has_local_model = current.is_some() && self.binaries.join(alcyo_agent::LLAMA_SERVER).is_file();
+            let mode_buttons = div().flex().flex_wrap().gap(px(6.)).children(AccelMode::desktop_modes().iter().copied().map(|mode| {
+                let on = mode == saved_mode;
+                pill_button(name("sheet-accel-mode", mode.as_str()), super::accel_mode_label(mode), on, None).on_click(cx.listener(move |this, _, _, cx| {
+                    this.select_accel_mode(mode, cx);
+                }))
+            }));
+            let mut accel_rows = vec![
+                stack_if(row().min_h(px(58.)), stacked)
+                    .child(
+                        div()
+                            .map(|d| words_beside(d, stacked))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(div().font_weight(FontWeight::MEDIUM).child(t("accel-title")))
+                            .child(div().text_size(px(12.5)).text_color(rgb(p.faint)).child(t("accel-hint"))),
+                    )
+                    .child(mode_buttons)
+                    .into_any_element(),
+            ];
+            if let Some(target) = probing_target {
+                accel_rows.push(
+                    row()
+                        .min_h(px(46.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .text_size(px(13.))
+                                .text_color(rgb(p.muted))
+                                .child(Spinner::new().xsmall())
+                                .child(ta!("accel-probing", mode = super::accel_mode_label(target))),
+                        )
+                        .child(pill_button("sheet-accel-cancel", t("accel-cancel"), false, None).on_click(cx.listener(|this, _, _, cx| this.cancel_accel_probe(cx))))
+                        .into_any_element(),
+                );
+            } else if let Some(err) = probe_error {
+                let color = if err == t("accel-no-model-note") { p.muted } else { p.danger };
+                accel_rows.push(row().min_h(px(42.)).child(div().flex_1().text_size(px(12.5)).text_color(rgb(color)).child(err)).into_any_element());
+            } else if !has_local_model {
+                accel_rows.push(row().min_h(px(42.)).child(div().flex_1().text_size(px(12.5)).text_color(rgb(p.faint)).child(t("accel-no-model-note"))).into_any_element());
+            }
+            out.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(label(t("accel-title"), None))
+                    .child(group(accel_rows))
+                    .into_any_element(),
+            );
+        }
         // What the graphics compiled, model by model as found on disk, each to clear by itself.
         let entries = self.compile_cache_view();
         let rows: Vec<AnyElement> = if entries.is_empty() {

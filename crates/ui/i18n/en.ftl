@@ -2022,3 +2022,14 @@ reader-tab = Tab
 reader-eq = Eq
 ipad-present = Present
 reader-zoom = Zoom
+
+accel-title = Hardware acceleration
+accel-hint = Tested briefly before saving so the board model can start reliably.
+accel-auto = Auto
+accel-gpu = GPU
+accel-gpu-no-bf16 = GPU (no BF16)
+accel-cpu = CPU
+accel-probing = Checking { $mode }…
+accel-cancel = Cancel
+accel-probe-failed = Could not switch: { $error }
+accel-no-model-note = Download a local model first to test GPU acceleration. You can still select CPU.

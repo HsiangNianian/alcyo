@@ -1829,3 +1829,14 @@ reader-tab = 表
 reader-eq = 公式
 ipad-present = 簡報
 reader-zoom = 縮放
+
+accel-title = 硬體加速
+accel-hint = 儲存前會先進行簡短驗證，確保白板模型能夠穩定啟動。
+accel-auto = 自動
+accel-gpu = GPU
+accel-gpu-no-bf16 = GPU（停用 BF16）
+accel-cpu = CPU
+accel-probing = 正在測試 { $mode }…
+accel-cancel = 取消
+accel-probe-failed = 無法切換：{ $error }
+accel-no-model-note = 請先下載本機模型以測試 GPU 加速；你仍可選擇 CPU。
