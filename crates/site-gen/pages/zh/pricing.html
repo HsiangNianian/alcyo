@@ -1,25 +1,37 @@
 <main class="doc wrap pricing-page">
-  <h1 class="display"><span>下载和开锁，</span><em>一块白板，带走就好。</em></h1>
-  <p class="price-lead">没有按月订阅，没有按分钟计费。1 美元即可下载入门版体验实时本机板书；也可以选择 29.9 美元一次买断，永久解锁全部功能。</p>
+  <header class="price-hero">
+    <span class="price-eyebrow"><span class="price-eyebrow-dot" aria-hidden="true"></span>一次买断 · 本机运行</span>
+    <h1 class="display"><span>下载和开锁，</span><em>一块白板，带走就好。</em></h1>
+    <p class="price-lead">没有按月订阅，没有按分钟计费。1 美元即可下载入门版体验实时本机板书；也可以选择 29.9 美元一次买断，永久解锁全部功能。</p>
+    <ul class="price-promises" aria-label="价格承诺">
+      <li>0 订阅费</li>
+      <li>录音留在本地</li>
+      <li>已有会议永不锁定</li>
+    </ul>
+  </header>
 
   <div class="price-grid" role="region" aria-label="价格方案">
     <article class="price-card">
       <div class="price-top">
         <span class="price-tier">入门版</span>
-        <span class="price-badge">功能受限 · 适合先体验</span>
+        <span class="price-badge">功能受限 · 先体验</span>
       </div>
       <div class="price-row">
         <span class="price-amt">$1</span>
         <span class="price-unit">一次性下载</span>
       </div>
-      <p class="price-desc">在你的真实会议环境中亲自跑通本机语音转实时板书，再决定是否一次买断解锁。</p>
+      <p class="price-desc">在你的真实会议环境里亲自跑通本机语音转实时板书，再决定是否一次买断解锁。</p>
       <a class="btn ghost price-cta" href="{{ home }}#download">下载入门版 · $1</a>
+      <p class="price-group-label">已包含</p>
       <ul class="price-list">
         <li>桌面端应用（macOS、Windows 与 Linux）</li>
         <li>本机语音识别与实时白板绘制</li>
         <li>最多保留 <strong>1 个有效会议</strong>（新开前需导出或清理）</li>
         <li>通用场景包与内置多语种手写字体</li>
         <li>PNG 与 Markdown 导出</li>
+      </ul>
+      <p class="price-group-label is-muted">完整版解锁</p>
+      <ul class="price-list price-list--locked">
         <li class="is-locked">多会议存档与本地全文检索</li>
         <li class="is-locked">专项场景包与 LoRA 场景插件</li>
         <li class="is-locked">Paper Studio（PDF/arXiv、自定义留白、拉框卡片）</li>
@@ -31,16 +43,22 @@
     <article class="price-card is-featured">
       <div class="price-top">
         <span class="price-tier">完整买断版</span>
-        <span class="price-badge price-badge--accent">一次买断 · 无订阅</span>
+        <span class="price-badge price-badge--accent">最推荐 · 永久解锁 1.x</span>
       </div>
       <div class="price-row">
-        <span class="price-amt">$29.9</span>
-        <span class="price-unit">一次买断，永久解锁</span>
+        <span class="price-amt-wrap">
+          <span class="price-amt">$29.9</span>
+          <svg class="price-swoosh" viewBox="0 0 140 16" fill="none" aria-hidden="true">
+            <path d="M2 11.5C34 4.5 96 2.5 138 9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="price-unit">一次买断</span>
+        <span class="price-hand" aria-hidden="true">无月费无订阅</span>
       </div>
       <p class="price-desc">一次性解锁全部受限功能：不限会议数量、完整 Paper Studio、全部场景包、共享与全格式导出。</p>
       <a class="btn dark price-cta" href="{{ home }}#download">一次买断解锁 · $29.9<svg class="ic arrow" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      <p class="price-group-label is-accent">包含入门版全部能力，并解锁</p>
       <ul class="price-list">
-        <li>包含入门版全部能力，永久解锁</li>
         <li><strong>不限数量</strong>会议存档与本地即时检索</li>
         <li>全部场景包、自定义词库与 LoRA 场景插件</li>
         <li>完整 <strong>Paper Studio</strong>（PDF/arXiv、左右留白自定义、联动卡片与跨会议收件箱）</li>
@@ -52,34 +70,43 @@
     </article>
   </div>
 
-  <aside>
-    <p>一次付费，规则透明。所有会议与板书数据都留在你自己的设备里，无需注册账号。</p>
-    <nav class="doc-toc" aria-label="价格目录">
-      <a href="#compare-plans">功能对比</a>
-      <a href="#billing-faq">常见购买问题</a>
-    </nav>
-  </aside>
-  <div>
-    <section id="compare-plans">
+  <p class="price-note">可以先花 <strong>$1</strong> 体验，随时花 <strong>$29.9</strong> 买断解锁，已有板书和录音数据完整留在本地。<a href="#compare-plans">查看完整功能对比 ↓</a></p>
+
+  <section id="compare-plans" class="price-matrix">
+    <div class="price-sec-head">
       <h2>功能对比</h2>
-      <table>
-        <thead><tr><th scope="col">功能项</th><th scope="col">入门版（$1）</th><th scope="col">完整买断版（$29.9）</th></tr></thead>
+      <p>规则透明，没有隐藏档位，也没有按分钟计费。</p>
+    </div>
+    <div class="price-tbl-wrap">
+      <table class="price-tbl">
+        <thead>
+          <tr>
+            <th scope="col">功能项</th>
+            <th scope="col">入门版 <span class="th-price">$1</span></th>
+            <th scope="col" class="is-full">完整买断版 <span class="th-price">$29.9</span></th>
+          </tr>
+        </thead>
         <tbody>
-          <tr><td><strong>本机识别与实时板书</strong></td><td><span class="p-tag p-tag--yes">包含</span></td><td><span class="p-tag p-tag--yes">包含</span></td></tr>
-          <tr><td><strong>有效会议数量</strong></td><td><span class="p-tag p-tag--lim">1 个</span></td><td><span class="p-tag p-tag--yes">不限</span></td></tr>
-          <tr><td><strong>本地会议检索</strong></td><td><span class="p-tag p-tag--lock">未解锁</span></td><td><span class="p-tag p-tag--yes">已解锁</span></td></tr>
-          <tr><td><strong>场景包与 LoRA 场景插件</strong></td><td><span class="p-tag p-tag--lim">仅通用</span></td><td><span class="p-tag p-tag--yes">全部场景</span></td></tr>
-          <tr><td><strong>内置多语种手写字体</strong></td><td><span class="p-tag p-tag--yes">包含</span></td><td><span class="p-tag p-tag--yes">包含</span></td></tr>
-          <tr><td><strong>Paper Studio（PDF 与自定义留白）</strong></td><td><span class="p-tag p-tag--lock">未解锁</span></td><td><span class="p-tag p-tag--yes">已解锁</span></td></tr>
-          <tr><td><strong>局域网共享与扩展屏演示</strong></td><td><span class="p-tag p-tag--lock">未解锁</span></td><td><span class="p-tag p-tag--yes">已解锁</span></td></tr>
-          <tr><td><strong>导出格式</strong></td><td><span class="p-tag p-tag--lim">PNG / Markdown</span></td><td><span class="p-tag p-tag--yes">全部格式</span></td></tr>
-          <tr><td><strong>自有模型密钥（BYOK）</strong></td><td><span class="p-tag p-tag--lock">未解锁</span></td><td><span class="p-tag p-tag--yes">已解锁</span></td></tr>
+          <tr><td><strong>本机识别与实时板书</strong></td><td><span class="p-tag p-tag--yes">✓ 包含</span></td><td class="is-full"><span class="p-tag p-tag--yes">✓ 包含</span></td></tr>
+          <tr><td><strong>内置多语种手写字体</strong></td><td><span class="p-tag p-tag--yes">✓ 包含</span></td><td class="is-full"><span class="p-tag p-tag--yes">✓ 包含</span></td></tr>
+          <tr><td><strong>有效会议数量</strong></td><td><span class="p-tag p-tag--lim">1 个</span></td><td class="is-full"><span class="p-tag p-tag--yes">✓ 不限</span></td></tr>
+          <tr><td><strong>本地会议检索</strong></td><td><span class="p-tag p-tag--lock">未解锁</span></td><td class="is-full"><span class="p-tag p-tag--yes">✓ 已解锁</span></td></tr>
+          <tr><td><strong>场景包与 LoRA 场景插件</strong></td><td><span class="p-tag p-tag--lim">仅通用</span></td><td class="is-full"><span class="p-tag p-tag--yes">✓ 全部场景</span></td></tr>
+          <tr><td><strong>Paper Studio（PDF 与自定义留白）</strong></td><td><span class="p-tag p-tag--lock">未解锁</span></td><td class="is-full"><span class="p-tag p-tag--yes">✓ 已解锁</span></td></tr>
+          <tr><td><strong>局域网共享与扩展屏演示</strong></td><td><span class="p-tag p-tag--lock">未解锁</span></td><td class="is-full"><span class="p-tag p-tag--yes">✓ 已解锁</span></td></tr>
+          <tr><td><strong>导出格式</strong></td><td><span class="p-tag p-tag--lim">PNG / Markdown</span></td><td class="is-full"><span class="p-tag p-tag--yes">✓ 全部格式</span></td></tr>
+          <tr><td><strong>自有模型密钥（BYOK）</strong></td><td><span class="p-tag p-tag--lock">未解锁</span></td><td class="is-full"><span class="p-tag p-tag--yes">✓ 已解锁</span></td></tr>
         </tbody>
       </table>
-    </section>
+    </div>
+  </section>
 
-    <section id="billing-faq">
+  <section id="billing-faq" class="price-faq">
+    <div class="price-faq-side">
       <h2>常见购买问题</h2>
+      <p>想确认许可细则或团队购买？可查看<a href="../terms/">服务条款</a>或发邮件到 <a href="mailto:contact@alcyo.app">contact@alcyo.app</a>。</p>
+    </div>
+    <div class="price-faq-list">
       <details open>
         <summary>$29.9 真的是直接买断、没有订阅吗？</summary>
         <p>是的。一次性支付 $29.9 即可永久解锁 Alcyo 1.x 的全部受限功能，没有月费、年费或按分钟计费的转写套餐。</p>
@@ -96,6 +123,11 @@
         <summary>购买或解锁需要注册账号、上传会议内容吗？</summary>
         <p>不需要。Alcyo 无需注册账号，也不会把你的录音或白板上传到我们的服务器，所有会议始终保存在本机。</p>
       </details>
-    </section>
-  </div>
+    </div>
+  </section>
+
+  <aside class="price-meta">
+    <p>一次付费，规则透明。所有会议与板书数据都留在你自己的设备里，无需注册账号。</p>
+    <p class="price-meta-links"><a href="#compare-plans">功能对比</a> · <a href="#billing-faq">常见购买问题</a></p>
+  </aside>
 </main>

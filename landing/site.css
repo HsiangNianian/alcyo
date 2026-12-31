@@ -2050,12 +2050,12 @@ html.ad-draft body:not(.page-home) :is(.display .l > span, .doc > h1 .l > span, 
   animation: none !important; transform: none !important; clip-path: none !important;
 }
 html.ad-draft body:not(.page-home) main :is(
-  h1.display, h1, .price-lead, .price-card, .cmp-lede, .cmp-meta,
+  h1.display, h1, .price-eyebrow, .price-lead, .price-promises, .price-card, .price-note, .cmp-lede, .cmp-meta,
   .how-lede, .how-fig:first-of-type, .demo-lede, .demo-stage,
   .nf-badges, .nf-lede, .nf-actions, .nf-links, .nf-board,
   .tbl-scroll, .price-card .btn, .btn.dark
 ),
-html.ad-draft body:not(.page-home) main.doc > aside,
+html.ad-draft body:not(.page-home) main.doc:not(.pricing-page) > aside,
 html.ad-draft body:not(.page-home) main.doc > div > section:first-child {
   opacity: 0; transform: translate3d(0, 6px, 0);
 }

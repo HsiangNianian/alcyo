@@ -372,7 +372,7 @@
     const isHome = document.body.classList.contains('page-home');
     const targetSelector = isHome
       ? 'main > section:not(.hero)'
-      : 'main > section:not(:first-child), main.doc > div > section:not(:first-child), main.cmp-page .sources, main.cmp-page .cmp-cta';
+      : 'main > section:not(:first-child), main.doc > div > section:not(:first-child), main.pricing-page > section, main.cmp-page .sources, main.cmp-page .cmp-cta';
     const targets = Array.from(document.querySelectorAll(targetSelector));
     const resolveHashSection = (rawHash) => {
       if (!rawHash || rawHash.length < 2) return null;
@@ -434,7 +434,7 @@
         steps.push({
           els: uniq([
             heading,
-            ...Array.from(main.querySelectorAll('.price-lead, .cmp-lede, .cmp-meta, .how-lede, .demo-lede, .nf-badges, .nf-lede, .nf-links')),
+            ...Array.from(main.querySelectorAll('.price-eyebrow, .price-lead, .price-promises, .cmp-lede, .cmp-meta, .how-lede, .demo-lede, .nf-badges, .nf-lede, .nf-links')),
           ]),
           draw: (svg, hr) => [drawHighlighter(svg, heading, hr), ...drawUnderline(svg, heading, hr, true)].filter(Boolean),
           lead: 260,
@@ -462,6 +462,15 @@
               });
             }
           });
+          const note = main.querySelector('.price-note');
+          if (note && inTop(note)) {
+            steps.push({
+              els: [note],
+              draw: (svg, hr) => [drawClockwisePill(svg, note, hr)].filter(Boolean),
+              lead: 200,
+              gap: 80,
+            });
+          }
         } else if (main.classList.contains('doc')) {
           const aside = main.querySelector('main.doc > aside');
           if (inTop(aside)) {
@@ -571,7 +580,7 @@
       let host = sec;
       const steps = [];
 
-      if (sec.matches('main.doc > div > section, main.cmp-page .sources, main.cmp-page .cmp-cta')) {
+      if (sec.matches('main.doc > div > section, main.pricing-page > section, main.cmp-page .sources, main.cmp-page .cmp-cta')) {
         host = sec.parentElement || sec;
         const heading = sec.querySelector('h2, h3');
         steps.push({
