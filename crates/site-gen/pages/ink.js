@@ -372,7 +372,7 @@
     const isHome = document.body.classList.contains('page-home');
     const targetSelector = isHome
       ? 'main > section:not(.hero)'
-      : 'main > section:not(:first-child), main.doc > div > section:not(:first-child), main.pricing-page > section, main.cmp-page .sources, main.cmp-page .cmp-cta';
+      : 'main > section:not(:first-child):not(.cmp-highlights), main.doc > div > section:not(:first-child), main.pricing-page > section, main.cmp-page .cmp-notes, main.cmp-page .sources, main.cmp-page .cmp-cta';
     const targets = Array.from(document.querySelectorAll(targetSelector));
     const resolveHashSection = (rawHash) => {
       if (!rawHash || rawHash.length < 2) return null;
@@ -434,7 +434,7 @@
         steps.push({
           els: uniq([
             heading,
-            ...Array.from(main.querySelectorAll('.price-lead, .price-promises, .cmp-lede, .cmp-meta, .how-lede, .demo-lede, .nf-badges, .nf-lede, .nf-links')),
+            ...Array.from(main.querySelectorAll('.price-lead, .price-promises, .res-lead, .cmp-lede, .cmp-meta, .how-lede, .demo-lede, .nf-badges, .nf-lede, .nf-links')),
           ]),
           draw: (svg, hr) => [drawHighlighter(svg, heading, hr), ...drawUnderline(svg, heading, hr, true)].filter(Boolean),
           lead: 260,
@@ -472,6 +472,17 @@
             });
           }
         } else if (main.classList.contains('doc')) {
+          const pillars = sortReadingOrder(Array.from(main.querySelectorAll('.res-pillars .res-pillar')).filter(inTop));
+          if (pillars.length) {
+            pillars.forEach(p => {
+              steps.push({
+                els: [p],
+                draw: (svg, hr) => [drawClockwiseBox(svg, p, hr, 'ad-ink--charcoal', 16)].filter(Boolean),
+                lead: 220,
+                gap: 70,
+              });
+            });
+          }
           const aside = main.querySelector('main.doc > aside');
           if (inTop(aside)) {
             steps.push({
@@ -499,6 +510,15 @@
             });
           }
         } else {
+          const cmpHis = sortReadingOrder(Array.from(main.querySelectorAll('.cmp-highlights .cmp-hi')).filter(inTop));
+          cmpHis.forEach(card => {
+            steps.push({
+              els: [card],
+              draw: (svg, hr) => [drawClockwiseBox(svg, card, hr, 'ad-ink--charcoal', 18)].filter(Boolean),
+              lead: 240,
+              gap: 75,
+            });
+          });
           const focals = sortReadingOrder(
             ['.tbl-scroll', '.relay', '.how-fig:first-of-type', '.nf-board', '.demo-stage']
               .map(sel => main.querySelector(sel))
@@ -580,7 +600,7 @@
       let host = sec;
       const steps = [];
 
-      if (sec.matches('main.doc > div > section, main.pricing-page > section, main.cmp-page .sources, main.cmp-page .cmp-cta')) {
+      if (sec.matches('main.doc > div > section, main.pricing-page > section, main.cmp-page .cmp-notes, main.cmp-page .sources, main.cmp-page .cmp-cta')) {
         host = sec.parentElement || sec;
         const heading = sec.querySelector('h2, h3');
         steps.push({
