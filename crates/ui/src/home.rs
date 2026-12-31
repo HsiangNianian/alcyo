@@ -577,7 +577,6 @@ impl Workbench {
         let screen = window.viewport_size();
         let (card, opening, image) = (zoom.card, zoom.opening, zoom.image.clone());
         let p = pal();
-        let dot = rgb(if theme::is_dark() { 0x1c_1c_1c } else { 0xdc_dc_d6 }).into();
         let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
         Some(
             div()
@@ -594,7 +593,6 @@ impl Workbench {
                         .absolute()
                         .overflow_hidden()
                         .bg(rgb(p.paper))
-                        .child(dots(14., 1., dot, |_, _| 1.).absolute().size_full())
                         .when_some(image, |d, image| d.child(picture(image, [10., 8., 8., 8.]).absolute().size_full()))
                         .with_animation(("home-zoom", zoom.count), animation, move |d, t| {
                             // The card's place at 0, the whole screen at 1.
@@ -1385,7 +1383,6 @@ impl Workbench {
             Some(detail) => detail,
             None => when,
         };
-        let dot = rgb(if theme::is_dark() { 0x1c_1c_1c } else { 0xdc_dc_d6 }).into();
         let picture = thumb.and_then(|t| t.image.clone()).map(|image| {
             let fresh = format!("home-thumb-{}-{}", e.id, thumb.map_or(0., |t| t.updated) as u64);
             div()
@@ -1397,7 +1394,6 @@ impl Workbench {
         let board = self
             .thumb_frame(&e.id, index)
             .child(self.card_watch(&e.id, cx).absolute().size_full())
-            .child(dots(14., 1., dot, |_, _| 1.).absolute().size_full())
             .when_some(picture, |d, picture| d.child(picture))
             // Listening now: a red badge with the time, breathing softly.
             .when(live, |d| {

@@ -98,9 +98,9 @@ impl MarginPattern {
 
     pub fn from_setting(s: &str) -> Self {
         match s {
+            "dots" => Self::Dots,
             "ruled" => Self::Ruled,
-            "blank" => Self::Blank,
-            _ => Self::Dots,
+            _ => Self::Blank,
         }
     }
 
@@ -440,6 +440,7 @@ pub fn zoomed_ws(v: ReaderView, local_at: [f32; 2], factor: f32) -> ReaderView {
 }
 
 /// Adaptive grid spacing in world units so dot grids remain legible from 3% to 400% zoom.
+#[allow(dead_code)]
 pub fn adaptive_grid_step(k: f32, base: f32) -> f32 {
     let mut step = base.max(1.0);
     let eff = k.max(0.001);
@@ -2799,7 +2800,7 @@ mod tests {
         for p in MarginPattern::ALL {
             assert_eq!(MarginPattern::from_setting(p.as_setting()), p);
         }
-        assert_eq!(MarginPattern::from_setting("unknown"), MarginPattern::Dots);
+        assert_eq!(MarginPattern::from_setting("unknown"), MarginPattern::Blank);
 
         let sheet = StudioSheet::new((600.0, 800.0), None, PaperMargins { left: 0.25, right: 0.60 }, None);
         assert_eq!(hit_margin_edge(-152.0, 400.0, &sheet, 1.0), Some(MarginEdge::Left));

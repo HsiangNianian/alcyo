@@ -123,7 +123,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { base_url: String::new(), api_key: String::new(), model: String::new(), api: String::new(), enabled: false, diarize: true, recognise_people: true, turn_pages: false, glossary: String::new(), templates: vec![], system_speech: false, speech_language: "auto".into(), interface_language: "en".into(), appearance: "auto".into(), listen: "microphone".into(), input: String::new(), computer: String::new(), meeting_search: true, messy: 0.0, board_mono: true, sidebar_hidden: false, minimap_hidden: false, minimap_at: None, folded_groups: vec![], shortcuts: vec![], proxy: "system".into(), proxy_url: String::new(), proxy_user: String::new(), proxy_password: String::new(), keep_audio: true, reduce_motion: false, fade_tools: true, keep_screen_on: true, pencil_only: true, float_on_leave: false, pencil_double_tap: "eraser".into(), pencil_squeeze: "tools".into(), onboarded: false, replay_muted: false, pen: Value::Null, panels: Value::Null, scenes: Value::Null, paper_margin_left: 0.15, paper_margin_right: 0.25, paper_margin_pattern: "dots".into(), paper_bookmarks: std::collections::BTreeMap::new(), paper_tint: "normal".into(), paper_last_page: std::collections::BTreeMap::new(), scenes_seen: false, gpu_accel: "auto".into(), gpu_device: String::new() }
+        Self { base_url: String::new(), api_key: String::new(), model: String::new(), api: String::new(), enabled: false, diarize: true, recognise_people: true, turn_pages: false, glossary: String::new(), templates: vec![], system_speech: false, speech_language: "auto".into(), interface_language: "en".into(), appearance: "auto".into(), listen: "microphone".into(), input: String::new(), computer: String::new(), meeting_search: true, messy: 0.0, board_mono: true, sidebar_hidden: false, minimap_hidden: false, minimap_at: None, folded_groups: vec![], shortcuts: vec![], proxy: "system".into(), proxy_url: String::new(), proxy_user: String::new(), proxy_password: String::new(), keep_audio: true, reduce_motion: false, fade_tools: true, keep_screen_on: true, pencil_only: true, float_on_leave: false, pencil_double_tap: "eraser".into(), pencil_squeeze: "tools".into(), onboarded: false, replay_muted: false, pen: Value::Null, panels: Value::Null, scenes: Value::Null, paper_margin_left: 0.15, paper_margin_right: 0.25, paper_margin_pattern: "blank".into(), paper_bookmarks: std::collections::BTreeMap::new(), paper_tint: "normal".into(), paper_last_page: std::collections::BTreeMap::new(), scenes_seen: false, gpu_accel: "auto".into(), gpu_device: String::new() }
     }
 }
 
@@ -256,7 +256,7 @@ impl Settings {
             scenes: v["scenes"].clone(),
             paper_margin_left: v["paperMarginLeft"].as_f64().map_or(0.15, |m| m.clamp(0.0, 1.2) as f32),
             paper_margin_right: v["paperMarginRight"].as_f64().map_or(0.25, |m| m.clamp(0.0, 1.2) as f32),
-            paper_margin_pattern: v["paperMarginPattern"].as_str().filter(|p| matches!(*p, "dots" | "ruled" | "blank")).unwrap_or("dots").to_string(),
+            paper_margin_pattern: v["paperMarginPattern"].as_str().filter(|p| matches!(*p, "dots" | "ruled" | "blank")).unwrap_or("blank").to_string(),
             paper_bookmarks: v["paperBookmarks"]
                 .as_object()
                 .map(|obj| {
