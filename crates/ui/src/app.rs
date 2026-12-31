@@ -124,6 +124,9 @@ mod voice_packs;
 // Sizes, sources and terms of the models, opened where they are downloaded or chosen (#446).
 #[path = "model_facts.rs"]
 mod model_facts;
+// Hex-style model picker comparison tables (#348), shared between Desktop and iPad.
+#[path = "model_compare.rs"]
+mod model_compare;
 // People (round 8): who is in a meeting, Settings › People, voiceprints, saving a speaker as a person.
 #[path = "people_ui.rs"]
 mod people_ui;
@@ -19690,6 +19693,7 @@ impl Workbench {
                         t("the-model-turns-what-is")
                     }))
                     .when(local, |d| d.child(section(None, vec![place.into_any_element()])))
+                    .child(self.board_compare_table("desk-board-compare", cx))
                     .when(!remote_shown, |d| d.child(section(Some(t("models")), models)))
                     .when_some(accel_section, |d, s| d.child(s))
                     .when_some(facts, |d, facts| d.child(div().px_1().pt_2().child(facts)))
@@ -19828,6 +19832,7 @@ impl Workbench {
                     .when(listen.computer(), |d| d.child(section(Some(t("device-sound-2")), vec![outputs.into_any_element()])))
                     .when(listen.computer() && cfg!(target_os = "macos"), |d| d.child(footnote(t("on-a-mac-hearing-the").into(), pal().muted)))
                     .child(section(Some(t("recognition")), recognition))
+                    .child(self.speech_compare_table("desk-speech-compare", cx))
                     // The voice packs, each to download or delete, with how far a download is.
                     .child(
                         div()

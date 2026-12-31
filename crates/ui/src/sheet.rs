@@ -1199,6 +1199,7 @@ impl Workbench {
         let mut out = vec![
             div().text_size(px(14.)).line_height(gpui_kit::relative(1.5)).text_color(rgb(p.muted)).child(t("ipad-model-intro")).into_any_element(),
             options.into_any_element(),
+            self.board_compare_table("ipad-board-compare", cx),
         ];
         // Remote: the provider and its address, model and key, and whether it answers.
         let saved = &self.form.saved;
@@ -1668,7 +1669,10 @@ impl Workbench {
                 .into_any_element(),
         ]);
         let packs = self.sheet_packs(cx);
-        let mut out = vec![div().flex().flex_col().gap(px(8.)).child(label(t("ipad-recognize-with"), None)).child(recognizers).into_any_element()];
+        let mut out = vec![
+            div().flex().flex_col().gap(px(8.)).child(label(t("ipad-recognize-with"), None)).child(recognizers).into_any_element(),
+            self.speech_compare_table("ipad-speech-compare", cx),
+        ];
         out.extend(packs);
         out.extend([
             div().flex().flex_col().gap(px(8.)).child(label(t("sound-from"), None)).child(sources).into_any_element(),
