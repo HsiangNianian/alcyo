@@ -10,6 +10,7 @@ pub mod accel_probe;
 pub mod arrange;
 pub mod batch;
 pub mod consolidate;
+pub mod entitlement;
 pub mod lasso;
 pub mod metal;
 pub mod people;

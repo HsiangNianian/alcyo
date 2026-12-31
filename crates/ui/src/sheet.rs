@@ -1174,6 +1174,9 @@ impl Workbench {
             .when(stack_cards, |d| d.flex_col())
             .gap(px(12.))
             .child(option("ipad-use-remote", "cloud", t("remote"), t("ipad-remote-card"), remote).on_click(cx.listener(|this, _, window, cx| {
+                if !this.require_feature(alcyo_agent::entitlement::Feature::RemoteModel, cx) {
+                    return;
+                }
                 this.form.remote = true;
                 if !this.form.saved.enabled && this.form_settings(cx).is_complete() {
                     this.save_settings(window, cx);
@@ -2063,6 +2066,7 @@ impl Workbench {
                     .child(div().pt(px(2.)).text_size(px(13.)).text_color(rgb(p.muted)).child(t("ipad-about-line"))),
             );
         let mut out = vec![group(vec![app.into_any_element()]).into_any_element()];
+        out.push(self.entitlement_plan_section(true, cx));
         let mut rows: Vec<AnyElement> = vec![];
         rows.push(row().child(titled(t("meetings"), None)).child(div().font_family(theme::MONO).text_size(px(12.)).text_color(rgb(p.faint)).child(self.library.len().to_string())).into_any_element());
         // A desktop build laid out as the iPad can still show its folder; the iPad's Files app shows its own.

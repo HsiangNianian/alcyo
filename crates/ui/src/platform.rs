@@ -767,3 +767,156 @@ pub fn follow_theme(dark: Option<bool>) {
     #[cfg(not(target_os = "ios"))]
     let _ = dark;
 }
+
+/// Outcome of a StoreKit 2 purchase attempt for `app.alcyo.board.unlock.full`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(any(target_os = "macos", target_os = "ios")), allow(dead_code))]
+pub enum IapPurchaseOutcome {
+    Purchased(Option<String>),
+    Cancelled,
+    Pending,
+    Error(String),
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+mod storekit {
+    use super::IapPurchaseOutcome;
+    use std::ffi::{c_char, CStr};
+    use std::sync::{Mutex, OnceLock};
+
+    type EntitlementListener = Box<dyn Fn(bool, Option<String>) + Send + Sync>;
+    type PurchaseDone = Box<dyn FnOnce(IapPurchaseOutcome) + Send>;
+    type RestoreDone = Box<dyn FnOnce(bool, Option<String>) + Send>;
+
+    static LISTENER: OnceLock<Mutex<Option<EntitlementListener>>> = OnceLock::new();
+    static PURCHASE_CB: OnceLock<Mutex<Option<PurchaseDone>>> = OnceLock::new();
+    static RESTORE_CB: OnceLock<Mutex<Option<RestoreDone>>> = OnceLock::new();
+
+    extern "C" {
+        fn alcyo_iap_available() -> bool;
+        fn alcyo_iap_start_listener(callback: extern "C" fn(bool, *const c_char));
+        fn alcyo_iap_purchase(callback: extern "C" fn(i32, *const c_char));
+        fn alcyo_iap_restore(callback: extern "C" fn(bool, *const c_char));
+    }
+
+    unsafe fn opt_cstr(ptr: *const c_char) -> Option<String> {
+        if ptr.is_null() {
+            return None;
+        }
+        unsafe { CStr::from_ptr(ptr) }.to_str().ok().map(str::to_string)
+    }
+
+    extern "C" fn on_entitlement(unlocked: bool, tx_id: *const c_char) {
+        let tx_id = unsafe { opt_cstr(tx_id) };
+        if let Some(lock) = LISTENER.get() {
+            if let Ok(guard) = lock.lock() {
+                if let Some(cb) = guard.as_ref() {
+                    cb(unlocked, tx_id);
+                }
+            }
+        }
+    }
+
+    extern "C" fn on_purchase(code: i32, message: *const c_char) {
+        let msg = unsafe { opt_cstr(message) };
+        let outcome = match code {
+            0 => IapPurchaseOutcome::Purchased(msg),
+            1 => IapPurchaseOutcome::Cancelled,
+            2 => IapPurchaseOutcome::Pending,
+            _ => IapPurchaseOutcome::Error(msg.unwrap_or_else(|| "Purchase failed.".into())),
+        };
+        if let Some(lock) = PURCHASE_CB.get() {
+            if let Ok(mut guard) = lock.lock() {
+                if let Some(cb) = guard.take() {
+                    cb(outcome);
+                }
+            }
+        }
+    }
+
+    extern "C" fn on_restore(unlocked: bool, tx_id: *const c_char) {
+        let tx_id = unsafe { opt_cstr(tx_id) };
+        if let Some(lock) = RESTORE_CB.get() {
+            if let Ok(mut guard) = lock.lock() {
+                if let Some(cb) = guard.take() {
+                    cb(unlocked, tx_id);
+                }
+            }
+        }
+    }
+
+    pub(super) fn available() -> bool {
+        unsafe { alcyo_iap_available() }
+    }
+
+    pub(super) fn start_listener(handler: impl Fn(bool, Option<String>) + Send + Sync + 'static) {
+        let lock = LISTENER.get_or_init(|| Mutex::new(None));
+        if let Ok(mut guard) = lock.lock() {
+            *guard = Some(Box::new(handler));
+        }
+        unsafe { alcyo_iap_start_listener(on_entitlement) };
+    }
+
+    pub(super) fn purchase(done: impl FnOnce(IapPurchaseOutcome) + Send + 'static) {
+        let lock = PURCHASE_CB.get_or_init(|| Mutex::new(None));
+        if let Ok(mut guard) = lock.lock() {
+            if guard.is_some() {
+                drop(guard);
+                done(IapPurchaseOutcome::Error("A purchase is already in progress.".into()));
+                return;
+            }
+            *guard = Some(Box::new(done));
+        }
+        unsafe { alcyo_iap_purchase(on_purchase) };
+    }
+
+    pub(super) fn restore(done: impl FnOnce(bool, Option<String>) + Send + 'static) {
+        let lock = RESTORE_CB.get_or_init(|| Mutex::new(None));
+        if let Ok(mut guard) = lock.lock() {
+            if guard.is_some() {
+                drop(guard);
+                done(false, None);
+                return;
+            }
+            *guard = Some(Box::new(done));
+        }
+        unsafe { alcyo_iap_restore(on_restore) };
+    }
+}
+
+/// Whether StoreKit 2 in-app purchases are available on this platform and device.
+pub fn iap_available() -> bool {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    {
+        storekit::available()
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    {
+        false
+    }
+}
+
+/// Check `Transaction.currentEntitlements` and subscribe to `Transaction.updates` on Apple platforms.
+/// No-op on Linux and Windows.
+pub fn iap_start_listener(handler: impl Fn(bool, Option<String>) + Send + Sync + 'static) {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    storekit::start_listener(handler);
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let _ = handler;
+}
+
+/// Start the StoreKit 2 purchase flow for the one-time Full Unlock product.
+pub fn iap_purchase(done: impl FnOnce(IapPurchaseOutcome) + Send + 'static) {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    storekit::purchase(done);
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    done(IapPurchaseOutcome::Error("In-app purchases are not available on this platform.".into()));
+}
+
+/// Sync with the App Store and report whether Full Unlock is currently entitled.
+pub fn iap_restore(done: impl FnOnce(bool, Option<String>) + Send + 'static) {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    storekit::restore(done);
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    done(false, None);
+}

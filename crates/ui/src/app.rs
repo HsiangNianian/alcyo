@@ -133,6 +133,9 @@ mod people_ui;
 // Scene packs (#389): the scene a meeting is in, Settings › Scenes, and the tag by the title.
 #[path = "scenes_ui.rs"]
 mod scenes_ui;
+// Entitlements (#40): Starter ($1) vs Full Unlock ($29.9), Unlock sheet, Settings › About plan card, license key.
+#[path = "entitlement_ui.rs"]
+mod entitlement_ui;
 // A new meeting from a recording (round 8).
 #[path = "import_ui.rs"]
 mod import_ui;
@@ -3972,6 +3975,7 @@ struct Workbench {
     /// Saved people, and the dialogs and sheets about them (people_ui.rs).
     people: people_ui::PeopleUi,
     scenes: scenes_ui::ScenesUi,
+    entitlement: entitlement_ui::EntitlementUi,
     /// The person being added in Settings, before they are saved.
     adding_draft: Option<alcyo_agent::people::Person>,
     /// Recordings being imported (import_ui.rs).
@@ -6122,6 +6126,7 @@ impl Workbench {
         self.pump_quick_actions(&mut changed, cx);
         self.pump_replay(&mut changed, cx);
         self.pump_share(&mut changed);
+        self.pump_entitlement(&mut changed);
         self.pump_summary(&mut changed, cx);
         self.pump_download(&mut changed);
         self.pump_packs(&mut changed);
@@ -6412,6 +6417,9 @@ impl Workbench {
     }
 
     fn start_sharing(&mut self, cx: &mut Context<Self>) {
+        if !self.require_feature(alcyo_agent::entitlement::Feature::ShareAndPresent, cx) {
+            return;
+        }
         match crate::share::Sharing::start(self.live.id(), self.hanzi.clone()) {
             Ok(sharing) => {
                 self.sharing = Some(sharing);
@@ -7085,6 +7093,9 @@ impl Workbench {
         if self.exporting.is_some() {
             return;
         }
+        if !self.require_feature(alcyo_agent::entitlement::Feature::ExportFormat(kind.extension().to_string()), cx) {
+            return;
+        }
         if kind.is_recording() {
             self.start_wav_export(cx);
             return;
@@ -7516,6 +7527,9 @@ impl Workbench {
 
     /// Turn meeting search on or off. On, it downloads its model first if the app came without it.
     fn set_meeting_search(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on && !self.require_feature(alcyo_agent::entitlement::Feature::MeetingSearch, cx) {
+            return;
+        }
         self.form.saved.meeting_search = on;
         if let Err(e) = self.form.saved.save() {
             self.form.note = Some(format!("{e:#}"));
@@ -8257,6 +8271,10 @@ impl Workbench {
     }
 
     fn new_meeting(&mut self, cx: &mut Context<Self>) {
+        let active_count = self.active_meetings_count();
+        if !self.require_feature(alcyo_agent::entitlement::Feature::ExtraMeetings { active_count }, cx) {
+            return;
+        }
         if self.leave_for(Some(tail_wait::Next::NewMeeting)) {
             self.show(Live::new());
             self.panel = Panel::Transcript;
@@ -8295,6 +8313,10 @@ impl Workbench {
     /// before its topics are: on a board with something on it no scene is started (`show`), and the meeting from
     /// Education's 新课 was in none, its people unsaid.
     fn new_meeting_from(&mut self, topics: Vec<String>, offered_in: Option<alcyo_agent::scene::Scene>, cx: &mut Context<Self>) {
+        let active_count = self.active_meetings_count();
+        if !self.require_feature(alcyo_agent::entitlement::Feature::ExtraMeetings { active_count }, cx) {
+            return;
+        }
         if self.leave_for(Some(tail_wait::Next::NewFrom(topics.clone(), offered_in))) {
             let mut live = Live::new();
             scenes_ui::start_from(&mut live, &self.scene_choices(), offered_in);
@@ -11035,6 +11057,9 @@ impl Workbench {
     }
 
     pub(super) fn pick_import_file(&mut self, cx: &mut Context<Self>) {
+        if !self.require_feature(alcyo_agent::entitlement::Feature::PaperStudio, cx) {
+            return;
+        }
         let answer = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
         cx.spawn(async move |this, cx| {
             let answer = answer.await;
@@ -11170,6 +11195,9 @@ impl Workbench {
             self.import_recordings(&audio, cx);
             return;
         }
+        if !self.require_feature(alcyo_agent::entitlement::Feature::PaperStudio, cx) {
+            return;
+        }
         self.panel = Panel::Import;
         match paths {
             [path] if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) => self.start_import(ImportSource::File(path.clone()), cx),
@@ -11215,6 +11243,9 @@ impl Workbench {
     }
 
     fn import_arxiv(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.require_feature(alcyo_agent::entitlement::Feature::PaperStudio, cx) {
+            return;
+        }
         let input = self.arxiv_input.read(cx).value().to_string();
         match alcyo_import::arxiv::parse(&input) {
             Some(id) => {
@@ -12232,6 +12263,11 @@ impl Workbench {
             cx.notify();
             return;
         }
+        if self.entitlement.unlock_feature.is_some() && event.keystroke.key == "escape" {
+            self.close_unlock_sheet(cx);
+            cx.stop_propagation();
+            return;
+        }
         if self.shortcuts_shown && event.keystroke.key == "escape" {
             self.shortcuts_shown = false;
             cx.notify();
@@ -12771,6 +12807,9 @@ impl Workbench {
     /// The meetings page, with its search box ready to type in. Back on it from elsewhere on the desktop, the query
     /// asked last is kept and selected, so what is typed takes its place rather than going on from its end.
     fn search_meetings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.require_feature(alcyo_agent::entitlement::Feature::MeetingSearch, cx) {
+            return;
+        }
         let back = self.panel != Panel::Library;
         if back {
             self.toggle_panel(Panel::Library, cx);
@@ -13065,6 +13104,9 @@ impl Workbench {
 
     fn save_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = self.form_settings(cx);
+        if settings.enabled && !self.require_feature(alcyo_agent::entitlement::Feature::RemoteModel, cx) {
+            return;
+        }
         if settings.enabled && !settings.is_complete() {
             self.form.note = Some(t("fill-in-the-address-model").into());
             cx.notify();
@@ -13123,6 +13165,9 @@ impl Workbench {
         next.api_key = key;
         let typed = self.form_settings(cx);
         if crate::platform::ipad_layout() && self.remote_chosen() && typed.is_complete() {
+            if !self.require_feature(alcyo_agent::entitlement::Feature::RemoteModel, cx) {
+                return;
+            }
             next.base_url = typed.base_url;
             next.model = typed.model;
             next.enabled = true;
@@ -19515,6 +19560,9 @@ impl Workbench {
                         cx.notify();
                     })),
                     choice("use-remote".into(), t("remote"), self.form.remote).on_click(cx.listener(|this, _, _, cx| {
+                        if !this.require_feature(alcyo_agent::entitlement::Feature::RemoteModel, cx) {
+                            return;
+                        }
                         this.form.remote = true;
                         cx.notify();
                     })),
@@ -20250,6 +20298,7 @@ impl Workbench {
                     .flex()
                     .flex_col()
                     .child(section(None, vec![app.into_any_element()]))
+                    .child(section(Some(t("plan-title")), vec![self.entitlement_plan_section(false, cx)]))
                     .when(!storage.is_empty(), |d| d.child(section(Some(t("on-this-computer-2")), storage)))
                     .child(section(Some(t("about-acknowledgments")), vec![acks.into_any_element()]))
                     .child(section(Some(t("about-third-party")), license_rows))
@@ -21104,10 +21153,16 @@ impl Workbench {
                 waiting,
                 not_drawn,
             };
-            if self.presenter.on {
-                return self.presenter_screen(parts, window, cx);
-            }
-            return self.ipad_layers(parts, window, cx);
+            let screen = if self.presenter.on {
+                self.presenter_screen(parts, window, cx)
+            } else {
+                self.ipad_layers(parts, window, cx)
+            };
+            let unlock = self.entitlement.unlock_feature.is_some().then(|| self.unlock_modal(cx));
+            return match unlock {
+                Some(modal) => div().relative().size_full().child(screen).child(modal).into_any_element(),
+                None => screen,
+            };
         }
         let packs_note = self.packs_dock_note(cx);
         // The circle's bar goes above the line being heard, or the note on the packs, where either shows over the tools.
@@ -21347,6 +21402,7 @@ impl Workbench {
         let packs_row = self.packs_side_row(cx);
         let sidebar = div().flex_none().h_full().overflow_hidden().child(self.sidebar(listening, packs_row, cx)).with_spring("sidebar-slide", SpringAnimation::new(motion::GLIDE).to(if sidebar_shown { SIDEBAR_W } else { 0. }), |d, w| d.w(px(w.max(0.))).opacity((w / SIDEBAR_W).clamp(0., 1.)));
         let shortcuts_window = self.shortcuts_shown.then(|| self.shortcuts_window(cx));
+        let unlock_modal = self.entitlement.unlock_feature.is_some().then(|| self.unlock_modal(cx));
         let content = div()
             .relative()
             .flex_1()
@@ -21356,7 +21412,8 @@ impl Workbench {
             .child(sidebar)
             .child(meeting)
             .when_some(overlay, |d, dialog| d.child(dialog))
-            .when_some(shortcuts_window, |d, window| d.child(window));
+            .when_some(shortcuts_window, |d, window| d.child(window))
+            .when_some(unlock_modal, |d, modal| d.child(modal));
         div()
             .id("workbench")
             .track_focus(&self.focus)
@@ -21830,6 +21887,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             let circle_request = cx.new(|cx| InputState::new(window, cx).placeholder(t("circle-edit-placeholder")));
             let people = people_ui::PeopleUi::new(store.as_ref().map(|s| s.root().to_path_buf()), window, cx);
             let scenes = scenes_ui::ScenesUi::new(window, cx);
+            let entitlement = entitlement_ui::EntitlementUi::new(window, cx);
             let people_alias = people.alias.clone();
             let people_typed = [people.name.clone(), people.note.clone(), people.search.clone(), people.alias.clone(), people.latin.clone()];
             let title_input = cx.new(|cx| InputState::new(window, cx).placeholder(t("meeting-name")));
@@ -22148,6 +22206,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     paused_since: None,
                     span_ms: 0.0,
                     live_activity: Default::default(),
+                    entitlement,
                     background_draw: Default::default(),
                     away: Default::default(),
                     clock_second: 0,
@@ -22351,6 +22410,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 if !start_import.is_empty() {
                     workbench.import_paths(&std::mem::take(&mut start_import), cx);
                 }
+                workbench.start_entitlement_listener();
                 workbench
             });
             let closing = view.clone();
