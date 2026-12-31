@@ -434,7 +434,7 @@
         steps.push({
           els: uniq([
             heading,
-            ...Array.from(main.querySelectorAll('.price-eyebrow, .price-lead, .price-promises, .cmp-lede, .cmp-meta, .how-lede, .demo-lede, .nf-badges, .nf-lede, .nf-links')),
+            ...Array.from(main.querySelectorAll('.price-lead, .price-promises, .cmp-lede, .cmp-meta, .how-lede, .demo-lede, .nf-badges, .nf-lede, .nf-links')),
           ]),
           draw: (svg, hr) => [drawHighlighter(svg, heading, hr), ...drawUnderline(svg, heading, hr, true)].filter(Boolean),
           lead: 260,
