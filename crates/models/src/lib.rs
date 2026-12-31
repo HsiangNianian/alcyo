@@ -9,6 +9,7 @@
 //! is never used.
 
 pub mod about;
+pub mod compare;
 pub mod net;
 pub mod voice;
 use anyhow::{anyhow, bail, Context, Result};

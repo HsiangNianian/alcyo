@@ -20,6 +20,10 @@ fn main() {
         live_library();
         return;
     }
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        storekit_library_macos();
+        return;
+    }
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -71,7 +75,7 @@ END
 /// with the functions the program calls. Its module is AlcyoLive, as is the host app's in packaging/ios/widgets,
 /// whose App Intents metadata is copied into the app: the metadata names the types by module.
 fn live_library() {
-    const SOURCES: [&str; 5] = ["apple/listening.swift", "apple/live_activity.swift", "apple/background_draw.swift", "apple/keyboard_standby.swift", "apple/pencil_force.swift"];
+    const SOURCES: [&str; 6] = ["apple/listening.swift", "apple/live_activity.swift", "apple/background_draw.swift", "apple/keyboard_standby.swift", "apple/pencil_force.swift", "apple/storekit.swift"];
     for source in SOURCES {
         println!("cargo:rerun-if-changed={source}");
     }
@@ -108,7 +112,50 @@ fn live_library() {
     let resources = output(Command::new("xcrun").args(["--sdk", sdk, "clang", "-print-resource-dir"]));
     println!("cargo:rustc-link-search=native={resources}/lib/darwin");
     println!("cargo:rustc-link-lib=static:-bundle={}", if simulator { "clang_rt.iossim" } else { "clang_rt.ios" });
-    for framework in ["ActivityKit", "AppIntents", "BackgroundTasks", "WidgetKit", "SwiftUI", "UIKit", "Foundation"] {
+    for framework in ["ActivityKit", "AppIntents", "BackgroundTasks", "WidgetKit", "SwiftUI", "UIKit", "StoreKit", "Foundation"] {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
+}
+
+/// apple/storekit.swift as libalcyo_storekit.a on macOS (arm64 / x86_64), matching crates/audio/build.rs.
+fn storekit_library_macos() {
+    const SOURCE: &str = "apple/storekit.swift";
+    println!("cargo:rerun-if-changed={SOURCE}");
+    let sdk = "macosx";
+    let min_os = env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "13.0".into());
+    let arch = match env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
+        Ok("aarch64") => "arm64",
+        Ok("x86_64") => "x86_64",
+        Ok(other) => panic!("no macOS StoreKit library for {other}"),
+        Err(_) => panic!("no target architecture"),
+    };
+    let target = format!("{arch}-apple-macosx{min_os}");
+    let sdk_path = output(Command::new("xcrun").args(["--sdk", sdk, "--show-sdk-path"]));
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let library = out.join("libalcyo_storekit.a");
+    let status = Command::new("xcrun")
+        .args(["swiftc", "-O", "-parse-as-library", "-swift-version", "5", "-emit-library", "-static", "-module-name", "AlcyoStoreKit"])
+        .args(["-target", &target, "-sdk", &sdk_path])
+        .arg(SOURCE)
+        .arg("-o")
+        .arg(&library)
+        .status()
+        .expect("running swiftc");
+    assert!(status.success(), "swiftc could not build the macOS StoreKit library");
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-lib=static=alcyo_storekit");
+    println!("cargo:rustc-link-search=native={sdk_path}/usr/lib/swift");
+    let swiftc = output(Command::new("xcrun").args(["--sdk", sdk, "-f", "swiftc"]));
+    if let Some(toolchain) = PathBuf::from(swiftc).parent().and_then(|bin| bin.parent()) {
+        println!("cargo:rustc-link-search=native={}", toolchain.join("lib/swift").join(sdk).display());
+    }
+    let resources = output(Command::new("xcrun").args(["--sdk", sdk, "clang", "-print-resource-dir"]));
+    println!("cargo:rustc-link-search=native={resources}/lib/darwin");
+    println!("cargo:rustc-link-lib=static:-bundle=clang_rt.osx");
+    // Swift runtime dylibs (`libswiftCore.dylib`, `libswift_Concurrency.dylib`) live in `/usr/lib/swift`
+    // in macOS's dyld shared cache; `rustc` does not emit that `LC_RPATH` automatically when linking a Swift `.a`.
+    println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
+    for framework in ["StoreKit", "Foundation"] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
 }

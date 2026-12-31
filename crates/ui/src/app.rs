@@ -124,12 +124,18 @@ mod voice_packs;
 // Sizes, sources and terms of the models, opened where they are downloaded or chosen (#446).
 #[path = "model_facts.rs"]
 mod model_facts;
+// Hex-style model picker comparison tables (#348), shared between Desktop and iPad.
+#[path = "model_compare.rs"]
+mod model_compare;
 // People (round 8): who is in a meeting, Settings › People, voiceprints, saving a speaker as a person.
 #[path = "people_ui.rs"]
 mod people_ui;
 // Scene packs (#389): the scene a meeting is in, Settings › Scenes, and the tag by the title.
 #[path = "scenes_ui.rs"]
 mod scenes_ui;
+// Entitlements (#40): Starter ($1) vs Full Unlock ($29.9), Unlock sheet, Settings › About plan card, license key.
+#[path = "entitlement_ui.rs"]
+mod entitlement_ui;
 // A new meeting from a recording (round 8).
 #[path = "import_ui.rs"]
 mod import_ui;
@@ -3710,6 +3716,28 @@ enum DownloadUpdate {
     Finished(Result<Outcome, String>),
 }
 
+struct AccelProbeJob {
+    target: alcyo_agent::accel_probe::AccelMode,
+    cancel: alcyo_agent::accel_probe::ProbeCancel,
+    rx: Receiver<Result<alcyo_agent::accel_probe::ProbeReport, alcyo_agent::accel_probe::ProbeError>>,
+}
+
+#[derive(Default)]
+struct AccelProbeState {
+    job: Option<AccelProbeJob>,
+    error: Option<String>,
+}
+
+fn accel_mode_label(mode: alcyo_agent::accel_probe::AccelMode) -> &'static str {
+    use alcyo_agent::accel_probe::AccelMode;
+    match mode {
+        AccelMode::Auto => t("accel-auto"),
+        AccelMode::Gpu => t("accel-gpu"),
+        AccelMode::GpuNoBf16 => t("accel-gpu-no-bf16"),
+        AccelMode::Cpu => t("accel-cpu"),
+    }
+}
+
 struct SettingsForm {
     /// The glossary as text, one name a line, for pasting or editing many at once.
     glossary: Entity<TextareaState>,
@@ -3742,6 +3770,7 @@ struct SettingsForm {
     saved: Settings,
     note: Option<String>,
     probing: Option<Receiver<Result<u128, String>>>,
+    accel_probe: AccelProbeState,
 }
 
 /// The models a remote service lists, offered under the model field: asked for the address, API and key as typed,
@@ -3946,6 +3975,7 @@ struct Workbench {
     /// Saved people, and the dialogs and sheets about them (people_ui.rs).
     people: people_ui::PeopleUi,
     scenes: scenes_ui::ScenesUi,
+    entitlement: entitlement_ui::EntitlementUi,
     /// The person being added in Settings, before they are saved.
     adding_draft: Option<alcyo_agent::people::Person>,
     /// Recordings being imported (import_ui.rs).
@@ -6090,11 +6120,13 @@ impl Workbench {
         // A status held steady is shown as it is once it has lasted.
         changed |= self.waiting_shown.settling() || self.packs.settling();
         self.pump_probe(&mut changed);
+        self.pump_accel_probe(&mut changed);
         self.pump_import(&mut changed);
         self.pump_incoming(&mut changed, cx);
         self.pump_quick_actions(&mut changed, cx);
         self.pump_replay(&mut changed, cx);
         self.pump_share(&mut changed);
+        self.pump_entitlement(&mut changed);
         self.pump_summary(&mut changed, cx);
         self.pump_download(&mut changed);
         self.pump_packs(&mut changed);
@@ -6385,6 +6417,9 @@ impl Workbench {
     }
 
     fn start_sharing(&mut self, cx: &mut Context<Self>) {
+        if !self.require_feature(alcyo_agent::entitlement::Feature::ShareAndPresent, cx) {
+            return;
+        }
         match crate::share::Sharing::start(self.live.id(), self.hanzi.clone()) {
             Ok(sharing) => {
                 self.sharing = Some(sharing);
@@ -7058,6 +7093,9 @@ impl Workbench {
         if self.exporting.is_some() {
             return;
         }
+        if !self.require_feature(alcyo_agent::entitlement::Feature::ExportFormat(kind.extension().to_string()), cx) {
+            return;
+        }
         if kind.is_recording() {
             self.start_wav_export(cx);
             return;
@@ -7184,6 +7222,87 @@ impl Workbench {
                 *changed = true;
             }
             Err(TryRecvError::Disconnected) => self.form.probing = None,
+            Err(TryRecvError::Empty) => {}
+        }
+    }
+
+    fn select_accel_mode(&mut self, target: alcyo_agent::accel_probe::AccelMode, cx: &mut Context<Self>) {
+        use alcyo_agent::accel_probe::{probe_acceleration, AccelMode, ProbeCancel, ProbeConfig};
+        if let Some(prev) = self.form.accel_probe.job.take() {
+            prev.cancel.cancel();
+        }
+        let saved = AccelMode::from_str_lossy(&self.form.saved.gpu_accel);
+        if target == saved {
+            self.form.accel_probe.error = None;
+            cx.notify();
+            return;
+        }
+        let model = alcyo_models::current(&self.models);
+        let binary = self.binaries.join(alcyo_agent::LLAMA_SERVER);
+        if model.is_none() || !binary.is_file() {
+            if target == AccelMode::Cpu {
+                self.form.saved.gpu_accel = target.as_str().to_string();
+                self.form.accel_probe.error = None;
+                if let Err(e) = self.form.saved.save() {
+                    self.form.accel_probe.error = Some(format!("{e:#}"));
+                }
+            } else {
+                self.form.accel_probe.error = Some(t("accel-no-model-note").to_string());
+            }
+            cx.notify();
+            return;
+        }
+        let model = model.expect("checked above");
+        let device = Some(self.form.saved.gpu_device.trim()).filter(|d| !d.is_empty()).map(str::to_string);
+        let cfg = ProbeConfig { binary, model, mode: target, device, timeout: Duration::from_secs(60) };
+        let cancel = ProbeCancel::new();
+        let cancel_bg = cancel.clone();
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(probe_acceleration(&cfg, &cancel_bg));
+        });
+        self.form.accel_probe.error = None;
+        self.form.accel_probe.job = Some(AccelProbeJob { target, cancel, rx });
+        cx.notify();
+    }
+
+    fn cancel_accel_probe(&mut self, cx: &mut Context<Self>) {
+        if let Some(job) = self.form.accel_probe.job.take() {
+            job.cancel.cancel();
+        }
+        self.form.accel_probe.error = None;
+        cx.notify();
+    }
+
+    fn pump_accel_probe(&mut self, changed: &mut bool) {
+        use alcyo_agent::accel_probe::ProbeError;
+        let Some(job) = self.form.accel_probe.job.as_ref() else { return };
+        match job.rx.try_recv() {
+            Ok(Ok(report)) => {
+                self.form.saved.gpu_accel = report.mode.as_str().to_string();
+                self.form.accel_probe.job = None;
+                self.form.accel_probe.error = None;
+                if let Err(e) = self.form.saved.save() {
+                    self.form.accel_probe.error = Some(format!("{e:#}"));
+                } else if !self.forced_backend && !self.form.saved.enabled {
+                    self.session().restart_local();
+                }
+                *changed = true;
+            }
+            Ok(Err(ProbeError::Cancelled)) => {
+                self.form.accel_probe.job = None;
+                self.form.accel_probe.error = None;
+                *changed = true;
+            }
+            Ok(Err(err)) => {
+                self.form.accel_probe.job = None;
+                self.form.accel_probe.error = Some(ta!("accel-probe-failed", error = err.to_string()));
+                *changed = true;
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.form.accel_probe.job = None;
+                *changed = true;
+            }
             Err(TryRecvError::Empty) => {}
         }
     }
@@ -7408,6 +7527,9 @@ impl Workbench {
 
     /// Turn meeting search on or off. On, it downloads its model first if the app came without it.
     fn set_meeting_search(&mut self, on: bool, cx: &mut Context<Self>) {
+        if on && !self.require_feature(alcyo_agent::entitlement::Feature::MeetingSearch, cx) {
+            return;
+        }
         self.form.saved.meeting_search = on;
         if let Err(e) = self.form.saved.save() {
             self.form.note = Some(format!("{e:#}"));
@@ -8149,6 +8271,10 @@ impl Workbench {
     }
 
     fn new_meeting(&mut self, cx: &mut Context<Self>) {
+        let active_count = self.active_meetings_count();
+        if !self.require_feature(alcyo_agent::entitlement::Feature::ExtraMeetings { active_count }, cx) {
+            return;
+        }
         if self.leave_for(Some(tail_wait::Next::NewMeeting)) {
             self.show(Live::new());
             self.panel = Panel::Transcript;
@@ -8187,6 +8313,10 @@ impl Workbench {
     /// before its topics are: on a board with something on it no scene is started (`show`), and the meeting from
     /// Education's 新课 was in none, its people unsaid.
     fn new_meeting_from(&mut self, topics: Vec<String>, offered_in: Option<alcyo_agent::scene::Scene>, cx: &mut Context<Self>) {
+        let active_count = self.active_meetings_count();
+        if !self.require_feature(alcyo_agent::entitlement::Feature::ExtraMeetings { active_count }, cx) {
+            return;
+        }
         if self.leave_for(Some(tail_wait::Next::NewFrom(topics.clone(), offered_in))) {
             let mut live = Live::new();
             scenes_ui::start_from(&mut live, &self.scene_choices(), offered_in);
@@ -10927,6 +11057,9 @@ impl Workbench {
     }
 
     pub(super) fn pick_import_file(&mut self, cx: &mut Context<Self>) {
+        if !self.require_feature(alcyo_agent::entitlement::Feature::PaperStudio, cx) {
+            return;
+        }
         let answer = cx.prompt_for_paths(gpui_kit::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
         cx.spawn(async move |this, cx| {
             let answer = answer.await;
@@ -11062,6 +11195,9 @@ impl Workbench {
             self.import_recordings(&audio, cx);
             return;
         }
+        if !self.require_feature(alcyo_agent::entitlement::Feature::PaperStudio, cx) {
+            return;
+        }
         self.panel = Panel::Import;
         match paths {
             [path] if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) => self.start_import(ImportSource::File(path.clone()), cx),
@@ -11107,6 +11243,9 @@ impl Workbench {
     }
 
     fn import_arxiv(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.require_feature(alcyo_agent::entitlement::Feature::PaperStudio, cx) {
+            return;
+        }
         let input = self.arxiv_input.read(cx).value().to_string();
         match alcyo_import::arxiv::parse(&input) {
             Some(id) => {
@@ -12124,6 +12263,11 @@ impl Workbench {
             cx.notify();
             return;
         }
+        if self.entitlement.unlock_feature.is_some() && event.keystroke.key == "escape" {
+            self.close_unlock_sheet(cx);
+            cx.stop_propagation();
+            return;
+        }
         if self.shortcuts_shown && event.keystroke.key == "escape" {
             self.shortcuts_shown = false;
             cx.notify();
@@ -12663,6 +12807,9 @@ impl Workbench {
     /// The meetings page, with its search box ready to type in. Back on it from elsewhere on the desktop, the query
     /// asked last is kept and selected, so what is typed takes its place rather than going on from its end.
     fn search_meetings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.require_feature(alcyo_agent::entitlement::Feature::MeetingSearch, cx) {
+            return;
+        }
         let back = self.panel != Panel::Library;
         if back {
             self.toggle_panel(Panel::Library, cx);
@@ -12957,6 +13104,9 @@ impl Workbench {
 
     fn save_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settings = self.form_settings(cx);
+        if settings.enabled && !self.require_feature(alcyo_agent::entitlement::Feature::RemoteModel, cx) {
+            return;
+        }
         if settings.enabled && !settings.is_complete() {
             self.form.note = Some(t("fill-in-the-address-model").into());
             cx.notify();
@@ -13015,6 +13165,9 @@ impl Workbench {
         next.api_key = key;
         let typed = self.form_settings(cx);
         if crate::platform::ipad_layout() && self.remote_chosen() && typed.is_complete() {
+            if !self.require_feature(alcyo_agent::entitlement::Feature::RemoteModel, cx) {
+                return;
+            }
             next.base_url = typed.base_url;
             next.model = typed.model;
             next.enabled = true;
@@ -19407,6 +19560,9 @@ impl Workbench {
                         cx.notify();
                     })),
                     choice("use-remote".into(), t("remote"), self.form.remote).on_click(cx.listener(|this, _, _, cx| {
+                        if !this.require_feature(alcyo_agent::entitlement::Feature::RemoteModel, cx) {
+                            return;
+                        }
                         this.form.remote = true;
                         cx.notify();
                     })),
@@ -19525,6 +19681,55 @@ impl Workbench {
                     self.watch_models(cx);
                 }
                 let facts = (!remote_shown).then(|| self.model_facts("model-facts-board", model_facts::board_facts(), cx));
+                let accel_section = (!remote_shown && !cfg!(target_os = "ios")).then(|| {
+                    use alcyo_agent::accel_probe::AccelMode;
+                    let saved_mode = AccelMode::from_str_lossy(&self.form.saved.gpu_accel);
+                    let probing_target = self.form.accel_probe.job.as_ref().map(|j| j.target);
+                    let probe_error = self.form.accel_probe.error.clone();
+                    let has_local_model = alcyo_models::current(&self.models).is_some() && self.binaries.join(alcyo_agent::LLAMA_SERVER).is_file();
+                    let modes_row = row(t("accel-title"), Some(t("accel-hint"))).child(segmented(
+                        AccelMode::desktop_modes()
+                            .iter()
+                            .copied()
+                            .enumerate()
+                            .map(|(i, mode)| {
+                                choice(("accel-mode", i).into(), accel_mode_label(mode), mode == saved_mode).on_click(cx.listener(move |this, _, _, cx| {
+                                    this.select_accel_mode(mode, cx);
+                                }))
+                            })
+                            .collect(),
+                    ));
+                    let mut rows = vec![modes_row.into_any_element()];
+                    if let Some(target) = probing_target {
+                        rows.push(
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_3()
+                                .px_4()
+                                .py_2()
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .text_small()
+                                        .text_color(rgb(pal().muted))
+                                        .child(Spinner::new().xsmall())
+                                        .child(ta!("accel-probing", mode = accel_mode_label(target))),
+                                )
+                                .child(button("accel-cancel", t("accel-cancel")).on_click(cx.listener(|this, _, _, cx| this.cancel_accel_probe(cx))))
+                                .into_any_element(),
+                        );
+                    } else if let Some(err) = probe_error {
+                        let color = if err == t("accel-no-model-note") { pal().muted } else { pal().danger };
+                        rows.push(div().px_4().py_2().text_small().text_color(rgb(color)).child(err).into_any_element());
+                    } else if !has_local_model {
+                        rows.push(div().px_4().py_2().text_small().text_color(rgb(pal().muted)).child(t("accel-no-model-note")).into_any_element());
+                    }
+                    section(None, rows)
+                });
                 div()
                     .flex()
                     .flex_col()
@@ -19536,7 +19741,9 @@ impl Workbench {
                         t("the-model-turns-what-is")
                     }))
                     .when(local, |d| d.child(section(None, vec![place.into_any_element()])))
+                    .child(self.board_compare_table("desk-board-compare", cx))
                     .when(!remote_shown, |d| d.child(section(Some(t("models")), models)))
+                    .when_some(accel_section, |d, s| d.child(s))
                     .when_some(facts, |d, facts| d.child(div().px_1().pt_2().child(facts)))
                     .when(remote_shown, |d| d.child(section(Some(t("remote-model")), vec![remote.into_any_element()])))
                     // Leaving the remote model takes effect on saving, like choosing it does.
@@ -19673,6 +19880,7 @@ impl Workbench {
                     .when(listen.computer(), |d| d.child(section(Some(t("device-sound-2")), vec![outputs.into_any_element()])))
                     .when(listen.computer() && cfg!(target_os = "macos"), |d| d.child(footnote(t("on-a-mac-hearing-the").into(), pal().muted)))
                     .child(section(Some(t("recognition")), recognition))
+                    .child(self.speech_compare_table("desk-speech-compare", cx))
                     // The voice packs, each to download or delete, with how far a download is.
                     .child(
                         div()
@@ -20090,6 +20298,7 @@ impl Workbench {
                     .flex()
                     .flex_col()
                     .child(section(None, vec![app.into_any_element()]))
+                    .child(section(Some(t("plan-title")), vec![self.entitlement_plan_section(false, cx)]))
                     .when(!storage.is_empty(), |d| d.child(section(Some(t("on-this-computer-2")), storage)))
                     .child(section(Some(t("about-acknowledgments")), vec![acks.into_any_element()]))
                     .child(section(Some(t("about-third-party")), license_rows))
@@ -20944,10 +21153,16 @@ impl Workbench {
                 waiting,
                 not_drawn,
             };
-            if self.presenter.on {
-                return self.presenter_screen(parts, window, cx);
-            }
-            return self.ipad_layers(parts, window, cx);
+            let screen = if self.presenter.on {
+                self.presenter_screen(parts, window, cx)
+            } else {
+                self.ipad_layers(parts, window, cx)
+            };
+            let unlock = self.entitlement.unlock_feature.is_some().then(|| self.unlock_modal(cx));
+            return match unlock {
+                Some(modal) => div().relative().size_full().child(screen).child(modal).into_any_element(),
+                None => screen,
+            };
         }
         let packs_note = self.packs_dock_note(cx);
         // The circle's bar goes above the line being heard, or the note on the packs, where either shows over the tools.
@@ -21187,6 +21402,7 @@ impl Workbench {
         let packs_row = self.packs_side_row(cx);
         let sidebar = div().flex_none().h_full().overflow_hidden().child(self.sidebar(listening, packs_row, cx)).with_spring("sidebar-slide", SpringAnimation::new(motion::GLIDE).to(if sidebar_shown { SIDEBAR_W } else { 0. }), |d, w| d.w(px(w.max(0.))).opacity((w / SIDEBAR_W).clamp(0., 1.)));
         let shortcuts_window = self.shortcuts_shown.then(|| self.shortcuts_window(cx));
+        let unlock_modal = self.entitlement.unlock_feature.is_some().then(|| self.unlock_modal(cx));
         let content = div()
             .relative()
             .flex_1()
@@ -21196,7 +21412,8 @@ impl Workbench {
             .child(sidebar)
             .child(meeting)
             .when_some(overlay, |d, dialog| d.child(dialog))
-            .when_some(shortcuts_window, |d, window| d.child(window));
+            .when_some(shortcuts_window, |d, window| d.child(window))
+            .when_some(unlock_modal, |d, modal| d.child(modal));
         div()
             .id("workbench")
             .track_focus(&self.focus)
@@ -21670,6 +21887,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             let circle_request = cx.new(|cx| InputState::new(window, cx).placeholder(t("circle-edit-placeholder")));
             let people = people_ui::PeopleUi::new(store.as_ref().map(|s| s.root().to_path_buf()), window, cx);
             let scenes = scenes_ui::ScenesUi::new(window, cx);
+            let entitlement = entitlement_ui::EntitlementUi::new(window, cx);
             let people_alias = people.alias.clone();
             let people_typed = [people.name.clone(), people.note.clone(), people.search.clone(), people.alias.clone(), people.latin.clone()];
             let title_input = cx.new(|cx| InputState::new(window, cx).placeholder(t("meeting-name")));
@@ -21946,7 +22164,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     outputs: vec![],
                     library_query,
                     label_input,
-                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_scroll: VirtualList::new(), glossary_as_text: false, glossary_note: None, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None },
+                    form: SettingsForm { glossary, glossary_name: glossary_name.clone(), glossary_heard: glossary_heard.clone(), glossary_editing: None, glossary_scroll: VirtualList::new(), glossary_as_text: false, glossary_note: None, base_url, model, key, api: settings.api.clone(), models: ModelList::default(), remote, messy: messy.clone(), proxy_url, proxy_user, proxy_password, proxy_note: None, saved: settings, note: None, probing: None, accel_probe: AccelProbeState::default() },
                     summary: SummaryPanel { editor, reading: ParsedSummary::default(), proposed: ParsedSummary::default(), editing: false, job: None, draft: None, draft_written: None, cleared: None, edits: 0, note: None, current: None },
                     replay: None,
                     import: ImportState::Idle,
@@ -21988,6 +22206,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                     paused_since: None,
                     span_ms: 0.0,
                     live_activity: Default::default(),
+                    entitlement,
                     background_draw: Default::default(),
                     away: Default::default(),
                     clock_second: 0,
@@ -22191,6 +22410,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
                 if !start_import.is_empty() {
                     workbench.import_paths(&std::mem::take(&mut start_import), cx);
                 }
+                workbench.start_entitlement_listener();
                 workbench
             });
             let closing = view.clone();

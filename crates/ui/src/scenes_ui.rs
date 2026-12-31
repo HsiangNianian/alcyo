@@ -174,6 +174,10 @@ impl Workbench {
 
     /// This meeting is in `scene` from now on, and new meetings start in it.
     pub(super) fn pick_scene(&mut self, scene: Scene, cx: &mut Context<Self>) {
+        if !self.require_feature(alcyo_agent::entitlement::Feature::ScenePack(scene.id().to_string()), cx) {
+            self.scenes.ipad_menu = false;
+            return;
+        }
         let mut choices = self.scene_choices();
         if self.editable() {
             choose(&mut self.live, &mut choices, scene);
